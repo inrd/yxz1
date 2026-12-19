@@ -495,10 +495,20 @@ input[type='checkbox'] {
   font: 12px/18px var(--code-font);
 }
 
-#docs :not(pre, h3) > code {
+#docs :not(pre) > code {
   padding: 1px 4px;
   background: var(--screen);
   border-radius: 3px;
+}
+
+/* The names that the reference describes. */
+#docs h3 > code {
+  display: inline-block;
+  padding: 2px 8px;
+  border: 1px solid var(--edge);
+  color: #8cc4f0;
+  font-size: 15px;
+  line-height: 22px;
 }
 
 #docs pre {
