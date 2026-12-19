@@ -2,7 +2,10 @@ import type { Patch } from './patch'
 
 /**
  * Plays one patch and replaces it on request, running the old and the new one
- * side by side during an equal-power fade. Starts from silence.
+ * side by side during an equal-gain fade. Starts from silence.
+ *
+ * The two gains add up to 1, so a signal that both patches share keeps its
+ * level. Unrelated signals dip by up to 3 dB halfway.
  *
  * A patch with a single output channel plays on every host channel. Otherwise
  * channels correspond by index: host channels without a patch output are silent,
@@ -14,7 +17,10 @@ export class Crossfader {
   /** The latest patch requested during a fade. Fades in once that one ends. */
   private queued: Patch | null = null
   private position = 0
-  /** Quarter sine from 0 to 1. Read backwards for the outgoing patch. */
+  /**
+   * Gains of the incoming patch. A raised cosine from 0 to 1, which is flat at
+   * both ends: the corners of a linear fade would add more high frequencies.
+   */
   private readonly gains: Float64Array
   private readonly silence: Float64Array
 
@@ -25,8 +31,8 @@ export class Crossfader {
     this.silence = new Float64Array(blockSize)
     const noOutputs: Float64Array[] = []
     this.current = { process: () => noOutputs, setParam: () => {} }
-    this.gains = Float64Array.from({ length: fadeLength + 1 }, (_, i) =>
-      Math.sin((Math.PI / 2) * (i / fadeLength)),
+    this.gains = Float64Array.from({ length: fadeLength }, (_, i) =>
+      0.5 - 0.5 * Math.cos(Math.PI * (i / fadeLength)),
     )
   }
 
@@ -76,7 +82,7 @@ export class Crossfader {
     let position = this.position
     for (let i = 0; i < output.length; i++) {
       if (position < fadeLength) {
-        output[i] = from[i]! * gains[fadeLength - position]! + to[i]! * gains[position]!
+        output[i] = from[i]! + (to[i]! - from[i]!) * gains[position]!
         position++
       } else {
         output[i] = to[i]!

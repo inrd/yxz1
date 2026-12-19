@@ -56,8 +56,8 @@ function playing(patch: Patch): Crossfader {
   return crossfader
 }
 
-const fadeIn = (i: number) => Math.sin((Math.PI / 2) * Math.min(i / fadeLength, 1))
-const fadeOut = (i: number) => Math.cos((Math.PI / 2) * Math.min(i / fadeLength, 1))
+const fadeIn = (i: number) => Math.sin((Math.PI / 2) * Math.min(i / fadeLength, 1)) ** 2
+const fadeOut = (i: number) => Math.cos((Math.PI / 2) * Math.min(i / fadeLength, 1)) ** 2
 
 function expectClose(actual: Float32Array, expected: (i: number) => number): void {
   const error = actual.reduce((e, sample, i) => Math.max(e, Math.abs(sample - expected(i))), 0)
@@ -79,7 +79,7 @@ test('is silent before the first patch, then fades it in', () => {
   expectClose(run(crossfader, 10), fadeIn)
 })
 
-test('fades with equal power over exactly the fade length', () => {
+test('fades with equal gain over exactly the fade length', () => {
   const outgoing = playing(new ConstantPatch(1))
   outgoing.swap(new ConstantPatch(0))
   const out = run(outgoing, 10)
@@ -90,8 +90,8 @@ test('fades with equal power over exactly the fade length', () => {
 
   const incoming = playing(new ConstantPatch(0))
   incoming.swap(new ConstantPatch(1))
-  const power = run(incoming, 10).map((sample, i) => sample ** 2 + out[i]! ** 2)
-  expectClose(power, () => 1)
+  const sum = run(incoming, 10).map((sample, i) => sample + out[i]!)
+  expectClose(sum, () => 1)
 })
 
 test('queues swaps during a fade and keeps only the latest', () => {
@@ -181,6 +181,18 @@ describe('with WebAssembly patches', () => {
     const [left, right] = runStereo(crossfader, 10, input)
     expectClose(left, (i) => 2 * fadeOut(i) + fadeIn(i))
     expectClose(right, (i) => fadeOut(i) + fadeIn(i))
+  })
+
+  test('leaves a signal that both patches share unchanged', async () => {
+    const tone = Float32Array.from({ length: blockSize }, (_, i) => Math.sin((2 * Math.PI * i) / blockSize))
+    const passthrough = new WasmPatch(await compilePatch('passthrough'), sampleRate, blockSize)
+    const balance = new WasmPatch(await compilePatch('balance'), sampleRate, blockSize)
+    const crossfader = playing(passthrough)
+    crossfader.swap(balance)
+    // Only the right channel differs between the two.
+    const [left, right] = runStereo(crossfader, 10, [tone, tone])
+    expectClose(left, (i) => tone[i % blockSize]!)
+    expectClose(right, (i) => tone[i % blockSize]! * (fadeOut(i) + 0.25 * fadeIn(i)))
   })
 
   test('adds no discontinuity, whenever the swap happens', () => {
