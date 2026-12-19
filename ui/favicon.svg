@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96">
+  <rect width="96" height="96" rx="12" fill="#24211f" />
+  <!-- The y of the logo, slightly wider so that its edges fall on whole pixels at 16 by 16. -->
+  <path
+    fill="#fff"
+    d="M6 18H24V30a6 6 0 0 0 6 6H72V18H90V60a18 18 0 0 1-18 18H6L24 60H72V54H24A18 18 0 0 1 6 36Z"
+  />
+</svg>
