@@ -1,0 +1,48 @@
+import { createError, type Diagnostic, type Span } from './diagnostics'
+
+export interface Token {
+  kind: 'number' | 'name' | 'symbol' | 'end'
+  text: string
+  span: Span
+}
+
+// `invalidNumber` takes what starts like a number but isn't one, such as 1.2.3 or 4x.
+const pattern = new RegExp(
+  [
+    /(?<skipped>\s+|\/\/.*)/,
+    /(?<number>(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?(?![\w.]))/,
+    /(?<invalidNumber>\.?\d[\w.]*)/,
+    /(?<name>[A-Za-z_]\w*)/,
+    /(?<symbol>[=*;[\]])/,
+    /(?<unexpected>.)/,
+  ]
+    .map(({ source }) => source)
+    .join('|'),
+  'gu',
+)
+
+/** Splits the source into tokens. The last one is always of the kind `end`. */
+export function tokenize(source: string, diagnostics: Diagnostic[]): Token[] {
+  const tokens: Token[] = []
+  for (const match of source.matchAll(pattern)) {
+    const text = match[0]
+    const span = { start: match.index, end: match.index + text.length }
+    const { number, invalidNumber, name, symbol, unexpected } = match.groups!
+    if (number !== undefined) {
+      if (Number.isFinite(Number(text))) tokens.push({ kind: 'number', text, span })
+      else diagnostics.push(createError('Number is too large', span))
+    } else if (name !== undefined) {
+      tokens.push({ kind: 'name', text, span })
+    } else if (symbol !== undefined) {
+      tokens.push({ kind: 'symbol', text, span })
+    } else if (invalidNumber !== undefined) {
+      diagnostics.push(createError(`Invalid number "${text}"`, span))
+    } else if (unexpected !== undefined) {
+      diagnostics.push(createError(`Unexpected character "${text}"`, span))
+    }
+  }
+  // Right after the last token, where something is missing if the source ends too early.
+  const end = tokens.at(-1)?.span.end ?? 0
+  tokens.push({ kind: 'end', text: '', span: { start: end, end } })
+  return tokens
+}

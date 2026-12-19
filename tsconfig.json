@@ -13,5 +13,5 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["runtime", "engine", "ui", "scripts", "vite.config.ts"]
+  "include": ["runtime", "compiler", "engine", "ui", "scripts", "vite.config.ts"]
 }

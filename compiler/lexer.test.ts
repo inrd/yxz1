@@ -1,0 +1,61 @@
+import { expect, test } from 'bun:test'
+import type { Diagnostic } from './diagnostics'
+import { tokenize, type Token } from './lexer'
+import { describeDiagnostics } from './test-utils'
+
+function lex(source: string) {
+  const diagnostics: Diagnostic[] = []
+  const tokens = tokenize(source, diagnostics)
+  return { tokens, errors: describeDiagnostics(source, diagnostics) }
+}
+
+test('splits a statement into tokens with their positions', () => {
+  expect(lex('out[0] = 0.5;').tokens).toEqual([
+    { kind: 'name', text: 'out', span: { start: 0, end: 3 } },
+    { kind: 'symbol', text: '[', span: { start: 3, end: 4 } },
+    { kind: 'number', text: '0', span: { start: 4, end: 5 } },
+    { kind: 'symbol', text: ']', span: { start: 5, end: 6 } },
+    { kind: 'symbol', text: '=', span: { start: 7, end: 8 } },
+    { kind: 'number', text: '0.5', span: { start: 9, end: 12 } },
+    { kind: 'symbol', text: ';', span: { start: 12, end: 13 } },
+    { kind: 'end', text: '', span: { start: 13, end: 13 } },
+  ])
+})
+
+test('skips white space and comments', () => {
+  const { tokens, errors } = lex('// é * 1\r\n\ta // b\n//\n\u00a0* // c')
+  expect(tokens.map(({ text }) => text)).toEqual(['a', '*', ''])
+  expect(errors).toEqual([])
+})
+
+test('has only an end in an empty source', () => {
+  const end: Token[] = [{ kind: 'end', text: '', span: { start: 0, end: 0 } }]
+  expect(lex('').tokens).toEqual(end)
+  expect(lex(' // nothing\n').tokens).toEqual(end)
+})
+
+test.each(['0', '12', '0.5', '.5', '1.', '1e3', '1E+3', '2.5e-3', '.5e1'])('reads the number %s', (text) => {
+  const { tokens, errors } = lex(text)
+  expect(tokens[0]).toEqual({ kind: 'number', text, span: { start: 0, end: text.length } })
+  expect(tokens).toHaveLength(2)
+  expect(errors).toEqual([])
+})
+
+test.each(['1.2.3', '4x', '0x10', '1_000', '1e', '1..2', '.5.'])('rejects the number %s', (text) => {
+  expect(lex(`a ${text};`).errors).toEqual([`error 1:3 [${text}] Invalid number "${text}"`])
+})
+
+test('rejects numbers that f64 cannot hold', () => {
+  expect(lex('1e308').errors).toEqual([])
+  expect(lex('1e309').errors).toEqual(['error 1:1 [1e309] Number is too large'])
+})
+
+test('reports every unexpected character and goes on', () => {
+  const { tokens, errors } = lex('a ?\n 🎵 /* b')
+  expect(errors).toEqual([
+    'error 1:3 [?] Unexpected character "?"',
+    'error 2:2 [🎵] Unexpected character "🎵"',
+    'error 2:5 [/] Unexpected character "/"',
+  ])
+  expect(tokens.map(({ text }) => text)).toEqual(['a', '*', 'b', ''])
+})
