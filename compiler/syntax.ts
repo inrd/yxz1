@@ -1,0 +1,37 @@
+import type { Span } from './diagnostics'
+
+/** The syntax tree. Says how the source is written, not whether it makes sense. */
+export interface Program {
+  statements: Assignment[]
+}
+
+export interface Assignment {
+  kind: 'assignment'
+  target: Reference
+  value: Expression
+  span: Span
+}
+
+export type Expression = NumberLiteral | Reference | BinaryExpression
+
+export interface NumberLiteral {
+  kind: 'number'
+  value: number
+  span: Span
+}
+
+/** A name, with the index in brackets if there is one. */
+export interface Reference {
+  kind: 'reference'
+  name: string
+  index: NumberLiteral | null
+  span: Span
+}
+
+export interface BinaryExpression {
+  kind: 'binary'
+  operator: '*'
+  left: Expression
+  right: Expression
+  span: Span
+}
