@@ -49,6 +49,8 @@ export function check(program: Program, diagnostics: Diagnostic[]): IrPatch {
         return { kind: 'constant', type: 'sample', value: expression.value }
       case 'reference':
         return checkRead(expression)
+      case 'negate':
+        return { kind: 'negate', type: 'sample', operand: checkExpression(expression.operand) }
       case 'binary': {
         const left = checkExpression(expression.left)
         const right = checkExpression(expression.right)

@@ -18,6 +18,8 @@ function show(expression: Expression): string {
       return String(expression.value)
     case 'reference':
       return expression.index ? `${expression.name}[${expression.index.value}]` : expression.name
+    case 'negate':
+      return `(-${show(expression.operand)})`
     case 'binary':
       return `(${show(expression.left)} ${expression.operator} ${show(expression.right)})`
   }
@@ -64,10 +66,31 @@ test.each([
   ['1 * 2 + 3', '((1 * 2) + 3)'],
   ['1 - 2 / 3 - 4 * 5 * 6 + 7', '(((1 - (2 / 3)) - ((4 * 5) * 6)) + 7)'],
   ['1 -1', '(1 - 1)'],
+  ['1 - (2 - 3)', '(1 - (2 - 3))'],
+  ['(1 + 2) * (3 - b)', '((1 + 2) * (3 - b))'],
+  ['((1)) / (2 * 3)', '(1 / (2 * 3))'],
+  ['-1 * b', '((-1) * b)'],
+  ['-1 - -b', '((-1) - (-b))'],
+  ['2 * -in[0] + 1', '((2 * (-in[0])) + 1)'],
+  ['-(1 + 2) / 3', '((-(1 + 2)) / 3)'],
+  ['- - 1', '(-(-1))'],
 ])('groups %s as %s', (source, grouped) => {
   const { program, errors } = parseSource(`a = ${source};`)
   expect(errors).toEqual([])
   expect(show(program.statements[0]!.value)).toBe(grouped)
+})
+
+test('includes parentheses in the spans around them', () => {
+  const source = 'a = (1 + 2) * -(b);'
+  const { value } = parseSource(source).program.statements[0]!
+  const text = ({ span }: Expression) => source.slice(span.start, span.end)
+  if (value.kind !== 'binary' || value.right.kind !== 'negate') throw new Error('Unexpected tree')
+  expect([value, value.left, value.right, value.right.operand].map(text)).toEqual([
+    '(1 + 2) * -(b)',
+    '1 + 2',
+    '-(b)',
+    'b',
+  ])
 })
 
 test('accepts no statements, and several on one line', () => {
@@ -85,6 +108,16 @@ describe('errors', () => {
     ['out[0] = 2 * * 3;', 'error 1:14 [*] Expected a value, found "*"'],
     ['out[0] = 1 + / 3;', 'error 1:14 [/] Expected a value, found "/"'],
     ['out[0] = 1 -;', 'error 1:13 [;] Expected a value, found ";"'],
+    ['out[0] = (1 + 2', 'error 1:16 [] Expected ")", found the end of the code'],
+    ['out[0] = (1 + 2;', 'error 1:16 [;] Expected ")", found ";"'],
+    ['out[0] = (1 2);', 'error 1:13 [2] Expected ")", found "2"'],
+    ['out[0] = ();', 'error 1:11 [)] Expected a value, found ")"'],
+    ['out[0] = 1);', 'error 1:11 [] Expected ";" at the end of the statement'],
+    ['out[0] = (1)\n', 'error 1:13 [] Expected ";" at the end of the statement'],
+    ['out[0] = -;', 'error 1:11 [;] Expected a value, found ";"'],
+    ['out[0] = +1;', 'error 1:10 [+] Expected a value, found "+"'],
+    ['(a) = 1;', 'error 1:1 [(] Expected a statement, found "("'],
+    ['out[-1] = 1;', 'error 1:5 [-] Expected a whole number, found "-"'],
     ['out[0] 1;', 'error 1:8 [1] Expected "=", found "1"'],
     ['out[0 = 1;', 'error 1:7 [=] Expected "]", found "="'],
     ['out[] = 1;', 'error 1:5 []] Expected a whole number, found "]"'],
@@ -109,7 +142,17 @@ describe('errors', () => {
     const longest = `a = 1${'*1+1'.repeat(500)};`
     expect(parseSource(longest + longest).errors).toEqual([])
     expect(parseSource(`a = 1${'*1'.repeat(100000)};`).errors).toEqual([
-      'error 1:2006 [*] Statement has more than 1000 operators',
+      'error 1:2006 [*] Statement has more than 1000 operators and parentheses',
+    ])
+  })
+
+  test.each([
+    ['parentheses', '(', 1005, '('],
+    ['minus signs', '-', 1005, '-'],
+    ['both, after operators', '1+1*-(', 1506, '+'],
+  ])('limit the nesting of %s', (_, opening, column, found) => {
+    expect(parseSource(`a = ${opening.repeat(100000)}`).errors).toEqual([
+      `error 1:${column} [${found}] Statement has more than 1000 operators and parentheses`,
     ])
   })
 })

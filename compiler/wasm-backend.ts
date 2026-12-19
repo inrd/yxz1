@@ -22,6 +22,7 @@ const types = {
     encodeConstant: (value: number) => [opcode.f64Const, ...encodeF64(value)],
     load: opcode.f64Load,
     store: opcode.f64Store,
+    negate: opcode.f64Neg,
     add: opcode.f64Add,
     subtract: opcode.f64Sub,
     multiply: opcode.f64Mul,
@@ -93,6 +94,10 @@ function generateExpression(expression: IrExpression, code: number[]): void {
     case 'input':
       generateAddress(local.in, expression.channel, code)
       code.push(type.load, ...sampleAccess)
+      break
+    case 'negate':
+      generateExpression(expression.operand, code)
+      code.push(type.negate)
       break
     case 'add':
     case 'subtract':

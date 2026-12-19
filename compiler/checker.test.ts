@@ -42,6 +42,14 @@ test.each([
   expect(ir.body[0]!.value).toMatchObject({ kind, left: { value: 1 }, right: { value: 2 } })
 })
 
+test('translates a minus sign to the IR', () => {
+  expect(checkSource('out[0] = -1;').ir.body[0]!.value).toEqual({
+    kind: 'negate',
+    type: 'sample',
+    operand: { kind: 'constant', type: 'sample', value: 1 },
+  })
+})
+
 test.each([
   ['', 0, 0],
   ['out[0] = 1;', 0, 1],

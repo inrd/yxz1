@@ -1,6 +1,9 @@
 import type { Span } from './diagnostics'
 
-/** The syntax tree. Says how the source is written, not whether it makes sense. */
+/**
+ * The syntax tree. Says how the source is written, not whether it makes sense.
+ * Parentheses only show in its shape. The span of what they enclose excludes them.
+ */
 export interface Program {
   statements: Assignment[]
 }
@@ -12,7 +15,7 @@ export interface Assignment {
   span: Span
 }
 
-export type Expression = NumberLiteral | Reference | BinaryExpression
+export type Expression = NumberLiteral | Reference | NegateExpression | BinaryExpression
 
 export interface NumberLiteral {
   kind: 'number'
@@ -25,6 +28,12 @@ export interface Reference {
   kind: 'reference'
   name: string
   index: NumberLiteral | null
+  span: Span
+}
+
+export interface NegateExpression {
+  kind: 'negate'
+  operand: Expression
   span: Span
 }
 

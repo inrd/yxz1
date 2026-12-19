@@ -13,7 +13,7 @@ const pattern = new RegExp(
     /(?<number>(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?(?![\w.]))/,
     /(?<invalidNumber>\.?\d[\w.]*)/,
     /(?<name>[A-Za-z_]\w*)/,
-    /(?<symbol>[=+\-*/;[\]])/,
+    /(?<symbol>[=+\-*/;()[\]])/,
     /(?<unexpected>.)/,
   ]
     .map(({ source }) => source)

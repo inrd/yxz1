@@ -34,6 +34,10 @@ const patches = {
     operation('divide', input(0), constant(0)),
     operation('divide', constant(0), constant(0)),
   ]),
+  negation: createPatch(1, [
+    { kind: 'negate', type: 'sample', operand: input(0) },
+    { kind: 'negate', type: 'sample', operand: constant(0) },
+  ]),
   wide: createPatch(32, Array.from({ length: 32 }, (_, channel) => input(31 - channel))),
 }
 
@@ -78,6 +82,8 @@ describe.each(Object.entries(patches))('%s patch', (_, patch) => {
           return expression.value
         case 'input':
           return inputs[expression.channel]![i]!
+        case 'negate':
+          return -evaluate(expression.operand, i)
         case 'add':
           return evaluate(expression.left, i) + evaluate(expression.right, i)
         case 'subtract':

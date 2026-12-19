@@ -24,6 +24,8 @@ export interface IrStatement {
 export type IrExpression =
   | { kind: 'constant'; type: IrType; value: number }
   | { kind: 'input'; type: IrType; channel: number }
+  /** Flips the sign, even of zero, unlike a subtraction from zero. */
+  | { kind: 'negate'; type: IrType; operand: IrExpression }
   | { kind: IrOperation; type: IrType; left: IrExpression; right: IrExpression }
 
 /** IEEE arithmetic: dividing by zero gives an infinity or NaN. */

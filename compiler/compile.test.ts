@@ -43,6 +43,27 @@ describe('a compiled patch', () => {
     ])
   })
 
+  test('follows parentheses', () => {
+    expect(run('out[0] = (in[0] + in[1]) * 0.5; out[1] = 1 - (2 - 3);')).toEqual([
+      Array.from(left, (sample, i) => (sample + right[i]!) * 0.5),
+      constant(2),
+    ])
+  })
+
+  test('negates, zero included', () => {
+    expect(run('out[0] = -in[0]; out[1] = -1 * in[0]; out[2] = 1 - -in[0];')).toEqual([
+      Array.from(left, (sample) => -sample),
+      Array.from(left, (sample) => -1 * sample),
+      Array.from(left, (sample) => 1 + sample),
+    ])
+    expect(run('out[0] = -0; out[1] = 1 / -0; out[2] = 0 - 0; out[3] = -1 * 0;')).toEqual([
+      constant(-0),
+      constant(-Infinity),
+      constant(0),
+      constant(-0),
+    ])
+  })
+
   test('routes channels', () => {
     expect(run('out[0] = in[1];\nout[1] = in[0];')).toEqual([Array.from(right), Array.from(left)])
   })
@@ -55,6 +76,12 @@ describe('a compiled patch', () => {
     expect(run('out[2] = 1;')).toEqual([silence, silence, constant(1)])
     expect(run('')).toEqual([])
     expect(run('// nothing')).toEqual([])
+  })
+
+  test('can be deeply nested', () => {
+    expect(run(`out[0] = ${'('.repeat(1000)}1${')'.repeat(1000)};`)).toEqual([constant(1)])
+    expect(run(`out[0] = ${'-'.repeat(999)}1;`)).toEqual([constant(-1)])
+    expect(run(`out[0] = ${'1+('.repeat(500)}1${')'.repeat(500)};`)).toEqual([constant(501)])
   })
 
   test('can be long', () => {
@@ -75,7 +102,7 @@ describe('errors', () => {
   })
 
   test('never throw, whatever the source', () => {
-    const pieces = ['out', 'in', '[', ']', '0', '31', '1e999', '=', '*', '+', '-', '/', ';', '\n', '//', '\ud800', '🎵', ' ']
+    const pieces = ['out', 'in', '[', ']', '0', '31', '1e999', '=', '*', '+', '-', '/', '(', ')', ';', '\n', '//', '\ud800', '🎵', ' ']
     let seed = 1
     for (let i = 0; i < 20000; i++) {
       let source = ''

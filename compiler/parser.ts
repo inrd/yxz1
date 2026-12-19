@@ -2,7 +2,10 @@ import { createError, type Diagnostic, type Span } from './diagnostics'
 import type { Token } from './lexer'
 import type { Assignment, BinaryOperator, Expression, NumberLiteral, Program, Reference } from './syntax'
 
-/** Keeps the tree shallow enough for the later stages to recurse through it. */
+/**
+ * Keeps statements shallow enough for the parser and the later stages to recurse
+ * through them. Opening parentheses count as operators, because they nest too.
+ */
 const maxOperators = 1000
 
 /** Operators with a higher precedence bind tighter. */
@@ -48,15 +51,16 @@ class Parser {
     const target = this.parseReference()
     this.expectSymbol('=')
     const value = this.parseExpression()
-    const end = value.span.end
+    const { end } = this.spanFrom(target.span)
     // Reported where the semicolon belongs, which can be lines before the next token.
     if (!this.isSymbol(';')) this.fail('Expected ";" at the end of the statement', { start: end, end })
-    const semicolon = this.advance()
-    return { kind: 'assignment', target, value, span: join(target.span, semicolon.span) }
+    this.advance()
+    return { kind: 'assignment', target, value, span: this.spanFrom(target.span) }
   }
 
   /** Stops at the first operator below the minimum precedence, and leaves it to the caller. */
   private parseExpression(minPrecedence = 1): Expression {
+    const start = this.current.span
     let left = this.parseOperand()
     while (true) {
       const operator = this.current.text
@@ -64,14 +68,30 @@ class Parser {
       this.advanceOperator()
       // Operators of the same precedence are left to this loop, which groups them from the left.
       const right = this.parseExpression(precedences[operator] + 1)
-      left = { kind: 'binary', operator, left, right, span: join(left.span, right.span) }
+      left = { kind: 'binary', operator, left, right, span: this.spanFrom(start) }
     }
   }
 
   private parseOperand(): Expression {
     if (this.current.kind === 'number') return this.parseNumber()
     if (this.current.kind === 'name') return this.parseReference()
+    if (this.isSymbol('-')) return this.parseNegation()
+    if (this.isSymbol('(')) return this.parseGroup()
     return this.failExpected('a value')
+  }
+
+  private parseNegation(): Expression {
+    const start = this.current.span
+    this.advanceOperator()
+    const operand = this.parseOperand()
+    return { kind: 'negate', operand, span: this.spanFrom(start) }
+  }
+
+  private parseGroup(): Expression {
+    this.advanceOperator()
+    const expression = this.parseExpression()
+    this.expectSymbol(')')
+    return expression
   }
 
   private parseNumber(): NumberLiteral {
@@ -85,12 +105,17 @@ class Parser {
     this.advance()
     if (!/^\d+$/.test(this.current.text)) this.failExpected('a whole number')
     const index = this.parseNumber()
-    const bracket = this.expectSymbol(']')
-    return { kind: 'reference', name, index, span: join(span, bracket.span) }
+    this.expectSymbol(']')
+    return { kind: 'reference', name, index, span: this.spanFrom(span) }
   }
 
   private get current(): Token {
     return this.tokens[this.position]!
+  }
+
+  /** From the start of one span to the end of the last token that was read. */
+  private spanFrom({ start }: Span): Span {
+    return { start, end: this.tokens[this.position - 1]!.span.end }
   }
 
   private isSymbol(text: string): boolean {
@@ -107,7 +132,7 @@ class Parser {
   private advanceOperator(): void {
     const { span } = this.advance()
     if (++this.operators > maxOperators) {
-      this.fail(`Statement has more than ${maxOperators} operators`, span)
+      this.fail(`Statement has more than ${maxOperators} operators and parentheses`, span)
     }
   }
 
@@ -133,8 +158,4 @@ class Parser {
 
 function isBinaryOperator(text: string): text is BinaryOperator {
   return Object.hasOwn(precedences, text)
-}
-
-function join(first: Span, last: Span): Span {
-  return { start: first.start, end: last.end }
 }
