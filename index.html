@@ -44,8 +44,15 @@
       <label for="code">Patch</label>
       <br />
       <textarea id="code" rows="12" cols="80" spellcheck="false" autocapitalize="off">
-// Plays the input at half its level.
-out[0] = in[0] * 0.5;
+const cutoff = createParam(20, 20000, 1000);
+const z = createZbuf();
+
+const w = 2 * pi * cutoff / samplerate;
+const g = w / (1 + w);
+
+const y = z.read() + g * (in[0] - z.read());
+z.write(y);
+out[0] = y;
 </textarea>
       <br />
       <button id="compile" disabled>Compile (Ctrl/Cmd+Enter)</button>
