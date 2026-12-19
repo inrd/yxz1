@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { WasmPatch } from '../engine/patch'
+import type { PatchExports } from '../runtime/abi'
 import { compile } from './compile'
 import { describeDiagnostics } from './test-utils'
 
@@ -144,6 +145,95 @@ describe('a compiled patch', () => {
   })
 })
 
+describe('the params of a compiled patch', () => {
+  const source = `
+    const gain = createParam(0, 2, 0.5);
+    const offset = createParam(-3, -1, -2);
+    out[0] = in[0] * gain;
+    out[1] = offset;
+    out[2] = samplerate;`
+
+  /** Sets params before the first block or between blocks. Returns what a block plays. */
+  function start(initial: Array<[number, number]> = []) {
+    const { patch, diagnostics } = compile(source)
+    expect(diagnostics).toEqual([])
+    const module = new WebAssembly.Module(patch!.bytes)
+    const instance = new WasmPatch({ module, channels: patch!.channels }, 44100, blockSize, initial)
+    const play = () => instance.process([left]).map((samples) => Array.from(samples))
+    return { instance, play }
+  }
+  const expected = (gain: number, offset: number) => [
+    Array.from(left, (sample) => sample * gain),
+    constant(offset),
+    constant(44100),
+  ]
+
+  test('are described next to the module', () => {
+    expect(compile(source).patch!.params).toEqual([
+      { id: 0, name: 'gain', min: 0, max: 2, default: 0.5 },
+      { id: 1, name: 'offset', min: -3, max: -1, default: -2 },
+    ])
+    expect(compile('out[0] = 1;').patch!.params).toEqual([])
+  })
+
+  test('start at their defaults, or at the values given', () => {
+    expect(start().play()).toEqual(expected(0.5, -2))
+    expect(start([[1, -1.5]]).play()).toEqual(expected(0.5, -1.5))
+    expect(start([[0, 100], [1, NaN]]).play()).toEqual(expected(2, -2))
+  })
+
+  test('change between blocks', () => {
+    const { instance, play } = start()
+    play()
+    instance.setParam(0, 0.1)
+    expect(play()).toEqual(expected(0.1, -2))
+    instance.setParam(1, -1.25)
+    expect(play()).toEqual(expected(0.1, -1.25))
+  })
+
+  test.each([
+    [0, 2, 2],
+    [0, 0, 0],
+    [0, 2.1, 2],
+    [0, -0.1, 0],
+    [0, Infinity, 2],
+    [0, -Infinity, 0],
+    [1, 0, -1],
+    [1, -4, -3],
+  ])('are limited to their range: param %d set to %d becomes %d', (id, value, limited) => {
+    const { instance, play } = start()
+    instance.setParam(id, value)
+    expect(play()).toEqual(id === 0 ? expected(limited, -2) : expected(0.5, limited))
+  })
+
+  test('ignore NaN and unknown ids', () => {
+    const { instance, play } = start([[0, 1.5]])
+    instance.setParam(0, NaN)
+    instance.setParam(1, NaN)
+    for (const id of [-1, 2, 1000, -2147483648]) instance.setParam(id, 1)
+    expect(play()).toEqual(expected(1.5, -2))
+  })
+
+  test('keep their values over a reset, like the sample rate, and go back to the defaults with init', () => {
+    const module = new WebAssembly.Module(compile(source).patch!.bytes)
+    const patch = new WebAssembly.Instance(module).exports as unknown as PatchExports
+    patch.memory.grow(1)
+    const outputs = () => {
+      patch.process(0, 8, 1)
+      return Array.from(new Float64Array(patch.memory.buffer, 8, 3))
+    }
+    patch.init(44100)
+    patch.setParam(0, 2)
+    patch.setParam(1, -3)
+    new Float64Array(patch.memory.buffer)[0] = 1
+    expect(outputs()).toEqual([2, -3, 44100])
+    patch.reset()
+    expect(outputs()).toEqual([2, -3, 44100])
+    patch.init(48000)
+    expect(outputs()).toEqual([0.5, -2, 48000])
+  })
+})
+
 test('a warning does not keep a patch from compiling', () => {
   const source = 'let a = 1;\nout[0] = 1;'
   const { patch, diagnostics } = compile(source)
@@ -165,13 +255,13 @@ describe('errors', () => {
   test('never throw, however deep the nesting of brackets', () => {
     const nested = (depth: number) => `out[0] = ${'in['.repeat(depth)}0${']'.repeat(depth)};`
     const tooDeep = 'Statement has more than 1000 operators, parentheses and brackets'
-    const notConstant = 'A channel has to be constant, so it cannot depend on inputs, "samplerate" or "let" variables'
+    const notConstant = 'A channel has to be constant, so it cannot depend on inputs, params, "samplerate" or "let" variables'
     expect(compile(nested(999)).diagnostics.map(({ message }) => message)).toEqual([notConstant])
     expect(compile(nested(100000)).diagnostics.map(({ message }) => message)).toEqual([tooDeep])
   })
 
   test('never throw, whatever the source', () => {
-    const pieces = ['out', 'in', '[', ']', '0', '31', '1e999', '=', '*', '+', '-', '/', '(', ')', ',', 'let', 'const', 'a', 'pi', 'samplerate', ';', '\n', '//', '\ud800', '🎵', ' ']
+    const pieces = ['out', 'in', '[', ']', '0', '31', '1e999', '=', '*', '+', '-', '/', '(', ')', ',', 'let', 'const', 'a', 'pi', 'samplerate', 'createParam', 'createParam(0, 1, 0)', ';', '\n', '//', '\ud800', '🎵', ' ']
     let seed = 1
     for (let i = 0; i < 20000; i++) {
       let source = ''

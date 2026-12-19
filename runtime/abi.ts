@@ -10,12 +10,12 @@
  */
 export interface PatchExports {
   memory: WebAssembly.Memory
-  /** Called once, before anything else. Sets parameters to their defaults. */
+  /** Called once, before anything else. Sets the params to their defaults. */
   init(sampleRate: number): void
   process(inPtr: number, outPtr: number, n: number): void
-  /** Unknown ids are ignored. */
+  /** Unknown ids are ignored. Compiled patches also ignore NaN and limit the value to the param's range. */
   setParam(id: number, value: number): void
-  /** Clears the signal state and keeps the parameters. */
+  /** Clears the signal state and keeps the params. */
   reset(): void
 }
 
@@ -26,6 +26,21 @@ export interface PatchExports {
 export interface ChannelCounts {
   inputs: number
   outputs: number
+}
+
+/**
+ * A value that can be set from outside while the patch runs. All numbers are
+ * finite, `min` is below `max` and `default` within them. Travels next to the
+ * module too.
+ */
+export interface ParamInfo {
+  /** What `setParam` takes. Counted from 0 in the order of the source, so another patch may use it for another param. */
+  id: number
+  /** Unique within the patch. */
+  name: string
+  min: number
+  max: number
+  default: number
 }
 
 const functionNames = ['init', 'process', 'setParam', 'reset'] as const

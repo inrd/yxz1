@@ -1,3 +1,4 @@
+import type { ParamInfo } from '../runtime/abi'
 import { evaluateConstant } from './constants'
 import { createError, createWarning, hasErrors, type Diagnostic, type Span } from './diagnostics'
 import type { IrExpression, IrPatch, IrStatement, IrType } from './ir'
@@ -18,13 +19,13 @@ const languageValues = new Map<string, IrExpression>([
   ['samplerate', { kind: 'sampleRate', type: 'sample' }],
 ])
 
-const languageNames = new Set(['in', 'out', ...languageValues.keys()])
+const languageNames = new Set(['in', 'out', 'createParam', ...languageValues.keys()])
 
-type VariableContent = Extract<IrExpression, { kind: 'constant' | 'local' }>
+type VariableContent = Extract<IrExpression, { kind: 'constant' | 'param' | 'local' }>
 
 interface Variable {
   keyword: Declaration['keyword']
-  /** What reading it gives: its value if that is constant, otherwise its local. Null if the value has an error. */
+  /** What reading it gives: its value if that is constant, otherwise its param or local. Null if the value has an error. */
   content: VariableContent | null
 }
 
@@ -35,6 +36,7 @@ interface Variable {
 export function check(program: Program, diagnostics: Diagnostic[]): IrPatch {
   const channels = { inputs: 0, outputs: 0 }
   const assignedOutputs = new Set<number>()
+  const params: ParamInfo[] = []
   const locals: IrType[] = []
   const body: IrStatement[] = []
   /** The variables declared so far, by name. */
@@ -60,7 +62,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): IrPatch {
     if (!checkedIndex) return null
     const channel = evaluateConstant(checkedIndex)
     if (channel === null) {
-      report('A channel has to be constant, so it cannot depend on inputs, "samplerate" or "let" variables', index.span)
+      report('A channel has to be constant, so it cannot depend on inputs, params, "samplerate" or "let" variables', index.span)
       return null
     }
     if (!Number.isInteger(channel) || channel < 0 || channel >= maxChannels) {
@@ -92,6 +94,10 @@ export function check(program: Program, diagnostics: Diagnostic[]): IrPatch {
       return null
     }
     const variable = checkVariable(target)
+    if (variable?.content?.kind === 'param') {
+      report(`"${target.name}" is a param, so it cannot be assigned`, target.span)
+      return null
+    }
     if (variable?.keyword === 'const') {
       report(`"${target.name}" is declared with const, so it cannot be assigned again`, target.span)
       return null
@@ -108,8 +114,64 @@ export function check(program: Program, diagnostics: Diagnostic[]): IrPatch {
       report(`A patch can have up to ${maxVariables} variables`, nameSpan)
     }
     // Before the variable exists, because its own value cannot use it.
+    const content = checkDeclaredValue(keyword, name, value)
+    variables.set(name, { keyword, content })
+  }
+
+  function checkDeclaredValue(
+    keyword: Declaration['keyword'],
+    name: string,
+    value: Expression,
+  ): VariableContent | null {
+    if (value.kind === 'call' && value.name === 'createParam') return checkParam(name, value)
     const checkedValue = checkExpression(value)
-    variables.set(name, { keyword, content: checkedValue && createContent(keyword, checkedValue) })
+    return checkedValue && createContent(keyword, checkedValue)
+  }
+
+  /** Null if there was an error. */
+  function checkParam(name: string, { args, span }: Call): VariableContent | null {
+    const [min, max, initial] = args
+    if (!min || !max || !initial || args.length > 3) {
+      report(`"createParam" takes the minimum, the maximum and the default, as in "${paramExample}"`, span)
+      args.forEach(checkExpression)
+      return null
+    }
+    const values = args.map(checkParamValue)
+    if (!values.every((value) => value !== null)) return null
+    const [minValue, maxValue, defaultValue] = values as [number, number, number]
+    if (minValue >= maxValue) {
+      report(
+        `The minimum of a param has to be less than its maximum, but ${minValue} is not less than ${maxValue}`,
+        { start: min.span.start, end: max.span.end },
+      )
+      return null
+    }
+    if (defaultValue < minValue || defaultValue > maxValue) {
+      report(`The default of a param has to be from ${minValue} to ${maxValue}, not ${defaultValue}`, initial.span)
+      return null
+    }
+    const id = params.length
+    params.push({ id, name, min: minValue, max: maxValue, default: defaultValue })
+    return { kind: 'param', type: 'sample', param: id }
+  }
+
+  /** Null if there was an error. */
+  function checkParamValue(expression: Expression): number | null {
+    const checked = checkExpression(expression)
+    if (!checked) return null
+    const value = evaluateConstant(checked)
+    if (value === null) {
+      report(
+        'The values for "createParam" have to be constant, so they cannot depend on inputs, params, "samplerate" or "let" variables',
+        expression.span,
+      )
+      return null
+    }
+    if (!Number.isFinite(value)) {
+      report(`The values for "createParam" have to be finite, not ${value}`, expression.span)
+      return null
+    }
+    return value
   }
 
   function createContent(keyword: Declaration['keyword'], value: IrExpression): VariableContent {
@@ -168,8 +230,12 @@ export function check(program: Program, diagnostics: Diagnostic[]): IrPatch {
   }
 
   function checkCall({ name, args, span }: Call): null {
-    const known = languageNames.has(name) || declaredNames.has(name)
-    report(known ? `"${name}" is not a function` : `Unknown function "${name}"`, span)
+    if (name === 'createParam') {
+      report(`"createParam" has to be the whole value of a declaration, as in "${paramExample}"`, span)
+    } else {
+      const known = languageNames.has(name) || declaredNames.has(name)
+      report(known ? `"${name}" is not a function` : `Unknown function "${name}"`, span)
+    }
     args.forEach(checkExpression)
     return null
   }
@@ -195,6 +261,9 @@ export function check(program: Program, diagnostics: Diagnostic[]): IrPatch {
         channels.inputs = Math.max(channels.inputs, channel + 1)
         return { kind: 'input', type: 'sample', channel }
       }
+      case 'createParam':
+        report(`"createParam" has to be called, as in "${paramExample}"`, reference.span)
+        return null
       default: {
         const languageValue = languageValues.get(reference.name)
         if (!languageValue) return checkVariable(reference)?.content ?? null
@@ -213,7 +282,9 @@ export function check(program: Program, diagnostics: Diagnostic[]): IrPatch {
   for (let channel = 0; channel < channels.outputs; channel++) {
     if (!assignedOutputs.has(channel)) body.push({ kind: 'setOutput', channel, value: silence })
   }
-  return { channels, body, locals }
+  return { channels, params, body, locals }
 }
+
+const paramExample = 'const gain = createParam(0, 1, 0.5);'
 
 const silence: IrExpression = { kind: 'constant', type: 'sample', value: 0 }

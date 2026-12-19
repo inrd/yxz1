@@ -20,6 +20,7 @@ const operation = (kind: IrOperation, left: IrExpression, right: IrExpression): 
 function createPatch(inputs: number, values: IrExpression[]): IrPatch {
   return {
     channels: { inputs, outputs: values.length },
+    params: [],
     locals: [],
     body: values.map((value, channel) => ({ kind: 'setOutput', channel, value })),
   }
@@ -89,6 +90,7 @@ describe.each(Object.entries(patches))('%s patch', (_, patch) => {
           return inputs[expression.channel]![i]!
         case 'sampleRate':
           return 48000
+        case 'param':
         case 'local':
           throw new Error('Not in these patches')
         case 'negate':
@@ -122,6 +124,7 @@ test('keeps the locals of a patch apart from its own', () => {
   const local = (local: number): IrExpression => ({ kind: 'local', type: 'sample', local })
   const patch: IrPatch = {
     channels: { inputs: 0, outputs: count },
+    params: [],
     locals: Array.from({ length: count }, () => 'sample'),
     body: [
       ...Array.from({ length: count }, (_, i) => ({ kind: 'setLocal', local: i, value: constant(i) }) as const),
@@ -133,6 +136,23 @@ test('keeps the locals of a patch apart from its own', () => {
   expect(outputs.map((samples) => [samples[0], samples.at(-1)])).toEqual(
     Array.from({ length: count }, (_, i) => [i, i]),
   )
+})
+
+test('keeps many params apart', () => {
+  // Past 127, the index of a global takes two bytes. Past 63, so does the id.
+  const ids = Array.from({ length: 200 }, (_, id) => id)
+  const patch: IrPatch = {
+    channels: { inputs: 0, outputs: ids.length },
+    params: ids.map((id) => ({ id, name: `p${id}`, min: 0, max: 1000, default: id })),
+    locals: [],
+    body: ids.map((id) => ({ kind: 'setOutput', channel: id, value: { kind: 'param', type: 'sample', param: id } })),
+  }
+  const module = new WebAssembly.Module(generateWasm(patch))
+  const instance = new WasmPatch({ module, channels: patch.channels }, 48000, blockSize)
+  const play = () => instance.process([]).map((samples) => samples[0])
+  expect(play()).toEqual(ids)
+  for (const id of ids) instance.setParam(id, 999 - id)
+  expect(play()).toEqual(ids.map((id) => 999 - id))
 })
 
 test('encodes integers as LEB128', () => {

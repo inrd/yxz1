@@ -96,7 +96,36 @@ Only the name is fixed, not the value: `quiet` is different for every sample. Us
 
 Variables are computed anew for every sample and keep nothing from one sample to the next.
 
-A variable has to be declared before the statements that use it, and only once. Names consist of letters, digits and underscores, and cannot start with a digit. Upper and lower case differ. `in`, `out`, `pi`, `samplerate`, `let` and `const` are taken by the language. A patch can have up to 10000 variables, whichever way they are declared.
+A variable has to be declared before the statements that use it, and only once. Names consist of letters, digits and underscores, and cannot start with a digit. Upper and lower case differ. `in`, `out`, `pi`, `samplerate`, `createParam`, `let` and `const` are taken by the language. A patch can have up to 10000 variables, whichever way they are declared.
+
+## Params
+
+A param is a number that can be changed from outside while the patch plays. `createParam` takes its minimum, its maximum and its default:
+
+```c
+const gain = createParam(0, 1, 0.5);
+out[0] = in[0] * gain;
+```
+
+The param takes the name of the variable, `gain` here, and reads as a number in the statements after it. It starts at the default and never leaves its range: a value below the minimum becomes the minimum, and one above the maximum becomes the maximum.
+
+Names that start with `create` stand for what happens once, when the patch starts, and not on every sample. Therefore:
+
+- `createParam` can only be the whole value of a `const` or `let`, not a part of an expression.
+- The minimum, the maximum and the default have to be finite [constant expressions](#constant-expressions). The minimum has to be less than the maximum, and the default has to lie within the range.
+- A param cannot be assigned, not even if it is declared with `let`. To compute something from it, declare another variable:
+
+  ```c
+  const LIMIT = 2;
+  const width = createParam(0, LIMIT, LIMIT / 2);
+
+  const mono = (in[0] + in[1]) * 0.5;
+  const side = (in[0] - in[1]) * 0.5 * width;
+  out[0] = mono + side;
+  out[1] = mono - side;
+  ```
+
+A change applies at once, without smoothing. Such a jump can be heard: changing a gain while a sound plays may crackle.
 
 ## Pi and the sample rate
 
@@ -125,7 +154,7 @@ out[LEFT] = in[RIGHT];
 out[LEFT + 1] = in[RIGHT];
 ```
 
-A name declared with `let` is never constant, not even if it is assigned only once. Neither is `samplerate`, because it is only known when the patch starts. The same goes for a `const` that depends on an input, on `samplerate` or on a `let` variable, like `quiet` [above](#variables).
+A name declared with `let` is never constant, not even if it is assigned only once. Neither is `samplerate`, because it is only known when the patch starts. The same goes for a [param](#params), and for a `const` that depends on an input, a param, `samplerate` or on a `let` variable, like `quiet` [above](#variables).
 
 ## Loud output
 

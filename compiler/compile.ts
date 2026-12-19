@@ -1,4 +1,4 @@
-import type { ChannelCounts } from '../runtime/abi'
+import type { ChannelCounts, ParamInfo } from '../runtime/abi'
 import { check } from './checker'
 import { hasErrors, type Diagnostic } from './diagnostics'
 import { tokenize } from './lexer'
@@ -9,6 +9,7 @@ export interface CompiledPatch {
   /** A WebAssembly module with the interface in `runtime/abi.ts`. */
   bytes: Uint8Array<ArrayBuffer>
   channels: ChannelCounts
+  params: ParamInfo[]
 }
 
 export interface CompileResult {
@@ -27,5 +28,5 @@ export function compile(source: string): CompileResult {
   if (hasErrors(diagnostics)) return { patch: null, diagnostics }
   const ir = check(program, diagnostics)
   if (hasErrors(diagnostics)) return { patch: null, diagnostics }
-  return { patch: { bytes: generateWasm(ir), channels: ir.channels }, diagnostics }
+  return { patch: { bytes: generateWasm(ir), channels: ir.channels, params: ir.params }, diagnostics }
 }

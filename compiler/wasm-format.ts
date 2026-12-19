@@ -10,9 +10,11 @@ export const exportKind = { function: 0x00, memory: 0x02 } as const
 export const opcode = {
   block: 0x02,
   loop: 0x03,
+  if: 0x04,
   end: 0x0b,
   br: 0x0c,
   brIf: 0x0d,
+  return: 0x0f,
   localGet: 0x20,
   localSet: 0x21,
   globalGet: 0x23,
@@ -21,7 +23,9 @@ export const opcode = {
   f64Store: 0x39,
   i32Const: 0x41,
   f64Const: 0x44,
+  i32Eq: 0x46,
   i32LeS: 0x4c,
+  f64Ne: 0x62,
   i32Add: 0x6a,
   i32Mul: 0x6c,
   f64Neg: 0x9a,
@@ -29,6 +33,8 @@ export const opcode = {
   f64Sub: 0xa1,
   f64Mul: 0xa2,
   f64Div: 0xa3,
+  f64Min: 0xa4,
+  f64Max: 0xa5,
 } as const
 
 const sectionId = { type: 1, function: 3, memory: 5, global: 6, export: 7, code: 10 } as const

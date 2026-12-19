@@ -16,6 +16,7 @@ test('translates an assignment to the IR', () => {
   expect(diagnostics).toEqual([])
   expect(ir).toEqual({
     channels: { inputs: 1, outputs: 1 },
+    params: [],
     locals: [],
     body: [
       {
@@ -79,6 +80,40 @@ test('translates pi to a constant and samplerate to the sample rate', () => {
       },
     },
   ])
+})
+
+test.each(['let', 'const'])('turns a param declared with %s into metadata and a param in the IR', (keyword) => {
+  const { ir, diagnostics } = checkSource(
+    `const LOW = -2; ${keyword} a = createParam(LOW, 2 * pi, 1 / 2); const b = createParam(0, 1, 0); out[0] = b - a;`,
+  )
+  expect(diagnostics).toEqual([])
+  expect(ir.params).toEqual([
+    { id: 0, name: 'a', min: -2, max: 2 * Math.PI, default: 0.5 },
+    { id: 1, name: 'b', min: 0, max: 1, default: 0 },
+  ])
+  expect(ir.locals).toEqual([])
+  expect(ir.body).toEqual([
+    {
+      kind: 'setOutput',
+      channel: 0,
+      value: {
+        kind: 'subtract',
+        type: 'sample',
+        left: { kind: 'param', type: 'sample', param: 1 },
+        right: { kind: 'param', type: 'sample', param: 0 },
+      },
+    },
+  ])
+})
+
+test.each([
+  ['0, 1, 0', 0],
+  ['0, 1, 1', 1],
+  ['-3, -2, -2.5', -2.5],
+])('accepts a param with the values %s', (values, initial) => {
+  const { ir, diagnostics } = checkSource(`const a = createParam(${values}); out[0] = a;`)
+  expect(diagnostics).toEqual([])
+  expect(ir.params[0]!.default).toBe(initial)
 })
 
 test('keeps a const in a local if its value is not constant', () => {
@@ -165,13 +200,43 @@ describe('errors', () => {
     ['out[0] = samplerate[1];', 'error 1:10 [samplerate[1]] "samplerate" is a number, so it has no channels'],
     ['out[0] = Pi;', 'error 1:10 [Pi] Unknown name "Pi"'],
     ['out[pi] = 1;', 'error 1:5 [pi] A channel has to be a whole number from 0 to 31, not 3.141592653589793'],
-    ['const a = samplerate / samplerate;\nout[a] = 1;', 'error 2:5 [a] A channel has to be constant, so it cannot depend on inputs, "samplerate" or "let" variables'],
+    ['const a = samplerate / samplerate;\nout[a] = 1;', 'error 2:5 [a] A channel has to be constant, so it cannot depend on inputs, params, "samplerate" or "let" variables'],
     ['out[0] = 2 * gain(1);', 'error 1:14 [gain(1)] Unknown function "gain"'],
     ['out[0] = constructor();', 'error 1:10 [constructor()] Unknown function "constructor"'],
     ['out[f(0)] = 1;', 'error 1:5 [f(0)] Unknown function "f"'],
     ['out[0] = in(0);', 'error 1:10 [in(0)] "in" is not a function'],
     ['out[0] = 2 * pi(1);', 'error 1:14 [pi(1)] "pi" is not a function'],
     ['let a = 1; out[0] = a(2);', 'error 1:21 [a(2)] "a" is not a function'],
+    ['let createParam = 1;', 'error 1:5 [createParam] "createParam" is part of the language, so it cannot be declared'],
+    ['createParam = 1;', 'error 1:1 [createParam] "createParam" is part of the language, so it cannot be assigned'],
+    ['out[0] = createParam;', 'error 1:10 [createParam] "createParam" has to be called, as in "const gain = createParam(0, 1, 0.5);"'],
+    ['out[0] = createParam(0, 1, 0);', 'error 1:10 [createParam(0, 1, 0)] "createParam" has to be the whole value of a declaration, as in "const gain = createParam(0, 1, 0.5);"'],
+    ['const a = 2 * createParam(0, 1, 0); out[0] = a;', 'error 1:15 [createParam(0, 1, 0)] "createParam" has to be the whole value of a declaration, as in "const gain = createParam(0, 1, 0.5);"'],
+    ['const a = -createParam(0, 1, 0); out[0] = a;', 'error 1:12 [createParam(0, 1, 0)] "createParam" has to be the whole value of a declaration, as in "const gain = createParam(0, 1, 0.5);"'],
+    ['let a = 1; a = createParam(0, 1, 0); out[0] = a;', 'error 1:16 [createParam(0, 1, 0)] "createParam" has to be the whole value of a declaration, as in "const gain = createParam(0, 1, 0.5);"'],
+    ['const a = createParam(createParam(0, 1, 0), 1, 0); out[0] = a;', 'error 1:23 [createParam(0, 1, 0)] "createParam" has to be the whole value of a declaration, as in "const gain = createParam(0, 1, 0.5);"'],
+    ['const a = createParam(); out[0] = a;', 'error 1:11 [createParam()] "createParam" takes the minimum, the maximum and the default, as in "const gain = createParam(0, 1, 0.5);"'],
+    ['const a = createParam(0, 1); out[0] = a;', 'error 1:11 [createParam(0, 1)] "createParam" takes the minimum, the maximum and the default, as in "const gain = createParam(0, 1, 0.5);"'],
+    ['const a = createParam(0, 1, 0, 1); out[0] = a;', 'error 1:11 [createParam(0, 1, 0, 1)] "createParam" takes the minimum, the maximum and the default, as in "const gain = createParam(0, 1, 0.5);"'],
+    ['const a = createParam(0, 1, in[0]); out[0] = a;', 'error 1:29 [in[0]] The values for "createParam" have to be constant, so they cannot depend on inputs, params, "samplerate" or "let" variables'],
+    ['let b = 1; const a = createParam(b, 2, 2); out[0] = a;', 'error 1:34 [b] The values for "createParam" have to be constant, so they cannot depend on inputs, params, "samplerate" or "let" variables'],
+    ['const a = createParam(0, samplerate / 2, 0); out[0] = a;', 'error 1:26 [samplerate / 2] The values for "createParam" have to be constant, so they cannot depend on inputs, params, "samplerate" or "let" variables'],
+    ['const a = createParam(0, 1, 0); const b = createParam(0, 1, a); out[0] = b;', 'error 1:61 [a] The values for "createParam" have to be constant, so they cannot depend on inputs, params, "samplerate" or "let" variables'],
+    ['const a = createParam(0, 1 / 0, 0); out[0] = a;', 'error 1:26 [1 / 0] The values for "createParam" have to be finite, not Infinity'],
+    ['const a = createParam(0, 1, 0 / 0); out[0] = a;', 'error 1:29 [0 / 0] The values for "createParam" have to be finite, not NaN'],
+    ['const a = createParam(1, 1, 1); out[0] = a;', 'error 1:23 [1, 1] The minimum of a param has to be less than its maximum, but 1 is not less than 1'],
+    ['const a = createParam(2, -1, 5); out[0] = a;', 'error 1:23 [2, -1] The minimum of a param has to be less than its maximum, but 2 is not less than -1'],
+    ['const a = createParam(0, 1, 1.5); out[0] = a;', 'error 1:29 [1.5] The default of a param has to be from 0 to 1, not 1.5'],
+    ['const a = createParam(0, 1, -1); out[0] = a;', 'error 1:29 [-1] The default of a param has to be from 0 to 1, not -1'],
+    ['const a = createParam(0, 1, a); out[0] = a;', 'error 1:29 [a] "a" is used before its declaration'],
+    ['let a = createParam(0, 1, 0); a = 1; out[0] = a;', 'error 1:31 [a] "a" is a param, so it cannot be assigned'],
+    ['const a = createParam(0, 1, 0); a = 1; out[0] = a;', 'error 1:33 [a] "a" is a param, so it cannot be assigned'],
+    ['const a = createParam(0, 1, 0); out[a] = 1;', 'error 1:37 [a] A channel has to be constant, so it cannot depend on inputs, params, "samplerate" or "let" variables'],
+    ['const a = createParam(0, 1, 0); out[0] = a[0];', 'error 1:42 [a[0]] "a" is a variable, so it has no channels'],
+    ['const a = createParam(0, 1, 0); out[0] = a(1);', 'error 1:42 [a(1)] "a" is not a function'],
+    ['const a = createParam(0, 1, 0); const a = createParam(0, 1, 0); out[0] = a;', 'error 1:39 [a] "a" is already declared'],
+    ['const pi = createParam(0, 4, 3);', 'error 1:7 [pi] "pi" is part of the language, so it cannot be declared'],
+    ['const a = CreateParam(0, 1, 0); out[0] = a;', 'error 1:11 [CreateParam(0, 1, 0)] Unknown function "CreateParam"'],
     ['out[0] = constructor;', 'error 1:10 [constructor] Unknown name "constructor"'],
     ['out = 1;', 'error 1:1 [out] "out" needs a channel, as in "out[0]"'],
     ['out[0] = in;', 'error 1:10 [in] "in" needs a channel, as in "in[0]"'],
@@ -183,9 +248,9 @@ describe('errors', () => {
     ['out[1 / 0] = 1;', 'error 1:5 [1 / 0] A channel has to be a whole number from 0 to 31, not Infinity'],
     ['out[0] = in[-1 / 0];', 'error 1:13 [-1 / 0] A channel has to be a whole number from 0 to 31, not -Infinity'],
     ['const a = 0 / 0; out[a] = 1;', 'error 1:22 [a] A channel has to be a whole number from 0 to 31, not NaN'],
-    ['let a = 1;\nout[a] = 1;', 'error 2:5 [a] A channel has to be constant, so it cannot depend on inputs, "samplerate" or "let" variables'],
-    ['let a = 1; const b = a; out[0] = in[b * 0];', 'error 1:37 [b * 0] A channel has to be constant, so it cannot depend on inputs, "samplerate" or "let" variables'],
-    ['out[in[0]] = 1;', 'error 1:5 [in[0]] A channel has to be constant, so it cannot depend on inputs, "samplerate" or "let" variables'],
+    ['let a = 1;\nout[a] = 1;', 'error 2:5 [a] A channel has to be constant, so it cannot depend on inputs, params, "samplerate" or "let" variables'],
+    ['let a = 1; const b = a; out[0] = in[b * 0];', 'error 1:37 [b * 0] A channel has to be constant, so it cannot depend on inputs, params, "samplerate" or "let" variables'],
+    ['out[in[0]] = 1;', 'error 1:5 [in[0]] A channel has to be constant, so it cannot depend on inputs, params, "samplerate" or "let" variables'],
     ['out[out[0]] = 1;', 'error 1:5 [out[0]] Outputs cannot be read'],
     ['out[a] = 1; const a = 0;', 'error 1:5 [a] "a" is used before its declaration'],
     ['const a = 1; out[a[0]] = 1;', 'error 1:18 [a[0]] "a" is a variable, so it has no channels'],
@@ -212,6 +277,15 @@ describe('errors', () => {
       'error 1:13 [a] Unknown name "a"',
       'error 2:5 [0.5] A channel has to be a whole number from 0 to 31, not 0.5',
       'error 2:15 [-1] A channel has to be a whole number from 0 to 31, not -1',
+    ])
+  })
+
+  test('are reported for every value of a param, but not for what depends on it', () => {
+    const source = 'let a = createParam(b, in[0], 1 / 0);\na = 1;\nout[a] = a;'
+    expect(checkSource(source).diagnostics).toEqual([
+      'error 1:21 [b] Unknown name "b"',
+      'error 1:24 [in[0]] The values for "createParam" have to be constant, so they cannot depend on inputs, params, "samplerate" or "let" variables',
+      'error 1:31 [1 / 0] The values for "createParam" have to be finite, not Infinity',
     ])
   })
 
@@ -243,6 +317,7 @@ describe('warnings', () => {
     ['let a = 1; let b = 2; out[0] = 0;', ['warning 1:5 [a] "a" is never read', 'warning 1:16 [b] "b" is never read']],
     ['const a = 1;', ['warning 1:7 [a] "a" is never read']],
     ['const a = in[0];\nconst b = a;', ['warning 2:7 [b] "b" is never read']],
+    ['const a = createParam(0, 1, 0);', ['warning 1:7 [a] "a" is never read']],
     ['let a = 1; out[0] = -(2 * a);', []],
     ['let a = 1; a = a + 1;', []],
     ['const a = 1; out[a] = 1;', []],
