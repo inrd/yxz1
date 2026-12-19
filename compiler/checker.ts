@@ -1,3 +1,4 @@
+import { evaluateConstant } from './constants'
 import { createError, createWarning, hasErrors, type Diagnostic, type Span } from './diagnostics'
 import type { IrExpression, IrPatch, IrStatement, IrType } from './ir'
 import type { Assignment, Declaration, Expression, Program, Reference } from './syntax'
@@ -13,7 +14,8 @@ const operations = { '+': 'add', '-': 'subtract', '*': 'multiply', '/': 'divide'
 
 interface Variable {
   keyword: Declaration['keyword']
-  local: number
+  /** What reading it gives: its value if that is constant, otherwise its local. */
+  content: Extract<IrExpression, { kind: 'constant' | 'local' }>
 }
 
 /**
@@ -24,6 +26,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): IrPatch {
   const channels = { inputs: 0, outputs: 0 }
   const assignedOutputs = new Set<number>()
   const locals: IrType[] = []
+  const body: IrStatement[] = []
   /** The variables declared so far, by name. */
   const variables = new Map<string, Variable>()
   /** Every name that is declared anywhere, to tell one that comes too early from an unknown one. */
@@ -64,38 +67,49 @@ export function check(program: Program, diagnostics: Diagnostic[]): IrPatch {
     return variable
   }
 
-  function checkDeclaration({ keyword, name, nameSpan, value }: Declaration): IrStatement {
+  function checkDeclaration({ keyword, name, nameSpan, value }: Declaration): void {
     if (name === 'in' || name === 'out') {
       report(`"${name}" is part of the language, so it cannot be declared`, nameSpan)
     } else if (variables.has(name)) {
       report(`"${name}" is already declared`, nameSpan)
+    } else if (variables.size === maxVariables) {
+      report(`A patch can have up to ${maxVariables} variables`, nameSpan)
     }
-    if (locals.length === maxVariables) report(`A patch can have up to ${maxVariables} variables`, nameSpan)
     // Before the variable exists, because its own value cannot use it.
     const checkedValue = checkExpression(value)
+    const constant = keyword === 'const' ? evaluateConstant(checkedValue) : null
+    if (constant !== null) {
+      variables.set(name, { keyword, content: { kind: 'constant', type: 'sample', value: constant } })
+      return
+    }
     const local = locals.length
     locals.push('sample')
-    variables.set(name, { keyword, local })
-    return { kind: 'setLocal', local, value: checkedValue }
+    variables.set(name, { keyword, content: { kind: 'local', type: 'sample', local } })
+    body.push({ kind: 'setLocal', local, value: checkedValue })
   }
 
-  function checkAssignment({ target, value }: Assignment): IrStatement {
+  function checkAssignment({ target, value }: Assignment): void {
     switch (target.name) {
       case 'in':
         report('Inputs cannot be assigned', target.span)
-        return { kind: 'setOutput', channel: 0, value: checkExpression(value) }
+        checkExpression(value)
+        break
       case 'out': {
         const channel = checkChannel(target)
         channels.outputs = Math.max(channels.outputs, channel + 1)
         assignedOutputs.add(channel)
-        return { kind: 'setOutput', channel, value: checkExpression(value) }
+        body.push({ kind: 'setOutput', channel, value: checkExpression(value) })
+        break
       }
       default: {
         const variable = checkVariable(target)
         if (variable?.keyword === 'const') {
           report(`"${target.name}" is declared with const, so it cannot be assigned again`, target.span)
         }
-        return { kind: 'setLocal', local: variable?.local ?? 0, value: checkExpression(value) }
+        const checkedValue = checkExpression(value)
+        if (variable?.content.kind === 'local') {
+          body.push({ kind: 'setLocal', local: variable.content.local, value: checkedValue })
+        }
       }
     }
   }
@@ -137,13 +151,14 @@ export function check(program: Program, diagnostics: Diagnostic[]): IrPatch {
         return { kind: 'input', type: 'sample', channel }
       }
       default:
-        return { kind: 'local', type: 'sample', local: checkVariable(reference)?.local ?? 0 }
+        return checkVariable(reference)?.content ?? silence
     }
   }
 
-  const body = program.statements.map((statement) =>
-    statement.kind === 'declaration' ? checkDeclaration(statement) : checkAssignment(statement),
-  )
+  for (const statement of program.statements) {
+    if (statement.kind === 'declaration') checkDeclaration(statement)
+    else checkAssignment(statement)
+  }
   warnAboutUnreadVariables()
   for (let channel = 0; channel < channels.outputs; channel++) {
     if (!assignedOutputs.has(channel)) body.push({ kind: 'setOutput', channel, value: silence })

@@ -45,6 +45,31 @@ test('turns variables into locals', () => {
   ])
 })
 
+test('replaces constants by their value', () => {
+  const { ir, diagnostics } = checkSource('const a = 2; const b = -a / (a - 2); out[0] = in[0] * b;')
+  expect(diagnostics).toEqual([])
+  expect(ir.locals).toEqual([])
+  expect(ir.body).toEqual([
+    {
+      kind: 'setOutput',
+      channel: 0,
+      value: {
+        kind: 'multiply',
+        type: 'sample',
+        left: { kind: 'input', type: 'sample', channel: 0 },
+        right: { kind: 'constant', type: 'sample', value: -Infinity },
+      },
+    },
+  ])
+})
+
+test('keeps a const in a local if its value is not constant', () => {
+  const { ir, diagnostics } = checkSource('let a = 1; const b = a; const c = in[0]; out[0] = b * c;')
+  expect(diagnostics).toEqual([])
+  expect(ir.locals).toEqual(['sample', 'sample', 'sample'])
+  expect(ir.body.map(({ kind }) => kind)).toEqual(['setLocal', 'setLocal', 'setLocal', 'setOutput'])
+})
+
 test.each([
   ['+', 'add'],
   ['-', 'subtract'],
@@ -118,12 +143,12 @@ describe('errors', () => {
     expect(checkSource(source).diagnostics).toEqual([error])
   })
 
-  test('limit the number of variables', () => {
+  test.each(['let', 'const'])('limit the number of variables declared with %s', (keyword) => {
     const declare = (count: number) =>
-      Array.from({ length: count }, (_, i) => `let a${i} = 1; out[0] = a${i};\n`).join('')
+      Array.from({ length: count }, (_, i) => `${keyword} a${i} = 1; out[0] = a${i};\n`).join('')
     expect(checkSource(declare(10000)).diagnostics).toEqual([])
     expect(checkSource(declare(10002)).diagnostics).toEqual([
-      'error 10001:5 [a10000] A patch can have up to 10000 variables',
+      `error 10001:${keyword.length + 2} [a10000] A patch can have up to 10000 variables`,
     ])
   })
 

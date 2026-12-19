@@ -78,6 +78,19 @@ describe('a compiled patch', () => {
     ])
   })
 
+  test('gives constants the value they would have when computed on every sample', () => {
+    const expressions = ['-0', '1 / -0', '0 / 0', '0.1 + 0.2', '1 / 3 * 3 - 1', '-1 * 0', '1e308 * 10', '5e-324 / 2']
+    for (const expression of expressions) {
+      const computed = run(`out[0] = ${expression};`)
+      expect(run(`const a = ${expression}; out[0] = a;`)).toEqual(computed)
+      expect(run(`const a = ${expression}; const b = -a; out[0] = -b;`)).toEqual(computed)
+    }
+    expect(run('const a = -0; out[0] = a; out[1] = 1 / a;')).toEqual([constant(-0), constant(-Infinity)])
+    expect(run('const a = 0.5; const b = a / 2; out[0] = in[0] * b;')).toEqual([
+      Array.from(left, (sample) => sample * 0.25),
+    ])
+  })
+
   test('can have many variables', () => {
     const declarations = Array.from({ length: 9999 }, (_, i) => `let a${i + 1} = a${i} + 1;\n`)
     expect(run(`let a0 = 1;\n${declarations.join('')}out[0] = a9999;`)).toEqual([constant(10000)])
