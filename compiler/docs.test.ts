@@ -1,0 +1,37 @@
+import { expect, test } from 'bun:test'
+import { join } from 'node:path'
+import { compile } from './compile'
+import { describeDiagnostics } from './test-utils'
+
+const directory = join(import.meta.dir, '../docs')
+
+interface Example {
+  page: string
+  line: number
+  code: string
+}
+
+/** The fenced code blocks of every page, including indented ones. */
+async function findExamples(): Promise<Example[]> {
+  const examples: Example[] = []
+  for await (const page of new Bun.Glob('**/*.md').scan(directory)) {
+    const text = await Bun.file(join(directory, page)).text()
+    for (const match of text.matchAll(/^( *)```.*\n([^]*?)^\1```$/gm)) {
+      const line = text.slice(0, match.index).split('\n').length
+      examples.push({ page, line, code: match[2]! })
+    }
+  }
+  return examples
+}
+
+const examples = await findExamples()
+
+test('the docs have examples', () => {
+  expect(examples.length).toBeGreaterThan(0)
+})
+
+test.each(examples)('the example in $page at line $line compiles', ({ code }) => {
+  const { patch, diagnostics } = compile(code)
+  expect(describeDiagnostics(code, diagnostics)).toEqual([])
+  expect(WebAssembly.validate(patch!.bytes)).toBe(true)
+})

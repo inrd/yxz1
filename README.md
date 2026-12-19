@@ -2,6 +2,8 @@
 
 A browser-based environment for prototyping audio DSP algorithms. Code written in a small C-like language is compiled to WebAssembly and runs in realtime in an AudioWorklet.
 
+[The language](docs/language.md) describes what the compiler supports so far.
+
 ## Development
 
 Requires [Bun](https://bun.sh).

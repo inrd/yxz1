@@ -1,0 +1,71 @@
+# The language
+
+A patch is a list of statements that compute its outputs from its inputs. The whole list runs once for every sample, from top to bottom.
+
+```c
+// Plays the left channel of the input at half its level.
+out[0] = in[0] * 0.5;
+```
+
+## Statements
+
+A statement gives a value to an output channel. It ends with a semicolon, which is required:
+
+```c
+out[0] = in[0];
+out[1] = 0.25;
+```
+
+`=` takes effect immediately. If an output is assigned more than once, the last value is the one you hear. This patch plays the right channel only:
+
+```c
+out[0] = in[0];
+out[0] = in[1];
+```
+
+An output can only be assigned, and an input can only be read. An empty patch is valid, and silent.
+
+## Channels
+
+`in[0]` is the left channel of the input and `in[1]` the right one. Likewise, `out[0]` is the left channel of the output and `out[1]` the right one. This patch swaps them:
+
+```c
+out[0] = in[1];
+out[1] = in[0];
+```
+
+Channels are whole numbers from 0 to 31, written out as digits. A patch has as many channels as the highest one it uses requires:
+
+- A patch with one output, `out[0]`, plays on both sides.
+- With two or more outputs, `out[0]` plays on the left and `out[1]` on the right. The others are not heard.
+- An output that is never assigned is silent. This patch has two outputs, because it uses `out[1]`, and plays on the right only:
+
+  ```c
+  out[1] = in[0];
+  ```
+
+- Inputs from `in[2]` on are silent, because the input is stereo. The built-in test source plays the same signal on `in[0]` and `in[1]`.
+
+## Values
+
+Every value is a 64-bit floating-point number. Numbers are decimal, with an optional fraction and exponent: `2`, `0.5`, `.5` and `1e-3`.
+
+`*` multiplies two values, and can be repeated up to 1000 times in a statement:
+
+```c
+// Ring modulation of one channel by the other, turned down a little.
+out[0] = in[0] * in[1] * 0.8;
+```
+
+## Comments
+
+Everything from `//` to the end of the line is ignored:
+
+```c
+// On a line of its own,
+out[0] = in[0]; // or after a statement.
+```
+
+## Errors
+
+If a patch has errors, they are shown with their line and column, and the previous patch keeps playing. More can appear once the first ones are fixed.

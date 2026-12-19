@@ -27,6 +27,7 @@ Chromium is the primary target.
 - `runtime/`: math approximations and shared ABI definitions.
 - `engine/`: AudioWorklet processor, module host, routing, ring buffers. The hand-written patches in `engine/patches/` are for tests only.
 - `ui/`: editor, scopes, sample library, patch manager.
+- `docs/`: the language documentation. The tests compile every code block in it.
 
 `compiler/` and `engine/` must not depend on `ui/`.
 
@@ -63,6 +64,7 @@ Each patch has its own number of input and output channels, either of which can 
 
 - Backends consume the IR only, never the syntax tree.
 - The editor shows the compiler's own diagnostics. Do not add a second parser for linting.
+- A change to the language updates `docs/` in the same commit.
 
 ## Cross-origin isolation
 
