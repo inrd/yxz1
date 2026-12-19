@@ -8,6 +8,7 @@ import type { ParamInfo } from '../runtime/abi'
 import { setUpDocPanel } from './doc-panel'
 import { createEditor } from './editor'
 import { initialCode } from './initial-code'
+import { setUpKnob } from './knob'
 import { showParamControls } from './param-controls'
 import { carryOver } from './param-values'
 import { load, save } from './storage'
@@ -30,7 +31,6 @@ const levelValue = document.querySelector<HTMLOutputElement>('#level-value')!
 const codeContainer = document.querySelector<HTMLElement>('#code')!
 const compileButton = document.querySelector<HTMLButtonElement>('#compile')!
 const compileWhileTypingBox = document.querySelector<HTMLInputElement>('#compile-while-typing')!
-const paramsGroup = document.querySelector<HTMLElement>('#params')!
 const paramControls = document.querySelector<HTMLElement>('#param-controls')!
 const resetParamsButton = document.querySelector<HTMLButtonElement>('#reset-params')!
 const messages = document.querySelector<HTMLElement>('#messages')!
@@ -82,6 +82,7 @@ async function main(): Promise<void> {
 
   function showStatus(): void {
     toggleButton.textContent = playing ? 'Stop' : 'Start'
+    toggleButton.classList.toggle('playing', playing)
     status.textContent = playing ? 'Playing' : 'Stopped'
   }
 
@@ -90,7 +91,7 @@ async function main(): Promise<void> {
   }
 
   function showParams(): void {
-    paramsGroup.hidden = params.length === 0
+    resetParamsButton.disabled = params.length === 0
     showParamControls(paramControls, params, paramValues, ({ id, name }, value) => {
       paramValues.set(name, value)
       engine?.setParam(id, value)
@@ -117,6 +118,7 @@ async function main(): Promise<void> {
     })
     if (compiled) lines.unshift('Compiled')
     messages.textContent = lines.join('\n')
+    messages.className = !compiled ? 'error' : diagnostics.length > 0 ? 'warning' : ''
     if (!compiled || (latest && isSamePatch(compiled, latest))) return
     latest = compiled
 
@@ -194,9 +196,11 @@ async function main(): Promise<void> {
     control.addEventListener('input', updateTestSource)
   }
 
+  for (const slider of [volumeSlider, frequencySlider, levelSlider]) setUpKnob(slider)
   compileWhileTypingBox.checked = load('compileWhileTyping') !== 'false'
   updateVolume()
   updateTestSource()
+  showParams()
   await compileCode()
   toggleButton.disabled = false
   compileButton.disabled = false

@@ -3,109 +3,76 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width" />
-    <meta name="color-scheme" content="light dark" />
+    <meta name="color-scheme" content="dark" />
     <title>yxz1</title>
-    <style>
-      /* Next to the page, or below it if the window is narrow. The page stays usable either way. */
-      #docs {
-        position: fixed;
-        inset: 0 0 0 auto;
-        box-sizing: border-box;
-        width: 45vw;
-        background: Canvas;
-        border-left: 1px solid;
-      }
-      #docs:not([hidden]) {
-        display: flex;
-        flex-direction: column;
-      }
-      #docs [role='tablist'] {
-        padding: 0.5rem 1rem;
-        border-bottom: 1px solid;
-      }
-      #docs [role='tab'][aria-selected='true'] {
-        font-weight: bold;
-        text-decoration: underline;
-      }
-      /* Each page scrolls on its own, so that it keeps its place while the other one is shown. */
-      #docs [role='tabpanel'] {
-        padding: 0 1rem;
-        overflow: auto;
-      }
-      #docs pre {
-        overflow-x: auto;
-      }
-      body:has(#docs:not([hidden])) {
-        margin-right: calc(45vw + 8px);
-      }
-      @media (width < 800px) {
-        #docs {
-          inset: auto 0 0;
-          width: auto;
-          height: 50vh;
-          border-left: none;
-          border-top: 1px solid;
-        }
-        body:has(#docs:not([hidden])) {
-          margin-right: 8px;
-          margin-bottom: calc(50vh + 8px);
-        }
-      }
-    </style>
+    <link rel="stylesheet" href="/ui/style.css" />
   </head>
   <body>
-    <button id="toggle" disabled>Start</button>
-    <label>
-      Main volume
-      <input id="volume" type="range" min="-60" max="0" value="-12" />
-      <output id="volume-value" for="volume"></output>
-    </label>
-    <button id="toggle-docs" aria-expanded="false" aria-controls="docs">Docs</button>
-    <p>
-      <span id="output-status" role="status"></span>
-      <button id="unmute" hidden>Unmute</button>
-    </p>
-    <fieldset>
-      <legend>Test source</legend>
-      <label>
-        Signal
-        <select id="source">
-          <option value="off">Off</option>
-          <option value="sine" selected>Sine</option>
-          <option value="sawtooth">Saw</option>
-          <option value="square">Square</option>
-          <option value="noise">White noise</option>
-        </select>
-      </label>
-      <label>
-        Frequency
-        <!-- The exponent of a logarithmic scale from 20 Hz to 20 kHz. -->
-        <input id="frequency" type="range" min="0" max="1" step="0.001" value="0.347" />
-        <output id="frequency-value" for="frequency"></output>
-      </label>
-      <label>
-        Level
-        <input id="level" type="range" min="-60" max="0" value="-18" />
-        <output id="level-value" for="level"></output>
-      </label>
-    </fieldset>
-    <p id="code-label">Patch</p>
-    <div id="code"></div>
-    <p>
-      <button id="compile" disabled>Compile (Ctrl/Cmd+Enter)</button>
-      <label>
-        <!-- Otherwise the browser may restore an older state over the saved one. -->
-        <input id="compile-while-typing" type="checkbox" autocomplete="off" />
-        Compile while typing
-      </label>
-    </p>
-    <fieldset id="params" hidden>
-      <legend>Params</legend>
-      <div id="param-controls"></div>
-      <button id="reset-params">Reset</button>
-    </fieldset>
-    <pre id="messages" role="status"></pre>
-    <p id="status">Loading</p>
+    <header>
+      <h1>yxz1</h1>
+      <button id="toggle" class="transport" disabled>Start</button>
+      <div class="display">
+        <p id="status">Loading</p>
+        <p id="output-status" role="status"></p>
+        <button id="unmute" hidden>Unmute</button>
+      </div>
+      <div class="control">
+        <span class="knob"><input id="volume" type="range" min="-60" max="0" value="-12" /></span>
+        <label for="volume">Main volume</label>
+        <output id="volume-value" for="volume"></output>
+      </div>
+      <button id="toggle-docs" aria-expanded="false" aria-controls="docs">Docs</button>
+    </header>
+    <main>
+      <section id="patch" class="module" aria-labelledby="code-label">
+        <div class="module-header">
+          <h2 id="code-label">Patch</h2>
+          <label>
+            <!-- Otherwise the browser may restore an older state over the saved one. -->
+            <input id="compile-while-typing" type="checkbox" autocomplete="off" />
+            Compile while typing
+          </label>
+          <button id="compile" disabled>Compile <kbd>Ctrl/Cmd+Enter</kbd></button>
+        </div>
+        <div id="code"></div>
+        <pre id="messages" role="status"></pre>
+      </section>
+      <section id="test-source" class="module" aria-labelledby="test-source-label">
+        <div class="module-header">
+          <h2 id="test-source-label">Test source</h2>
+        </div>
+        <div class="controls">
+          <div class="control">
+            <label for="source">Signal</label>
+            <select id="source">
+              <option value="off">Off</option>
+              <option value="sine" selected>Sine</option>
+              <option value="sawtooth">Saw</option>
+              <option value="square">Square</option>
+              <option value="noise">White noise</option>
+            </select>
+          </div>
+          <div class="control">
+            <!-- The exponent of a logarithmic scale from 20 Hz to 20 kHz. -->
+            <span class="knob"><input id="frequency" type="range" min="0" max="1" step="0.001" value="0.347" /></span>
+            <label for="frequency">Frequency</label>
+            <output id="frequency-value" for="frequency"></output>
+          </div>
+          <div class="control">
+            <span class="knob"><input id="level" type="range" min="-60" max="0" value="-18" /></span>
+            <label for="level">Level</label>
+            <output id="level-value" for="level"></output>
+          </div>
+        </div>
+      </section>
+      <section id="params" class="module" aria-labelledby="params-label">
+        <div class="module-header">
+          <h2 id="params-label">Params</h2>
+          <button id="reset-params" disabled>Reset</button>
+        </div>
+        <div id="param-controls" class="controls"></div>
+      </section>
+    </main>
     <aside id="docs" aria-label="Docs" hidden></aside>
     <script type="module" src="/ui/main.ts"></script>
   </body>

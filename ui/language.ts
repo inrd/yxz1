@@ -28,10 +28,10 @@ export const language = StreamLanguage.define({
   languageData: { commentTokens: { line: '//' } },
 })
 
-/** Follows the `color-scheme` of the page. */
+/** For a dark background. */
 export const highlightStyle = HighlightStyle.define([
-  { tag: tags.keyword, color: 'light-dark(#8250df, #d2a8ff)' },
-  { tag: tags.standard(tags.variableName), color: 'light-dark(#0550ae, #79c0ff)' },
-  { tag: tags.number, color: 'light-dark(#953800, #ffa657)' },
-  { tag: tags.lineComment, color: 'light-dark(#59636e, #9198a1)' },
+  { tag: tags.keyword, color: '#f4b63a' },
+  { tag: tags.standard(tags.variableName), color: '#8cc4f0' },
+  { tag: tags.number, color: '#f09a78' },
+  { tag: tags.lineComment, color: '#929aa6' },
 ])

@@ -1,7 +1,6 @@
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
 import { syntaxHighlighting } from '@codemirror/language'
 import { linter, lintKeymap } from '@codemirror/lint'
-import { Compartment } from '@codemirror/state'
 import { EditorView, keymap, lineNumbers } from '@codemirror/view'
 import { docLinks } from './doc-links'
 import { findDocumentedName } from './doc-lookup'
@@ -10,6 +9,21 @@ import { highlightStyle, language } from './language'
 
 /** The pause in typing after which the code is checked, in milliseconds. */
 const checkDelay = 300
+
+const theme = EditorView.theme(
+  {
+    '&': { height: '100%', backgroundColor: 'var(--screen)', color: 'var(--text)', fontSize: '13px' },
+    // The whole area shows the focus, inside because the container clips it.
+    '&.cm-focused': { outline: '1px solid var(--focus)', outlineOffset: '-1px' },
+    '.cm-scroller': { fontFamily: 'var(--code-font)', lineHeight: '20px' },
+    '.cm-content': { padding: '8px 0', caretColor: 'var(--accent)' },
+    '.cm-line': { padding: '0 12px' },
+    '.cm-gutters': { backgroundColor: 'var(--chassis-dark)', color: 'var(--text-dim)', borderRight: '1px solid var(--edge)' },
+    '.cm-lineNumbers .cm-gutterElement': { minWidth: '36px', padding: '0 8px' },
+  },
+  // Selects the dark variants of the editor's own colors.
+  { dark: true },
+)
 
 export interface Editor {
   /** The current text, with `\n` between the lines. */
@@ -42,10 +56,6 @@ export function createEditor(
     onOpenDocs(findDocumentedName(state.doc.toString(), state.selection.main.head)?.entry ?? null)
     return true
   }
-  const darkMode = matchMedia('(prefers-color-scheme: dark)')
-  const theme = new Compartment()
-  // Selects between the light and dark variants of the editor's own colors.
-  const createTheme = () => EditorView.darkTheme.of(darkMode.matches)
 
   const view = new EditorView({
     parent: container,
@@ -56,8 +66,7 @@ export function createEditor(
       language,
       syntaxHighlighting(highlightStyle),
       linter((view) => findDiagnostics(view.state.doc.toString()), { delay: checkDelay }),
-      theme.of(createTheme()),
-      EditorView.theme({ '&': { border: '1px solid light-dark(#8c959f, #656c76)' } }),
+      theme,
       EditorView.updateListener.of(({ docChanged }) => {
         if (docChanged) onChange()
       }),
@@ -74,7 +83,6 @@ export function createEditor(
       ]),
     ],
   })
-  darkMode.addEventListener('change', () => view.dispatch({ effects: theme.reconfigure(createTheme()) }))
 
   return {
     get code() {
