@@ -1,4 +1,6 @@
-# The language
+# Guide
+
+This page explains how the language works. The [reference](reference.md) describes each of its names.
 
 A patch is a list of statements that compute its outputs from its inputs. The whole list runs once for every sample, from top to bottom.
 
@@ -16,35 +18,31 @@ out[0] = in[0];
 out[1] = 0.25;
 ```
 
-`=` takes effect immediately. If an output is assigned more than once, the last value is the one you hear. This patch plays the right channel only:
+`=` takes effect immediately, so a later statement can replace what an earlier one assigned. This patch plays the right channel only:
 
 ```c
 out[0] = in[0];
 out[0] = in[1];
 ```
 
-An output can only be assigned, and an input can only be read. An empty patch is valid, and silent.
+An empty patch is valid, and silent.
 
 ## Channels
 
-`in[0]` is the left channel of the input and `in[1]` the right one. Likewise, `out[0]` is the left channel of the output and `out[1]` the right one. This patch swaps them:
+[`in`](reference.md#in) and [`out`](reference.md#out) stand for the channels of the input and the output, with their number in brackets. 0 is the left one and 1 the right one. This patch swaps them:
 
 ```c
 out[0] = in[1];
 out[1] = in[0];
 ```
 
-Channels are whole numbers from 0 to 31. Instead of a number, a [constant expression](#constant-expressions) can select one, for example to give the channels names. A patch has as many channels as the highest one it uses requires:
+A patch has as many channels as the highest one it uses requires. With `out[0]` alone it is mono, and plays on both sides. This one has two outputs, because it uses `out[1]`, and plays on the right only:
 
-- A patch with one output, `out[0]`, plays on both sides.
-- With two or more outputs, `out[0]` plays on the left and `out[1]` on the right. The others are not heard.
-- An output that is never assigned is silent. This patch has two outputs, because it uses `out[1]`, and plays on the right only:
+```c
+out[1] = in[0];
+```
 
-  ```c
-  out[1] = in[0];
-  ```
-
-- Inputs from `in[2]` on are silent, because the input is stereo. The built-in test source plays the same signal on `in[0]` and `in[1]`.
+Instead of a number, a [constant expression](#constant-expressions) can select the channel, for example to give the channels names.
 
 ## Values
 
@@ -72,7 +70,7 @@ A statement can have up to 1000 operators, counting minus signs and pairs of par
 
 ## Variables
 
-`let` declares a variable, which holds a value under a name. The value is required. Further statements can read the variable and assign it again:
+A variable holds a value under a name. [`let`](reference.md#let) declares one that further statements can assign again:
 
 ```c
 let mono = (in[0] + in[1]) * 0.5;
@@ -84,7 +82,7 @@ out[0] = mono + side;
 out[1] = mono - side;
 ```
 
-`const` declares a variable that cannot be assigned again:
+With [`const`](reference.md#const), it cannot be assigned again:
 
 ```c
 const gain = 0.5;
@@ -96,34 +94,28 @@ Only the name is fixed, not the value: `quiet` is different for every sample. Us
 
 Variables are computed anew for every sample and keep nothing from one sample to the next. To keep a value, write it to a [zbuf](#zbufs).
 
-A variable has to be declared before the statements that use it, and only once. Names consist of letters, digits and underscores, and cannot start with a digit. Upper and lower case differ. `in`, `out`, `pi`, `samplerate`, `createParam`, `createZbuf`, `let` and `const` are taken by the language. A patch can have up to 10000 variables, whichever way they are declared.
+A variable has to be declared before the statements that use it, and only once. Names consist of letters, digits and underscores, and cannot start with a digit. Upper and lower case differ. The names in the [reference](reference.md) are taken by the language. A patch can have up to 10000 variables, whichever way they are declared.
 
 ## Params
 
-A param is a number that can be changed from outside while the patch plays. `createParam` takes its minimum, its maximum and its default:
+A param is a number that can be changed from outside while the patch plays. [`createParam`](reference.md#createparam) takes its minimum, its maximum and its default:
 
 ```c
 const gain = createParam(0, 1, 0.5);
 out[0] = in[0] * gain;
 ```
 
-The param takes the name of the variable, `gain` here, and reads as a number in the statements after it. It starts at the default and never leaves its range: a value below the minimum becomes the minimum, and one above the maximum becomes the maximum.
+A param cannot be assigned. To compute something from it, declare another variable:
 
-Names that start with `create` stand for what happens once, when the patch starts, and not on every sample. Therefore:
+```c
+const LIMIT = 2;
+const width = createParam(0, LIMIT, LIMIT / 2);
 
-- `createParam` can only be the whole value of a `const` or `let`, not a part of an expression.
-- The minimum, the maximum and the default have to be finite [constant expressions](#constant-expressions). The minimum has to be less than the maximum, and the default has to lie within the range.
-- A param cannot be assigned, not even if it is declared with `let`. To compute something from it, declare another variable:
-
-  ```c
-  const LIMIT = 2;
-  const width = createParam(0, LIMIT, LIMIT / 2);
-
-  const mono = (in[0] + in[1]) * 0.5;
-  const side = (in[0] - in[1]) * 0.5 * width;
-  out[0] = mono + side;
-  out[1] = mono - side;
-  ```
+const mono = (in[0] + in[1]) * 0.5;
+const side = (in[0] - in[1]) * 0.5 * width;
+out[0] = mono + side;
+out[1] = mono - side;
+```
 
 The page shows a slider and a number field for each param. A number typed into the field applies with Enter or when leaving the field. Outside the range, it becomes the nearest end of it.
 
@@ -131,9 +123,9 @@ When the patch is compiled again, a param keeps its value if there was one with 
 
 A change applies at once, without smoothing. Such a jump can be heard: changing a gain while a sound plays may crackle.
 
-## Pi and the sample rate
+## Frequencies
 
-`pi` is the number π. `samplerate` is the number of samples per second, in Hz, at which the patch runs. Together they convert a frequency to radians per sample:
+Filters and oscillators need to know how far a wave gets from one sample to the next. That is measured in radians, of which a full turn has 2π. [`pi`](reference.md#pi) and [`samplerate`](reference.md#samplerate) convert a frequency in Hz to radians per sample:
 
 ```c
 // How far a 1 kHz sine turns from one sample to the next.
@@ -141,11 +133,9 @@ const step = 2 * pi * 1000 / samplerate;
 out[0] = in[0] * step;
 ```
 
-The sample rate is often 44100 or 48000, depending on the audio device. It never changes while a patch runs.
-
 ## Zbufs
 
-A zbuf keeps one value from each sample to the next. This makes it a delay of one sample, the building block of filters:
+A zbuf keeps one value from each sample to the next. This makes it a delay of one sample, the building block of filters. [`createZbuf`](reference.md#createzbuf) creates one:
 
 ```c
 const z = createZbuf();
@@ -155,10 +145,7 @@ out[0] = in[0] - z.read();
 z.write(in[0]);
 ```
 
-- `z.read()` is a value. It gives what was written on the previous sample, and the [initial value](#the-initial-value) on the first one, which is 0 here.
-- `z.write(x);` is a statement. It stores a value for the next sample.
-
-`read` always gives the value of the previous sample, even after a `write`. This patch therefore does the same as the one above:
+`z.read()` gives the value of the previous sample, and `z.write(in[0]);` stores one for the next. The order of the two makes no difference, so this patch does the same:
 
 ```c
 const z = createZbuf();
@@ -168,11 +155,9 @@ out[0] = in[0] - z.read();
 
 This is why a zbuf is not a variable. `=` takes effect immediately, so the order of assignments matters. `write` takes effect on the next sample, so it can be placed wherever the value is ready, and zbufs can feed each other without one of them being a sample late. Only the value that is written depends on the place: it is computed there, from what the variables hold at that point.
 
-Like [`createParam`](#params), `createZbuf` can only be the whole value of a `const` or `let`, and the name cannot be assigned again. A zbuf can be read as often as needed, but written by one statement only. It is not a number itself, so `z` without `.read()` is an error. `read` and `write` are not taken by the language and can still be names of variables.
-
 ### The initial value
 
-`createZbuf` can take the value that `read` gives until the first written one arrives. Without it, that is 0. Some patches only work with another one:
+On the first sample there is no previous one, so `read` gives an initial value. That is 0, unless `createZbuf` is given another one. Some patches only work with that:
 
 ```c
 // Fades the input out, from full level to silence.
@@ -182,8 +167,6 @@ level.write(level.read() * 0.9999);
 ```
 
 Started at 0, `level` would stay there, because 0 times anything is 0.
-
-Like the values of a param, the initial value has to be a finite [constant expression](#constant-expressions). Every zbuf goes back to it when a [changed patch](#compiling) is compiled, and when the [sound comes back](#loud-output) with the Unmute button.
 
 ### Feedback
 
@@ -206,7 +189,7 @@ Feedback is powerful, and easy to get wrong:
 
 ### Tiny values
 
-After the input falls silent, feedback goes on with smaller and smaller values. Processors compute very slowly with the tiniest of them, called denormals, which can cause dropouts. `write` therefore stores 0 in place of any value between `-1e-30` and `1e-30`, which is far too quiet to hear. The same goes for the initial value. Infinities and NaN are stored as they are.
+After the input falls silent, feedback goes on with smaller and smaller values. Processors compute very slowly with the tiniest of them, called denormals, which can cause dropouts. [`write`](reference.md#createzbuf) therefore stores 0 in their place.
 
 ### A one-pole lowpass
 
@@ -234,7 +217,7 @@ At the cutoff, the output is about 3 dB quieter than the input, and above it the
 
 A constant expression consists only of numbers, `pi`, operators, parentheses and names declared with `const` whose own value is a constant expression. The compiler computes it once, with the same result as if the patch did.
 
-Channels have to be constant expressions, and the result has to be a whole number from 0 to 31:
+One is required where a value has to be known before the patch starts: for channels, for the values that [`createParam`](reference.md#createparam) takes and for the initial value of a zbuf. Here, they give the channels names:
 
 ```c
 const LEFT = 0;
@@ -245,7 +228,7 @@ out[LEFT] = in[RIGHT];
 out[LEFT + 1] = in[RIGHT];
 ```
 
-A name declared with `let` is never constant, not even if it is assigned only once. Neither is `samplerate`, because it is only known when the patch starts. The same goes for a [param](#params), for what a [zbuf](#zbufs) reads, and for a `const` that depends on an input, a param, a zbuf, `samplerate` or on a `let` variable, like `quiet` [above](#variables).
+Not constant are inputs, variables declared with `let`, [params](#params), what a [zbuf](#zbufs) reads and [`samplerate`](reference.md#samplerate). Neither is a `const` that depends on an input, a param, a zbuf, `samplerate` or on a `let` variable, like `quiet` [above](#variables).
 
 ## Loud output
 

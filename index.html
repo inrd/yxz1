@@ -12,10 +12,25 @@
         inset: 0 0 0 auto;
         box-sizing: border-box;
         width: 45vw;
-        padding: 0 1rem;
-        overflow: auto;
         background: Canvas;
         border-left: 1px solid;
+      }
+      #docs:not([hidden]) {
+        display: flex;
+        flex-direction: column;
+      }
+      #docs [role='tablist'] {
+        padding: 0.5rem 1rem;
+        border-bottom: 1px solid;
+      }
+      #docs [role='tab'][aria-selected='true'] {
+        font-weight: bold;
+        text-decoration: underline;
+      }
+      /* Each page scrolls on its own, so that it keeps its place while the other one is shown. */
+      #docs [role='tabpanel'] {
+        padding: 0 1rem;
+        overflow: auto;
       }
       #docs pre {
         overflow-x: auto;

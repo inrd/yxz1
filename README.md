@@ -2,7 +2,7 @@
 
 A browser-based environment for prototyping audio DSP algorithms. Code written in a small C-like language is compiled to WebAssembly and runs in realtime in an AudioWorklet.
 
-[The language](docs/language.md) describes what the compiler supports so far.
+[The guide](docs/guide.md) explains the language as far as the compiler supports it, and [the reference](docs/reference.md) describes each of its names.
 
 ## Development
 

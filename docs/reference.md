@@ -1,0 +1,137 @@
+# Reference
+
+Every name that is part of the language. None of them can be declared as a variable. The [guide](guide.md) explains how they work together.
+
+## Inputs and outputs
+
+### `in`
+
+`in[channel]`
+
+The current sample of an input channel. `in[0]` is the left channel and `in[1]` the right one.
+
+```c
+// Both channels of the input, mixed to mono.
+out[0] = (in[0] + in[1]) * 0.5;
+```
+
+- The channel is a [constant expression](guide.md#constant-expressions) that gives a whole number from 0 to 31.
+- It can only be read, not assigned.
+- Channels from `in[2]` on are silent, because the input is stereo. The built-in test source plays the same signal on `in[0]` and `in[1]`.
+
+### `out`
+
+`out[channel] = value;`
+
+Sets the current sample of an output channel.
+
+```c
+// The input on the left, and the same at half its level on the right.
+out[0] = in[0];
+out[1] = in[0] * 0.5;
+```
+
+- The channel is a [constant expression](guide.md#constant-expressions) that gives a whole number from 0 to 31.
+- It can only be assigned, not read. If it is assigned more than once, the last value is the one you hear.
+- If `out[0]` is the only output, it plays on both sides. Otherwise `out[0]` plays on the left and `out[1]` on the right, and the others are not heard.
+- An output that is never assigned is silent if the patch uses a higher one.
+- Full scale is the range from `-1` to `1`. Beyond it, the output is [protected](guide.md#loud-output).
+
+## Declarations
+
+### `let`
+
+`let name = value;`
+
+Declares a [variable](guide.md#variables) that can be assigned again.
+
+```c
+let level = in[0] * 0.5;
+level = level + in[1] * 0.5;
+out[0] = level;
+```
+
+- The value is required.
+- It is never a [constant expression](guide.md#constant-expressions), not even if it is assigned only once.
+
+### `const`
+
+`const name = value;`
+
+Declares a [variable](guide.md#variables) that cannot be assigned again.
+
+```c
+const gain = 0.5;
+out[0] = in[0] * gain;
+```
+
+- The value is required. It can be different for every sample, as in `const quiet = in[0] * 0.5;`.
+- It is a [constant expression](guide.md#constant-expressions) if its value is one.
+
+## Built-in values
+
+### `pi`
+
+The number π, about 3.14159.
+
+```c
+// The input at about a third of its level.
+out[0] = in[0] / pi;
+```
+
+- It is a [constant expression](guide.md#constant-expressions).
+- With [`samplerate`](#samplerate), it converts a [frequency](guide.md#frequencies) to radians per sample.
+
+### `samplerate`
+
+The number of samples per second, in Hz, at which the patch runs.
+
+```c
+// Fades out at practically the same speed, whatever the sample rate.
+const level = createZbuf(1);
+out[0] = in[0] * level.read();
+level.write(level.read() * (1 - 5 / samplerate));
+```
+
+- It is often 44100 or 48000, depending on the audio device, and never changes while a patch runs.
+- It is not a [constant expression](guide.md#constant-expressions), because it is only known when the patch starts.
+
+## Creators
+
+Names that start with `create` stand for what happens once, when the patch starts, and not on every sample. They can only be the whole value of a `const` or `let`, not a part of an expression. What they create cannot be assigned again, not even if it is declared with `let`.
+
+### `createParam`
+
+`createParam(minimum, maximum, default)`
+
+Creates a [param](guide.md#params), a number that can be changed from outside while the patch plays.
+
+```c
+const gain = createParam(0, 1, 0.5);
+out[0] = in[0] * gain;
+```
+
+- The param takes the name of the variable, and reads as a number.
+- It starts at the default and never leaves its range: a value below the minimum becomes the minimum, and one above the maximum becomes the maximum.
+- All three have to be finite [constant expressions](guide.md#constant-expressions). The minimum has to be less than the maximum, and the default has to lie within the range.
+
+### `createZbuf`
+
+`createZbuf()` or `createZbuf(initial)`
+
+Creates a [zbuf](guide.md#zbufs), which keeps one value from each sample to the next.
+
+```c
+// Delays the input by one sample.
+const z = createZbuf();
+out[0] = z.read();
+z.write(in[0]);
+```
+
+- `z.read()` is a value. It gives what was written on the previous sample, even after a `write`. It can be used as often as needed.
+- `z.write(value);` is a statement. It stores a value for the next sample. Each zbuf can be written by one statement only.
+- The initial value is what `read` gives until the first written one arrives. It is 0 if left out, and has to be a finite [constant expression](guide.md#constant-expressions).
+- The zbuf goes back to its initial value when a [changed patch](guide.md#compiling) is compiled, and when the [sound comes back](guide.md#loud-output) with the Unmute button.
+- It is not a number itself, so `z` without `.read()` is an error.
+- `read` and `write` are not taken by the language and can still be names of variables.
+- Any value between `-1e-30` and `1e-30` is stored as 0, which also goes for the initial value. That is far too quiet to hear, but [matters for speed](guide.md#tiny-values). Infinities and NaN are stored as they are.

@@ -1,6 +1,8 @@
 import { expect, test } from 'bun:test'
 import { join } from 'node:path'
+import { languageNames } from './checker'
 import { compile } from './compile'
+import { keywords } from './lexer'
 import { describeDiagnostics } from './test-utils'
 
 const directory = join(import.meta.dir, '../docs')
@@ -34,4 +36,11 @@ test.each(examples)('the example in $page at line $line compiles', ({ code }) =>
   const { patch, diagnostics } = compile(code)
   expect(describeDiagnostics(code, diagnostics)).toEqual([])
   expect(WebAssembly.validate(patch!.bytes)).toBe(true)
+})
+
+test('the reference has one entry for every name of the language, and no others', async () => {
+  const text = await Bun.file(join(directory, 'reference.md')).text()
+  const entries = Array.from(text.matchAll(/^### (.*)$/gm), ([, heading]) => heading!)
+  const names = [...keywords, ...languageNames].map((name) => `\`${name}\``)
+  expect(entries.sort()).toEqual(names.sort())
 })
