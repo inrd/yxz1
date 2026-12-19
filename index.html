@@ -46,7 +46,8 @@
     <p>
       <button id="compile" disabled>Compile (Ctrl/Cmd+Enter)</button>
       <label>
-        <input id="compile-while-typing" type="checkbox" checked />
+        <!-- Otherwise the browser may restore an older state over the saved one. -->
+        <input id="compile-while-typing" type="checkbox" autocomplete="off" />
         Compile while typing
       </label>
     </p>

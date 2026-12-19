@@ -9,6 +9,7 @@ import { createEditor } from './editor'
 import { initialCode } from './initial-code'
 import { showParamControls } from './param-controls'
 import { carryOver } from './param-values'
+import { load, save } from './storage'
 
 /** The pause in typing after which the code is compiled, in milliseconds. */
 const compileDelay = 400
@@ -57,7 +58,7 @@ function showOutputStatus(status: OutputStatus): void {
 
 async function main(): Promise<void> {
   const editor = createEditor(codeContainer, {
-    code: initialCode,
+    code: load('code') ?? initialCode,
     labelId: 'code-label',
     onChange: handleCodeChange,
     onCompile: () => compileCode().catch(showError),
@@ -126,15 +127,18 @@ async function main(): Promise<void> {
   }
 
   function handleCodeChange(): void {
+    save('code', editor.code)
     clearTimeout(compileTimer)
     if (!compileWhileTypingBox.checked) return
     compileTimer = setTimeout(() => compileCode().catch(showError), compileDelay)
   }
 
   function updateCompileWhileTyping(): void {
+    const { checked } = compileWhileTypingBox
+    save('compileWhileTyping', String(checked))
     clearTimeout(compileTimer)
     // Catches up with what was typed before.
-    if (compileWhileTypingBox.checked) compileCode().catch(showError)
+    if (checked) compileCode().catch(showError)
   }
 
   function updateVolume(): void {
@@ -185,6 +189,7 @@ async function main(): Promise<void> {
     control.addEventListener('input', updateTestSource)
   }
 
+  compileWhileTypingBox.checked = load('compileWhileTyping') !== 'false'
   updateVolume()
   updateTestSource()
   await compileCode()

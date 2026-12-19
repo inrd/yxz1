@@ -275,6 +275,8 @@ The code is compiled when you pause while typing, and the new patch takes over f
 
 If a change makes no difference to the patch, such as one in a comment or in the name of a variable, the patch keeps playing as it is. Its [zbufs](#zbufs) start over only when a different patch takes over.
 
+The browser remembers the code and this setting when you close or reload the page.
+
 ## Errors and warnings
 
 The editor marks errors and warnings in the code while you type. Point at one to read it, or press F8 to go to the next one. Ctrl+Shift+M (Cmd+Shift+M on a Mac) lists them all.
