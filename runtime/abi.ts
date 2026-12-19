@@ -1,10 +1,12 @@
 /**
  * The interface every compiled patch exports.
  *
- * Audio is mono. `inPtr` and `outPtr` are byte offsets of `n` consecutive f64
- * samples in the patch's own memory. The host places these buffers in pages it
- * adds with `memory.grow`, so a patch must leave its memory room to grow and
- * must not grow it itself after `init`.
+ * `inPtr` and `outPtr` are byte offsets of planar f64 buffers in the patch's own
+ * memory: `n` consecutive samples per channel, channels back to back, so channel
+ * `c` starts at `c * n * 8` bytes from the pointer. A pointer to no channels must
+ * not be accessed. The host places the buffers in pages it adds with
+ * `memory.grow`, so a patch must leave its memory room to grow and must not grow
+ * it itself after `init`.
  */
 export interface PatchExports {
   memory: WebAssembly.Memory
@@ -15,6 +17,15 @@ export interface PatchExports {
   setParam(id: number, value: number): void
   /** Clears the signal state and keeps the parameters. */
   reset(): void
+}
+
+/**
+ * How many channels a patch reads and writes. Either can be 0. Travels next to
+ * the module, since the exports don't tell.
+ */
+export interface ChannelCounts {
+  inputs: number
+  outputs: number
 }
 
 const functionNames = ['init', 'process', 'setParam', 'reset'] as const

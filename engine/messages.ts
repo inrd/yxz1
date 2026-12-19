@@ -1,10 +1,10 @@
-import type { ParamValues } from './patch'
+import type { ParamValues, PatchModule } from './patch'
 
 export const processorName = 'patch-host'
 
 /** Sent from the main thread to the worklet. */
 export type HostMessage =
-  | { type: 'swap'; module: WebAssembly.Module; params: ParamValues }
+  | { type: 'swap'; patch: PatchModule; params: ParamValues }
   | { type: 'setParam'; id: number; value: number }
 
 /** Sent from the worklet when a patch cannot be instantiated. */

@@ -1,5 +1,5 @@
 import { processorName, type HostError, type HostMessage } from './messages'
-import type { ParamValues } from './patch'
+import type { ParamValues, PatchModule } from './patch'
 import { rampSeconds, rampTo } from './ramp'
 import { TestSource, type TestSourceSettings } from './test-source'
 import workletUrl from './worklet.ts?worker&url'
@@ -46,8 +46,8 @@ export class Engine {
   }
 
   /** Crossfades to a new instance of a patch, with these initial parameters. */
-  swap(module: WebAssembly.Module, params: ParamValues = []): void {
-    this.post({ type: 'swap', module, params })
+  swap(patch: PatchModule, params: ParamValues = []): void {
+    this.post({ type: 'swap', patch, params })
   }
 
   /** Sets a parameter of the patch most recently swapped in. */

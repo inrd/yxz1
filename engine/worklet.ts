@@ -24,7 +24,7 @@ class PatchHost extends AudioWorkletProcessor {
     switch (message.type) {
       case 'swap':
         // Instantiating here keeps the allocations out of process().
-        this.crossfader.swap(new WasmPatch(message.module, sampleRate, blockSize, message.params))
+        this.crossfader.swap(new WasmPatch(message.patch, sampleRate, blockSize, message.params))
         break
       case 'setParam':
         this.crossfader.setParam(message.id, message.value)
@@ -34,7 +34,7 @@ class PatchHost extends AudioWorkletProcessor {
 
   process(inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
     // An input without connections has no channels.
-    this.crossfader.process(inputs[0]![0], outputs[0]![0]!)
+    this.crossfader.process(inputs[0]!, outputs[0]!)
     return true
   }
 }

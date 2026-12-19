@@ -47,7 +47,9 @@ setParam(id, value)
 reset()
 ```
 
-It also exports its `memory`. Audio is mono, and `inPtr` and `outPtr` point to `f64` buffers that the host adds with `memory.grow`. `runtime/abi.ts` has the details.
+It also exports its `memory`. `inPtr` and `outPtr` point to planar `f64` buffers that the host adds with `memory.grow`: `n` samples per channel, channels back to back. `runtime/abi.ts` has the details.
+
+Each patch has its own number of input and output channels, either of which can be 0. The counts travel as metadata next to the module, not as exports. A single output channel plays on every host channel. Otherwise channels correspond by index: missing ones are silent and extra ones are dropped.
 
 ## Numeric model
 

@@ -1,25 +1,24 @@
 import { beforeAll, describe, expect, test } from 'bun:test'
-import { join } from 'node:path'
-import { assembleWat } from '../scripts/wat'
 import { Crossfader } from './crossfader'
-import { WasmPatch, type Patch } from './patch'
-import { render } from './test-utils'
+import { WasmPatch, type Patch, type PatchModule } from './patch'
+import { compilePatch, createCopyPatch, render } from './test-utils'
 
 const sampleRate = 48000
 const blockSize = 128
 const fadeLength = 960 // 20 ms, which is 7.5 blocks.
 const fadeBlocks = Math.ceil(fadeLength / blockSize)
 
+/** Has one output channel per value. */
 class ConstantPatch implements Patch {
   readonly params: Array<[number, number]> = []
-  private readonly output: Float64Array
+  private readonly outputs: Float64Array[]
 
-  constructor(value: number) {
-    this.output = new Float64Array(blockSize).fill(value)
+  constructor(...values: number[]) {
+    this.outputs = values.map((value) => new Float64Array(blockSize).fill(value))
   }
 
-  process(): Float64Array {
-    return this.output
+  process(): Float64Array[] {
+    return this.outputs
   }
 
   setParam(id: number, value: number): void {
@@ -27,20 +26,33 @@ class ConstantPatch implements Patch {
   }
 }
 
-function run(crossfader: Crossfader, blocks: number): Float32Array {
-  const output = new Float32Array(blocks * blockSize)
-  for (let block = 0; block < blocks; block++) {
-    const start = block * blockSize
-    crossfader.process(undefined, output.subarray(start, start + blockSize))
+/** Runs on a host with two channels. Feeds the same input to every block. */
+function runStereo(
+  crossfader: Crossfader,
+  blocks: number,
+  input: Float32Array[] = [],
+): [left: Float32Array, right: Float32Array] {
+  const left = new Float32Array(blocks * blockSize)
+  const right = new Float32Array(blocks * blockSize)
+  for (let start = 0; start < left.length; start += blockSize) {
+    const end = start + blockSize
+    crossfader.process(input, [left.subarray(start, end), right.subarray(start, end)])
   }
-  return output
+  return [left, right]
+}
+
+/** For patches with one output channel, which must play the same on both sides. */
+function run(crossfader: Crossfader, blocks: number): Float32Array {
+  const [left, right] = runStereo(crossfader, blocks)
+  expect(right).toEqual(left)
+  return left
 }
 
 /** A crossfader that has finished fading in a patch. */
 function playing(patch: Patch): Crossfader {
   const crossfader = new Crossfader(blockSize, fadeLength)
   crossfader.swap(patch)
-  run(crossfader, fadeBlocks)
+  runStereo(crossfader, fadeBlocks)
   return crossfader
 }
 
@@ -109,17 +121,47 @@ test('sends parameters to the latest patch', () => {
   expect([a.params, b.params, c.params]).toEqual([[[0, 1]], [[0, 2]], [[0, 3], [0, 4]]])
 })
 
+test.each([
+  { outputs: [], left: 0, right: 0 },
+  { outputs: [1], left: 1, right: 1 },
+  { outputs: [1, 2], left: 1, right: 2 },
+  { outputs: [1, 2, 3], left: 1, right: 2 },
+])('plays the outputs $outputs as $left and $right', ({ outputs, left, right }) => {
+  const result = runStereo(playing(new ConstantPatch(...outputs)), 1)
+  expectClose(result[0], () => left)
+  expectClose(result[1], () => right)
+})
+
+test('leaves host channels without a patch output silent', () => {
+  const output = [1, 2, 3].map(() => new Float32Array(blockSize).fill(9))
+  playing(new ConstantPatch(1, 2)).process([], output)
+  expect(output.map((channel) => channel[0])).toEqual([1, 2, 0])
+})
+
+test.each([
+  { from: [1], to: [2, 3] },
+  { from: [2, 3], to: [1] },
+  { from: [1, 2, 3], to: [] },
+  { from: [], to: [1, 2] },
+])('fades from the outputs $from to $to', ({ from, to }) => {
+  const crossfader = playing(new ConstantPatch(...from))
+  crossfader.swap(new ConstantPatch(...to))
+  const onSide = (outputs: readonly number[], side: number) =>
+    (outputs.length === 1 ? outputs[0] : outputs[side]) ?? 0
+  runStereo(crossfader, 10).forEach((signal, side) => {
+    expectClose(signal, (i) => onSide(from, side) * fadeOut(i) + onSide(to, side) * fadeIn(i))
+  })
+})
+
 describe('with WebAssembly patches', () => {
-  let sine: WebAssembly.Module
-  let saw: WebAssembly.Module
+  let sine: PatchModule
+  let saw: PatchModule
 
   beforeAll(async () => {
-    const compile = async (name: string) =>
-      WebAssembly.compile(await assembleWat(join(import.meta.dir, `patches/${name}.wat`)))
-    ;[sine, saw] = await Promise.all([compile('sine'), compile('saw')])
+    ;[sine, saw] = await Promise.all([compilePatch('sine'), compilePatch('saw')])
   })
 
-  const create = (module: WebAssembly.Module, frequency: number) =>
+  const create = (module: PatchModule, frequency: number) =>
     new WasmPatch(module, sampleRate, blockSize, [[0, frequency]])
 
   test('runs both patches through the fade without interrupting either', () => {
@@ -128,6 +170,17 @@ describe('with WebAssembly patches', () => {
     const crossfader = playing(create(sine, 220))
     crossfader.swap(create(saw, 330))
     expectClose(run(crossfader, 20), (i) => from[i]! * fadeOut(i) + to[i]! * fadeIn(i))
+  })
+
+  test('feeds each input channel to both patches through the fade', async () => {
+    const input = [new Float32Array(blockSize).fill(1), new Float32Array(blockSize).fill(2)]
+    const swapped = new WasmPatch(await createCopyPatch(2, [1, 0]), sampleRate, blockSize)
+    const mono = new WasmPatch(await compilePatch('passthrough'), sampleRate, blockSize)
+    const crossfader = playing(swapped)
+    crossfader.swap(mono)
+    const [left, right] = runStereo(crossfader, 10, input)
+    expectClose(left, (i) => 2 * fadeOut(i) + fadeIn(i))
+    expectClose(right, (i) => fadeOut(i) + fadeIn(i))
   })
 
   test('adds no discontinuity, whenever the swap happens', () => {

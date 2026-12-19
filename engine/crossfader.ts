@@ -3,6 +3,10 @@ import type { Patch } from './patch'
 /**
  * Plays one patch and replaces it on request, running the old and the new one
  * side by side during an equal-power fade. Starts from silence.
+ *
+ * A patch with a single output channel plays on every host channel. Otherwise
+ * channels correspond by index: host channels without a patch output are silent,
+ * and patch outputs without a host channel are dropped.
  */
 export class Crossfader {
   private current: Patch
@@ -12,13 +16,15 @@ export class Crossfader {
   private position = 0
   /** Quarter sine from 0 to 1. Read backwards for the outgoing patch. */
   private readonly gains: Float64Array
+  private readonly silence: Float64Array
 
   constructor(
-    blockSize: number,
+    private readonly blockSize: number,
     private readonly fadeLength: number,
   ) {
-    const silence = new Float64Array(blockSize)
-    this.current = { process: () => silence, setParam: () => {} }
+    this.silence = new Float64Array(blockSize)
+    const noOutputs: Float64Array[] = []
+    this.current = { process: () => noOutputs, setParam: () => {} }
     this.gains = Float64Array.from({ length: fadeLength + 1 }, (_, i) =>
       Math.sin((Math.PI / 2) * (i / fadeLength)),
     )
@@ -36,14 +42,36 @@ export class Crossfader {
   }
 
   /** Runs on the audio thread for every block, so it must not allocate. */
-  process(input: Float32Array | undefined, output: Float32Array): void {
+  process(input: readonly Float32Array[], output: readonly Float32Array[]): void {
     const from = this.current.process(input)
     if (!this.incoming) {
-      output.set(from)
+      for (let channel = 0; channel < output.length; channel++) {
+        output[channel]!.set(this.hostChannel(from, channel))
+      }
       return
     }
 
     const to = this.incoming.process(input)
+    for (let channel = 0; channel < output.length; channel++) {
+      this.mix(this.hostChannel(from, channel), this.hostChannel(to, channel), output[channel]!)
+    }
+
+    this.position += this.blockSize
+    if (this.position >= this.fadeLength) {
+      this.current = this.incoming
+      this.incoming = this.queued
+      this.queued = null
+      this.position = 0
+    }
+  }
+
+  /** What a patch with these outputs plays on a host channel. */
+  private hostChannel(outputs: readonly Float64Array[], channel: number): Float64Array {
+    return (outputs.length === 1 ? outputs[0] : outputs[channel]) ?? this.silence
+  }
+
+  /** Fades one channel for one block, from the current position. */
+  private mix(from: Float64Array, to: Float64Array, output: Float32Array): void {
     const { gains, fadeLength } = this
     let position = this.position
     for (let i = 0; i < output.length; i++) {
@@ -53,15 +81,6 @@ export class Crossfader {
       } else {
         output[i] = to[i]!
       }
-    }
-
-    if (position < fadeLength) {
-      this.position = position
-    } else {
-      this.current = this.incoming
-      this.incoming = this.queued
-      this.queued = null
-      this.position = 0
     }
   }
 }

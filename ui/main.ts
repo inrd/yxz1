@@ -1,8 +1,11 @@
 import { Engine } from '../engine/engine'
+import type { PatchModule } from '../engine/patch'
+import { patchChannels } from '../engine/patches/channels'
 import passthroughUrl from '../engine/patches/passthrough.wasm?url'
 import sawUrl from '../engine/patches/saw.wasm?url'
 import sineUrl from '../engine/patches/sine.wasm?url'
 import type { TestSourceSettings } from '../engine/test-source'
+import type { ChannelCounts } from '../runtime/abi'
 
 const toggleButton = document.querySelector<HTMLButtonElement>('#toggle')!
 const sourceSelect = document.querySelector<HTMLSelectElement>('#source')!
@@ -13,9 +16,9 @@ const levelValue = document.querySelector<HTMLOutputElement>('#level-value')!
 const patchSelect = document.querySelector<HTMLSelectElement>('#patch')!
 const status = document.querySelector<HTMLElement>('#status')!
 
-async function loadPatch(url: string): Promise<WebAssembly.Module> {
+async function loadPatch(url: string, channels: ChannelCounts): Promise<PatchModule> {
   const response = await fetch(url)
-  return WebAssembly.compile(await response.arrayBuffer())
+  return { module: await WebAssembly.compile(await response.arrayBuffer()), channels }
 }
 
 function showError(error: unknown): void {
@@ -23,9 +26,13 @@ function showError(error: unknown): void {
 }
 
 async function main(): Promise<void> {
-  const [passthrough, sine, saw] = await Promise.all([passthroughUrl, sineUrl, sawUrl].map(loadPatch))
+  const [passthrough, sine, saw] = await Promise.all([
+    loadPatch(passthroughUrl, patchChannels.passthrough),
+    loadPatch(sineUrl, patchChannels.sine),
+    loadPatch(sawUrl, patchChannels.saw),
+  ])
   // Keyed by the values of the patch selector.
-  const patches: Record<string, WebAssembly.Module | undefined> = { passthrough, sine, saw }
+  const patches: Record<string, PatchModule | undefined> = { passthrough, sine, saw }
   let engine: Engine | undefined
   let playing = false
 

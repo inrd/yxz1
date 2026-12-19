@@ -1,12 +1,21 @@
-import { checkPatchExports, type PatchExports } from '../runtime/abi'
+import { checkPatchExports, type ChannelCounts, type PatchExports } from '../runtime/abi'
 
 /** Pairs of parameter id and value. */
 export type ParamValues = ReadonlyArray<readonly [id: number, value: number]>
 
-/** A signal source the crossfader can run. */
+/** A compiled patch, ready to be instantiated. */
+export interface PatchModule {
+  module: WebAssembly.Module
+  channels: ChannelCounts
+}
+
+/** A signal source the crossfader can run. Signals are arrays of channels. */
 export interface Patch {
-  /** Returns a buffer that is overwritten by the next call. */
-  process(input: Float32Array | undefined): Float64Array
+  /**
+   * Missing input channels are silent and extra ones are ignored. Returns one
+   * buffer per output channel, which the next call overwrites.
+   */
+  process(input: readonly Float32Array[]): readonly Float64Array[]
   setParam(id: number, value: number): void
 }
 
@@ -15,11 +24,13 @@ const pageSize = 65536
 /** A running instance of a compiled patch, with its I/O buffers. */
 export class WasmPatch implements Patch {
   private readonly exports: PatchExports
-  private readonly input: Float64Array
-  private readonly output: Float64Array
+  private readonly inPtr: number
+  private readonly outPtr: number
+  private readonly inputs: readonly Float64Array[]
+  private readonly outputs: readonly Float64Array[]
 
   constructor(
-    module: WebAssembly.Module,
+    { module, channels }: PatchModule,
     sampleRate: number,
     private readonly blockSize: number,
     params: ParamValues = [],
@@ -30,17 +41,27 @@ export class WasmPatch implements Patch {
 
     // Growing detaches existing views, so this comes after init.
     const { memory } = this.exports
-    const bytes = blockSize * Float64Array.BYTES_PER_ELEMENT
-    const inPtr = memory.grow(Math.ceil((2 * bytes) / pageSize)) * pageSize
-    this.input = new Float64Array(memory.buffer, inPtr, blockSize)
-    this.output = new Float64Array(memory.buffer, inPtr + bytes, blockSize)
+    const channelBytes = blockSize * Float64Array.BYTES_PER_ELEMENT
+    const bytes = (channels.inputs + channels.outputs) * channelBytes
+    this.inPtr = memory.grow(Math.ceil(bytes / pageSize)) * pageSize
+    this.outPtr = this.inPtr + channels.inputs * channelBytes
+    const createViews = (ptr: number, count: number) =>
+      Array.from(
+        { length: count },
+        (_, channel) => new Float64Array(memory.buffer, ptr + channel * channelBytes, blockSize),
+      )
+    this.inputs = createViews(this.inPtr, channels.inputs)
+    this.outputs = createViews(this.outPtr, channels.outputs)
   }
 
-  process(input: Float32Array | undefined): Float64Array {
-    if (input) this.input.set(input)
-    else this.input.fill(0)
-    this.exports.process(this.input.byteOffset, this.output.byteOffset, this.blockSize)
-    return this.output
+  process(input: readonly Float32Array[]): readonly Float64Array[] {
+    for (let channel = 0; channel < this.inputs.length; channel++) {
+      const samples = input[channel]
+      if (samples) this.inputs[channel]!.set(samples)
+      else this.inputs[channel]!.fill(0)
+    }
+    this.exports.process(this.inPtr, this.outPtr, this.blockSize)
+    return this.outputs
   }
 
   setParam(id: number, value: number): void {

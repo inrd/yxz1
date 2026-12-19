@@ -1,15 +1,10 @@
 import { beforeAll, describe, expect, test } from 'bun:test'
-import { join } from 'node:path'
-import { assembleWat } from '../scripts/wat'
-import { WasmPatch } from './patch'
-import { render } from './test-utils'
+import type { PatchExports } from '../runtime/abi'
+import { WasmPatch, type PatchModule } from './patch'
+import { compilePatch, createCopyPatch, render } from './test-utils'
 
 const sampleRate = 48000
 const blockSize = 128
-
-async function compile(name: string): Promise<WebAssembly.Module> {
-  return WebAssembly.compile(await assembleWat(join(import.meta.dir, `patches/${name}.wat`)))
-}
 
 const expected = {
   sine: (phase: number) => 0.25 * Math.sin(2 * Math.PI * phase),
@@ -25,8 +20,8 @@ function largestError(actual: Float32Array, frequency: number, shape: (phase: nu
   }, 0)
 }
 
-test.each(['passthrough', 'sine', 'saw'])('%s exports the patch interface', async (name) => {
-  const module = await compile(name)
+test.each(['passthrough', 'sine', 'saw'] as const)('%s exports the patch interface', async (name) => {
+  const { module } = await compilePatch(name)
   const exports = WebAssembly.Module.exports(module).map((e) => `${e.kind} ${e.name}`)
   expect(exports.sort()).toEqual([
     'function init',
@@ -42,24 +37,24 @@ describe('passthrough', () => {
   const input = Float32Array.from({ length: blockSize }, (_, i) => Math.sin(i))
 
   test('copies each input block to the output', async () => {
-    const patch = new WasmPatch(await compile('passthrough'), sampleRate, blockSize)
-    expect(patch.process(input)).toEqual(Float64Array.from(input))
+    const patch = new WasmPatch(await compilePatch('passthrough'), sampleRate, blockSize)
+    expect(patch.process([input])).toEqual([Float64Array.from(input)])
     const next = input.map((sample) => -sample)
-    expect(patch.process(next)).toEqual(Float64Array.from(next))
+    expect(patch.process([next])).toEqual([Float64Array.from(next)])
   })
 
   test('is silent once the input is disconnected', async () => {
-    const patch = new WasmPatch(await compile('passthrough'), sampleRate, blockSize)
-    patch.process(input)
-    expect(patch.process(undefined)).toEqual(new Float64Array(blockSize))
+    const patch = new WasmPatch(await compilePatch('passthrough'), sampleRate, blockSize)
+    patch.process([input])
+    expect(patch.process([])).toEqual([new Float64Array(blockSize)])
   })
 })
 
 describe.each(['sine', 'saw'] as const)('%s', (name) => {
-  let module: WebAssembly.Module
+  let module: PatchModule
 
   beforeAll(async () => {
-    module = await compile(name)
+    module = await compilePatch(name)
   })
 
   const create = (frequency?: number) =>
@@ -94,8 +89,8 @@ describe.each(['sine', 'saw'] as const)('%s', (name) => {
   })
 
   test('reset clears the phase and keeps the frequency', async () => {
-    const { exports } = new WebAssembly.Instance(module)
-    const patch = exports as unknown as import('../runtime/abi').PatchExports
+    const { exports } = new WebAssembly.Instance(module.module)
+    const patch = exports as unknown as PatchExports
     const read = () => new Float64Array(patch.memory.buffer, 0, 100).slice()
     patch.init(sampleRate)
     patch.setParam(0, 441)
@@ -109,7 +104,46 @@ describe.each(['sine', 'saw'] as const)('%s', (name) => {
   })
 })
 
+describe('channels', () => {
+  // Every channel holds different samples.
+  const input = [0, 1, 2].map((channel) =>
+    Float32Array.from({ length: blockSize }, (_, i) => 1000 * (channel + 1) + i),
+  )
+  const asOutput = (channel: number) => Float64Array.from(input[channel]!)
+  const silence = new Float64Array(blockSize)
+
+  test.each([
+    { inputs: 2, sources: [1, 0] },
+    { inputs: 2, sources: [1, 0, 1] },
+    { inputs: 3, sources: [2] },
+  ])('are planar: $inputs inputs, outputs copied from $sources', async ({ inputs, sources }) => {
+    const patch = new WasmPatch(await createCopyPatch(inputs, sources), sampleRate, blockSize)
+    expect(patch.process(input)).toEqual(sources.map(asOutput))
+  })
+
+  test('are silent when the host has no such input, even if it had one before', async () => {
+    const patch = new WasmPatch(await createCopyPatch(3, [0, 1, 2]), sampleRate, blockSize)
+    expect(patch.process(input)).toEqual([0, 1, 2].map(asOutput))
+    expect(patch.process(input.slice(0, 1))).toEqual([asOutput(0), silence, silence])
+    expect(patch.process([])).toEqual([silence, silence, silence])
+  })
+
+  test('can be absent on either side', async () => {
+    const sink = new WasmPatch(await createCopyPatch(2, []), sampleRate, blockSize)
+    expect(sink.process(input)).toEqual([])
+    const empty = new WasmPatch(await createCopyPatch(0, []), sampleRate, blockSize)
+    expect(empty.process(input)).toEqual([])
+  })
+
+  test('can take more than one page of memory', async () => {
+    const sources = Array.from({ length: 100 }, (_, i) => i % 3)
+    const patch = new WasmPatch(await createCopyPatch(3, sources), sampleRate, blockSize)
+    expect(patch.process(input)).toEqual(sources.map(asOutput))
+  })
+})
+
 test('rejects a module without the patch interface', () => {
   const empty = new WebAssembly.Module(new Uint8Array([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0]))
-  expect(() => new WasmPatch(empty, sampleRate, blockSize)).toThrow('does not export')
+  const patch = { module: empty, channels: { inputs: 0, outputs: 0 } }
+  expect(() => new WasmPatch(patch, sampleRate, blockSize)).toThrow('does not export')
 })
