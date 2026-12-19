@@ -33,7 +33,7 @@ Chromium is the primary target.
 
 ## Audio engine
 
-- All DSP runs in WebAssembly, never in JS on the audio thread.
+- All patch processing runs in WebAssembly, never in JS on the audio thread. The host itself is JS: it converts and routes the channels and mixes the crossfade.
 - Avoid allocating in the worklet's `process` callback, since garbage collection causes dropouts.
 - The main thread compiles the module and posts it to the worklet, which instantiates it and swaps it in with a short crossfade (about 20 ms).
 - Visualizers read the signal from ring buffers in a `SharedArrayBuffer`, on `requestAnimationFrame`.
