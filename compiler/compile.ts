@@ -18,6 +18,27 @@ export interface CompileResult {
   diagnostics: Diagnostic[]
 }
 
+/** Whether two patches do the same and have the same params, so that one can stand in for the other. */
+export function isSamePatch(a: CompiledPatch, b: CompiledPatch): boolean {
+  return (
+    a.channels.inputs === b.channels.inputs &&
+    a.channels.outputs === b.channels.outputs &&
+    a.bytes.length === b.bytes.length &&
+    a.bytes.every((byte, i) => byte === b.bytes[i]) &&
+    a.params.length === b.params.length &&
+    a.params.every((param, i) => {
+      const other = b.params[i]!
+      return (
+        param.id === other.id &&
+        param.name === other.name &&
+        param.min === other.min &&
+        param.max === other.max &&
+        param.default === other.default
+      )
+    })
+  )
+}
+
 /** Compiles source text. Never throws because of what the source contains. */
 export function compile(source: string): CompileResult {
   const diagnostics: Diagnostic[] = []

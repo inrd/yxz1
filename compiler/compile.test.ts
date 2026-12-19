@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { WasmPatch } from '../engine/patch'
 import type { PatchExports } from '../runtime/abi'
-import { compile } from './compile'
+import { compile, isSamePatch } from './compile'
 import { describeDiagnostics } from './test-utils'
 
 const blockSize = 128
@@ -461,6 +461,32 @@ test('a warning does not keep a patch from compiling', () => {
   const { patch, diagnostics } = compile(source)
   expect(WebAssembly.validate(patch!.bytes)).toBe(true)
   expect(describeDiagnostics(source, diagnostics)).toEqual(['warning 1:5 [a] "a" is never read'])
+})
+
+describe('isSamePatch', () => {
+  const source = 'const gain = createParam(0, 1, 0.5);\nconst a = 2;\nout[0] = in[0] * gain * a;'
+  const compare = (other: string) => isSamePatch(compile(source).patch!, compile(other).patch!)
+
+  test.each([
+    ['nothing', source],
+    ['spaces and comments', `// A comment\n${source.replaceAll(' * ', '*')}\n`],
+    ['the name of a variable', source.replace('const a', 'const b').replace('* a', '* b')],
+    ['how a constant is written', source.replace('= 2', '= 1 + 1')],
+  ])('is true if what changes is %s', (_, other) => {
+    expect(compare(other)).toBe(true)
+  })
+
+  test.each([
+    ['a number', source.replace('= 2', '= 3')],
+    ['an output', source.replace('out[0]', 'out[1]')],
+    ['an input', source.replace('in[0]', 'in[1]')],
+    ['the name of a param', source.replaceAll('gain', 'level')],
+    ['the range of a param', source.replace('0, 1,', '0, 2,')],
+    ['the default of a param', source.replace('0.5', '0.25')],
+    ['the number of params', `const other = createParam(0, 1, 0);\n${source}`],
+  ])('is false if what changes is %s', (_, other) => {
+    expect(compare(other)).toBe(false)
+  })
 })
 
 describe('errors', () => {

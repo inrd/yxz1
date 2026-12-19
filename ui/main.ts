@@ -1,4 +1,4 @@
-import { compile } from '../compiler/compile'
+import { compile, isSamePatch, type CompiledPatch } from '../compiler/compile'
 import { positionAt } from '../compiler/diagnostics'
 import { Engine } from '../engine/engine'
 import type { OutputStatus } from '../engine/guard'
@@ -59,6 +59,8 @@ async function main(): Promise<void> {
   })
   let engine: Engine | undefined
   let playing = false
+  /** The last result without errors, which may still be on its way to `patch`. */
+  let latest: CompiledPatch | undefined
   /** The last patch that compiled. */
   let patch: PatchModule | undefined
   /** Those of that patch, and their values by name. */
@@ -89,7 +91,10 @@ async function main(): Promise<void> {
     showParams()
   }
 
-  /** Swaps in the patch in the editor, or keeps the old one if there are errors. */
+  /**
+   * Swaps in the patch in the editor. Keeps the old one if there are errors, or if
+   * the new one is the same, because a swap restarts the zbufs.
+   */
   async function compileCode(): Promise<void> {
     const source = editor.code
     const { patch: compiled, diagnostics } = compile(source)
@@ -99,7 +104,8 @@ async function main(): Promise<void> {
     })
     if (compiled) lines.unshift('Compiled')
     messages.textContent = lines.join('\n')
-    if (!compiled) return
+    if (!compiled || (latest && isSamePatch(compiled, latest))) return
+    latest = compiled
 
     const compilation = ++compilations
     const module = await WebAssembly.compile(compiled.bytes)

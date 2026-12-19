@@ -183,7 +183,7 @@ level.write(level.read() * 0.9999);
 
 Started at 0, `level` would stay there, because 0 times anything is 0.
 
-Like the values of a param, the initial value has to be a finite [constant expression](#constant-expressions). Every zbuf goes back to it when the patch is compiled, and when the [sound comes back](#loud-output) with the Unmute button.
+Like the values of a param, the initial value has to be a finite [constant expression](#constant-expressions). Every zbuf goes back to it when a [changed patch](#compiling) is compiled, and when the [sound comes back](#loud-output) with the Unmute button.
 
 ### Feedback
 
@@ -202,7 +202,7 @@ Feedback is powerful, and easy to get wrong:
 
 - If more comes back than went in, the signal grows without end. Here, this would take a `feedback` above 1 or below -1. The output becomes too loud within moments and is [muted](#loud-output).
 - Below 1 it can still get loud. Without the factor `1 - feedback`, the patch would raise low frequencies by up to 100 times.
-- An infinity or NaN that gets into the loop usually stays there, even if the input and the params are fine again. The zbuf has to start over to get rid of it, which happens with Unmute or when the patch is compiled.
+- An infinity or NaN that gets into the loop usually stays there, even if the input and the params are fine again. The zbuf has to start over to get rid of it, which happens with Unmute or when a [changed patch](#compiling) is compiled.
 
 ### Tiny values
 
@@ -254,7 +254,7 @@ Full scale is the range from `-1` to `1`. Up to there, what you hear is exactly 
 - Up to 12 dB above full scale, which is a factor of about 4, the output is clipped to full scale and the page says so.
 - Above that, or if an output is an infinity or NaN, both sides are muted before any of it is played. The page shows the reason.
 
-The sound comes back with the next patch that compiles, or with the Unmute button. If the output is still too loud, it is muted again.
+The sound comes back with the next [changed patch](#compiling) that compiles, or with the Unmute button. If the output is still too loud, it is muted again.
 
 Unmute also sets every [zbuf](#zbufs) of the patch back to its [initial value](#the-initial-value), and leaves the params as they are. A patch with [feedback](#feedback) that blew up can therefore be saved without compiling it again: turn down the param that caused it, then unmute.
 
@@ -269,10 +269,14 @@ Everything from `//` to the end of the line is ignored:
 out[0] = in[0]; // or after a statement.
 ```
 
+## Compiling
+
+If a change makes no difference to the patch, such as one in a comment or in the name of a variable, the patch keeps playing as it is. Its [zbufs](#zbufs) start over only when a different patch takes over.
+
 ## Errors and warnings
 
 The editor marks errors and warnings in the code while you type. Point at one to read it, or press F8 to go to the next one. Ctrl+Shift+M (Cmd+Shift+M on a Mac) lists them all.
 
-Compiling also shows them below the code, with their line and column. If a patch has errors, the previous patch keeps playing. More can appear once the first ones are fixed.
+Compiling also lists them below the code, with their line and column. If a patch has errors, the previous patch keeps playing. More can appear once the first ones are fixed.
 
 Warnings point out what is probably a mistake: a variable that is never read, or a zbuf that is never read or never written. They are shown once there are no errors, and the patch plays all the same.
