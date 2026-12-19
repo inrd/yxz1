@@ -3,6 +3,7 @@ import type { Token } from './lexer'
 import type {
   Assignment,
   BinaryOperator,
+  Call,
   Declaration,
   Expression,
   NumberLiteral,
@@ -71,7 +72,11 @@ class Parser {
   }
 
   private parseAssignment(): Assignment {
+    const start = this.current.span
     const target = this.parseReference()
+    if (this.isSymbol('(')) {
+      this.fail('A statement cannot start with a call, only with "let", "const" or what it assigns', start)
+    }
     const value = this.parseValue()
     return { kind: 'assignment', target, value, span: this.spanFrom(target.span) }
   }
@@ -103,7 +108,7 @@ class Parser {
 
   private parseOperand(): Expression {
     if (this.current.kind === 'number') return this.parseNumber()
-    if (this.current.kind === 'name') return this.parseReference()
+    if (this.current.kind === 'name') return this.parseReferenceOrCall()
     if (this.isSymbol('-')) return this.parseNegation()
     if (this.isSymbol('(')) return this.parseGroup()
     return this.failExpected('a value')
@@ -126,6 +131,26 @@ class Parser {
   private parseNumber(): NumberLiteral {
     const { text, span } = this.advance()
     return { kind: 'number', value: Number(text), span }
+  }
+
+  private parseReferenceOrCall(): Reference | Call {
+    const next = this.tokens[this.position + 1]!
+    return next.kind === 'symbol' && next.text === '(' ? this.parseCall() : this.parseReference()
+  }
+
+  private parseCall(): Call {
+    const { text: name, span } = this.advance()
+    this.advanceOperator()
+    const args: Expression[] = []
+    if (!this.isSymbol(')')) {
+      args.push(this.parseExpression())
+      while (this.isSymbol(',')) {
+        this.advance()
+        args.push(this.parseExpression())
+      }
+    }
+    this.expectSymbol(')')
+    return { kind: 'call', name, args, span: this.spanFrom(span) }
   }
 
   private parseReference(): Reference {

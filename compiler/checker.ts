@@ -1,7 +1,7 @@
 import { evaluateConstant } from './constants'
 import { createError, createWarning, hasErrors, type Diagnostic, type Span } from './diagnostics'
 import type { IrExpression, IrPatch, IrStatement, IrType } from './ir'
-import type { Assignment, Declaration, Expression, Program, Reference } from './syntax'
+import type { Assignment, Call, Declaration, Expression, Program, Reference } from './syntax'
 
 /** As many as Web Audio guarantees for a connection. */
 const maxChannels = 32
@@ -153,6 +153,8 @@ export function check(program: Program, diagnostics: Diagnostic[]): IrPatch {
         return { kind: 'constant', type: 'sample', value: expression.value }
       case 'reference':
         return checkRead(expression)
+      case 'call':
+        return checkCall(expression)
       case 'negate': {
         const operand = checkExpression(expression.operand)
         return operand && { kind: 'negate', type: 'sample', operand }
@@ -163,6 +165,13 @@ export function check(program: Program, diagnostics: Diagnostic[]): IrPatch {
         return left && right && { kind: operations[expression.operator], type: 'sample', left, right }
       }
     }
+  }
+
+  function checkCall({ name, args, span }: Call): null {
+    const known = languageNames.has(name) || declaredNames.has(name)
+    report(known ? `"${name}" is not a function` : `Unknown function "${name}"`, span)
+    args.forEach(checkExpression)
+    return null
   }
 
   /** Only without errors, because a variable can look unread just because of one. */

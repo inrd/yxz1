@@ -26,7 +26,7 @@ export interface Assignment {
   span: Span
 }
 
-export type Expression = NumberLiteral | Reference | NegateExpression | BinaryExpression
+export type Expression = NumberLiteral | Reference | Call | NegateExpression | BinaryExpression
 
 export interface NumberLiteral {
   kind: 'number'
@@ -39,6 +39,14 @@ export interface Reference {
   kind: 'reference'
   name: string
   index: Expression | null
+  span: Span
+}
+
+/** A name followed by values in parentheses, separated by commas. */
+export interface Call {
+  kind: 'call'
+  name: string
+  args: Expression[]
   span: Span
 }
 

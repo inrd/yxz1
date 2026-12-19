@@ -166,6 +166,12 @@ describe('errors', () => {
     ['out[0] = Pi;', 'error 1:10 [Pi] Unknown name "Pi"'],
     ['out[pi] = 1;', 'error 1:5 [pi] A channel has to be a whole number from 0 to 31, not 3.141592653589793'],
     ['const a = samplerate / samplerate;\nout[a] = 1;', 'error 2:5 [a] A channel has to be constant, so it cannot depend on inputs, "samplerate" or "let" variables'],
+    ['out[0] = 2 * gain(1);', 'error 1:14 [gain(1)] Unknown function "gain"'],
+    ['out[0] = constructor();', 'error 1:10 [constructor()] Unknown function "constructor"'],
+    ['out[f(0)] = 1;', 'error 1:5 [f(0)] Unknown function "f"'],
+    ['out[0] = in(0);', 'error 1:10 [in(0)] "in" is not a function'],
+    ['out[0] = 2 * pi(1);', 'error 1:14 [pi(1)] "pi" is not a function'],
+    ['let a = 1; out[0] = a(2);', 'error 1:21 [a(2)] "a" is not a function'],
     ['out[0] = constructor;', 'error 1:10 [constructor] Unknown name "constructor"'],
     ['out = 1;', 'error 1:1 [out] "out" needs a channel, as in "out[0]"'],
     ['out[0] = in;', 'error 1:10 [in] "in" needs a channel, as in "in[0]"'],
@@ -206,6 +212,14 @@ describe('errors', () => {
       'error 1:13 [a] Unknown name "a"',
       'error 2:5 [0.5] A channel has to be a whole number from 0 to 31, not 0.5',
       'error 2:15 [-1] A channel has to be a whole number from 0 to 31, not -1',
+    ])
+  })
+
+  test('are reported inside calls too', () => {
+    expect(checkSource('out[0] = f(a, out[0]);').diagnostics).toEqual([
+      'error 1:10 [f(a, out[0])] Unknown function "f"',
+      'error 1:12 [a] Unknown name "a"',
+      'error 1:15 [out[0]] Outputs cannot be read',
     ])
   })
 

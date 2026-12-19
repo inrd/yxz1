@@ -34,8 +34,8 @@ test('skips white space and comments', () => {
 })
 
 test('keeps operators apart from numbers and comments', () => {
-  const { tokens, errors } = lex('1 -1+.5/2e-3*a/b // c')
-  expect(tokens.map(({ text }) => text)).toEqual(['1', '-', '1', '+', '.5', '/', '2e-3', '*', 'a', '/', 'b', ''])
+  const { tokens, errors } = lex('1 -1+.5/2e-3*a/b,c // d')
+  expect(tokens.map(({ text }) => text)).toEqual(['1', '-', '1', '+', '.5', '/', '2e-3', '*', 'a', '/', 'b', ',', 'c', ''])
   expect(errors).toEqual([])
 })
 
