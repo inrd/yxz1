@@ -299,7 +299,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): IrPatch {
   for (let channel = 0; channel < channels.outputs; channel++) {
     if (!assignedOutputs.has(channel)) body.push({ kind: 'setOutput', channel, value: silence })
   }
-  return { channels, params, body, locals }
+  return { channels, params, body, locals, states: [] }
 }
 
 const paramExample = 'const gain = createParam(0, 1, 0.5);'

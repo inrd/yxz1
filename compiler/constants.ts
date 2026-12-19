@@ -1,4 +1,4 @@
-import type { IrExpression, IrOperation } from './ir'
+import { flushThreshold, type IrExpression, type IrOperation } from './ir'
 
 /**
  * The value of a constant expression, or null if the expression is not constant.
@@ -12,10 +12,15 @@ export function evaluateConstant(expression: IrExpression): number | null {
     case 'sampleRate':
     case 'param':
     case 'local':
+    case 'state':
       return null
     case 'negate': {
       const operand = evaluateConstant(expression.operand)
       return operand === null ? null : -operand
+    }
+    case 'flush': {
+      const operand = evaluateConstant(expression.operand)
+      return operand !== null && Math.abs(operand) < flushThreshold ? 0 : operand
     }
     case 'add':
     case 'subtract':

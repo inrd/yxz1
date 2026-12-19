@@ -18,6 +18,7 @@ test('translates an assignment to the IR', () => {
     channels: { inputs: 1, outputs: 1 },
     params: [],
     locals: [],
+    states: [],
     body: [
       {
         kind: 'setOutput',

@@ -29,6 +29,11 @@ test('negates, zero included', () => {
   expect(evaluateConstant(negate(constant(0)))).toBe(-0)
 })
 
+test('flushes tiny values only', () => {
+  const flush = (value: number) => evaluateConstant({ kind: 'flush', type: 'sample', operand: constant(value) })
+  expect([1e-31, -1e-31, 1e-30, -1e-30, 2, Infinity, NaN].map(flush)).toEqual([0, 0, 1e-30, -1e-30, 2, Infinity, NaN])
+})
+
 test('evaluates nested operations', () => {
   const sum = operation('add', constant(1), constant(2))
   expect(evaluateConstant(negate(operation('multiply', sum, operation('subtract', sum, constant(5)))))).toBe(6)
@@ -39,6 +44,7 @@ test.each<IrExpression>([
   { kind: 'sampleRate', type: 'sample' },
   { kind: 'param', type: 'sample', param: 0 },
   { kind: 'local', type: 'sample', local: 0 },
+  { kind: 'state', type: 'sample', state: 0 },
 ])('finds nothing constant that reads this: $kind', (expression) => {
   expect(evaluateConstant(expression)).toBeNull()
   expect(evaluateConstant(negate(expression))).toBeNull()

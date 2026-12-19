@@ -1,5 +1,4 @@
-import type { ParamInfo } from '../runtime/abi'
-import type { IrExpression, IrPatch, IrStatement, IrType } from './ir'
+import { flushThreshold, type IrExpression, type IrPatch, type IrStatement, type IrType } from './ir'
 import {
   emptyBlock,
   encodeBody,
@@ -26,11 +25,13 @@ const types = {
     load: opcode.f64Load,
     store: opcode.f64Store,
     negate: opcode.f64Neg,
+    absolute: opcode.f64Abs,
     add: opcode.f64Add,
     subtract: opcode.f64Sub,
     multiply: opcode.f64Mul,
     divide: opcode.f64Div,
     notEqual: opcode.f64Ne,
+    lessThan: opcode.f64Lt,
     min: opcode.f64Min,
     max: opcode.f64Max,
   },
@@ -42,21 +43,31 @@ const sampleBytes = 8
 const sampleAccess = [3, 0]
 
 // The locals of `process`. The first three are its parameters. Those of the patch come last.
-const local = { in: 0, out: 1, n: 2, channelBytes: 3, firstOfPatch: 4 } as const
+const local = { in: 0, out: 1, n: 2, channelBytes: 3, flushed: 4, firstOfPatch: 5 } as const
 
-/** The globals, which keep what is set from outside `process`. They hold samples. Those of the params come last. */
-const global = { sampleRate: 0, firstOfParams: 1 } as const
+/** The globals, which keep what outlives a call of `process`. They hold samples. */
+interface Globals {
+  sampleRate: number
+  firstOfParams: number
+  firstOfStates: number
+  count: number
+}
+
+function layOutGlobals({ params, states }: IrPatch): Globals {
+  const firstOfParams = 1
+  const firstOfStates = firstOfParams + params.length
+  return { sampleRate: 0, firstOfParams, firstOfStates, count: firstOfStates + states.length }
+}
 
 /** Writes a module with the interface in `runtime/abi.ts`. */
 export function generateWasm(patch: IrPatch): Uint8Array<ArrayBuffer> {
-  const locals = [i32, ...patch.locals.map((type) => types[type].valueType)]
-  const globalCount = global.firstOfParams + patch.params.length
+  const globals = layOutGlobals(patch)
+  const locals = [i32, types.sample.valueType, ...patch.locals.map((type) => types[type].valueType)]
   const functions = [
-    { name: 'init', params: [f64], body: encodeBody([], generateInit(patch.params)) },
-    { name: 'process', params: [i32, i32, i32], body: encodeBody(locals, generateProcess(patch)) },
-    { name: 'setParam', params: [i32, f64], body: encodeBody([], generateSetParam(patch.params)) },
-    // There is no signal state yet.
-    { name: 'reset', params: [], body: encodeBody([], []) },
+    { name: 'init', params: [f64], body: encodeBody([], generateInit(patch, globals)) },
+    { name: 'process', params: [i32, i32, i32], body: encodeBody(locals, generateProcess(patch, globals)) },
+    { name: 'setParam', params: [i32, f64], body: encodeBody([], generateSetParam(patch, globals)) },
+    { name: 'reset', params: [], body: encodeBody([], generateReset(patch, globals)) },
   ]
   // No pages of its own, and no maximum so that the host can add some.
   const memory = [0x00, 0]
@@ -66,7 +77,7 @@ export function generateWasm(patch: IrPatch): Uint8Array<ArrayBuffer> {
     encodeSection('memory', [memory]),
     encodeSection(
       'global',
-      Array.from({ length: globalCount }, () =>
+      Array.from({ length: globals.count }, () =>
         encodeMutableGlobal(types.sample.valueType, types.sample.encodeConstant(0)),
       ),
     ),
@@ -78,16 +89,25 @@ export function generateWasm(patch: IrPatch): Uint8Array<ArrayBuffer> {
   ])
 }
 
-function generateInit(params: readonly ParamInfo[]): number[] {
-  const code: number[] = [opcode.localGet, 0, opcode.globalSet, global.sampleRate]
-  for (const param of params) {
+function generateInit(patch: IrPatch, globals: Globals): number[] {
+  const code: number[] = [opcode.localGet, 0, opcode.globalSet, ...encodeUnsigned(globals.sampleRate)]
+  for (const param of patch.params) {
     code.push(...types.sample.encodeConstant(param.default))
-    code.push(opcode.globalSet, ...encodeUnsigned(global.firstOfParams + param.id))
+    code.push(opcode.globalSet, ...encodeUnsigned(globals.firstOfParams + param.id))
   }
+  code.push(...generateReset(patch, globals))
   return code
 }
 
-function generateSetParam(params: readonly ParamInfo[]): number[] {
+function generateReset({ states }: IrPatch, globals: Globals): number[] {
+  return states.flatMap(({ type, initial }, state) => [
+    ...types[type].encodeConstant(initial),
+    opcode.globalSet,
+    ...encodeUnsigned(globals.firstOfStates + state),
+  ])
+}
+
+function generateSetParam({ params }: IrPatch, globals: Globals): number[] {
   const { encodeConstant, notEqual, min, max } = types.sample
   const id = 0
   const value = 1
@@ -99,7 +119,7 @@ function generateSetParam(params: readonly ParamInfo[]): number[] {
     code.push(opcode.if, emptyBlock)
     code.push(opcode.localGet, value)
     code.push(...encodeConstant(param.min), max, ...encodeConstant(param.max), min)
-    code.push(opcode.globalSet, ...encodeUnsigned(global.firstOfParams + param.id), opcode.end)
+    code.push(opcode.globalSet, ...encodeUnsigned(globals.firstOfParams + param.id), opcode.end)
   }
   return code
 }
@@ -108,14 +128,14 @@ function generateSetParam(params: readonly ParamInfo[]): number[] {
  * A loop over the samples. `in` and `out` advance with it and point to the
  * current sample of channel 0, while `n` counts down.
  */
-function generateProcess({ body }: IrPatch): number[] {
+function generateProcess({ body }: IrPatch, globals: Globals): number[] {
   const code: number[] = []
   code.push(opcode.localGet, local.n, opcode.i32Const, ...encodeSigned(sampleBytes), opcode.i32Mul)
   code.push(opcode.localSet, local.channelBytes)
   code.push(opcode.block, emptyBlock, opcode.loop, emptyBlock)
   code.push(opcode.localGet, local.n, opcode.i32Const, ...encodeSigned(0), opcode.i32LeS)
   code.push(opcode.brIf, 1)
-  for (const statement of body) generateStatement(statement, code)
+  for (const statement of body) generateStatement(statement, globals, code)
   generateIncrement(local.in, sampleBytes, code)
   generateIncrement(local.out, sampleBytes, code)
   generateIncrement(local.n, -1, code)
@@ -123,22 +143,26 @@ function generateProcess({ body }: IrPatch): number[] {
   return code
 }
 
-function generateStatement(statement: IrStatement, code: number[]): void {
+function generateStatement(statement: IrStatement, globals: Globals, code: number[]): void {
   const { value } = statement
   switch (statement.kind) {
     case 'setOutput':
       generateAddress(local.out, statement.channel, code)
-      generateExpression(value, code)
+      generateExpression(value, globals, code)
       code.push(types[value.type].store, ...sampleAccess)
       break
     case 'setLocal':
-      generateExpression(value, code)
+      generateExpression(value, globals, code)
       code.push(opcode.localSet, ...encodeUnsigned(local.firstOfPatch + statement.local))
+      break
+    case 'setState':
+      generateExpression(value, globals, code)
+      code.push(opcode.globalSet, ...encodeUnsigned(globals.firstOfStates + statement.state))
       break
   }
 }
 
-function generateExpression(expression: IrExpression, code: number[]): void {
+function generateExpression(expression: IrExpression, globals: Globals, code: number[]): void {
   const type = types[expression.type]
   switch (expression.kind) {
     case 'constant':
@@ -149,24 +173,34 @@ function generateExpression(expression: IrExpression, code: number[]): void {
       code.push(type.load, ...sampleAccess)
       break
     case 'sampleRate':
-      code.push(opcode.globalGet, global.sampleRate)
+      code.push(opcode.globalGet, ...encodeUnsigned(globals.sampleRate))
       break
     case 'param':
-      code.push(opcode.globalGet, ...encodeUnsigned(global.firstOfParams + expression.param))
+      code.push(opcode.globalGet, ...encodeUnsigned(globals.firstOfParams + expression.param))
       break
     case 'local':
       code.push(opcode.localGet, ...encodeUnsigned(local.firstOfPatch + expression.local))
       break
+    case 'state':
+      code.push(opcode.globalGet, ...encodeUnsigned(globals.firstOfStates + expression.state))
+      break
+    case 'flush':
+      // Selects the first value if the comparison holds, which it never does for NaN.
+      code.push(...type.encodeConstant(0))
+      generateExpression(expression.operand, globals, code)
+      code.push(opcode.localTee, local.flushed, opcode.localGet, local.flushed, type.absolute)
+      code.push(...type.encodeConstant(flushThreshold), type.lessThan, opcode.select)
+      break
     case 'negate':
-      generateExpression(expression.operand, code)
+      generateExpression(expression.operand, globals, code)
       code.push(type.negate)
       break
     case 'add':
     case 'subtract':
     case 'multiply':
     case 'divide':
-      generateExpression(expression.left, code)
-      generateExpression(expression.right, code)
+      generateExpression(expression.left, globals, code)
+      generateExpression(expression.right, globals, code)
       code.push(type[expression.kind])
       break
   }

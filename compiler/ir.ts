@@ -19,12 +19,25 @@ export interface IrPatch {
   body: IrStatement[]
   /** The type of each local. A local is set before it is read, in every sample. */
   locals: IrType[]
+  /** The values that are kept between samples. */
+  states: IrState[]
 }
+
+export interface IrState {
+  type: IrType
+  /** Finite. What `init` and `reset` set the state to, as it is, without flushing it. */
+  initial: number
+}
+
+/** See the IR operation `flush`. */
+export const flushThreshold = 1e-30
 
 export type IrStatement =
   /** The last value set in a sample is the one heard. */
   | { kind: 'setOutput'; channel: number; value: IrExpression }
   | { kind: 'setLocal'; local: number; value: IrExpression }
+  /** Takes effect immediately, so a delay has to set its state after everything that reads it. */
+  | { kind: 'setState'; state: number; value: IrExpression }
 
 export type IrExpression =
   | { kind: 'constant'; type: IrType; value: number }
@@ -34,6 +47,12 @@ export type IrExpression =
   /** Keeps its value during a call of `process`. */
   | { kind: 'param'; type: IrType; param: number }
   | { kind: 'local'; type: IrType; local: number }
+  | { kind: 'state'; type: IrType; state: number }
+  /**
+   * 0 if the magnitude is below `flushThreshold`, otherwise the value itself,
+   * infinities and NaN included. Keeps feedback from decaying into denormals, which are slow.
+   */
+  | { kind: 'flush'; type: IrType; operand: IrExpression }
   /** Flips the sign, even of zero, unlike a subtraction from zero. */
   | { kind: 'negate'; type: IrType; operand: IrExpression }
   | { kind: IrOperation; type: IrType; left: IrExpression; right: IrExpression }

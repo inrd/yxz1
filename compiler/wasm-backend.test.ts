@@ -16,12 +16,15 @@ const operation = (kind: IrOperation, left: IrExpression, right: IrExpression): 
   right,
 })
 
+const flush = (operand: IrExpression): IrExpression => ({ kind: 'flush', type: 'sample', operand })
+
 /** A patch that sets its outputs to these values, in order. */
 function createPatch(inputs: number, values: IrExpression[]): IrPatch {
   return {
     channels: { inputs, outputs: values.length },
     params: [],
     locals: [],
+    states: [],
     body: values.map((value, channel) => ({ kind: 'setOutput', channel, value })),
   }
 }
@@ -39,6 +42,12 @@ const patches = {
   negation: createPatch(1, [
     { kind: 'negate', type: 'sample', operand: input(0) },
     { kind: 'negate', type: 'sample', operand: constant(0) },
+  ]),
+  flush: createPatch(1, [
+    flush(input(0)),
+    ...[1e-31, -1e-31, -0, 5e-324, 1e-30, -1e-30, 9.99e-31, Infinity, -Infinity, NaN].map((value) => flush(constant(value))),
+    // Each flush is done with its operand before the next one starts.
+    operation('subtract', flush(input(0)), flush(operation('multiply', flush(input(0)), constant(3)))),
   ]),
   sampleRate: createPatch(1, [
     { kind: 'sampleRate', type: 'sample' },
@@ -92,7 +101,12 @@ describe.each(Object.entries(patches))('%s patch', (_, patch) => {
           return 48000
         case 'param':
         case 'local':
+        case 'state':
           throw new Error('Not in these patches')
+        case 'flush': {
+          const operand = evaluate(expression.operand, i)
+          return Math.abs(operand) < 1e-30 ? 0 : operand
+        }
         case 'negate':
           return -evaluate(expression.operand, i)
         case 'add':
@@ -126,6 +140,7 @@ test('keeps the locals of a patch apart from its own', () => {
     channels: { inputs: 0, outputs: count },
     params: [],
     locals: Array.from({ length: count }, () => 'sample'),
+    states: [],
     body: [
       ...Array.from({ length: count }, (_, i) => ({ kind: 'setLocal', local: i, value: constant(i) }) as const),
       ...Array.from({ length: count }, (_, i) => ({ kind: 'setOutput', channel: i, value: local(i) }) as const),
@@ -145,6 +160,7 @@ test('keeps many params apart', () => {
     channels: { inputs: 0, outputs: ids.length },
     params: ids.map((id) => ({ id, name: `p${id}`, min: 0, max: 1000, default: id })),
     locals: [],
+    states: [],
     body: ids.map((id) => ({ kind: 'setOutput', channel: id, value: { kind: 'param', type: 'sample', param: id } })),
   }
   const module = new WebAssembly.Module(generateWasm(patch))
@@ -153,6 +169,31 @@ test('keeps many params apart', () => {
   expect(play()).toEqual(ids)
   for (const id of ids) instance.setParam(id, 999 - id)
   expect(play()).toEqual(ids.map((id) => 999 - id))
+})
+
+test('keeps many states between samples, apart from each other and from the params', () => {
+  const ids = Array.from({ length: 200 }, (_, id) => id)
+  const state = (state: number): IrExpression => ({ kind: 'state', type: 'sample', state })
+  const param: IrExpression = { kind: 'param', type: 'sample', param: 0 }
+  const patch: IrPatch = {
+    channels: { inputs: 0, outputs: ids.length },
+    params: [{ id: 0, name: 'p', min: 0, max: 1, default: 1 }],
+    locals: [],
+    states: ids.map((id) => ({ type: 'sample', initial: -id })),
+    body: [
+      ...ids.map((id) => ({ kind: 'setOutput', channel: id, value: state(id) }) as const),
+      ...ids.map((id) => {
+        const step = operation('multiply', param, constant(id))
+        return { kind: 'setState', state: id, value: operation('add', state(id), step) } as const
+      }),
+    ],
+  }
+  const module = new WebAssembly.Module(generateWasm(patch))
+  const instance = new WasmPatch({ module, channels: patch.channels }, 48000, blockSize)
+  const play = () => instance.process([]).map((samples) => [samples[0], samples[1], samples.at(-1)])
+  const expected = (...factors: number[]) => ids.map((id) => factors.map((factor) => factor * id))
+  expect(play()).toEqual(expected(-1, 0, 126))
+  expect(play()).toEqual(expected(127, 128, 254))
 })
 
 test('encodes integers as LEB128', () => {
