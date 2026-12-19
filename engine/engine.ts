@@ -1,9 +1,8 @@
 import { processorName, type HostError, type HostMessage } from './messages'
 import type { ParamValues } from './patch'
+import { rampSeconds, rampTo } from './ramp'
+import { TestSource, type TestSourceSettings } from './test-source'
 import workletUrl from './worklet.ts?worker&url'
-
-/** Time constant of the fades that keep start and stop from clicking. */
-const rampSeconds = 0.005
 
 /** Main-thread handle on the audio context and the worklet that runs patches. */
 export class Engine {
@@ -12,6 +11,7 @@ export class Engine {
   private constructor(
     private readonly context: AudioContext,
     private readonly host: AudioWorkletNode,
+    private readonly testSource: TestSource,
     private readonly master: GainNode,
   ) {}
 
@@ -26,20 +26,22 @@ export class Engine {
     })
     host.port.onmessage = ({ data }: MessageEvent<HostError>) => onError(data.message)
     host.onprocessorerror = () => onError('The audio processor crashed')
+    const testSource = new TestSource(context)
+    testSource.connect(host)
     const master = new GainNode(context, { gain: 0 })
     host.connect(master).connect(context.destination)
-    return new Engine(context, host, master)
+    return new Engine(context, host, testSource, master)
   }
 
   async start(): Promise<void> {
     clearTimeout(this.suspendTimer)
     await this.context.resume()
-    this.rampTo(1)
+    rampTo(this.master.gain, 1, this.context)
   }
 
   stop(): void {
     clearTimeout(this.suspendTimer)
-    this.rampTo(0)
+    rampTo(this.master.gain, 0, this.context)
     this.suspendTimer = setTimeout(() => this.context.suspend(), rampSeconds * 10 * 1000)
   }
 
@@ -53,8 +55,9 @@ export class Engine {
     this.post({ type: 'setParam', id, value })
   }
 
-  private rampTo(gain: number): void {
-    this.master.gain.setTargetAtTime(gain, this.context.currentTime, rampSeconds)
+  /** Changes the signal fed to the patch's input. */
+  setTestSource(settings: TestSourceSettings): void {
+    this.testSource.update(settings)
   }
 
   private post(message: HostMessage): void {
