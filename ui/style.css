@@ -106,11 +106,13 @@ pre {
   margin: 0;
 }
 
-h1 {
-  font-size: 20px;
-  line-height: 24px;
-  letter-spacing: 1px;
-  text-shadow: 0 1px 1px #000;
+/* The logo */
+h1 img {
+  display: block;
+  width: auto;
+  height: 20px;
+  /* White, whatever color the file chooses. */
+  filter: brightness(0) invert(1) drop-shadow(0 1px 1px #000);
 }
 
 /* Buttons and fields */
@@ -473,8 +475,6 @@ input[type='checkbox'] {
 }
 
 #docs :is(h1, h2, h3) {
-  letter-spacing: 0;
-  text-shadow: none;
   scroll-margin-top: 12px;
 }
 
@@ -562,6 +562,15 @@ input[type='checkbox'] {
   .display {
     order: 1;
     flex-basis: 100%;
+  }
+
+  h1 img {
+    height: 12px;
+  }
+
+  .transport {
+    width: 72px;
+    padding: 0 8px;
   }
 
   header .control {
