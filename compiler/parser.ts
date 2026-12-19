@@ -4,8 +4,10 @@ import type {
   Assignment,
   BinaryOperator,
   Call,
+  CallStatement,
   Declaration,
   Expression,
+  MethodCall,
   NumberLiteral,
   Program,
   Reference,
@@ -59,7 +61,7 @@ class Parser {
     this.operators = 0
     const { kind, text } = this.current
     if (kind === 'keyword' && (text === 'let' || text === 'const')) return this.parseDeclaration(text)
-    if (kind === 'name') return this.parseAssignment()
+    if (kind === 'name') return this.parseAssignmentOrCall()
     return this.failExpected('a statement')
   }
 
@@ -71,25 +73,31 @@ class Parser {
     return { kind: 'declaration', keyword, name, nameSpan, value, span: this.spanFrom(start) }
   }
 
-  private parseAssignment(): Assignment {
+  private parseAssignmentOrCall(): Assignment | CallStatement {
     const start = this.current.span
-    const target = this.parseReference()
-    if (this.isSymbol('(')) {
-      this.fail('A statement cannot start with a call, only with "let", "const" or what it assigns', start)
+    const target = this.parseMethodCalls(this.parseReferenceOrCall(), start)
+    if (target.kind === 'reference') {
+      const value = this.parseValue()
+      return { kind: 'assignment', target, value, span: this.spanFrom(start) }
     }
-    const value = this.parseValue()
-    return { kind: 'assignment', target, value, span: this.spanFrom(target.span) }
+    if (this.isSymbol('=')) this.fail('A call cannot be assigned', target.span)
+    this.expectStatementEnd()
+    return { kind: 'callStatement', call: target, span: this.spanFrom(start) }
   }
 
   /** The rest of a statement, from the equals sign to the semicolon. */
   private parseValue(): Expression {
     this.expectSymbol('=')
     const value = this.parseExpression()
+    this.expectStatementEnd()
+    return value
+  }
+
+  private expectStatementEnd(): void {
     const end = this.previousEnd
     // Reported where the semicolon belongs, which can be lines before the next token.
     if (!this.isSymbol(';')) this.fail('Expected ";" at the end of the statement', { start: end, end })
     this.advance()
-    return value
   }
 
   /** Stops at the first operator below the minimum precedence, and leaves it to the caller. */
@@ -107,11 +115,30 @@ class Parser {
   }
 
   private parseOperand(): Expression {
+    // Outside the method calls, so that they bind tighter than the sign.
+    if (this.isSymbol('-')) return this.parseNegation()
+    const start = this.current.span
+    return this.parseMethodCalls(this.parseReceiver(), start)
+  }
+
+  private parseReceiver(): Expression {
     if (this.current.kind === 'number') return this.parseNumber()
     if (this.current.kind === 'name') return this.parseReferenceOrCall()
-    if (this.isSymbol('-')) return this.parseNegation()
     if (this.isSymbol('(')) return this.parseGroup()
     return this.failExpected('a value')
+  }
+
+  /** The method calls that follow an operand, if any. The operand starts at `start`, with its parentheses. */
+  private parseMethodCalls<Operand extends Expression>(operand: Operand, start: Span): Operand | MethodCall {
+    let receiver: Operand | MethodCall = operand
+    while (this.isSymbol('.')) {
+      this.advance()
+      if (this.current.kind !== 'name') this.failExpected('a name')
+      const { text: method, span: methodSpan } = this.advance()
+      const args = this.parseArguments()
+      receiver = { kind: 'methodCall', receiver, method, methodSpan, args, span: this.spanFrom(start) }
+    }
+    return receiver
   }
 
   private parseNegation(): Expression {
@@ -140,6 +167,13 @@ class Parser {
 
   private parseCall(): Call {
     const { text: name, span } = this.advance()
+    const args = this.parseArguments()
+    return { kind: 'call', name, args, span: this.spanFrom(span) }
+  }
+
+  /** Values in parentheses, separated by commas. */
+  private parseArguments(): Expression[] {
+    if (!this.isSymbol('(')) this.failExpected('"("')
     this.advanceOperator()
     const args: Expression[] = []
     if (!this.isSymbol(')')) {
@@ -150,7 +184,7 @@ class Parser {
       }
     }
     this.expectSymbol(')')
-    return { kind: 'call', name, args, span: this.spanFrom(span) }
+    return args
   }
 
   private parseReference(): Reference {

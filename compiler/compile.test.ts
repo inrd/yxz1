@@ -261,7 +261,7 @@ describe('errors', () => {
   })
 
   test('never throw, whatever the source', () => {
-    const pieces = ['out', 'in', '[', ']', '0', '31', '1e999', '=', '*', '+', '-', '/', '(', ')', ',', 'let', 'const', 'a', 'pi', 'samplerate', 'createParam', 'createParam(0, 1, 0)', ';', '\n', '//', '\ud800', '🎵', ' ']
+    const pieces = ['out', 'in', '[', ']', '0', '31', '1e999', '=', '*', '+', '-', '/', '(', ')', ',', 'let', 'const', 'a', 'pi', 'samplerate', 'createParam', 'createParam(0, 1, 0)', '.', 'a.read()', ';', '\n', '//', '\ud800', '🎵', ' ']
     let seed = 1
     for (let i = 0; i < 20000; i++) {
       let source = ''

@@ -2,7 +2,7 @@ import type { ParamInfo } from '../runtime/abi'
 import { evaluateConstant } from './constants'
 import { createError, createWarning, hasErrors, type Diagnostic, type Span } from './diagnostics'
 import type { IrExpression, IrPatch, IrStatement, IrType } from './ir'
-import type { Assignment, Call, Declaration, Expression, Program, Reference } from './syntax'
+import type { Assignment, Call, Declaration, Expression, MethodCall, Program, Reference, Statement } from './syntax'
 
 /** As many as Web Audio guarantees for a connection. */
 const maxChannels = 32
@@ -217,6 +217,8 @@ export function check(program: Program, diagnostics: Diagnostic[]): IrPatch {
         return checkRead(expression)
       case 'call':
         return checkCall(expression)
+      case 'methodCall':
+        return checkMethodCall(expression)
       case 'negate': {
         const operand = checkExpression(expression.operand)
         return operand && { kind: 'negate', type: 'sample', operand }
@@ -236,6 +238,12 @@ export function check(program: Program, diagnostics: Diagnostic[]): IrPatch {
       const known = languageNames.has(name) || declaredNames.has(name)
       report(known ? `"${name}" is not a function` : `Unknown function "${name}"`, span)
     }
+    args.forEach(checkExpression)
+    return null
+  }
+
+  function checkMethodCall({ receiver, args }: MethodCall): null {
+    if (checkExpression(receiver)) report('A number has no methods', receiver.span)
     args.forEach(checkExpression)
     return null
   }
@@ -274,10 +282,19 @@ export function check(program: Program, diagnostics: Diagnostic[]): IrPatch {
     }
   }
 
-  for (const statement of program.statements) {
-    if (statement.kind === 'declaration') checkDeclaration(statement)
-    else checkAssignment(statement)
+  function checkStatement(statement: Statement): void {
+    switch (statement.kind) {
+      case 'declaration':
+        return checkDeclaration(statement)
+      case 'assignment':
+        return checkAssignment(statement)
+      case 'callStatement':
+        // Nothing can be called for its effect, so this always reports an error.
+        checkExpression(statement.call)
+    }
   }
+
+  program.statements.forEach(checkStatement)
   warnAboutUnreadVariables()
   for (let channel = 0; channel < channels.outputs; channel++) {
     if (!assignedOutputs.has(channel)) body.push({ kind: 'setOutput', channel, value: silence })

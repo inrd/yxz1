@@ -39,6 +39,12 @@ test('keeps operators apart from numbers and comments', () => {
   expect(errors).toEqual([])
 })
 
+test('tells a dot before a name from one in a number', () => {
+  const { tokens, errors } = lex('a.b . c 1. .5')
+  expect(tokens.map(({ text }) => text)).toEqual(['a', '.', 'b', '.', 'c', '1.', '.5', ''])
+  expect(errors).toEqual([])
+})
+
 test('has only an end in an empty source', () => {
   const end: Token[] = [{ kind: 'end', text: '', span: { start: 0, end: 0 } }]
   expect(lex('').tokens).toEqual(end)

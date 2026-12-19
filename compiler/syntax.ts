@@ -8,7 +8,7 @@ export interface Program {
   statements: Statement[]
 }
 
-export type Statement = Declaration | Assignment
+export type Statement = Declaration | Assignment | CallStatement
 
 export interface Declaration {
   kind: 'declaration'
@@ -26,7 +26,14 @@ export interface Assignment {
   span: Span
 }
 
-export type Expression = NumberLiteral | Reference | Call | NegateExpression | BinaryExpression
+/** A call on its own, without using a value it may give. */
+export interface CallStatement {
+  kind: 'callStatement'
+  call: Call | MethodCall
+  span: Span
+}
+
+export type Expression = NumberLiteral | Reference | Call | MethodCall | NegateExpression | BinaryExpression
 
 export interface NumberLiteral {
   kind: 'number'
@@ -46,6 +53,16 @@ export interface Reference {
 export interface Call {
   kind: 'call'
   name: string
+  args: Expression[]
+  span: Span
+}
+
+/** A call after a dot, as in `receiver.method(args)`. */
+export interface MethodCall {
+  kind: 'methodCall'
+  receiver: Expression
+  method: string
+  methodSpan: Span
   args: Expression[]
   span: Span
 }

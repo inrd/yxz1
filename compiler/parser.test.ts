@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import type { Diagnostic } from './diagnostics'
 import { tokenize } from './lexer'
 import { parse } from './parser'
-import type { Expression } from './syntax'
+import type { Expression, Statement } from './syntax'
 import { describeDiagnostics } from './test-utils'
 
 function parseSource(source: string) {
@@ -20,11 +20,19 @@ function show(expression: Expression): string {
       return expression.index ? `${expression.name}[${show(expression.index)}]` : expression.name
     case 'call':
       return `${expression.name}(${expression.args.map(show).join(', ')})`
+    case 'methodCall':
+      return `${show(expression.receiver)}.${expression.method}(${expression.args.map(show).join(', ')})`
     case 'negate':
       return `(-${show(expression.operand)})`
     case 'binary':
       return `(${show(expression.left)} ${expression.operator} ${show(expression.right)})`
   }
+}
+
+/** The value of a declaration or an assignment. */
+function valueOf(statement: Statement | undefined): Expression {
+  if (!statement || statement.kind === 'callStatement') throw new Error('Unexpected statement')
+  return statement.value
 }
 
 test('builds a tree with the position of every node', () => {
@@ -97,16 +105,21 @@ test.each([
   ['f() + f(1)', '(f() + f(1))'],
   ['-f(1 + 2, (b), -3) * 2', '((-f((1 + 2), b, (-3))) * 2)'],
   ['f(g(1, 2), in[h(3)])', 'f(g(1, 2), in[h(3)])'],
+  ['b.f() + b.g(1, c.f()) * 2', '(b.f() + (b.g(1, c.f()) * 2))'],
+  ['-b.f()', '(-b.f())'],
+  ['in[0].f().g() - f(1).g()', '(in[0].f().g() - f(1).g())'],
+  ['(1 + b).f()', '(1 + b).f()'],
+  ['b . f ()', 'b.f()'],
   ['-in[(1)] * b[in[-c]]', '((-in[1]) * b[in[(-c)]])'],
 ])('groups %s as %s', (source, grouped) => {
   const { program, errors } = parseSource(`a = ${source};`)
   expect(errors).toEqual([])
-  expect(show(program.statements[0]!.value)).toBe(grouped)
+  expect(show(valueOf(program.statements[0]))).toBe(grouped)
 })
 
 test('includes parentheses in the spans around them', () => {
   const source = 'a = (1 + 2) * -(b);'
-  const { value } = parseSource(source).program.statements[0]!
+  const value = valueOf(parseSource(source).program.statements[0])
   const text = ({ span }: Expression) => source.slice(span.start, span.end)
   if (value.kind !== 'binary' || value.right.kind !== 'negate') throw new Error('Unexpected tree')
   expect([value, value.left, value.right, value.right.operand].map(text)).toEqual([
@@ -119,7 +132,7 @@ test('includes parentheses in the spans around them', () => {
 
 test('includes the name and the parentheses in the span of a call', () => {
   const source = 'a = 1 + f (2, b) ;'
-  const { value } = parseSource(source).program.statements[0]!
+  const value = valueOf(parseSource(source).program.statements[0])
   if (value.kind !== 'binary') throw new Error('Unexpected tree')
   expect(value.right).toEqual({
     kind: 'call',
@@ -130,6 +143,30 @@ test('includes the name and the parentheses in the span of a call', () => {
     ],
     span: { start: 8, end: 16 },
   })
+})
+
+test('gives a method call the position of its parts', () => {
+  const source = 'a = 1 + (b).read (2) ;'
+  const value = valueOf(parseSource(source).program.statements[0])
+  if (value.kind !== 'binary') throw new Error('Unexpected tree')
+  expect(value.right).toEqual({
+    kind: 'methodCall',
+    receiver: { kind: 'reference', name: 'b', index: null, span: { start: 9, end: 10 } },
+    method: 'read',
+    methodSpan: { start: 12, end: 16 },
+    args: [{ kind: 'number', value: 2, span: { start: 18, end: 19 } }],
+    span: { start: 8, end: 20 },
+  })
+})
+
+test('reads calls as statements', () => {
+  const source = 'a.f(1); g();'
+  const { program, errors } = parseSource(source)
+  expect(errors).toEqual([])
+  expect(program.statements).toMatchObject([
+    { kind: 'callStatement', call: { kind: 'methodCall', method: 'f', span: { start: 0, end: 6 } }, span: { start: 0, end: 7 } },
+    { kind: 'callStatement', call: { kind: 'call', name: 'g', span: { start: 8, end: 11 } }, span: { start: 8, end: 12 } },
+  ])
 })
 
 test('accepts no statements, and several on one line', () => {
@@ -184,8 +221,18 @@ describe('errors', () => {
     ['a = 1, 2;', 'error 1:6 [] Expected ";" at the end of the statement'],
     ['a = (1, 2);', 'error 1:7 [,] Expected ")", found ","'],
     ['a = f(1)(2);', 'error 1:9 [] Expected ";" at the end of the statement'],
-    ['f(1);', 'error 1:1 [f] A statement cannot start with a call, only with "let", "const" or what it assigns'],
-    ['f(1) = 2;', 'error 1:1 [f] A statement cannot start with a call, only with "let", "const" or what it assigns'],
+    ['f(1) = 2;', 'error 1:1 [f(1)] A call cannot be assigned'],
+    ['a.f() = 2;', 'error 1:1 [a.f()] A call cannot be assigned'],
+    ['a.f()', 'error 1:6 [] Expected ";" at the end of the statement'],
+    ['a.f() + 1;', 'error 1:6 [] Expected ";" at the end of the statement'],
+    ['a.f;', 'error 1:4 [;] Expected "(", found ";"'],
+    ['a.f = 1;', 'error 1:5 [=] Expected "(", found "="'],
+    ['a.;', 'error 1:3 [;] Expected a name, found ";"'],
+    ['a.let();', 'error 1:3 [let] Expected a name, found "let"'],
+    ['a = b.1;', 'error 1:6 [] Expected ";" at the end of the statement'],
+    ['a = b.f(1;', 'error 1:10 [;] Expected ")", found ";"'],
+    ['a = .f();', 'error 1:5 [.] Expected a value, found "."'],
+    ['.f();', 'error 1:1 [.] Expected a statement, found "."'],
     ['let f(1) = 2;', 'error 1:6 [(] Expected "=", found "("'],
     ['1 = 2;', 'error 1:1 [1] Expected a statement, found "1"'],
     [';', 'error 1:1 [;] Expected a statement, found ";"'],
@@ -215,12 +262,20 @@ describe('errors', () => {
     ])
   })
 
+  test('limit the number of methods called in a row', () => {
+    expect(parseSource(`a${'.f()'.repeat(1000)};`).errors).toEqual([])
+    expect(parseSource(`a${'.f()'.repeat(100000)};`).errors).toEqual([
+      'error 1:4004 [(] Statement has more than 1000 operators, parentheses and brackets',
+    ])
+  })
+
   test.each([
     ['parentheses', '(', 1005, '('],
     ['minus signs', '-', 1005, '-'],
     ['both, after operators', '1+1*-(', 1506, '+'],
     ['brackets', 'in[', 3007, '['],
     ['calls', 'f(', 2006, '('],
+    ['method calls', 'a.f(', 4008, '('],
   ])('limit the nesting of %s', (_, opening, column, found) => {
     expect(parseSource(`a = ${opening.repeat(100000)}`).errors).toEqual([
       `error 1:${column} [${found}] Statement has more than 1000 operators, parentheses and brackets`,
