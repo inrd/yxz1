@@ -1,8 +1,13 @@
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
 import { syntaxHighlighting } from '@codemirror/language'
+import { linter, lintKeymap } from '@codemirror/lint'
 import { Compartment } from '@codemirror/state'
 import { EditorView, keymap, lineNumbers } from '@codemirror/view'
+import { findDiagnostics } from './editor-diagnostics'
 import { highlightStyle, language } from './language'
+
+/** The pause in typing after which the code is checked, in milliseconds. */
+const checkDelay = 300
 
 export interface Editor {
   /** The current text, with `\n` between the lines. */
@@ -37,6 +42,7 @@ export function createEditor(container: HTMLElement, { code, labelId, onCompile 
       history(),
       language,
       syntaxHighlighting(highlightStyle),
+      linter((view) => findDiagnostics(view.state.doc.toString()), { delay: checkDelay }),
       theme.of(createTheme()),
       EditorView.theme({ '&': { border: '1px solid light-dark(#8c959f, #656c76)' } }),
       EditorView.contentAttributes.of({ 'aria-labelledby': labelId }),
@@ -44,6 +50,7 @@ export function createEditor(container: HTMLElement, { code, labelId, onCompile 
         // First, because the default keymap uses Mod-Enter too.
         { key: 'Ctrl-Enter', run: compileCommand },
         { key: 'Meta-Enter', run: compileCommand },
+        ...lintKeymap,
         ...historyKeymap,
         ...defaultKeymap,
       ]),

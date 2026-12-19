@@ -271,6 +271,8 @@ out[0] = in[0]; // or after a statement.
 
 ## Errors and warnings
 
-If a patch has errors, they are shown with their line and column, and the previous patch keeps playing. More can appear once the first ones are fixed.
+The editor marks errors and warnings in the code while you type. Point at one to read it, or press F8 to go to the next one. Ctrl+Shift+M (Cmd+Shift+M on a Mac) lists them all.
+
+Compiling also shows them below the code, with their line and column. If a patch has errors, the previous patch keeps playing. More can appear once the first ones are fixed.
 
 Warnings point out what is probably a mistake: a variable that is never read, or a zbuf that is never read or never written. They are shown once there are no errors, and the patch plays all the same.
