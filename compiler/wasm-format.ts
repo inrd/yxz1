@@ -1,0 +1,89 @@
+// The parts of the WebAssembly binary format in use.
+// https://webassembly.github.io/spec/core/binary/
+
+export const valueType = { i32: 0x7f, f64: 0x7c } as const
+
+export const emptyBlock = 0x40
+
+export const exportKind = { function: 0x00, memory: 0x02 } as const
+
+export const opcode = {
+  block: 0x02,
+  loop: 0x03,
+  end: 0x0b,
+  br: 0x0c,
+  brIf: 0x0d,
+  localGet: 0x20,
+  localSet: 0x21,
+  f64Load: 0x2b,
+  f64Store: 0x39,
+  i32Const: 0x41,
+  f64Const: 0x44,
+  i32LeS: 0x4c,
+  i32Add: 0x6a,
+  i32Mul: 0x6c,
+  f64Mul: 0xa2,
+} as const
+
+const sectionId = { type: 1, function: 3, memory: 5, export: 7, code: 10 } as const
+
+/** LEB128, the variable-length encoding of integers. */
+export function encodeUnsigned(value: number): number[] {
+  const bytes: number[] = []
+  while (value > 0x7f) {
+    bytes.push((value & 0x7f) | 0x80)
+    value >>>= 7
+  }
+  bytes.push(value)
+  return bytes
+}
+
+/** Signed LEB128, for `i32.const`. */
+export function encodeSigned(value: number): number[] {
+  const bytes: number[] = []
+  // The last byte holds 6 bits and the sign.
+  while (value < -0x40 || value > 0x3f) {
+    bytes.push((value & 0x7f) | 0x80)
+    value >>= 7
+  }
+  bytes.push(value & 0x7f)
+  return bytes
+}
+
+export function encodeF64(value: number): number[] {
+  const bytes = new Uint8Array(8)
+  new DataView(bytes.buffer).setFloat64(0, value, true)
+  return [...bytes]
+}
+
+/** For ASCII names. */
+export function encodeName(name: string): number[] {
+  return encodeVector([...name].map((character) => [character.charCodeAt(0)]))
+}
+
+/** A sequence of encoded items, preceded by their number. */
+export function encodeVector(items: readonly number[][]): number[] {
+  return [...encodeUnsigned(items.length), ...items.flat()]
+}
+
+export function encodeFunctionType(params: readonly number[]): number[] {
+  return [0x60, ...encodeVector(params.map((type) => [type])), ...encodeVector([])]
+}
+
+/** A function body, from its instructions without the final `end`. */
+export function encodeBody(locals: readonly number[], code: readonly number[]): number[] {
+  const body = [...encodeVector(locals.map((type) => [1, type])), ...code, opcode.end]
+  return [...encodeUnsigned(body.length), ...body]
+}
+
+/** Sections have to be in the order of `sectionId`. */
+export function encodeSection(name: keyof typeof sectionId, items: readonly number[][]): number[] {
+  const content = encodeVector(items)
+  return [sectionId[name], ...encodeUnsigned(content.length), ...content]
+}
+
+export function encodeModule(sections: readonly number[][]): Uint8Array<ArrayBuffer> {
+  const magic = [0x00, 0x61, 0x73, 0x6d]
+  const version = [0x01, 0x00, 0x00, 0x00]
+  return Uint8Array.from([magic, version, ...sections].flat())
+}
