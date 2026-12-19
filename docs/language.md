@@ -84,9 +84,19 @@ out[0] = mono + side;
 out[1] = mono - side;
 ```
 
+`const` declares a variable that cannot be assigned again:
+
+```c
+const gain = 0.5;
+const quiet = in[0] * gain;
+out[0] = quiet;
+```
+
+Only the name is fixed, not the value: `quiet` is different for every sample. Use `const` for everything that is assigned once, so that a later statement cannot change it by mistake, and `let` for what is computed in several steps.
+
 Variables are computed anew for every sample and keep nothing from one sample to the next.
 
-A variable has to be declared before the statements that use it, and only once. Names consist of letters, digits and underscores, and cannot start with a digit. Upper and lower case differ. `in`, `out`, `let` and `const` are taken by the language. A patch can have up to 10000 variables.
+A variable has to be declared before the statements that use it, and only once. Names consist of letters, digits and underscores, and cannot start with a digit. Upper and lower case differ. `in`, `out`, `let` and `const` are taken by the language. A patch can have up to 10000 variables, whichever way they are declared.
 
 ## Loud output
 

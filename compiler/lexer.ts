@@ -6,7 +6,7 @@ export interface Token {
   span: Span
 }
 
-/** Names with a meaning in the syntax. `const` has none yet, but is kept free for one. */
+/** Names with a meaning in the syntax. */
 const keywords = new Set(['let', 'const'])
 
 // `invalidNumber` takes what starts like a number but isn't one, such as 1.2.3 or 4x.

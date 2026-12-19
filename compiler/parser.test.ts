@@ -56,16 +56,19 @@ test('builds a tree with the position of every node', () => {
   })
 })
 
-test('reads a declaration', () => {
-  const { program, errors } = parseSource('let a = 2;')
+test.each(['let', 'const'] as const)('reads a declaration with %s', (keyword) => {
+  const source = `${keyword} a = 2;`
+  const start = source.indexOf('a')
+  const { program, errors } = parseSource(source)
   expect(errors).toEqual([])
   expect(program.statements).toEqual([
     {
       kind: 'declaration',
+      keyword,
       name: 'a',
-      nameSpan: { start: 4, end: 5 },
-      value: { kind: 'number', value: 2, span: { start: 8, end: 9 } },
-      span: { start: 0, end: 10 },
+      nameSpan: { start, end: start + 1 },
+      value: { kind: 'number', value: 2, span: { start: start + 4, end: start + 5 } },
+      span: { start: 0, end: source.length },
     },
   ])
 })
@@ -143,7 +146,11 @@ describe('errors', () => {
     ['let = 1;', 'error 1:5 [=] Expected a name, found "="'],
     ['let let = 1;', 'error 1:5 [let] Expected a name, found "let"'],
     ['let const = 1;', 'error 1:5 [const] Expected a name, found "const"'],
-    ['const a = 1;', 'error 1:1 [const] Expected a statement, found "const"'],
+    ['const a;', 'error 1:8 [;] Expected "=", found ";"'],
+    ['const a = ;', 'error 1:11 [;] Expected a value, found ";"'],
+    ['const = 1;', 'error 1:7 [=] Expected a name, found "="'],
+    ['const let = 1;', 'error 1:7 [let] Expected a name, found "let"'],
+    ['a = const;', 'error 1:5 [const] Expected a value, found "const"'],
     ['a = let;', 'error 1:5 [let] Expected a value, found "let"'],
     ['1 = 2;', 'error 1:1 [1] Expected a statement, found "1"'],
     [';', 'error 1:1 [;] Expected a statement, found ";"'],

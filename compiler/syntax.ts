@@ -12,6 +12,7 @@ export type Statement = Declaration | Assignment
 
 export interface Declaration {
   kind: 'declaration'
+  keyword: 'let' | 'const'
   name: string
   nameSpan: Span
   value: Expression

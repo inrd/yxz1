@@ -56,17 +56,18 @@ class Parser {
 
   private parseStatement(): Statement {
     this.operators = 0
-    if (this.current.kind === 'keyword' && this.current.text === 'let') return this.parseDeclaration()
-    if (this.current.kind === 'name') return this.parseAssignment()
+    const { kind, text } = this.current
+    if (kind === 'keyword' && (text === 'let' || text === 'const')) return this.parseDeclaration(text)
+    if (kind === 'name') return this.parseAssignment()
     return this.failExpected('a statement')
   }
 
-  private parseDeclaration(): Declaration {
+  private parseDeclaration(keyword: Declaration['keyword']): Declaration {
     const start = this.advance().span
     if (this.current.kind !== 'name') this.failExpected('a name')
     const { text: name, span: nameSpan } = this.advance()
     const value = this.parseValue()
-    return { kind: 'declaration', name, nameSpan, value, span: this.spanFrom(start) }
+    return { kind: 'declaration', keyword, name, nameSpan, value, span: this.spanFrom(start) }
   }
 
   private parseAssignment(): Assignment {

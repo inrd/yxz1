@@ -11,6 +11,11 @@ const maxVariables = 10000
 /** What each operator is in the IR. */
 const operations = { '+': 'add', '-': 'subtract', '*': 'multiply', '/': 'divide' } as const
 
+interface Variable {
+  keyword: Declaration['keyword']
+  local: number
+}
+
 /**
  * Checks what the syntax tree means and translates it to the IR on the way. The
  * result is only valid if no errors were reported.
@@ -19,8 +24,8 @@ export function check(program: Program, diagnostics: Diagnostic[]): IrPatch {
   const channels = { inputs: 0, outputs: 0 }
   const assignedOutputs = new Set<number>()
   const locals: IrType[] = []
-  /** The local of each variable declared so far. */
-  const variables = new Map<string, number>()
+  /** The variables declared so far, by name. */
+  const variables = new Map<string, Variable>()
   /** Every name that is declared anywhere, to tell one that comes too early from an unknown one. */
   const declaredNames = new Set(
     program.statements.flatMap((statement) => (statement.kind === 'declaration' ? statement.name : [])),
@@ -45,18 +50,21 @@ export function check(program: Program, diagnostics: Diagnostic[]): IrPatch {
     return index.value
   }
 
-  /** The variable that a reference stands for. */
-  function checkVariable({ name, index, span }: Reference): number {
-    const local = variables.get(name)
-    if (local === undefined) {
+  /** The variable that a reference stands for. Null if there was an error. */
+  function checkVariable({ name, index, span }: Reference): Variable | null {
+    const variable = variables.get(name)
+    if (!variable) {
       report(declaredNames.has(name) ? `"${name}" is used before its declaration` : `Unknown name "${name}"`, span)
-      return 0
+      return null
     }
-    if (index) report(`"${name}" is a variable, so it has no channels`, span)
-    return local
+    if (index) {
+      report(`"${name}" is a variable, so it has no channels`, span)
+      return null
+    }
+    return variable
   }
 
-  function checkDeclaration({ name, nameSpan, value }: Declaration): IrStatement {
+  function checkDeclaration({ keyword, name, nameSpan, value }: Declaration): IrStatement {
     if (name === 'in' || name === 'out') {
       report(`"${name}" is part of the language, so it cannot be declared`, nameSpan)
     } else if (variables.has(name)) {
@@ -67,7 +75,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): IrPatch {
     const checkedValue = checkExpression(value)
     const local = locals.length
     locals.push('sample')
-    variables.set(name, local)
+    variables.set(name, { keyword, local })
     return { kind: 'setLocal', local, value: checkedValue }
   }
 
@@ -82,8 +90,13 @@ export function check(program: Program, diagnostics: Diagnostic[]): IrPatch {
         assignedOutputs.add(channel)
         return { kind: 'setOutput', channel, value: checkExpression(value) }
       }
-      default:
-        return { kind: 'setLocal', local: checkVariable(target), value: checkExpression(value) }
+      default: {
+        const variable = checkVariable(target)
+        if (variable?.keyword === 'const') {
+          report(`"${target.name}" is declared with const, so it cannot be assigned again`, target.span)
+        }
+        return { kind: 'setLocal', local: variable?.local ?? 0, value: checkExpression(value) }
+      }
     }
   }
 
@@ -124,7 +137,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): IrPatch {
         return { kind: 'input', type: 'sample', channel }
       }
       default:
-        return { kind: 'local', type: 'sample', local: checkVariable(reference) }
+        return { kind: 'local', type: 'sample', local: checkVariable(reference)?.local ?? 0 }
     }
   }
 
