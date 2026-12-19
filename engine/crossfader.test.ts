@@ -1,30 +1,14 @@
 import { beforeAll, describe, expect, test } from 'bun:test'
 import { Crossfader } from './crossfader'
 import { WasmPatch, type Patch, type PatchModule } from './patch'
-import { compilePatch, createCopyPatch, render } from './test-utils'
+import { compilePatch, ConstantPatch, createCopyPatch, render } from './test-utils'
 
 const sampleRate = 48000
 const blockSize = 128
 const fadeLength = 960 // 20 ms, which is 7.5 blocks.
 const fadeBlocks = Math.ceil(fadeLength / blockSize)
 
-/** Has one output channel per value. */
-class ConstantPatch implements Patch {
-  readonly params: Array<[number, number]> = []
-  private readonly outputs: Float64Array[]
-
-  constructor(...values: number[]) {
-    this.outputs = values.map((value) => new Float64Array(blockSize).fill(value))
-  }
-
-  process(): Float64Array[] {
-    return this.outputs
-  }
-
-  setParam(id: number, value: number): void {
-    this.params.push([id, value])
-  }
-}
+const constant = (...values: number[]) => new ConstantPatch(blockSize, ...values)
 
 /** Runs on a host with two channels. Feeds the same input to every block. */
 function runStereo(
@@ -75,31 +59,31 @@ function largestStep(signal: Float32Array): number {
 test('is silent before the first patch, then fades it in', () => {
   const crossfader = new Crossfader(blockSize, fadeLength)
   expectClose(run(crossfader, 2), () => 0)
-  crossfader.swap(new ConstantPatch(1))
+  crossfader.swap(constant(1))
   expectClose(run(crossfader, 10), fadeIn)
 })
 
 test('fades with equal gain over exactly the fade length', () => {
-  const outgoing = playing(new ConstantPatch(1))
-  outgoing.swap(new ConstantPatch(0))
+  const outgoing = playing(constant(1))
+  outgoing.swap(constant(0))
   const out = run(outgoing, 10)
   expectClose(out, fadeOut)
   expect(out[0]).toBe(1)
   expect(out[fadeLength - 1]).toBeGreaterThan(0)
   expect(out[fadeLength]).toBe(0)
 
-  const incoming = playing(new ConstantPatch(0))
-  incoming.swap(new ConstantPatch(1))
+  const incoming = playing(constant(0))
+  incoming.swap(constant(1))
   const sum = run(incoming, 10).map((sample, i) => sample + out[i]!)
   expectClose(sum, () => 1)
 })
 
 test('queues swaps during a fade and keeps only the latest', () => {
-  const crossfader = playing(new ConstantPatch(0))
-  crossfader.swap(new ConstantPatch(1))
+  const crossfader = playing(constant(0))
+  crossfader.swap(constant(1))
   run(crossfader, 2)
-  crossfader.swap(new ConstantPatch(100))
-  crossfader.swap(new ConstantPatch(2))
+  crossfader.swap(constant(100))
+  crossfader.swap(constant(2))
 
   // The fade in progress is not disturbed.
   expectClose(run(crossfader, fadeBlocks - 2), (i) => fadeIn(i + 2 * blockSize))
@@ -108,8 +92,29 @@ test('queues swaps during a fade and keeps only the latest', () => {
   expectClose(run(crossfader, 10), () => 2)
 })
 
+test('jumps to the latest patch', () => {
+  const crossfader = playing(constant(1))
+  expect(crossfader.finish()).toBe(false)
+  expectClose(run(crossfader, 1), () => 1)
+
+  crossfader.swap(constant(2))
+  run(crossfader, 1)
+  expect(crossfader.finish()).toBe(false)
+  expectClose(run(crossfader, 10), () => 2)
+
+  crossfader.swap(constant(100))
+  crossfader.swap(constant(3))
+  run(crossfader, 1)
+  expect(crossfader.finish()).toBe(true)
+  expectClose(run(crossfader, 10), () => 3)
+
+  // The next fade starts from the beginning.
+  crossfader.swap(constant(0))
+  expectClose(run(crossfader, 10), (i) => 3 * fadeOut(i))
+})
+
 test('sends parameters to the latest patch', () => {
-  const [a, b, c] = [new ConstantPatch(0), new ConstantPatch(0), new ConstantPatch(0)]
+  const [a, b, c] = [constant(0), constant(0), constant(0)]
   const crossfader = playing(a)
   crossfader.setParam(0, 1)
   crossfader.swap(b)
@@ -127,14 +132,14 @@ test.each([
   { outputs: [1, 2], left: 1, right: 2 },
   { outputs: [1, 2, 3], left: 1, right: 2 },
 ])('plays the outputs $outputs as $left and $right', ({ outputs, left, right }) => {
-  const result = runStereo(playing(new ConstantPatch(...outputs)), 1)
+  const result = runStereo(playing(constant(...outputs)), 1)
   expectClose(result[0], () => left)
   expectClose(result[1], () => right)
 })
 
 test('leaves host channels without a patch output silent', () => {
   const output = [1, 2, 3].map(() => new Float32Array(blockSize).fill(9))
-  playing(new ConstantPatch(1, 2)).process([], output)
+  playing(constant(1, 2)).process([], output)
   expect(output.map((channel) => channel[0])).toEqual([1, 2, 0])
 })
 
@@ -144,8 +149,8 @@ test.each([
   { from: [1, 2, 3], to: [] },
   { from: [], to: [1, 2] },
 ])('fades from the outputs $from to $to', ({ from, to }) => {
-  const crossfader = playing(new ConstantPatch(...from))
-  crossfader.swap(new ConstantPatch(...to))
+  const crossfader = playing(constant(...from))
+  crossfader.swap(constant(...to))
   const onSide = (outputs: readonly number[], side: number) =>
     (outputs.length === 1 ? outputs[0] : outputs[side]) ?? 0
   runStereo(crossfader, 10).forEach((signal, side) => {

@@ -1,0 +1,117 @@
+import { expect, test } from 'bun:test'
+import type { OutputStatus } from './guard'
+import { PatchPlayer } from './player'
+import { ConstantPatch } from './test-utils'
+
+const sampleRate = 48000
+const blockSize = 128
+/** More than any fade takes. */
+const settled = 20
+
+const constant = (...values: number[]) => new ConstantPatch(blockSize, ...values)
+
+function create() {
+  const reports: OutputStatus[] = []
+  const player = new PatchPlayer(2, sampleRate, blockSize, (status) => reports.push(status))
+  /** Returns the left channel. */
+  const run = (blocks = settled): Float32Array => {
+    const left = new Float32Array(blocks * blockSize)
+    for (let start = 0; start < left.length; start += blockSize) {
+      player.process([], [left.subarray(start, start + blockSize), new Float32Array(blockSize)])
+    }
+    return left
+  }
+  return { player, reports, run }
+}
+
+/** Steps larger than any fade of a signal up to full scale makes would click. */
+function expectSmooth(signal: Float32Array): void {
+  for (let i = 1; i < signal.length; i++) {
+    const step = Math.abs(signal[i]! - signal[i - 1]!)
+    if (!(step < 0.01)) throw new Error(`Step of ${step} at ${i}`)
+  }
+}
+
+const tooLoud = [100, 1e300, Infinity, NaN]
+
+test.each(tooLoud)('mutes a patch that plays %p, until the next patch', (level) => {
+  const { player, reports, run } = create()
+  player.swap(constant(0.5))
+  const before = run()
+  player.swap(constant(level))
+  const muted = run()
+  expect(muted.at(-1)).toBe(0)
+  expect(reports).toEqual([{ state: 'muted', peak: level === 100 ? 100 : Infinity }])
+
+  player.swap(constant(0.25))
+  const after = run()
+  expect(after.at(-1)).toBe(0.25)
+  expect(reports.slice(1)).toEqual([{ state: 'clear' }])
+  expectSmooth(Float32Array.of(...before, ...muted, ...after))
+})
+
+test('mutes both sides when one is too loud', () => {
+  const { player, run } = create()
+  player.swap(constant(0.5, NaN))
+  expect(run().at(-1)).toBe(0)
+})
+
+test.each(tooLoud)('gets to the latest patch from %p, whenever the swaps happen', (level) => {
+  for (let first = 0; first < 12; first++) {
+    for (let second = 0; second < 12; second++) {
+      const { player, reports, run } = create()
+      player.swap(constant(0.5))
+      const played = [...run()]
+      player.swap(constant(level))
+      played.push(...run(first))
+      player.swap(constant(level))
+      played.push(...run(second))
+      player.swap(constant(0.25))
+      played.push(...run(2 * settled))
+      expect(played.at(-1)).toBe(0.25)
+      expect(reports.at(-1)?.state).not.toBe('muted')
+      expectSmooth(Float32Array.from(played))
+    }
+  }
+})
+
+test('unmutes the patch that caused the mute, and mutes it again if it is still too loud', () => {
+  const { player, reports, run } = create()
+  let level = 100
+  const output = [new Float64Array(blockSize)]
+  player.swap({ process: () => (output[0]!.fill(level), output), setParam: () => {} })
+  run()
+  player.unmute()
+  expect(run().every((sample) => sample === 0)).toBe(true)
+  level = 0.5
+  expect(run().every((sample) => sample === 0)).toBe(true)
+  player.unmute()
+  expect(run().at(-1)).toBe(0.5)
+  level = 50
+  expect(run().at(-1)).toBe(0)
+  expect(reports).toEqual([
+    { state: 'muted', peak: 100 },
+    { state: 'muted', peak: 100 },
+    { state: 'clear' },
+    { state: 'muted', peak: 50 },
+  ])
+})
+
+test('stays muted when the next patch is too loud as well', () => {
+  const { player, reports, run } = create()
+  player.swap(constant(100))
+  run()
+  player.swap(constant(50))
+  expect(run().every((sample) => sample === 0)).toBe(true)
+  expect(reports).toEqual([{ state: 'muted', peak: 100 }, { state: 'muted', peak: 50 }])
+})
+
+test('sends parameters to the latest patch while muted', () => {
+  const { player, run } = create()
+  player.swap(constant(100))
+  run()
+  const patch = constant(0.5)
+  player.swap(patch)
+  player.setParam(1, 2)
+  expect(patch.params).toEqual([[1, 2]])
+})

@@ -37,6 +37,19 @@ export class Crossfader {
     else this.incoming = patch
   }
 
+  /**
+   * Jumps to the latest patch and drops the others. Only for when the output is
+   * not heard. Returns whether that patch was still queued, so it has not run.
+   */
+  finish(): boolean {
+    const wasQueued = this.queued !== null
+    this.current = this.queued ?? this.incoming ?? this.current
+    this.incoming = null
+    this.queued = null
+    this.position = 0
+    return wasQueued
+  }
+
   /** Sets a parameter of the latest patch, even if it is not audible yet. */
   setParam(id: number, value: number): void {
     const latest = this.queued ?? this.incoming ?? this.current

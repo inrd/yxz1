@@ -9,6 +9,24 @@ export async function compilePatch(name: keyof typeof patchChannels): Promise<Pa
   return { module: await WebAssembly.compile(bytes), channels: patchChannels[name] }
 }
 
+/** Has one output channel per value. */
+export class ConstantPatch implements Patch {
+  readonly params: Array<[number, number]> = []
+  private readonly outputs: Float64Array[]
+
+  constructor(blockSize: number, ...values: number[]) {
+    this.outputs = values.map((value) => new Float64Array(blockSize).fill(value))
+  }
+
+  process(): Float64Array[] {
+    return this.outputs
+  }
+
+  setParam(id: number, value: number): void {
+    this.params.push([id, value])
+  }
+}
+
 /** A patch whose output channels are copies of the given input channels. */
 export async function createCopyPatch(inputs: number, sources: readonly number[]): Promise<PatchModule> {
   const address = (pointer: string, channel: number) =>
