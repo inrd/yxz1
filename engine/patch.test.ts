@@ -7,6 +7,10 @@ import { render } from './test-utils'
 const sampleRate = 48000
 const blockSize = 128
 
+async function compile(name: string): Promise<WebAssembly.Module> {
+  return WebAssembly.compile(await assembleWat(join(import.meta.dir, `patches/${name}.wat`)))
+}
+
 const expected = {
   sine: (phase: number) => 0.25 * Math.sin(2 * Math.PI * phase),
   saw: (phase: number) => 0.3 * (phase - 0.5),
@@ -21,28 +25,45 @@ function largestError(actual: Float32Array, frequency: number, shape: (phase: nu
   }, 0)
 }
 
+test.each(['passthrough', 'sine', 'saw'])('%s exports the patch interface', async (name) => {
+  const module = await compile(name)
+  const exports = WebAssembly.Module.exports(module).map((e) => `${e.kind} ${e.name}`)
+  expect(exports.sort()).toEqual([
+    'function init',
+    'function process',
+    'function reset',
+    'function setParam',
+    'memory memory',
+  ])
+  expect(WebAssembly.Module.imports(module)).toEqual([])
+})
+
+describe('passthrough', () => {
+  const input = Float32Array.from({ length: blockSize }, (_, i) => Math.sin(i))
+
+  test('copies each input block to the output', async () => {
+    const patch = new WasmPatch(await compile('passthrough'), sampleRate, blockSize)
+    expect(patch.process(input)).toEqual(Float64Array.from(input))
+    const next = input.map((sample) => -sample)
+    expect(patch.process(next)).toEqual(Float64Array.from(next))
+  })
+
+  test('is silent once the input is disconnected', async () => {
+    const patch = new WasmPatch(await compile('passthrough'), sampleRate, blockSize)
+    patch.process(input)
+    expect(patch.process(undefined)).toEqual(new Float64Array(blockSize))
+  })
+})
+
 describe.each(['sine', 'saw'] as const)('%s', (name) => {
   let module: WebAssembly.Module
 
   beforeAll(async () => {
-    const path = join(import.meta.dir, `patches/${name}.wat`)
-    module = await WebAssembly.compile(await assembleWat(path))
+    module = await compile(name)
   })
 
   const create = (frequency?: number) =>
     new WasmPatch(module, sampleRate, blockSize, frequency === undefined ? [] : [[0, frequency]])
-
-  test('exports the patch interface', () => {
-    const exports = WebAssembly.Module.exports(module).map(({ name, kind }) => `${kind} ${name}`)
-    expect(exports.sort()).toEqual([
-      'function init',
-      'function process',
-      'function reset',
-      'function setParam',
-      'memory memory',
-    ])
-    expect(WebAssembly.Module.imports(module)).toEqual([])
-  })
 
   test('plays at the default and at a given frequency', () => {
     expect(largestError(render(create(), 100, blockSize), 220, expected[name])).toBeLessThan(1e-6)
