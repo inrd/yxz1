@@ -103,6 +103,13 @@ describe('a compiled patch', () => {
   })
 })
 
+test('a warning does not keep a patch from compiling', () => {
+  const source = 'let a = 1;\nout[0] = 1;'
+  const { patch, diagnostics } = compile(source)
+  expect(WebAssembly.validate(patch!.bytes)).toBe(true)
+  expect(describeDiagnostics(source, diagnostics)).toEqual(['warning 1:5 [a] "a" is never read'])
+})
+
 describe('errors', () => {
   test.each([
     ['out[0] = in[0] ? 1', ['error 1:16 [?] Unexpected character "?"']],

@@ -35,15 +35,16 @@ async function main(): Promise<void> {
     if (patch) engine?.swap(patch)
   }
 
-  /** Swaps in the patch in the text box, or shows its errors and keeps the old one. */
+  /** Swaps in the patch in the text box, or keeps the old one if there are errors. */
   async function compileCode(): Promise<void> {
     const source = codeInput.value
     const { patch: compiled, diagnostics } = compile(source)
-    const lines = diagnostics.map(({ message, span }) => {
+    const lines = diagnostics.map(({ severity, message, span }) => {
       const { line, column } = positionAt(source, span.start)
-      return `Line ${line}, column ${column}: ${message}`
+      return `${severity === 'error' ? 'Error' : 'Warning'} in line ${line}, column ${column}: ${message}`
     })
-    messages.textContent = lines.join('\n') || 'Compiled'
+    if (compiled) lines.unshift('Compiled')
+    messages.textContent = lines.join('\n')
     if (!compiled) return
 
     const compilation = ++compilations

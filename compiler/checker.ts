@@ -1,4 +1,4 @@
-import { createError, type Diagnostic, type Span } from './diagnostics'
+import { createError, createWarning, hasErrors, type Diagnostic, type Span } from './diagnostics'
 import type { IrExpression, IrPatch, IrStatement, IrType } from './ir'
 import type { Assignment, Declaration, Expression, Program, Reference } from './syntax'
 
@@ -25,6 +25,8 @@ export function check(program: Program, diagnostics: Diagnostic[]): IrPatch {
   const declaredNames = new Set(
     program.statements.flatMap((statement) => (statement.kind === 'declaration' ? statement.name : [])),
   )
+
+  const readNames = new Set<string>()
 
   function report(message: string, span: Span): void {
     diagnostics.push(createError(message, span))
@@ -101,7 +103,17 @@ export function check(program: Program, diagnostics: Diagnostic[]): IrPatch {
     }
   }
 
+  /** Only without errors, because a variable can look unread just because of one. */
+  function warnAboutUnreadVariables(): void {
+    if (hasErrors(diagnostics)) return
+    for (const statement of program.statements) {
+      if (statement.kind !== 'declaration' || readNames.has(statement.name)) continue
+      diagnostics.push(createWarning(`"${statement.name}" is never read`, statement.nameSpan))
+    }
+  }
+
   function checkRead(reference: Reference): IrExpression {
+    readNames.add(reference.name)
     switch (reference.name) {
       case 'out':
         report('Outputs cannot be read', reference.span)
@@ -119,6 +131,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): IrPatch {
   const body = program.statements.map((statement) =>
     statement.kind === 'declaration' ? checkDeclaration(statement) : checkAssignment(statement),
   )
+  warnAboutUnreadVariables()
   for (let channel = 0; channel < channels.outputs; channel++) {
     if (!assignedOutputs.has(channel)) body.push({ kind: 'setOutput', channel, value: silence })
   }

@@ -97,6 +97,8 @@ Everything from `//` to the end of the line is ignored:
 out[0] = in[0]; // or after a statement.
 ```
 
-## Errors
+## Errors and warnings
 
 If a patch has errors, they are shown with their line and column, and the previous patch keeps playing. More can appear once the first ones are fixed.
+
+Warnings point out what is probably a mistake: a variable that is never read. They are shown once there are no errors, and the patch plays all the same.

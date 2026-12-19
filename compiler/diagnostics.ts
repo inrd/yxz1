@@ -15,6 +15,10 @@ export function createError(message: string, span: Span): Diagnostic {
   return { severity: 'error', message, span }
 }
 
+export function createWarning(message: string, span: Span): Diagnostic {
+  return { severity: 'warning', message, span }
+}
+
 export function hasErrors(diagnostics: readonly Diagnostic[]): boolean {
   return diagnostics.some(({ severity }) => severity === 'error')
 }

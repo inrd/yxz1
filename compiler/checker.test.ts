@@ -6,14 +6,14 @@ import { parse } from './parser'
 import { describeDiagnostics } from './test-utils'
 
 function checkSource(source: string) {
-  const diagnostics: Diagnostic[] = []
-  const ir = check(parse(tokenize(source, diagnostics), diagnostics), diagnostics)
-  return { ir, errors: describeDiagnostics(source, diagnostics) }
+  const found: Diagnostic[] = []
+  const ir = check(parse(tokenize(source, found), found), found)
+  return { ir, diagnostics: describeDiagnostics(source, found) }
 }
 
 test('translates an assignment to the IR', () => {
-  const { ir, errors } = checkSource('out[0] = in[0] * 0.5;')
-  expect(errors).toEqual([])
+  const { ir, diagnostics } = checkSource('out[0] = in[0] * 0.5;')
+  expect(diagnostics).toEqual([])
   expect(ir).toEqual({
     channels: { inputs: 1, outputs: 1 },
     locals: [],
@@ -33,9 +33,9 @@ test('translates an assignment to the IR', () => {
 })
 
 test('turns variables into locals', () => {
-  const { ir, errors } = checkSource('let a = 1; let b = a; a = b; out[0] = a;')
+  const { ir, diagnostics } = checkSource('let a = 1; let b = a; a = b; out[0] = a;')
   const local = (local: number) => ({ kind: 'local', type: 'sample', local }) as const
-  expect(errors).toEqual([])
+  expect(diagnostics).toEqual([])
   expect(ir.locals).toEqual(['sample', 'sample'])
   expect(ir.body).toEqual([
     { kind: 'setLocal', local: 0, value: { kind: 'constant', type: 'sample', value: 1 } },
@@ -51,8 +51,8 @@ test.each([
   ['*', 'multiply'],
   ['/', 'divide'],
 ])('translates %s to the IR', (operator, kind) => {
-  const { ir, errors } = checkSource(`out[0] = 1 ${operator} 2;`)
-  expect(errors).toEqual([])
+  const { ir, diagnostics } = checkSource(`out[0] = 1 ${operator} 2;`)
+  expect(diagnostics).toEqual([])
   expect(ir.body[0]!.value).toMatchObject({ kind, left: { value: 1 }, right: { value: 2 } })
 })
 
@@ -71,8 +71,8 @@ test.each([
   ['out[2] = in[0] * in[4]; out[1] = in[3];', 5, 3],
   ['out[31] = in[31];', 32, 32],
 ])('infers the channel counts of %j', (source, inputs, outputs) => {
-  const { ir, errors } = checkSource(source)
-  expect(errors).toEqual([])
+  const { ir, diagnostics } = checkSource(source)
+  expect(diagnostics).toEqual([])
   expect(ir.channels).toEqual({ inputs, outputs })
 })
 
@@ -106,20 +106,20 @@ describe('errors', () => {
     ['out[32] = 1;', 'error 1:5 [32] The highest channel is 31'],
     ['out[0] = in[99999999999999999999];', 'error 1:13 [99999999999999999999] The highest channel is 31'],
   ])('%j', (source, error) => {
-    expect(checkSource(source).errors).toEqual([error])
+    expect(checkSource(source).diagnostics).toEqual([error])
   })
 
   test('limit the number of variables', () => {
     const declare = (count: number) =>
       Array.from({ length: count }, (_, i) => `let a${i} = 1; out[0] = a${i};\n`).join('')
-    expect(checkSource(declare(10000)).errors).toEqual([])
-    expect(checkSource(declare(10002)).errors).toEqual([
+    expect(checkSource(declare(10000)).diagnostics).toEqual([])
+    expect(checkSource(declare(10002)).diagnostics).toEqual([
       'error 10001:5 [a10000] A patch can have up to 10000 variables',
     ])
   })
 
   test('are all reported, in the order of the source', () => {
-    expect(checkSource('in[0] = out[0];\nout[0] = a * b;\nlet in = c;').errors).toEqual([
+    expect(checkSource('in[0] = out[0];\nout[0] = a * b;\nlet in = c;').diagnostics).toEqual([
       'error 1:1 [in[0]] Inputs cannot be assigned',
       'error 1:9 [out[0]] Outputs cannot be read',
       'error 2:10 [a] Unknown name "a"',
@@ -127,5 +127,22 @@ describe('errors', () => {
       'error 3:5 [in] "in" is part of the language, so it cannot be declared',
       'error 3:10 [c] Unknown name "c"',
     ])
+  })
+})
+
+describe('warnings', () => {
+  test.each([
+    ['let a = 1;', ['warning 1:5 [a] "a" is never read']],
+    ['let a = 1;\na = 2;', ['warning 1:5 [a] "a" is never read']],
+    ['let a = 1;\nlet b = a;\nlet c = b;', ['warning 3:5 [c] "c" is never read']],
+    ['let a = 1; let b = 2; out[0] = 0;', ['warning 1:5 [a] "a" is never read', 'warning 1:16 [b] "b" is never read']],
+    ['let a = 1; out[0] = -(2 * a);', []],
+    ['let a = 1; a = a + 1;', []],
+  ])('%j', (source, warnings) => {
+    expect(checkSource(source).diagnostics).toEqual(warnings)
+  })
+
+  test('wait until there are no errors', () => {
+    expect(checkSource('let a = 1; out[0] = b;').diagnostics).toEqual(['error 1:21 [b] Unknown name "b"'])
   })
 })
