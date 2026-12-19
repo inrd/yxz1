@@ -40,21 +40,9 @@
         <output id="level-value" for="level"></output>
       </label>
     </fieldset>
+    <p id="code-label">Patch</p>
+    <div id="code"></div>
     <p>
-      <label for="code">Patch</label>
-      <br />
-      <textarea id="code" rows="12" cols="80" spellcheck="false" autocapitalize="off">
-const cutoff = createParam(20, 20000, 1000);
-const z = createZbuf();
-
-const w = 2 * pi * cutoff / samplerate;
-const g = w / (1 + w);
-
-const y = z.read() + g * (in[0] - z.read());
-z.write(y);
-out[0] = y;
-</textarea>
-      <br />
       <button id="compile" disabled>Compile (Ctrl/Cmd+Enter)</button>
     </p>
     <fieldset id="params" hidden>

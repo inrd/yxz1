@@ -5,6 +5,8 @@ import type { OutputStatus } from '../engine/guard'
 import type { PatchModule } from '../engine/patch'
 import type { TestSourceSettings } from '../engine/test-source'
 import type { ParamInfo } from '../runtime/abi'
+import { createEditor } from './editor'
+import { initialCode } from './initial-code'
 import { showParamControls } from './param-controls'
 import { carryOver } from './param-values'
 
@@ -18,7 +20,7 @@ const frequencySlider = document.querySelector<HTMLInputElement>('#frequency')!
 const frequencyValue = document.querySelector<HTMLOutputElement>('#frequency-value')!
 const levelSlider = document.querySelector<HTMLInputElement>('#level')!
 const levelValue = document.querySelector<HTMLOutputElement>('#level-value')!
-const codeInput = document.querySelector<HTMLTextAreaElement>('#code')!
+const codeContainer = document.querySelector<HTMLElement>('#code')!
 const compileButton = document.querySelector<HTMLButtonElement>('#compile')!
 const paramsGroup = document.querySelector<HTMLElement>('#params')!
 const paramControls = document.querySelector<HTMLElement>('#param-controls')!
@@ -50,6 +52,11 @@ function showOutputStatus(status: OutputStatus): void {
 }
 
 async function main(): Promise<void> {
+  const editor = createEditor(codeContainer, {
+    code: initialCode,
+    labelId: 'code-label',
+    onCompile: () => compileCode().catch(showError),
+  })
   let engine: Engine | undefined
   let playing = false
   /** The last patch that compiled. */
@@ -82,9 +89,9 @@ async function main(): Promise<void> {
     showParams()
   }
 
-  /** Swaps in the patch in the text box, or keeps the old one if there are errors. */
+  /** Swaps in the patch in the editor, or keeps the old one if there are errors. */
   async function compileCode(): Promise<void> {
-    const source = codeInput.value
+    const source = editor.code
     const { patch: compiled, diagnostics } = compile(source)
     const lines = diagnostics.map(({ severity, message, span }) => {
       const { line, column } = positionAt(source, span.start)
@@ -147,11 +154,6 @@ async function main(): Promise<void> {
   unmuteButton.addEventListener('click', () => engine?.unmute())
   resetParamsButton.addEventListener('click', resetParams)
   compileButton.addEventListener('click', () => compileCode().catch(showError))
-  codeInput.addEventListener('keydown', (event) => {
-    if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey)) return
-    event.preventDefault()
-    compileCode().catch(showError)
-  })
   volumeSlider.addEventListener('input', updateVolume)
   for (const control of [sourceSelect, frequencySlider, levelSlider]) {
     control.addEventListener('input', updateTestSource)
