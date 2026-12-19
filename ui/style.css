@@ -1,3 +1,9 @@
+@font-face {
+  font-family: 'Monaspace Krypton';
+  src: url('@fontsource/monaspace-krypton/files/monaspace-krypton-latin-400-normal.woff2') format('woff2');
+  font-display: swap;
+}
+
 :root {
   color-scheme: dark;
 
@@ -25,7 +31,7 @@
   --control-height: 24px;
 
   --ui-font: Tahoma, Verdana, 'DejaVu Sans', sans-serif;
-  --code-font: Menlo, Consolas, 'DejaVu Sans Mono', monospace;
+  --code-font: 'Monaspace Krypton', Menlo, Consolas, 'DejaVu Sans Mono', monospace;
 }
 
 *,
@@ -60,6 +66,8 @@ body {
   background: var(--chassis);
   color: var(--text);
   font: 12px/16px var(--ui-font);
+  /* In code, every character should look like what was typed. */
+  font-variant-ligatures: none;
   scrollbar-color: #77716a transparent;
 }
 
@@ -284,7 +292,9 @@ input[type='checkbox'] {
   background: var(--chassis-dark);
   border-top: 1px solid var(--edge);
   color: var(--ok);
-  font: 12px/16px var(--code-font);
+  font-family: var(--code-font);
+  font-size: 12px;
+  line-height: 16px;
   white-space: pre-wrap;
 }
 
@@ -492,7 +502,9 @@ input[type='checkbox'] {
 }
 
 #docs code {
-  font: 12px/18px var(--code-font);
+  font-family: var(--code-font);
+  font-size: 12px;
+  line-height: 18px;
 }
 
 #docs :not(pre) > code {
@@ -508,6 +520,7 @@ input[type='checkbox'] {
   border: 1px solid var(--edge);
   color: #8cc4f0;
   font-size: 15px;
+  font-weight: normal;
   line-height: 22px;
 }
 
