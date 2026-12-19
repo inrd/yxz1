@@ -36,6 +36,7 @@ test('evaluates nested operations', () => {
 
 test.each<IrExpression>([
   { kind: 'input', type: 'sample', channel: 0 },
+  { kind: 'sampleRate', type: 'sample' },
   { kind: 'local', type: 'sample', local: 0 },
 ])('finds nothing constant that reads this: $kind', (expression) => {
   expect(evaluateConstant(expression)).toBeNull()

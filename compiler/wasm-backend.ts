@@ -5,6 +5,7 @@ import {
   encodeF64,
   encodeFunctionType,
   encodeModule,
+  encodeMutableGlobal,
   encodeName,
   encodeSection,
   encodeSigned,
@@ -39,11 +40,14 @@ const sampleAccess = [3, 0]
 // The locals of `process`. The first three are its parameters. Those of the patch come last.
 const local = { in: 0, out: 1, n: 2, channelBytes: 3, firstOfPatch: 4 } as const
 
+/** The globals, which keep what is set from outside `process`. */
+const global = { sampleRate: 0 } as const
+
 /** Writes a module with the interface in `runtime/abi.ts`. */
 export function generateWasm(patch: IrPatch): Uint8Array<ArrayBuffer> {
   const locals = [i32, ...patch.locals.map((type) => types[type].valueType)]
   const functions = [
-    { name: 'init', params: [f64], body: encodeBody([], []) },
+    { name: 'init', params: [f64], body: encodeBody([], generateInit()) },
     { name: 'process', params: [i32, i32, i32], body: encodeBody(locals, generateProcess(patch)) },
     { name: 'setParam', params: [i32, f64], body: encodeBody([], []) },
     { name: 'reset', params: [], body: encodeBody([], []) },
@@ -54,12 +58,17 @@ export function generateWasm(patch: IrPatch): Uint8Array<ArrayBuffer> {
     encodeSection('type', functions.map(({ params }) => encodeFunctionType(params))),
     encodeSection('function', functions.map((_, index) => encodeUnsigned(index))),
     encodeSection('memory', [memory]),
+    encodeSection('global', [encodeMutableGlobal(types.sample.valueType, types.sample.encodeConstant(0))]),
     encodeSection('export', [
       [...encodeName('memory'), exportKind.memory, 0],
       ...functions.map(({ name }, index) => [...encodeName(name), exportKind.function, index]),
     ]),
     encodeSection('code', functions.map(({ body }) => body)),
   ])
+}
+
+function generateInit(): number[] {
+  return [opcode.localGet, 0, opcode.globalSet, global.sampleRate]
 }
 
 /**
@@ -105,6 +114,9 @@ function generateExpression(expression: IrExpression, code: number[]): void {
     case 'input':
       generateAddress(local.in, expression.channel, code)
       code.push(type.load, ...sampleAccess)
+      break
+    case 'sampleRate':
+      code.push(opcode.globalGet, global.sampleRate)
       break
     case 'local':
       code.push(opcode.localGet, ...encodeUnsigned(local.firstOfPatch + expression.local))

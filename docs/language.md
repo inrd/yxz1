@@ -96,11 +96,23 @@ Only the name is fixed, not the value: `quiet` is different for every sample. Us
 
 Variables are computed anew for every sample and keep nothing from one sample to the next.
 
-A variable has to be declared before the statements that use it, and only once. Names consist of letters, digits and underscores, and cannot start with a digit. Upper and lower case differ. `in`, `out`, `let` and `const` are taken by the language. A patch can have up to 10000 variables, whichever way they are declared.
+A variable has to be declared before the statements that use it, and only once. Names consist of letters, digits and underscores, and cannot start with a digit. Upper and lower case differ. `in`, `out`, `pi`, `samplerate`, `let` and `const` are taken by the language. A patch can have up to 10000 variables, whichever way they are declared.
+
+## Pi and the sample rate
+
+`pi` is the number π. `samplerate` is the number of samples per second, in Hz, at which the patch runs. Together they convert a frequency to radians per sample:
+
+```c
+// How far a 1 kHz sine turns from one sample to the next.
+const step = 2 * pi * 1000 / samplerate;
+out[0] = in[0] * step;
+```
+
+The sample rate is often 44100 or 48000, depending on the audio device. It never changes while a patch runs.
 
 ## Constant expressions
 
-A constant expression consists only of numbers, operators, parentheses and names declared with `const` whose own value is a constant expression. The compiler computes it once, with the same result as if the patch did.
+A constant expression consists only of numbers, `pi`, operators, parentheses and names declared with `const` whose own value is a constant expression. The compiler computes it once, with the same result as if the patch did.
 
 Channels have to be constant expressions, and the result has to be a whole number from 0 to 31:
 
@@ -113,7 +125,7 @@ out[LEFT] = in[RIGHT];
 out[LEFT + 1] = in[RIGHT];
 ```
 
-A name declared with `let` is never constant, not even if it is assigned only once. Neither is a `const` that depends on an input or on such a name, like `quiet` [above](#variables).
+A name declared with `let` is never constant, not even if it is assigned only once. Neither is `samplerate`, because it is only known when the patch starts. The same goes for a `const` that depends on an input, on `samplerate` or on a `let` variable, like `quiet` [above](#variables).
 
 ## Loud output
 

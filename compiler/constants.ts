@@ -9,6 +9,7 @@ export function evaluateConstant(expression: IrExpression): number | null {
     case 'constant':
       return expression.value
     case 'input':
+    case 'sampleRate':
     case 'local':
       return null
     case 'negate': {

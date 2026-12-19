@@ -39,6 +39,10 @@ const patches = {
     { kind: 'negate', type: 'sample', operand: input(0) },
     { kind: 'negate', type: 'sample', operand: constant(0) },
   ]),
+  sampleRate: createPatch(1, [
+    { kind: 'sampleRate', type: 'sample' },
+    operation('divide', input(0), { kind: 'sampleRate', type: 'sample' }),
+  ]),
   wide: createPatch(32, Array.from({ length: 32 }, (_, channel) => input(31 - channel))),
 }
 
@@ -83,6 +87,8 @@ describe.each(Object.entries(patches))('%s patch', (_, patch) => {
           return expression.value
         case 'input':
           return inputs[expression.channel]![i]!
+        case 'sampleRate':
+          return 48000
         case 'local':
           throw new Error('Not in these patches')
         case 'negate':

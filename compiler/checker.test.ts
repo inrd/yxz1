@@ -63,6 +63,24 @@ test('replaces constants by their value', () => {
   ])
 })
 
+test('translates pi to a constant and samplerate to the sample rate', () => {
+  const { ir, diagnostics } = checkSource('const a = 2 * pi; out[0] = a / samplerate;')
+  expect(diagnostics).toEqual([])
+  expect(ir.locals).toEqual([])
+  expect(ir.body).toEqual([
+    {
+      kind: 'setOutput',
+      channel: 0,
+      value: {
+        kind: 'divide',
+        type: 'sample',
+        left: { kind: 'constant', type: 'sample', value: 2 * Math.PI },
+        right: { kind: 'sampleRate', type: 'sample' },
+      },
+    },
+  ])
+})
+
 test('keeps a const in a local if its value is not constant', () => {
   const { ir, diagnostics } = checkSource('let a = 1; const b = a; const c = in[0]; out[0] = b * c;')
   expect(diagnostics).toEqual([])
@@ -99,6 +117,7 @@ test.each([
   ['out[-0] = in[-0];', 1, 1],
   ['out[1.0] = in[1e1];', 11, 2],
   ['out[0.1 * 10] = 1;', 0, 2],
+  ['out[pi / pi] = 1;', 0, 2],
 ])('infers the channel counts of %j', (source, inputs, outputs) => {
   const { ir, diagnostics } = checkSource(source)
   expect(diagnostics).toEqual([])
@@ -138,6 +157,15 @@ describe('errors', () => {
     ['let a = 1;\nconst a = 2; out[0] = a;', 'error 2:7 [a] "a" is already declared'],
     ['const a = 1;\nlet a = 2; out[0] = a;', 'error 2:5 [a] "a" is already declared'],
     ['const in = 1;', 'error 1:7 [in] "in" is part of the language, so it cannot be declared'],
+    ['let pi = 3;', 'error 1:5 [pi] "pi" is part of the language, so it cannot be declared'],
+    ['const samplerate = 1;', 'error 1:7 [samplerate] "samplerate" is part of the language, so it cannot be declared'],
+    ['pi = 3;', 'error 1:1 [pi] "pi" is part of the language, so it cannot be assigned'],
+    ['out[0] = 1;\nsamplerate = 1;', 'error 2:1 [samplerate] "samplerate" is part of the language, so it cannot be assigned'],
+    ['out[0] = 2 * pi[0];', 'error 1:14 [pi[0]] "pi" is a number, so it has no channels'],
+    ['out[0] = samplerate[1];', 'error 1:10 [samplerate[1]] "samplerate" is a number, so it has no channels'],
+    ['out[0] = Pi;', 'error 1:10 [Pi] Unknown name "Pi"'],
+    ['out[pi] = 1;', 'error 1:5 [pi] A channel has to be a whole number from 0 to 31, not 3.141592653589793'],
+    ['const a = samplerate / samplerate;\nout[a] = 1;', 'error 2:5 [a] A channel has to be constant, so it cannot depend on inputs, "samplerate" or "let" variables'],
     ['out[0] = constructor;', 'error 1:10 [constructor] Unknown name "constructor"'],
     ['out = 1;', 'error 1:1 [out] "out" needs a channel, as in "out[0]"'],
     ['out[0] = in;', 'error 1:10 [in] "in" needs a channel, as in "in[0]"'],
@@ -149,9 +177,9 @@ describe('errors', () => {
     ['out[1 / 0] = 1;', 'error 1:5 [1 / 0] A channel has to be a whole number from 0 to 31, not Infinity'],
     ['out[0] = in[-1 / 0];', 'error 1:13 [-1 / 0] A channel has to be a whole number from 0 to 31, not -Infinity'],
     ['const a = 0 / 0; out[a] = 1;', 'error 1:22 [a] A channel has to be a whole number from 0 to 31, not NaN'],
-    ['let a = 1;\nout[a] = 1;', 'error 2:5 [a] A channel has to be constant, so it cannot depend on inputs or "let" variables'],
-    ['let a = 1; const b = a; out[0] = in[b * 0];', 'error 1:37 [b * 0] A channel has to be constant, so it cannot depend on inputs or "let" variables'],
-    ['out[in[0]] = 1;', 'error 1:5 [in[0]] A channel has to be constant, so it cannot depend on inputs or "let" variables'],
+    ['let a = 1;\nout[a] = 1;', 'error 2:5 [a] A channel has to be constant, so it cannot depend on inputs, "samplerate" or "let" variables'],
+    ['let a = 1; const b = a; out[0] = in[b * 0];', 'error 1:37 [b * 0] A channel has to be constant, so it cannot depend on inputs, "samplerate" or "let" variables'],
+    ['out[in[0]] = 1;', 'error 1:5 [in[0]] A channel has to be constant, so it cannot depend on inputs, "samplerate" or "let" variables'],
     ['out[out[0]] = 1;', 'error 1:5 [out[0]] Outputs cannot be read'],
     ['out[a] = 1; const a = 0;', 'error 1:5 [a] "a" is used before its declaration'],
     ['const a = 1; out[a[0]] = 1;', 'error 1:18 [a[0]] "a" is a variable, so it has no channels'],

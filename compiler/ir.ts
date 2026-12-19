@@ -24,6 +24,8 @@ export type IrStatement =
 export type IrExpression =
   | { kind: 'constant'; type: IrType; value: number }
   | { kind: 'input'; type: IrType; channel: number }
+  /** In Hz. Known once the patch starts, and then fixed. */
+  | { kind: 'sampleRate'; type: IrType }
   | { kind: 'local'; type: IrType; local: number }
   /** Flips the sign, even of zero, unlike a subtraction from zero. */
   | { kind: 'negate'; type: IrType; operand: IrExpression }

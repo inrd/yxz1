@@ -15,6 +15,8 @@ export const opcode = {
   brIf: 0x0d,
   localGet: 0x20,
   localSet: 0x21,
+  globalGet: 0x23,
+  globalSet: 0x24,
   f64Load: 0x2b,
   f64Store: 0x39,
   i32Const: 0x41,
@@ -29,7 +31,7 @@ export const opcode = {
   f64Div: 0xa3,
 } as const
 
-const sectionId = { type: 1, function: 3, memory: 5, export: 7, code: 10 } as const
+const sectionId = { type: 1, function: 3, memory: 5, global: 6, export: 7, code: 10 } as const
 
 /** LEB128, the variable-length encoding of integers. */
 export function encodeUnsigned(value: number): number[] {
@@ -72,6 +74,11 @@ export function encodeVector(items: readonly number[][]): number[] {
 
 export function encodeFunctionType(params: readonly number[]): number[] {
   return [0x60, ...encodeVector(params.map((type) => [type])), ...encodeVector([])]
+}
+
+/** A global that functions can change. `initial` is the instruction that gives its first value. */
+export function encodeMutableGlobal(type: number, initial: readonly number[]): number[] {
+  return [type, 0x01, ...initial, opcode.end]
 }
 
 /** A function body, from its instructions without the final `end`. */

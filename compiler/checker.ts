@@ -12,6 +12,14 @@ const maxVariables = 10000
 /** What each operator is in the IR. */
 const operations = { '+': 'add', '-': 'subtract', '*': 'multiply', '/': 'divide' } as const
 
+/** The names that read as a number without being declared. */
+const languageValues = new Map<string, IrExpression>([
+  ['pi', { kind: 'constant', type: 'sample', value: Math.PI }],
+  ['samplerate', { kind: 'sampleRate', type: 'sample' }],
+])
+
+const languageNames = new Set(['in', 'out', ...languageValues.keys()])
+
 type VariableContent = Extract<IrExpression, { kind: 'constant' | 'local' }>
 
 interface Variable {
@@ -52,7 +60,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): IrPatch {
     if (!checkedIndex) return null
     const channel = evaluateConstant(checkedIndex)
     if (channel === null) {
-      report('A channel has to be constant, so it cannot depend on inputs or "let" variables', index.span)
+      report('A channel has to be constant, so it cannot depend on inputs, "samplerate" or "let" variables', index.span)
       return null
     }
     if (!Number.isInteger(channel) || channel < 0 || channel >= maxChannels) {
@@ -77,8 +85,22 @@ export function check(program: Program, diagnostics: Diagnostic[]): IrPatch {
     return variable
   }
 
+  /** The variable that an assignment changes. Null if there was an error. */
+  function checkAssignedVariable(target: Reference): Variable | null {
+    if (languageNames.has(target.name)) {
+      report(`"${target.name}" is part of the language, so it cannot be assigned`, target.span)
+      return null
+    }
+    const variable = checkVariable(target)
+    if (variable?.keyword === 'const') {
+      report(`"${target.name}" is declared with const, so it cannot be assigned again`, target.span)
+      return null
+    }
+    return variable
+  }
+
   function checkDeclaration({ keyword, name, nameSpan, value }: Declaration): void {
-    if (name === 'in' || name === 'out') {
+    if (languageNames.has(name)) {
       report(`"${name}" is part of the language, so it cannot be declared`, nameSpan)
     } else if (variables.has(name)) {
       report(`"${name}" is already declared`, nameSpan)
@@ -115,10 +137,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): IrPatch {
         break
       }
       default: {
-        const variable = checkVariable(target)
-        if (variable?.keyword === 'const') {
-          report(`"${target.name}" is declared with const, so it cannot be assigned again`, target.span)
-        }
+        const variable = checkAssignedVariable(target)
         const checkedValue = checkExpression(value)
         if (checkedValue && variable?.content?.kind === 'local') {
           body.push({ kind: 'setLocal', local: variable.content.local, value: checkedValue })
@@ -167,8 +186,13 @@ export function check(program: Program, diagnostics: Diagnostic[]): IrPatch {
         channels.inputs = Math.max(channels.inputs, channel + 1)
         return { kind: 'input', type: 'sample', channel }
       }
-      default:
-        return checkVariable(reference)?.content ?? null
+      default: {
+        const languageValue = languageValues.get(reference.name)
+        if (!languageValue) return checkVariable(reference)?.content ?? null
+        if (!reference.index) return languageValue
+        report(`"${reference.name}" is a number, so it has no channels`, reference.span)
+        return null
+      }
     }
   }
 

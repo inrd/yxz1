@@ -10,12 +10,12 @@ const right = Float32Array.from({ length: blockSize }, (_, i) => Math.cos(i))
 const silence = constant(0)
 
 /** Compiles the source and runs it for one block. Plain arrays, unlike typed ones, compare NaN and -0 exactly. */
-function run(source: string): number[][] {
+function run(source: string, sampleRate = 48000): number[][] {
   const { patch, diagnostics } = compile(source)
   expect(diagnostics).toEqual([])
   expect(WebAssembly.validate(patch!.bytes)).toBe(true)
   const module = new WebAssembly.Module(patch!.bytes)
-  const instance = new WasmPatch({ module, channels: patch!.channels }, 48000, blockSize)
+  const instance = new WasmPatch({ module, channels: patch!.channels }, sampleRate, blockSize)
   return instance.process([left, right]).map((samples) => Array.from(samples))
 }
 
@@ -91,6 +91,18 @@ describe('a compiled patch', () => {
     ])
   })
 
+  test('knows pi and the sample rate it runs at', () => {
+    const source = 'const w = 2 * pi * 1000 / samplerate; out[0] = pi; out[1] = samplerate; out[2] = in[0] * w;'
+    for (const sampleRate of [44100, 48000]) {
+      const w = (2 * Math.PI * 1000) / sampleRate
+      expect(run(source, sampleRate)).toEqual([
+        constant(Math.PI),
+        constant(sampleRate),
+        Array.from(left, (sample) => sample * w),
+      ])
+    }
+  })
+
   test('can have many variables', () => {
     const declarations = Array.from({ length: 9999 }, (_, i) => `let a${i + 1} = a${i} + 1;\n`)
     expect(run(`let a0 = 1;\n${declarations.join('')}out[0] = a9999;`)).toEqual([constant(10000)])
@@ -153,13 +165,13 @@ describe('errors', () => {
   test('never throw, however deep the nesting of brackets', () => {
     const nested = (depth: number) => `out[0] = ${'in['.repeat(depth)}0${']'.repeat(depth)};`
     const tooDeep = 'Statement has more than 1000 operators, parentheses and brackets'
-    const notConstant = 'A channel has to be constant, so it cannot depend on inputs or "let" variables'
+    const notConstant = 'A channel has to be constant, so it cannot depend on inputs, "samplerate" or "let" variables'
     expect(compile(nested(999)).diagnostics.map(({ message }) => message)).toEqual([notConstant])
     expect(compile(nested(100000)).diagnostics.map(({ message }) => message)).toEqual([tooDeep])
   })
 
   test('never throw, whatever the source', () => {
-    const pieces = ['out', 'in', '[', ']', '0', '31', '1e999', '=', '*', '+', '-', '/', '(', ')', 'let', 'const', 'a', ';', '\n', '//', '\ud800', '🎵', ' ']
+    const pieces = ['out', 'in', '[', ']', '0', '31', '1e999', '=', '*', '+', '-', '/', '(', ')', 'let', 'const', 'a', 'pi', 'samplerate', ';', '\n', '//', '\ud800', '🎵', ' ']
     let seed = 1
     for (let i = 0; i < 20000; i++) {
       let source = ''
