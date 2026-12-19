@@ -12,10 +12,12 @@ const maxVariables = 10000
 /** What each operator is in the IR. */
 const operations = { '+': 'add', '-': 'subtract', '*': 'multiply', '/': 'divide' } as const
 
+type VariableContent = Extract<IrExpression, { kind: 'constant' | 'local' }>
+
 interface Variable {
   keyword: Declaration['keyword']
-  /** What reading it gives: its value if that is constant, otherwise its local. */
-  content: Extract<IrExpression, { kind: 'constant' | 'local' }>
+  /** What reading it gives: its value if that is constant, otherwise its local. Null if the value has an error. */
+  content: VariableContent | null
 }
 
 /**
@@ -40,17 +42,25 @@ export function check(program: Program, diagnostics: Diagnostic[]): IrPatch {
     diagnostics.push(createError(message, span))
   }
 
-  /** The channel that a reference to `in` or `out` selects. */
-  function checkChannel({ name, index, span }: Reference): number {
+  /** The channel that a reference to `in` or `out` selects. Null if there was an error. */
+  function checkChannel({ name, index, span }: Reference): number | null {
     if (!index) {
       report(`"${name}" needs a channel, as in "${name}[0]"`, span)
-      return 0
+      return null
     }
-    if (index.value >= maxChannels) {
-      report(`The highest channel is ${maxChannels - 1}`, index.span)
-      return 0
+    const checkedIndex = checkExpression(index)
+    if (!checkedIndex) return null
+    const channel = evaluateConstant(checkedIndex)
+    if (channel === null) {
+      report('A channel has to be constant, so it cannot depend on inputs or "let" variables', index.span)
+      return null
     }
-    return index.value
+    if (!Number.isInteger(channel) || channel < 0 || channel >= maxChannels) {
+      report(`A channel has to be a whole number from 0 to ${maxChannels - 1}, not ${channel}`, index.span)
+      return null
+    }
+    // Turns -0 into 0.
+    return Math.abs(channel)
   }
 
   /** The variable that a reference stands for. Null if there was an error. */
@@ -77,15 +87,16 @@ export function check(program: Program, diagnostics: Diagnostic[]): IrPatch {
     }
     // Before the variable exists, because its own value cannot use it.
     const checkedValue = checkExpression(value)
-    const constant = keyword === 'const' ? evaluateConstant(checkedValue) : null
-    if (constant !== null) {
-      variables.set(name, { keyword, content: { kind: 'constant', type: 'sample', value: constant } })
-      return
-    }
+    variables.set(name, { keyword, content: checkedValue && createContent(keyword, checkedValue) })
+  }
+
+  function createContent(keyword: Declaration['keyword'], value: IrExpression): VariableContent {
+    const constant = keyword === 'const' ? evaluateConstant(value) : null
+    if (constant !== null) return { kind: 'constant', type: 'sample', value: constant }
     const local = locals.length
     locals.push('sample')
-    variables.set(name, { keyword, content: { kind: 'local', type: 'sample', local } })
-    body.push({ kind: 'setLocal', local, value: checkedValue })
+    body.push({ kind: 'setLocal', local, value })
+    return { kind: 'local', type: 'sample', local }
   }
 
   function checkAssignment({ target, value }: Assignment): void {
@@ -96,9 +107,11 @@ export function check(program: Program, diagnostics: Diagnostic[]): IrPatch {
         break
       case 'out': {
         const channel = checkChannel(target)
+        const checkedValue = checkExpression(value)
+        if (channel === null || !checkedValue) break
         channels.outputs = Math.max(channels.outputs, channel + 1)
         assignedOutputs.add(channel)
-        body.push({ kind: 'setOutput', channel, value: checkExpression(value) })
+        body.push({ kind: 'setOutput', channel, value: checkedValue })
         break
       }
       default: {
@@ -107,25 +120,28 @@ export function check(program: Program, diagnostics: Diagnostic[]): IrPatch {
           report(`"${target.name}" is declared with const, so it cannot be assigned again`, target.span)
         }
         const checkedValue = checkExpression(value)
-        if (variable?.content.kind === 'local') {
+        if (checkedValue && variable?.content?.kind === 'local') {
           body.push({ kind: 'setLocal', local: variable.content.local, value: checkedValue })
         }
       }
     }
   }
 
-  function checkExpression(expression: Expression): IrExpression {
+  /** Null if there was an error, so that what depends on the value does not cause more. */
+  function checkExpression(expression: Expression): IrExpression | null {
     switch (expression.kind) {
       case 'number':
         return { kind: 'constant', type: 'sample', value: expression.value }
       case 'reference':
         return checkRead(expression)
-      case 'negate':
-        return { kind: 'negate', type: 'sample', operand: checkExpression(expression.operand) }
+      case 'negate': {
+        const operand = checkExpression(expression.operand)
+        return operand && { kind: 'negate', type: 'sample', operand }
+      }
       case 'binary': {
         const left = checkExpression(expression.left)
         const right = checkExpression(expression.right)
-        return { kind: operations[expression.operator], type: 'sample', left, right }
+        return left && right && { kind: operations[expression.operator], type: 'sample', left, right }
       }
     }
   }
@@ -139,19 +155,20 @@ export function check(program: Program, diagnostics: Diagnostic[]): IrPatch {
     }
   }
 
-  function checkRead(reference: Reference): IrExpression {
+  function checkRead(reference: Reference): IrExpression | null {
     readNames.add(reference.name)
     switch (reference.name) {
       case 'out':
         report('Outputs cannot be read', reference.span)
-        return silence
+        return null
       case 'in': {
         const channel = checkChannel(reference)
+        if (channel === null) return null
         channels.inputs = Math.max(channels.inputs, channel + 1)
         return { kind: 'input', type: 'sample', channel }
       }
       default:
-        return checkVariable(reference)?.content ?? silence
+        return checkVariable(reference)?.content ?? null
     }
   }
 

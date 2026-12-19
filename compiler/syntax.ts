@@ -38,7 +38,7 @@ export interface NumberLiteral {
 export interface Reference {
   kind: 'reference'
   name: string
-  index: NumberLiteral | null
+  index: Expression | null
   span: Span
 }
 

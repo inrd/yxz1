@@ -13,7 +13,7 @@ import type {
 
 /**
  * Keeps statements shallow enough for the parser and the later stages to recurse
- * through them. Opening parentheses count as operators, because they nest too.
+ * through them. Opening parentheses and brackets count as operators, because they nest too.
  */
 const maxOperators = 1000
 
@@ -131,9 +131,8 @@ class Parser {
   private parseReference(): Reference {
     const { text: name, span } = this.advance()
     if (!this.isSymbol('[')) return { kind: 'reference', name, index: null, span }
-    this.advance()
-    if (!/^\d+$/.test(this.current.text)) this.failExpected('a whole number')
-    const index = this.parseNumber()
+    this.advanceOperator()
+    const index = this.parseExpression()
     this.expectSymbol(']')
     return { kind: 'reference', name, index, span: this.spanFrom(span) }
   }
@@ -165,7 +164,7 @@ class Parser {
   private advanceOperator(): void {
     const { span } = this.advance()
     if (++this.operators > maxOperators) {
-      this.fail(`Statement has more than ${maxOperators} operators and parentheses`, span)
+      this.fail(`Statement has more than ${maxOperators} operators, parentheses and brackets`, span)
     }
   }
 

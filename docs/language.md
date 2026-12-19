@@ -34,7 +34,7 @@ out[0] = in[1];
 out[1] = in[0];
 ```
 
-Channels are whole numbers from 0 to 31, written out as digits. A patch has as many channels as the highest one it uses requires:
+Channels are whole numbers from 0 to 31. Instead of a number, a [constant expression](#constant-expressions) can select one, for example to give the channels names. A patch has as many channels as the highest one it uses requires:
 
 - A patch with one output, `out[0]`, plays on both sides.
 - With two or more outputs, `out[0]` plays on the left and `out[1]` on the right. The others are not heard.
@@ -68,7 +68,7 @@ out[1] = -in[0];
 
 Division always keeps the fraction, so `1 / 2` is `0.5`. Dividing by zero is not an error: it gives an infinity, or NaN ("not a number") for `0 / 0`. These spread to whatever is computed from them. If one reaches an output, the [sound is muted](#loud-output).
 
-A statement can have up to 1000 operators, counting minus signs and pairs of parentheses.
+A statement can have up to 1000 operators, counting minus signs and pairs of parentheses or brackets.
 
 ## Variables
 
@@ -97,6 +97,23 @@ Only the name is fixed, not the value: `quiet` is different for every sample. Us
 Variables are computed anew for every sample and keep nothing from one sample to the next.
 
 A variable has to be declared before the statements that use it, and only once. Names consist of letters, digits and underscores, and cannot start with a digit. Upper and lower case differ. `in`, `out`, `let` and `const` are taken by the language. A patch can have up to 10000 variables, whichever way they are declared.
+
+## Constant expressions
+
+A constant expression consists only of numbers, operators, parentheses and names declared with `const` whose own value is a constant expression. The compiler computes it once, with the same result as if the patch did.
+
+Channels have to be constant expressions, and the result has to be a whole number from 0 to 31:
+
+```c
+const LEFT = 0;
+const RIGHT = LEFT + 1;
+
+// Plays the right channel of the input on both sides.
+out[LEFT] = in[RIGHT];
+out[LEFT + 1] = in[RIGHT];
+```
+
+A name declared with `let` is never constant, not even if it is assigned only once. Neither is a `const` that depends on an input or on such a name, like `quiet` [above](#variables).
 
 ## Loud output
 

@@ -95,6 +95,10 @@ test.each([
   ['out[0] = in[1];', 2, 1],
   ['out[2] = in[0] * in[4]; out[1] = in[3];', 5, 3],
   ['out[31] = in[31];', 32, 32],
+  ['const a = 2; out[a * 3] = in[a + 1];', 4, 7],
+  ['out[-0] = in[-0];', 1, 1],
+  ['out[1.0] = in[1e1];', 11, 2],
+  ['out[0.1 * 10] = 1;', 0, 2],
 ])('infers the channel counts of %j', (source, inputs, outputs) => {
   const { ir, diagnostics } = checkSource(source)
   expect(diagnostics).toEqual([])
@@ -137,8 +141,20 @@ describe('errors', () => {
     ['out[0] = constructor;', 'error 1:10 [constructor] Unknown name "constructor"'],
     ['out = 1;', 'error 1:1 [out] "out" needs a channel, as in "out[0]"'],
     ['out[0] = in;', 'error 1:10 [in] "in" needs a channel, as in "in[0]"'],
-    ['out[32] = 1;', 'error 1:5 [32] The highest channel is 31'],
-    ['out[0] = in[99999999999999999999];', 'error 1:13 [99999999999999999999] The highest channel is 31'],
+    ['out[32] = 1;', 'error 1:5 [32] A channel has to be a whole number from 0 to 31, not 32'],
+    ['out[0] = in[99999999999999999999];', 'error 1:13 [99999999999999999999] A channel has to be a whole number from 0 to 31, not 100000000000000000000'],
+    ['const a = 31; out[0] = in[a + 1];', 'error 1:27 [a + 1] A channel has to be a whole number from 0 to 31, not 32'],
+    ['out[-1] = 1;', 'error 1:5 [-1] A channel has to be a whole number from 0 to 31, not -1'],
+    ['const a = 0.5;\nout[a] = 1;', 'error 2:5 [a] A channel has to be a whole number from 0 to 31, not 0.5'],
+    ['out[1 / 0] = 1;', 'error 1:5 [1 / 0] A channel has to be a whole number from 0 to 31, not Infinity'],
+    ['out[0] = in[-1 / 0];', 'error 1:13 [-1 / 0] A channel has to be a whole number from 0 to 31, not -Infinity'],
+    ['const a = 0 / 0; out[a] = 1;', 'error 1:22 [a] A channel has to be a whole number from 0 to 31, not NaN'],
+    ['let a = 1;\nout[a] = 1;', 'error 2:5 [a] A channel has to be constant, so it cannot depend on inputs or "let" variables'],
+    ['let a = 1; const b = a; out[0] = in[b * 0];', 'error 1:37 [b * 0] A channel has to be constant, so it cannot depend on inputs or "let" variables'],
+    ['out[in[0]] = 1;', 'error 1:5 [in[0]] A channel has to be constant, so it cannot depend on inputs or "let" variables'],
+    ['out[out[0]] = 1;', 'error 1:5 [out[0]] Outputs cannot be read'],
+    ['out[a] = 1; const a = 0;', 'error 1:5 [a] "a" is used before its declaration'],
+    ['const a = 1; out[a[0]] = 1;', 'error 1:18 [a[0]] "a" is a variable, so it has no channels'],
   ])('%j', (source, error) => {
     expect(checkSource(source).diagnostics).toEqual([error])
   })
@@ -149,6 +165,19 @@ describe('errors', () => {
     expect(checkSource(declare(10000)).diagnostics).toEqual([])
     expect(checkSource(declare(10002)).diagnostics).toEqual([
       `error 10001:${keyword.length + 2} [a10000] A patch can have up to 10000 variables`,
+    ])
+  })
+
+  test('are not repeated for what depends on them', () => {
+    expect(checkSource('const a = b;\nconst c = -a * 2;\nout[c] = in[c - 1];\nc = 1;\nout[a] = d;').diagnostics).toEqual([
+      'error 1:11 [b] Unknown name "b"',
+      'error 4:1 [c] "c" is declared with const, so it cannot be assigned again',
+      'error 5:10 [d] Unknown name "d"',
+    ])
+    expect(checkSource('out[0] = in[a - 1];\nout[0.5] = in[-1];').diagnostics).toEqual([
+      'error 1:13 [a] Unknown name "a"',
+      'error 2:5 [0.5] A channel has to be a whole number from 0 to 31, not 0.5',
+      'error 2:15 [-1] A channel has to be a whole number from 0 to 31, not -1',
     ])
   })
 
@@ -174,6 +203,8 @@ describe('warnings', () => {
     ['const a = in[0];\nconst b = a;', ['warning 2:7 [b] "b" is never read']],
     ['let a = 1; out[0] = -(2 * a);', []],
     ['let a = 1; a = a + 1;', []],
+    ['const a = 1; out[a] = 1;', []],
+    ['const a = 1; out[0] = in[a];', []],
   ])('%j', (source, warnings) => {
     expect(checkSource(source).diagnostics).toEqual(warnings)
   })

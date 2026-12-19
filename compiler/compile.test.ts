@@ -100,6 +100,14 @@ describe('a compiled patch', () => {
     expect(run('out[0] = in[1];\nout[1] = in[0];')).toEqual([Array.from(right), Array.from(left)])
   })
 
+  test('routes channels given by constants', () => {
+    expect(run('const LEFT = 0;\nconst RIGHT = LEFT + 1;\nout[LEFT] = in[RIGHT];\nout[RIGHT] = in[RIGHT - 1];')).toEqual([
+      Array.from(right),
+      Array.from(left),
+    ])
+    expect(run('out[-0] = in[4 / 2 - 1];')).toEqual([Array.from(right)])
+  })
+
   test('plays the last value assigned to an output', () => {
     expect(run('out[0] = in[0]; out[0] = 0.25;')).toEqual([constant(0.25)])
   })
@@ -111,13 +119,15 @@ describe('a compiled patch', () => {
   })
 
   test('can be deeply nested', () => {
-    expect(run(`out[0] = ${'('.repeat(1000)}1${')'.repeat(1000)};`)).toEqual([constant(1)])
+    expect(run(`out[0] = ${'('.repeat(999)}1${')'.repeat(999)};`)).toEqual([constant(1)])
     expect(run(`out[0] = ${'-'.repeat(999)}1;`)).toEqual([constant(-1)])
-    expect(run(`out[0] = ${'1+('.repeat(500)}1${')'.repeat(500)};`)).toEqual([constant(501)])
+    expect(run(`const a = ${'-('.repeat(500)}1${')'.repeat(500)}; out[a] = a;`)).toEqual([silence, constant(1)])
+    expect(run(`out[${'('.repeat(999)}0${')'.repeat(999)}] = 1;`)).toEqual([constant(1)])
+    expect(run(`out[0] = ${'1+('.repeat(499)}1${')'.repeat(499)};`)).toEqual([constant(500)])
   })
 
   test('can be long', () => {
-    const product = `1${' * 1'.repeat(1000)}`
+    const product = `1${' * 1'.repeat(999)}`
     expect(run(`out[0] = ${product};\n`.repeat(200))).toEqual([constant(1)])
   })
 })
@@ -138,6 +148,14 @@ describe('errors', () => {
     const { patch, diagnostics } = compile(source)
     expect(patch).toBeNull()
     expect(describeDiagnostics(source, diagnostics)).toEqual(errors)
+  })
+
+  test('never throw, however deep the nesting of brackets', () => {
+    const nested = (depth: number) => `out[0] = ${'in['.repeat(depth)}0${']'.repeat(depth)};`
+    const tooDeep = 'Statement has more than 1000 operators, parentheses and brackets'
+    const notConstant = 'A channel has to be constant, so it cannot depend on inputs or "let" variables'
+    expect(compile(nested(999)).diagnostics.map(({ message }) => message)).toEqual([notConstant])
+    expect(compile(nested(100000)).diagnostics.map(({ message }) => message)).toEqual([tooDeep])
   })
 
   test('never throw, whatever the source', () => {
