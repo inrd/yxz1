@@ -20,6 +20,7 @@ const operation = (kind: IrOperation, left: IrExpression, right: IrExpression): 
 function createPatch(inputs: number, values: IrExpression[]): IrPatch {
   return {
     channels: { inputs, outputs: values.length },
+    locals: [],
     body: values.map((value, channel) => ({ kind: 'setOutput', channel, value })),
   }
 }
@@ -82,6 +83,8 @@ describe.each(Object.entries(patches))('%s patch', (_, patch) => {
           return expression.value
         case 'input':
           return inputs[expression.channel]![i]!
+        case 'local':
+          throw new Error('Not in these patches')
         case 'negate':
           return -evaluate(expression.operand, i)
         case 'add':
@@ -105,6 +108,25 @@ describe.each(Object.entries(patches))('%s patch', (_, patch) => {
     )
     expect(instance.process(inputs).map((samples) => Array.from(samples))).toEqual(expected)
   })
+})
+
+test('keeps the locals of a patch apart from its own', () => {
+  // Past 127, the index of a local takes two bytes.
+  const count = 200
+  const local = (local: number): IrExpression => ({ kind: 'local', type: 'sample', local })
+  const patch: IrPatch = {
+    channels: { inputs: 0, outputs: count },
+    locals: Array.from({ length: count }, () => 'sample'),
+    body: [
+      ...Array.from({ length: count }, (_, i) => ({ kind: 'setLocal', local: i, value: constant(i) }) as const),
+      ...Array.from({ length: count }, (_, i) => ({ kind: 'setOutput', channel: i, value: local(i) }) as const),
+    ],
+  }
+  const module = new WebAssembly.Module(generateWasm(patch))
+  const outputs = new WasmPatch({ module, channels: patch.channels }, 48000, blockSize).process([])
+  expect(outputs.map((samples) => [samples[0], samples.at(-1)])).toEqual(
+    Array.from({ length: count }, (_, i) => [i, i]),
+  )
 })
 
 test('encodes integers as LEB128', () => {

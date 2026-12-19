@@ -1,10 +1,13 @@
 import { createError, type Diagnostic, type Span } from './diagnostics'
 
 export interface Token {
-  kind: 'number' | 'name' | 'symbol' | 'end'
+  kind: 'number' | 'name' | 'keyword' | 'symbol' | 'end'
   text: string
   span: Span
 }
+
+/** Names with a meaning in the syntax. `const` has none yet, but is kept free for one. */
+const keywords = new Set(['let', 'const'])
 
 // `invalidNumber` takes what starts like a number but isn't one, such as 1.2.3 or 4x.
 const pattern = new RegExp(
@@ -32,7 +35,7 @@ export function tokenize(source: string, diagnostics: Diagnostic[]): Token[] {
       if (Number.isFinite(Number(text))) tokens.push({ kind: 'number', text, span })
       else diagnostics.push(createError('Number is too large', span))
     } else if (name !== undefined) {
-      tokens.push({ kind: 'name', text, span })
+      tokens.push({ kind: keywords.has(text) ? 'keyword' : 'name', text, span })
     } else if (symbol !== undefined) {
       tokens.push({ kind: 'symbol', text, span })
     } else if (invalidNumber !== undefined) {

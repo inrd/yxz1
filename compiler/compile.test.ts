@@ -64,6 +64,19 @@ describe('a compiled patch', () => {
     ])
   })
 
+  test('recomputes variables on every sample', () => {
+    expect(run('let a = in[0] * 2;\nlet b = a + 1;\na = a * b;\nout[0] = a;\na = 0;\nout[1] = b - a;')).toEqual([
+      Array.from(left, (sample) => sample * 2 * (sample * 2 + 1)),
+      Array.from(left, (sample) => sample * 2 + 1),
+    ])
+    expect(run('let a = 0; a = a + 1; out[0] = a;')).toEqual([constant(1)])
+  })
+
+  test('can have many variables', () => {
+    const declarations = Array.from({ length: 9999 }, (_, i) => `let a${i + 1} = a${i} + 1;\n`)
+    expect(run(`let a0 = 1;\n${declarations.join('')}out[0] = a9999;`)).toEqual([constant(10000)])
+  })
+
   test('routes channels', () => {
     expect(run('out[0] = in[1];\nout[1] = in[0];')).toEqual([Array.from(right), Array.from(left)])
   })
@@ -102,7 +115,7 @@ describe('errors', () => {
   })
 
   test('never throw, whatever the source', () => {
-    const pieces = ['out', 'in', '[', ']', '0', '31', '1e999', '=', '*', '+', '-', '/', '(', ')', ';', '\n', '//', '\ud800', '🎵', ' ']
+    const pieces = ['out', 'in', '[', ']', '0', '31', '1e999', '=', '*', '+', '-', '/', '(', ')', 'let', 'a', ';', '\n', '//', '\ud800', '🎵', ' ']
     let seed = 1
     for (let i = 0; i < 20000; i++) {
       let source = ''

@@ -12,18 +12,19 @@ export interface IrPatch {
   channels: ChannelCounts
   /** Runs once per sample, in order. Sets every output channel at least once. */
   body: IrStatement[]
+  /** The type of each local. A local is set before it is read, in every sample. */
+  locals: IrType[]
 }
 
-/** Sets an output channel. The last value set in a sample is the one heard. */
-export interface IrStatement {
-  kind: 'setOutput'
-  channel: number
-  value: IrExpression
-}
+export type IrStatement =
+  /** The last value set in a sample is the one heard. */
+  | { kind: 'setOutput'; channel: number; value: IrExpression }
+  | { kind: 'setLocal'; local: number; value: IrExpression }
 
 export type IrExpression =
   | { kind: 'constant'; type: IrType; value: number }
   | { kind: 'input'; type: IrType; channel: number }
+  | { kind: 'local'; type: IrType; local: number }
   /** Flips the sign, even of zero, unlike a subtraction from zero. */
   | { kind: 'negate'; type: IrType; operand: IrExpression }
   | { kind: IrOperation; type: IrType; left: IrExpression; right: IrExpression }

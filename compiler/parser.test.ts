@@ -56,6 +56,20 @@ test('builds a tree with the position of every node', () => {
   })
 })
 
+test('reads a declaration', () => {
+  const { program, errors } = parseSource('let a = 2;')
+  expect(errors).toEqual([])
+  expect(program.statements).toEqual([
+    {
+      kind: 'declaration',
+      name: 'a',
+      nameSpan: { start: 4, end: 5 },
+      value: { kind: 'number', value: 2, span: { start: 8, end: 9 } },
+      span: { start: 0, end: 10 },
+    },
+  ])
+})
+
 test.each([
   ['1 * b * in[2] * 3', '(((1 * b) * in[2]) * 3)'],
   ['1 - 2 - 3', '((1 - 2) - 3)'],
@@ -123,6 +137,14 @@ describe('errors', () => {
     ['out[] = 1;', 'error 1:5 []] Expected a whole number, found "]"'],
     ['out[1.0] = 1;', 'error 1:5 [1.0] Expected a whole number, found "1.0"'],
     ['out[a] = 1;', 'error 1:5 [a] Expected a whole number, found "a"'],
+    ['let a;', 'error 1:6 [;] Expected "=", found ";"'],
+    ['let a = 1', 'error 1:10 [] Expected ";" at the end of the statement'],
+    ['let a[0] = 1;', 'error 1:6 [[] Expected "=", found "["'],
+    ['let = 1;', 'error 1:5 [=] Expected a name, found "="'],
+    ['let let = 1;', 'error 1:5 [let] Expected a name, found "let"'],
+    ['let const = 1;', 'error 1:5 [const] Expected a name, found "const"'],
+    ['const a = 1;', 'error 1:1 [const] Expected a statement, found "const"'],
+    ['a = let;', 'error 1:5 [let] Expected a value, found "let"'],
     ['1 = 2;', 'error 1:1 [1] Expected a statement, found "1"'],
     [';', 'error 1:1 [;] Expected a statement, found ";"'],
   ])('%j', (source, error) => {
@@ -130,12 +152,13 @@ describe('errors', () => {
   })
 
   test('are reported once per statement, without losing the others', () => {
-    const { program, errors } = parseSource('a = * *;\nb = 1;\n= =;\nc = 2;')
+    const source = 'a = * *;\nb = 1;\n= =;\nc = 2;'
+    const { program, errors } = parseSource(source)
     expect(errors).toEqual([
       'error 1:5 [*] Expected a value, found "*"',
       'error 3:1 [=] Expected a statement, found "="',
     ])
-    expect(program.statements.map(({ target }) => target.name)).toEqual(['b', 'c'])
+    expect(program.statements.map(({ span }) => source.slice(span.start, span.end))).toEqual(['b = 1;', 'c = 2;'])
   })
 
   test('limit the length of a statement', () => {

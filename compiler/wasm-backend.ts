@@ -19,6 +19,7 @@ const { i32, f64 } = valueType
 /** What each IR type is in WebAssembly. Buffers hold f64, so `sample` needs no conversion. */
 const types = {
   sample: {
+    valueType: f64,
     encodeConstant: (value: number) => [opcode.f64Const, ...encodeF64(value)],
     load: opcode.f64Load,
     store: opcode.f64Store,
@@ -35,14 +36,15 @@ const sampleBytes = 8
 /** The alignment (2^3 bytes) and offset that loads and stores of samples carry. */
 const sampleAccess = [3, 0]
 
-// The locals of `process`. The first three are its parameters.
-const local = { in: 0, out: 1, n: 2, channelBytes: 3 } as const
+// The locals of `process`. The first three are its parameters. Those of the patch come last.
+const local = { in: 0, out: 1, n: 2, channelBytes: 3, firstOfPatch: 4 } as const
 
 /** Writes a module with the interface in `runtime/abi.ts`. */
 export function generateWasm(patch: IrPatch): Uint8Array<ArrayBuffer> {
+  const locals = [i32, ...patch.locals.map((type) => types[type].valueType)]
   const functions = [
     { name: 'init', params: [f64], body: encodeBody([], []) },
-    { name: 'process', params: [i32, i32, i32], body: encodeBody([i32], generateProcess(patch)) },
+    { name: 'process', params: [i32, i32, i32], body: encodeBody(locals, generateProcess(patch)) },
     { name: 'setParam', params: [i32, f64], body: encodeBody([], []) },
     { name: 'reset', params: [], body: encodeBody([], []) },
   ]
@@ -79,10 +81,19 @@ function generateProcess({ body }: IrPatch): number[] {
   return code
 }
 
-function generateStatement({ channel, value }: IrStatement, code: number[]): void {
-  generateAddress(local.out, channel, code)
-  generateExpression(value, code)
-  code.push(types[value.type].store, ...sampleAccess)
+function generateStatement(statement: IrStatement, code: number[]): void {
+  const { value } = statement
+  switch (statement.kind) {
+    case 'setOutput':
+      generateAddress(local.out, statement.channel, code)
+      generateExpression(value, code)
+      code.push(types[value.type].store, ...sampleAccess)
+      break
+    case 'setLocal':
+      generateExpression(value, code)
+      code.push(opcode.localSet, ...encodeUnsigned(local.firstOfPatch + statement.local))
+      break
+  }
 }
 
 function generateExpression(expression: IrExpression, code: number[]): void {
@@ -94,6 +105,9 @@ function generateExpression(expression: IrExpression, code: number[]): void {
     case 'input':
       generateAddress(local.in, expression.channel, code)
       code.push(type.load, ...sampleAccess)
+      break
+    case 'local':
+      code.push(opcode.localGet, ...encodeUnsigned(local.firstOfPatch + expression.local))
       break
     case 'negate':
       generateExpression(expression.operand, code)

@@ -16,6 +16,7 @@ test('translates an assignment to the IR', () => {
   expect(errors).toEqual([])
   expect(ir).toEqual({
     channels: { inputs: 1, outputs: 1 },
+    locals: [],
     body: [
       {
         kind: 'setOutput',
@@ -29,6 +30,19 @@ test('translates an assignment to the IR', () => {
       },
     ],
   })
+})
+
+test('turns variables into locals', () => {
+  const { ir, errors } = checkSource('let a = 1; let b = a; a = b; out[0] = a;')
+  const local = (local: number) => ({ kind: 'local', type: 'sample', local }) as const
+  expect(errors).toEqual([])
+  expect(ir.locals).toEqual(['sample', 'sample'])
+  expect(ir.body).toEqual([
+    { kind: 'setLocal', local: 0, value: { kind: 'constant', type: 'sample', value: 1 } },
+    { kind: 'setLocal', local: 1, value: local(0) },
+    { kind: 'setLocal', local: 0, value: local(1) },
+    { kind: 'setOutput', channel: 0, value: local(0) },
+  ])
 })
 
 test.each([
@@ -78,6 +92,15 @@ describe('errors', () => {
     ['gain = 1;', 'error 1:1 [gain] Unknown name "gain"'],
     ['out[0] = in[0] * gain;', 'error 1:18 [gain] Unknown name "gain"'],
     ['out[0] = In[0];', 'error 1:10 [In[0]] Unknown name "In"'],
+    ['let a = a;\nout[0] = a;', 'error 1:9 [a] "a" is used before its declaration'],
+    ['out[0] = a;\nlet a = 1;', 'error 1:10 [a] "a" is used before its declaration'],
+    ['a = 1;\nlet a = 1; out[0] = a;', 'error 1:1 [a] "a" is used before its declaration'],
+    ['let a = 1;\nlet a = 2; out[0] = a;', 'error 2:5 [a] "a" is already declared'],
+    ['let in = 1;', 'error 1:5 [in] "in" is part of the language, so it cannot be declared'],
+    ['let out = 1;', 'error 1:5 [out] "out" is part of the language, so it cannot be declared'],
+    ['let a = 1; out[0] = a[0];', 'error 1:21 [a[0]] "a" is a variable, so it has no channels'],
+    ['let a = 1; a[1] = a; out[0] = a;', 'error 1:12 [a[1]] "a" is a variable, so it has no channels'],
+    ['out[0] = constructor;', 'error 1:10 [constructor] Unknown name "constructor"'],
     ['out = 1;', 'error 1:1 [out] "out" needs a channel, as in "out[0]"'],
     ['out[0] = in;', 'error 1:10 [in] "in" needs a channel, as in "in[0]"'],
     ['out[32] = 1;', 'error 1:5 [32] The highest channel is 31'],
@@ -86,12 +109,23 @@ describe('errors', () => {
     expect(checkSource(source).errors).toEqual([error])
   })
 
+  test('limit the number of variables', () => {
+    const declare = (count: number) =>
+      Array.from({ length: count }, (_, i) => `let a${i} = 1; out[0] = a${i};\n`).join('')
+    expect(checkSource(declare(10000)).errors).toEqual([])
+    expect(checkSource(declare(10002)).errors).toEqual([
+      'error 10001:5 [a10000] A patch can have up to 10000 variables',
+    ])
+  })
+
   test('are all reported, in the order of the source', () => {
-    expect(checkSource('in[0] = out[0];\nout[0] = a * b;').errors).toEqual([
+    expect(checkSource('in[0] = out[0];\nout[0] = a * b;\nlet in = c;').errors).toEqual([
       'error 1:1 [in[0]] Inputs cannot be assigned',
       'error 1:9 [out[0]] Outputs cannot be read',
       'error 2:10 [a] Unknown name "a"',
       'error 2:14 [b] Unknown name "b"',
+      'error 3:5 [in] "in" is part of the language, so it cannot be declared',
+      'error 3:10 [c] Unknown name "c"',
     ])
   })
 })

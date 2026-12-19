@@ -22,6 +22,11 @@ test('splits a statement into tokens with their positions', () => {
   ])
 })
 
+test('tells keywords from names', () => {
+  const { tokens } = lex('let const letter Let')
+  expect(tokens.map(({ kind }) => kind)).toEqual(['keyword', 'keyword', 'name', 'name', 'end'])
+})
+
 test('skips white space and comments', () => {
   const { tokens, errors } = lex('// é * 1\r\n\ta // b\n//\n\u00a0* // c')
   expect(tokens.map(({ text }) => text)).toEqual(['a', '*', ''])

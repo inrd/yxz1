@@ -9,7 +9,7 @@ out[0] = in[0] * 0.5;
 
 ## Statements
 
-A statement gives a value to an output channel. It ends with a semicolon, which is required:
+A statement gives a value to an output channel or to a [variable](#variables). It ends with a semicolon, which is required:
 
 ```c
 out[0] = in[0];
@@ -69,6 +69,24 @@ out[1] = -in[0];
 Division always keeps the fraction, so `1 / 2` is `0.5`. Dividing by zero is not an error: it gives an infinity, or NaN ("not a number") for `0 / 0`. These spread to whatever is computed from them, and are not meant to be played.
 
 A statement can have up to 1000 operators, counting minus signs and pairs of parentheses.
+
+## Variables
+
+`let` declares a variable, which holds a value under a name. The value is required. Further statements can read the variable and assign it again:
+
+```c
+let mono = (in[0] + in[1]) * 0.5;
+let side = in[0] - mono;
+side = side * 2;
+
+// Twice the stereo width.
+out[0] = mono + side;
+out[1] = mono - side;
+```
+
+Variables are computed anew for every sample and keep nothing from one sample to the next.
+
+A variable has to be declared before the statements that use it, and only once. Names consist of letters, digits and underscores, and cannot start with a digit. Upper and lower case differ. `in`, `out`, `let` and `const` are taken by the language. A patch can have up to 10000 variables.
 
 ## Comments
 

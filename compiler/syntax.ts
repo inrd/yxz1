@@ -5,7 +5,17 @@ import type { Span } from './diagnostics'
  * Parentheses only show in its shape. The span of what they enclose excludes them.
  */
 export interface Program {
-  statements: Assignment[]
+  statements: Statement[]
+}
+
+export type Statement = Declaration | Assignment
+
+export interface Declaration {
+  kind: 'declaration'
+  name: string
+  nameSpan: Span
+  value: Expression
+  span: Span
 }
 
 export interface Assignment {

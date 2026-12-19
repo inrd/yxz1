@@ -1,6 +1,15 @@
 import { createError, type Diagnostic, type Span } from './diagnostics'
 import type { Token } from './lexer'
-import type { Assignment, BinaryOperator, Expression, NumberLiteral, Program, Reference } from './syntax'
+import type {
+  Assignment,
+  BinaryOperator,
+  Declaration,
+  Expression,
+  NumberLiteral,
+  Program,
+  Reference,
+  Statement,
+} from './syntax'
 
 /**
  * Keeps statements shallow enough for the parser and the later stages to recurse
@@ -32,10 +41,10 @@ class Parser {
   ) {}
 
   parseProgram(): Program {
-    const statements: Assignment[] = []
+    const statements: Statement[] = []
     while (this.current.kind !== 'end') {
       try {
-        statements.push(this.parseAssignment())
+        statements.push(this.parseStatement())
       } catch (failure) {
         if (!(failure instanceof SyntaxFailure)) throw failure
         this.diagnostics.push(failure.diagnostic)
@@ -45,17 +54,36 @@ class Parser {
     return { statements }
   }
 
-  private parseAssignment(): Assignment {
+  private parseStatement(): Statement {
     this.operators = 0
-    if (this.current.kind !== 'name') this.failExpected('a statement')
+    if (this.current.kind === 'keyword' && this.current.text === 'let') return this.parseDeclaration()
+    if (this.current.kind === 'name') return this.parseAssignment()
+    return this.failExpected('a statement')
+  }
+
+  private parseDeclaration(): Declaration {
+    const start = this.advance().span
+    if (this.current.kind !== 'name') this.failExpected('a name')
+    const { text: name, span: nameSpan } = this.advance()
+    const value = this.parseValue()
+    return { kind: 'declaration', name, nameSpan, value, span: this.spanFrom(start) }
+  }
+
+  private parseAssignment(): Assignment {
     const target = this.parseReference()
+    const value = this.parseValue()
+    return { kind: 'assignment', target, value, span: this.spanFrom(target.span) }
+  }
+
+  /** The rest of a statement, from the equals sign to the semicolon. */
+  private parseValue(): Expression {
     this.expectSymbol('=')
     const value = this.parseExpression()
-    const { end } = this.spanFrom(target.span)
+    const end = this.previousEnd
     // Reported where the semicolon belongs, which can be lines before the next token.
     if (!this.isSymbol(';')) this.fail('Expected ";" at the end of the statement', { start: end, end })
     this.advance()
-    return { kind: 'assignment', target, value, span: this.spanFrom(target.span) }
+    return value
   }
 
   /** Stops at the first operator below the minimum precedence, and leaves it to the caller. */
@@ -115,7 +143,11 @@ class Parser {
 
   /** From the start of one span to the end of the last token that was read. */
   private spanFrom({ start }: Span): Span {
-    return { start, end: this.tokens[this.position - 1]!.span.end }
+    return { start, end: this.previousEnd }
+  }
+
+  private get previousEnd(): number {
+    return this.tokens[this.position - 1]!.span.end
   }
 
   private isSymbol(text: string): boolean {
