@@ -4,6 +4,8 @@ import { rampSeconds, rampTo } from './ramp'
 import { TestSource, type TestSourceSettings } from './test-source'
 import workletUrl from './worklet.ts?worker&url'
 
+const hostChannels = 2
+
 /** Main-thread handle on the audio context and the worklet that runs patches. */
 export class Engine {
   private suspendTimer: ReturnType<typeof setTimeout> | undefined
@@ -20,9 +22,10 @@ export class Engine {
     const context = new AudioContext({ latencyHint: 'interactive' })
     await context.audioWorklet.addModule(workletUrl)
     const host = new AudioWorkletNode(context, processorName, {
-      channelCount: 1,
+      // A mono source feeds both channels at its own level.
+      channelCount: hostChannels,
       channelCountMode: 'explicit',
-      outputChannelCount: [1],
+      outputChannelCount: [hostChannels],
     })
     host.port.onmessage = ({ data }: MessageEvent<HostError>) => onError(data.message)
     host.onprocessorerror = () => onError('The audio processor crashed')
