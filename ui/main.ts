@@ -1,18 +1,21 @@
 import { Engine } from '../engine/engine'
+import passthroughUrl from '../engine/patches/passthrough.wasm?url'
 import sawUrl from '../engine/patches/saw.wasm?url'
 import sineUrl from '../engine/patches/sine.wasm?url'
-
-const frequencyParam = 0
+import type { TestSourceSettings } from '../engine/test-source'
 
 const toggleButton = document.querySelector<HTMLButtonElement>('#toggle')!
-const swapButton = document.querySelector<HTMLButtonElement>('#swap')!
+const sourceSelect = document.querySelector<HTMLSelectElement>('#source')!
 const frequencySlider = document.querySelector<HTMLInputElement>('#frequency')!
 const frequencyValue = document.querySelector<HTMLOutputElement>('#frequency-value')!
+const levelSlider = document.querySelector<HTMLInputElement>('#level')!
+const levelValue = document.querySelector<HTMLOutputElement>('#level-value')!
+const patchSelect = document.querySelector<HTMLSelectElement>('#patch')!
 const status = document.querySelector<HTMLElement>('#status')!
 
-async function loadPatch(name: string, url: string) {
+async function loadPatch(url: string): Promise<WebAssembly.Module> {
   const response = await fetch(url)
-  return { name, module: await WebAssembly.compile(await response.arrayBuffer()) }
+  return WebAssembly.compile(await response.arrayBuffer())
 }
 
 function showError(error: unknown): void {
@@ -20,18 +23,28 @@ function showError(error: unknown): void {
 }
 
 async function main(): Promise<void> {
-  const [sine, saw] = await Promise.all([loadPatch('sine', sineUrl), loadPatch('saw', sawUrl)])
-  let patch = sine
+  const [passthrough, sine, saw] = await Promise.all([passthroughUrl, sineUrl, sawUrl].map(loadPatch))
+  // Keyed by the values of the patch selector.
+  const patches: Record<string, WebAssembly.Module | undefined> = { passthrough, sine, saw }
   let engine: Engine | undefined
   let playing = false
 
   function showStatus(): void {
     toggleButton.textContent = playing ? 'Stop' : 'Start'
-    status.textContent = `${playing ? 'Playing' : 'Stopped'}: ${patch.name}`
+    status.textContent = playing ? 'Playing' : 'Stopped'
   }
 
   function playPatch(): void {
-    engine?.swap(patch.module, [[frequencyParam, frequencySlider.valueAsNumber]])
+    engine?.swap(patches[patchSelect.value]!)
+  }
+
+  function updateTestSource(): void {
+    const source = sourceSelect.value as TestSourceSettings['source']
+    const frequency = Math.round(20 * 1000 ** frequencySlider.valueAsNumber)
+    const level = levelSlider.valueAsNumber
+    frequencyValue.value = `${frequency} Hz`
+    levelValue.value = `${level} dB`
+    engine?.setTestSource({ source, frequency, level })
   }
 
   async function toggle(): Promise<void> {
@@ -41,6 +54,7 @@ async function main(): Promise<void> {
       if (!engine) {
         engine = await Engine.create(showError)
         playPatch()
+        updateTestSource()
       }
       await engine.start()
     }
@@ -56,20 +70,13 @@ async function main(): Promise<void> {
       .finally(() => (toggleButton.disabled = false))
   })
 
-  swapButton.addEventListener('click', () => {
-    patch = patch === sine ? saw : sine
-    playPatch()
-    showStatus()
-  })
+  patchSelect.addEventListener('change', playPatch)
+  for (const control of [sourceSelect, frequencySlider, levelSlider]) {
+    control.addEventListener('input', updateTestSource)
+  }
 
-  frequencySlider.addEventListener('input', () => {
-    frequencyValue.value = frequencySlider.value
-    engine?.setParam(frequencyParam, frequencySlider.valueAsNumber)
-  })
-
-  frequencyValue.value = frequencySlider.value
+  updateTestSource()
   toggleButton.disabled = false
-  swapButton.disabled = false
   showStatus()
 }
 

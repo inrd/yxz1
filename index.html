@@ -7,11 +7,37 @@
   </head>
   <body>
     <button id="toggle" disabled>Start</button>
-    <button id="swap" disabled>Swap</button>
+    <fieldset>
+      <legend>Test source</legend>
+      <label>
+        Signal
+        <select id="source">
+          <option value="off">Off</option>
+          <option value="sine" selected>Sine</option>
+          <option value="sawtooth">Saw</option>
+          <option value="square">Square</option>
+          <option value="noise">White noise</option>
+        </select>
+      </label>
+      <label>
+        Frequency
+        <!-- The exponent of a logarithmic scale from 20 Hz to 20 kHz. -->
+        <input id="frequency" type="range" min="0" max="1" step="0.001" value="0.347" />
+        <output id="frequency-value" for="frequency"></output>
+      </label>
+      <label>
+        Level
+        <input id="level" type="range" min="-60" max="0" value="-18" />
+        <output id="level-value" for="level"></output>
+      </label>
+    </fieldset>
     <label>
-      Frequency
-      <input id="frequency" type="range" min="50" max="1000" value="220" />
-      <output id="frequency-value" for="frequency">220</output> Hz
+      Patch
+      <select id="patch">
+        <option value="passthrough" selected>Pass-through</option>
+        <option value="sine">Sine oscillator (ignores the test source)</option>
+        <option value="saw">Saw oscillator (ignores the test source)</option>
+      </select>
     </label>
     <p id="status">Loading</p>
     <script type="module" src="/ui/main.ts"></script>
