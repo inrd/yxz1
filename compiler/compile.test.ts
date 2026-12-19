@@ -4,31 +4,47 @@ import { compile } from './compile'
 import { describeDiagnostics } from './test-utils'
 
 const blockSize = 128
+const constant = (value: number) => Array.from({ length: blockSize }, () => value)
 const left = Float32Array.from({ length: blockSize }, (_, i) => Math.sin(i))
 const right = Float32Array.from({ length: blockSize }, (_, i) => Math.cos(i))
-const silence = new Float64Array(blockSize)
+const silence = constant(0)
 
-/** Compiles the source and runs it for one block. */
-function run(source: string): readonly Float64Array[] {
+/** Compiles the source and runs it for one block. Plain arrays, unlike typed ones, compare NaN and -0 exactly. */
+function run(source: string): number[][] {
   const { patch, diagnostics } = compile(source)
   expect(diagnostics).toEqual([])
   expect(WebAssembly.validate(patch!.bytes)).toBe(true)
   const module = new WebAssembly.Module(patch!.bytes)
-  return new WasmPatch({ module, channels: patch!.channels }, 48000, blockSize).process([left, right])
+  const instance = new WasmPatch({ module, channels: patch!.channels }, 48000, blockSize)
+  return instance.process([left, right]).map((samples) => Array.from(samples))
 }
-
-const constant = (value: number) => new Float64Array(blockSize).fill(value)
 
 describe('a compiled patch', () => {
   test('multiplies in f64', () => {
-    expect(run('out[0] = in[0] * 0.1;')).toEqual([Float64Array.from(left, (sample) => sample * 0.1)])
+    expect(run('out[0] = in[0] * 0.1;')).toEqual([Array.from(left, (sample) => sample * 0.1)])
     expect(run('out[0] = in[0] * in[1] * 3;')).toEqual([
-      Float64Array.from(left, (sample, i) => sample * right[i]! * 3),
+      Array.from(left, (sample, i) => sample * right[i]! * 3),
+    ])
+  })
+
+  test('adds, subtracts and divides with the usual precedence', () => {
+    expect(run('out[0] = in[0] - in[1] / 3 + 0.1 * in[0] - 1;')).toEqual([
+      Array.from(left, (sample, i) => sample - right[i]! / 3 + 0.1 * sample - 1),
+    ])
+    expect(run('out[0] = 1/2; out[1] = 1 -1; out[2] = 8 / 4 / 2;')).toEqual([constant(0.5), constant(0), constant(1)])
+  })
+
+  test('divides by zero without trapping', () => {
+    expect(run('out[0] = 1 / 0; out[1] = 0 / 0; out[2] = in[0] - 1 / 0; out[3] = in[0] / 0;')).toEqual([
+      constant(Infinity),
+      constant(NaN),
+      constant(-Infinity),
+      Array.from(left, (sample) => sample / 0),
     ])
   })
 
   test('routes channels', () => {
-    expect(run('out[0] = in[1];\nout[1] = in[0];')).toEqual([Float64Array.from(right), Float64Array.from(left)])
+    expect(run('out[0] = in[1];\nout[1] = in[0];')).toEqual([Array.from(right), Array.from(left)])
   })
 
   test('plays the last value assigned to an output', () => {
@@ -49,7 +65,7 @@ describe('a compiled patch', () => {
 
 describe('errors', () => {
   test.each([
-    ['out[0] = in[0] + 1', ['error 1:16 [+] Unexpected character "+"']],
+    ['out[0] = in[0] ? 1', ['error 1:16 [?] Unexpected character "?"']],
     ['out[0] = gain', ['error 1:14 [] Expected ";" at the end of the statement']],
     ['out[0] = 1;\nout[1] = gain;', ['error 2:10 [gain] Unknown name "gain"']],
   ])('%j gives no patch and only the errors of the first stage with any', (source, errors) => {
@@ -59,7 +75,7 @@ describe('errors', () => {
   })
 
   test('never throw, whatever the source', () => {
-    const pieces = ['out', 'in', '[', ']', '0', '31', '1e999', '=', '*', ';', '\n', '//', '\ud800', '🎵', ' ']
+    const pieces = ['out', 'in', '[', ']', '0', '31', '1e999', '=', '*', '+', '-', '/', ';', '\n', '//', '\ud800', '🎵', ' ']
     let seed = 1
     for (let i = 0; i < 20000; i++) {
       let source = ''

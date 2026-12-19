@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { WasmPatch } from '../engine/patch'
 import type { PatchExports } from '../runtime/abi'
-import type { IrExpression, IrPatch } from './ir'
+import type { IrExpression, IrOperation, IrPatch } from './ir'
 import { generateWasm } from './wasm-backend'
 import { encodeSigned, encodeUnsigned } from './wasm-format'
 
@@ -9,8 +9,8 @@ const blockSize = 128
 
 const constant = (value: number): IrExpression => ({ kind: 'constant', type: 'sample', value })
 const input = (channel: number): IrExpression => ({ kind: 'input', type: 'sample', channel })
-const multiply = (left: IrExpression, right: IrExpression): IrExpression => ({
-  kind: 'multiply',
+const operation = (kind: IrOperation, left: IrExpression, right: IrExpression): IrExpression => ({
+  kind,
   type: 'sample',
   left,
   right,
@@ -26,7 +26,14 @@ function createPatch(inputs: number, values: IrExpression[]): IrPatch {
 
 const patches = {
   empty: createPatch(0, []),
-  stereo: createPatch(2, [multiply(input(0), constant(-0.3)), multiply(input(1), input(0))]),
+  stereo: createPatch(2, [operation('multiply', input(0), constant(-0.3)), operation('multiply', input(1), input(0))]),
+  arithmetic: createPatch(2, [
+    operation('add', input(0), input(1)),
+    operation('subtract', input(0), input(1)),
+    operation('divide', input(0), input(1)),
+    operation('divide', input(0), constant(0)),
+    operation('divide', constant(0), constant(0)),
+  ]),
   wide: createPatch(32, Array.from({ length: 32 }, (_, channel) => input(31 - channel))),
 }
 
@@ -71,6 +78,12 @@ describe.each(Object.entries(patches))('%s patch', (_, patch) => {
           return expression.value
         case 'input':
           return inputs[expression.channel]![i]!
+        case 'add':
+          return evaluate(expression.left, i) + evaluate(expression.right, i)
+        case 'subtract':
+          return evaluate(expression.left, i) - evaluate(expression.right, i)
+        case 'divide':
+          return evaluate(expression.left, i) / evaluate(expression.right, i)
         case 'multiply':
           return evaluate(expression.left, i) * evaluate(expression.right, i)
       }
@@ -80,10 +93,11 @@ describe.each(Object.entries(patches))('%s patch', (_, patch) => {
       48000,
       blockSize,
     )
+    // Plain arrays, unlike typed ones, compare NaN and -0 exactly.
     const expected = patch.body.map(({ value }) =>
-      Float64Array.from({ length: blockSize }, (_, i) => evaluate(value, i)),
+      Array.from({ length: blockSize }, (_, i) => evaluate(value, i)),
     )
-    expect(instance.process(inputs)).toEqual(expected)
+    expect(instance.process(inputs).map((samples) => Array.from(samples))).toEqual(expected)
   })
 })
 

@@ -1,9 +1,12 @@
 import { createError, type Diagnostic, type Span } from './diagnostics'
 import type { Token } from './lexer'
-import type { Assignment, Expression, NumberLiteral, Program, Reference } from './syntax'
+import type { Assignment, BinaryOperator, Expression, NumberLiteral, Program, Reference } from './syntax'
 
 /** Keeps the tree shallow enough for the later stages to recurse through it. */
 const maxOperators = 1000
+
+/** Operators with a higher precedence bind tighter. */
+const precedences: Record<BinaryOperator, number> = { '+': 1, '-': 1, '*': 2, '/': 2 }
 
 /** Builds the syntax tree. Reports at most one error per statement. */
 export function parse(tokens: readonly Token[], diagnostics: Diagnostic[]): Program {
@@ -17,6 +20,8 @@ class SyntaxFailure {
 
 class Parser {
   private position = 0
+  /** How many operators the current statement has so far. */
+  private operators = 0
 
   constructor(
     private readonly tokens: readonly Token[],
@@ -38,6 +43,7 @@ class Parser {
   }
 
   private parseAssignment(): Assignment {
+    this.operators = 0
     if (this.current.kind !== 'name') this.failExpected('a statement')
     const target = this.parseReference()
     this.expectSymbol('=')
@@ -49,17 +55,17 @@ class Parser {
     return { kind: 'assignment', target, value, span: join(target.span, semicolon.span) }
   }
 
-  private parseExpression(): Expression {
+  /** Stops at the first operator below the minimum precedence, and leaves it to the caller. */
+  private parseExpression(minPrecedence = 1): Expression {
     let left = this.parseOperand()
-    for (let operators = 1; this.isSymbol('*'); operators++) {
-      const operator = this.advance()
-      if (operators > maxOperators) {
-        this.fail(`Expression has more than ${maxOperators} operators`, operator.span)
-      }
-      const right = this.parseOperand()
-      left = { kind: 'binary', operator: '*', left, right, span: join(left.span, right.span) }
+    while (true) {
+      const operator = this.current.text
+      if (!isBinaryOperator(operator) || precedences[operator] < minPrecedence) return left
+      this.advanceOperator()
+      // Operators of the same precedence are left to this loop, which groups them from the left.
+      const right = this.parseExpression(precedences[operator] + 1)
+      left = { kind: 'binary', operator, left, right, span: join(left.span, right.span) }
     }
-    return left
   }
 
   private parseOperand(): Expression {
@@ -98,6 +104,13 @@ class Parser {
     return token
   }
 
+  private advanceOperator(): void {
+    const { span } = this.advance()
+    if (++this.operators > maxOperators) {
+      this.fail(`Statement has more than ${maxOperators} operators`, span)
+    }
+  }
+
   private expectSymbol(text: string): Token {
     if (!this.isSymbol(text)) this.failExpected(`"${text}"`)
     return this.advance()
@@ -116,6 +129,10 @@ class Parser {
     while (this.current.kind !== 'end' && !this.isSymbol(';')) this.advance()
     this.advance()
   }
+}
+
+function isBinaryOperator(text: string): text is BinaryOperator {
+  return Object.hasOwn(precedences, text)
 }
 
 function join(first: Span, last: Span): Span {

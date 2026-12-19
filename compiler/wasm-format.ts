@@ -22,7 +22,10 @@ export const opcode = {
   i32LeS: 0x4c,
   i32Add: 0x6a,
   i32Mul: 0x6c,
+  f64Add: 0xa0,
+  f64Sub: 0xa1,
   f64Mul: 0xa2,
+  f64Div: 0xa3,
 } as const
 
 const sectionId = { type: 1, function: 3, memory: 5, export: 7, code: 10 } as const

@@ -54,9 +54,20 @@ test('builds a tree with the position of every node', () => {
   })
 })
 
-test('multiplies from left to right', () => {
-  const { program } = parseSource('a = 1 * b * in[2] * 3;')
-  expect(show(program.statements[0]!.value)).toBe('(((1 * b) * in[2]) * 3)')
+test.each([
+  ['1 * b * in[2] * 3', '(((1 * b) * in[2]) * 3)'],
+  ['1 - 2 - 3', '((1 - 2) - 3)'],
+  ['1 - 2 + 3', '((1 - 2) + 3)'],
+  ['1 / 2 / 3', '((1 / 2) / 3)'],
+  ['1 / 2 * 3', '((1 / 2) * 3)'],
+  ['1 + 2 * 3', '(1 + (2 * 3))'],
+  ['1 * 2 + 3', '((1 * 2) + 3)'],
+  ['1 - 2 / 3 - 4 * 5 * 6 + 7', '(((1 - (2 / 3)) - ((4 * 5) * 6)) + 7)'],
+  ['1 -1', '(1 - 1)'],
+])('groups %s as %s', (source, grouped) => {
+  const { program, errors } = parseSource(`a = ${source};`)
+  expect(errors).toEqual([])
+  expect(show(program.statements[0]!.value)).toBe(grouped)
 })
 
 test('accepts no statements, and several on one line', () => {
@@ -72,6 +83,8 @@ describe('errors', () => {
     ['out[0] =', 'error 1:9 [] Expected a value, found the end of the code'],
     ['out[0] = ;', 'error 1:10 [;] Expected a value, found ";"'],
     ['out[0] = 2 * * 3;', 'error 1:14 [*] Expected a value, found "*"'],
+    ['out[0] = 1 + / 3;', 'error 1:14 [/] Expected a value, found "/"'],
+    ['out[0] = 1 -;', 'error 1:13 [;] Expected a value, found ";"'],
     ['out[0] 1;', 'error 1:8 [1] Expected "=", found "1"'],
     ['out[0 = 1;', 'error 1:7 [=] Expected "]", found "="'],
     ['out[] = 1;', 'error 1:5 []] Expected a whole number, found "]"'],
@@ -92,10 +105,11 @@ describe('errors', () => {
     expect(program.statements.map(({ target }) => target.name)).toEqual(['b', 'c'])
   })
 
-  test('limit the length of an expression', () => {
-    expect(parseSource(`a = 1${'*1'.repeat(1000)};`).errors).toEqual([])
+  test('limit the length of a statement', () => {
+    const longest = `a = 1${'*1+1'.repeat(500)};`
+    expect(parseSource(longest + longest).errors).toEqual([])
     expect(parseSource(`a = 1${'*1'.repeat(100000)};`).errors).toEqual([
-      'error 1:2006 [*] Expression has more than 1000 operators',
+      'error 1:2006 [*] Statement has more than 1000 operators',
     ])
   })
 })

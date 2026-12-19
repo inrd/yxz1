@@ -24,4 +24,7 @@ export interface IrStatement {
 export type IrExpression =
   | { kind: 'constant'; type: IrType; value: number }
   | { kind: 'input'; type: IrType; channel: number }
-  | { kind: 'multiply'; type: IrType; left: IrExpression; right: IrExpression }
+  | { kind: IrOperation; type: IrType; left: IrExpression; right: IrExpression }
+
+/** IEEE arithmetic: dividing by zero gives an infinity or NaN. */
+export type IrOperation = 'add' | 'subtract' | 'multiply' | 'divide'

@@ -5,6 +5,9 @@ import type { Expression, Program, Reference } from './syntax'
 /** As many as Web Audio guarantees for a connection. */
 const maxChannels = 32
 
+/** What each operator is in the IR. */
+const operations = { '+': 'add', '-': 'subtract', '*': 'multiply', '/': 'divide' } as const
+
 /**
  * Checks what the syntax tree means and translates it to the IR on the way. The
  * result is only valid if no errors were reported.
@@ -49,7 +52,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): IrPatch {
       case 'binary': {
         const left = checkExpression(expression.left)
         const right = checkExpression(expression.right)
-        return { kind: 'multiply', type: 'sample', left, right }
+        return { kind: operations[expression.operator], type: 'sample', left, right }
       }
     }
   }

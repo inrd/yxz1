@@ -28,6 +28,12 @@ test('skips white space and comments', () => {
   expect(errors).toEqual([])
 })
 
+test('keeps operators apart from numbers and comments', () => {
+  const { tokens, errors } = lex('1 -1+.5/2e-3*a/b // c')
+  expect(tokens.map(({ text }) => text)).toEqual(['1', '-', '1', '+', '.5', '/', '2e-3', '*', 'a', '/', 'b', ''])
+  expect(errors).toEqual([])
+})
+
 test('has only an end in an empty source', () => {
   const end: Token[] = [{ kind: 'end', text: '', span: { start: 0, end: 0 } }]
   expect(lex('').tokens).toEqual(end)
@@ -51,11 +57,11 @@ test('rejects numbers that f64 cannot hold', () => {
 })
 
 test('reports every unexpected character and goes on', () => {
-  const { tokens, errors } = lex('a ?\n 🎵 /* b')
+  const { tokens, errors } = lex('a ?\n 🎵 % b')
   expect(errors).toEqual([
     'error 1:3 [?] Unexpected character "?"',
     'error 2:2 [🎵] Unexpected character "🎵"',
-    'error 2:5 [/] Unexpected character "/"',
+    'error 2:5 [%] Unexpected character "%"',
   ])
-  expect(tokens.map(({ text }) => text)).toEqual(['a', '*', 'b', ''])
+  expect(tokens.map(({ text }) => text)).toEqual(['a', 'b', ''])
 })

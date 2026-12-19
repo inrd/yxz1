@@ -50,12 +50,17 @@ Channels are whole numbers from 0 to 31, written out as digits. A patch has as m
 
 Every value is a 64-bit floating-point number. Numbers are decimal, with an optional fraction and exponent: `2`, `0.5`, `.5` and `1e-3`.
 
-`*` multiplies two values, and can be repeated up to 1000 times in a statement:
+`+`, `-`, `*` and `/` add, subtract, multiply and divide. `*` and `/` come before `+` and `-`, and operators of the same rank are evaluated from left to right:
 
 ```c
-// Ring modulation of one channel by the other, turned down a little.
-out[0] = in[0] * in[1] * 0.8;
+// The difference between the channels on the left, and their ring modulation on the right.
+out[0] = in[0] * 0.5 - in[1] * 0.5;
+out[1] = in[0] * in[1] * 0.8;
 ```
+
+Division always keeps the fraction, so `1 / 2` is `0.5`. Dividing by zero is not an error: it gives an infinity, or NaN ("not a number") for `0 / 0`. These spread to whatever is computed from them, and are not meant to be played.
+
+A statement can have up to 1000 operators.
 
 ## Comments
 

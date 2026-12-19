@@ -22,7 +22,10 @@ const types = {
     encodeConstant: (value: number) => [opcode.f64Const, ...encodeF64(value)],
     load: opcode.f64Load,
     store: opcode.f64Store,
+    add: opcode.f64Add,
+    subtract: opcode.f64Sub,
     multiply: opcode.f64Mul,
+    divide: opcode.f64Div,
   },
 } satisfies Record<IrType, object>
 
@@ -91,10 +94,13 @@ function generateExpression(expression: IrExpression, code: number[]): void {
       generateAddress(local.in, expression.channel, code)
       code.push(type.load, ...sampleAccess)
       break
+    case 'add':
+    case 'subtract':
     case 'multiply':
+    case 'divide':
       generateExpression(expression.left, code)
       generateExpression(expression.right, code)
-      code.push(type.multiply)
+      code.push(type[expression.kind])
       break
   }
 }

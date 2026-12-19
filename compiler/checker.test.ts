@@ -32,6 +32,17 @@ test('translates an assignment to the IR', () => {
 })
 
 test.each([
+  ['+', 'add'],
+  ['-', 'subtract'],
+  ['*', 'multiply'],
+  ['/', 'divide'],
+])('translates %s to the IR', (operator, kind) => {
+  const { ir, errors } = checkSource(`out[0] = 1 ${operator} 2;`)
+  expect(errors).toEqual([])
+  expect(ir.body[0]!.value).toMatchObject({ kind, left: { value: 1 }, right: { value: 2 } })
+})
+
+test.each([
   ['', 0, 0],
   ['out[0] = 1;', 0, 1],
   ['out[0] = in[1];', 2, 1],

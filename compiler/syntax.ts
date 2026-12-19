@@ -28,9 +28,11 @@ export interface Reference {
   span: Span
 }
 
+export type BinaryOperator = '+' | '-' | '*' | '/'
+
 export interface BinaryExpression {
   kind: 'binary'
-  operator: '*'
+  operator: BinaryOperator
   left: Expression
   right: Expression
   span: Span
