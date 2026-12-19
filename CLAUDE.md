@@ -20,6 +20,7 @@ Chromium is the primary target.
 - `bun run build`: production build in `dist/`, which `bun run preview` serves
 - `bun run typecheck`
 - `bun run test`
+- `bun run screenshot`: takes the screenshot in the readme, `screenshot.png`, with an installed Chrome or Chromium. Run it after a visible change to the UI, look at the result, and commit it with the change. Skip it if the image would show no difference.
 
 ## Layout
 
