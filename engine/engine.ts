@@ -67,7 +67,7 @@ export class Engine {
     this.post({ type: 'setParam', id, value })
   }
 
-  /** Brings the sound back after a mute, unless the output is still too loud. */
+  /** Clears the signal state of the patch and brings the sound back after a mute, unless the output is still too loud. */
   unmute(): void {
     this.post({ type: 'unmute' })
   }

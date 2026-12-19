@@ -92,6 +92,13 @@ describe.each(['sine', 'saw'] as const)('%s', (name) => {
     expect(render(patch, 1, blockSize)[0]).toBeCloseTo(expected[name](1 / 3), 6)
   })
 
+  test('starts over at the same frequency after a reset', () => {
+    const patch = create(441)
+    const first = render(patch, 4, blockSize)
+    patch.reset()
+    expect(render(patch, 4, blockSize)).toEqual(first)
+  })
+
   test('ignores unknown parameters', () => {
     const patch = create(300)
     patch.setParam(1, 999)

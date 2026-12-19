@@ -12,6 +12,7 @@ export async function compilePatch(name: keyof typeof patchChannels): Promise<Pa
 /** Has one output channel per value. */
 export class ConstantPatch implements Patch {
   readonly params: Array<[number, number]> = []
+  resets = 0
   private readonly outputs: Float64Array[]
 
   constructor(blockSize: number, ...values: number[]) {
@@ -24,6 +25,10 @@ export class ConstantPatch implements Patch {
 
   setParam(id: number, value: number): void {
     this.params.push([id, value])
+  }
+
+  reset(): void {
+    this.resets++
   }
 }
 

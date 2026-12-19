@@ -1,10 +1,15 @@
-import { expect, test } from 'bun:test'
+import { describe, expect, test } from 'bun:test'
+import { compile } from '../compiler/compile'
+import { fadeInGains } from './fade'
 import type { OutputStatus } from './guard'
+import { WasmPatch } from './patch'
 import { PatchPlayer } from './player'
 import { ConstantPatch } from './test-utils'
 
 const sampleRate = 48000
 const blockSize = 128
+/** 20 ms, as in the player. */
+const fadeLength = 960
 /** More than any fade takes. */
 const settled = 20
 
@@ -79,7 +84,7 @@ test('unmutes the patch that caused the mute, and mutes it again if it is still 
   const { player, reports, run } = create()
   let level = 100
   const output = [new Float64Array(blockSize)]
-  player.swap({ process: () => (output[0]!.fill(level), output), setParam: () => {} })
+  player.swap({ process: () => (output[0]!.fill(level), output), setParam: () => {}, reset: () => {} })
   run()
   player.unmute()
   expect(run().every((sample) => sample === 0)).toBe(true)
@@ -95,6 +100,70 @@ test('unmutes the patch that caused the mute, and mutes it again if it is still 
     { state: 'clear' },
     { state: 'muted', peak: 50 },
   ])
+})
+
+describe('a patch with feedback that blew up', () => {
+  const source = `
+    const feedback = createParam(0, 2, 0.5);
+    const offset = createParam(0, 1, 0.25);
+    const z = createZbuf(-0.5);
+    const y = offset + feedback * z.read();
+    z.write(y);
+    out[0] = y;`
+
+  /** Mutes the output. Long enough for the state to become infinite. */
+  function blowUp() {
+    const { patch, diagnostics } = compile(source)
+    expect(diagnostics).toEqual([])
+    const { player, reports, run } = create()
+    const module = new WebAssembly.Module(patch!.bytes)
+    player.swap(new WasmPatch({ module, channels: patch!.channels }, sampleRate, blockSize))
+    expect(run().at(-1)).toBe(0.5)
+    player.setParam(0, 2)
+    expect(run().at(-1)).toBe(0)
+    expect(reports.map(({ state }) => state)).toEqual(['muted'])
+    return { player, reports, run }
+  }
+
+  test('recovers with an unmute once its param is turned down, and keeps its params', () => {
+    const { player, reports, run } = blowUp()
+    player.setParam(1, 0.125)
+    player.setParam(0, 0.75)
+    expect(run().every((sample) => sample === 0)).toBe(true)
+    player.unmute()
+    const after = run()
+    expectSmooth(after)
+    // Found without the gain of the fade, which is 0 on the very first sample.
+    expect(after[1]! / fadeInGains(fadeLength)[1]!).toBeCloseTo(0.125 + 0.75 * (0.125 + 0.75 * -0.5), 5)
+    // The sum of 0.125 * 0.75^n, so both params are the ones set last.
+    expect(after.at(-1)).toBe(0.5)
+    expect(reports.slice(1)).toEqual([{ state: 'clear' }])
+  })
+
+  test('is muted again by an unmute without a change', () => {
+    const { player, reports, run } = blowUp()
+    player.unmute()
+    expect(run().at(-1)).toBe(0)
+    expect(reports.map(({ state }) => state).at(-1)).toBe('muted')
+    player.setParam(0, 0.5)
+    player.unmute()
+    expect(run().at(-1)).toBe(0.5)
+  })
+})
+
+test('an unmute resets the patch only while the output is muted', () => {
+  const { player, run } = create()
+  const loud = constant(100)
+  player.swap(loud)
+  run()
+  player.unmute()
+  expect(loud.resets).toBe(1)
+  const quiet = constant(0.5)
+  player.swap(quiet)
+  run()
+  player.unmute()
+  expect(quiet.resets).toBe(0)
+  expect(run().every((sample) => sample === 0.5)).toBe(true)
 })
 
 test('stays muted when the next patch is too loud as well', () => {

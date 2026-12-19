@@ -17,6 +17,8 @@ export interface Patch {
    */
   process(input: readonly Float32Array[]): readonly Float64Array[]
   setParam(id: number, value: number): void
+  /** Clears the signal state and keeps the parameters. */
+  reset(): void
 }
 
 const pageSize = 65536
@@ -66,5 +68,9 @@ export class WasmPatch implements Patch {
 
   setParam(id: number, value: number): void {
     this.exports.setParam(id, value)
+  }
+
+  reset(): void {
+    this.exports.reset()
   }
 }

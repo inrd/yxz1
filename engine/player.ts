@@ -35,8 +35,14 @@ export class PatchPlayer {
     this.crossfader.setParam(id, value)
   }
 
-  /** Brings the sound back if the output is muted. */
+  /**
+   * Brings the sound back if the output is muted. The patch starts over with
+   * its parameters kept, so that it recovers from infinities and NaN in its state.
+   */
   unmute(): void {
+    if (!this.guard.muted) return
+    // There is only one patch left to reset, because a mute ends any crossfade.
+    this.crossfader.reset()
     this.guard.release()
   }
 

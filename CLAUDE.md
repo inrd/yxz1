@@ -36,7 +36,7 @@ Chromium is the primary target.
 - All patch processing runs in WebAssembly, never in JS on the audio thread. The host itself is JS: it converts and routes the channels, mixes the crossfade and guards the output.
 - Avoid allocating in the worklet's `process` callback, since garbage collection causes dropouts.
 - The main thread compiles the module and posts it to the worklet, which instantiates it and swaps it in with a short crossfade (about 20 ms).
-- `OutputGuard` protects the speakers. It checks each block after the crossfade, before it is played: samples up to full scale pass through bit for bit, up to +12 dB they are clamped, and above that, or with NaN or infinity, the output is muted until the next patch or an unmute. Everything a patch plays must go through it, and nothing after it may add gain.
+- `OutputGuard` protects the speakers. It checks each block after the crossfade, before it is played: samples up to full scale pass through bit for bit, up to +12 dB they are clamped, and above that, or with NaN or infinity, the output is muted until the next patch or an unmute, which also calls the patch's `reset`. Everything a patch plays must go through it, and nothing after it may add gain.
 - Visualizers read the signal before the guard, so that mistakes are visible. They read it from ring buffers in a `SharedArrayBuffer`, on `requestAnimationFrame`.
 
 Every compiled patch exports the same interface:

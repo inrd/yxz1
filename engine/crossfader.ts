@@ -28,7 +28,7 @@ export class Crossfader {
   ) {
     this.silence = new Float64Array(blockSize)
     const noOutputs: Float64Array[] = []
-    this.current = { process: () => noOutputs, setParam: () => {} }
+    this.current = { process: () => noOutputs, setParam: () => {}, reset: () => {} }
     this.gains = fadeInGains(fadeLength)
   }
 
@@ -43,7 +43,7 @@ export class Crossfader {
    */
   finish(): boolean {
     const wasQueued = this.queued !== null
-    this.current = this.queued ?? this.incoming ?? this.current
+    this.current = this.latest
     this.incoming = null
     this.queued = null
     this.position = 0
@@ -52,8 +52,16 @@ export class Crossfader {
 
   /** Sets a parameter of the latest patch, even if it is not audible yet. */
   setParam(id: number, value: number): void {
-    const latest = this.queued ?? this.incoming ?? this.current
-    latest.setParam(id, value)
+    this.latest.setParam(id, value)
+  }
+
+  /** Clears the signal state of the latest patch. Only for when the output is not heard. */
+  reset(): void {
+    this.latest.reset()
+  }
+
+  private get latest(): Patch {
+    return this.queued ?? this.incoming ?? this.current
   }
 
   /** Runs on the audio thread for every block, so it must not allocate. */

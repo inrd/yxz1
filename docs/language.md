@@ -183,7 +183,7 @@ level.write(level.read() * 0.9999);
 
 Started at 0, `level` would stay there, because 0 times anything is 0.
 
-Like the values of a param, the initial value has to be a finite [constant expression](#constant-expressions). Every zbuf goes back to it when the patch is compiled.
+Like the values of a param, the initial value has to be a finite [constant expression](#constant-expressions). Every zbuf goes back to it when the patch is compiled, and when the [sound comes back](#loud-output) with the Unmute button.
 
 ### Feedback
 
@@ -202,7 +202,7 @@ Feedback is powerful, and easy to get wrong:
 
 - If more comes back than went in, the signal grows without end. Here, this would take a `feedback` above 1 or below -1. The output becomes too loud within moments and is [muted](#loud-output).
 - Below 1 it can still get loud. Without the factor `1 - feedback`, the patch would raise low frequencies by up to 100 times.
-- An infinity or NaN that gets into the loop usually stays there, even if the input and the params are fine again. The zbuf has to start over to get rid of it.
+- An infinity or NaN that gets into the loop usually stays there, even if the input and the params are fine again. The zbuf has to start over to get rid of it, which happens with Unmute or when the patch is compiled.
 
 ### Tiny values
 
@@ -255,6 +255,8 @@ Full scale is the range from `-1` to `1`. Up to there, what you hear is exactly 
 - Above that, or if an output is an infinity or NaN, both sides are muted before any of it is played. The page shows the reason.
 
 The sound comes back with the next patch that compiles, or with the Unmute button. If the output is still too loud, it is muted again.
+
+Unmute also sets every [zbuf](#zbufs) of the patch back to its [initial value](#the-initial-value), and leaves the params as they are. A patch with [feedback](#feedback) that blew up can therefore be saved without compiling it again: turn down the param that caused it, then unmute.
 
 The main volume comes after this protection. It never raises the level, and changes neither when the output clips nor when it is muted.
 
