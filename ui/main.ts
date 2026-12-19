@@ -60,13 +60,14 @@ function showOutputStatus(status: OutputStatus): void {
 }
 
 async function main(): Promise<void> {
+  const docs = setUpDocPanel(docsPanel, docsButton)
   const editor = createEditor(codeContainer, {
     code: load('code') ?? initialCode,
     labelId: 'code-label',
     onChange: handleCodeChange,
     onCompile: () => compileCode().catch(showError),
+    onOpenDocs: docs.open,
   })
-  setUpDocPanel(docsPanel, docsButton)
   let engine: Engine | undefined
   let playing = false
   let compileTimer: ReturnType<typeof setTimeout> | undefined

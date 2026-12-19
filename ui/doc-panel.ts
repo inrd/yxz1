@@ -1,7 +1,13 @@
 import { highlightCode } from '@lezer/highlight'
 import guide from '../docs/guide.md'
 import reference from '../docs/reference.md'
+import { getEntryId } from './doc-lookup'
 import { highlightStyle, language } from './language'
+
+export interface DocPanel {
+  /** Shows the panel, at the entry of a name of the language if there is one. */
+  open: (name: string | null) => void
+}
 
 interface Page {
   tab: HTMLButtonElement
@@ -9,8 +15,13 @@ interface Page {
 }
 
 /** Fills the panel with a tab for each page of the docs, and makes the button show and hide it. */
-export function setUpDocPanel(panel: HTMLElement, button: HTMLButtonElement): void {
+export function setUpDocPanel(panel: HTMLElement, button: HTMLButtonElement): DocPanel {
   const pages = [createPage('Guide', guide), createPage('Reference', reference)]
+
+  function setVisible(isVisible: boolean): void {
+    panel.hidden = !isVisible
+    button.ariaExpanded = String(isVisible)
+  }
 
   function select(selected: Page): void {
     for (const page of pages) {
@@ -22,9 +33,8 @@ export function setUpDocPanel(panel: HTMLElement, button: HTMLButtonElement): vo
     }
   }
 
-  /** Selects the page with the target of a link, so that the browser can scroll to it. */
-  function selectTarget(hash: string): void {
-    const target = document.getElementById(hash.slice(1))
+  /** Selects the page that contains a heading, so that it can be scrolled to. */
+  function selectPageOf(target: HTMLElement | null): void {
     const page = pages.find(({ content }) => content.contains(target))
     if (page) select(page)
   }
@@ -44,17 +54,25 @@ export function setUpDocPanel(panel: HTMLElement, button: HTMLButtonElement): vo
   for (const page of pages) page.tab.addEventListener('click', () => select(page))
   panel.addEventListener('click', ({ target }) => {
     const link = target instanceof Element ? target.closest('a') : null
-    if (link) selectTarget(link.hash)
+    // The browser scrolls to it afterwards.
+    if (link) selectPageOf(document.getElementById(link.hash.slice(1)))
   })
   // For the back and forward buttons.
-  addEventListener('hashchange', () => selectTarget(location.hash))
-  button.addEventListener('click', () => {
-    panel.hidden = !panel.hidden
-    button.ariaExpanded = String(!panel.hidden)
-  })
+  addEventListener('hashchange', () => selectPageOf(document.getElementById(location.hash.slice(1))))
+  button.addEventListener('click', () => setVisible(panel.hidden !== false))
 
   select(pages[0]!)
   panel.replaceChildren(tabs, ...pages.map(({ content }) => content))
+
+  return {
+    open(name) {
+      setVisible(true)
+      if (name === null) return
+      const entry = document.getElementById(getEntryId(name))
+      selectPageOf(entry)
+      entry?.scrollIntoView()
+    },
+  }
 }
 
 function createPage(title: string, html: string): Page {

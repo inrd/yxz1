@@ -1,0 +1,39 @@
+import { expect, test } from 'bun:test'
+import { join } from 'node:path'
+import { languageNames } from '../compiler/checker'
+import { keywords } from '../compiler/lexer'
+import { renderMarkdown } from '../scripts/markdown'
+import { findDocumentedName, getEntryId } from './doc-lookup'
+
+/** The `|` marks the offset. */
+test.each([
+  ['|const a = 1;', 'const'],
+  ['co|nst a = 1;', 'const'],
+  ['const| a = 1;', 'const'],
+  ['const |a = 1;', null],
+  ['out|[0] = in[0];', 'out'],
+  ['out[0|] = in[0];', null],
+  ['out[0] = -|pi;', 'pi'],
+  ['const z = createZbuf|();', 'createZbuf'],
+  ['out[0] = z.re|ad();', 'createZbuf'],
+  ['z.|write(1);', 'createZbuf'],
+  ['z|.write(1);', null],
+  ['let re|ad = 1;', null],
+  ['a.p|i();', null],
+  ['// in| a comment', null],
+  ['int|o = 1;', null],
+  // Errors elsewhere do not matter.
+  ['? 1.2.3 let|', 'let'],
+  ['|', null],
+])('finds for %j the entry %p', (marked, name) => {
+  expect(findDocumentedName(marked.replace('|', ''), marked.indexOf('|'))?.entry ?? null).toBe(name)
+})
+
+test('tells where the name is', () => {
+  expect(findDocumentedName('out[0] = z.read();', 13)).toEqual({ entry: 'createZbuf', span: { start: 11, end: 15 } })
+})
+
+test('every name leads to its entry', async () => {
+  const html = renderMarkdown(await Bun.file(join(import.meta.dir, '../docs/reference.md')).text(), 'reference')
+  for (const name of [...keywords, ...languageNames]) expect(html).toContain(`<h3 id="${getEntryId(name)}">`)
+})

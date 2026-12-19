@@ -3,6 +3,8 @@ import { syntaxHighlighting } from '@codemirror/language'
 import { linter, lintKeymap } from '@codemirror/lint'
 import { Compartment } from '@codemirror/state'
 import { EditorView, keymap, lineNumbers } from '@codemirror/view'
+import { docLinks } from './doc-links'
+import { findDocumentedName } from './doc-lookup'
 import { findDiagnostics } from './editor-diagnostics'
 import { highlightStyle, language } from './language'
 
@@ -23,12 +25,21 @@ export interface EditorOptions {
   onChange: () => void
   /** Called on Ctrl+Enter and Cmd+Enter. */
   onCompile: () => void
+  /** Called to look up a name of the language, or with null to show the docs in general. */
+  onOpenDocs: (name: string | null) => void
 }
 
 /** Adds a code editor to the container. Tab is left alone, so that it still moves the focus. */
-export function createEditor(container: HTMLElement, { code, labelId, onChange, onCompile }: EditorOptions): Editor {
+export function createEditor(
+  container: HTMLElement,
+  { code, labelId, onChange, onCompile, onOpenDocs }: EditorOptions,
+): Editor {
   const compileCommand = () => {
     onCompile()
+    return true
+  }
+  const openDocsAtCursor = ({ state }: EditorView) => {
+    onOpenDocs(findDocumentedName(state.doc.toString(), state.selection.main.head)?.entry ?? null)
     return true
   }
   const darkMode = matchMedia('(prefers-color-scheme: dark)')
@@ -51,10 +62,12 @@ export function createEditor(container: HTMLElement, { code, labelId, onChange, 
         if (docChanged) onChange()
       }),
       EditorView.contentAttributes.of({ 'aria-labelledby': labelId }),
+      docLinks(onOpenDocs),
       keymap.of([
         // First, because the default keymap uses Mod-Enter too.
         { key: 'Ctrl-Enter', run: compileCommand },
         { key: 'Meta-Enter', run: compileCommand },
+        { key: 'F1', run: openDocsAtCursor },
         ...lintKeymap,
         ...historyKeymap,
         ...defaultKeymap,
