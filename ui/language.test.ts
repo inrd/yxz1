@@ -1,0 +1,39 @@
+import { expect, test } from 'bun:test'
+import { highlightTree, tagHighlighter, tags } from '@lezer/highlight'
+import { languageNames } from '../compiler/checker'
+import { keywords } from '../compiler/lexer'
+import { language } from './language'
+
+const highlighter = tagHighlighter([
+  { tag: tags.keyword, class: 'keyword' },
+  { tag: tags.standard(tags.variableName), class: 'language' },
+  { tag: tags.number, class: 'number' },
+  { tag: tags.lineComment, class: 'comment' },
+])
+
+/** The highlighted pieces of the code, each with its style. */
+function highlight(code: string): string[] {
+  const pieces: string[] = []
+  highlightTree(language.parser.parse(code), highlighter, (from, to, style) => {
+    pieces.push(`${style} ${code.slice(from, to)}`)
+  })
+  return pieces
+}
+
+test.each([
+  ['const a = createParam(0, .5, 1e-3);', ['keyword const', 'language createParam', 'number 0', 'number .5', 'number 1e-3']],
+  ['out[0] = in[1] * pi;', ['language out', 'number 0', 'language in', 'number 1', 'language pi']],
+  ['a = 1; // let b = 2;\nb = 3;', ['number 1', 'comment // let b = 2;', 'number 3']],
+  ['letter = input / constant;', []],
+  // Not numbers to the compiler either.
+  ['a = 1.2.3 + 4x;', []],
+  ['a = ? 🎵 \ud800 1;', ['number 1']],
+  ['', []],
+])('highlights %j', (code, pieces) => {
+  expect(highlight(code)).toEqual(pieces)
+})
+
+test('knows every keyword and name of the language', () => {
+  for (const keyword of keywords) expect(highlight(keyword)).toEqual([`keyword ${keyword}`])
+  for (const name of languageNames) expect(highlight(name)).toEqual([`language ${name}`])
+})

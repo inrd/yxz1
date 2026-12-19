@@ -25,7 +25,8 @@ const creators = new Map([
   ['createZbuf', 'const z = createZbuf();'],
 ])
 
-const languageNames = new Set(['in', 'out', ...creators.keys(), ...languageValues.keys()])
+/** The names that a patch cannot declare. */
+export const languageNames: ReadonlySet<string> = new Set(['in', 'out', ...creators.keys(), ...languageValues.keys()])
 
 type NumberContent = Extract<IrExpression, { kind: 'constant' | 'param' | 'local' }>
 

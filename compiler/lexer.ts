@@ -7,10 +7,14 @@ export interface Token {
 }
 
 /** Names with a meaning in the syntax. */
-const keywords = new Set(['let', 'const'])
+export const keywords: ReadonlySet<string> = new Set(['let', 'const'])
 
-// `invalidNumber` takes what starts like a number but isn't one, such as 1.2.3 or 4x.
-const pattern = new RegExp(
+/**
+ * Matches one token, or what is between two. No match goes past the end of a line,
+ * except for whitespace. `invalidNumber` takes what starts like a number but isn't
+ * one, such as 1.2.3 or 4x.
+ */
+export const tokenPattern = new RegExp(
   [
     /(?<skipped>\s+|\/\/.*)/,
     /(?<number>(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?(?![\w.]))/,
@@ -27,7 +31,7 @@ const pattern = new RegExp(
 /** Splits the source into tokens. The last one is always of the kind `end`. */
 export function tokenize(source: string, diagnostics: Diagnostic[]): Token[] {
   const tokens: Token[] = []
-  for (const match of source.matchAll(pattern)) {
+  for (const match of source.matchAll(tokenPattern)) {
     const text = match[0]
     const span = { start: match.index, end: match.index + text.length }
     const { number, invalidNumber, name, symbol, unexpected } = match.groups!

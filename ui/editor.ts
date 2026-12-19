@@ -1,5 +1,8 @@
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
+import { syntaxHighlighting } from '@codemirror/language'
+import { Compartment } from '@codemirror/state'
 import { EditorView, keymap, lineNumbers } from '@codemirror/view'
+import { highlightStyle, language } from './language'
 
 export interface Editor {
   /** The current text, with `\n` between the lines. */
@@ -21,6 +24,10 @@ export function createEditor(container: HTMLElement, { code, labelId, onCompile 
     onCompile()
     return true
   }
+  const darkMode = matchMedia('(prefers-color-scheme: dark)')
+  const theme = new Compartment()
+  // Selects between the light and dark variants of the editor's own colors.
+  const createTheme = () => EditorView.darkTheme.of(darkMode.matches)
 
   const view = new EditorView({
     parent: container,
@@ -28,6 +35,9 @@ export function createEditor(container: HTMLElement, { code, labelId, onCompile 
     extensions: [
       lineNumbers(),
       history(),
+      language,
+      syntaxHighlighting(highlightStyle),
+      theme.of(createTheme()),
       EditorView.theme({ '&': { border: '1px solid light-dark(#8c959f, #656c76)' } }),
       EditorView.contentAttributes.of({ 'aria-labelledby': labelId }),
       keymap.of([
@@ -39,6 +49,7 @@ export function createEditor(container: HTMLElement, { code, labelId, onCompile 
       ]),
     ],
   })
+  darkMode.addEventListener('change', () => view.dispatch({ effects: theme.reconfigure(createTheme()) }))
 
   return {
     get code() {
