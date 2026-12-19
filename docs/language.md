@@ -125,6 +125,10 @@ Names that start with `create` stand for what happens once, when the patch start
   out[1] = mono - side;
   ```
 
+The page shows a slider and a number field for each param. A number typed into the field applies with Enter or when leaving the field. Outside the range, it becomes the nearest end of it.
+
+When the patch is compiled again, a param keeps its value if there was one with the same name before. The value is limited to the new range. A new default therefore only shows with the Reset button, which sets all params to their defaults.
+
 A change applies at once, without smoothing. Such a jump can be heard: changing a gain while a sound plays may crackle.
 
 ## Pi and the sample rate

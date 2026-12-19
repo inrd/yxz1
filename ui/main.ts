@@ -4,6 +4,9 @@ import { Engine } from '../engine/engine'
 import type { OutputStatus } from '../engine/guard'
 import type { PatchModule } from '../engine/patch'
 import type { TestSourceSettings } from '../engine/test-source'
+import type { ParamInfo } from '../runtime/abi'
+import { showParamControls } from './param-controls'
+import { carryOver } from './param-values'
 
 const toggleButton = document.querySelector<HTMLButtonElement>('#toggle')!
 const volumeSlider = document.querySelector<HTMLInputElement>('#volume')!
@@ -17,6 +20,9 @@ const levelSlider = document.querySelector<HTMLInputElement>('#level')!
 const levelValue = document.querySelector<HTMLOutputElement>('#level-value')!
 const codeInput = document.querySelector<HTMLTextAreaElement>('#code')!
 const compileButton = document.querySelector<HTMLButtonElement>('#compile')!
+const paramsGroup = document.querySelector<HTMLElement>('#params')!
+const paramControls = document.querySelector<HTMLElement>('#param-controls')!
+const resetParamsButton = document.querySelector<HTMLButtonElement>('#reset-params')!
 const messages = document.querySelector<HTMLElement>('#messages')!
 const status = document.querySelector<HTMLElement>('#status')!
 
@@ -48,6 +54,9 @@ async function main(): Promise<void> {
   let playing = false
   /** The last patch that compiled. */
   let patch: PatchModule | undefined
+  /** Those of that patch, and their values by name. */
+  let params: readonly ParamInfo[] = []
+  let paramValues = new Map<string, number>()
   let compilations = 0
 
   function showStatus(): void {
@@ -56,7 +65,21 @@ async function main(): Promise<void> {
   }
 
   function playPatch(): void {
-    if (patch) engine?.swap(patch)
+    if (patch) engine?.swap(patch, params.map(({ id, name }) => [id, paramValues.get(name)!]))
+  }
+
+  function showParams(): void {
+    paramsGroup.hidden = params.length === 0
+    showParamControls(paramControls, params, paramValues, ({ id, name }, value) => {
+      paramValues.set(name, value)
+      engine?.setParam(id, value)
+    })
+  }
+
+  function resetParams(): void {
+    paramValues = carryOver(params, new Map())
+    for (const { id, default: value } of params) engine?.setParam(id, value)
+    showParams()
   }
 
   /** Swaps in the patch in the text box, or keeps the old one if there are errors. */
@@ -76,6 +99,9 @@ async function main(): Promise<void> {
     // A later one may have finished first.
     if (compilation !== compilations) return
     patch = { module, channels: compiled.channels }
+    params = compiled.params
+    paramValues = carryOver(params, paramValues)
+    showParams()
     playPatch()
   }
 
@@ -119,6 +145,7 @@ async function main(): Promise<void> {
   })
 
   unmuteButton.addEventListener('click', () => engine?.unmute())
+  resetParamsButton.addEventListener('click', resetParams)
   compileButton.addEventListener('click', () => compileCode().catch(showError))
   codeInput.addEventListener('keydown', (event) => {
     if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey)) return
