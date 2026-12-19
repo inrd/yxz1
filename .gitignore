@@ -1,5 +1,4 @@
 node_modules/
 dist/
-engine/patches/*.wasm
 *.local
 .DS_Store

@@ -4,9 +4,8 @@
   "license": "MIT",
   "type": "module",
   "scripts": {
-    "assemble": "bun scripts/assemble.ts",
-    "dev": "bun run assemble && vite",
-    "build": "bun run assemble && vite build",
+    "dev": "vite",
+    "build": "vite build",
     "preview": "vite preview",
     "typecheck": "tsc",
     "test": "bun test"

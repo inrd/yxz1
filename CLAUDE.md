@@ -20,13 +20,12 @@ Chromium is the primary target.
 - `bun run build`: production build in `dist/`, which `bun run preview` serves
 - `bun run typecheck`
 - `bun run test`
-- `bun run assemble`: assemble `engine/patches/*.wat` to `.wasm` (not tracked). `dev` and `build` run it first, so it is only needed after editing a `.wat` file while the dev server runs.
 
 ## Layout
 
 - `compiler/`: lexer, parser, checker, IR and backends. No DOM or Web Audio, so it can be tested headlessly.
 - `runtime/`: math approximations and shared ABI definitions.
-- `engine/`: AudioWorklet processor, module host, routing, ring buffers.
+- `engine/`: AudioWorklet processor, module host, routing, ring buffers. The hand-written patches in `engine/patches/` are for tests only.
 - `ui/`: editor, scopes, sample library, patch manager.
 
 `compiler/` and `engine/` must not depend on `ui/`.
