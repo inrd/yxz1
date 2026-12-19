@@ -1,0 +1,14 @@
+// The parts of AudioWorkletGlobalScope in use, which the DOM types leave out.
+
+declare const sampleRate: number
+
+declare class AudioWorkletProcessor {
+  readonly port: MessagePort
+}
+
+declare function registerProcessor(
+  name: string,
+  processor: new () => AudioWorkletProcessor & {
+    process(inputs: Float32Array[][], outputs: Float32Array[][]): boolean
+  },
+): void
