@@ -19,6 +19,8 @@ Chromium is the primary target.
 - `bun run dev`: dev server
 - `bun run build`: production build in `dist/`, which `bun run preview` serves
 - `bun run typecheck`
+- `bun run test`
+- `bun run assemble`: assemble `engine/patches/*.wat` to `.wasm` (not tracked). `dev` and `build` run it first, so it is only needed after editing a `.wat` file while the dev server runs.
 
 ## Layout
 
@@ -44,6 +46,8 @@ process(inPtr, outPtr, n)
 setParam(id, value)
 reset()
 ```
+
+It also exports its `memory`. Audio is mono, and `inPtr` and `outPtr` point to `f64` buffers that the host adds with `memory.grow`. `runtime/abi.ts` has the details.
 
 ## Numeric model
 

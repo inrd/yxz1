@@ -11,4 +11,4 @@ bun install
 bun run dev
 ```
 
-`bun run typecheck` and `bun run build` run the type check and the production build.
+`bun run test`, `bun run typecheck` and `bun run build` run the tests, the type check and the production build.
