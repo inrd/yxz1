@@ -27,7 +27,7 @@ Chromium is the primary target.
 - `runtime/`: math approximations and shared ABI definitions.
 - `engine/`: AudioWorklet processor, module host, routing, ring buffers. The hand-written patches in `engine/patches/` are for tests only.
 - `ui/`: editor, scopes, sample library, patch manager.
-- `docs/`: the language documentation. The tests compile every code block in it.
+- `docs/`: the language documentation. The tests compile every code block in it. The app shows `language.md` in a panel, rendered at build time by the plugin in `scripts/markdown.ts`.
 
 `compiler/` and `engine/` must not depend on `ui/`.
 

@@ -5,6 +5,7 @@ import type { OutputStatus } from '../engine/guard'
 import type { PatchModule } from '../engine/patch'
 import type { TestSourceSettings } from '../engine/test-source'
 import type { ParamInfo } from '../runtime/abi'
+import { setUpDocPanel } from './doc-panel'
 import { createEditor } from './editor'
 import { initialCode } from './initial-code'
 import { showParamControls } from './param-controls'
@@ -17,6 +18,8 @@ const compileDelay = 400
 const toggleButton = document.querySelector<HTMLButtonElement>('#toggle')!
 const volumeSlider = document.querySelector<HTMLInputElement>('#volume')!
 const volumeValue = document.querySelector<HTMLOutputElement>('#volume-value')!
+const docsButton = document.querySelector<HTMLButtonElement>('#toggle-docs')!
+const docsPanel = document.querySelector<HTMLElement>('#docs')!
 const outputStatus = document.querySelector<HTMLElement>('#output-status')!
 const unmuteButton = document.querySelector<HTMLButtonElement>('#unmute')!
 const sourceSelect = document.querySelector<HTMLSelectElement>('#source')!
@@ -63,6 +66,7 @@ async function main(): Promise<void> {
     onChange: handleCodeChange,
     onCompile: () => compileCode().catch(showError),
   })
+  setUpDocPanel(docsPanel, docsButton)
   let engine: Engine | undefined
   let playing = false
   let compileTimer: ReturnType<typeof setTimeout> | undefined

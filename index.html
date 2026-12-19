@@ -5,6 +5,38 @@
     <meta name="viewport" content="width=device-width" />
     <meta name="color-scheme" content="light dark" />
     <title>yxz1</title>
+    <style>
+      /* Next to the page, or below it if the window is narrow. The page stays usable either way. */
+      #docs {
+        position: fixed;
+        inset: 0 0 0 auto;
+        box-sizing: border-box;
+        width: 45vw;
+        padding: 0 1rem;
+        overflow: auto;
+        background: Canvas;
+        border-left: 1px solid;
+      }
+      #docs pre {
+        overflow-x: auto;
+      }
+      body:has(#docs:not([hidden])) {
+        margin-right: calc(45vw + 8px);
+      }
+      @media (width < 800px) {
+        #docs {
+          inset: auto 0 0;
+          width: auto;
+          height: 50vh;
+          border-left: none;
+          border-top: 1px solid;
+        }
+        body:has(#docs:not([hidden])) {
+          margin-right: 8px;
+          margin-bottom: calc(50vh + 8px);
+        }
+      }
+    </style>
   </head>
   <body>
     <button id="toggle" disabled>Start</button>
@@ -13,6 +45,7 @@
       <input id="volume" type="range" min="-60" max="0" value="-12" />
       <output id="volume-value" for="volume"></output>
     </label>
+    <button id="toggle-docs" aria-expanded="false" aria-controls="docs">Docs</button>
     <p>
       <span id="output-status" role="status"></span>
       <button id="unmute" hidden>Unmute</button>
@@ -58,6 +91,7 @@
     </fieldset>
     <pre id="messages" role="status"></pre>
     <p id="status">Loading</p>
+    <aside id="docs" aria-label="Docs" hidden></aside>
     <script type="module" src="/ui/main.ts"></script>
   </body>
 </html>
