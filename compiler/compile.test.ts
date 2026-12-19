@@ -234,6 +234,228 @@ describe('the params of a compiled patch', () => {
   })
 })
 
+describe('a zbuf', () => {
+  /** Returns the outputs of a number of blocks in a row, each channel in one piece. */
+  function start(source: string, sampleRate = 48000) {
+    const { patch, diagnostics } = compile(source)
+    expect(diagnostics).toEqual([])
+    const module = new WebAssembly.Module(patch!.bytes)
+    const instance = new WasmPatch({ module, channels: patch!.channels }, sampleRate, blockSize)
+    const play = (input: Float32Array) => {
+      const outputs = Array.from({ length: patch!.channels.outputs }, () => [] as number[])
+      for (let i = 0; i < input.length; i += blockSize) {
+        const block = instance.process([input.subarray(i, i + blockSize)])
+        outputs.forEach((output, channel) => output.push(...block[channel]!))
+      }
+      return outputs
+    }
+    return { instance, play }
+  }
+
+  /** The exports themselves, with one input and one output of one sample. */
+  function startExports(source: string) {
+    const patch = new WebAssembly.Instance(new WebAssembly.Module(compile(source).patch!.bytes)).exports as unknown as PatchExports
+    patch.memory.grow(1)
+    patch.init(48000)
+    const step = (input: number) => {
+      new Float64Array(patch.memory.buffer)[0] = input
+      patch.process(0, 8, 1)
+      return new Float64Array(patch.memory.buffer)[1]!
+    }
+    return { patch, step }
+  }
+
+  const signal = Float32Array.from({ length: 4 * blockSize }, (_, i) => Math.sin(i * i) + 2)
+  const delayed = [0, ...signal.slice(0, -1)]
+
+  test.each([
+    ['before', 'const z = createZbuf(); out[0] = z.read(); z.write(in[0]);'],
+    ['after', 'const z = createZbuf(); z.write(in[0]); out[0] = z.read();'],
+  ])('delays by one sample, also across blocks, with the read %s the write', (_, source) => {
+    expect(start(source).play(signal)).toEqual([delayed])
+  })
+
+  test('reads the same everywhere in a sample', () => {
+    const source = 'let z = createZbuf(); const a = z.read(); z.write(in[0]); out[0] = z.read() - a; out[1] = a; out[2] = z.read();'
+    expect(start(source).play(signal)).toEqual([delayed.map(() => 0), delayed, delayed])
+  })
+
+  test('takes the value at the place of the write', () => {
+    const source = 'const z = createZbuf(); let a = in[0]; z.write(a); a = 5; out[0] = z.read();'
+    expect(start(source).play(signal)).toEqual([delayed])
+  })
+
+  test('keeps its value through a block of one sample and an empty one', () => {
+    const { patch, step } = startExports('const z = createZbuf(); z.write(in[0]); out[0] = z.read();')
+    expect([step(1), step(2)]).toEqual([0, 1])
+    patch.process(0, 8, 0)
+    expect(step(3)).toBe(2)
+  })
+
+  test('can be chained, whatever the order of the writes', () => {
+    const twice = [0, 0, ...signal.slice(0, -2)]
+    const declare = 'const a = createZbuf(); const b = createZbuf(); out[0] = b.read();'
+    expect(start(`${declare} a.write(in[0]); b.write(a.read());`).play(signal)).toEqual([twice])
+    expect(start(`${declare} b.write(a.read()); a.write(in[0]);`).play(signal)).toEqual([twice])
+  })
+
+  test('can feed another one that feeds it back', () => {
+    const source = `
+      const a = createZbuf();
+      const b = createZbuf();
+      a.write(b.read() * 0.5 + in[0]);
+      b.write(a.read() - 0.25);
+      out[0] = a.read();
+      out[1] = b.read();`
+    let [a, b] = [0, 0]
+    const expected: number[][] = [[], []]
+    for (const sample of signal) {
+      expected[0]!.push(a)
+      expected[1]!.push(b)
+      ;[a, b] = [b * 0.5 + sample, a - 0.25]
+    }
+    expect(start(source).play(signal)).toEqual(expected)
+  })
+
+  test.each([
+    [1e-30, 1e-30],
+    [-1e-30, -1e-30],
+    [9.999999e-31, 0],
+    [-9.999999e-31, 0],
+    [5e-324, 0],
+    [-0, 0],
+    [0.5, 0.5],
+    [Infinity, Infinity],
+    [-Infinity, -Infinity],
+    [NaN, NaN],
+  ])('stores %p as %p', (written, stored) => {
+    const { step } = startExports('const z = createZbuf(); z.write(in[0]); out[0] = z.read();')
+    step(written)
+    expect(step(0)).toBe(stored)
+  })
+
+  test('lets feedback decay to exactly 0', () => {
+    const { step } = startExports('const z = createZbuf(); const y = in[0] + z.read() * 0.5; z.write(y); out[0] = y;')
+    step(1)
+    let last = 1
+    let steps = 0
+    for (let y = step(0); y !== 0; y = step(0)) {
+      last = y
+      steps++
+    }
+    // 2^-99 is the last power above the threshold, and is halved once more on its way out.
+    expect([last, steps]).toEqual([2 ** -100, 100])
+  })
+
+  test('is cleared by init and by reset, which keeps the params', () => {
+    const { patch, step } = startExports(`
+      const p = createParam(0, 10, 1);
+      const z = createZbuf();
+      z.write(z.read() + p);
+      out[0] = z.read();`)
+    patch.setParam(0, 2)
+    expect([step(0), step(0), step(0)]).toEqual([0, 2, 4])
+    patch.reset()
+    expect([step(0), step(0), step(0)]).toEqual([0, 2, 4])
+    patch.init(48000)
+    expect([step(0), step(0), step(0)]).toEqual([0, 1, 2])
+  })
+
+  test('gives its initial value until the first written one arrives, again after init and reset', () => {
+    const { patch, step } = startExports('const z = createZbuf(0.5 * 3); z.write(in[0]); out[0] = z.read();')
+    expect([step(7), step(8)]).toEqual([1.5, 7])
+    patch.reset()
+    expect([step(7), step(8)]).toEqual([1.5, 7])
+    patch.init(48000)
+    expect([step(7), step(8)]).toEqual([1.5, 7])
+  })
+
+  test('takes its initial value, flushed if it is tiny, into feedback', () => {
+    const grow = (initial: string) => {
+      const { step } = startExports(`const z = createZbuf(${initial}); out[0] = z.read(); z.write(z.read() * 2);`)
+      return [step(0), step(0), step(0)]
+    }
+    expect(grow('-1')).toEqual([-1, -2, -4])
+    expect(grow('1e-30')).toEqual([1e-30, 2e-30, 4e-30])
+    expect(grow('9e-31')).toEqual([0, 0, 0])
+  })
+
+  test('keeps NaN until a reset', () => {
+    const { patch, step } = startExports('const z = createZbuf(); z.write(z.read() * 0.5 + in[0]); out[0] = z.read();')
+    step(NaN)
+    for (let i = 0; i < 1000; i++) expect(step(1)).toBeNaN()
+    patch.reset()
+    expect([step(1), step(1), step(1)]).toEqual([0, 1, 1.5])
+  })
+
+  describe('in a one-pole lowpass', () => {
+    const source = `
+      const cutoff = createParam(20, 20000, 1000);
+      const z = createZbuf();
+
+      const w = 2 * pi * cutoff / samplerate;
+      const g = w / (1 + w);
+
+      const y = z.read() + g * (in[0] - z.read());
+      z.write(y);
+      out[0] = y;`
+
+    test.each([44100, 48000])('gives what a direct computation does at %d Hz', (sampleRate) => {
+      const { instance, play } = start(source, sampleRate)
+      let y = 0
+      const compute = (cutoff: number) => {
+        const w = (2 * Math.PI * cutoff) / sampleRate
+        const g = w / (1 + w)
+        return Array.from(signal, (sample) => (y = y + g * (sample - y)))
+      }
+      expect(play(signal)).toEqual([compute(1000)])
+      instance.setParam(0, 50)
+      expect(play(signal)).toEqual([compute(50)])
+    })
+
+    /** The level of a sine after the filter, relative to the one before it. */
+    function measureGain(cutoff: number, frequency: number): number {
+      const { instance, play } = start(source)
+      instance.setParam(0, cutoff)
+      // One second holds whole periods, so the sums below pick out the frequency alone.
+      const length = 48000
+      const phase = (i: number) => (2 * Math.PI * frequency * i) / length
+      const sine = Float32Array.from({ length }, (_, i) => Math.sin(phase(i)))
+      play(sine)
+      const [output] = play(sine)
+      const real = output!.reduce((sum, sample, i) => sum + sample * Math.cos(phase(i)), 0)
+      const imaginary = output!.reduce((sum, sample, i) => sum + sample * Math.sin(phase(i)), 0)
+      return Math.hypot(real, imaginary) / (length / 2)
+    }
+
+    /** From the transfer function g / (1 - (1 - g) / z) on the unit circle. */
+    function expectedGain(cutoff: number, frequency: number): number {
+      const w = (2 * Math.PI * cutoff) / 48000
+      const angle = (2 * Math.PI * frequency) / 48000
+      return w / Math.hypot(1 + w - Math.cos(angle), Math.sin(angle))
+    }
+
+    const decibels = (gain: number) => 20 * Math.log10(gain)
+
+    test.each([
+      [100, 100],
+      [1000, 20],
+      [1000, 1000],
+      [1000, 10000],
+      [20000, 20000],
+    ])('has the expected gain with the cutoff at %d Hz for %d Hz', (cutoff, frequency) => {
+      expect(measureGain(cutoff, frequency)).toBeCloseTo(expectedGain(cutoff, frequency), 6)
+    })
+
+    test('passes low frequencies, is about 3 dB down at the cutoff and falls from there', () => {
+      expect(decibels(measureGain(1000, 20))).toBeCloseTo(0, 2)
+      expect(decibels(measureGain(100, 100))).toBeCloseTo(-3.04, 1)
+      expect(decibels(measureGain(1000, 1000))).toBeCloseTo(-3.28, 1)
+      expect(decibels(measureGain(1000, 10000))).toBeLessThan(-17)
+    })
+  })
+})
+
 test('a warning does not keep a patch from compiling', () => {
   const source = 'let a = 1;\nout[0] = 1;'
   const { patch, diagnostics } = compile(source)
@@ -255,13 +477,13 @@ describe('errors', () => {
   test('never throw, however deep the nesting of brackets', () => {
     const nested = (depth: number) => `out[0] = ${'in['.repeat(depth)}0${']'.repeat(depth)};`
     const tooDeep = 'Statement has more than 1000 operators, parentheses and brackets'
-    const notConstant = 'A channel has to be constant, so it cannot depend on inputs, params, "samplerate" or "let" variables'
+    const notConstant = 'A channel has to be constant, so it cannot depend on inputs, params, zbufs, "samplerate" or "let" variables'
     expect(compile(nested(999)).diagnostics.map(({ message }) => message)).toEqual([notConstant])
     expect(compile(nested(100000)).diagnostics.map(({ message }) => message)).toEqual([tooDeep])
   })
 
   test('never throw, whatever the source', () => {
-    const pieces = ['out', 'in', '[', ']', '0', '31', '1e999', '=', '*', '+', '-', '/', '(', ')', ',', 'let', 'const', 'a', 'pi', 'samplerate', 'createParam', 'createParam(0, 1, 0)', '.', 'a.read()', ';', '\n', '//', '\ud800', '🎵', ' ']
+    const pieces = ['out', 'in', '[', ']', '0', '31', '1e999', '=', '*', '+', '-', '/', '(', ')', ',', 'let', 'const', 'a', 'pi', 'samplerate', 'createParam', 'createParam(0, 1, 0)', 'createZbuf', 'createZbuf()', 'createZbuf(1)', '.', 'a.read()', 'a.write(', ';', '\n', '//', '\ud800', '🎵', ' ']
     let seed = 1
     for (let i = 0; i < 20000; i++) {
       let source = ''

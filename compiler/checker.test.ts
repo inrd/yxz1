@@ -117,6 +117,52 @@ test.each([
   expect(ir.params[0]!.default).toBe(initial)
 })
 
+test.each(['let', 'const'])('sets the state of a zbuf declared with %s at the end of the sample', (keyword) => {
+  const { ir, diagnostics } = checkSource(
+    `${keyword} z = createZbuf(); let a = 2; z.write(a); a = 3; out[1] = z.read() * a;`,
+  )
+  const value = (value: number) => ({ kind: 'constant', type: 'sample', value }) as const
+  const local = (local: number) => ({ kind: 'local', type: 'sample', local }) as const
+  expect(diagnostics).toEqual([])
+  expect(ir.states).toEqual([{ type: 'sample', initial: 0 }])
+  expect(ir.locals).toEqual(['sample', 'sample'])
+  expect(ir.body).toEqual([
+    { kind: 'setLocal', local: 0, value: value(2) },
+    { kind: 'setLocal', local: 1, value: { kind: 'flush', type: 'sample', operand: local(0) } },
+    { kind: 'setLocal', local: 0, value: value(3) },
+    {
+      kind: 'setOutput',
+      channel: 1,
+      value: { kind: 'multiply', type: 'sample', left: { kind: 'state', type: 'sample', state: 0 }, right: local(0) },
+    },
+    { kind: 'setOutput', channel: 0, value: value(0) },
+    { kind: 'setState', state: 0, value: local(1) },
+  ])
+})
+
+test.each([
+  ['', 0],
+  ['0.5', 0.5],
+  ['-START / 4', -0.5],
+  ['2 * pi', 2 * Math.PI],
+  ['1e-30', 1e-30],
+  ['9.99e-31', 0],
+  ['-5e-324', 0],
+  ['-0', 0],
+])('gives a zbuf the initial value %j', (value, initial) => {
+  const { ir, diagnostics } = checkSource(
+    `const START = 2; const z = createZbuf(${value}); z.write(START); out[0] = z.read();`,
+  )
+  expect(diagnostics).toEqual([])
+  // Plain arrays tell 0 from -0.
+  expect(ir.states.map((state) => state.initial)).toEqual([initial])
+})
+
+test('leaves the names of methods to variables', () => {
+  const source = 'const read = createZbuf(); const write = 2; read.write(write); out[0] = read.read();'
+  expect(checkSource(source).diagnostics).toEqual([])
+})
+
 test('keeps a const in a local if its value is not constant', () => {
   const { ir, diagnostics } = checkSource('let a = 1; const b = a; const c = in[0]; out[0] = b * c;')
   expect(diagnostics).toEqual([])
@@ -201,7 +247,7 @@ describe('errors', () => {
     ['out[0] = samplerate[1];', 'error 1:10 [samplerate[1]] "samplerate" is a number, so it has no channels'],
     ['out[0] = Pi;', 'error 1:10 [Pi] Unknown name "Pi"'],
     ['out[pi] = 1;', 'error 1:5 [pi] A channel has to be a whole number from 0 to 31, not 3.141592653589793'],
-    ['const a = samplerate / samplerate;\nout[a] = 1;', 'error 2:5 [a] A channel has to be constant, so it cannot depend on inputs, params, "samplerate" or "let" variables'],
+    ['const a = samplerate / samplerate;\nout[a] = 1;', 'error 2:5 [a] A channel has to be constant, so it cannot depend on inputs, params, zbufs, "samplerate" or "let" variables'],
     ['out[0] = 2 * gain(1);', 'error 1:14 [gain(1)] Unknown function "gain"'],
     ['out[0] = constructor();', 'error 1:10 [constructor()] Unknown function "constructor"'],
     ['out[f(0)] = 1;', 'error 1:5 [f(0)] Unknown function "f"'],
@@ -209,12 +255,54 @@ describe('errors', () => {
     ['out[0] = 2 * pi(1);', 'error 1:14 [pi(1)] "pi" is not a function'],
     ['let a = 1; out[0] = a(2);', 'error 1:21 [a(2)] "a" is not a function'],
     ['f(1);', 'error 1:1 [f(1)] Unknown function "f"'],
-    ['let a = 1; out[0] = 2 * a.read();', 'error 1:25 [a] A number has no methods'],
-    ['let a = 1; out[0] = a; a.read();', 'error 1:24 [a] A number has no methods'],
-    ['out[0] = in[0].read();', 'error 1:10 [in[0]] A number has no methods'],
-    ['out[0] = (1 + 2).read();', 'error 1:11 [1 + 2] A number has no methods'],
+    ['let a = 1; out[0] = 2 * a.read();', 'error 1:25 [a] "a" is not a zbuf, so it has no methods'],
+    ['let a = 1; out[0] = a; a.read();', 'error 1:24 [a] "a" is not a zbuf, so it has no methods'],
+    ['out[0] = in[0].read();', 'error 1:10 [in[0]] "in" is not a zbuf, so it has no methods'],
+    ['out[0] = (1 + 2).read();', 'error 1:11 [1 + 2] Only a zbuf has methods'],
     ['a.read();', 'error 1:1 [a] Unknown name "a"'],
     ['createParam(0, 1, 0);', 'error 1:1 [createParam(0, 1, 0)] "createParam" has to be the whole value of a declaration, as in "const gain = createParam(0, 1, 0.5);"'],
+    ['const z = createZbuf(); out[0] = 2 * z;', 'error 1:38 [z] "z" is a zbuf, not a number. Its value is "z.read()"'],
+    ['const z = createZbuf(); const a = z; out[0] = a;', 'error 1:35 [z] "z" is a zbuf, not a number. Its value is "z.read()"'],
+    ['const z = createZbuf(); out[0] = z.read() + z[0];', 'error 1:45 [z[0]] "z" is a variable, so it has no channels'],
+    ['const z = createZbuf(); out[0] = z[0].read();', 'error 1:34 [z[0]] "z" is a variable, so it has no channels'],
+    ['const z = createZbuf(); out[0] = z(1);', 'error 1:34 [z(1)] "z" is not a function'],
+    ['const z = createZbuf();\nz = 1;', 'error 2:1 [z] "z" is a zbuf, so it cannot be assigned, only written, as in "z.write(1);"'],
+    ['let z = createZbuf();\nz = 1;', 'error 2:1 [z] "z" is a zbuf, so it cannot be assigned, only written, as in "z.write(1);"'],
+    ['const z = createZbuf(); out[0] = z.peek();', 'error 1:36 [peek] Unknown method "peek". A zbuf has "read" and "write"'],
+    ['const z = createZbuf(); z.Write(1);', 'error 1:27 [Write] Unknown method "Write". A zbuf has "read" and "write"'],
+    ['const z = createZbuf(); out[0] = z.constructor();', 'error 1:36 [constructor] Unknown method "constructor". A zbuf has "read" and "write"'],
+    ['const z = createZbuf(); out[0] = z.read(1);', 'error 1:34 [z.read(1)] "z.read" takes no values, as in "z.read()"'],
+    ['const z = createZbuf(); z.write();', 'error 1:25 [z.write()] "z.write" takes one value, as in "z.write(1);"'],
+    ['const z = createZbuf(); z.write(1, 2);', 'error 1:25 [z.write(1, 2)] "z.write" takes one value, as in "z.write(1);"'],
+    ['const z = createZbuf(); out[0] = 1 + z.write(2);', 'error 1:38 [z.write(2)] "z.write" gives no value, so it has to be a statement of its own'],
+    ['const z = createZbuf(); z.write(z.write(1));', 'error 1:33 [z.write(1)] "z.write" gives no value, so it has to be a statement of its own'],
+    ['const z = createZbuf(); z.read();', 'error 1:25 [z.read()] "z.read" has no effect as a statement, only as a value, as in "out[0] = z.read();"'],
+    ['const z = createZbuf(); z.write(1);\nz.write(2);', 'error 2:1 [z.write(2)] "z" is already written, and a zbuf can only be written once'],
+    ['z.write(1);\nconst z = createZbuf();', 'error 1:1 [z] "z" is used before its declaration'],
+    ['out[0] = z.read();\nconst z = createZbuf();', 'error 1:10 [z] "z" is used before its declaration'],
+    ['const z = createZbuf();\nconst z = createZbuf();', 'error 2:7 [z] "z" is already declared'],
+    ['const z = createZbuf(1, 2);', 'error 1:11 [createZbuf(1, 2)] "createZbuf" takes at most one value, the initial one, as in "const z = createZbuf(1);"'],
+    ['const z = createZbuf(in[0]);', 'error 1:22 [in[0]] A value for "createZbuf" has to be constant, so it cannot depend on inputs, params, zbufs, "samplerate" or "let" variables'],
+    ['let a = 1; const z = createZbuf(a * 2);', 'error 1:33 [a * 2] A value for "createZbuf" has to be constant, so it cannot depend on inputs, params, zbufs, "samplerate" or "let" variables'],
+    ['const a = createParam(0, 1, 0); const z = createZbuf(a);', 'error 1:54 [a] A value for "createZbuf" has to be constant, so it cannot depend on inputs, params, zbufs, "samplerate" or "let" variables'],
+    ['const y = createZbuf(); const z = createZbuf(y.read());', 'error 1:46 [y.read()] A value for "createZbuf" has to be constant, so it cannot depend on inputs, params, zbufs, "samplerate" or "let" variables'],
+    ['const y = createZbuf(); const z = createZbuf(y);', 'error 1:46 [y] "y" is a zbuf, not a number. Its value is "y.read()"'],
+    ['const z = createZbuf(-1 / 0);', 'error 1:22 [-1 / 0] A value for "createZbuf" has to be finite, not -Infinity'],
+    ['const z = createZbuf(0 / 0);', 'error 1:22 [0 / 0] A value for "createZbuf" has to be finite, not NaN'],
+    ['const z = createZbuf(z);', 'error 1:22 [z] "z" is used before its declaration'],
+    ['out[0] = createZbuf();', 'error 1:10 [createZbuf()] "createZbuf" has to be the whole value of a declaration, as in "const z = createZbuf();"'],
+    ['const z = -createZbuf();', 'error 1:12 [createZbuf()] "createZbuf" has to be the whole value of a declaration, as in "const z = createZbuf();"'],
+    ['createZbuf();', 'error 1:1 [createZbuf()] "createZbuf" has to be the whole value of a declaration, as in "const z = createZbuf();"'],
+    ['out[0] = createZbuf().read();', 'error 1:10 [createZbuf()] "createZbuf" has to be the whole value of a declaration, as in "const z = createZbuf();"'],
+    ['const z = createZbuf;', 'error 1:11 [createZbuf] "createZbuf" has to be called, as in "const z = createZbuf();"'],
+    ['let createZbuf = 1;', 'error 1:5 [createZbuf] "createZbuf" is part of the language, so it cannot be declared'],
+    ['const pi = createZbuf();', 'error 1:7 [pi] "pi" is part of the language, so it cannot be declared'],
+    ['const a = createParam(0, 1, 0); out[0] = a.read();', 'error 1:42 [a] "a" is not a zbuf, so it has no methods'],
+    ['out[0] = pi.read();', 'error 1:10 [pi] "pi" is not a zbuf, so it has no methods'],
+    ['out.write(1);', 'error 1:1 [out] "out" is not a zbuf, so it has no methods'],
+    ['const z = createZbuf(); out[0] = z.read().read();', 'error 1:34 [z.read()] Only a zbuf has methods'],
+    ['const z = createZbuf(); out[z.read()] = 1;', 'error 1:29 [z.read()] A channel has to be constant, so it cannot depend on inputs, params, zbufs, "samplerate" or "let" variables'],
+    ['const z = createZbuf(); const a = createParam(0, 1, z.read()); out[0] = a;', 'error 1:53 [z.read()] A value for "createParam" has to be constant, so it cannot depend on inputs, params, zbufs, "samplerate" or "let" variables'],
     ['let createParam = 1;', 'error 1:5 [createParam] "createParam" is part of the language, so it cannot be declared'],
     ['createParam = 1;', 'error 1:1 [createParam] "createParam" is part of the language, so it cannot be assigned'],
     ['out[0] = createParam;', 'error 1:10 [createParam] "createParam" has to be called, as in "const gain = createParam(0, 1, 0.5);"'],
@@ -226,12 +314,12 @@ describe('errors', () => {
     ['const a = createParam(); out[0] = a;', 'error 1:11 [createParam()] "createParam" takes the minimum, the maximum and the default, as in "const gain = createParam(0, 1, 0.5);"'],
     ['const a = createParam(0, 1); out[0] = a;', 'error 1:11 [createParam(0, 1)] "createParam" takes the minimum, the maximum and the default, as in "const gain = createParam(0, 1, 0.5);"'],
     ['const a = createParam(0, 1, 0, 1); out[0] = a;', 'error 1:11 [createParam(0, 1, 0, 1)] "createParam" takes the minimum, the maximum and the default, as in "const gain = createParam(0, 1, 0.5);"'],
-    ['const a = createParam(0, 1, in[0]); out[0] = a;', 'error 1:29 [in[0]] The values for "createParam" have to be constant, so they cannot depend on inputs, params, "samplerate" or "let" variables'],
-    ['let b = 1; const a = createParam(b, 2, 2); out[0] = a;', 'error 1:34 [b] The values for "createParam" have to be constant, so they cannot depend on inputs, params, "samplerate" or "let" variables'],
-    ['const a = createParam(0, samplerate / 2, 0); out[0] = a;', 'error 1:26 [samplerate / 2] The values for "createParam" have to be constant, so they cannot depend on inputs, params, "samplerate" or "let" variables'],
-    ['const a = createParam(0, 1, 0); const b = createParam(0, 1, a); out[0] = b;', 'error 1:61 [a] The values for "createParam" have to be constant, so they cannot depend on inputs, params, "samplerate" or "let" variables'],
-    ['const a = createParam(0, 1 / 0, 0); out[0] = a;', 'error 1:26 [1 / 0] The values for "createParam" have to be finite, not Infinity'],
-    ['const a = createParam(0, 1, 0 / 0); out[0] = a;', 'error 1:29 [0 / 0] The values for "createParam" have to be finite, not NaN'],
+    ['const a = createParam(0, 1, in[0]); out[0] = a;', 'error 1:29 [in[0]] A value for "createParam" has to be constant, so it cannot depend on inputs, params, zbufs, "samplerate" or "let" variables'],
+    ['let b = 1; const a = createParam(b, 2, 2); out[0] = a;', 'error 1:34 [b] A value for "createParam" has to be constant, so it cannot depend on inputs, params, zbufs, "samplerate" or "let" variables'],
+    ['const a = createParam(0, samplerate / 2, 0); out[0] = a;', 'error 1:26 [samplerate / 2] A value for "createParam" has to be constant, so it cannot depend on inputs, params, zbufs, "samplerate" or "let" variables'],
+    ['const a = createParam(0, 1, 0); const b = createParam(0, 1, a); out[0] = b;', 'error 1:61 [a] A value for "createParam" has to be constant, so it cannot depend on inputs, params, zbufs, "samplerate" or "let" variables'],
+    ['const a = createParam(0, 1 / 0, 0); out[0] = a;', 'error 1:26 [1 / 0] A value for "createParam" has to be finite, not Infinity'],
+    ['const a = createParam(0, 1, 0 / 0); out[0] = a;', 'error 1:29 [0 / 0] A value for "createParam" has to be finite, not NaN'],
     ['const a = createParam(1, 1, 1); out[0] = a;', 'error 1:23 [1, 1] The minimum of a param has to be less than its maximum, but 1 is not less than 1'],
     ['const a = createParam(2, -1, 5); out[0] = a;', 'error 1:23 [2, -1] The minimum of a param has to be less than its maximum, but 2 is not less than -1'],
     ['const a = createParam(0, 1, 1.5); out[0] = a;', 'error 1:29 [1.5] The default of a param has to be from 0 to 1, not 1.5'],
@@ -239,7 +327,7 @@ describe('errors', () => {
     ['const a = createParam(0, 1, a); out[0] = a;', 'error 1:29 [a] "a" is used before its declaration'],
     ['let a = createParam(0, 1, 0); a = 1; out[0] = a;', 'error 1:31 [a] "a" is a param, so it cannot be assigned'],
     ['const a = createParam(0, 1, 0); a = 1; out[0] = a;', 'error 1:33 [a] "a" is a param, so it cannot be assigned'],
-    ['const a = createParam(0, 1, 0); out[a] = 1;', 'error 1:37 [a] A channel has to be constant, so it cannot depend on inputs, params, "samplerate" or "let" variables'],
+    ['const a = createParam(0, 1, 0); out[a] = 1;', 'error 1:37 [a] A channel has to be constant, so it cannot depend on inputs, params, zbufs, "samplerate" or "let" variables'],
     ['const a = createParam(0, 1, 0); out[0] = a[0];', 'error 1:42 [a[0]] "a" is a variable, so it has no channels'],
     ['const a = createParam(0, 1, 0); out[0] = a(1);', 'error 1:42 [a(1)] "a" is not a function'],
     ['const a = createParam(0, 1, 0); const a = createParam(0, 1, 0); out[0] = a;', 'error 1:39 [a] "a" is already declared'],
@@ -256,9 +344,9 @@ describe('errors', () => {
     ['out[1 / 0] = 1;', 'error 1:5 [1 / 0] A channel has to be a whole number from 0 to 31, not Infinity'],
     ['out[0] = in[-1 / 0];', 'error 1:13 [-1 / 0] A channel has to be a whole number from 0 to 31, not -Infinity'],
     ['const a = 0 / 0; out[a] = 1;', 'error 1:22 [a] A channel has to be a whole number from 0 to 31, not NaN'],
-    ['let a = 1;\nout[a] = 1;', 'error 2:5 [a] A channel has to be constant, so it cannot depend on inputs, params, "samplerate" or "let" variables'],
-    ['let a = 1; const b = a; out[0] = in[b * 0];', 'error 1:37 [b * 0] A channel has to be constant, so it cannot depend on inputs, params, "samplerate" or "let" variables'],
-    ['out[in[0]] = 1;', 'error 1:5 [in[0]] A channel has to be constant, so it cannot depend on inputs, params, "samplerate" or "let" variables'],
+    ['let a = 1;\nout[a] = 1;', 'error 2:5 [a] A channel has to be constant, so it cannot depend on inputs, params, zbufs, "samplerate" or "let" variables'],
+    ['let a = 1; const b = a; out[0] = in[b * 0];', 'error 1:37 [b * 0] A channel has to be constant, so it cannot depend on inputs, params, zbufs, "samplerate" or "let" variables'],
+    ['out[in[0]] = 1;', 'error 1:5 [in[0]] A channel has to be constant, so it cannot depend on inputs, params, zbufs, "samplerate" or "let" variables'],
     ['out[out[0]] = 1;', 'error 1:5 [out[0]] Outputs cannot be read'],
     ['out[a] = 1; const a = 0;', 'error 1:5 [a] "a" is used before its declaration'],
     ['const a = 1; out[a[0]] = 1;', 'error 1:18 [a[0]] "a" is a variable, so it has no channels'],
@@ -292,8 +380,17 @@ describe('errors', () => {
     const source = 'let a = createParam(b, in[0], 1 / 0);\na = 1;\nout[a] = a;'
     expect(checkSource(source).diagnostics).toEqual([
       'error 1:21 [b] Unknown name "b"',
-      'error 1:24 [in[0]] The values for "createParam" have to be constant, so they cannot depend on inputs, params, "samplerate" or "let" variables',
-      'error 1:31 [1 / 0] The values for "createParam" have to be finite, not Infinity',
+      'error 1:24 [in[0]] A value for "createParam" has to be constant, so it cannot depend on inputs, params, zbufs, "samplerate" or "let" variables',
+      'error 1:31 [1 / 0] A value for "createParam" has to be finite, not Infinity',
+    ])
+  })
+
+  test('are reported for the values of methods, but not for what depends on a zbuf with an error', () => {
+    expect(checkSource('let z = createZbuf(1 / 0);\nz.write(b);\nz = 2;\nout[0] = z.read() + z;\na.write(out[0]);').diagnostics).toEqual([
+      'error 1:20 [1 / 0] A value for "createZbuf" has to be finite, not Infinity',
+      'error 2:9 [b] Unknown name "b"',
+      'error 5:1 [a] Unknown name "a"',
+      'error 5:9 [out[0]] Outputs cannot be read',
     ])
   })
 
@@ -328,6 +425,14 @@ describe('warnings', () => {
     ['const a = createParam(0, 1, 0);', ['warning 1:7 [a] "a" is never read']],
     ['let a = 1; out[0] = -(2 * a);', []],
     ['let a = 1; a = a + 1;', []],
+    ['const z = createZbuf();', ['warning 1:7 [z] "z" is never read or written']],
+    ['const z = createZbuf();\nlet y = createZbuf();\nz.write(1); out[0] = y.read();', [
+      'warning 1:7 [z] "z" is never read',
+      'warning 2:5 [y] "y" is never written, so reading it always gives 0',
+    ]],
+    ['const z = createZbuf(1 / 2); out[0] = z.read();', ['warning 1:7 [z] "z" is never written, so reading it always gives 0.5']],
+    ['const z = createZbuf(); z.write(z.read() + 1);', []],
+    ['const z = createZbuf(); const a = 1; z.write(a); out[0] = z.read();', []],
     ['const a = 1; out[a] = 1;', []],
     ['const a = 1; out[0] = in[a];', []],
   ])('%j', (source, warnings) => {

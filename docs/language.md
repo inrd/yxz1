@@ -9,7 +9,7 @@ out[0] = in[0] * 0.5;
 
 ## Statements
 
-A statement gives a value to an output channel or to a [variable](#variables). It ends with a semicolon, which is required:
+A statement gives a value to an output channel, to a [variable](#variables) or to a [zbuf](#zbufs). It ends with a semicolon, which is required:
 
 ```c
 out[0] = in[0];
@@ -94,9 +94,9 @@ out[0] = quiet;
 
 Only the name is fixed, not the value: `quiet` is different for every sample. Use `const` for everything that is assigned once, so that a later statement cannot change it by mistake, and `let` for what is computed in several steps.
 
-Variables are computed anew for every sample and keep nothing from one sample to the next.
+Variables are computed anew for every sample and keep nothing from one sample to the next. To keep a value, write it to a [zbuf](#zbufs).
 
-A variable has to be declared before the statements that use it, and only once. Names consist of letters, digits and underscores, and cannot start with a digit. Upper and lower case differ. `in`, `out`, `pi`, `samplerate`, `createParam`, `let` and `const` are taken by the language. A patch can have up to 10000 variables, whichever way they are declared.
+A variable has to be declared before the statements that use it, and only once. Names consist of letters, digits and underscores, and cannot start with a digit. Upper and lower case differ. `in`, `out`, `pi`, `samplerate`, `createParam`, `createZbuf`, `let` and `const` are taken by the language. A patch can have up to 10000 variables, whichever way they are declared.
 
 ## Params
 
@@ -143,6 +143,93 @@ out[0] = in[0] * step;
 
 The sample rate is often 44100 or 48000, depending on the audio device. It never changes while a patch runs.
 
+## Zbufs
+
+A zbuf keeps one value from each sample to the next. This makes it a delay of one sample, the building block of filters:
+
+```c
+const z = createZbuf();
+
+// The difference to the previous sample, which removes low frequencies.
+out[0] = in[0] - z.read();
+z.write(in[0]);
+```
+
+- `z.read()` is a value. It gives what was written on the previous sample, and the [initial value](#the-initial-value) on the first one, which is 0 here.
+- `z.write(x);` is a statement. It stores a value for the next sample.
+
+`read` always gives the value of the previous sample, even after a `write`. This patch therefore does the same as the one above:
+
+```c
+const z = createZbuf();
+z.write(in[0]);
+out[0] = in[0] - z.read();
+```
+
+This is why a zbuf is not a variable. `=` takes effect immediately, so the order of assignments matters. `write` takes effect on the next sample, so it can be placed wherever the value is ready, and zbufs can feed each other without one of them being a sample late. Only the value that is written depends on the place: it is computed there, from what the variables hold at that point.
+
+Like [`createParam`](#params), `createZbuf` can only be the whole value of a `const` or `let`, and the name cannot be assigned again. A zbuf can be read as often as needed, but written by one statement only. It is not a number itself, so `z` without `.read()` is an error. `read` and `write` are not taken by the language and can still be names of variables.
+
+### The initial value
+
+`createZbuf` can take the value that `read` gives until the first written one arrives. Without it, that is 0. Some patches only work with another one:
+
+```c
+// Fades the input out, from full level to silence.
+const level = createZbuf(1);
+out[0] = in[0] * level.read();
+level.write(level.read() * 0.9999);
+```
+
+Started at 0, `level` would stay there, because 0 times anything is 0.
+
+Like the values of a param, the initial value has to be a finite [constant expression](#constant-expressions). Every zbuf goes back to it when the patch is compiled.
+
+### Feedback
+
+A value that is computed from `z.read()` and written back to `z` goes round in a loop, so each output depends on all the input before it. This patch smooths the input, more so with more feedback:
+
+```c
+const feedback = createParam(0, 0.99, 0.9);
+const z = createZbuf();
+
+const y = in[0] * (1 - feedback) + z.read() * feedback;
+z.write(y);
+out[0] = y;
+```
+
+Feedback is powerful, and easy to get wrong:
+
+- If more comes back than went in, the signal grows without end. Here, this would take a `feedback` above 1 or below -1. The output becomes too loud within moments and is [muted](#loud-output).
+- Below 1 it can still get loud. Without the factor `1 - feedback`, the patch would raise low frequencies by up to 100 times.
+- An infinity or NaN that gets into the loop usually stays there, even if the input and the params are fine again. The zbuf has to start over to get rid of it.
+
+### Tiny values
+
+After the input falls silent, feedback goes on with smaller and smaller values. Processors compute very slowly with the tiniest of them, called denormals, which can cause dropouts. `write` therefore stores 0 in place of any value between `-1e-30` and `1e-30`, which is far too quiet to hear. The same goes for the initial value. Infinities and NaN are stored as they are.
+
+### A one-pole lowpass
+
+This filter lets low frequencies pass and turns down those above the cutoff:
+
+```c
+const cutoff = createParam(20, 20000, 1000);
+const z = createZbuf();
+
+const w = 2 * pi * cutoff / samplerate;
+const g = w / (1 + w);
+
+const y = z.read() + g * (in[0] - z.read());
+z.write(y);
+out[0] = y;
+```
+
+- `z` holds the previous output. Each sample, the output moves from there towards the input, by the fraction `g` of the distance. Slow changes of the input are followed, while fast ones are over before the output gets far.
+- `w` is the cutoff in radians per sample. From it, `g` becomes a fraction between 0 and 1: close to 0 for a low cutoff, where the output moves slowly, and larger for a higher one.
+- Because `g` is always below 1, the output never moves past the input, so this feedback cannot grow.
+
+At the cutoff, the output is about 3 dB quieter than the input, and above it the level falls by about 6 dB per octave. Close to half the sample rate the curve deviates from this: with the cutoff at 20000 and a sample rate of 48000, the output is 4.7 dB quieter there, and higher frequencies fall off less.
+
 ## Constant expressions
 
 A constant expression consists only of numbers, `pi`, operators, parentheses and names declared with `const` whose own value is a constant expression. The compiler computes it once, with the same result as if the patch did.
@@ -158,7 +245,7 @@ out[LEFT] = in[RIGHT];
 out[LEFT + 1] = in[RIGHT];
 ```
 
-A name declared with `let` is never constant, not even if it is assigned only once. Neither is `samplerate`, because it is only known when the patch starts. The same goes for a [param](#params), and for a `const` that depends on an input, a param, `samplerate` or on a `let` variable, like `quiet` [above](#variables).
+A name declared with `let` is never constant, not even if it is assigned only once. Neither is `samplerate`, because it is only known when the patch starts. The same goes for a [param](#params), for what a [zbuf](#zbufs) reads, and for a `const` that depends on an input, a param, a zbuf, `samplerate` or on a `let` variable, like `quiet` [above](#variables).
 
 ## Loud output
 
@@ -184,4 +271,4 @@ out[0] = in[0]; // or after a statement.
 
 If a patch has errors, they are shown with their line and column, and the previous patch keeps playing. More can appear once the first ones are fixed.
 
-Warnings point out what is probably a mistake: a variable that is never read. They are shown once there are no errors, and the patch plays all the same.
+Warnings point out what is probably a mistake: a variable that is never read, or a zbuf that is never read or never written. They are shown once there are no errors, and the patch plays all the same.
