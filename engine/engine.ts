@@ -13,7 +13,9 @@ export class Engine {
     private readonly context: AudioContext,
     private readonly host: AudioWorkletNode,
     private readonly testSource: TestSource,
-    private readonly master: GainNode,
+    private readonly volume: GainNode,
+    /** Fades the output in and out on start and stop. */
+    private readonly fade: GainNode,
   ) {}
 
   /** Call from a user gesture, or the browser keeps the context suspended. */
@@ -36,20 +38,22 @@ export class Engine {
     host.onprocessorerror = () => onError('The audio processor crashed')
     const testSource = new TestSource(context)
     testSource.connect(host)
-    const master = new GainNode(context, { gain: 0 })
-    host.connect(master).connect(context.destination)
-    return new Engine(context, host, testSource, master)
+    // Nothing here may add gain, so that the guard in the host bounds the output.
+    const volume = new GainNode(context, { gain: 0 })
+    const fade = new GainNode(context, { gain: 0 })
+    host.connect(volume).connect(fade).connect(context.destination)
+    return new Engine(context, host, testSource, volume, fade)
   }
 
   async start(): Promise<void> {
     clearTimeout(this.suspendTimer)
     await this.context.resume()
-    rampTo(this.master.gain, 1, this.context)
+    rampTo(this.fade.gain, 1, this.context)
   }
 
   stop(): void {
     clearTimeout(this.suspendTimer)
-    rampTo(this.master.gain, 0, this.context)
+    rampTo(this.fade.gain, 0, this.context)
     this.suspendTimer = setTimeout(() => this.context.suspend(), rampSeconds * 10 * 1000)
   }
 
@@ -66,6 +70,11 @@ export class Engine {
   /** Brings the sound back after a mute, unless the output is still too loud. */
   unmute(): void {
     this.post({ type: 'unmute' })
+  }
+
+  /** In dB, at most 0. The output is silent until this is set. */
+  setVolume(level: number): void {
+    rampTo(this.volume.gain, 10 ** (Math.min(level, 0) / 20), this.context)
   }
 
   /** Changes the signal fed to the patch's input. */

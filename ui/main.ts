@@ -6,6 +6,8 @@ import type { PatchModule } from '../engine/patch'
 import type { TestSourceSettings } from '../engine/test-source'
 
 const toggleButton = document.querySelector<HTMLButtonElement>('#toggle')!
+const volumeSlider = document.querySelector<HTMLInputElement>('#volume')!
+const volumeValue = document.querySelector<HTMLOutputElement>('#volume-value')!
 const outputStatus = document.querySelector<HTMLElement>('#output-status')!
 const unmuteButton = document.querySelector<HTMLButtonElement>('#unmute')!
 const sourceSelect = document.querySelector<HTMLSelectElement>('#source')!
@@ -77,6 +79,12 @@ async function main(): Promise<void> {
     playPatch()
   }
 
+  function updateVolume(): void {
+    const volume = volumeSlider.valueAsNumber
+    volumeValue.value = `${volume} dB`
+    engine?.setVolume(volume)
+  }
+
   function updateTestSource(): void {
     const source = sourceSelect.value as TestSourceSettings['source']
     const frequency = Math.round(20 * 1000 ** frequencySlider.valueAsNumber)
@@ -93,6 +101,7 @@ async function main(): Promise<void> {
       if (!engine) {
         engine = await Engine.create(showError, showOutputStatus)
         playPatch()
+        updateVolume()
         updateTestSource()
       }
       await engine.start()
@@ -116,10 +125,12 @@ async function main(): Promise<void> {
     event.preventDefault()
     compileCode().catch(showError)
   })
+  volumeSlider.addEventListener('input', updateVolume)
   for (const control of [sourceSelect, frequencySlider, levelSlider]) {
     control.addEventListener('input', updateTestSource)
   }
 
+  updateVolume()
   updateTestSource()
   await compileCode()
   toggleButton.disabled = false

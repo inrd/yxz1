@@ -97,6 +97,8 @@ Full scale is the range from `-1` to `1`. Up to there, what you hear is exactly 
 
 The sound comes back with the next patch that compiles, or with the Unmute button. If the output is still too loud, it is muted again.
 
+The main volume comes after this protection. It never raises the level, and changes neither when the output clips nor when it is muted.
+
 ## Comments
 
 Everything from `//` to the end of the line is ignored:

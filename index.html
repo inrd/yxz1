@@ -7,6 +7,11 @@
   </head>
   <body>
     <button id="toggle" disabled>Start</button>
+    <label>
+      Main volume
+      <input id="volume" type="range" min="-60" max="0" value="-12" />
+      <output id="volume-value" for="volume"></output>
+    </label>
     <p>
       <span id="output-status" role="status"></span>
       <button id="unmute" hidden>Unmute</button>
