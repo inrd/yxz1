@@ -13,6 +13,13 @@ This file describes the intended design. Check the code for what exists.
 
 Chromium is the primary target.
 
+## Commands
+
+- `bun install`: install the dependencies
+- `bun run dev`: dev server
+- `bun run build`: production build in `dist/`, which `bun run preview` serves
+- `bun run typecheck`
+
 ## Layout
 
 - `compiler/`: lexer, parser, checker, IR and backends. No DOM or Web Audio, so it can be tested headlessly.
