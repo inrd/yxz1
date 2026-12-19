@@ -1,6 +1,7 @@
 import { Engine } from '../engine/engine'
 import type { PatchModule } from '../engine/patch'
 import { patchChannels } from '../engine/patches/channels'
+import balanceUrl from '../engine/patches/balance.wasm?url'
 import passthroughUrl from '../engine/patches/passthrough.wasm?url'
 import sawUrl from '../engine/patches/saw.wasm?url'
 import sineUrl from '../engine/patches/sine.wasm?url'
@@ -26,13 +27,19 @@ function showError(error: unknown): void {
 }
 
 async function main(): Promise<void> {
-  const [passthrough, sine, saw] = await Promise.all([
+  const [passthrough, balance, sine, saw] = await Promise.all([
     loadPatch(passthroughUrl, patchChannels.passthrough),
+    loadPatch(balanceUrl, patchChannels.balance),
     loadPatch(sineUrl, patchChannels.sine),
     loadPatch(sawUrl, patchChannels.saw),
   ])
   // Keyed by the values of the patch selector.
-  const patches: Record<string, PatchModule | undefined> = { passthrough, sine, saw }
+  const patches: Record<string, PatchModule | undefined> = {
+    passthrough,
+    balance,
+    sine,
+    saw,
+  }
   let engine: Engine | undefined
   let playing = false
 

@@ -20,7 +20,7 @@ function largestError(actual: Float32Array, frequency: number, shape: (phase: nu
   }, 0)
 }
 
-test.each(['passthrough', 'sine', 'saw'] as const)('%s exports the patch interface', async (name) => {
+test.each(['passthrough', 'balance', 'sine', 'saw'] as const)('%s exports the patch interface', async (name) => {
   const { module } = await compilePatch(name)
   const exports = WebAssembly.Module.exports(module).map((e) => `${e.kind} ${e.name}`)
   expect(exports.sort()).toEqual([
@@ -48,6 +48,16 @@ describe('passthrough', () => {
     patch.process([input])
     expect(patch.process([])).toEqual([new Float64Array(blockSize)])
   })
+})
+
+test('balance copies the left channel and turns the right one down', async () => {
+  const left = Float32Array.from({ length: blockSize }, (_, i) => Math.sin(i))
+  const right = Float32Array.from({ length: blockSize }, (_, i) => Math.cos(i))
+  const patch = new WasmPatch(await compilePatch('balance'), sampleRate, blockSize)
+  expect(patch.process([left, right])).toEqual([
+    Float64Array.from(left),
+    Float64Array.from(right, (sample) => sample / 4),
+  ])
 })
 
 describe.each(['sine', 'saw'] as const)('%s', (name) => {
