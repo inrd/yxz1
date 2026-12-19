@@ -10,6 +10,9 @@ import { initialCode } from './initial-code'
 import { showParamControls } from './param-controls'
 import { carryOver } from './param-values'
 
+/** The pause in typing after which the code is compiled, in milliseconds. */
+const compileDelay = 400
+
 const toggleButton = document.querySelector<HTMLButtonElement>('#toggle')!
 const volumeSlider = document.querySelector<HTMLInputElement>('#volume')!
 const volumeValue = document.querySelector<HTMLOutputElement>('#volume-value')!
@@ -22,6 +25,7 @@ const levelSlider = document.querySelector<HTMLInputElement>('#level')!
 const levelValue = document.querySelector<HTMLOutputElement>('#level-value')!
 const codeContainer = document.querySelector<HTMLElement>('#code')!
 const compileButton = document.querySelector<HTMLButtonElement>('#compile')!
+const compileWhileTypingBox = document.querySelector<HTMLInputElement>('#compile-while-typing')!
 const paramsGroup = document.querySelector<HTMLElement>('#params')!
 const paramControls = document.querySelector<HTMLElement>('#param-controls')!
 const resetParamsButton = document.querySelector<HTMLButtonElement>('#reset-params')!
@@ -55,10 +59,12 @@ async function main(): Promise<void> {
   const editor = createEditor(codeContainer, {
     code: initialCode,
     labelId: 'code-label',
+    onChange: handleCodeChange,
     onCompile: () => compileCode().catch(showError),
   })
   let engine: Engine | undefined
   let playing = false
+  let compileTimer: ReturnType<typeof setTimeout> | undefined
   /** The last result without errors, which may still be on its way to `patch`. */
   let latest: CompiledPatch | undefined
   /** The last patch that compiled. */
@@ -96,6 +102,7 @@ async function main(): Promise<void> {
    * the new one is the same, because a swap restarts the zbufs.
    */
   async function compileCode(): Promise<void> {
+    clearTimeout(compileTimer)
     const source = editor.code
     const { patch: compiled, diagnostics } = compile(source)
     const lines = diagnostics.map(({ severity, message, span }) => {
@@ -116,6 +123,18 @@ async function main(): Promise<void> {
     paramValues = carryOver(params, paramValues)
     showParams()
     playPatch()
+  }
+
+  function handleCodeChange(): void {
+    clearTimeout(compileTimer)
+    if (!compileWhileTypingBox.checked) return
+    compileTimer = setTimeout(() => compileCode().catch(showError), compileDelay)
+  }
+
+  function updateCompileWhileTyping(): void {
+    clearTimeout(compileTimer)
+    // Catches up with what was typed before.
+    if (compileWhileTypingBox.checked) compileCode().catch(showError)
   }
 
   function updateVolume(): void {
@@ -160,6 +179,7 @@ async function main(): Promise<void> {
   unmuteButton.addEventListener('click', () => engine?.unmute())
   resetParamsButton.addEventListener('click', resetParams)
   compileButton.addEventListener('click', () => compileCode().catch(showError))
+  compileWhileTypingBox.addEventListener('change', updateCompileWhileTyping)
   volumeSlider.addEventListener('input', updateVolume)
   for (const control of [sourceSelect, frequencySlider, levelSlider]) {
     control.addEventListener('input', updateTestSource)

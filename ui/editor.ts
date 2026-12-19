@@ -19,12 +19,14 @@ export interface EditorOptions {
   code: string
   /** The id of the element that names the editor for assistive technology. */
   labelId: string
+  /** Called after every change to the text. */
+  onChange: () => void
   /** Called on Ctrl+Enter and Cmd+Enter. */
   onCompile: () => void
 }
 
 /** Adds a code editor to the container. Tab is left alone, so that it still moves the focus. */
-export function createEditor(container: HTMLElement, { code, labelId, onCompile }: EditorOptions): Editor {
+export function createEditor(container: HTMLElement, { code, labelId, onChange, onCompile }: EditorOptions): Editor {
   const compileCommand = () => {
     onCompile()
     return true
@@ -45,6 +47,9 @@ export function createEditor(container: HTMLElement, { code, labelId, onCompile 
       linter((view) => findDiagnostics(view.state.doc.toString()), { delay: checkDelay }),
       theme.of(createTheme()),
       EditorView.theme({ '&': { border: '1px solid light-dark(#8c959f, #656c76)' } }),
+      EditorView.updateListener.of(({ docChanged }) => {
+        if (docChanged) onChange()
+      }),
       EditorView.contentAttributes.of({ 'aria-labelledby': labelId }),
       keymap.of([
         // First, because the default keymap uses Mod-Enter too.
