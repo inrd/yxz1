@@ -1,12 +1,8 @@
+import { compile } from '../compiler/compile'
+import { positionAt } from '../compiler/diagnostics'
 import { Engine } from '../engine/engine'
 import type { PatchModule } from '../engine/patch'
-import { patchChannels } from '../engine/patches/channels'
-import balanceUrl from '../engine/patches/balance.wasm?url'
-import passthroughUrl from '../engine/patches/passthrough.wasm?url'
-import sawUrl from '../engine/patches/saw.wasm?url'
-import sineUrl from '../engine/patches/sine.wasm?url'
 import type { TestSourceSettings } from '../engine/test-source'
-import type { ChannelCounts } from '../runtime/abi'
 
 const toggleButton = document.querySelector<HTMLButtonElement>('#toggle')!
 const sourceSelect = document.querySelector<HTMLSelectElement>('#source')!
@@ -14,34 +10,21 @@ const frequencySlider = document.querySelector<HTMLInputElement>('#frequency')!
 const frequencyValue = document.querySelector<HTMLOutputElement>('#frequency-value')!
 const levelSlider = document.querySelector<HTMLInputElement>('#level')!
 const levelValue = document.querySelector<HTMLOutputElement>('#level-value')!
-const patchSelect = document.querySelector<HTMLSelectElement>('#patch')!
+const codeInput = document.querySelector<HTMLTextAreaElement>('#code')!
+const compileButton = document.querySelector<HTMLButtonElement>('#compile')!
+const messages = document.querySelector<HTMLElement>('#messages')!
 const status = document.querySelector<HTMLElement>('#status')!
-
-async function loadPatch(url: string, channels: ChannelCounts): Promise<PatchModule> {
-  const response = await fetch(url)
-  return { module: await WebAssembly.compile(await response.arrayBuffer()), channels }
-}
 
 function showError(error: unknown): void {
   status.textContent = String(error)
 }
 
 async function main(): Promise<void> {
-  const [passthrough, balance, sine, saw] = await Promise.all([
-    loadPatch(passthroughUrl, patchChannels.passthrough),
-    loadPatch(balanceUrl, patchChannels.balance),
-    loadPatch(sineUrl, patchChannels.sine),
-    loadPatch(sawUrl, patchChannels.saw),
-  ])
-  // Keyed by the values of the patch selector.
-  const patches: Record<string, PatchModule | undefined> = {
-    passthrough,
-    balance,
-    sine,
-    saw,
-  }
   let engine: Engine | undefined
   let playing = false
+  /** The last patch that compiled. */
+  let patch: PatchModule | undefined
+  let compilations = 0
 
   function showStatus(): void {
     toggleButton.textContent = playing ? 'Stop' : 'Start'
@@ -49,7 +32,26 @@ async function main(): Promise<void> {
   }
 
   function playPatch(): void {
-    engine?.swap(patches[patchSelect.value]!)
+    if (patch) engine?.swap(patch)
+  }
+
+  /** Swaps in the patch in the text box, or shows its errors and keeps the old one. */
+  async function compileCode(): Promise<void> {
+    const source = codeInput.value
+    const { patch: compiled, diagnostics } = compile(source)
+    const lines = diagnostics.map(({ message, span }) => {
+      const { line, column } = positionAt(source, span.start)
+      return `Line ${line}, column ${column}: ${message}`
+    })
+    messages.textContent = lines.join('\n') || 'Compiled'
+    if (!compiled) return
+
+    const compilation = ++compilations
+    const module = await WebAssembly.compile(compiled.bytes)
+    // A later one may have finished first.
+    if (compilation !== compilations) return
+    patch = { module, channels: compiled.channels }
+    playPatch()
   }
 
   function updateTestSource(): void {
@@ -84,13 +86,20 @@ async function main(): Promise<void> {
       .finally(() => (toggleButton.disabled = false))
   })
 
-  patchSelect.addEventListener('change', playPatch)
+  compileButton.addEventListener('click', () => compileCode().catch(showError))
+  codeInput.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey)) return
+    event.preventDefault()
+    compileCode().catch(showError)
+  })
   for (const control of [sourceSelect, frequencySlider, levelSlider]) {
     control.addEventListener('input', updateTestSource)
   }
 
   updateTestSource()
+  await compileCode()
   toggleButton.disabled = false
+  compileButton.disabled = false
   showStatus()
 }
 

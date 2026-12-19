@@ -31,15 +31,17 @@
         <output id="level-value" for="level"></output>
       </label>
     </fieldset>
-    <label>
-      Patch
-      <select id="patch">
-        <option value="passthrough" selected>Pass-through</option>
-        <option value="balance">Stereo balance (right side 12 dB quieter)</option>
-        <option value="sine">Sine oscillator (ignores the test source)</option>
-        <option value="saw">Saw oscillator (ignores the test source)</option>
-      </select>
-    </label>
+    <p>
+      <label for="code">Patch</label>
+      <br />
+      <textarea id="code" rows="12" cols="80" spellcheck="false" autocapitalize="off">
+// Plays the input at half its level.
+out[0] = in[0] * 0.5;
+</textarea>
+      <br />
+      <button id="compile" disabled>Compile (Ctrl/Cmd+Enter)</button>
+    </p>
+    <pre id="messages" role="status"></pre>
     <p id="status">Loading</p>
     <script type="module" src="/ui/main.ts"></script>
   </body>
