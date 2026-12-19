@@ -1,10 +1,13 @@
 import { compile } from '../compiler/compile'
 import { positionAt } from '../compiler/diagnostics'
 import { Engine } from '../engine/engine'
+import type { OutputStatus } from '../engine/guard'
 import type { PatchModule } from '../engine/patch'
 import type { TestSourceSettings } from '../engine/test-source'
 
 const toggleButton = document.querySelector<HTMLButtonElement>('#toggle')!
+const outputStatus = document.querySelector<HTMLElement>('#output-status')!
+const unmuteButton = document.querySelector<HTMLButtonElement>('#unmute')!
 const sourceSelect = document.querySelector<HTMLSelectElement>('#source')!
 const frequencySlider = document.querySelector<HTMLInputElement>('#frequency')!
 const frequencyValue = document.querySelector<HTMLOutputElement>('#frequency-value')!
@@ -17,6 +20,25 @@ const status = document.querySelector<HTMLElement>('#status')!
 
 function showError(error: unknown): void {
   status.textContent = String(error)
+}
+
+function showOutputStatus(status: OutputStatus): void {
+  unmuteButton.hidden = status.state !== 'muted'
+  switch (status.state) {
+    case 'clear':
+      outputStatus.textContent = ''
+      break
+    case 'clipping':
+      outputStatus.textContent = 'Clipping: the output is above full scale'
+      break
+    case 'muted': {
+      const reason = Number.isFinite(status.peak)
+        ? `peaked at ${(20 * Math.log10(status.peak)).toFixed(1)} dB above full scale`
+        : 'contained infinity or NaN (not a number)'
+      outputStatus.textContent = `Muted: the output ${reason}. Change and compile the patch, or unmute.`
+      break
+    }
+  }
 }
 
 async function main(): Promise<void> {
@@ -69,7 +91,7 @@ async function main(): Promise<void> {
       engine?.stop()
     } else {
       if (!engine) {
-        engine = await Engine.create(showError)
+        engine = await Engine.create(showError, showOutputStatus)
         playPatch()
         updateTestSource()
       }
@@ -87,6 +109,7 @@ async function main(): Promise<void> {
       .finally(() => (toggleButton.disabled = false))
   })
 
+  unmuteButton.addEventListener('click', () => engine?.unmute())
   compileButton.addEventListener('click', () => compileCode().catch(showError))
   codeInput.addEventListener('keydown', (event) => {
     if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey)) return

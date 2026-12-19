@@ -66,7 +66,7 @@ out[0] = (in[0] + in[1]) * 0.5;
 out[1] = -in[0];
 ```
 
-Division always keeps the fraction, so `1 / 2` is `0.5`. Dividing by zero is not an error: it gives an infinity, or NaN ("not a number") for `0 / 0`. These spread to whatever is computed from them, and are not meant to be played.
+Division always keeps the fraction, so `1 / 2` is `0.5`. Dividing by zero is not an error: it gives an infinity, or NaN ("not a number") for `0 / 0`. These spread to whatever is computed from them. If one reaches an output, the [sound is muted](#loud-output).
 
 A statement can have up to 1000 operators, counting minus signs and pairs of parentheses.
 
@@ -87,6 +87,15 @@ out[1] = mono - side;
 Variables are computed anew for every sample and keep nothing from one sample to the next.
 
 A variable has to be declared before the statements that use it, and only once. Names consist of letters, digits and underscores, and cannot start with a digit. Upper and lower case differ. `in`, `out`, `let` and `const` are taken by the language. A patch can have up to 10000 variables.
+
+## Loud output
+
+Full scale is the range from `-1` to `1`. Up to there, what you hear is exactly what the patch computes. Beyond it, the output is protected, because a small typo can make a patch dangerously loud:
+
+- Up to 12 dB above full scale, which is a factor of about 4, the output is clipped to full scale and the page says so.
+- Above that, or if an output is an infinity or NaN, both sides are muted before any of it is played. The page shows the reason.
+
+The sound comes back with the next patch that compiles, or with the Unmute button. If the output is still too loud, it is muted again.
 
 ## Comments
 

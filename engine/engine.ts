@@ -1,10 +1,9 @@
-import { processorName, type HostError, type HostMessage } from './messages'
+import type { OutputStatus } from './guard'
+import { hostChannels, processorName, type HostMessage, type HostReport } from './messages'
 import type { ParamValues, PatchModule } from './patch'
 import { rampSeconds, rampTo } from './ramp'
 import { TestSource, type TestSourceSettings } from './test-source'
 import workletUrl from './worklet.ts?worker&url'
-
-const hostChannels = 2
 
 /** Main-thread handle on the audio context and the worklet that runs patches. */
 export class Engine {
@@ -18,7 +17,10 @@ export class Engine {
   ) {}
 
   /** Call from a user gesture, or the browser keeps the context suspended. */
-  static async create(onError: (message: string) => void): Promise<Engine> {
+  static async create(
+    onError: (message: string) => void,
+    onOutputStatus: (status: OutputStatus) => void,
+  ): Promise<Engine> {
     const context = new AudioContext({ latencyHint: 'interactive' })
     await context.audioWorklet.addModule(workletUrl)
     const host = new AudioWorkletNode(context, processorName, {
@@ -27,7 +29,10 @@ export class Engine {
       channelCountMode: 'explicit',
       outputChannelCount: [hostChannels],
     })
-    host.port.onmessage = ({ data }: MessageEvent<HostError>) => onError(data.message)
+    host.port.onmessage = ({ data }: MessageEvent<HostReport>) => {
+      if (data.type === 'error') onError(data.message)
+      else onOutputStatus(data.status)
+    }
     host.onprocessorerror = () => onError('The audio processor crashed')
     const testSource = new TestSource(context)
     testSource.connect(host)
@@ -56,6 +61,11 @@ export class Engine {
   /** Sets a parameter of the patch most recently swapped in. */
   setParam(id: number, value: number): void {
     this.post({ type: 'setParam', id, value })
+  }
+
+  /** Brings the sound back after a mute, unless the output is still too loud. */
+  unmute(): void {
+    this.post({ type: 'unmute' })
   }
 
   /** Changes the signal fed to the patch's input. */
