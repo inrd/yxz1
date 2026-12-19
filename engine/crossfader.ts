@@ -1,3 +1,4 @@
+import { fadeInGains } from './fade'
 import type { Patch } from './patch'
 
 /**
@@ -17,10 +18,7 @@ export class Crossfader {
   /** The latest patch requested during a fade. Fades in once that one ends. */
   private queued: Patch | null = null
   private position = 0
-  /**
-   * Gains of the incoming patch. A raised cosine from 0 to 1, which is flat at
-   * both ends: the corners of a linear fade would add more high frequencies.
-   */
+  /** Gains of the incoming patch. */
   private readonly gains: Float64Array
   private readonly silence: Float64Array
 
@@ -31,9 +29,7 @@ export class Crossfader {
     this.silence = new Float64Array(blockSize)
     const noOutputs: Float64Array[] = []
     this.current = { process: () => noOutputs, setParam: () => {} }
-    this.gains = Float64Array.from({ length: fadeLength }, (_, i) =>
-      0.5 - 0.5 * Math.cos(Math.PI * (i / fadeLength)),
-    )
+    this.gains = fadeInGains(fadeLength)
   }
 
   swap(patch: Patch): void {
