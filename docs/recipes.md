@@ -127,6 +127,38 @@ out[0] = sum / freqs.length;
 - `freqs` can have any number of items.
 - `ring` is the part of the sound that is left after each sample. The closer it is to 1, the longer the filters ring. It has to stay below 1.
 
+### Chain of springs
+
+<!-- search: physical model, modal, waves, string, vibration, resonators, bell, neighbor -->
+
+Eight weights in a row, held together by springs. The input moves one end of the chain, and the waves run back and forth through it:
+
+```c
+const hz = createParam(50, 5000, 800, { mid: 800 });
+const decay = createParam(0.1, 10, 2, { mid: 2 });
+const heights = createZbufs(8);
+const speeds = createZbufs(8);
+
+const stiffness = pow(hzToRadians(hz), 2);
+const friction = pow(0.001, 2 / secToSamples(decay));
+for (let i = 0; i < heights.length; i++) {
+  const height = heights[i].read();
+  const left = i > 0 ? heights[i - 1].read() : in[0] * 0.3;
+  const right = i < heights.length - 1 ? heights[i + 1].read() : 0;
+  const speed = speeds[i].read() * friction + (left + right - 2 * height) * stiffness;
+  speeds[i].write(speed);
+  heights[i].write(height + speed);
+}
+out[0] = tanh(heights[0].read());
+out[1] = tanh(heights[7].read());
+```
+
+- Each weight is pulled toward its neighbors. So each pass of the loop reads the [zbufs](language.md#lists-of-zbufs-and-delays) of the passes before and after it.
+- `hz` sets how fast the waves are, and `decay` is the time in seconds in which they fade by 60 dB. Short clicks show both best.
+- The left output is the first weight, and the right one the last.
+- The chain rings at eight frequencies, and gets very loud if the input stays on one of them. [`tanh`](reference.md#tanh) limits this.
+- `hz` has to stay below about a sixth of the [sample rate](reference.md#samplerate), or the chain blows up.
+
 ## Oscillators
 
 ### Sine
@@ -294,6 +326,41 @@ out[0] = (in[0] + voice.read(msToSamples(ms))) * 0.5;
 ```
 
 A slow [sine](#sine) changes the time of the delay, which also [changes the pitch](language.md#changing-times). `rate` is how often it swings per second, and `depth` how far, in milliseconds to either side of 15.
+
+### Reverb
+
+<!-- search: room, hall, space, feedback delay network, FDN, diffusion, tail -->
+
+Eight delays that feed each other, so that the echoes soon get too dense to hear them one by one:
+
+```c
+const decay = createParam(0.2, 10, 2, { mid: 1.5 });
+const mix = createParam(0, 1, 0.3);
+const lines = createDelays([1031, 1327, 1523, 1801, 2039, 2203, 2411, 2713]);
+
+let sum = 0;
+for (const line of lines) sum += line.read(line.length);
+
+out[0] = in[0] * (1 - mix);
+out[1] = in[1] * (1 - mix);
+for (let i = 0; i < lines.length; i++) {
+  const side = wrap(i, 0, 2);
+  const own = lines[i].read(lines[i].length);
+  out[side] += own * mix;
+
+  const gain = pow(0.001, lines[i].length / secToSamples(decay));
+  const last = createZbuf();
+  const soft = lerp(own - sum * 2 / lines.length, last.read(), 0.3);
+  last.write(soft);
+  lines[i].write(in[side] * 0.5 * sqrt(1 - gain * gain) + soft * gain);
+}
+```
+
+- The first loop adds up what comes out of all [delays](language.md#lists-of-zbufs-and-delays). In the second one, each delay gets its own sound back, minus a quarter of this sum. This mixes the delays without making them louder or quieter together.
+- `decay` is the time in seconds in which the reverb fades by 60 dB. `gain` is what is left after one round through a delay, so it is smaller for longer ones.
+- `soft` is a [lowpass](#lowpass), which makes the high frequencies fade faster. Raise the 0.3 for a darker room.
+- The input gets quieter for longer times, because more of it adds up. That is what the square root is for.
+- Half of the delays play on the left, and the others on the right. For a larger room, use longer delays. Their lengths should have no common factor, so that their echoes do not coincide.
 
 ## Triggers
 

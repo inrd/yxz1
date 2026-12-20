@@ -912,9 +912,9 @@ for (let i = 0; i < lines.length; i++) {
 out[0] = sum * 0.5;
 ```
 
-The first loop adds up what all of them give, and the second one uses that sum for each of them. `lines.length` is the number of delays, and `lines[i].length` the maximum time of one.
+The first loop adds up what all of them give, and the second one uses that sum for each of them. `lines.length` is the number of delays, and `lines[i].length` the maximum time of one. The [reverb](recipes.md#reverb) is built like this.
 
-[`createZbufs`](reference.md#createzbufs) creates zbufs in the same way. It takes their number, or a list of their initial values.
+[`createZbufs`](reference.md#createzbufs) creates zbufs in the same way. It takes their number, or a list of their initial values. In a [chain of springs](recipes.md#chain-of-springs), every pass reads the zbufs of its neighbors.
 
 Each item is a zbuf or delay like any other, with [one statement](reference.md#createzbuf) that writes it in a sample. In a loop, `lines[i]` is another one in each pass, so a single statement there can write them all. As in other [lists](#lists), the index has to be a [constant expression](#constant-expressions).
 
