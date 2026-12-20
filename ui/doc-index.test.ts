@@ -108,6 +108,7 @@ test.each([
   ['filter', 'Filters'],
   ['low-pass', 'Lowpass'],
   ['low-', 'Lowpass'],
+  ['high-pass', 'Highpass'],
   ['dB', 'Decibels and notes'],
   ['if', 'Choosing between two values'],
   ['oscillator sine', 'Sine'],

@@ -32,6 +32,23 @@ At the cutoff, the output is about 3 dB quieter than the input, and above it the
 
 To filter both channels, make the filter a [function](language.md#your-own-functions).
 
+### Highpass
+
+<!-- search: high-pass, low cut, filter, HPF, cutoff, DC, DC blocker, rumble -->
+
+This filter turns down the frequencies below the cutoff:
+
+```c
+const cutoff = createParam(20, 20000, 200, { mid: 640 });
+const z = createZbuf();
+
+const low = lerp(z.read(), in[0], 1 - exp(-hzToRadians(cutoff)));
+z.write(low);
+out[0] = in[0] - low;
+```
+
+`low` is a [lowpass](#lowpass), with the more exact formula. Without it, only the high frequencies are left of the input. With a low cutoff, such as 20, this removes a constant offset and hardly changes the sound.
+
 ### Steep lowpass
 
 <!-- search: low-pass, series, cascade, slope, four-pole, filter -->
@@ -53,6 +70,32 @@ out[0] = y;
 ```
 
 Each pass of the [loop](language.md#loops) goes on with the result of the one before it, so the [lowpasses](#lowpass) are in series. Change the 4 to have more or fewer of them. Each one also takes its own 3 dB at the cutoff, which adds up to about 12 dB here.
+
+### Resonant filter
+
+<!-- search: resonance, Q, state variable, SVF, lowpass, highpass, bandpass, band-pass, sweep, wah, two-pole -->
+
+A lowpass that can stress the frequencies around its cutoff, with a highpass and a bandpass from the same few lines:
+
+```c
+const cutoff = createParam(20, 10000, 1000, { mid: 450 });
+const resonance = createParam(0.5, 10, 4, { mid: 2.2 });
+const a = createZbuf();
+const b = createZbuf();
+
+const w = hzToRadians(cutoff) / 2;
+const g = sin(w) / cos(w);
+const high = (in[0] - (1 / resonance + g) * a.read() - b.read()) / (1 + g * (g + 1 / resonance));
+const band = a.read() + g * high;
+const low = b.read() + g * band;
+a.write(band + g * high);
+b.write(low + g * band);
+out[0] = low * 0.3;
+```
+
+- `low` falls twice as steeply as the simple [lowpass](#lowpass). Use `high` or `band` in its place for the other two.
+- `resonance` is the factor by which the filter changes the level at the cutoff. At 0.7 it does not stand out, and the higher it is, the longer the filter rings. The output can get that much louder than the input, which is why there is a factor of 0.3 at the end.
+- The cutoff has to stay below half the [sample rate](reference.md#samplerate).
 
 ### Bank of resonators
 
@@ -159,6 +202,24 @@ out[0] = sin(2 * pi * phase.read()) * pow(10, db / 20);
 - `440 * pow(2, (note - 69) / 12)` is the frequency of a note as MIDI numbers them. Note 69 is the A at 440 Hz, a step of 1 is a semitone, and 12 of them are an octave, which doubles the frequency.
 
 The other way round, `20 * log(x) / log(10)` gives the decibels of a factor, with the natural logarithm [`log`](reference.md#log).
+
+### Tremolo
+
+<!-- search: LFO, modulation, amplitude modulation, AM, volume -->
+
+Lets the level of the input swing up and down:
+
+```c
+const rate = createParam(0.1, 20, 5, { mid: 1.5 });
+const depth = createParam(0, 1, 0.5);
+const phase = createZbuf();
+phase.write(fract(phase.read() + hzToPhase(rate)));
+
+const swing = 0.5 - 0.5 * cos(2 * pi * phase.read());
+out[0] = in[0] * (1 - depth * swing);
+```
+
+`swing` goes from 0 to 1 and back, `rate` times per second. It uses the same `phase` as a [sine](#sine), only much slower. With a `depth` of 1, the sound gets all the way to silence. Any other value can swing in the same way, such as the cutoff of a filter.
 
 ### Saturation
 

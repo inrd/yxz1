@@ -217,7 +217,7 @@ The param then never has a value in between, so the patch can rely on it: with s
 
 ## Zbufs
 
-<!-- search: unit delay, z-1, state, history, memory, high-pass, highpass -->
+<!-- search: unit delay, z-1, state, history, memory -->
 
 A zbuf keeps one value from each sample to the next. This makes it a delay of one sample, the building block of filters. [`createZbuf`](reference.md#createzbuf) creates one:
 
