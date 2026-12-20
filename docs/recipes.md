@@ -329,12 +329,13 @@ level.write(max(abs(in[0]), level.read() * 0.999));
 const timer = createTimer();
 timer.restart(level.read() > threshold);
 
-const tone = sin(hzToRadians(880) * timer.read()) * 0.2;
-out[0] = timer.read() < msToSamples(30) ? tone : 0;
+if (timer.read() < msToSamples(30)) {
+  out[0] = sin(hzToRadians(880) * timer.read()) * 0.2;
+}
 ```
 
 - `level` jumps up to each peak of the input and then falls slowly. Without it, `abs(in[0]) > threshold` would trigger again with every half of a wave, because the input passes through 0 in between.
-- Before the first trigger, the time is an [infinity](reference.md#createtimer), whose sine is NaN. `?` and `:` [keep that out](language.md#choosing-between-two-values) of the output, while multiplying by the condition would not.
+- Before the first trigger, the time is an [infinity](reference.md#createtimer), whose sine is NaN. The [`if`](language.md#running-only-one-side) keeps that out of the output, while multiplying by the condition would not.
 
 ### Sample and hold
 
@@ -349,12 +350,11 @@ const timer = createTimer();
 timer.restart(clock.read() < 0.5);
 
 const held = createZbuf();
-const value = timer.read() == 0 ? in[0] : held.read();
-held.write(value);
-out[0] = value;
+if (timer.read() == 0) held.write(in[0]);
+out[0] = held.read();
 ```
 
-On the [first sample](language.md#triggers) after each trigger of the [clock](#clock), `value` comes from the input. After that it comes from `held`, which keeps it.
+On the [first sample](language.md#triggers) after each trigger of the [clock](#clock), `held` takes the level of the input. [Without a `write`](language.md#memory-and-branches), it keeps it.
 
 ## Envelopes
 
@@ -428,18 +428,20 @@ opened.restart(gate);
 const closed = createTimer();
 closed.restart(!gate);
 
-const isOpen = opened.read() < closed.read();
 const held = createZbuf();
-const env = isOpen
-  ? segments(opened.read(), 0, msToSamples(10), 1, msToSamples(150), sustain)
-  : segments(closed.read(), held.read(), msToSamples(300), 0);
-held.write(isOpen ? env : held.read());
+let env = 0;
+if (opened.read() < closed.read()) {
+  env = segments(opened.read(), 0, msToSamples(10), 1, msToSamples(150), sustain);
+  held.write(env);
+} else {
+  env = segments(closed.read(), held.read(), msToSamples(300), 0);
+}
 out[0] = in[0] * env;
 ```
 
 - While the gate is open, the envelope stays at `sustain` after the last segment, however long that takes.
-- `isOpen` compares the timers instead of using `gate`, because they restart one sample after the gate changes. For that one sample, `gate` would choose a timer that still has its old time.
-- `held` keeps the last level from before the gate closed, so the fade starts there, even if the gate closes before `sustain` is reached. It starts at 0, so nothing is heard if the gate is closed at first.
+- The condition compares the timers instead of using `gate`, because they restart one sample after the gate changes. For that one sample, `gate` would choose a timer that still has its old time.
+- `held` is only written while the gate is open. After that it keeps the last level, so the fade starts there, even if the gate closes before `sustain` is reached. It starts at 0, so nothing is heard if the gate is closed at first.
 
 ### Retriggering without a click
 
