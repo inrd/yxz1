@@ -1,5 +1,5 @@
 import { searchDocs, type DocIndex, type DocName, type DocTopic } from './doc-index'
-import { findNext } from './list-keys'
+import { findNextInRows } from './list-keys'
 
 export interface IndexPage {
   /** Puts the cursor into the filter. What is typed replaces what was there. */
@@ -8,7 +8,10 @@ export interface IndexPage {
   clearFilter: () => boolean
 }
 
-/** Fills a page of the docs with links to all names, and a field that filters them. */
+/** What the line below the names says while none is pointed at. A touch opens the entry at once. */
+const hint = matchMedia('(hover: none)').matches ? 'Tap a name to read about it' : 'Point at a name to see what it is'
+
+/** Fills a page of the docs with links to all names, and a field that filters them. A line below tells what a name is. */
 export function setUpIndexPage(page: HTMLElement, index: DocIndex): IndexPage {
   const filter = document.createElement('input')
   filter.type = 'search'
@@ -26,7 +29,11 @@ export function setUpIndexPage(page: HTMLElement, index: DocIndex): IndexPage {
   status.role = 'status'
   const list = document.createElement('div')
   list.className = 'doc-index'
-  page.append(bar, status, list)
+  const description = document.createElement('p')
+  description.className = 'doc-description'
+  // Screen readers get it with the link.
+  description.ariaHidden = 'true'
+  page.append(bar, status, list, description)
 
   const getLinks = () => Array.from(list.querySelectorAll('a'))
 
@@ -35,8 +42,18 @@ export function setUpIndexPage(page: HTMLElement, index: DocIndex): IndexPage {
     for (const link of getLinks()) link.tabIndex = link === selected ? 0 : -1
   }
 
+  /** Describes the name that is pointed at, or else the one with the focus. */
+  function describe(pointed: EventTarget | null): void {
+    const link = [pointed, document.activeElement]
+      .map((element) => (element instanceof Element ? element.closest('a') : null))
+      .find((element) => element && list.contains(element))
+    description.textContent = link?.getAttribute('aria-description') ?? hint
+  }
+
   function update(): void {
     const text = filter.value.trim()
+    // The matches have their descriptions next to them.
+    description.hidden = text !== ''
     if (text === '') {
       status.textContent = ''
       list.replaceChildren(createGroups(index.names))
@@ -51,6 +68,7 @@ export function setUpIndexPage(page: HTMLElement, index: DocIndex): IndexPage {
     list.classList.toggle('filtered', text !== '')
     list.scrollTop = 0
     setTabStop(getLinks()[0])
+    describe(null)
   }
 
   filter.addEventListener('input', update)
@@ -64,14 +82,20 @@ export function setUpIndexPage(page: HTMLElement, index: DocIndex): IndexPage {
     event.preventDefault()
   })
   list.addEventListener('keydown', (event) => {
-    const links = getLinks()
-    const link = event.target as HTMLAnchorElement
-    const next = event.key === 'ArrowUp' && link === links[0] ? filter : findNext(links, link, event.key)
+    const next =
+      findNextInRows(getLinks(), event.target as HTMLAnchorElement, event.key) ??
+      (event.key === 'ArrowUp' ? filter : undefined)
     if (!next) return
     event.preventDefault()
     next.focus()
   })
-  list.addEventListener('focusin', ({ target }) => setTabStop(target as HTMLElement))
+  list.addEventListener('focusin', ({ target }) => {
+    setTabStop(target as HTMLElement)
+    describe(target)
+  })
+  list.addEventListener('focusout', ({ relatedTarget }) => describe(relatedTarget))
+  list.addEventListener('pointerover', ({ target }) => describe(target))
+  list.addEventListener('pointerleave', () => describe(null))
   update()
 
   return {
@@ -97,7 +121,7 @@ function createGroups(names: readonly DocName[]): HTMLElement {
     const section = document.createElement('section')
     const title = document.createElement('h3')
     title.textContent = group
-    section.append(title, createList(members.map(createNameLink)))
+    section.append(title, createList(members.map(createShortLink)))
     return section
   }))
   return groups
@@ -113,11 +137,24 @@ function createList(links: readonly HTMLElement[]): HTMLElement {
   return list
 }
 
-function createNameLink({ id, name, kind, description }: DocName): HTMLElement {
+/** Only the name. Its description is for the line below the names, and for screen readers. */
+function createShortLink(name: DocName): HTMLElement {
+  const link = document.createElement('a')
+  link.href = `#${name.id}`
+  link.setAttribute('aria-description', name.description)
+  link.append(createCode(name))
+  return link
+}
+
+function createNameLink(name: DocName): HTMLElement {
+  return createLink(name.id, createCode(name), name.description)
+}
+
+function createCode({ name, kind }: DocName): HTMLElement {
   const code = document.createElement('code')
   code.textContent = name
   code.classList.toggle('keyword', kind === 'keyword')
-  return createLink(id, code, description)
+  return code
 }
 
 function createTopicLink({ id, title, page, section }: DocTopic): HTMLElement {

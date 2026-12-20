@@ -793,7 +793,8 @@ input[type='checkbox'] {
 /* Docs */
 
 #docs:has(.toggle[aria-expanded='true']) {
-  height: 50%;
+  /* Enough for the whole index in a window of 1280x800. The rest is what the plots need at least. */
+  height: min(60%, 100% - 200px - var(--gap));
   min-height: 240px;
 }
 
@@ -840,7 +841,7 @@ input[type='checkbox'] {
   }
 }
 
-/* The index: as many columns as there is room for. */
+/* The index: the names of each group next to each other, so that all of them fit. */
 
 .doc-filter {
   position: relative;
@@ -870,22 +871,8 @@ input[type='checkbox'] {
 .doc-index {
   flex: 1;
   min-height: 0;
-  padding: 8px 4px;
+  padding: 6px 4px;
   overflow: auto;
-}
-
-.doc-groups {
-  columns: 288px;
-  column-gap: 8px;
-}
-
-.doc-index h3 {
-  margin: 0;
-  padding: 0 8px 2px;
-  break-after: avoid;
-  color: var(--text-dim);
-  font-size: 12px;
-  font-weight: normal;
 }
 
 .doc-index ul {
@@ -894,12 +881,60 @@ input[type='checkbox'] {
   list-style: none;
 }
 
-.doc-index section > ul {
-  margin-bottom: 8px;
+.doc-groups {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 2px 0;
 }
 
-.doc-index li {
-  break-inside: avoid;
+.doc-groups > section {
+  --row: 17px;
+
+  display: grid;
+  grid-template-columns: subgrid;
+  grid-column: 1 / -1;
+  align-items: baseline;
+}
+
+.doc-index h3 {
+  margin: 0;
+  padding: 0 0 0 8px;
+  color: var(--text-dim);
+  font-size: 12px;
+  font-weight: normal;
+  line-height: var(--row);
+}
+
+.doc-groups ul {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+/* For fingers. */
+@media (pointer: coarse) {
+  .doc-groups > section {
+    --row: 24px;
+  }
+}
+
+/* Too narrow for the titles next to the names. */
+@container (width < 340px) {
+  .doc-groups {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .doc-groups ul {
+    padding-left: 3px;
+  }
+}
+
+/* What the name is that is pointed at. Always there, so that nothing moves. */
+.doc-description {
+  flex: none;
+  height: 25px;
+  padding: 4px var(--inset);
+  border-top: 1px solid var(--edge);
+  color: var(--text-dim);
 }
 
 .doc-index a {
@@ -910,6 +945,11 @@ input[type='checkbox'] {
   border-radius: 3px;
   color: var(--text);
   text-decoration: none;
+}
+
+.doc-groups a {
+  padding: 0 5px;
+  line-height: var(--row);
 }
 
 /* With a filter, Enter opens the first one. */
@@ -923,11 +963,14 @@ input[type='checkbox'] {
 }
 
 .doc-index code {
+  color: #8cc4f0;
+  font-family: var(--code-font);
+}
+
+.doc-index.filtered code {
   flex: none;
   /* As wide as the longest name. */
   width: 12ch;
-  color: #8cc4f0;
-  font-family: var(--code-font);
 }
 
 .doc-index code.keyword {
@@ -1086,7 +1129,7 @@ input[type='checkbox'] {
   }
 
   #docs:has(.toggle[aria-expanded='true']) {
-    height: 50dvh;
+    height: 56dvh;
   }
 }
 
