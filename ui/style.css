@@ -275,7 +275,8 @@ input[type='checkbox'] {
 }
 
 #error,
-#output-status {
+#output-status,
+#dropout-status {
   grid-column: 1;
   /* Two lines end above the meter. */
   padding: 2px var(--inset);
@@ -283,12 +284,13 @@ input[type='checkbox'] {
 }
 
 #error:empty,
-#output-status:empty {
+#output-status:empty,
+#dropout-status:empty {
   padding: 0;
 }
 
 #unmute {
-  grid-area: 1 / 2 / span 2;
+  grid-area: 1 / 2 / span 3;
   height: 18px;
   margin-right: var(--inset);
   padding: 0 8px;

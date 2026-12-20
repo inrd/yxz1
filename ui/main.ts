@@ -6,6 +6,7 @@ import type { PatchModule } from '../engine/patch'
 import type { TestSourceSettings } from '../engine/test-source'
 import type { ParamInfo } from '../runtime/abi'
 import { setUpDocPanel } from './doc-panel'
+import { DropoutDetector } from './dropouts'
 import { createEditor } from './editor'
 import { initialCode } from './initial-code'
 import { setUpKnob } from './knob'
@@ -22,12 +23,16 @@ import { createVisualizer } from './visualizer'
 /** The pause in typing after which the code is compiled, in milliseconds. */
 const compileDelay = 400
 
+/** The time between two checks for dropouts, in milliseconds. */
+const dropoutInterval = 500
+
 const dspButton = document.querySelector<HTMLButtonElement>('#dsp')!
 const volumeSlider = document.querySelector<HTMLInputElement>('#volume')!
 const volumeValue = document.querySelector<HTMLOutputElement>('#volume-value')!
 const docsSection = document.querySelector<HTMLElement>('#docs')!
 const levelStripCanvas = document.querySelector<HTMLCanvasElement>('#level-strip')!
 const outputStatus = document.querySelector<HTMLElement>('#output-status')!
+const dropoutStatus = document.querySelector<HTMLElement>('#dropout-status')!
 const unmuteButton = document.querySelector<HTMLButtonElement>('#unmute')!
 const sourceSelect = document.querySelector<HTMLSelectElement>('#source')!
 const frequencySlider = document.querySelector<HTMLInputElement>('#frequency')!
@@ -104,6 +109,7 @@ async function main(): Promise<void> {
   let params: readonly ParamInfo[] = []
   let paramValues = new Map<string, number>()
   let compilations = 0
+  let dropoutTimer: ReturnType<typeof setInterval> | undefined
 
   function playPatch(): void {
     if (patch) engine?.swap(patch, params.map(({ id, name }) => [id, paramValues.get(name)!]))
@@ -192,11 +198,30 @@ async function main(): Promise<void> {
     engine?.setTestSource({ source, frequency, level })
   }
 
+  function watchDropouts(engine: Engine): void {
+    const { dropouts } = engine
+    if (dropouts === undefined) return
+    const now = () => performance.now() / 1000
+    const detector = new DropoutDetector(dropouts, now())
+    dropoutTimer = setInterval(() => {
+      const isDroppingOut = detector.update(engine.dropouts ?? 0, now())
+      const text = isDroppingOut ? 'Dropouts: the patch may be too heavy' : ''
+      // Screen readers may announce even the same text again.
+      if (dropoutStatus.textContent !== text) dropoutStatus.textContent = text
+    }, dropoutInterval)
+  }
+
+  function unwatchDropouts(): void {
+    clearInterval(dropoutTimer)
+    dropoutStatus.textContent = ''
+  }
+
   async function toggle(): Promise<void> {
     errorMessage.textContent = ''
     if (playing) {
       engine?.stop()
       visualizer.stop()
+      unwatchDropouts()
     } else {
       if (!engine) {
         engine = await Engine.create(showError, showPatchError, showOutputStatus)
@@ -206,6 +231,7 @@ async function main(): Promise<void> {
       }
       await engine.start()
       visualizer.start(engine.signal, engine.sampleRate)
+      watchDropouts(engine)
     }
     playing = !playing
     dspButton.ariaPressed = String(playing)

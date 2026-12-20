@@ -56,6 +56,11 @@ export class Engine {
     return this.context.sampleRate
   }
 
+  /** How often the audio was not computed in time so far. Undefined if the browser does not tell. */
+  get dropouts(): number | undefined {
+    return this.context.playbackStats?.underrunEvents
+  }
+
   async start(): Promise<void> {
     clearTimeout(this.suspendTimer)
     await this.context.resume()

@@ -639,6 +639,12 @@ Unmute also sets every [zbuf](#zbufs) of the patch back to its [initial value](#
 
 The main volume comes after this protection. It never raises the level, and changes neither when the output clips nor when it is muted.
 
+## Dropouts
+
+The sound is computed in short blocks, and each one has to be ready when it is due. A patch that takes longer than that leaves gaps, which are heard as crackling or as a broken, stuttering sound. The page says so from the first gap until a few seconds after the last one, if the browser reports them.
+
+What helps is a patch with less to compute for each sample. Functions such as [`sin`](reference.md#sin), [`exp`](reference.md#exp), [`pow`](reference.md#pow) and [`tanh`](reference.md#tanh) take much longer than `+` and `*`, so look for results that can be computed once and used several times. If a light patch drops out too, another program may be keeping the computer busy.
+
 ## Comments
 
 Everything from `//` to the end of the line is ignored:
