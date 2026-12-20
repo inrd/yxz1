@@ -1,7 +1,18 @@
 import type { ParamInfo } from '../runtime/abi'
 import { evaluateConstant } from './constants'
 import { createError, createWarning, hasErrors, type Diagnostic, type Span } from './diagnostics'
-import type { IrBinaryOperation, IrExpression, IrPatch, IrState, IrStatement, IrType, IrUnaryOperation } from './ir'
+import {
+  combine,
+  createConstant,
+  createUnary,
+  type IrBinaryOperation,
+  type IrExpression,
+  type IrPatch,
+  type IrState,
+  type IrStatement,
+  type IrType,
+  type IrUnaryOperation,
+} from './ir'
 import type { Assignment, Call, Declaration, Expression, MethodCall, Program, Reference, Statement } from './syntax'
 
 /** As many as Web Audio guarantees for a connection. */
@@ -492,7 +503,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): IrPatch {
 }
 
 function createUnaryFunction(kind: IrUnaryOperation, example: string): LanguageFunction {
-  return { count: 1, example, translate: ([operand]) => ({ kind, type: 'sample', operand: operand! }) }
+  return { count: 1, example, translate: ([operand]) => createUnary(kind, operand!) }
 }
 
 function createBinaryFunction(kind: IrBinaryOperation, example: string): LanguageFunction {
@@ -507,7 +518,7 @@ function translateClamp([value, minimum, maximum]: IrExpression[]): IrExpression
 /** What is left above the next lower whole number, also for negative values. */
 function translateFract([value]: IrExpression[], share: Share): IrExpression {
   const shared = share(value!)
-  return combine('subtract', shared, { kind: 'floor', type: 'sample', operand: shared })
+  return combine('subtract', shared, createUnary('floor', shared))
 }
 
 /** Subtracts as many whole ranges as needed, so that a value within the range stays exactly as it is. */
@@ -516,18 +527,14 @@ function translateWrap([value, minimum, maximum]: IrExpression[], share: Share):
   const start = share(minimum!)
   const range = share(combine('subtract', maximum!, start))
   const position = combine('divide', combine('subtract', shared, start), range)
-  return combine('subtract', shared, combine('multiply', range, { kind: 'floor', type: 'sample', operand: position }))
+  return combine('subtract', shared, combine('multiply', range, createUnary('floor', position)))
 }
 
 /** Unlike `a + (b - a) * t`, this gives exactly `b` at the end. */
 function translateLerp([a, b, t]: IrExpression[], share: Share): IrExpression {
   const position = share(t!)
-  const rest = combine('subtract', { kind: 'constant', type: 'sample', value: 1 }, position)
+  const rest = combine('subtract', createConstant(1), position)
   return combine('add', combine('multiply', a!, rest), combine('multiply', b!, position))
-}
-
-function combine(kind: IrBinaryOperation, left: IrExpression, right: IrExpression): IrExpression {
-  return { kind, type: 'sample', left, right }
 }
 
 const silence: IrExpression = { kind: 'constant', type: 'sample', value: 0 }

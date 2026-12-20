@@ -81,3 +81,15 @@ export type IrBinaryOperation =
    */
   | 'min'
   | 'max'
+
+export function createConstant(value: number): IrExpression {
+  return { kind: 'constant', type: 'sample', value }
+}
+
+export function createUnary(kind: IrUnaryOperation, operand: IrExpression): IrExpression {
+  return { kind, type: 'sample', operand }
+}
+
+export function combine(kind: IrBinaryOperation, left: IrExpression, right: IrExpression): IrExpression {
+  return { kind, type: 'sample', left, right }
+}
