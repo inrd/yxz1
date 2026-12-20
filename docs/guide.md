@@ -11,7 +11,7 @@ out[0] = in[0] * 0.5;
 
 ## Statements
 
-A statement gives a value to an output channel, to a [variable](#variables), to a [zbuf](#zbufs) or to a [delay](#delays). It ends with a semicolon, which is required:
+A statement gives a value to an output channel, to a [variable](#variables), to a [zbuf](#zbufs) or to a [delay](#delays), or a condition to a [timer](#timers). It ends with a semicolon, which is required:
 
 ```c
 out[0] = in[0];
@@ -170,7 +170,7 @@ out[0] = quiet;
 
 Only the name is fixed, not the value: `quiet` is different for every sample. Use `const` for everything that is assigned once, so that a later statement cannot change it by mistake, and `let` for what is computed in several steps.
 
-Variables are computed anew for every sample and keep nothing from one sample to the next. To keep a value, write it to a [zbuf](#zbufs) or a [delay](#delays).
+Variables are computed anew for every sample and keep nothing from one sample to the next. To keep a value, write it to a [zbuf](#zbufs) or a [delay](#delays). To know how long ago something happened, use a [timer](#timers).
 
 ### Changing a value
 
@@ -414,6 +414,62 @@ Such times are rarely whole numbers of samples. [`read`](reference.md#createdela
 
 A time that jumps, such as that of the echo above when its knob is turned, can be heard as a crackle, like any other [param](#params).
 
+## Timers
+
+A timer tells how long ago something happened, in samples. [`createTimer`](reference.md#createtimer) creates one:
+
+```c
+// Cuts the input into pieces of 50 ms, two per second.
+const rate = createParam(0.5, 8, 2);
+const clock = createZbuf();
+clock.write(fract(clock.read() + hzToPhase(rate)));
+
+const timer = createTimer();
+timer.restart(clock.read() < 0.5);
+out[0] = in[0] * (timer.read() < msToSamples(50));
+```
+
+`timer.restart(condition);` starts the timer again, and `timer.read()` gives the time since then. As with a [zbuf](#zbufs), the order of the two makes no difference.
+
+### Triggers
+
+What restarts a timer is a trigger: the moment when a [condition](#combining-conditions) that did not hold begins to hold. There is nothing special to create for it, because any condition can be one. How long it goes on to hold does not matter. It has to stop holding before it can trigger again.
+
+In the example above, the condition is `clock.read() < 0.5`. `clock` is a phase that runs from 0 to 1, like that of an [oscillator](#a-triangle-oscillator), only much slower. The condition holds during the first half of each period, so it triggers whenever a period begins. This makes a steady clock, with `rate` triggers per second. The first one comes at once, because `clock` starts at 0.
+
+The level of the input can be a trigger as well:
+
+```c
+// Plays a short tone whenever the input gets loud.
+const threshold = createParam(0.01, 1, 0.2);
+const level = createZbuf();
+level.write(max(abs(in[0]), level.read() * 0.999));
+
+const timer = createTimer();
+timer.restart(level.read() > threshold);
+
+const tone = sin(hzToRadians(880) * timer.read()) * 0.2;
+out[0] = timer.read() < msToSamples(30) ? tone : 0;
+```
+
+- `level` jumps up to each peak of the input and then falls slowly. Without it, `abs(in[0]) > threshold` would trigger again with every half of a wave, because the input passes through 0 in between.
+- Before the first trigger, the time is an [infinity](reference.md#createtimer), whose sine is NaN. `?` and `:` [keep that out](#choosing-between-two-values) of the output, while multiplying by the condition would not.
+
+`timer.read() == 0` holds for a single sample after each trigger. This helps to do something once, such as keeping a value:
+
+```c
+// Holds each level of the input for a while, 2000 times per second.
+const clock = createZbuf();
+clock.write(fract(clock.read() + hzToPhase(2000)));
+const timer = createTimer();
+timer.restart(clock.read() < 0.5);
+
+const held = createZbuf();
+const value = timer.read() == 0 ? in[0] : held.read();
+held.write(value);
+out[0] = value;
+```
+
 ## Constant expressions
 
 A constant expression consists only of numbers, `pi`, operators, parentheses, calls of [functions](#functions) and names declared with `const` whose own value is a constant expression. What a function is called with has to be constant too. The compiler computes it once, with the same result as if the patch did.
@@ -429,7 +485,7 @@ out[LEFT] = in[RIGHT];
 out[LEFT + 1] = in[RIGHT];
 ```
 
-Not constant are inputs, variables declared with `let`, [params](#params), what a [zbuf](#zbufs) or a [delay](#delays) reads, [`samplerate`](reference.md#samplerate) and the [conversions](reference.md#conversions), which use it. Neither is a `const` that depends on an input, a param, a zbuf, a delay, `samplerate` or on a `let` variable, like `quiet` [above](#variables).
+Not constant are inputs, variables declared with `let`, [params](#params), what a [zbuf](#zbufs), a [delay](#delays) or a [timer](#timers) reads, [`samplerate`](reference.md#samplerate) and the [conversions](reference.md#conversions), which use it. Neither is a `const` that depends on an input, a param, a zbuf, a delay, a timer, `samplerate` or on a `let` variable, like `quiet` [above](#variables).
 
 ### Fixed values
 
@@ -446,7 +502,7 @@ Full scale is the range from `-1` to `1`. Up to there, what you hear is exactly 
 
 The sound comes back with the next [changed patch](#compiling) that compiles, or with the Unmute button. If the output is still too loud, it is muted again.
 
-Unmute also sets every [zbuf](#zbufs) of the patch back to its [initial value](#the-initial-value), empties every [delay](#delays), and leaves the params as they are. A patch with [feedback](#feedback) that blew up can therefore be saved without compiling it again: turn down the param that caused it, then unmute.
+Unmute also sets every [zbuf](#zbufs) of the patch back to its [initial value](#the-initial-value), empties every [delay](#delays), makes every [timer](#timers) wait for its first trigger again, and leaves the params as they are. A patch with [feedback](#feedback) that blew up can therefore be saved without compiling it again: turn down the param that caused it, then unmute.
 
 The main volume comes after this protection. It never raises the level, and changes neither when the output clips nor when it is muted.
 
@@ -463,7 +519,7 @@ out[0] = in[0]; // or after a statement.
 
 The code is compiled when you pause while typing, and the new patch takes over from the old one with a short crossfade. A pause in the middle of a number can therefore be heard: on the way to `0.25`, `0.2` is a patch too. Turn off "Compile while typing" to decide yourself when to compile, with the button or Ctrl+Enter (Cmd+Enter on a Mac). These compile at once in either case.
 
-If a change makes no difference to the patch, such as one in a comment or in the name of a variable, the patch keeps playing as it is. Its [zbufs](#zbufs) and [delays](#delays) start over only when a different patch takes over.
+If a change makes no difference to the patch, such as one in a comment or in the name of a variable, the patch keeps playing as it is. Its [zbufs](#zbufs), [delays](#delays) and [timers](#timers) start over only when a different patch takes over.
 
 The browser remembers the code and this setting when you close or reload the page.
 
@@ -475,4 +531,4 @@ Compiling also lists them below the code, with their line and column. If a patch
 
 A patch without errors can still be unable to start, if its [delays](#delays) are too long for the sample rate or for the memory of the device. This is shown in the same place, and the previous patch keeps playing too. It is only known while DSP is on, or once it is switched on.
 
-Warnings point out what is probably a mistake: a variable that is never read, or a zbuf or delay that is never read or never written. They are shown once there are no errors, and the patch plays all the same.
+Warnings point out what is probably a mistake: a variable that is never read, a zbuf or delay that is never read or never written, or a timer that is never read or never restarted. They are shown once there are no errors, and the patch plays all the same.

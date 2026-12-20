@@ -31,7 +31,7 @@ export interface IrPatch {
 
 export interface IrState {
   type: IrType
-  /** Finite. What `init` and `reset` set the state to, as it is, without flushing it. */
+  /** Finite or infinity. What `init` and `reset` set the state to, as it is, without flushing it. */
   initial: number
 }
 
@@ -141,4 +141,9 @@ export function createUnary(kind: IrUnaryOperation, operand: IrExpression): IrEx
 
 export function combine(kind: IrBinaryOperation, left: IrExpression, right: IrExpression): IrExpression {
   return { kind, type: 'sample', left, right }
+}
+
+/** See the IR operation `select`. */
+export function choose(condition: IrExpression, whenTrue: IrExpression, whenFalse: IrExpression): IrExpression {
+  return { kind: 'select', type: 'sample', condition, whenTrue, whenFalse }
 }

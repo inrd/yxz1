@@ -428,3 +428,24 @@ out[1] = late.read(500);
 - The maximum has to be [fixed](guide.md#fixed-values) once the patch starts. It can be a fraction, and goes from 1 to 10000000, which is about 3.5 minutes at 48000 Hz. That is also the limit for all delays of a patch together.
 - The delay is emptied whenever a [zbuf](#createzbuf) goes back to its initial value. What is said there about names and about tiny values, infinities and NaN goes for delays as well.
 - It is not a number itself, so `late` without `.read(time)` is an error.
+
+### `createTimer`
+
+`createTimer()`
+
+Creates a [timer](guide.md#timers), which counts the samples since a [trigger](guide.md#triggers).
+
+```c
+// Lets the input through for 100 ms, once per second.
+const timer = createTimer();
+timer.restart(timer.read() >= secToSamples(1) - 1);
+out[0] = in[0] * (timer.read() < msToSamples(100));
+```
+
+- `timer.read()` is a value. It gives 0 on the sample after a trigger, 1 on the next one, and so on. It can be used as often as needed.
+- Before the first trigger, it gives an infinity, which stands for "never". `timer.read() < 100` therefore does not hold yet, while `timer.read() >= 100` does.
+- `timer.restart(condition);` is a statement. It triggers on a sample where the condition holds, if it did not hold on the one before. Each timer can have one such statement only.
+- Before the first sample, the condition counts as not holding. One that holds from the start triggers at once.
+- The condition is computed where the statement stands, but `read` gives the same value before and after it.
+- The timer waits for its first trigger again whenever a [zbuf](#createzbuf) goes back to its initial value.
+- It is not a number itself, so `timer` without `.read()` is an error. `restart` is not taken by the language either, like [`read` and `write`](#createzbuf).

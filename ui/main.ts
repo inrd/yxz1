@@ -133,7 +133,7 @@ async function main(): Promise<void> {
 
   /**
    * Swaps in the patch in the editor. Keeps the old one if there are errors, or if
-   * the new one is the same, because a swap restarts the zbufs and delays.
+   * the new one is the same, because a swap restarts the zbufs, delays and timers.
    */
   async function compileCode(): Promise<void> {
     clearTimeout(compileTimer)

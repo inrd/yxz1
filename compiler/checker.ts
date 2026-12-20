@@ -3,6 +3,7 @@ import { translateCos, translateSin } from '../runtime/sine'
 import { evaluateConstant, isFixed } from './constants'
 import { createError, createWarning, hasErrors, type Diagnostic, type Span } from './diagnostics'
 import {
+  choose,
   combine,
   createConstant,
   createUnary,
@@ -96,6 +97,7 @@ const creators = new Map([
   ['createParam', 'const gain = createParam(0, 1, 0.5);'],
   ['createZbuf', 'const z = createZbuf();'],
   ['createDelay', 'const echo = createDelay(secToSamples(1));'],
+  ['createTimer', 'const timer = createTimer();'],
 ])
 
 /** The names that a patch cannot declare. */
@@ -133,8 +135,28 @@ interface Delay {
   isWritten: boolean
 }
 
+/** Counts the samples since a condition last started to hold. */
+interface Timer {
+  kind: 'timer'
+  name: string
+  /** Holds the time that `read` gives. */
+  time: number
+  /** Holds the condition of the previous sample. */
+  previous: number
+  isRead: boolean
+  /** Whether it has a `restart`. */
+  isWritten: boolean
+}
+
 /** What keeps values from one sample to the next, and is used through its methods. */
-type Store = Zbuf | Delay
+type Store = Zbuf | Delay | Timer
+
+/** The method that changes each kind of store, and how messages tell that. */
+const writers = {
+  zbuf: { method: 'write', done: 'written', expected: 'one value', example: '1' },
+  delay: { method: 'write', done: 'written', expected: 'one value', example: '1' },
+  timer: { method: 'restart', done: 'restarted', expected: 'one value, the condition', example: 'in[0] > 0.5' },
+} as const
 
 interface Variable {
   keyword: Declaration['keyword']
@@ -194,7 +216,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
     if (!checkedIndex) return null
     const channel = evaluateConstant(checkedIndex)
     if (channel === null) {
-      report('A channel has to be constant, so it cannot depend on inputs, params, zbufs, delays, the sample rate or "let" variables', index.span)
+      report('A channel has to be constant, so it cannot depend on inputs, params, zbufs, delays, timers, the sample rate or "let" variables', index.span)
       return null
     }
     if (!Number.isInteger(channel) || channel < 0 || channel >= maxChannels) {
@@ -232,8 +254,9 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
     }
     if (isStore(variable?.content)) {
       const { kind, name } = variable.content
-      const example = operator && kind === 'zbuf' ? `${name}.read() ${operator} 1` : '1'
-      report(`"${name}" is a ${kind}, so it cannot be assigned, only written, as in "${name}.write(${example});"`, target.span)
+      const { method, done, example } = writers[kind]
+      const value = operator && kind === 'zbuf' ? `${name}.read() ${operator} 1` : example
+      report(`"${name}" is a ${kind}, so it cannot be assigned, only ${done}, as in "${name}.${method}(${value});"`, target.span)
       return null
     }
     if (variable?.keyword === 'const') {
@@ -264,6 +287,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
     if (value.kind === 'call' && value.name === 'createParam') return checkParam(name, value)
     if (value.kind === 'call' && value.name === 'createZbuf') return checkZbuf(name, value)
     if (value.kind === 'call' && value.name === 'createDelay') return checkDelay(name, value)
+    if (value.kind === 'call' && value.name === 'createTimer') return checkTimer(name, value)
     const checkedValue = checkExpression(value)
     return checkedValue && createContent(keyword, checkedValue)
   }
@@ -297,7 +321,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
     const maximum = createFixed(checked)
     if (!maximum) {
       report(
-        'The maximum of a delay has to be fixed once the patch starts, so it cannot depend on inputs, params, zbufs, delays or "let" variables',
+        'The maximum of a delay has to be fixed once the patch starts, so it cannot depend on inputs, params, zbufs, delays, timers or "let" variables',
         argument.span,
       )
       return null
@@ -317,6 +341,20 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
     delays.push({ type: 'sample', maximum })
     delayNames.push(name)
     return { kind: 'delay', name, delay, maximum, isRead: false, isWritten: false }
+  }
+
+  /** Null if there was an error. */
+  function checkTimer(name: string, { args, span }: Call): Timer | null {
+    if (args.length > 0) {
+      report(`"createTimer" takes no values, as in "${creators.get('createTimer')}"`, span)
+      args.forEach(checkExpression)
+      return null
+    }
+    const time = states.length
+    const previous = time + 1
+    // Infinity stands for "never", and stays the same when samples are added.
+    states.push({ type: 'sample', initial: Infinity }, { type: 'sample', initial: 0 })
+    return { kind: 'timer', name, time, previous, isRead: false, isWritten: false }
   }
 
   /** Null if there was an error. */
@@ -353,7 +391,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
     const value = evaluateConstant(checked)
     if (value === null) {
       report(
-        `A value for "${creator}" has to be constant, so it cannot depend on inputs, params, zbufs, delays, the sample rate or "let" variables`,
+        `A value for "${creator}" has to be constant, so it cannot depend on inputs, params, zbufs, delays, timers, the sample rate or "let" variables`,
         expression.span,
       )
       return null
@@ -478,7 +516,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
         const condition = checkExpression(expression.condition)
         const whenTrue = checkExpression(expression.whenTrue)
         const whenFalse = checkExpression(expression.whenFalse)
-        return condition && whenTrue && whenFalse && { kind: 'select', type: 'sample', condition, whenTrue, whenFalse }
+        return condition && whenTrue && whenFalse && choose(condition, whenTrue, whenFalse)
       }
     }
   }
@@ -516,14 +554,15 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
     const { method, args, span } = call
     const store = checkReceiver(call)
     const count = store?.kind === 'delay' ? 1 : 0
-    if (store && method === 'write') {
-      report(`"${store.name}.write" gives no value, so it has to be a statement of its own`, span)
+    if (store && method !== 'read') {
+      report(`"${store.name}.${method}" gives no value, so it has to be a statement of its own`, span)
     } else if (store && args.length !== count) {
       const expected = count === 1 ? 'one value, the time in samples' : 'no values'
       report(`"${store.name}.read" takes ${expected}, as in "${getReadExample(store)}"`, span)
     } else if (store) {
       store.isRead = true
-      if (store.kind === 'zbuf') return { kind: 'state', type: 'sample', state: store.state }
+      if (store.kind === 'zbuf') return createStateRead(store.state)
+      if (store.kind === 'timer') return createStateRead(store.time)
       const time = checkExpression(args[0]!)
       return time && translateDelayRead(store, time, shareValue)
     }
@@ -547,31 +586,48 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
     if (store && method === 'read') {
       report(`"${store.name}.read" has no effect as a statement, only as a value, as in "out[0] = ${getReadExample(store)};"`, span)
     } else if (store && args.length !== 1) {
-      report(`"${store.name}.write" takes one value, as in "${store.name}.write(1);"`, span)
+      const { expected, example } = writers[store.kind]
+      report(`"${store.name}.${method}" takes ${expected}, as in "${store.name}.${method}(${example});"`, span)
     } else if (store?.isWritten) {
-      report(`"${store.name}" is already written, and a ${store.kind} can only be written once`, span)
+      // A timer restarts again and again, so "only once" would be wrong there.
+      const problem =
+        store.kind === 'timer'
+          ? 'already has a "restart", and a timer can only have one'
+          : `is already written, and a ${store.kind} can only be written once`
+      report(`"${store.name}" ${problem}`, span)
     }
     const [value] = args.map(checkExpression)
     if (!store) return
     store.isWritten = true
     if (!value) return
     // Computed here, because the variables in it can change later, but not stored until the end of the sample.
-    const written = createLocal(flush(value))
-    stateUpdates.push(
-      store.kind === 'zbuf'
-        ? { kind: 'setState', state: store.state, value: written }
-        : { kind: 'writeDelay', delay: store.delay, value: written },
-    )
+    // A condition is not flushed, because tiny values hold as well.
+    const written = createLocal(store.kind === 'timer' ? value : flush(value))
+    switch (store.kind) {
+      case 'zbuf':
+        stateUpdates.push({ kind: 'setState', state: store.state, value: written })
+        break
+      case 'delay':
+        stateUpdates.push({ kind: 'writeDelay', delay: store.delay, value: written })
+        break
+      case 'timer':
+        stateUpdates.push(
+          { kind: 'setState', state: store.time, value: translateTimerUpdate(store, written) },
+          { kind: 'setState', state: store.previous, value: written },
+        )
+    }
   }
 
-  /** The zbuf or delay whose `read` or `write` is called. Null if there was an error. */
+  /** The zbuf, delay or timer whose method is called. Null if there was an error. */
   function checkReceiver({ receiver, method, methodSpan }: MethodCall): Store | null {
     const store = receiver.kind === 'reference' ? checkStoreReference(receiver) : null
     if (receiver.kind !== 'reference' && checkExpression(receiver)) {
-      report('Only a zbuf or a delay has methods', receiver.span)
+      report('Only a zbuf, a delay or a timer has methods', receiver.span)
     }
-    if (store && method !== 'read' && method !== 'write') {
-      report(`Unknown method "${method}". A ${store.kind} has "read" and "write"`, methodSpan)
+    if (!store) return null
+    const writer = writers[store.kind].method
+    if (method !== 'read' && method !== writer) {
+      report(`Unknown method "${method}". A ${store.kind} has "read" and "${writer}"`, methodSpan)
       return null
     }
     return store
@@ -583,7 +639,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
     const isLanguageName = languageNames.has(name)
     const content = isLanguageName ? null : checkVariable(reference)?.content
     if (isStore(content)) return content
-    if (isLanguageName || content) report(`"${name}" is not a zbuf or a delay, so it has no methods`, span)
+    if (isLanguageName || content) report(`"${name}" is not a zbuf, a delay or a timer, so it has no methods`, span)
     return null
   }
 
@@ -600,8 +656,9 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
   function findMissingUse(name: string): string | null {
     const content = variables.get(name)?.content
     if (!isStore(content)) return readNames.has(name) ? null : 'never read'
-    if (!content.isRead) return content.isWritten ? 'never read' : 'never read or written'
-    return content.isWritten ? null : `never written, so reading it always gives ${content.kind === 'zbuf' ? content.initial : 0}`
+    const { done } = writers[content.kind]
+    if (!content.isRead) return content.isWritten ? 'never read' : `never read or ${done}`
+    return content.isWritten ? null : `never ${done}, so reading it always gives ${getInitialValue(content)}`
   }
 
   function checkRead(reference: Reference): IrExpression | null {
@@ -636,8 +693,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
     const content = checkVariable(reference)?.content ?? null
     if (!isStore(content)) return content
     const { name, kind } = content
-    const hint = kind === 'zbuf' ? 'Its value is' : 'Read it at a time in samples, as in'
-    report(`"${name}" is a ${kind}, not a number. ${hint} "${getReadExample(content)}"`, reference.span)
+    report(`"${name}" is a ${kind}, not a number. ${readHints[kind]} "${getReadExample(content)}"`, reference.span)
     return null
   }
 
@@ -664,11 +720,44 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
 }
 
 function isStore(content: Variable['content'] | undefined): content is Store {
-  return content?.kind === 'zbuf' || content?.kind === 'delay'
+  return content?.kind === 'zbuf' || content?.kind === 'delay' || content?.kind === 'timer'
 }
 
+/** How messages introduce the example of a read. */
+const readHints = {
+  zbuf: 'Its value is',
+  delay: 'Read it at a time in samples, as in',
+  timer: 'Its time in samples is',
+} as const
+
 function getReadExample({ kind, name }: Store): string {
-  return kind === 'zbuf' ? `${name}.read()` : `${name}.read(100)`
+  return kind === 'delay' ? `${name}.read(100)` : `${name}.read()`
+}
+
+/** What reading a store gives as long as nothing has changed it. */
+function getInitialValue(store: Store): number {
+  switch (store.kind) {
+    case 'zbuf':
+      return store.initial
+    case 'delay':
+      return 0
+    case 'timer':
+      return Infinity
+  }
+}
+
+function createStateRead(state: number): IrExpression {
+  return { kind: 'state', type: 'sample', state }
+}
+
+/** The time on the next sample: 0 if the condition holds now and did not on the previous sample, otherwise one more. */
+function translateTimerUpdate({ time, previous }: Timer, condition: IrExpression): IrExpression {
+  const didNotHold = combine('equal', createStateRead(previous), createConstant(0))
+  return choose(
+    combine('and', condition, didNotHold),
+    createConstant(0),
+    combine('add', createStateRead(time), createConstant(1)),
+  )
 }
 
 /**
@@ -684,13 +773,7 @@ function translateDelayRead({ delay, maximum }: Delay, time: IrExpression, share
   if (evaluateConstant(fraction) === 0) return readAt(whole)
   const value = share(readAt(whole))
   const next = readAt(combine('add', whole, createConstant(1)))
-  return {
-    kind: 'select',
-    type: 'sample',
-    condition: combine('equal', fraction, createConstant(0)),
-    whenTrue: value,
-    whenFalse: translateLerp([value, next, fraction], share),
-  }
+  return choose(combine('equal', fraction, createConstant(0)), value, translateLerp([value, next, fraction], share))
 }
 
 function createUnaryFunction(kind: IrUnaryOperation, example: string): LanguageFunction {
