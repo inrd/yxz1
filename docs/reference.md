@@ -2,7 +2,7 @@
 
 Every name that is part of the language. None of them can be declared as a variable. The [guide](guide.md) explains how they work together.
 
-To open the entry of a name from the editor, press F1 with the cursor on it, or click it with Ctrl held (Cmd on a Mac).
+To open the entry of a name from the editor, press F1 with the cursor on it, or click it with Ctrl held (Cmd on a Mac). Shift+F1 leads to the index of all names, and to the field that filters them.
 
 ## Inputs and outputs
 

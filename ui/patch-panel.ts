@@ -1,4 +1,5 @@
 import { initialCode } from './initial-code'
+import { findNext } from './list-keys'
 import { setUpNotice } from './notice'
 import { exportAll, exportPatch, importFile, type PatchFile } from './patch-files'
 import { defaultName, type PatchLibrary, type SavedPatch } from './patch-library'
@@ -311,23 +312,6 @@ export function setUpPatchPanel(
   show(load('open.patches') === 'true')
   if (isOverlay()) show(false)
   return update
-}
-
-/** Where a key leads to in a vertical list. */
-function findNext(items: readonly HTMLElement[], current: HTMLElement, key: string, wraps = false): HTMLElement | undefined {
-  const index = items.indexOf(current)
-  switch (key) {
-    case 'ArrowDown':
-      return items[index + 1] ?? (wraps ? items[0] : undefined)
-    case 'ArrowUp':
-      return items[index - 1] ?? (wraps ? items.at(-1) : undefined)
-    case 'Home':
-      return items[0]
-    case 'End':
-      return items.at(-1)
-    default:
-      return undefined
-  }
 }
 
 function downloadFile({ name, text }: PatchFile, type: string): void {

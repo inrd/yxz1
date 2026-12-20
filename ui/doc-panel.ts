@@ -1,6 +1,9 @@
 import { highlightCode } from '@lezer/highlight'
-import guide from '../docs/guide.md'
-import reference from '../docs/reference.md'
+import guide, { headings as guideHeadings } from '../docs/guide.md'
+import reference, { headings as referenceHeadings } from '../docs/reference.md'
+import type { DocHeading } from './doc-heading'
+import { createDocIndex } from './doc-index'
+import { setUpIndexPage } from './doc-index-page'
 import { getEntryId } from './doc-lookup'
 import { highlightStyle, language } from './language'
 import { setUpSection } from './section'
@@ -11,10 +14,32 @@ export interface DocPanel {
   open: (name: string | null) => void
 }
 
+interface DocPage extends Page {
+  /** The part that scrolls. */
+  scroller: HTMLElement
+}
+
+/** Where one was in the docs. The history keeps it for the way back. */
+interface Place {
+  /** The id of the page. */
+  docPage: string
+  scrollTop: number
+  /** The index of the link that led away, among those of the page. */
+  link: number
+}
+
 /** Fills the section with the pages of the docs and a tab for each, and makes it open and close. */
 export function setUpDocPanel(element: HTMLElement): DocPanel {
-  const pages = [createPage('Guide', guide), createPage('Reference', reference)]
+  const indexPage = createPage('Index')
+  const index = setUpIndexPage(indexPage.content, createDocIndex(referenceHeadings, guideHeadings))
+  const pages: DocPage[] = [
+    { ...indexPage, scroller: indexPage.content.querySelector<HTMLElement>('.doc-index')! },
+    createTextPage('Guide', guide, guideHeadings),
+    createTextPage('Reference', reference, referenceHeadings),
+  ]
   const section = setUpSection(element)
+  /** What had the focus before the filter got it from elsewhere. */
+  let focusBefore: HTMLElement | null = null
 
   const tabs = element.querySelector<HTMLElement>('#docs-tabs')!
   tabs.append(...pages.map(({ tab }) => tab))
@@ -32,15 +57,63 @@ export function setUpDocPanel(element: HTMLElement): DocPanel {
     element.scrollIntoView({ block: 'nearest' })
   }
 
+  /** Goes back to a place that a link led away from. */
+  function returnTo({ docPage, scrollTop, link }: Place): void {
+    const page = pages.find(({ content }) => content.id === docPage)
+    if (!page) return
+    select(page)
+    page.scroller.scrollTop = scrollTop
+    // Unless the focus is elsewhere, such as in the editor.
+    if (document.activeElement === document.body || element.contains(document.activeElement)) {
+      page.scroller.querySelectorAll('a')[link]?.focus({ preventScroll: true })
+    }
+    showTop()
+  }
+
   section.content.addEventListener('click', ({ target }) => {
     const link = target instanceof Element ? target.closest('a') : null
-    if (!link) return
+    const page = pages.find(({ content }) => content.contains(link))
+    if (!link || !page) return
+    const { scroller } = page
+    const place: Place = {
+      docPage: page.content.id,
+      scrollTop: scroller.scrollTop,
+      link: Array.from(scroller.querySelectorAll('a')).indexOf(link),
+    }
+    history.replaceState(place, '')
     // The browser scrolls to it afterwards.
     selectPageOf(document.getElementById(link.hash.slice(1)))
     requestAnimationFrame(showTop)
   })
-  // For the back and forward buttons.
-  addEventListener('hashchange', () => selectPageOf(document.getElementById(location.hash.slice(1))))
+  // For the back and forward buttons. A new entry of the history has no place yet.
+  window.addEventListener('hashchange', () => {
+    const place = history.state as Place | null
+    if (place?.docPage !== undefined) returnTo(place)
+    else selectPageOf(document.getElementById(location.hash.slice(1)))
+  })
+
+  /** Opens the section at the index, with the cursor in its filter. */
+  function search(): void {
+    const focused = document.activeElement
+    if (focused instanceof HTMLElement && !element.contains(focused)) focusBefore = focused
+    section.open()
+    select(pages[0]!)
+    index.focusFilter()
+    showTop()
+  }
+
+  element.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || event.isComposing) return
+    event.preventDefault()
+    if (!pages[0]!.content.hidden && index.clearFilter()) return
+    focusBefore?.focus()
+    focusBefore = null
+  })
+  window.addEventListener('keydown', (event) => {
+    if (event.key !== 'F1' || !event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) return
+    event.preventDefault()
+    search()
+  })
 
   return {
     open(name) {
@@ -55,7 +128,7 @@ export function setUpDocPanel(element: HTMLElement): DocPanel {
   }
 }
 
-function createPage(title: string, html: string): Page {
+function createPage(title: string): Page {
   const id = `docs-${title.toLowerCase()}`
   const tab = document.createElement('button')
   tab.role = 'tab'
@@ -66,9 +139,19 @@ function createPage(title: string, html: string): Page {
   content.role = 'tabpanel'
   content.id = id
   content.setAttribute('aria-labelledby', tab.id)
-  content.innerHTML = html
-  for (const code of content.querySelectorAll<HTMLElement>('pre code')) highlight(code)
   return { tab, content }
+}
+
+function createTextPage(title: string, html: string, headings: readonly DocHeading[]): DocPage {
+  const page = createPage(title)
+  const text = document.createElement('div')
+  text.className = 'doc-text'
+  text.innerHTML = html
+  for (const code of text.querySelectorAll<HTMLElement>('pre code')) highlight(code)
+  // So that links move the focus to them, and Tab goes on from there.
+  for (const { id } of headings) text.querySelector<HTMLElement>(`#${id}`)!.tabIndex = -1
+  page.content.append(text)
+  return { ...page, scroller: text }
 }
 
 /** Colors an example like the editor does, which also adds the styles for it to the page. */
