@@ -817,13 +817,17 @@ input[type='checkbox'] {
   min-width: 0;
 }
 
+/* The bar above what scrolls. */
+:is(.doc-filter, .doc-contents-toggle) {
+  flex: none;
+  border-bottom: 1px solid var(--edge);
+}
+
 /* The index: as many columns as there is room for. */
 
 .doc-filter {
-  flex: none;
   position: relative;
   padding: 4px;
-  border-bottom: 1px solid var(--edge);
 }
 
 .doc-filter > input {
@@ -892,12 +896,12 @@ input[type='checkbox'] {
 }
 
 /* With a filter, Enter opens the first one. */
-.doc-index a:hover,
+:is(.doc-index a, .doc-contents a):hover,
 .doc-index.filtered li:first-child > a {
   background: #ffffff14;
 }
 
-.doc-index a:focus-visible {
+:is(.doc-index, .doc-contents) a:focus-visible {
   outline-offset: -2px;
 }
 
@@ -919,6 +923,52 @@ input[type='checkbox'] {
 
 .doc-topic + span {
   color: var(--text-dim);
+}
+
+/* The bar with the current section, and the list of all sections that covers the text. */
+
+.doc-contents-toggle {
+  height: 25px;
+  padding: 0 var(--inset);
+  border-radius: 0;
+  font-weight: normal;
+}
+
+.doc-current {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-dim);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.doc-contents {
+  position: absolute;
+  z-index: 1;
+  inset: 25px 0 0;
+  padding: 8px 4px;
+  overflow: auto;
+  background: var(--chassis-dark);
+}
+
+.doc-contents a {
+  display: block;
+  padding: 2px 8px;
+  border-radius: 3px;
+  color: var(--text);
+  text-decoration: none;
+}
+
+.doc-contents .level-3 {
+  padding-left: 24px;
+  color: var(--text-dim);
+}
+
+.doc-contents [aria-current] {
+  background: #14171d80;
+  box-shadow: inset 3px 0 var(--accent);
+  color: var(--accent);
 }
 
 /* The text. Each page scrolls on its own, so that it keeps its place while another one is shown. */

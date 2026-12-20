@@ -1,6 +1,7 @@
 import { highlightCode } from '@lezer/highlight'
 import guide, { headings as guideHeadings } from '../docs/guide.md'
 import reference, { headings as referenceHeadings } from '../docs/reference.md'
+import { setUpDocContents, type DocContents } from './doc-contents'
 import type { DocHeading } from './doc-heading'
 import { createDocIndex } from './doc-index'
 import { setUpIndexPage } from './doc-index-page'
@@ -17,6 +18,7 @@ export interface DocPanel {
 interface DocPage extends Page {
   /** The part that scrolls. */
   scroller: HTMLElement
+  contents?: DocContents
 }
 
 /** Where one was in the docs. The history keeps it for the way back. */
@@ -49,7 +51,10 @@ export function setUpDocPanel(element: HTMLElement): DocPanel {
   /** Selects the page that contains a heading, so that it can be scrolled to. */
   function selectPageOf(target: HTMLElement | null): void {
     const page = pages.find(({ content }) => content.contains(target))
-    if (page) select(page)
+    if (!page) return
+    select(page)
+    page.contents?.close()
+    page.contents?.follow(target!)
   }
 
   /** Scrolling to a heading also moves the side pane, which may hide the top of the section. */
@@ -62,6 +67,7 @@ export function setUpDocPanel(element: HTMLElement): DocPanel {
     const page = pages.find(({ content }) => content.id === docPage)
     if (!page) return
     select(page)
+    page.contents?.close()
     page.scroller.scrollTop = scrollTop
     // Unless the focus is elsewhere, such as in the editor.
     if (document.activeElement === document.body || element.contains(document.activeElement)) {
@@ -105,6 +111,7 @@ export function setUpDocPanel(element: HTMLElement): DocPanel {
   element.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape' || event.isComposing) return
     event.preventDefault()
+    if (pages.some(({ contents }) => contents?.close())) return
     if (!pages[0]!.content.hidden && index.clearFilter()) return
     focusBefore?.focus()
     focusBefore = null
@@ -151,7 +158,7 @@ function createTextPage(title: string, html: string, headings: readonly DocHeadi
   // So that links move the focus to them, and Tab goes on from there.
   for (const { id } of headings) text.querySelector<HTMLElement>(`#${id}`)!.tabIndex = -1
   page.content.append(text)
-  return { ...page, scroller: text }
+  return { ...page, scroller: text, contents: setUpDocContents(page.content, text, headings) }
 }
 
 /** Colors an example like the editor does, which also adds the styles for it to the page. */
