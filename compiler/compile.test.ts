@@ -117,6 +117,27 @@ describe('a compiled patch', () => {
     ])
   })
 
+  test('computes fract, upwards from the next lower whole number', () => {
+    const fract = (x: number) => x - Math.floor(x)
+    expect(run('out[0] = fract(in[0] * 3); out[1] = fract(fract(in[0]) + in[1]);')).toEqual([
+      Array.from(left, (sample) => fract(sample * 3)),
+      Array.from(left, (sample, i) => fract(fract(sample) + right[i]!)),
+    ])
+    expect(run('out[0] = fract(2.75); out[1] = fract(-0.25); out[2] = fract(-3); out[3] = fract(1 / 0);')).toEqual([
+      constant(0.75),
+      constant(0.75),
+      constant(0),
+      constant(NaN),
+    ])
+  })
+
+  test('computes a call from the variables as they are at that point', () => {
+    expect(run('let a = in[0]; a = fract(a + 1.5); out[0] = a; a = fract(a); out[1] = a;')).toEqual([
+      Array.from(left, (sample) => sample + 1.5 - Math.floor(sample + 1.5)),
+      Array.from(left, (sample) => sample + 1.5 - Math.floor(sample + 1.5)),
+    ])
+  })
+
   test('recomputes variables on every sample', () => {
     expect(run('let a = in[0] * 2;\nlet b = a + 1;\na = a * b;\nout[0] = a;\na = 0;\nout[1] = b - a;')).toEqual([
       Array.from(left, (sample) => sample * 2 * (sample * 2 + 1)),
@@ -140,6 +161,7 @@ describe('a compiled patch', () => {
       for (const values of ['1, 2', '0, -0', '-0, 0', '0 / 0, 1', '1, 0 / 0', '1 / 0, -1 / 0']) expressions.push(`${name}(${values})`)
     }
     for (const values of ['3, 1, 2', '0, 1, 2', '0, 2, 1', '-0, 0, 1', '0 / 0, 1, 2', '1, 0, 0 / 0']) expressions.push(`clamp(${values})`)
+    for (const value of ['2.75', '-0.25', '-0', '1 / 0', '0 / 0']) expressions.push(`fract(${value})`)
     for (const expression of expressions) {
       const computed = run(`out[0] = ${expression};`)
       expect(run(`const a = ${expression}; out[0] = a;`)).toEqual(computed)
@@ -521,7 +543,7 @@ test('a triangle oscillator with clipped peaks gives what a direct computation d
     const phase = createZbuf();
 
     const next = phase.read() + frequency / samplerate;
-    phase.write(next - floor(next));
+    phase.write(fract(next));
 
     const triangle = 1 - 4 * abs(phase.read() - 0.5);
     out[0] = clamp(triangle, -0.5, 0.5) * 0.3;`
@@ -588,7 +610,7 @@ describe('errors', () => {
   })
 
   test('never throw, whatever the source', () => {
-    const pieces = ['out', 'in', '[', ']', '0', '31', '1e999', '=', '*', '+', '-', '/', '(', ')', ',', 'let', 'const', 'a', 'pi', 'samplerate', 'createParam', 'createParam(0, 1, 0)', 'createZbuf', 'createZbuf()', 'createZbuf(1)', 'abs', 'abs(', 'floor(1.5)', 'min(', 'max(1, 2)', 'clamp(', 'clamp(1, 2, 3)', '.', 'a.read()', 'a.write(', ';', '\n', '//', '\ud800', '🎵', ' ']
+    const pieces = ['out', 'in', '[', ']', '0', '31', '1e999', '=', '*', '+', '-', '/', '(', ')', ',', 'let', 'const', 'a', 'pi', 'samplerate', 'createParam', 'createParam(0, 1, 0)', 'createZbuf', 'createZbuf()', 'createZbuf(1)', 'abs', 'abs(', 'floor(1.5)', 'min(', 'max(1, 2)', 'clamp(', 'clamp(1, 2, 3)', 'fract(', '.', 'a.read()', 'a.write(', ';', '\n', '//', '\ud800', '🎵', ' ']
     let seed = 1
     for (let i = 0; i < 20000; i++) {
       let source = ''

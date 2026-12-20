@@ -222,6 +222,23 @@ test('translates a call of clamp to min and max', () => {
   })
 })
 
+test.each([
+  ['fract(in[0] * 2)', 1],
+  ['fract(in[0])', 0],
+  ['fract(2.5)', 0],
+])('computes what %s uses more than once ahead of the statement', (expression, count) => {
+  const { ir, diagnostics } = checkSource(`out[0] = ${expression};`)
+  expect(diagnostics).toEqual([])
+  expect(ir.locals.length).toBe(count)
+  expect(ir.body.map(({ kind }) => kind)).toEqual([...Array<'setLocal'>(count).fill('setLocal'), 'setOutput'])
+})
+
+test('treats a call of fract with a constant value as a constant expression', () => {
+  const { ir, diagnostics } = checkSource('out[fract(2.5) * 4] = in[fract(1.5) * 4];')
+  expect(diagnostics).toEqual([])
+  expect(ir.channels).toEqual({ inputs: 3, outputs: 3 })
+})
+
 test('treats a call with constant values as a constant expression', () => {
   const { ir, diagnostics } = checkSource(`
     const two = floor(abs(-2.5));
@@ -321,6 +338,8 @@ describe('errors', () => {
     ['clamp(1, 2, 3);', 'error 1:1 [clamp(1, 2, 3)] "clamp" has no effect as a statement, only as a value, as in "out[0] = clamp(in[0], -0.5, 0.5);"'],
     ['let clamp = 1;', 'error 1:5 [clamp] "clamp" is part of the language, so it cannot be declared'],
     ['out[clamp(1, 0, in[0])] = 1;', 'error 1:5 [clamp(1, 0, in[0])] A channel has to be constant, so it cannot depend on inputs, params, zbufs, "samplerate" or "let" variables'],
+    ['out[0] = fract(1, 2);', 'error 1:10 [fract(1, 2)] "fract" takes one value, as in "fract(in[0])"'],
+    ['out[fract(in[0])] = 1;', 'error 1:5 [fract(in[0])] A channel has to be constant, so it cannot depend on inputs, params, zbufs, "samplerate" or "let" variables'],
     ['out[0] = abs;', 'error 1:10 [abs] "abs" has to be called, as in "abs(in[0])"'],
     ['out[0] = 2 * abs[0];', 'error 1:14 [abs[0]] "abs" has to be called, as in "abs(in[0])"'],
     ['abs(1);', 'error 1:1 [abs(1)] "abs" has no effect as a statement, only as a value, as in "out[0] = abs(in[0]);"'],

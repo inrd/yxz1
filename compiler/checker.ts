@@ -24,9 +24,12 @@ interface LanguageFunction {
   /** How many values it takes. */
   count: 1 | 2 | 3
   example: string
-  /** Translates a call with that many values. */
-  translate: (values: IrExpression[]) => IrExpression
+  /** Translates a call with that many values. One that the result uses more than once has to go through `share`. */
+  translate: (values: IrExpression[], share: Share) => IrExpression
 }
+
+/** Gives an expression for the same value that can be used any number of times, so that it is computed once. */
+type Share = (value: IrExpression) => IrExpression
 
 /** How messages tell the number of values. */
 const countNames = { 1: 'one value', 2: 'two values', 3: 'three values' } as const
@@ -38,6 +41,7 @@ const languageFunctions = new Map<string, LanguageFunction>([
   ['min', createBinaryFunction('min', 'min(in[0], 0.5)')],
   ['max', createBinaryFunction('max', 'max(in[0], -0.5)')],
   ['clamp', { count: 3, example: 'clamp(in[0], -0.5, 0.5)', translate: translateClamp }],
+  ['fract', { count: 1, example: 'fract(in[0])', translate: translateFract }],
 ])
 
 /** What creates something when the patch starts, with an example of each. */
@@ -252,6 +256,14 @@ export function check(program: Program, diagnostics: Diagnostic[]): IrPatch {
     return constant === null ? createLocal(value) : { kind: 'constant', type: 'sample', value: constant }
   }
 
+  /** Only for use within the current statement, because a variable or param is given as it is. */
+  function shareValue(value: IrExpression): IrExpression {
+    const constant = evaluateConstant(value)
+    if (constant !== null) return { kind: 'constant', type: 'sample', value: constant }
+    const isComputed = 'operand' in value || 'left' in value
+    return isComputed ? createLocal(value) : value
+  }
+
   /** Computes a value at this point of the patch, for later use. */
   function createLocal(value: IrExpression): NumberContent {
     const local = locals.length
@@ -322,7 +334,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): IrPatch {
     const hasRightCount = args.length === count
     if (!hasRightCount) report(`"${name}" takes ${countNames[count]}, as in "${example}"`, span)
     const values = args.map(checkExpression)
-    return hasRightCount && values.every((value) => value !== null) ? translate(values) : null
+    return hasRightCount && values.every((value) => value !== null) ? translate(values, shareValue) : null
   }
 
   /** Reports a call of something that is not a function. */
@@ -482,13 +494,22 @@ function createUnaryFunction(kind: IrUnaryOperation, example: string): LanguageF
 }
 
 function createBinaryFunction(kind: IrBinaryOperation, example: string): LanguageFunction {
-  return { count: 2, example, translate: ([left, right]) => ({ kind, type: 'sample', left: left!, right: right! }) }
+  return { count: 2, example, translate: ([left, right]) => combine(kind, left!, right!) }
 }
 
 /** With limits in the wrong order, the maximum wins. */
 function translateClamp([value, minimum, maximum]: IrExpression[]): IrExpression {
-  const raised: IrExpression = { kind: 'max', type: 'sample', left: value!, right: minimum! }
-  return { kind: 'min', type: 'sample', left: raised, right: maximum! }
+  return combine('min', combine('max', value!, minimum!), maximum!)
+}
+
+/** What is left above the next lower whole number, also for negative values. */
+function translateFract([value]: IrExpression[], share: Share): IrExpression {
+  const shared = share(value!)
+  return combine('subtract', shared, { kind: 'floor', type: 'sample', operand: shared })
+}
+
+function combine(kind: IrBinaryOperation, left: IrExpression, right: IrExpression): IrExpression {
+  return { kind, type: 'sample', left, right }
 }
 
 const silence: IrExpression = { kind: 'constant', type: 'sample', value: 0 }

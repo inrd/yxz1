@@ -140,7 +140,23 @@ out[0] = floor(in[0] * 10) / 10;
 ```
 
 - Negative numbers are rounded down as well, away from 0: `floor(-1.5)` is `-2`.
-- If `x` is not negative, `x - floor(x)` is its fraction, at least 0 and below 1. This keeps the phase of an [oscillator](guide.md#a-triangle-oscillator) in its range.
+- What is left above it is [`fract(x)`](#fract).
+
+### `fract`
+
+`fract(x)`
+
+The fraction of `x`, from 0 up to 1. It is the same as `x - floor(x)`.
+
+```c
+// A sawtooth wave.
+const phase = createZbuf();
+phase.write(fract(phase.read() + 220 / samplerate));
+out[0] = (phase.read() - 0.5) * 0.3;
+```
+
+- It counts up from the next lower whole number, also for negative numbers: `fract(-0.25)` is `0.75`. The phase of an [oscillator](guide.md#a-triangle-oscillator) therefore stays in its range even with a negative frequency.
+- The result is below 1, except that rounding makes it exactly 1 if `x` is negative and extremely close to 0.
 
 ### `min`
 

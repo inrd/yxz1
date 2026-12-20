@@ -70,7 +70,7 @@ A statement can have up to 1000 operators, counting minus signs and pairs of par
 
 ## Functions
 
-A function computes a value from those in its parentheses. [`abs`](reference.md#abs), [`sqrt`](reference.md#sqrt) and [`floor`](reference.md#floor) take one value, [`min`](reference.md#min) and [`max`](reference.md#max) two and [`clamp`](reference.md#clamp) three, separated by commas. A call is a value itself, so it can be a part of an expression, or stand inside another call:
+A function computes a value from those in its parentheses. [`abs`](reference.md#abs), [`sqrt`](reference.md#sqrt), [`floor`](reference.md#floor) and [`fract`](reference.md#fract) take one value, [`min`](reference.md#min) and [`max`](reference.md#max) two and [`clamp`](reference.md#clamp) three, separated by commas. A call is a value itself, so it can be a part of an expression, or stand inside another call:
 
 ```c
 // The root of the input without its sign on the left, and the input rounded to steps of 0.1 on the right.
@@ -234,14 +234,14 @@ const frequency = createParam(20, 2000, 220);
 const phase = createZbuf();
 
 const next = phase.read() + frequency / samplerate;
-phase.write(next - floor(next));
+phase.write(fract(next));
 
 const triangle = 1 - 4 * abs(phase.read() - 0.5);
 out[0] = clamp(triangle, -0.5, 0.5) * 0.3;
 ```
 
 - `phase` tells how much of the current period is over, from 0 to 1. Each sample, it moves on by `frequency / samplerate`, the part of a period that a sample takes.
-- `next - floor(next)` is what `next` has after the decimal point. It takes `phase` back to the start when a period is complete.
+- `fract(next)` is what `next` has after the decimal point. It takes `phase` back to the start when a period is complete.
 - `abs(phase.read() - 0.5)` is the distance to the middle of the period, which falls from 0.5 to 0 and rises again. The rest of the line turns it into a wave from -1 to 1.
 - `clamp(triangle, -0.5, 0.5)` cuts off what is above 0.5 or below -0.5.
 
