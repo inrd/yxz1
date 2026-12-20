@@ -1,0 +1,115 @@
+import { writers } from '../compiler/checker/messages'
+import { curveName } from '../compiler/language-functions'
+import { languageNames } from '../compiler/language-names'
+import { tokenize, type Token } from '../compiler/lexer'
+import { parse } from '../compiler/parser'
+import type { Argument } from '../compiler/syntax'
+import { completeTokens, findPlace, findTypedName, type Place } from './cursor-place'
+import type { DocName } from './doc-index'
+import { findScope, isInFunction, isStore, listMembers, listVisibleNames, type Scope, type VisibleName } from './visible-names'
+
+export interface Suggestion {
+  name: string
+  /** A few words about it. */
+  detail: string
+  /** Its entry in the reference. Null for what the patch declares. */
+  entry: DocName | null
+}
+
+export interface Suggestions {
+  /** Where the typed part of the name starts, which a suggestion replaces. */
+  start: number
+  typed: string
+  isAfterDot: boolean
+  /** Whatever can stand there, also what does not start with the typed part. */
+  items: Suggestion[]
+}
+
+/**
+ * The names that can stand at an offset of the code: those of the language and of the patch. Leaves
+ * out what would be an error there, as far as that can be told, and is empty where a new name is declared.
+ * Null where no name can be, as in a comment or a number.
+ */
+export function findSuggestions(code: string, offset: number, languageEntries: readonly DocName[]): Suggestions | null {
+  const typedName = findTypedName(code, offset)
+  if (!typedName) return null
+  const { start, text: typed } = typedName
+  // What comes after cannot be used here anyway.
+  const tokens = tokenize(code.slice(0, start), []).slice(0, -1)
+  const place = findPlace(tokens)
+  const isAfterDot = place === 'after dot'
+  if (place === 'nothing') return { start, typed, isAfterDot, items: [] }
+  const scope = findScope(parse(completeTokens(tokens, start), []), start)
+  const items = isAfterDot ? suggestAfterDot(tokens, scope, languageEntries) : suggestNames(place, scope, languageEntries)
+  return { start, typed, isAfterDot, items }
+}
+
+function suggestNames(place: Place, scope: Scope, languageEntries: readonly DocName[]): Suggestion[] {
+  const own = listVisibleNames(scope)
+    // Declaring one that the language has is an error.
+    .filter((name) => !languageNames.has(name.name) && isOwnNameFor(place, name))
+    .map((name) => ({ name: name.name, detail: describe(name), entry: null }))
+  const entries = languageEntries.filter((entry) => isEntryFor(place, scope, entry))
+  return [...own, ...entries.map((entry) => ({ name: entry.name, detail: entry.description, entry }))]
+}
+
+function isOwnNameFor(place: Place, { kind }: VisibleName): boolean {
+  switch (place) {
+    case 'statement':
+      // Only what a statement can change.
+      return kind === 'let' || isStore(kind)
+    case 'member':
+      return !isStore(kind)
+    default:
+      return place !== 'header'
+  }
+}
+
+function isEntryFor(place: Place, scope: Scope, { name, kind }: DocName): boolean {
+  switch (kind) {
+    case 'keyword':
+      if (place === 'header') return name === 'let' || name === 'const'
+      if (place !== 'statement') return name === 'fn' && isValue(place)
+      if (name === 'return') return scope.body === 'function'
+      return name !== 'fn' || scope.body === null
+    case 'channel':
+      return !isInFunction(scope) && (name === 'out' ? place === 'statement' : isValue(place))
+    case 'creator':
+      return place === 'declared value' && (name !== 'createParam' || scope.body === null)
+    default:
+      return name === curveName ? place === 'level' : isValue(place)
+  }
+}
+
+function isValue(place: Place): boolean {
+  return place === 'value' || place === 'declared value' || place === 'level'
+}
+
+/** The methods or members of what is before the dot, which has to be a name, or one with members. */
+function suggestAfterDot(tokens: readonly Token[], scope: Scope, languageEntries: readonly DocName[]): Suggestion[] {
+  const path: string[] = []
+  let position = tokens.length
+  while (tokens[position - 1]?.text === '.') {
+    const token = tokens[position - 2]
+    if (token?.kind !== 'name') return []
+    path.unshift(token.text)
+    position -= 2
+  }
+  const owner = path.length === 1 ? listVisibleNames(scope).find(({ name }) => name === path[0]) : undefined
+  if (!owner || !isStore(owner.kind)) return listMembers(scope, path).map((name) => ({ name, detail: '', entry: null }))
+  const { kind, value } = owner
+  const entry = languageEntries.find(({ name }) => value?.kind === 'call' && name === value.name) ?? null
+  // What changes it gives no value, and reading it does nothing as a statement.
+  const method = findPlace(tokens.slice(0, position)) === 'statement' ? writers[kind].method : 'read'
+  return [{ name: method, detail: kind, entry }]
+}
+
+function describe({ kind, value }: VisibleName): string {
+  const isFunction = value?.kind === 'function' || value?.kind === 'functionExpression'
+  return isFunction ? `fn(${value.args.map(describeArgument).join(', ')})` : kind
+}
+
+function describeArgument(argument: Argument): string {
+  if (argument.kind === 'name') return argument.name
+  return `{ ${argument.options.map(({ name }) => name).join(', ')} }`
+}

@@ -28,7 +28,7 @@ Chromium is the primary target.
 - `runtime/`: math approximations, shared ABI definitions, and how controls map to the values of params.
 - `engine/`: AudioWorklet processor, module host, routing, ring buffers. The hand-written patches in `engine/patches/` are for tests only.
 - `ui/`: editor, scopes, sample library, patch manager.
-- `docs/`: the documentation, which the app shows in a panel. See [Docs](#docs) for what belongs to which page. The plugin in `scripts/markdown.ts` renders it at build time. The same plugin collects the data of the index of names: the first sentence of an entry is its description there, so it has to be short, and further search words stand below a heading in a comment, `<!-- search: ... -->`.
+- `docs/`: the documentation, which the app shows in a panel. See [Docs](#docs) for what belongs to which page. The plugin in `scripts/markdown.ts` renders it at build time. The same plugin collects the data of the index of names, which the editor uses too, for its suggestions: the first sentence of an entry is its description there, so it has to be short, and further search words stand below a heading in a comment, `<!-- search: ... -->`.
 
 `compiler/` and `engine/` must not depend on `ui/`.
 
@@ -79,7 +79,7 @@ Each patch has its own number of input and output channels, either of which can 
 - The IR has no objects, no lists and no symbols. The checker takes objects and lists apart, so that each member or item is a value of its own, and turns comparisons of symbols into numbers.
 - The IR has no functions. The checker inserts the body of a function at every call, with its own zbufs, delays and timers. Functions are values too, but only in the checker, which always knows which one a call means. It also checks each body once by itself, so that errors are reported there and not per call.
 - The IR has no loops. The checker writes the body out once per pass, and stops at the first pass with an error, so that it is reported once. `checker/growth.ts` limits how large calls and loops can make a patch.
-- The editor shows the compiler's own diagnostics. Do not add a second parser for linting.
+- The editor shows the compiler's own diagnostics. Do not add a second parser for linting. The suggestions use the lexer and the parser too: `ui/cursor-place.ts` closes what is open at the cursor, so that the parser can read it.
 - A change to the language updates `docs/` in the same commit.
 
 ## Cross-origin isolation

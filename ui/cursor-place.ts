@@ -1,0 +1,150 @@
+import { tokenPattern, type Token } from '../compiler/lexer'
+
+/**
+ * What can stand at a point of the code, as far as the tokens before it tell:
+ * - `statement`: a statement starts here.
+ * - `header`: the declaration in the parentheses of a loop.
+ * - `value`: any value.
+ * - `declared value`: a value that a declaration gives to its variable.
+ * - `level`: a level of `segments`, which is a value too.
+ * - `member`: a name in the braces of an object.
+ * - `after dot`: a method or a member.
+ * - `nothing`: no name that exists already, as in a declaration or after a value.
+ */
+export type Place = 'statement' | 'header' | 'value' | 'declared value' | 'level' | 'member' | 'after dot' | 'nothing'
+
+/** What an opening punctuator encloses. A question mark opens what is left of the colon. */
+type Enclosure = 'block' | 'header' | 'arguments' | 'levels' | 'object' | 'names' | 'parentheses' | 'brackets' | 'choice'
+
+interface Opened {
+  enclosure: Enclosure
+  position: number
+}
+
+/** The part of a name before the cursor, which is empty between other tokens. Null inside of anything else, such as a comment. */
+export function findTypedName(code: string, offset: number): { start: number; text: string } | null {
+  const lineStart = code.lastIndexOf('\n', offset - 1) + 1
+  const [line] = code.slice(lineStart).split('\n', 1)
+  // No token goes past the end of a line.
+  for (const match of line!.matchAll(tokenPattern)) {
+    const start = lineStart + match.index
+    const end = start + match[0].length
+    if (start >= offset) break
+    const { skipped, name, number, invalidNumber, openSymbol } = match.groups!
+    // The symbol may go on after its first word.
+    if (openSymbol !== undefined) return null
+    if (end < offset) continue
+    // In the middle of a name, it is not being typed.
+    if (name !== undefined) return end === offset ? { start, text: name } : null
+    const isOpenEnd = number !== undefined || invalidNumber !== undefined || skipped?.startsWith('//')
+    if (end > offset ? skipped === undefined || isOpenEnd : isOpenEnd) return null
+  }
+  return { start: offset, text: '' }
+}
+
+/** What can come after these tokens, of which the last one is right before the cursor. */
+export function findPlace(tokens: readonly Token[]): Place {
+  const { opened, isAfterHeader } = findOpened(tokens)
+  const enclosure = opened.at(-1)?.enclosure
+  const previous = tokens.at(-1)
+  if (isAfterHeader) return 'statement'
+  switch (previous?.text) {
+    case undefined:
+    case '}':
+      return 'statement'
+    case ';':
+      // In a header, the name of the counter has to follow.
+      return enclosure === 'header' ? 'nothing' : 'statement'
+    case '.':
+      return 'after dot'
+    case 'return':
+      return 'value'
+    case '(':
+      if (enclosure === 'header') return 'header'
+      break
+    case '{':
+      if (enclosure === 'block') return 'statement'
+      break
+    case '=':
+      if (isDeclaration(tokens)) return 'declared value'
+      break
+    case 'of':
+      return enclosure === 'header' && tokens.length - opened.at(-1)!.position === 4 ? 'value' : 'nothing'
+  }
+  if (previous!.kind !== 'punctuator' || [')', ']', '++', '--'].includes(previous!.text)) return 'nothing'
+  if (previous!.text === '{' || previous!.text === ',') {
+    if (enclosure === 'object') return 'member'
+    if (enclosure === 'names' || enclosure === 'arguments') return 'nothing'
+  }
+  if (previous!.text === '(' && enclosure === 'arguments') return 'nothing'
+  return enclosure === 'levels' && (previous!.text === '(' || previous!.text === ',') ? 'level' : 'value'
+}
+
+/** Whether the tokens end like "const name =". */
+function isDeclaration(tokens: readonly Token[]): boolean {
+  const keyword = tokens.at(-3)?.text
+  return (keyword === 'let' || keyword === 'const') && tokens.at(-4)?.text !== '('
+}
+
+/**
+ * Ends code that stops at the cursor, so that the parser can read what surrounds it: adds a name there,
+ * and closes whatever is open. What is added has a span of one character, from the cursor on.
+ */
+export function completeTokens(tokens: readonly Token[], offset: number): Token[] {
+  const span = { start: offset, end: offset + 1 }
+  const name: Token = { kind: 'name', text: '_', span }
+  const punctuate = (text: string): Token => ({ kind: 'punctuator', text, span })
+  const closing = findOpened(tokens).opened.reverse().flatMap(({ enclosure, position }) => {
+    if (enclosure === 'choice') return [punctuate(':'), name]
+    const { text } = tokens[position]!
+    if (enclosure === 'block') return [punctuate(';'), punctuate('}')]
+    // A function needs a body.
+    if (enclosure === 'arguments') return [')', '{', '}'].map(punctuate)
+    return punctuate(text === '(' ? ')' : text === '[' ? ']' : '}')
+  })
+  return [...tokens, name, ...closing, punctuate(';'), { kind: 'end', text: '', span: { start: span.end, end: span.end } }]
+}
+
+/** What is not closed at the end of the tokens, and whether they end with the header of a loop. */
+function findOpened(tokens: readonly Token[]): { opened: Opened[]; isAfterHeader: boolean } {
+  const opened: Opened[] = []
+  let isAfterHeader = false
+  for (const [position, { kind, text }] of tokens.entries()) {
+    isAfterHeader = false
+    if (kind !== 'punctuator') continue
+    if ('([{?'.includes(text)) {
+      opened.push({ enclosure: findEnclosure(tokens, position, opened.at(-1)?.enclosure), position })
+    } else if (text === ':') {
+      if (opened.at(-1)?.enclosure === 'choice') opened.pop()
+    } else if (text === ';') {
+      while (opened.at(-1)?.enclosure === 'choice') opened.pop()
+    } else if (')]}'.includes(text)) {
+      const opening = text === ')' ? '(' : text === ']' ? '[' : '{'
+      const index = opened.findLastIndex(({ position }) => tokens[position]!.text === opening)
+      // One that closes nothing is an error, and changes nothing here.
+      if (index < 0) continue
+      isAfterHeader = opened[index]!.enclosure === 'header'
+      opened.length = index
+    }
+  }
+  return { opened, isAfterHeader }
+}
+
+function findEnclosure(tokens: readonly Token[], position: number, outer: Enclosure | undefined): Enclosure {
+  const previous = tokens[position - 1]?.text
+  switch (tokens[position]!.text) {
+    case '?':
+      return 'choice'
+    case '[':
+      return 'brackets'
+    case '(':
+      if (previous === 'for') return 'header'
+      if (previous === 'fn' || tokens[position - 2]?.text === 'fn') return 'arguments'
+      return previous === 'segments' ? 'levels' : 'parentheses'
+    default:
+      // The only braces after a parenthesis are those of a function or a loop.
+      if (previous === ')') return 'block'
+      if (previous === 'let' || previous === 'const' || outer === 'arguments') return 'names'
+      return 'object'
+  }
+}

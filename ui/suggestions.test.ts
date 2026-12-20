@@ -1,0 +1,256 @@
+import { expect, test } from 'bun:test'
+import { join } from 'node:path'
+import { renderMarkdown } from '../scripts/markdown'
+import { createDocIndex } from './doc-index'
+import { findSuggestions } from './suggestions'
+
+const reference = await Bun.file(join(import.meta.dir, '../docs/reference.md')).text()
+const { names: entries } = createDocIndex(renderMarkdown(reference, 'reference').headings, [])
+
+/** Finds what can stand at the `|`. */
+function find(marked: string) {
+  const offset = marked.indexOf('|')
+  return findSuggestions(marked.replace('|', ''), offset, entries)
+}
+
+function listNames(marked: string): string[] {
+  return find(marked)!.items.map(({ name }) => name)
+}
+
+/** Only what the patch declares, with what is said about it. */
+function listOwn(marked: string): string[] {
+  return find(marked)!.items.filter(({ entry }) => !entry).map(({ name, detail }) => `${name}: ${detail}`)
+}
+
+test.each([
+  ['// in| a comment'],
+  ['a = 1; // |'],
+  ['a = 12|;'],
+  ['a = 1.|'],
+  ['a = 1e|'],
+  ['a = 4x|'],
+  ["a = b == 'lo|"],
+  ["a = b == 'lo|w';"],
+  ["a = b == 'band pa|"],
+  ["a = b == 'band pa|ss';"],
+  ['a = sam|ple;'],
+  ['a +|= 1;'],
+])('finds nothing at all in %j', (marked) => {
+  expect(find(marked)).toBeNull()
+})
+
+test.each([
+  ['const |'],
+  ['let na|'],
+  ['const { lo|'],
+  ['const { low, hi|'],
+  ['fn |'],
+  ['fn na|'],
+  ['fn f(|'],
+  ['fn f(x, cu|'],
+  ['fn f({ ga|'],
+  ['const f = fn(x|'],
+  ['for (let i|'],
+  ['for (let i = 0; i|'],
+  ['for (let i = 0; i < 4; i|'],
+  ['for (const x o|'],
+  ['a = b |'],
+  ['a = 1 |'],
+  ['a = (b) |'],
+  ['const a = 1 ou|'],
+])('suggests nothing in %j, where no name that exists can be', (marked) => {
+  expect(find(marked)!.items).toEqual([])
+})
+
+test('tells which part is typed', () => {
+  expect(find('out[0] = sam|;')).toMatchObject({ start: 9, typed: 'sam', isAfterDot: false })
+  expect(find('out[0] = |;')).toMatchObject({ start: 9, typed: '' })
+  expect(find('z.re|')).toMatchObject({ start: 2, typed: 're', isAfterDot: true })
+})
+
+test('describes a name of the language by its entry', () => {
+  const entry = entries.find(({ name }) => name === 'tanh')!
+  expect(find('out[0] = ta|')!.items).toContainEqual({ name: 'tanh', detail: entry.description, entry })
+})
+
+test('a statement starts with a keyword, an output, or what it can change', () => {
+  expect(listNames('|')).toEqual(['out', 'let', 'const', 'fn', 'for'])
+  const before = 'const p = createParam(0, 1, 0); const c = 1; let l = 2; const z = createZbuf(); fn f(x) { return x; }'
+  expect(listOwn(`${before} |`)).toEqual(['l: let', 'z: zbuf'])
+})
+
+test('only a function has "return", and only the patch itself declares functions', () => {
+  expect(listNames('fn f(x) { |')).toEqual(['let', 'const', 'return', 'for'])
+  expect(listNames('for (let i = 0; i < 4; i++) { |')).toEqual(['out', 'let', 'const', 'for'])
+  expect(listNames('for (|')).toEqual(['let', 'const'])
+})
+
+test('a value can be anything but an output, a keyword or a creator', () => {
+  const names = listNames('out[0] = |')
+  expect(names).toContain('in')
+  expect(names).toContain('pi')
+  expect(names).toContain('tanh')
+  expect(names).toContain('fn')
+  for (const name of ['out', 'let', 'return', 'for', 'createZbuf', 'createParam', 'curve']) expect(names).not.toContain(name)
+})
+
+test.each([
+  ['out[|'],
+  ['out[0] = tanh(|'],
+  ['out[0] = min(1, |'],
+  ['out[0] = 1 + |'],
+  ['out[0] = -|'],
+  ['out[0] = 1 ? |'],
+  ['out[0] = 1 ? 2 : |'],
+  ['out[0] += |'],
+  ['const a = [|'],
+  ['const a = [1, |'],
+  ['const a = { b: |'],
+  ['fn f({ a = |'],
+  ['fn f(x) => |'],
+  ['fn f(x) { return |'],
+  ['for (let i = |'],
+  ['for (let i = 0; i < |'],
+  ['for (const x of |'],
+])('suggests values in %j', (marked) => {
+  expect(listNames(marked)).toContain('tanh')
+})
+
+test('suggests creators where a declaration gives a value', () => {
+  expect(listNames('const a = |')).toContain('createParam')
+  expect(listNames('const a = |')).toContain('createZbuf')
+  expect(listNames('fn f(x) { const a = |')).toContain('createZbuf')
+  // Where it is an error.
+  expect(listNames('fn f(x) { const a = |')).not.toContain('createParam')
+  expect(listNames('for (let i = 0; i < 4; i++) { const a = |')).not.toContain('createParam')
+  expect(listNames('const a = 1 + |')).not.toContain('createZbuf')
+  expect(listNames('a = |')).not.toContain('createZbuf')
+})
+
+test('suggests "curve" as a level of "segments" only', () => {
+  expect(listNames('a = segments(t, |')).toContain('curve')
+  expect(listNames('a = segments(t, 1 + |')).not.toContain('curve')
+})
+
+test('a function cannot use the channels', () => {
+  for (const body of ['{ return |', '{ const y = |', '=> |', '{ for (let i = 0; i < 4; i++) { const y = |']) {
+    expect(listNames(`fn f(x) ${body}`)).not.toContain('in')
+  }
+  expect(listNames('fn f(x) { | }')).not.toContain('out')
+})
+
+test('tells what the patch declares', () => {
+  const code = `
+const p = createParam(0, 1, 0);
+const z = createZbuf();
+const d = createDelay(9);
+const t = createTimer();
+let l = 1;
+const c = 2;
+const { m, n } = o;
+fn f(x, { ms, gain = 1 }) { return x; }
+const g = fn(x) => x;
+out[0] = |`
+  expect(listOwn(code)).toEqual([
+    'p: param', 'z: zbuf', 'd: delay', 't: timer', 'l: let', 'c: const', 'm: const', 'n: const', 'f: fn(x, { ms, gain })', 'g: fn(x)',
+  ])
+})
+
+test('a name exists from the end of its declaration on', () => {
+  expect(listOwn('const a = 1; const b = |; const c = 3;')).toEqual(['a: const'])
+  expect(listOwn('fn f(x) { return | } fn g(x) { return x; }')).toEqual(['x: argument'])
+})
+
+test('a function sees its arguments, and of what is outside only what it can use', () => {
+  const before = 'const p = createParam(0, 1, 0); const c = 1; let l = 2; const z = createZbuf();'
+  expect(listOwn(`${before} fn f(x, { ms, gain = 1 }) { const y = 1; return |`)).toEqual([
+    'x: argument', 'ms: argument', 'gain: argument', 'y: const', 'p: param', 'c: const',
+  ])
+  expect(listOwn(`${before} const f = fn(x) => |`)).toEqual(['x: argument', 'p: param', 'c: const'])
+  expect(listOwn(`${before} fn f(x) { return x; } out[0] = |`)).not.toContain('x: argument')
+})
+
+test('an inner name hides an outer one', () => {
+  expect(listOwn('const a = 1; fn f(a) { return |')).toEqual(['a: argument'])
+  expect(listOwn('const a = 1; fn f(x) { let a = 2; return fn(y) => |')).toEqual(['y: argument', 'x: argument'])
+})
+
+test('the default of an option can use the arguments before it', () => {
+  expect(listOwn('fn f(x, { ms, max = |')).toEqual(['x: argument', 'ms: argument'])
+})
+
+test('a loop has a name of its own', () => {
+  expect(listOwn('for (let i = 0; i < 4; i++) { const a = |')).toEqual(['i: counter'])
+  expect(listOwn('for (let i = 0; i < 4; i++) out[i] = |')).toEqual(['i: counter'])
+  expect(listOwn('const L = [1]; for (const x of L) { out[0] += |')).toEqual(['x: const', 'L: const'])
+  expect(listOwn('for (let i = 0; i < 4; i++) { } out[0] = |')).toEqual([])
+})
+
+test.each([
+  // What is open around the cursor is closed for the parser.
+  ['fn f(abc) => tanh(abc * (1 + |', 'abc'],
+  ['fn f(abc) => abc > 0 ? |', 'abc'],
+  ['fn f(abc) => abc > 0 ? (abc < 1 ? |', 'abc'],
+  ['fn f(abc) => abc > 0 ? 1 : |', 'abc'],
+  ['fn f(abc) { return g({ a: 1, b: [1, |', 'abc'],
+  ['fn f(abc) { return { |', 'abc'],
+  ['const f = fn(abc) { const y = min(1, |', 'abc'],
+  ['a = map([1], fn(abc) => |', 'abc'],
+  // Errors elsewhere do not matter.
+  ['const a = ; const abc = 1; b = * 2; out[0] = |', 'abc'],
+  ['fn f(abc) { const y = (1 + ; return |', 'abc'],
+  ['const abc = 1; } ) out[0] = ; out[1] = |', 'abc'],
+])('finds in %j the name "%s"', (marked, name) => {
+  expect(listNames(marked)).toContain(name)
+})
+
+test.each([
+  ['const z = createZbuf(); out[0] = z.|', ['read']],
+  ['const z = createZbuf(); z.|', ['write']],
+  ['const d = createDelay(9); d.wr|', ['write']],
+  ['const t = createTimer(); t.|', ['restart']],
+  ['const t = createTimer(); out[0] = 1 + t.|', ['read']],
+  ['fn f(x) { const z = createZbuf(); z.|', ['write']],
+  // It cannot be used there.
+  ['const z = createZbuf(); fn f(x) { z.|', []],
+  ['const o = { low: 1, high: { a: 2 } }; out[0] = o.|', ['low', 'high']],
+  ['const o = { low: 1, high: { a: 2 } }; out[0] = o.high.|', ['a']],
+  ['const o = { low: 1, high: { a: 2 } }; out[0] = o.low.|', []],
+  ['fn f(x) { const low = x; return { low, high: 1 }; } const o = f(1); out[0] = o.|', ['low', 'high']],
+  ['const f = fn(x) => { low: x }; const o = { a: f(1) }; out[0] = o.a.|', ['low']],
+  // The inner "f" is another one than the one that the object is from.
+  ['fn f(x) { return { low: x }; } const o = f(1); const g = fn(f) => o.|', ['low']],
+  // What cannot be told.
+  ['fn f(x) { return x.|', []],
+  ['const c = 1; out[0] = c.|', []],
+  ['out[0] = unknown.|', []],
+  ['out[0] = f(1).|', []],
+  ['out[0] = f(1).a.|', []],
+  ['const l = [{ a: 1 }]; out[0] = l[0].|', []],
+])('suggests after the dot in %j %j', (marked, names) => {
+  expect(listNames(marked)).toEqual(names)
+})
+
+test('a method leads to the entry of what it belongs to', () => {
+  expect(find('const d = createDelay(9); out[0] = d.|')!.items).toEqual([
+    { name: 'read', detail: 'delay', entry: entries.find(({ name }) => name === 'createDelay')! },
+  ])
+})
+
+test.each(['language', 'recipes', 'reference'])('suggests the names that the examples in %s.md use', async (page) => {
+  const text = await Bun.file(join(import.meta.dir, `../docs/${page}.md`)).text()
+  const missing: string[] = []
+  for (const [, code] of text.matchAll(/^```c\n([^]*?)^```$/gm)) {
+    for (const { 0: word, index } of code!.matchAll(/\b[A-Za-z_]\w*\b/g)) {
+      const offset = index + word.length
+      // The name of a member or an option can be new.
+      if (/^\s*:/.test(code!.slice(offset))) continue
+      const suggestions = findSuggestions(code!, offset, entries)
+      if (suggestions && suggestions.items.length > 0 && !suggestions.items.some(({ name }) => name === word)) {
+        const lineStart = code!.lastIndexOf('\n', index) + 1
+        missing.push(`${code!.slice(lineStart, offset)}|`)
+      }
+    }
+  }
+  expect(missing).toEqual([])
+})

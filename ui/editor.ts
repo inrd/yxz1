@@ -2,9 +2,11 @@ import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
 import { indentOnInput, syntaxHighlighting } from '@codemirror/language'
 import { linter, lintKeymap } from '@codemirror/lint'
 import { EditorState, Transaction, type StateEffect } from '@codemirror/state'
-import { EditorView, keymap, lineNumbers } from '@codemirror/view'
+import { EditorView, keymap, lineNumbers, tooltips } from '@codemirror/view'
+import { docIndex } from './doc-data'
 import { docLinks } from './doc-links'
 import { findDocumentedName } from './doc-lookup'
+import { completion } from './editor-completion'
 import { findDiagnostics } from './editor-diagnostics'
 import { highlightStyle, language } from './language'
 
@@ -20,6 +22,40 @@ const theme = EditorView.theme(
     '.cm-content': { padding: '8px 0', caretColor: 'var(--accent)' },
     '.cm-line': { padding: '0 12px' },
     '.cm-gutters': { backgroundColor: 'var(--chassis-dark)', color: 'var(--text-dim)', borderRight: '1px solid var(--edge)' },
+    '.cm-tooltip': {
+      backgroundColor: 'var(--chassis-dark)',
+      color: 'var(--text)',
+      border: '1px solid var(--edge)',
+      borderRadius: '3px',
+      boxShadow: '0 4px 12px #000a',
+    },
+    '.cm-tooltip.cm-tooltip-autocomplete > ul': {
+      minWidth: '0',
+      maxWidth: 'min(560px, 100vw - 18px)',
+      maxHeight: '160px',
+      fontFamily: 'var(--code-font)',
+      fontSize: '12px',
+      '& > li': { display: 'flex', alignItems: 'baseline', gap: '12px', padding: '0 8px', lineHeight: '20px' },
+      '& > li[aria-selected]': { backgroundColor: '#50648f', color: '#fff' },
+    },
+    // As wide as the longest name of the language.
+    '.cm-completionLabel': { flex: 'none', minWidth: '12ch' },
+    // For fingers.
+    '@media (pointer: coarse)': { '.cm-tooltip.cm-tooltip-autocomplete > ul > li': { lineHeight: '32px' } },
+    '.cm-completionMatchedText': { textDecoration: 'none', fontWeight: 'bold' },
+    '.cm-completionDetail': {
+      marginLeft: '0',
+      overflow: 'hidden',
+      color: 'var(--text-dim)',
+      fontFamily: 'var(--ui-font)',
+      fontStyle: 'normal',
+      textOverflow: 'ellipsis',
+    },
+    '[aria-selected] > .cm-completionDetail': { color: 'inherit' },
+    '.keyword > .cm-completionLabel': { color: 'var(--accent)' },
+    '.language > .cm-completionLabel': { color: '#8cc4f0' },
+    '.cm-tooltip.cm-completionInfo': { padding: '0' },
+    '.cm-diagnostic': { fontFamily: 'var(--ui-font)', fontSize: '12px', lineHeight: '16px' },
     '.cm-lineNumbers .cm-gutterElement': { minWidth: '36px', padding: '0 8px' },
   },
   // Selects the dark variants of the editor's own colors.
@@ -55,6 +91,9 @@ interface Background {
   scroll: StateEffect<unknown>
 }
 
+/** How far tooltips stay away from the edges of the window, in pixels. */
+const tooltipMargin = 8
+
 /** Marks changes by `follow`. */
 const followEvent = 'follow'
 
@@ -72,6 +111,11 @@ export function createEditor(
     return true
   }
 
+  // Outside of everything that clips what reaches beyond the editor.
+  const tooltipParent = document.createElement('div')
+  tooltipParent.className = 'editor-tooltips'
+  document.body.append(tooltipParent)
+
   const extensions = [
     lineNumbers(),
     history(),
@@ -80,11 +124,13 @@ export function createEditor(
     indentOnInput(),
     linter((view) => findDiagnostics(view.state.doc.toString()), { delay: checkDelay }),
     theme,
+    tooltips({ parent: tooltipParent, tooltipSpace: getTooltipSpace }),
     EditorView.updateListener.of(({ docChanged, transactions }) => {
       if (docChanged && !transactions.some((transaction) => transaction.isUserEvent(followEvent))) onChange()
     }),
     EditorView.contentAttributes.of({ 'aria-labelledby': labelId }),
     docLinks(onOpenDocs),
+    completion(docIndex.names),
     keymap.of([
       // First, because the default keymap uses Mod-Enter too.
       { key: 'Ctrl-Enter', run: compileCommand },
@@ -119,6 +165,11 @@ export function createEditor(
       view.dispatch({ changes, userEvent: followEvent, annotations: Transaction.addToHistory.of(false) })
     },
   }
+}
+
+function getTooltipSpace(): { top: number; left: number; bottom: number; right: number } {
+  const { clientWidth, clientHeight } = document.documentElement
+  return { top: 0, left: tooltipMargin, bottom: clientHeight, right: clientWidth - tooltipMargin }
 }
 
 /** The single change between two texts, so that the cursor stays where it is in the rest. */

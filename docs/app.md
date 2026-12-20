@@ -102,6 +102,18 @@ The sound is computed in short blocks, and each one has to be ready when it is d
 
 What helps is a patch with less to compute for each sample. Functions such as [`sin`](reference.md#sin), [`exp`](reference.md#exp), [`pow`](reference.md#pow) and [`tanh`](reference.md#tanh) take much longer than `+` and `*`, so look for results that can be computed once and used several times. If a light patch drops out too, another program may be keeping the computer busy.
 
+## Suggestions
+
+<!-- search: autocomplete, completion, popup, Ctrl+Space, Tab, Enter -->
+
+While you type a name, a list below it suggests those that start the same and can stand there: names of the language, and what the patch declares above. It opens from the second letter on, and right after the dot of a [zbuf](language.md#zbufs), a [delay](language.md#delays), a [timer](language.md#timers) or an [object](language.md#objects). Ctrl+Space opens it anywhere.
+
+- Tab takes the first name. While there is no list, it moves on to the next control as usual.
+- The up and down arrow keys select a name, which also shows how it is written, and then Enter takes it. Without a selection, Enter starts a new line.
+- A click or a tap takes a name too, and Escape closes the list.
+
+Where a new name is declared, nothing is suggested. The members of an object are only known if it is written in braces, or comes from a function that returns one like that.
+
 ## Looking up a name
 
 <!-- search: help, docs, index, F1, Shift+F1, shortcut -->
