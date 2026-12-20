@@ -488,6 +488,67 @@ z.write(low);
 out[0] = in[0] - low;
 ```
 
+### `noteToHz`
+
+<!-- search: convert, conversion, pitch, midi, note number, semitone, octave, tuning, cents, detune -->
+
+`noteToHz(note)`
+
+The frequency of a note, in Hz. 69 is the A at 440 Hz, and each whole number is a semitone, so 12 more are an octave higher.
+
+```c
+// A sine at the note of a knob, from C3 to C5.
+const note = createParam(48, 72, 60, { step: 1 });
+const phase = createZbuf();
+phase.write(fract(phase.read() + hzToPhase(noteToHz(note))));
+out[0] = sin(2 * pi * phase.read()) * 0.2;
+```
+
+- It is `440 * 2^((note - 69) / 12)`. Whole octaves from 69 are exact: 57 gives 220 Hz and 81 gives 880 Hz.
+- A fraction lies between semitones, for detuning: 0.01 is a cent.
+- Unlike the conversions with samples, it gives a [constant expression](language.md#constant-expressions) for one.
+- The error is below `5e-16` of the result. Far below the range of hearing it becomes 0, and far above it an infinity. NaN gives NaN.
+
+## Level
+
+<!-- search: conversions, volume, loudness -->
+
+### `dbToGain`
+
+<!-- search: convert, conversion, decibels, dB, level, volume, loudness, amplitude, factor -->
+
+`dbToGain(db)`
+
+The factor for a level in decibels. 0 dB is 1, -6 dB about 0.5, and -20 dB 0.1. Each 20 dB more multiply by 10.
+
+```c
+// A volume knob in dB.
+const level = createParam(-60, 0, -12);
+out[0] = in[0] * dbToGain(level);
+```
+
+- It is `10^(db / 20)`, computed with [`exp`](#exp). 0 dB gives exactly 1.
+- It gives a [constant expression](language.md#constant-expressions) for one.
+- The error is below `1e-14` of the result from -300 to 300 dB. Below about -6470 dB it is 0, also for negative infinity, and above about 6165 dB an infinity. NaN gives NaN.
+
+### `gainToDb`
+
+<!-- search: convert, conversion, decibels, dB, level, meter, amplitude -->
+
+`gainToDb(gain)`
+
+The level of a factor in decibels. It is the opposite of [`dbToGain`](#dbtogain): 1 is 0 dB, and 0.5 about -6 dB.
+
+```c
+// Silences each wave of the input where it is below -30 dB.
+out[0] = gainToDb(in[0]) > -30 ? in[0] : 0;
+```
+
+- It is `20 * log10(abs(gain))`, computed with [`log`](#log). 1 gives exactly 0.
+- It gives a [constant expression](language.md#constant-expressions) for one.
+- The sign does not matter, so that it can measure a signal: -0.5 gives the same as 0.5.
+- 0 gives negative infinity, which is less than every number, so comparisons still work. At an output it [mutes the sound](app.md#loud-output), as an infinity of `gain` and NaN do.
+
 ## Waves
 
 ### `sin`

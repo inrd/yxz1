@@ -1,8 +1,9 @@
 import { translateBend, translateBentPosition, type Bend } from '../runtime/curve'
-import { translateExp, translateTanh } from '../runtime/exponential'
+import { translateExp, translateExp2, translateTanh } from '../runtime/exponential'
 import { translateLog } from '../runtime/logarithm'
 import { translatePow } from '../runtime/power'
 import { translateCos, translateSin } from '../runtime/sine'
+import { evaluateConstant } from './constants'
 import {
   choose,
   combine,
@@ -72,7 +73,16 @@ export const languageFunctions = new Map<string, LanguageFunction>([
   ['hzToSamples', createConversion('hzToSamples(440)', (hz, rate) => combine('divide', rate, hz))],
   ['hzToPhase', createConversion('hzToPhase(440)', (hz, rate) => combine('divide', hz, rate))],
   ['hzToRadians', createConversion('hzToRadians(440)', (hz, rate) => combine('divide', combine('multiply', createConstant(2 * Math.PI), hz), rate))],
+  ['dbToGain', { count: 1, example: 'dbToGain(-6)', translate: ([db], share) => fold(translateExp(combine('multiply', db!, createConstant(Math.LN10 / 20)), share)) }],
+  ['gainToDb', { count: 1, example: 'gainToDb(0.5)', translate: ([gain], share) => fold(combine('multiply', translateLog(createUnary('absolute', gain!), share), createConstant(20 / Math.LN10))) }],
+  ['noteToHz', { count: 1, example: 'noteToHz(69)', translate: ([note], share) => fold(combine('multiply', translateExp2(combine('divide', combine('subtract', note!, createConstant(69)), createConstant(12)), share), createConstant(440))) }],
 ])
+
+/** A constant for what is constant, so that it is not computed on every sample. */
+function fold(value: IrExpression): IrExpression {
+  const constant = evaluateConstant(value)
+  return constant === null ? value : createConstant(constant)
+}
 
 /** A level with the amount that the segment before it bends by. It is no function, because it has no value of its own. */
 export const curveName = 'curve'

@@ -99,3 +99,16 @@ export function scale(value: IrExpression, count: IrExpression, share: Share): I
   const scaled = combine('multiply', value, createUnary('powerOfTwo', half))
   return combine('multiply', scaled, createUnary('powerOfTwo', combine('subtract', count, half)))
 }
+
+/**
+ * 2 to the power of `x`. Exact for whole numbers, so that octaves are exact. The relative error is
+ * below 2e-16 otherwise, unless the result is denormal. NaN gives NaN.
+ */
+export function translateExp2(x: IrExpression, share: Share): IrExpression {
+  // Beyond these limits, the result is an infinity or 0, as it is at them.
+  const limited = share(combine('min', combine('max', x, createConstant(-1100)), createConstant(1100)))
+  const count = share(createUnary('floor', combine('add', limited, createConstant(0.5))))
+  // Exact, because the count is the nearest whole number.
+  const rest = combine('multiply', combine('subtract', limited, count), createConstant(Math.LN2))
+  return scale(combine('add', createConstant(1), translateSmallExpMinusOne(rest, share)), count, share)
+}

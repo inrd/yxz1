@@ -212,3 +212,40 @@ test('a saturated oscillator in decibels and note numbers gives what a direct co
     expect(sample).toBeCloseTo(Math.tanh(sine * 10 ** (12 / 20)) * 0.2, 12)
   })
 })
+
+describe('dbToGain, gainToDb and noteToHz', () => {
+  test('are exact where it matters', () => {
+    expect(computeCalls('dbToGain', [0, -0])).toEqual([1, 1])
+    expect(computeCalls('gainToDb', [1, -1])).toEqual([0, 0])
+    expect(computeCalls('noteToHz', [69, 57, 81, 45, 117, 69 - 120])).toEqual([440, 220, 880, 110, 7040, 440 / 1024])
+  })
+
+  test('have a tiny relative error', () => {
+    const db = spread(-300, 300)
+    const gains = computeCalls('dbToGain', db)
+    gains.forEach((gain, i) => expect(Math.abs(gain / 10 ** (db[i]! / 20) - 1)).toBeLessThan(1e-14))
+    const levels = spreadSizes(-12, 12)
+    computeCalls('gainToDb', levels).forEach((result, i) => {
+      const expected = 20 * Math.log10(levels[i]!)
+      expect(Math.abs(result - expected)).toBeLessThan(Math.abs(expected) * 1e-15 + 1e-13)
+    })
+    const notes = spread(-60, 200)
+    computeCalls('noteToHz', notes).forEach((hz, i) => expect(Math.abs(hz / (440 * 2 ** ((notes[i]! - 69) / 12)) - 1)).toBeLessThan(5e-16))
+  })
+
+  test('give the dB of the magnitude, and negative infinity for 0', () => {
+    expect(computeCalls('gainToDb', [-0.5, 0.5, 0, -0, Infinity, -Infinity, NaN])).toEqual([...computeCalls('gainToDb', [0.5, 0.5]), -Infinity, -Infinity, Infinity, Infinity, NaN])
+  })
+
+  test('go to 0 or an infinity far out', () => {
+    expect(computeCalls('dbToGain', [-7000, -Infinity, 7000, Infinity, NaN])).toEqual([0, 0, Infinity, Infinity, NaN])
+    expect(computeCalls('noteToHz', [-14000, -Infinity, 14000, Infinity, NaN])).toEqual([0, 0, Infinity, Infinity, NaN])
+  })
+
+  test('give constants the same bits as on every sample, and are constant for constants', () => {
+    for (const name of ['dbToGain', 'gainToDb', 'noteToHz']) {
+      for (const value of specialValues) expectSameForConstant(name, [value])
+      expect(compile(`const z = createZbuf(${name}(1)); z.write(0); out[0] = z.read();`).diagnostics).toEqual([])
+    }
+  })
+})
