@@ -230,6 +230,10 @@ test.each([
   ['lerp(in[0] * 2, in[1] * 2, in[0])', 0],
   ['lerp(in[0], in[1], in[0] * 2)', 1],
   ['fract(2.5)', 0],
+  ['sin(in[0])', 3],
+  ['sin(in[0] * 2)', 4],
+  ['cos(in[0])', 5],
+  ['sin(2.5)', 0],
 ])('computes what %s uses more than once ahead of the statement', (expression, count) => {
   const { ir, diagnostics } = checkSource(`out[0] = ${expression};`)
   expect(diagnostics).toEqual([])
@@ -241,6 +245,14 @@ test('treats a call of fract, wrap or lerp with constant values as a constant ex
   const { ir, diagnostics } = checkSource('out[wrap(5, 0, 4)] = in[fract(1.5) * 4]; out[lerp(0, 4, 0.5)] = 1;')
   expect(diagnostics).toEqual([])
   expect(ir.channels).toEqual({ inputs: 3, outputs: 3 })
+})
+
+test('treats a call of sin or cos with a constant value as a constant expression', () => {
+  const { ir, diagnostics } = checkSource('out[sin(pi / 2)] = in[cos(0) * 2]; const a = createParam(cos(pi), 1, sin(0)); out[0] = a;')
+  expect(diagnostics).toEqual([])
+  expect(ir.channels).toEqual({ inputs: 3, outputs: 2 })
+  expect(ir.params).toEqual([{ id: 0, name: 'a', min: -1, max: 1, default: 0 }])
+  expect(ir.locals).toEqual([])
 })
 
 test('treats a call with constant values as a constant expression', () => {
@@ -346,6 +358,14 @@ describe('errors', () => {
     ['out[0] = wrap(1, 2);', 'error 1:10 [wrap(1, 2)] "wrap" takes three values, as in "wrap(in[0], -0.5, 0.5)"'],
     ['out[0] = lerp(1, 2);', 'error 1:10 [lerp(1, 2)] "lerp" takes three values, as in "lerp(in[0], in[1], 0.5)"'],
     ['let lerp = 1;', 'error 1:5 [lerp] "lerp" is part of the language, so it cannot be declared'],
+    ['out[0] = sin();', 'error 1:10 [sin()] "sin" takes one value, as in "sin(in[0])"'],
+    ['out[0] = cos(1, 2);', 'error 1:10 [cos(1, 2)] "cos" takes one value, as in "cos(in[0])"'],
+    ['out[0] = sin;', 'error 1:10 [sin] "sin" has to be called, as in "sin(in[0])"'],
+    ['cos(1);', 'error 1:1 [cos(1)] "cos" has no effect as a statement, only as a value, as in "out[0] = cos(in[0]);"'],
+    ['let sin = 1;', 'error 1:5 [sin] "sin" is part of the language, so it cannot be declared'],
+    ['cos = 1;', 'error 1:1 [cos] "cos" is part of the language, so it cannot be assigned'],
+    ['out[sin(in[0])] = 1;', 'error 1:5 [sin(in[0])] A channel has to be constant, so it cannot depend on inputs, params, zbufs, "samplerate" or "let" variables'],
+    ['const z = createZbuf(cos(1 / 0));', 'error 1:22 [cos(1 / 0)] A value for "createZbuf" has to be finite, not NaN'],
     ['out[fract(in[0])] = 1;', 'error 1:5 [fract(in[0])] A channel has to be constant, so it cannot depend on inputs, params, zbufs, "samplerate" or "let" variables'],
     ['out[0] = abs;', 'error 1:10 [abs] "abs" has to be called, as in "abs(in[0])"'],
     ['out[0] = 2 * abs[0];', 'error 1:14 [abs[0]] "abs" has to be called, as in "abs(in[0])"'],

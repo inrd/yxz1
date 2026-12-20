@@ -1,4 +1,5 @@
 import type { ParamInfo } from '../runtime/abi'
+import { translateCos, translateSin } from '../runtime/sine'
 import { evaluateConstant } from './constants'
 import { createError, createWarning, hasErrors, type Diagnostic, type Span } from './diagnostics'
 import {
@@ -55,6 +56,8 @@ const languageFunctions = new Map<string, LanguageFunction>([
   ['fract', { count: 1, example: 'fract(in[0])', translate: translateFract }],
   ['wrap', { count: 3, example: 'wrap(in[0], -0.5, 0.5)', translate: translateWrap }],
   ['lerp', { count: 3, example: 'lerp(in[0], in[1], 0.5)', translate: translateLerp }],
+  ['sin', { count: 1, example: 'sin(in[0])', translate: ([x], share) => translateSin(x!, share) }],
+  ['cos', { count: 1, example: 'cos(in[0])', translate: ([x], share) => translateCos(x!, share) }],
 ])
 
 /** What creates something when the patch starts, with an example of each. */

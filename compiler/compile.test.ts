@@ -161,6 +161,102 @@ describe('a compiled patch', () => {
     ])
   })
 
+  describe('computes sin and cos', () => {
+    /** The results for any f64 values, which the inputs of `run` cannot carry. */
+    function compute(name: 'sin' | 'cos', values: number[]): number[] {
+      const { exports } = new WebAssembly.Instance(new WebAssembly.Module(compile(`out[0] = ${name}(in[0]);`).patch!.bytes))
+      const { memory, init, process } = exports as unknown as PatchExports
+      init(48000)
+      const bytes = values.length * 8
+      memory.grow(Math.ceil((2 * bytes) / 65536))
+      new Float64Array(memory.buffer).set(values)
+      process(0, bytes, values.length)
+      return Array.from(new Float64Array(memory.buffer, bytes, values.length))
+    }
+
+    /** Values of both signs, spread evenly up to a limit. */
+    const spread = (limit: number) => Array.from({ length: 100001 }, (_, i) => ((i - 50000) / 50000) * limit)
+
+    const findGreatest = (values: number[]) => values.reduce((greatest, value) => Math.max(greatest, value), -Infinity)
+
+    test.each([1e-3, Math.PI, 1000, 1e6, 1e8])('with a tiny error for values up to %d', (limit) => {
+      const values = spread(limit)
+      // The reference has an error of its own, of up to about 1e-16.
+      for (const name of ['sin', 'cos'] as const) {
+        const errors = compute(name, values).map((result, i) => Math.abs(result - Math[name](values[i]!)))
+        expect(findGreatest(errors)).toBeLessThan(4e-16)
+      }
+    })
+
+    test('with an error below the distance between neighboring numbers beyond that', () => {
+      for (const limit of [2 ** 30, 2 ** 40, 2 ** 50]) {
+        const values = spread(limit).filter((value) => Math.abs(value) >= limit / 2)
+        for (const name of ['sin', 'cos'] as const) {
+          const errors = compute(name, values).map((result, i) => Math.abs(result - Math[name](values[i]!)))
+          expect(findGreatest(errors)).toBeLessThan(limit * 2 ** -53)
+        }
+      }
+    })
+
+    test('to these exact bits, which every backend has to give', () => {
+      const values = [0.1, 1, Math.PI / 6, 2, -3, Math.PI, 100, 12345.678, 1e8, 1e15]
+      expect(compute('sin', values)).toEqual([0.09983341664682815, 0.8414709848078965, 0.49999999999999994, 0.9092974268256817, -0.1411200080598672, 1.2246467991473532e-16, -0.5063656411097588, -0.7040813137533816, 0.931639027109726, 0.8488803977197118])
+      expect(compute('cos', values)).toEqual([0.9950041652780257, 0.5403023058681397, 0.8660254037844387, -0.4161468365471424, -0.9899924966004454, -1.0, 0.8623188722876838, 0.7101193587160627, -0.3633850893556905, -0.46721343447572405])
+    })
+
+    test('exactly at 0 and at the peaks, and with a small relative error around 0', () => {
+      const { PI } = Math
+      expect(compute('sin', [0, PI / 2, -PI / 2, 2.5 * PI, 1e-300, -5e-324])).toEqual([0, 1, -1, 1, 1e-300, -5e-324])
+      expect(compute('cos', [0, -0, 1e-10, PI, -PI, 2 * PI])).toEqual([1, 1, 1, -1, -1, 1])
+    })
+
+    test('with their symmetries', () => {
+      const values = [...spread(10), ...spread(1e6)]
+      const opposite = values.map((value) => -value)
+      expect(compute('cos', opposite)).toEqual(compute('cos', values))
+      // Adding 0 turns -0 into 0, because sin gives 0 for both.
+      expect(compute('sin', opposite)).toEqual(compute('sin', values).map((result) => -result + 0))
+    })
+
+    test('never beyond -1 to 1', () => {
+      const peaks = Array.from({ length: 1000 }, (_, i) => (i / 2) * Math.PI)
+      const step = 2 ** -52
+      const values = [
+        ...peaks.flatMap((peak) => [-2, -1, 0, 1, 2].map((steps) => peak * (1 + steps * step))),
+        ...Array.from({ length: 50000 }, (_, i) => Math.PI / 2 - i * step),
+        ...Array.from({ length: 309 }, (_, exponent) => 1.7 * 10 ** exponent),
+        Number.MAX_VALUE,
+      ]
+      for (const name of ['sin', 'cos'] as const) {
+        const results = [...compute(name, values), ...compute(name, values.map((value) => -value))]
+        expect(findGreatest(results.map(Math.abs))).toBe(1)
+        expect(results).not.toContain(NaN)
+      }
+    })
+
+    test('as NaN for NaN and infinities', () => {
+      expect(compute('sin', [NaN, Infinity, -Infinity])).toEqual([NaN, NaN, NaN])
+      expect(compute('cos', [NaN, Infinity, -Infinity])).toEqual([NaN, NaN, NaN])
+    })
+
+    test('for constants, to the same bits as on every sample', () => {
+      const values = ['0', '-0', '1e-300', '0.1', '-1', 'pi / 2', 'pi', '-100.25', '12345.678', '1e8', '1e15', '1e308', '1 / 0', '0 / 0']
+      for (const name of ['sin', 'cos']) {
+        for (const value of values) {
+          // What depends on a variable declared with let is not a constant expression.
+          const [computed, constant] = run(`let x = ${value}; const a = ${name}(${value}); out[0] = ${name}(x); out[1] = a;`)
+          expect(constant).toEqual(computed!)
+        }
+      }
+    })
+
+    test('in expressions and inside each other', () => {
+      const [nested, sum] = run('out[0] = sin(in[0] * 3 + cos(in[1])); const s = sin(in[0]); const c = cos(in[0]); out[1] = s * s + c * c;')
+      nested!.forEach((sample, i) => expect(sample).toBeCloseTo(Math.sin(left[i]! * 3 + Math.cos(right[i]!)), 14))
+      sum!.forEach((sample) => expect(sample).toBeCloseTo(1, 14))
+    })
+  })
+
   test('computes a call from the variables as they are at that point', () => {
     expect(run('let a = in[0]; a = fract(a + 1.5); out[0] = a; a = wrap(a, 0, a + 1); a = lerp(a, 0, a); out[1] = a;')).toEqual([
       Array.from(left, (sample) => sample + 1.5 - Math.floor(sample + 1.5)),
@@ -592,6 +688,16 @@ test('a triangle oscillator with clipped peaks gives what a direct computation d
   expect([Math.min(...expected), Math.max(...expected)]).toEqual([-0.15, 0.15])
 })
 
+test('a sine oscillator gives a sine', () => {
+  const source = `
+    const frequency = createParam(20, 2000, 220);
+    const phase = createZbuf();
+    phase.write(fract(phase.read() + frequency / samplerate));
+    out[0] = sin(2 * pi * phase.read()) * 0.3;`
+  const [output] = run(source)
+  output!.forEach((sample, i) => expect(sample).toBeCloseTo(Math.sin((2 * Math.PI * 220 * i) / 48000) * 0.3, 13))
+})
+
 test('a warning does not keep a patch from compiling', () => {
   const source = 'let a = 1;\nout[0] = 1;'
   const { patch, diagnostics } = compile(source)
@@ -645,7 +751,7 @@ describe('errors', () => {
   })
 
   test('never throw, whatever the source', () => {
-    const pieces = ['out', 'in', '[', ']', '0', '31', '1e999', '=', '*', '+', '-', '/', '(', ')', ',', 'let', 'const', 'a', 'pi', 'samplerate', 'createParam', 'createParam(0, 1, 0)', 'createZbuf', 'createZbuf()', 'createZbuf(1)', 'abs', 'abs(', 'floor(1.5)', 'min(', 'max(1, 2)', 'clamp(', 'clamp(1, 2, 3)', 'fract(', 'wrap(', 'lerp(', '.', 'a.read()', 'a.write(', ';', '\n', '//', '\ud800', '🎵', ' ']
+    const pieces = ['out', 'in', '[', ']', '0', '31', '1e999', '=', '*', '+', '-', '/', '(', ')', ',', 'let', 'const', 'a', 'pi', 'samplerate', 'createParam', 'createParam(0, 1, 0)', 'createZbuf', 'createZbuf()', 'createZbuf(1)', 'abs', 'abs(', 'floor(1.5)', 'min(', 'max(1, 2)', 'clamp(', 'clamp(1, 2, 3)', 'fract(', 'wrap(', 'lerp(', 'sin(', 'cos(2)', '.', 'a.read()', 'a.write(', ';', '\n', '//', '\ud800', '🎵', ' ']
     let seed = 1
     for (let i = 0; i < 20000; i++) {
       let source = ''

@@ -233,6 +233,39 @@ out[0] = lerp(in[0], distorted, mix);
 - It is the same as `a * (1 - t) + b * t`, which is exact at both ends.
 - `t` is not limited. Below 0 or above 1, the result goes on past `a` or `b` along the same line.
 
+### `sin`
+
+`sin(x)`
+
+The sine of `x`, an angle in radians. It goes from -1 to 1 and back once every `2 * pi`, and starts at 0.
+
+```c
+// Folds the peaks of the input back, more often with more drive.
+const drive = createParam(1, 10, 2);
+out[0] = sin(in[0] * drive) * 0.5;
+```
+
+- A phase from 0 to 1 becomes an angle with `2 * pi * phase`, as in a [sine oscillator](guide.md#a-sine-oscillator).
+- The result is never beyond -1 or 1. It is exact at 0, and `sin(-x)` is the same as `-sin(x)`, except that the last digits can differ for an extremely large `x`.
+- The error is below `2.5e-16`, about as small as 64-bit numbers allow, as long as `x` is between `-1e8` and `1e8`. That is about 16 million periods. Further out the error grows along with the distance between neighboring numbers, which is about `1e-7` at `1e9`. From about `1e16` on, the result is arbitrary.
+- If `x` is an infinity or NaN, the result is NaN, which [mutes the sound](guide.md#loud-output) if it reaches an output.
+
+### `cos`
+
+`cos(x)`
+
+The cosine of `x`, an angle in radians. It is the same wave as [`sin`](#sin), a quarter of a period ahead, so it starts at its peak.
+
+```c
+// A tremolo that starts at full level.
+const phase = createZbuf();
+phase.write(fract(phase.read() + 4 / samplerate));
+out[0] = in[0] * (0.5 + 0.5 * cos(2 * pi * phase.read()));
+```
+
+- `cos(0)` is exactly 1, and `cos(-x)` is the same as `cos(x)`.
+- The range of the result, its accuracy and what infinities and NaN give are as for [`sin`](#sin).
+
 ## Creators
 
 Names that start with `create` stand for what happens once, when the patch starts, and not on every sample. They can only be the whole value of a `const` or `let`, not a part of an expression. What they create cannot be assigned again, not even if it is declared with `let`.
