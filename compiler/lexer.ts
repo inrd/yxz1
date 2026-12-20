@@ -1,7 +1,7 @@
 import { createError, type Diagnostic, type Span } from './diagnostics'
 
 export interface Token {
-  kind: 'number' | 'name' | 'keyword' | 'symbol' | 'end'
+  kind: 'number' | 'name' | 'keyword' | 'punctuator' | 'end'
   text: string
   span: Span
 }
@@ -20,7 +20,7 @@ export const tokenPattern = new RegExp(
     /(?<number>(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?(?![\w.]))/,
     /(?<invalidNumber>\.?\d[\w.]*)/,
     /(?<name>[A-Za-z_]\w*)/,
-    /(?<symbol>(?!\*\*)(?:[<>=!+\-*/]=|&&|\|\||\+\+|--|[!<>=+\-*/?:.,;()[\]{}]))/,
+    /(?<punctuator>(?!\*\*)(?:[<>=!+\-*/]=|&&|\|\||\+\+|--|[!<>=+\-*/?:.,;()[\]{}]))/,
     /(?<unexpected>\*\*=?|[%^]=|.)/,
   ]
     .map(({ source }) => source)
@@ -44,14 +44,14 @@ export function tokenize(source: string, diagnostics: Diagnostic[]): Token[] {
   for (const match of source.matchAll(tokenPattern)) {
     const text = match[0]
     const span = { start: match.index, end: match.index + text.length }
-    const { number, invalidNumber, name, symbol, unexpected } = match.groups!
+    const { number, invalidNumber, name, punctuator, unexpected } = match.groups!
     if (number !== undefined) {
       if (Number.isFinite(Number(text))) tokens.push({ kind: 'number', text, span })
       else diagnostics.push(createError('Number is too large', span))
     } else if (name !== undefined) {
       tokens.push({ kind: keywords.has(text) ? 'keyword' : 'name', text, span })
-    } else if (symbol !== undefined) {
-      tokens.push({ kind: 'symbol', text, span })
+    } else if (punctuator !== undefined) {
+      tokens.push({ kind: 'punctuator', text, span })
     } else if (invalidNumber !== undefined) {
       diagnostics.push(createError(`Invalid number "${text}"`, span))
     } else if (unexpected !== undefined) {

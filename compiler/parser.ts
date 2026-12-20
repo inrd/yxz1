@@ -72,7 +72,7 @@ const misspelledAssignments = new Map([
   ['=/', '/='],
 ])
 
-/** Likely ways to write a comparison wrong, and the right one. The lexer splits each into two symbols. */
+/** Likely ways to write a comparison wrong, and the right one. The lexer splits each into two punctuators. */
 const misspelledComparisons = new Map<string, ComparisonOperator>([
   ['=<', '<='],
   ['=>', '>='],
@@ -108,7 +108,7 @@ class Parser {
   parseProgram(): Program {
     const statements: Statement[] = []
     while (this.current.kind !== 'end') {
-      if (this.isSymbol('}')) this.skipClosingBrace()
+      if (this.isPunctuator('}')) this.skipClosingBrace()
       else this.parseStatementInto(statements)
     }
     return { statements }
@@ -144,10 +144,10 @@ class Parser {
 
   private parseDeclaration(keyword: Declaration['keyword']): Declaration | MemberDeclaration {
     const start = this.advance().span
-    if (this.isSymbol('{')) return this.parseMemberDeclaration(keyword, start)
+    if (this.isPunctuator('{')) return this.parseMemberDeclaration(keyword, start)
     if (this.current.kind !== 'name') this.failExpected('a name')
     const { text: name, span: nameSpan } = this.advance()
-    this.expectSymbol('=')
+    this.expectPunctuator('=')
     const value = this.parseValue()
     return { kind: 'declaration', keyword, name, nameSpan, value, span: this.spanFrom(start) }
   }
@@ -162,7 +162,7 @@ class Parser {
       '=': 'A member that is read here has to exist, so it cannot have a default',
     })
     if (names.length === 0) this.fail('The braces have to name the members to read, as in "const { low, high } = bands;"', this.spanFrom(opening))
-    this.expectSymbol('=')
+    this.expectPunctuator('=')
     const value = this.parseValue()
     return { kind: 'memberDeclaration', keyword, names, value, span: this.spanFrom(start) }
   }
@@ -178,21 +178,21 @@ class Parser {
   }
 
   private parseArgumentList(): Argument[] {
-    this.expectSymbol('(')
+    this.expectPunctuator('(')
     const args: Argument[] = []
-    if (!this.isSymbol(')')) {
+    if (!this.isPunctuator(')')) {
       args.push(this.parseArgument())
-      while (this.isSymbol(',')) {
+      while (this.isPunctuator(',')) {
         this.advance()
         args.push(this.parseArgument())
       }
     }
-    this.expectSymbol(')')
+    this.expectPunctuator(')')
     return args
   }
 
   private parseArgument(): Argument {
-    if (this.isSymbol('{')) return this.parseOptions()
+    if (this.isPunctuator('{')) return this.parseOptions()
     if (this.current.kind !== 'name') this.failExpected('a name')
     const { text: name, span } = this.advance()
     return { kind: 'name', name, span }
@@ -210,7 +210,7 @@ class Parser {
 
   private parseOption(isClosed: boolean): Option {
     const { text: name, span: nameSpan } = this.advance()
-    if (!this.isSymbol('=')) return { name, nameSpan, fallback: null }
+    if (!this.isPunctuator('=')) return { name, nameSpan, fallback: null }
     this.advance()
     return { name, nameSpan, fallback: this.parseValueInBraces(isClosed) }
   }
@@ -221,10 +221,10 @@ class Parser {
    */
   private parseBody(name: string): Block {
     const isClosed = this.closingBraces.has(this.position)
-    const { span: opening } = this.expectSymbol('{')
+    const { span: opening } = this.expectPunctuator('{')
     this.isInBody = true
     const statements: Statement[] = []
-    while (this.current.kind !== 'end' && !this.isSymbol('}')) {
+    while (this.current.kind !== 'end' && !this.isPunctuator('}')) {
       if (!isClosed && (this.current.text === 'fn' || statements.at(-1)?.kind === 'return')) break
       this.parseStatementInto(statements)
     }
@@ -255,11 +255,11 @@ class Parser {
     if (target.kind === 'reference') {
       this.rejectMisspelling(misspelledAssignments)
       if (operator) this.advanceOperator()
-      else this.expectSymbol('=')
+      else this.expectPunctuator('=')
       const value = this.parseValue()
       return { kind: 'assignment', target, operator, value, span: this.spanFrom(start) }
     }
-    if (operator || this.isSymbol('=')) {
+    if (operator || this.isPunctuator('=')) {
       const problem = target.kind === 'member' ? 'A member cannot be assigned, because an object never changes' : 'A call cannot be assigned'
       this.fail(problem, target.span)
     }
@@ -279,7 +279,7 @@ class Parser {
   private expectStatementEnd(): void {
     const end = this.previousEnd
     // Reported where the semicolon belongs, which can be lines before the next token.
-    if (!this.isSymbol(';')) this.fail('Expected ";" at the end of the statement', { start: end, end })
+    if (!this.isPunctuator(';')) this.fail('Expected ";" at the end of the statement', { start: end, end })
     this.advance()
   }
 
@@ -293,10 +293,10 @@ class Parser {
   private parseConditional(): Expression {
     const start = this.current.span
     const condition = this.parseOperation()
-    if (!this.isSymbol('?')) return condition
+    if (!this.isPunctuator('?')) return condition
     this.advanceOperator()
     const whenTrue = this.parseExpression()
-    if (!this.isSymbol(':')) this.failExpected('":" and a second value after "?"')
+    if (!this.isPunctuator(':')) this.failExpected('":" and a second value after "?"')
     this.advance()
     // Takes any further conditional with it, which groups them from the right.
     const whenFalse = this.parseConditional()
@@ -333,12 +333,12 @@ class Parser {
   private rejectAssignment(): void {
     const { text, span } = this.current
     if (compoundAssignments.has(text)) this.fail(`"${text}" can only assign at the start of a statement`, span)
-    if (!this.isSymbol('=')) return
+    if (!this.isPunctuator('=')) return
     this.rejectMisspelling(misspelledComparisons)
     this.fail('"=" can only assign at the start of a statement. To compare, write "=="', span)
   }
 
-  /** Reports the current symbol and the one right after it if they are a likely mistake. */
+  /** Reports the current punctuator and the one right after it if they are a likely mistake. */
   private rejectMisspelling(misspellings: ReadonlyMap<string, string>): void {
     const { text, span } = this.current
     const next = this.tokens[this.position + 1]
@@ -351,8 +351,8 @@ class Parser {
   private parseOperand(): Expression {
     this.rejectStep(true)
     // Outside the dots, so that they bind tighter than the prefix.
-    if (this.isSymbol('-')) return this.parsePrefix('negate')
-    if (this.isSymbol('!')) return this.parsePrefix('not')
+    if (this.isPunctuator('-')) return this.parsePrefix('negate')
+    if (this.isPunctuator('!')) return this.parsePrefix('not')
     const start = this.current.span
     const operand = this.parseDots(this.parseReceiver(), start)
     const next = this.tokens[this.position + 1]
@@ -371,19 +371,19 @@ class Parser {
   private parseReceiver(): Expression {
     if (this.current.kind === 'number') return this.parseNumber()
     if (this.current.kind === 'name') return this.parseReferenceOrCall()
-    if (this.isSymbol('(')) return this.parseGroup()
-    if (this.isSymbol('{')) return this.parseObject()
+    if (this.isPunctuator('(')) return this.parseGroup()
+    if (this.isPunctuator('{')) return this.parseObject()
     return this.failExpected('a value')
   }
 
   /** The method calls and members that follow an operand, if any. The operand starts at `start`, with its parentheses. */
   private parseDots<Operand extends Expression>(operand: Operand, start: Span): Operand | MethodCall | MemberExpression {
     let receiver: Operand | MethodCall | MemberExpression = operand
-    while (this.isSymbol('.')) {
+    while (this.isPunctuator('.')) {
       this.advance()
       if (this.current.kind !== 'name') this.failExpected('a name')
       const { text: name, span: nameSpan } = this.advance()
-      if (this.isSymbol('(')) {
+      if (this.isPunctuator('(')) {
         const args = this.parseArguments()
         receiver = { kind: 'methodCall', receiver, method: name, methodSpan: nameSpan, args, span: this.spanFrom(start) }
       } else {
@@ -404,7 +404,7 @@ class Parser {
 
   private parseMember(isClosed: boolean): Member {
     const { text: name, span: nameSpan } = this.advance()
-    if (!this.isSymbol(':')) return { name, nameSpan, value: { kind: 'reference', name, index: null, span: nameSpan } }
+    if (!this.isPunctuator(':')) return { name, nameSpan, value: { kind: 'reference', name, index: null, span: nameSpan } }
     this.advance()
     return { name, nameSpan, value: this.parseValueInBraces(isClosed) }
   }
@@ -416,7 +416,7 @@ class Parser {
 
   /**
    * What braces enclose if they are not those of a body: names, with what may follow each of them,
-   * separated by commas. `misplaced` has messages for symbols that are a likely mistake after a name.
+   * separated by commas. `misplaced` has messages for punctuators that are a likely mistake after a name.
    */
   private parseBraces<Item>(parseItem: (isClosed: boolean) => Item, misplaced: Record<string, string>): Item[] {
     const opening = this.position
@@ -424,7 +424,7 @@ class Parser {
     const isClosed = closing !== undefined
     // Without a closing brace, whatever comes instead of it is less helpful, unless the statement ends there.
     const failExpected = (expected: string) => {
-      if (isClosed || this.isSymbol(';')) this.failExpected(expected)
+      if (isClosed || this.isPunctuator(';')) this.failExpected(expected)
       this.fail('This "{" has no "}"', this.tokens[opening]!.span)
     }
     this.outerBrace ??= opening
@@ -454,7 +454,7 @@ class Parser {
   private parseGroup(): Expression {
     this.advanceOperator()
     const expression = this.parseExpression()
-    this.expectSymbol(')')
+    this.expectPunctuator(')')
     return expression
   }
 
@@ -465,7 +465,7 @@ class Parser {
 
   private parseReferenceOrCall(): Reference | Call {
     const next = this.tokens[this.position + 1]!
-    return next.kind === 'symbol' && next.text === '(' ? this.parseCall() : this.parseReference()
+    return next.kind === 'punctuator' && next.text === '(' ? this.parseCall() : this.parseReference()
   }
 
   private parseCall(): Call {
@@ -476,27 +476,27 @@ class Parser {
 
   /** Values in parentheses, separated by commas. */
   private parseArguments(): Expression[] {
-    if (!this.isSymbol('(')) this.failExpected('"("')
+    if (!this.isPunctuator('(')) this.failExpected('"("')
     this.advanceOperator()
     const args: Expression[] = []
-    if (!this.isSymbol(')')) {
+    if (!this.isPunctuator(')')) {
       args.push(this.parseExpression())
-      while (this.isSymbol(',')) {
+      while (this.isPunctuator(',')) {
         this.advance()
         args.push(this.parseExpression())
       }
     }
-    this.expectSymbol(')')
+    this.expectPunctuator(')')
     return args
   }
 
   private parseReference(): Reference {
     const { text: name, span } = this.advance()
-    if (!this.isSymbol('[')) return { kind: 'reference', name, index: null, span }
+    if (!this.isPunctuator('[')) return { kind: 'reference', name, index: null, span }
     this.advanceOperator()
     // Not a whole expression, because an equals sign after it rather means that the bracket is missing.
     const index = this.parseConditional()
-    this.expectSymbol(']')
+    this.expectPunctuator(']')
     return { kind: 'reference', name, index, span: this.spanFrom(span) }
   }
 
@@ -513,8 +513,8 @@ class Parser {
     return this.tokens[this.position - 1]!.span.end
   }
 
-  private isSymbol(text: string): boolean {
-    return this.current.kind === 'symbol' && this.current.text === text
+  private isPunctuator(text: string): boolean {
+    return this.current.kind === 'punctuator' && this.current.text === text
   }
 
   /** Returns the current token and moves on, but never past the end. */
@@ -534,8 +534,8 @@ class Parser {
     }
   }
 
-  private expectSymbol(text: string): Token {
-    if (!this.isSymbol(text)) this.failExpected(`"${text}"`)
+  private expectPunctuator(text: string): Token {
+    if (!this.isPunctuator(text)) this.failExpected(`"${text}"`)
     return this.advance()
   }
 
@@ -556,11 +556,11 @@ class Parser {
     // What is left in braces belongs to the statement, so it must not be taken for the next one.
     const closingOuterBrace = this.outerBrace === null ? undefined : this.closingBraces.get(this.outerBrace)
     if (closingOuterBrace !== undefined) this.position = closingOuterBrace + 1
-    while (this.current.kind !== 'end' && !this.isSymbol('}') && !this.isStatementStart()) {
+    while (this.current.kind !== 'end' && !this.isPunctuator('}') && !this.isStatementStart()) {
       const closingBrace = this.closingBraces.get(this.position)
       if (closingBrace !== undefined) this.position = closingBrace
       const { text } = this.advance()
-      if (text === ';' || (text === '}' && this.current.kind !== 'symbol')) return
+      if (text === ';' || (text === '}' && this.current.kind !== 'punctuator')) return
     }
   }
 
@@ -603,7 +603,7 @@ function matchBraces(tokens: readonly Token[]): Map<number, number> {
     }
     if (text === '}') {
       // Only the end of the body can follow a "return", so if something else does, this is that end.
-      if (isInReturn && next?.kind !== 'symbol' && open.some(({ isBody }) => isBody)) dropObjects()
+      if (isInReturn && next?.kind !== 'punctuator' && open.some(({ isBody }) => isBody)) dropObjects()
       const opening = open.pop()
       if (opening) closingBraces.set(opening.position, position)
     }
@@ -614,7 +614,7 @@ function matchBraces(tokens: readonly Token[]): Map<number, number> {
 /** Whether an opening brace after a token starts an object, as far as that can be told. */
 function isBeforeObject(token: Token | undefined): boolean {
   if (token?.kind === 'keyword') return token.text !== 'fn'
-  return token?.kind === 'symbol' && !')]};'.includes(token.text)
+  return token?.kind === 'punctuator' && !')]};'.includes(token.text)
 }
 
 function isBinaryOperator(text: string): text is BinaryOperator {

@@ -68,7 +68,7 @@ function updateState(state: State, text: string): void {
   state.previous = text
 }
 
-/** Whether a statement goes on. After an opening symbol or between two values, how many are open tells the indentation. */
+/** Whether a statement goes on. After an opening punctuator or between two values, how many are open tells the indentation. */
 function isInStatement({ previous }: State): boolean {
   return !'([{},;'.includes(previous)
 }

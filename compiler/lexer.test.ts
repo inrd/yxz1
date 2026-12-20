@@ -12,12 +12,12 @@ function lex(source: string) {
 test('splits a statement into tokens with their positions', () => {
   expect(lex('out[0] = 0.5;').tokens).toEqual([
     { kind: 'name', text: 'out', span: { start: 0, end: 3 } },
-    { kind: 'symbol', text: '[', span: { start: 3, end: 4 } },
+    { kind: 'punctuator', text: '[', span: { start: 3, end: 4 } },
     { kind: 'number', text: '0', span: { start: 4, end: 5 } },
-    { kind: 'symbol', text: ']', span: { start: 5, end: 6 } },
-    { kind: 'symbol', text: '=', span: { start: 7, end: 8 } },
+    { kind: 'punctuator', text: ']', span: { start: 5, end: 6 } },
+    { kind: 'punctuator', text: '=', span: { start: 7, end: 8 } },
     { kind: 'number', text: '0.5', span: { start: 9, end: 12 } },
-    { kind: 'symbol', text: ';', span: { start: 12, end: 13 } },
+    { kind: 'punctuator', text: ';', span: { start: 12, end: 13 } },
     { kind: 'end', text: '', span: { start: 13, end: 13 } },
   ])
 })
@@ -43,7 +43,7 @@ test('reads operators as one token each, without spaces around them too', () => 
   const { tokens, errors } = lex('a<b<=c>d>=e==f!=g=h?i:j&&k||l')
   expect(tokens.map(({ text }) => text)).toEqual([...'a < b <= c > d >= e == f != g = h ? i : j && k || l'.split(' '), ''])
   expect(errors).toEqual([])
-  expect(lex('a<=-1').tokens[1]).toEqual({ kind: 'symbol', text: '<=', span: { start: 1, end: 3 } })
+  expect(lex('a<=-1').tokens[1]).toEqual({ kind: 'punctuator', text: '<=', span: { start: 1, end: 3 } })
   expect(lex('= = < = => =< ===').tokens.map(({ text }) => text)).toEqual(['=', '=', '<', '=', '=', '>', '=', '<', '==', '=', ''])
 })
 
@@ -51,7 +51,7 @@ test('reads assignments with an operator as one token, and leaves comments alone
   const { tokens, errors } = lex('a+=b-=c*=d/=e //= f\n+ = /2')
   expect(tokens.map(({ text }) => text)).toEqual([...'a += b -= c *= d /= e + = / 2'.split(' '), ''])
   expect(errors).toEqual([])
-  expect(lex('a*=-1').tokens[1]).toEqual({ kind: 'symbol', text: '*=', span: { start: 1, end: 3 } })
+  expect(lex('a*=-1').tokens[1]).toEqual({ kind: 'punctuator', text: '*=', span: { start: 1, end: 3 } })
   expect(lex('a=-1 a/==b').tokens.map(({ text }) => text)).toEqual(['a', '=', '-', '1', 'a', '/=', '=', 'b', ''])
 })
 
@@ -64,7 +64,7 @@ test('reads two plus or minus signs as one token, unless a space is between them
 test('reads the parts of a function', () => {
   const { tokens, errors } = lex('fn f(x){return x;}')
   expect(tokens.map(({ kind, text }) => `${kind} ${text}`)).toEqual([
-    'keyword fn', 'name f', 'symbol (', 'name x', 'symbol )', 'symbol {', 'keyword return', 'name x', 'symbol ;', 'symbol }', 'end ',
+    'keyword fn', 'name f', 'punctuator (', 'name x', 'punctuator )', 'punctuator {', 'keyword return', 'name x', 'punctuator ;', 'punctuator }', 'end ',
   ])
   expect(errors).toEqual([])
 })
