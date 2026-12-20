@@ -38,6 +38,7 @@ function createPatch(inputs: number, values: IrExpression[]): IrPatch {
   return {
     channels: { inputs, outputs: values.length },
     params: [],
+    fixedValues: [],
     locals: [],
     states: [],
     delays: [],
@@ -161,6 +162,7 @@ describe.each(Object.entries(patches))('%s patch', (_, patch) => {
           return inputs[expression.channel]![i]!
         case 'sampleRate':
           return 48000
+        case 'fixed':
         case 'param':
         case 'local':
         case 'state':
@@ -230,6 +232,7 @@ test('keeps the locals of a patch apart from its own', () => {
   const patch: IrPatch = {
     channels: { inputs: 0, outputs: count },
     params: [],
+    fixedValues: [],
     locals: Array.from({ length: count }, () => 'sample'),
     states: [],
     delays: [],
@@ -251,6 +254,7 @@ test('keeps many params apart', () => {
   const patch: IrPatch = {
     channels: { inputs: 0, outputs: ids.length },
     params: ids.map((id) => ({ id, name: `p${id}`, min: 0, max: 1000, default: id })),
+    fixedValues: [],
     locals: [],
     states: [],
     delays: [],
@@ -271,6 +275,7 @@ test('keeps many states between samples, apart from each other and from the para
   const patch: IrPatch = {
     channels: { inputs: 0, outputs: ids.length },
     params: [{ id: 0, name: 'p', min: 0, max: 1, default: 1 }],
+    fixedValues: [],
     locals: [],
     states: ids.map((id) => ({ type: 'sample', initial: -id })),
     delays: [],
@@ -288,6 +293,32 @@ test('keeps many states between samples, apart from each other and from the para
   const expected = (...factors: number[]) => ids.map((id) => factors.map((factor) => factor * id))
   expect(play()).toEqual(expected(-1, 0, 126))
   expect(play()).toEqual(expected(127, 128, 254))
+})
+
+test('computes fixed values from the sample rate and from each other', () => {
+  const fixed = (fixed: number): IrExpression => ({ kind: 'fixed', type: 'sample', fixed })
+  const sampleRate: IrExpression = { kind: 'sampleRate', type: 'sample' }
+  const patch: IrPatch = {
+    channels: { inputs: 0, outputs: 3 },
+    params: [{ id: 0, name: 'p', min: 0, max: 1, default: 1 }],
+    fixedValues: [
+      operation('divide', sampleRate, constant(1000)),
+      operation('multiply', fixed(0), fixed(0)),
+      select(operation('lessThan', sampleRate, constant(46000)), fixed(1), constant(-1)),
+    ],
+    locals: [],
+    states: [{ type: 'sample', initial: 5 }],
+    delays: [],
+    body: [0, 1, 2].map((index) => ({ kind: 'setOutput', channel: index, value: fixed(index) })),
+  }
+  const module = new WebAssembly.Module(generateWasm(patch))
+  const play = (sampleRate: number) => {
+    const instance = new WasmPatch({ module, channels: patch.channels }, sampleRate, blockSize)
+    instance.reset()
+    return instance.process([]).map((samples) => samples.at(-1))
+  }
+  expect(play(44100)).toEqual([44.1, 44.1 * 44.1, 44.1 * 44.1])
+  expect(play(48000)).toEqual([48, 48 * 48, -1])
 })
 
 test('encodes integers as LEB128', () => {

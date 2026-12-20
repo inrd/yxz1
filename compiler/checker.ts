@@ -1,6 +1,6 @@
 import { maxDelaySamples, type ParamInfo } from '../runtime/abi'
 import { translateCos, translateSin } from '../runtime/sine'
-import { evaluateConstant } from './constants'
+import { evaluateConstant, isFixed } from './constants'
 import { createError, createWarning, hasErrors, type Diagnostic, type Span } from './diagnostics'
 import {
   combine,
@@ -107,7 +107,7 @@ export const languageNames: ReadonlySet<string> = new Set([
   ...languageFunctions.keys(),
 ])
 
-type NumberContent = Extract<IrExpression, { kind: 'constant' | 'param' | 'local' }>
+type NumberContent = Extract<IrExpression, { kind: 'constant' | 'sampleRate' | 'fixed' | 'param' | 'local' }>
 
 /** A one-sample delay. */
 interface Zbuf {
@@ -140,7 +140,7 @@ interface Variable {
   keyword: Declaration['keyword']
   /**
    * For a number, what reading it gives: its value if that is constant,
-   * otherwise its param or local. Null if the value has an error.
+   * otherwise its fixed value, param or local. Null if the value has an error.
    */
   content: NumberContent | Store | null
 }
@@ -153,6 +153,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): IrPatch {
   const channels = { inputs: 0, outputs: 0 }
   const assignedOutputs = new Set<number>()
   const params: ParamInfo[] = []
+  const fixedValues: IrExpression[] = []
   const locals: IrType[] = []
   const states: IrState[] = []
   const delays: IrDelay[] = []
@@ -343,14 +344,24 @@ export function check(program: Program, diagnostics: Diagnostic[]): IrPatch {
   }
 
   function createContent(keyword: Declaration['keyword'], value: IrExpression): NumberContent {
-    const constant = keyword === 'const' ? evaluateConstant(value) : null
-    return constant === null ? createLocal(value) : { kind: 'constant', type: 'sample', value: constant }
+    return (keyword === 'const' ? createFixed(value) : null) ?? createLocal(value)
+  }
+
+  /** The value without the work of computing it on every sample. Null if it is not fixed once the patch has started. */
+  function createFixed(value: IrExpression): NumberContent | null {
+    const constant = evaluateConstant(value)
+    if (constant !== null) return { kind: 'constant', type: 'sample', value: constant }
+    if (!isFixed(value)) return null
+    if (value.kind === 'sampleRate' || value.kind === 'fixed') return value
+    const fixed = fixedValues.length
+    fixedValues.push(value)
+    return { kind: 'fixed', type: 'sample', fixed }
   }
 
   /** Only for use within the current statement, because a variable or param is given as it is. */
   function shareValue(value: IrExpression): IrExpression {
-    const constant = evaluateConstant(value)
-    if (constant !== null) return { kind: 'constant', type: 'sample', value: constant }
+    const fixed = createFixed(value)
+    if (fixed) return fixed
     const isComputed = 'operand' in value || 'left' in value || 'condition' in value || 'time' in value
     return isComputed ? createLocal(value) : value
   }
@@ -597,7 +608,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): IrPatch {
     if (!assignedOutputs.has(channel)) body.push({ kind: 'setOutput', channel, value: silence })
   }
   body.push(...stateUpdates)
-  return { channels, params, body, locals, states, delays }
+  return { channels, params, fixedValues, body, locals, states, delays }
 }
 
 function isStore(content: Variable['content'] | undefined): content is Store {

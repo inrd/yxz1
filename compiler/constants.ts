@@ -10,6 +10,7 @@ export function evaluateConstant(expression: IrExpression): number | null {
       return expression.value
     case 'input':
     case 'sampleRate':
+    case 'fixed':
     case 'param':
     case 'local':
     case 'state':
@@ -52,6 +53,28 @@ export function evaluateConstant(expression: IrExpression): number | null {
       if (condition === null || whenTrue === null || whenFalse === null) return null
       return condition !== 0 ? whenTrue : whenFalse
     }
+  }
+}
+
+/** Whether an expression keeps its value once the patch has started, so it depends at most on the sample rate. */
+export function isFixed(expression: IrExpression): boolean {
+  switch (expression.kind) {
+    case 'constant':
+    case 'sampleRate':
+    case 'fixed':
+      return true
+    case 'input':
+    case 'param':
+    case 'local':
+    case 'state':
+    case 'readDelay':
+      return false
+    case 'select':
+      return isFixed(expression.condition) && isFixed(expression.whenTrue) && isFixed(expression.whenFalse)
+    default:
+      return 'operand' in expression
+        ? isFixed(expression.operand)
+        : isFixed(expression.left) && isFixed(expression.right)
   }
 }
 

@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { evaluateConstant } from './constants'
+import { evaluateConstant, isFixed } from './constants'
 import type { IrBinaryOperation, IrExpression, IrUnaryOperation } from './ir'
 
 const constant = (value: number): IrExpression => ({ kind: 'constant', type: 'sample', value })
@@ -112,6 +112,7 @@ test('evaluates nested operations', () => {
 test.each<IrExpression>([
   { kind: 'input', type: 'sample', channel: 0 },
   { kind: 'sampleRate', type: 'sample' },
+  { kind: 'fixed', type: 'sample', fixed: 0 },
   { kind: 'param', type: 'sample', param: 0 },
   { kind: 'local', type: 'sample', local: 0 },
   { kind: 'state', type: 'sample', state: 0 },
@@ -125,4 +126,18 @@ test.each<IrExpression>([
   expect(evaluateConstant(select(expression, constant(1), constant(1)))).toBeNull()
   expect(evaluateConstant(select(constant(1), constant(1), expression))).toBeNull()
   expect(evaluateConstant(select(constant(0), expression, constant(1)))).toBeNull()
+})
+
+test('finds fixed what depends at most on the sample rate', () => {
+  const rate: IrExpression = { kind: 'sampleRate', type: 'sample' }
+  const input: IrExpression = { kind: 'input', type: 'sample', channel: 0 }
+  for (const value of [constant(1), rate, { kind: 'fixed', type: 'sample', fixed: 0 } as const]) {
+    expect(isFixed(value)).toBe(true)
+    expect(isFixed(select(negate(value), operation('min', value, constant(1)), value))).toBe(true)
+    expect(isFixed(negate(operation('add', value, input)))).toBe(false)
+    expect(isFixed(operation('add', input, value))).toBe(false)
+    expect(isFixed(select(input, value, value))).toBe(false)
+    expect(isFixed(select(value, input, value))).toBe(false)
+    expect(isFixed(select(value, value, input))).toBe(false)
+  }
 })

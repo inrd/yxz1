@@ -65,6 +65,7 @@ interface Globals {
   sampleRate: number
   firstOfParams: number
   firstOfStates: number
+  firstOfFixed: number
   /**
    * An i32 that counts the samples, for the delays. It wraps around after 2^32, which does not
    * matter, because the lengths of the buffers divide that.
@@ -72,10 +73,11 @@ interface Globals {
   position: number
 }
 
-function layOutGlobals({ params, states }: IrPatch): Globals {
+function layOutGlobals({ params, fixedValues, states }: IrPatch): Globals {
   const firstOfParams = 1
   const firstOfStates = firstOfParams + params.length
-  return { sampleRate: 0, firstOfParams, firstOfStates, position: firstOfStates + states.length }
+  const firstOfFixed = firstOfStates + states.length
+  return { sampleRate: 0, firstOfParams, firstOfStates, firstOfFixed, position: firstOfFixed + fixedValues.length }
 }
 
 /**
@@ -141,11 +143,16 @@ export function generateWasm(patch: IrPatch): Uint8Array<ArrayBuffer> {
 }
 
 /** Leaves the delays alone, because memory starts out as 0, and filling it would take time. */
-function generateInit(patch: IrPatch, { globals }: Layout): number[] {
+function generateInit(patch: IrPatch, layout: Layout): number[] {
+  const { globals } = layout
   const code: number[] = [opcode.localGet, 0, opcode.globalSet, ...encodeUnsigned(globals.sampleRate)]
   for (const param of patch.params) {
     code.push(...types.sample.encodeConstant(param.default))
     code.push(opcode.globalSet, ...encodeUnsigned(globals.firstOfParams + param.id))
+  }
+  for (const [index, value] of patch.fixedValues.entries()) {
+    generateExpression(value, layout, code)
+    code.push(opcode.globalSet, ...encodeUnsigned(globals.firstOfFixed + index))
   }
   code.push(...generateStateReset(patch, globals))
   return code
@@ -253,6 +260,9 @@ function generateExpression(expression: IrExpression, layout: Layout, code: numb
       break
     case 'sampleRate':
       code.push(opcode.globalGet, ...encodeUnsigned(layout.globals.sampleRate))
+      break
+    case 'fixed':
+      code.push(opcode.globalGet, ...encodeUnsigned(layout.globals.firstOfFixed + expression.fixed))
       break
     case 'param':
       code.push(opcode.globalGet, ...encodeUnsigned(layout.globals.firstOfParams + expression.param))

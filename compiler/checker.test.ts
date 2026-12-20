@@ -18,6 +18,7 @@ test('translates an assignment to the IR', () => {
   expect(ir).toEqual({
     channels: { inputs: 1, outputs: 1 },
     params: [],
+    fixedValues: [],
     locals: [],
     states: [],
     delays: [],
@@ -227,6 +228,25 @@ test.each([
 test('leaves the names of methods to variables', () => {
   const source = 'const read = createZbuf(); const write = 2; read.write(write); out[0] = read.read();'
   expect(checkSource(source).diagnostics).toEqual([])
+})
+
+test('computes a const that depends only on the sample rate once, also if it uses others', () => {
+  const { ir, diagnostics } = checkSource(
+    'const rate = samplerate; const a = rate / 2; const b = wrap(a * 3, 0, rate); let c = a; out[0] = b + c + rate; const d = a * in[0]; out[1] = d;',
+  )
+  const fixed = (fixed: number) => ({ kind: 'fixed', type: 'sample', fixed }) as const
+  const rate = { kind: 'sampleRate', type: 'sample' } as const
+  expect(diagnostics).toEqual([])
+  expect(ir.fixedValues[0]).toEqual({ kind: 'divide', type: 'sample', left: rate, right: { kind: 'constant', type: 'sample', value: 2 } })
+  // Also what `wrap` uses more than once, before the result.
+  expect(ir.fixedValues.map(({ kind }) => kind)).toEqual(['divide', 'multiply', 'subtract', 'subtract'])
+  // A `let` can be assigned again, and an input is different on every sample.
+  expect(ir.body).toMatchObject([
+    { kind: 'setLocal', local: 0, value: fixed(0) },
+    { kind: 'setOutput', value: { left: { left: fixed(3), right: { kind: 'local', local: 0 } }, right: rate } },
+    { kind: 'setLocal', local: 1, value: { kind: 'multiply', left: fixed(0) } },
+    { kind: 'setOutput', value: { kind: 'local', local: 1 } },
+  ])
 })
 
 test('keeps a const in a local if its value is not constant', () => {

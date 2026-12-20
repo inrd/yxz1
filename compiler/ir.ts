@@ -15,6 +15,11 @@ export interface IrPatch {
    * limits values to the range, and ignores NaN and unknown ids.
    */
   params: ParamInfo[]
+  /**
+   * What depends on nothing but the sample rate, so that `init` can compute it once, in order.
+   * Consists of constants, the sample rate, fixed values before it and operations on them.
+   */
+  fixedValues: IrExpression[]
   /** Runs once per sample, in order. Sets every output channel at least once. */
   body: IrStatement[]
   /** The type of each local. A local is set before it is read, in every sample. */
@@ -57,6 +62,8 @@ export type IrExpression =
   | { kind: 'input'; type: IrType; channel: number }
   /** In Hz. Known once the patch starts, and then fixed. */
   | { kind: 'sampleRate'; type: IrType }
+  /** One of the `fixedValues`. */
+  | { kind: 'fixed'; type: IrType; fixed: number }
   /** Keeps its value during a call of `process`. */
   | { kind: 'param'; type: IrType; param: number }
   | { kind: 'local'; type: IrType; local: number }
