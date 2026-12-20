@@ -7,6 +7,7 @@ import { findArgumentNames, findCalledNames, findDeclaredNames } from './declara
 import type { GrowthChecker } from './growth'
 import type { NameChecker } from './names'
 import { containsReturn, type ReturnChecker } from './returns'
+import type { SeedTracker } from './seeds'
 import type { ValueTracker } from './value-tracker'
 import {
   isNumber,
@@ -34,6 +35,7 @@ export function createFunctionChecker(
   { createUnknown, findUnknown, useMember, findKind, shareValue, settleValue }: ValueTracker,
   { checkNewName, findFunctionsAround }: NameChecker,
   { isTooLarge, reportDepth, reportCallGrowth }: GrowthChecker,
+  { nameStatement, enterCall, enterAlone }: SeedTracker,
   { createReturns, getResult, checkEnd }: ReturnChecker,
   { checkStatements }: BranchChecker,
   { checkValue, checkStatement }: CodeChecker,
@@ -62,6 +64,7 @@ export function createFunctionChecker(
     const { name, args, body } = declaration
     const [errorCount, functionCount] = [diagnostics.length, checkedFunctions.size]
     const outer = { builder: current.builder, scope: current.scope, depth: current.depth, deepest: current.deepest }
+    const leaveSeeds = enterAlone()
     current.builder = new PatchBuilder()
     current.scope = {
       parent: outer.scope,
@@ -87,6 +90,7 @@ export function createFunctionChecker(
     }
     checkedFunctions.set(declaration, checked)
     Object.assign(current, outer)
+    leaveSeeds()
     return checked
   }
 
@@ -116,6 +120,7 @@ export function createFunctionChecker(
     if (last?.kind === 'return' && !hasEarlyReturn(declaration)) {
       // Needs less of the stack, which matters for functions that call each other.
       for (const statement of statements) if (statement !== last) checkStatement(statement)
+      nameStatement(last)
       result = checkValue(last.value)
     } else {
       checkStatements(statements)
@@ -149,6 +154,7 @@ export function createFunctionChecker(
     // The defaults of options belong to the function too.
     current.scope = { parent, block: null, declaration, name, variables, declaredNames: checked.scope.declaredNames }
     current.callSpan ??= span
+    const leaveSeeds = enterCall()
     insertions.push(patchFunction)
     const declareArgument = (name: string, value: Value | null) => {
       // A function can be called once the variable that an argument stands for has changed.
@@ -163,6 +169,7 @@ export function createFunctionChecker(
       for (const option of argument.options) declareArgument(option.name, findOption(option, values[i]))
     }
     const result = checkBody(declaration)
+    leaveSeeds()
     insertions.pop()
     current.scope = outerScope
     current.callSpan = outerCallSpan

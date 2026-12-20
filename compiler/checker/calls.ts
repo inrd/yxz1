@@ -1,3 +1,5 @@
+import type { Memory } from '../../runtime/memory'
+import { isFixed } from '../constants'
 import type { IrExpression } from '../ir'
 import { curveExample, curveName, describeCount, findCountProblem, findCurveProblem } from '../language-functions'
 import { creators, languageNames } from '../language-names'
@@ -18,6 +20,7 @@ import type { NameChecker } from './names'
 import { getOptionInfo, type ObjectChecker } from './objects'
 import type { OwnerChecker } from './owners'
 import type { Reporter } from './reporter'
+import type { SeedTracker } from './seeds'
 import type { StoreChecker } from './stores'
 import type { ValueTracker } from './value-tracker'
 import {
@@ -38,12 +41,13 @@ import {
 /** Creates what checks calls, of functions as well as of methods. */
 export function createCallChecker(
   current: Place,
-  { report, reportMismatch }: Reporter,
-  { createUnknown, findUnknown, findKind, shareValue, combinePassConstants }: ValueTracker,
+  { report, reportMismatch, reportInCall }: Reporter,
+  { createUnknown, findUnknown, findKind, shareValue, combinePassConstants, isUndecided }: ValueTracker,
   { findVariable, isFunctionAround }: NameChecker,
   { checkOwner }: OwnerChecker,
   { findMember, checkOptions }: ObjectChecker,
   { checkStoreStatement }: StoreChecker,
+  { getSeed }: SeedTracker,
   { insertBody, findCaller }: FunctionChecker,
   { checkValue, checkExpression }: CodeChecker,
 ) {
@@ -168,7 +172,28 @@ export function createCallChecker(
       if (curve) amounts.set(i, curve.amount)
       return curve && !misplaced ? curve.level : null
     })
-    return !problem && values.every((value) => value !== null) ? combinePassConstants(languageFunction.translate(values, shareValue, amounts), ...values) : null
+    if (problem || !values.every((value) => value !== null)) return null
+    const { fixed } = languageFunction
+    const timing = fixed && values[fixed.index]!
+    if (timing && !isFixed(timing) && !isUndecided(timing)) {
+      const reason = 'so it cannot depend on inputs, params, zbufs, delays, timers or "let" variables'
+      reportInCall('does not fit', `${fixed.name} has to be fixed once the patch starts, ${reason}`, args[fixed.index]!.span)
+      return null
+    }
+    return combinePassConstants(languageFunction.translate(values, shareValue, amounts, memory), ...values)
+  }
+
+  /** What a call of a function with memory keeps, in the block where it stands, so that it stands still while that does not run. */
+  const memory: Memory = {
+    createState(initial) {
+      const { builder } = current
+      const state = builder.addState(initial)
+      return {
+        read: { kind: 'state', type: 'sample', state },
+        write: (value) => void builder.block.body.push({ kind: 'setState', state, value }),
+      }
+    },
+    getSeed,
   }
 
   /** Null if there was an error. */

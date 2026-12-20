@@ -59,6 +59,10 @@ export interface Place {
   deepest: number
   /** How many expressions were translated for calls and passes so far, in the whole patch. */
   insertedExpressions: number
+  /** The key of the call whose body is being inserted, for the seeds of `noise`. Empty in the code of the patch. */
+  seedPrefix: string
+  /** What the current statement declares or changes, for the seeds of `noise`. */
+  seedName: string
 }
 
 /**

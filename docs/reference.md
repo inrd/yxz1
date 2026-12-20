@@ -601,6 +601,26 @@ out[0] = in[0] / pi;
 
 - It is a [constant expression](language.md#constant-expressions).
 
+### `noise`
+
+<!-- search: random, rand, white noise, hiss, seed -->
+
+`noise()`
+
+White noise, from -1 to 1. It is a new number on every sample, and all values between are equally likely, so that all frequencies are equally loud.
+
+```c
+// Quiet noise, different on each side.
+out[0] = noise() * 0.05;
+out[1] = noise() * 0.05;
+```
+
+- Each call has memory of its own, like a [zbuf](#createzbuf). So each gives other numbers, also every call of a [function](language.md#memory-of-a-function) and every [pass](language.md#memory-of-a-pass) of a loop. In a branch that does not run, it [stands still](language.md#memory-and-branches).
+- The numbers are not really random, but [the same every time](language.md#reproducible-noise): they start over when a [changed patch](app.md#compiling) is compiled, and when the [sound comes back](app.md#loud-output) with the Unmute button. They repeat after 2147483646 samples, which is more than 6 hours at 96000 Hz.
+- Where a call starts depends on what its statement declares or changes, such as `x` in `const x = ...` or `out` in `out[0] = ...`, and on how many calls of `noise` and of functions come before it in statements with the same name. Within a function, the call of the function counts too. So noise that is added under another name does not change it.
+- The generator is the one called `minstd_rand` in C++: each whole number is the one before times 48271, modulo `2^31 - 1`. If it is `n`, the result is `(2 * n - m) / m`, with `m` for the modulus. Its RMS level is about -4.8 dB.
+- It is never [constant](language.md#constant-expressions) or [fixed](language.md#fixed-values), so it cannot be a value for a `create` function.
+
 ## Transitions
 
 <!-- search: mixing and envelopes -->
@@ -667,6 +687,27 @@ out[0] = in[0] * segments(timer.read(), 1, secToSamples(2), curve(0, amount));
 - The amount can be different for every sample, and passes smoothly through 0.
 - Beyond 700 or -700, the amount counts as that, also if it is an infinity. This is almost a jump, at the start of the segment or at its end. If the amount is NaN, so is the result during the segment.
 - It is not a value, so it cannot stand anywhere else, not even as the first level, which no segment leads to.
+
+### `smooth`
+
+<!-- search: glide, slew, lag, portamento, one-pole, lowpass, follow, zipper, dezipper, ramp, crackle -->
+
+`smooth(value, time)`
+
+Follows a value gradually. A jump then takes about `time` samples, so that a param does not crackle while its knob turns.
+
+```c
+const gain = createParam(0, 1, 0.5);
+out[0] = in[0] * smooth(gain, msToSamples(20));
+```
+
+- After `time` samples, 99% of a jump is done, and after twice that 99.99%. On each sample it goes the same fraction of the way that is left, as a lowpass with one pole does.
+- `time` has to be [fixed](language.md#fixed-values), so it can depend on the sample rate, as with [`msToSamples`](#mstosamples), but not on a param. With 0 or less, the result is the value itself.
+- It starts at the first value that it is given, not at 0, also when a [changed patch](app.md#compiling) is compiled, and when the [sound comes back](app.md#loud-output) with the Unmute button.
+- Once it is close enough, it gets to the value exactly: when the rest is below `1e-30`, or a step would not change it any more. So a gain of 1 leaves a signal as it is, and tiny values [do not slow it down](language.md#tiny-values).
+- Each call has memory of its own, like a [zbuf](#createzbuf), also every call of a [function](language.md#memory-of-a-function) and every [pass](language.md#memory-of-a-pass) of a loop. In a branch that does not run, it [stands still](language.md#memory-and-branches).
+- A value that never changes, such as a constant, is the result as it is.
+- After a value of NaN or an infinity, the result is NaN until the patch starts over, which the [output protection](app.md#loud-output) needs anyway.
 
 ## Limits
 

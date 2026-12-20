@@ -6,6 +6,7 @@ import type { Branch, CodeChecker, Place } from './context'
 import { findDeclaredNames } from './declarations'
 import type { Reporter } from './reporter'
 import { alwaysReturns, type ReturnChecker } from './returns'
+import type { SeedTracker } from './seeds'
 import type { ValueTracker } from './value-tracker'
 import type { Scope } from './values'
 
@@ -20,6 +21,7 @@ export function createBranchChecker(
   current: Place,
   { report }: Reporter,
   { isUndecided }: ValueTracker,
+  { nameStatement }: SeedTracker,
   { createReturns, checkReturn }: ReturnChecker,
   { checkExpression, checkStatement }: CodeChecker,
 ) {
@@ -118,6 +120,7 @@ export function createBranchChecker(
   }
 
   function checkAny(statement: Statement): boolean {
+    nameStatement(statement)
     if (statement.kind === 'if') return checkIf(statement)
     if (statement.kind === 'return') return checkReturn(statement)
     checkStatement(statement)

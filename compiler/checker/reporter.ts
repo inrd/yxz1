@@ -69,7 +69,7 @@ export function createReporter(diagnostics: Diagnostic[], current: Place) {
     diagnostics.push(createError(message, span))
   }
 
-  return { countProblems, report, reportValue, reportRepetition, reportCreation, reportCreationValue, reportMismatch }
+  return { countProblems, report, reportValue, reportRepetition, reportCreation, reportCreationValue, reportMismatch, reportInCall }
 }
 
 /** In which passes of loops an error is, for the end of a message. Empty in the first ones, where it rather does not depend on the pass. */

@@ -69,7 +69,7 @@ describe('symbols', () => {
 
 describe('a condition that only compares symbols', () => {
   const functions = `fn echo(x) { const line = createDelay(9000000); line.write(x); return line.read(5); }
-    fn smooth(x) { const z = createZbuf(); z.write((x + z.read()) / 2); return z.read(); }
+    fn soften(x) { const z = createZbuf(); z.write((x + z.read()) / 2); return z.read(); }
     `
 
   /** Whether two patches are the same for the engine. */
@@ -79,17 +79,17 @@ describe('a condition that only compares symbols', () => {
   }
 
   test('leaves out the side that is not chosen, with its memory', () => {
-    const source = (type: string) => `fn f(x, { type }) { return type == 'echo' ? echo(x) : type == 'smooth' ? smooth(x) : sin(x); } out[0] = f(in[0], { type: '${type}' });`
+    const source = (type: string) => `fn f(x, { type }) { return type == 'echo' ? echo(x) : type == 'smooth' ? soften(x) : sin(x); } out[0] = f(in[0], { type: '${type}' });`
     expectSame(source('echo'), 'fn f(x) { return echo(x); } out[0] = f(in[0]);')
-    expectSame(source('smooth'), 'fn f(x) { return smooth(x); } out[0] = f(in[0]);')
+    expectSame(source('smooth'), 'fn f(x) { return soften(x); } out[0] = f(in[0]);')
     expectSame(source('none'), 'fn f(x) { return sin(x); } out[0] = f(in[0]);')
   })
 
   test('can be combined, and come from a variable, an object or a function', () => {
-    expectSame(`const m = 'a'; out[0] = !(m == 'b') && (m == 'c' || m != 'd') ? smooth(in[0]) : echo(in[0]);`, 'out[0] = smooth(in[0]);')
+    expectSame(`const m = 'a'; out[0] = !(m == 'b') && (m == 'c' || m != 'd') ? soften(in[0]) : echo(in[0]);`, 'out[0] = soften(in[0]);')
     expectSame(
-      `fn f(x, isEcho) { return isEcho ? echo(x) : smooth(x); } const o = { isEcho: 'a' == 'b' }; const { isEcho } = o; out[0] = f(in[0], isEcho);`,
-      'out[0] = smooth(in[0]);',
+      `fn f(x, isEcho) { return isEcho ? echo(x) : soften(x); } const o = { isEcho: 'a' == 'b' }; const { isEcho } = o; out[0] = f(in[0], isEcho);`,
+      'out[0] = soften(in[0]);',
     )
   })
 

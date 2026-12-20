@@ -283,6 +283,26 @@ Feedback is powerful, and easy to get wrong:
 
 After the input falls silent, feedback goes on with smaller and smaller values. Processors compute very slowly with the tiniest of them, called denormals, which can cause dropouts. [`write`](reference.md#createzbuf) therefore stores 0 in their place.
 
+### Functions with memory
+
+<!-- search: noise, smooth, random, glide, state -->
+
+Two built-in functions keep values from one sample to the next by themselves, as if they had a zbuf inside. [`smooth`](reference.md#smooth) follows a value gradually, which keeps a knob from crackling, and [`noise`](reference.md#noise) gives a new random number on every sample. Each call has memory of its own, so two calls give two different noises:
+
+```c
+// Noise with a level that changes without crackling, different on each side.
+const level = createParam(0, 0.1, 0.02);
+const gain = smooth(level, msToSamples(20));
+out[0] = noise() * gain;
+out[1] = noise() * gain;
+```
+
+### Reproducible noise
+
+<!-- search: random, seed, deterministic, repeatable -->
+
+The numbers of `noise` only sound random. They are computed from a starting number, so a patch with noise sounds the same every time it starts, and again after the [output protection](app.md#loud-output) muted it. Each call has its own starting number, which stays the same when noise is added [elsewhere](reference.md#noise).
+
 ## Conditions
 
 <!-- search: boolean, true, false, gate -->
@@ -396,7 +416,7 @@ While `isOn` is 0, `phase` keeps its value, and the sound goes on from there whe
 
 <!-- search: if, else, zbuf, delay, timer, pause, freeze, hold, reset -->
 
-What is created in a branch belongs to it, also in the [functions](#memory-of-a-function) that it calls. While the branch does not run, a [zbuf](#zbufs) keeps its value, a [delay](#delays) does not move on, and a [timer](#timers) does not count. They all go on where they stopped. The same goes for a function in the condition of an `else if`, which is only computed if no condition before it holds.
+What is created in a branch belongs to it, also in the [functions](#memory-of-a-function) that it calls. While the branch does not run, a [zbuf](#zbufs) keeps its value, a [delay](#delays) does not move on, a [timer](#timers) does not count, and [`noise` and `smooth`](#functions-with-memory) stand still. They all go on where they stopped. The same goes for a function in the condition of an `else if`, which is only computed if no condition before it holds.
 
 What is created above the `if` goes on in every sample, whatever the branches do. They only decide what it is given:
 
@@ -523,7 +543,7 @@ The result is the same as if the statements stood in the place of each call, dow
 
 <!-- search: state, instances, static -->
 
-Each call in the code has its own [zbufs](#zbufs), [delays](#delays) and [timers](#timers), and keeps them from one sample to the next. The two calls above are two filters that know nothing of each other. The same goes for calls within functions, so this one contains two filters, and the patch four:
+Each call in the code has its own [zbufs](#zbufs), [delays](#delays), [timers](#timers) and [functions with memory](#functions-with-memory), and keeps them from one sample to the next. The two calls above are two filters that know nothing of each other. The same goes for calls within functions, so this one contains two filters, and the patch four:
 
 ```c
 fn lowpass(x, cutoff) {
@@ -827,7 +847,7 @@ The compiler writes the body out, once for every pass. The result is the same as
 
 <!-- search: state, instances, series, parallel -->
 
-Each pass has its own [zbufs](#zbufs), [delays](#delays) and [timers](#timers), and keeps them from one sample to the next. They belong to the pass, whether they are created in the body or in a [function that it calls](#memory-of-a-function). That makes the filters in a [bank of resonators](recipes.md#bank-of-resonators) separate ones, side by side. When each pass goes on with the result of the one before it, they are in series instead, as in a [steep lowpass](recipes.md#steep-lowpass).
+Each pass has its own [zbufs](#zbufs), [delays](#delays), [timers](#timers) and [functions with memory](#functions-with-memory), and keeps them from one sample to the next. They belong to the pass, whether they are created in the body or in a [function that it calls](#memory-of-a-function). That makes the filters in a [bank of resonators](recipes.md#bank-of-resonators) separate ones, side by side. When each pass goes on with the result of the one before it, they are in series instead, as in a [steep lowpass](recipes.md#steep-lowpass).
 
 What is declared in the body exists only there, and anew in each pass. To carry a value from one pass to the next, declare it with `let` above the loop, like `sum` in the first example. A zbuf cannot do this, because what is written to it arrives on the next sample. One that stands above the loop can be read in every pass, but not written, because only [one statement](reference.md#createzbuf) can do that in a sample, and several passes count as several statements. With a [list of zbufs](#lists-of-zbufs-and-delays), every pass can write its own, and read those of the others.
 
@@ -964,7 +984,7 @@ The result is the same, down to the last digit, as with the body of the function
 Passing a function does not share its [memory](#memory-of-a-function). As always, each call in the code has its own, also where the function goes by another name:
 
 ```c
-fn smooth(x) {
+fn lowpass(x) {
   const last = createZbuf();
   const y = lerp(last.read(), x, 0.1);
   last.write(y);
@@ -976,7 +996,7 @@ fn twice(f, x) {
   return f(f(x));
 }
 
-out[0] = twice(smooth, in[0]);
+out[0] = twice(lowpass, in[0]);
 out[1] = twice(tanh, in[1]);
 ```
 
@@ -1040,7 +1060,7 @@ Functions cannot be compared with each other either.
 
 <!-- search: compile time -->
 
-A constant expression consists only of numbers, `pi`, comparisons of [symbols](#symbols), operators, parentheses, calls of [functions](#built-in-functions), [counters of loops](#the-counter) and names declared with `const` whose own value is a constant expression. A member of an [object](#objects) and an item of a [list](#lists) count by their own value, whatever the others are, and the length of a list is always constant. What a function is called with has to be constant too. [Your own functions](#your-own-functions) count as well, under [a few conditions](reference.md#fn). The compiler computes it once, with the same result as if the patch did.
+A constant expression consists only of numbers, `pi`, comparisons of [symbols](#symbols), operators, parentheses, calls of [functions](#built-in-functions) other than [`noise`](reference.md#noise), [counters of loops](#the-counter) and names declared with `const` whose own value is a constant expression. A member of an [object](#objects) and an item of a [list](#lists) count by their own value, whatever the others are, and the length of a list is always constant. What a function is called with has to be constant too. [Your own functions](#your-own-functions) count as well, under [a few conditions](reference.md#fn). The compiler computes it once, with the same result as if the patch did.
 
 One is required where a value has to be known before the patch starts: for channels, for the values that [`createParam`](reference.md#createparam) takes and for the initial value of a zbuf. Here, they give the channels names:
 

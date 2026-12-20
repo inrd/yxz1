@@ -1,9 +1,10 @@
 import { translateBend, translateBentPosition, type Bend } from '../runtime/curve'
 import { translateExp, translateExp2, translateTanh } from '../runtime/exponential'
 import { translateLog } from '../runtime/logarithm'
+import { translateNoise, translateSmooth, type Memory } from '../runtime/memory'
 import { translatePow } from '../runtime/power'
 import { translateCos, translateSin } from '../runtime/sine'
-import { evaluateConstant } from './constants'
+import { evaluateConstant, isFixed } from './constants'
 import {
   choose,
   combine,
@@ -18,13 +19,16 @@ import {
 /** What computes a value from others. */
 export interface LanguageFunction {
   /** How many values it takes, or what checks that if it can take different numbers of them. */
-  count: 1 | 2 | 3 | CountCheck
+  count: 0 | 1 | 2 | 3 | CountCheck
   example: string
   /**
    * Translates a call with the right number of values. One that the result uses more than once has to
    * go through `share`. The amounts are for the values given as a `curve`, which only `segments` can have.
+   * Only functions that keep values from one sample to the next use `memory`, which gives each call its own.
    */
-  translate: (values: IrExpression[], share: Share, amounts: Amounts) => IrExpression
+  translate: (values: IrExpression[], share: Share, amounts: Amounts, memory: Memory) => IrExpression
+  /** A value that has to be fixed once the patch starts, by its index, and how messages name it. */
+  fixed?: { index: number; name: string }
 }
 
 /** The amounts of the values given as a `curve`, by the index of the value. */
@@ -76,6 +80,14 @@ export const languageFunctions = new Map<string, LanguageFunction>([
   ['dbToGain', { count: 1, example: 'dbToGain(-6)', translate: ([db], share) => fold(translateExp(combine('multiply', db!, createConstant(Math.LN10 / 20)), share)) }],
   ['gainToDb', { count: 1, example: 'gainToDb(0.5)', translate: ([gain], share) => fold(combine('multiply', translateLog(createUnary('absolute', gain!), share), createConstant(20 / Math.LN10))) }],
   ['noteToHz', { count: 1, example: 'noteToHz(69)', translate: ([note], share) => fold(combine('multiply', translateExp2(combine('divide', combine('subtract', note!, createConstant(69)), createConstant(12)), share), createConstant(440))) }],
+  ['noise', { count: 0, example: 'noise()', translate: (_, share, __, memory) => translateNoise(share, memory) }],
+  ['smooth', {
+    count: 2,
+    example: 'smooth(gain, msToSamples(20))',
+    // A value that does not change is followed at once.
+    translate: ([value, time], share, _, memory) => (isFixed(value!) ? value! : translateSmooth(value!, time!, share, memory)),
+    fixed: { index: 1, name: 'The time of "smooth"' },
+  }],
 ])
 
 /** A constant for what is constant, so that it is not computed on every sample. */

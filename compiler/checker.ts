@@ -17,6 +17,7 @@ import { createOwnerChecker } from './checker/owners'
 import { createParamChecker, translateParam } from './checker/params'
 import { createReporter } from './checker/reporter'
 import { createReturnChecker } from './checker/returns'
+import { createSeedTracker } from './checker/seeds'
 import { createStoreListChecker } from './checker/store-lists'
 import { createStoreChecker } from './checker/stores'
 import { findUnusedNames } from './checker/unused-names'
@@ -81,6 +82,8 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
     depth: 0,
     deepest: 0,
     insertedExpressions: 0,
+    seedPrefix: '',
+    seedName: '',
   }
   // Each part is given the ones before it that it uses.
   const reporter = createReporter(diagnostics, current)
@@ -96,11 +99,12 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
   const stores = createStoreChecker(current, reporter, tracker, code)
   const storeLists = createStoreListChecker(current, reporter, tracker, stores, code)
   const growth = createGrowthChecker(diagnostics, current)
+  const seeds = createSeedTracker(current)
   const returns = createReturnChecker(current, reporter, tracker, code)
-  const branches = createBranchChecker(current, reporter, tracker, returns, code)
-  const functions = createFunctionChecker(program, diagnostics, current, tracker, names, growth, returns, branches, code)
+  const branches = createBranchChecker(current, reporter, tracker, seeds, returns, code)
+  const functions = createFunctionChecker(program, diagnostics, current, tracker, names, growth, seeds, returns, branches, code)
   const loops = createLoopChecker(current, reporter, tracker, names, owners, growth, code)
-  const calls = createCallChecker(current, reporter, tracker, names, owners, objects, stores, functions, code)
+  const calls = createCallChecker(current, reporter, tracker, names, owners, objects, stores, seeds, functions, code)
   const { report, reportMismatch } = reporter
   const { findUnknown, requireNumber, createContent, combineConditions, combinePassConstants } = tracker
   const { findVariable, checkNewName, checkVariableRead, reportStoreValue, checkAssignedVariable } = names
@@ -294,6 +298,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
   }
 
   function checkStatement(statement: Statement): void {
+    seeds.nameStatement(statement)
     switch (statement.kind) {
       case 'declaration':
         return checkDeclaration(statement)

@@ -70,6 +70,7 @@ Each patch has its own number of input and output channels, either of which can 
 - The sample type goes through an IR alias (`sample`) so each backend can choose its own.
 - Audio files are stored as `f32` and converted on read. Audio I/O is converted once per block.
 - `zbuf` is the language's one-sample delay. Its writes flush tiny values to zero by default, because WebAssembly cannot disable denormals in hardware.
+- `noise` is the integer generator `minstd_rand`, computed exactly with `f64` operations, so the IR has no integers. Its seeds are computed while compiling.
 - Math functions such as `sin`, `exp` and `tanh` come from `runtime/`, not from JS `Math`, so every backend gives the same result.
 - WebAssembly output is the reference for testing other backends. Compile C with `-ffp-contract=off` for bit-exact comparison.
 
