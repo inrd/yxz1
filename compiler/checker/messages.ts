@@ -7,6 +7,7 @@ import {
   valueNames,
   type FunctionValue,
   type ObjectValue,
+  type Scope,
   type Store,
   type Value,
   type ValueKind,
@@ -14,6 +15,11 @@ import {
 
 export function describeKind(value: Value): string {
   return valueNames[isNumber(value) ? 'number' : value.kind]
+}
+
+/** How messages name the function that a scope belongs to. */
+export function describeScope({ name }: Scope): string {
+  return name === null ? 'the function' : `"${name}"`
 }
 
 /** How messages name what an expression gives. Null if it has no name. */

@@ -1,5 +1,6 @@
 import { maxDelaySamples, type ParamInfo, type RangeParam } from '../runtime/abi'
 import { countSteps, getStepValue, isOnStep } from '../runtime/params'
+import type { Place } from './checker/context'
 import {
   countRequired,
   findArgumentNames,
@@ -14,23 +15,24 @@ import {
   describeKind,
   describeMembers,
   describePath,
+  describeScope,
   describeSubject,
   getCallExample,
   getInitialValue,
   getNoCallHint,
-  getNumberHint,
   getReadExample,
-  readHints,
   writers,
 } from './checker/messages'
+import { createNameChecker } from './checker/names'
 import { operations } from './checker/operations'
+import { createReporter } from './checker/reporter'
+import { createValueTracker, undecided } from './checker/value-tracker'
 import {
   canBeFunction,
   findLanguageFunction,
   isComplete,
   isFunction,
   isNumber,
-  isParam,
   isStore,
   nameValue,
   valueNames,
@@ -48,11 +50,10 @@ import {
   type Timer,
   type UnknownValue,
   type Value,
-  type ValueKind,
   type Variable,
   type Zbuf,
 } from './checker/values'
-import { evaluateConstant, isFixed } from './constants'
+import { evaluateConstant } from './constants'
 import { createError, createWarning, hasErrors, type Diagnostic, type Span } from './diagnostics'
 import {
   choose,
@@ -102,9 +103,6 @@ import type {
 /** As many as Web Audio guarantees for a connection. */
 const maxChannels = 32
 
-/** Well below the number of locals that browsers accept in a function, which is 50000. */
-const maxVariables = 10000
-
 /**
  * How much the calls of functions can insert together: how many expressions are translated for them,
  * also to check a function by itself, and how many locals a patch can have then. Calls inside of
@@ -149,9 +147,6 @@ interface OptionValue {
 
 const noOptions: ReadonlyMap<string, OptionValue> = new Map()
 
-/** For a value that depends on the arguments of a function, when that is checked by itself. */
-const undecided = Symbol('undecided')
-
 interface CheckedPatch {
   ir: IrPatch
   /** The id of each is its index in the IR. */
@@ -170,8 +165,6 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
   /** The locals of the outputs that a statement changes, by channel. The others are set directly. */
   const outputLocals = new Map<number, number>()
   const params: ParamInfo[] = []
-  /** Replaced while a function is checked by itself, because what that gives is not needed. */
-  let builder = new PatchBuilder()
   const patchScope: Scope = {
     parent: null,
     declaration: null,
@@ -179,23 +172,23 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
     variables: new Map(),
     declaredNames: findDeclaredNames(program.statements),
   }
-  let scope = patchScope
-  /**
-   * Where the function is called whose body is being inserted. For calls inside of functions, the
-   * outermost one. Null in the code of the patch, and while a function is checked by itself.
-   */
-  let callSpan: Span | null = null
-  /** What stands for the arguments of functions that are checked by themselves, and the variables that depend on nothing else that can change. */
-  const assumedFixed = new Set<IrExpression>()
-  /** Those of the `assumedFixed` that can be anything in a call. */
-  const unknowns = new Map<IrExpression, UnknownValue>()
-  /**
-   * Constants that follow from comparing symbols alone, such as whether a function was called with a
-   * certain option. As a condition, they leave out the side that is not chosen.
-   */
-  const symbolConditions = new Set<IrExpression>()
-  /** What reads the variables that can be assigned again. */
-  const changing = new Set<IrExpression>()
+  const current: Place = {
+    scope: patchScope,
+    callSpan: null,
+    builder: new PatchBuilder(),
+    depth: 0,
+    deepest: 0,
+    insertedExpressions: 0,
+  }
+  // Each part is given the ones before it that it uses.
+  const reporter = createReporter(diagnostics, current)
+  const tracker = createValueTracker(current, reporter)
+  const names = createNameChecker(current, reporter)
+  const { report, reportCreation, reportMismatch } = reporter
+  const { symbolConditions, createUnknown, findUnknown, useMember, findKind, requireNumber } = tracker
+  const { isUndecided, evaluateCreatorValue, createContent, shareValue, settleValue, combineConditions } = tracker
+  const { findVariable, findFunctionsAround, isFunctionAround } = names
+  const { checkNewName, checkVariable, checkVariableRead, checkAssignedVariable } = names
   const functionDeclarations = new Map(
     program.statements.flatMap((statement) => (statement.kind === 'function' ? [[statement.name, statement]] : [])),
   )
@@ -203,46 +196,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
   const checkedFunctions = new Map<FunctionNode, CheckedFunction>()
   /** The functions whose bodies are being inserted, each called by the one before. */
   const insertions: PatchFunction[] = []
-  let insertedExpressions = 0
-  /** How many expressions the current one is nested in, those around the calls that led to it included. */
-  let depth = 0
-  /** The greatest `depth` in the current function. */
-  let deepest = 0
   let isTooLarge = false
-
-  /** A body that is inserted has been checked before, so only `reportInCall` finds anything new there. */
-  function report(message: string, span: Span): void {
-    if (!callSpan) diagnostics.push(createError(message, span))
-  }
-
-  /** Reports why a zbuf, delay or timer cannot be created. */
-  function reportCreation(name: string, message: string, span: Span): void {
-    reportInCall(`cannot create "${name}" in`, message, span)
-  }
-
-  /**
-   * Reports that something is not the kind of value that it has to be. Only once per call,
-   * because a single wrong value can be used in many places of a function.
-   */
-  function reportMismatch(message: string, span: Span): void {
-    const problem = 'does not fit'
-    const isKnown = diagnostics.some(({ message, span }) => span.start === callSpan?.start && message.startsWith(`This call ${problem}`))
-    if (!isKnown) reportInCall(problem, message, span)
-  }
-
-  /** Reports what can depend on a call. If it does, the error belongs there, and `problem` relates the call to the function. */
-  function reportInCall(problem: string, message: string, span: Span): void {
-    if (!callSpan) return report(message, span)
-    const { start, end } = callSpan
-    const callMessage = `This call ${problem} ${describeScope()}. ${message}`
-    const isKnown = diagnostics.some(({ message, span }) => message === callMessage && span.start === start && span.end === end)
-    if (!isKnown) diagnostics.push(createError(callMessage, callSpan))
-  }
-
-  /** How messages name the current function. */
-  function describeScope(): string {
-    return scope.name === null ? 'the function' : `"${scope.name}"`
-  }
 
   /** The channel that a reference to `in` or `out` selects. Null if there was an error. */
   function checkChannel({ name, index, span }: Reference): number | null {
@@ -265,94 +219,11 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
     return Math.abs(channel)
   }
 
-  /** The variable that a name stands for at this point, and whether the name is declared at all. */
-  function findVariable(name: string): { variable: Variable | null; isDeclared: boolean; isOutside: boolean } {
-    for (let current: Scope | null = scope; current; current = current.parent) {
-      const variable = current.variables.get(name) ?? null
-      if (variable || current.declaredNames.has(name)) return { variable, isDeclared: true, isOutside: current !== scope }
-    }
-    return { variable: null, isDeclared: false, isOutside: false }
-  }
-
-  /** Whether a name is that of a function around this point, which does not exist before its end. */
-  function isFunctionAround(name: string): boolean {
-    return findFunctionsAround().includes(name)
-  }
-
-  /** The variable that a reference stands for. Null if there was an error. */
-  function checkVariable({ name, index, span }: Reference, isAssigned = false): Variable | null {
-    const { variable, isDeclared, isOutside } = findVariable(name)
-    if (!variable) {
-      const problem = isFunctionAround(name) ? `"${name}" cannot use itself` : `"${name}" is used before its declaration`
-      report(isDeclared ? problem : `Unknown name "${name}"`, span)
-      return null
-    }
-    const { content, role } = variable
-    if (index) {
-      report(`"${name}" is a ${isFunction(content) ? 'function' : 'variable'}, so it has no channels`, span)
-      return null
-    }
-    if (isOutside && isStore(content)) {
-      const { kind } = content
-      report(`"${name}" is a ${kind} outside of the function, which cannot use it. Create a ${kind} inside, or pass in a value that "${name}" reads`, span)
-      return null
-    }
-    if (isOutside && role === 'let' && content && !isParam(content)) {
-      const problem = isAssigned ? 'change it. Return the new value instead' : 'read it. Pass it in as an argument instead'
-      report(`"${name}" is declared with let outside of the function, which cannot ${problem}`, span)
-      return null
-    }
-    return variable
-  }
-
-  /** The variable that an assignment changes. Null if there was an error. */
-  function checkAssignedVariable({ target, operator }: Assignment): Variable | null {
-    if (languageNames.has(target.name)) {
-      report(`"${target.name}" is part of the language, so it cannot be assigned`, target.span)
-      return null
-    }
-    const variable = checkVariable(target, true)
-    if (variable?.role === 'argument') {
-      report(`"${target.name}" is an argument, so it cannot be assigned. Declare a variable for the new value, as in "let next = ${target.name};"`, target.span)
-      return null
-    }
-    if (isParam(variable?.content)) {
-      report(`"${target.name}" is a param, so it cannot be assigned`, target.span)
-      return null
-    }
-    if (isStore(variable?.content)) {
-      const { kind, name } = variable.content
-      const { method, done, example } = writers[kind]
-      const value = operator && kind === 'zbuf' ? `${name}.read() ${operator} 1` : example
-      report(`"${name}" is a ${kind}, so it cannot be assigned, only ${done}, as in "${name}.${method}(${value});"`, target.span)
-      return null
-    }
-    if (variable?.role === 'function') {
-      report(`"${target.name}" is a function, so it cannot be assigned`, target.span)
-      return null
-    }
-    if (variable?.role === 'const') {
-      report(`"${target.name}" is declared with const, so it cannot be assigned again`, target.span)
-      return null
-    }
-    return variable
-  }
-
-  function checkNewName(name: string, nameSpan: Span): void {
-    if (languageNames.has(name)) {
-      report(`"${name}" is part of the language, so it cannot be declared`, nameSpan)
-    } else if (scope.variables.has(name)) {
-      report(`"${name}" is already declared`, nameSpan)
-    } else if (scope.variables.size === maxVariables) {
-      report(`A patch can have up to ${maxVariables} variables`, nameSpan)
-    }
-  }
-
   function checkDeclaration({ keyword, name, nameSpan, value }: Declaration): void {
     checkNewName(name, nameSpan)
     // Before the variable exists, because its own value cannot use it.
     const content = checkDeclaredValue(keyword, name, value)
-    scope.variables.set(name, { role: keyword, content, isUsed: false })
+    current.scope.variables.set(name, { role: keyword, content, isUsed: false })
   }
 
   /** Declares a variable for each of the members, and computes the object only once. */
@@ -364,20 +235,20 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
       const expression: MemberExpression = { kind: 'member', receiver: value, name, nameSpan, span: nameSpan }
       // A member cannot change either, so a const is only another name for it.
       const content = keyword === 'const' ? member : createVariableContent(keyword, name, member, expression)
-      scope.variables.set(name, { role: keyword, content, isUsed: false })
+      current.scope.variables.set(name, { role: keyword, content, isUsed: false })
     }
   }
 
   function checkFunction(declaration: FunctionDeclaration): void {
     checkNewName(declaration.name, declaration.nameSpan)
-    scope.variables.set(declaration.name, { role: 'function', content: createFunction(declaration), isUsed: false })
+    current.scope.variables.set(declaration.name, { role: 'function', content: createFunction(declaration), isUsed: false })
   }
 
   /** Null if there was an error. */
   function createFunction(declaration: FunctionNode): PatchFunction | null {
     // A body that is inserted only contains functions that were checked together with it.
-    const checked = checkedFunctions.get(declaration) ?? (callSpan ? null : checkAlone(declaration))
-    return checked && { kind: 'function', name: declaration.name, declaration, parent: scope, checked }
+    const checked = checkedFunctions.get(declaration) ?? (current.callSpan ? null : checkAlone(declaration))
+    return checked && { kind: 'function', name: declaration.name, declaration, parent: current.scope, checked }
   }
 
   /**
@@ -387,31 +258,31 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
   function checkAlone(declaration: FunctionNode): CheckedFunction {
     const { name, args, body } = declaration
     const [errorCount, functionCount] = [diagnostics.length, checkedFunctions.size]
-    const outer = { builder, scope, depth, deepest }
-    builder = new PatchBuilder()
-    scope = {
+    const outer = { builder: current.builder, scope: current.scope, depth: current.depth, deepest: current.deepest }
+    current.builder = new PatchBuilder()
+    current.scope = {
       parent: outer.scope,
       declaration,
       name,
       variables: new Map(),
       declaredNames: new Set([...findArgumentNames(declaration).map(({ name }) => name), ...findDeclaredNames(body.statements)]),
     }
-    depth = 0
-    deepest = 0
+    current.depth = 0
+    current.deepest = 0
     for (const argument of args) {
       if (argument.kind === 'options') argument.options.forEach(checkOption)
       else declareArgument(argument.name, argument.span)
     }
     checkBody(declaration)
     const checked: CheckedFunction = {
-      scope,
-      depth: deepest,
+      scope: current.scope,
+      depth: current.deepest,
       hasErrors: diagnostics.length > errorCount,
       hasFunctions: checkedFunctions.size > functionCount,
       isPassed: false,
     }
     checkedFunctions.set(declaration, checked)
-    ;({ builder, scope, depth, deepest } = outer)
+    Object.assign(current, outer)
     return checked
   }
 
@@ -419,8 +290,8 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
   function declareArgument(name: string, span: Span): UnknownValue {
     checkNewName(name, span)
     const content = createUnknown()
-    scope.variables.set(name, { role: 'argument', content, isUsed: false })
-    return unknowns.get(content)!
+    current.scope.variables.set(name, { role: 'argument', content, isUsed: false })
+    return findUnknown(content)!
   }
 
   function checkOption({ name, nameSpan, fallback }: Option): void {
@@ -443,7 +314,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
 
   /** For a `return` anywhere else than at the end of a function. */
   function checkMisplacedReturn({ value, span }: ReturnStatement): void {
-    report(`"return" can only be the last statement of a function${scope.declaration ? ', so nothing can follow it' : ''}`, span)
+    report(`"return" can only be the last statement of a function${current.scope.declaration ? ', so nothing can follow it' : ''}`, span)
     checkValue(value)
   }
 
@@ -452,20 +323,20 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
     name: string,
     value: Expression,
   ): Variable['content'] {
-    if (value.kind === 'call' && value.name === 'createParam' && !scope.declaration) return checkParam(name, value)
+    if (value.kind === 'call' && value.name === 'createParam' && !current.scope.declaration) return checkParam(name, value)
     if (value.kind === 'call' && value.name === 'createZbuf') return checkZbuf(name, value)
     if (value.kind === 'call' && value.name === 'createDelay') return checkDelay(name, value)
     if (value.kind === 'call' && value.name === 'createTimer') return checkTimer(name, value)
     const content = createVariableContent(keyword, name, checkValue(value), value)
     // Only another way to declare a function.
-    if (value.kind === 'functionExpression' && content?.kind === 'function' && !callSpan) content.checked.isPassed = false
+    if (value.kind === 'functionExpression' && content?.kind === 'function' && !current.callSpan) content.checked.isPassed = false
     return content
   }
 
   /** What a variable holds that is declared with the value of an expression. Null if there was an error. */
   function createVariableContent(keyword: Declaration['keyword'], name: string, value: Value | null, expression: Expression): Value | null {
     // Neither can change, so the variable is only another name for it.
-    if (keyword === 'const' && value && (!isNumber(value) || unknowns.has(value))) return nameValue(value, name)
+    if (keyword === 'const' && value && (!isNumber(value) || findUnknown(value))) return nameValue(value, name)
     if (value && !isNumber(value)) {
       const reason = value.kind === 'choice' ? '' : ', which never changes'
       reportMismatch(`"${name}" is declared with let, so it cannot be ${valueNames[value.kind]}${reason}. Use const instead`, expression.span)
@@ -484,10 +355,10 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
     }
     const value = args[0] ? checkCreatorValue('createZbuf', name, args[0]) : 0
     if (value === null) return null
-    if (value === undecided) return { kind: 'zbuf', name, state: builder.addState(0), initial: null, isRead: false, isWritten: false }
+    if (value === undecided) return { kind: 'zbuf', name, state: current.builder.addState(0), initial: null, isRead: false, isWritten: false }
     // Flushed like what is written, so that a zbuf never holds a tiny value.
     const initial = evaluateConstant(flush({ kind: 'constant', type: 'sample', value }))!
-    const state = builder.addState(initial)
+    const state = current.builder.addState(initial)
     return { kind: 'zbuf', name, state, initial, isRead: false, isWritten: false }
   }
 
@@ -501,7 +372,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
     }
     const checked = checkExpression(argument)
     if (!checked) return null
-    const maximum = isUndecided(checked) ? checked : builder.createFixed(checked)
+    const maximum = isUndecided(checked) ? checked : current.builder.createFixed(checked)
     if (!maximum) {
       reportCreation(
         name,
@@ -516,12 +387,12 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
       reportCreation(name, `The maximum of a delay has to be from 1 to ${maxDelaySamples} samples, not ${constant}`, argument.span)
       return null
     }
-    builder.delaySamples += Math.ceil(constant)
-    if (builder.delaySamples > maxDelaySamples) {
+    current.builder.delaySamples += Math.ceil(constant)
+    if (current.builder.delaySamples > maxDelaySamples) {
       reportCreation(name, `The delays of a patch can be up to ${maxDelaySamples} samples long together, and with this one they are longer`, argument.span)
       return null
     }
-    const delay = builder.addDelay(scope.name === null ? name : `${name} in ${scope.name}`, maximum)
+    const delay = current.builder.addDelay(current.scope.name === null ? name : `${name} in ${current.scope.name}`, maximum)
     return { kind: 'delay', name, delay, maximum, isRead: false, isWritten: false }
   }
 
@@ -533,8 +404,8 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
       return null
     }
     // Infinity stands for "never", and stays the same when samples are added.
-    const time = builder.addState(Infinity)
-    const previous = builder.addState(0)
+    const time = current.builder.addState(Infinity)
+    const previous = current.builder.addState(0)
     return { kind: 'timer', name, time, previous, isRead: false, isWritten: false }
   }
 
@@ -659,72 +530,9 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
     return checked && evaluateCreatorValue(creator, name, checked, expression.span)
   }
 
-  function evaluateCreatorValue(creator: string, name: string, checked: IrExpression, span: Span): number | typeof undecided | null {
-    if (isUndecided(checked)) return undecided
-    const value = evaluateConstant(checked)
-    if (value === null) {
-      reportCreation(
-        name,
-        `A value for "${creator}" has to be constant, so it cannot depend on inputs, params, zbufs, delays, timers, the sample rate or "let" variables`,
-        span,
-      )
-      return null
-    }
-    if (!Number.isFinite(value)) {
-      reportCreation(name, `A value for "${creator}" has to be finite, not ${value}`, span)
-      return null
-    }
-    return value
-  }
-
-  /** Whether a value depends on the arguments of a function that is checked by itself, and could be fixed in a call. */
-  function isUndecided(value: IrExpression): boolean {
-    return !isFixed(value) && isFixed(value, assumedFixed)
-  }
-
-  function createContent(keyword: Declaration['keyword'], value: IrExpression): SimpleExpression {
-    if (keyword === 'let') {
-      const content = builder.createLocal(value)
-      changing.add(content)
-      return content
-    }
-    return inherit(value, builder.createFixed(value) ?? builder.createLocal(value))
-  }
-
-  function shareValue(value: IrExpression): IrExpression {
-    return inherit(value, builder.share(value))
-  }
-
-  /** Passes on what is known about a value to another expression for it, which it returns. */
-  function inherit<Expression extends IrExpression>(value: IrExpression, expression: Expression): Expression {
-    if (isUndecided(value)) assumedFixed.add(expression)
-    if (symbolConditions.has(value)) symbolConditions.add(expression)
-    return expression
-  }
-
-  /** Marks what is computed from operands as a `symbolCondition` if all of them are. */
-  function combineConditions(result: IrExpression, ...operands: IrExpression[]): IrExpression {
-    if (operands.every((operand) => symbolConditions.has(operand))) symbolConditions.add(result)
-    return result
-  }
-
-  /** A value that stays the same until the end of the sample, whatever is assigned until then. */
-  function settleValue(value: Value): Value {
-    if (!isNumber(value)) return value
-    return changing.has(value) ? builder.createLocal(value) : shareValue(value)
-  }
-
-  /** What stands for a value that each call of the function decides about. */
-  function createUnknown(): IrExpression {
-    const value: IrExpression = { kind: 'local', type: 'sample', local: builder.addLocal() }
-    assumedFixed.add(value)
-    unknowns.set(value, { use: null, members: new Map() })
-    return value
-  }
-
   function assignOutput(channel: number, value: IrExpression): void {
     const local = outputLocals.get(channel)
-    builder.body.push(local === undefined ? { kind: 'setOutput', channel, value } : { kind: 'setLocal', local, value })
+    current.builder.body.push(local === undefined ? { kind: 'setOutput', channel, value } : { kind: 'setLocal', local, value })
     assignedOutputs.add(channel)
   }
 
@@ -735,11 +543,11 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
   function keepOutput(channel: number): IrExpression {
     let local = outputLocals.get(channel)
     if (local === undefined) {
-      local = builder.addLocal()
+      local = current.builder.addLocal()
       outputLocals.set(channel, local)
-      for (const [i, statement] of builder.body.entries()) {
+      for (const [i, statement] of current.builder.body.entries()) {
         if (statement.kind === 'setOutput' && statement.channel === channel) {
-          builder.body[i] = { kind: 'setLocal', local, value: statement.value }
+          current.builder.body[i] = { kind: 'setLocal', local, value: statement.value }
         }
       }
     }
@@ -754,9 +562,9 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
         checkExpression(value)
         break
       case 'out': {
-        if (scope.declaration) {
-          const example = scope.name === null ? '' : `, as in "out[0] = ${scope.name}(...);"`
-          report(`A function cannot use "out". Return the value instead, and assign it where ${describeScope()} is called${example}`, target.span)
+        if (current.scope.declaration) {
+          const example = current.scope.name === null ? '' : `, as in "out[0] = ${current.scope.name}(...);"`
+          report(`A function cannot use "out". Return the value instead, and assign it where ${describeScope(current.scope)} is called${example}`, target.span)
           checkExpression(value)
           break
         }
@@ -778,7 +586,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
         if (checkedValue && variable.content?.kind === 'local') {
           const { content } = variable
           const newValue = operator ? combine(operations[operator], content, checkedValue) : checkedValue
-          builder.body.push({ kind: 'setLocal', local: content.local, value: newValue })
+          current.builder.body.push({ kind: 'setLocal', local: content.local, value: newValue })
         }
       }
     }
@@ -791,10 +599,11 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
 
   /** Like `checkExpression`, but the value can also be something else than a number. */
   function checkValue(expression: Expression): Value | null {
-    if (callSpan) insertedExpressions++
-    deepest = Math.max(deepest, ++depth)
+    if (current.callSpan) current.insertedExpressions++
+    current.depth++
+    if (current.depth > current.deepest) current.deepest = current.depth
     const value = translateExpression(expression)
-    depth--
+    current.depth--
     return value
   }
 
@@ -816,7 +625,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
       }
       case 'functionExpression': {
         const value = createFunction(expression)
-        if (value && !callSpan) value.checked.isPassed = true
+        if (value && !current.callSpan) value.checked.isPassed = true
         return value
       }
       case 'object':
@@ -940,44 +749,11 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
 
   /** Finds the errors in what a patch never uses, but leaves out all that computing it would take. */
   function checkLeftOut(expression: Expression): Value | null {
-    const outerBuilder = builder
-    builder = new PatchBuilder()
+    const outerBuilder = current.builder
+    current.builder = new PatchBuilder()
     const value = checkValue(expression)
-    builder = outerBuilder
+    current.builder = outerBuilder
     return value
-  }
-
-  /** What stands for a value that is not known, because a function is checked by itself. */
-  function findUnknown(value: Value): UnknownValue | undefined {
-    return isNumber(value) ? unknowns.get(value) : undefined
-  }
-
-  /** Null if it is not known yet. */
-  function findKind(value: Value): ValueKind | null {
-    if (isFunction(value)) return 'function'
-    if (!isNumber(value)) return value.kind === 'choice' ? 'symbol' : value.kind
-    const unknown = unknowns.get(value)
-    return unknown ? unknown.use : 'number'
-  }
-
-  /** Reports anything else where only a number can be. */
-  function requireNumber(value: Value | null, expression: Expression): IrExpression | null {
-    if (!value) return null
-    if (isFunction(value)) {
-      const path = describePath(expression)
-      const hint = path ? `, as in "${getCallExample(value, path)}"` : '. Give it a name first, as in "const double = fn(x) { return x * 2; };"'
-      reportMismatch(`${describeSubject(expression)} is a function, so it has to be called${hint}`, expression.span)
-      return null
-    }
-    if (!isNumber(value)) {
-      reportMismatch(`${describeSubject(expression)} is ${valueNames[value.kind]}, not a number${getNumberHint(value, expression)}`, expression.span)
-      return null
-    }
-    const unknown = unknowns.get(value)
-    if (unknown) unknown.use ??= 'number'
-    if (!unknown || unknown.use === 'number') return value
-    reportMismatch(`${describeSubject(expression)} is also used as ${valueNames[unknown.use!]}, so it cannot be a number`, expression.span)
-    return null
   }
 
   function checkObject({ members }: ObjectExpression): ObjectValue {
@@ -1026,13 +802,6 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
     return null
   }
 
-  function useMember(unknown: UnknownValue, name: string): IrExpression {
-    unknown.use = 'object'
-    const member = unknown.members.get(name) ?? createUnknown()
-    unknown.members.set(name, member)
-    return member
-  }
-
   /** A call that is used as a value. Null if there was an error. */
   function checkCall(call: Call): Value | null {
     const callee = findCallee(call)
@@ -1070,7 +839,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
     }
     const path = describeCallee(call)
     const subject = path === null ? 'This' : `"${path}"`
-    const hint = path === null || callSpan ? '' : getNoCallHint(findKind(callee), call.args.length, path)
+    const hint = path === null || current.callSpan ? '' : getNoCallHint(findKind(callee), call.args.length, path)
     reportMismatch(`${subject} is ${unknown ? `also used as ${valueNames[unknown.use!]}` : describeKind(callee)}, so it cannot be called${hint}`, call.span)
     return checkArguments(call)
   }
@@ -1079,7 +848,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
   function reportCount(callee: FunctionValue, call: AnyCall, expected: string, hint = ''): void {
     const path = describeCallee(call)
     const subject = path === null ? 'This function' : `"${path}"`
-    if (!callSpan) return report(`${subject} takes ${expected}, as in "${getCallExample(callee, path)}"${hint}`, call.span)
+    if (!current.callSpan) return report(`${subject} takes ${expected}, as in "${getCallExample(callee, path)}"${hint}`, call.span)
     const name = callee.name === null || callee.name === path ? 'the function' : `"${callee.name}"`
     reportMismatch(`${subject} is called with ${describeCount(call.args.length)}, but ${name} takes ${expected}, as in "${getCallExample(callee, callee.name)}"${hint}`, call.span)
   }
@@ -1167,22 +936,22 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
   /** Translates the body of a function for one call, with the right values. Null if there was an error. */
   function insertBody(patchFunction: PatchFunction, values: Value[], span: Span): Value | null {
     const { name, declaration, parent, checked } = patchFunction
-    const isTooDeep = depth + checked.depth > maxDepth
-    if (insertedExpressions > maxInsertedExpressions || builder.locals.length > maxInsertedLocals || isTooDeep) {
+    const isTooDeep = current.depth + checked.depth > maxDepth
+    if (current.insertedExpressions > maxInsertedExpressions || current.builder.locals.length > maxInsertedLocals || isTooDeep) {
       if (!isTooLarge) {
         const message =
           (isTooDeep && findRecursionProblem(patchFunction)) ||
           'The patch gets too large with this call. Each call inserts the whole body of the function, and of all functions that it calls in turn'
-        diagnostics.push(createError(message, callSpan ?? span))
+        diagnostics.push(createError(message, current.callSpan ?? span))
       }
       isTooLarge = true
       return null
     }
-    const [outerScope, outerCallSpan] = [scope, callSpan]
+    const [outerScope, outerCallSpan] = [current.scope, current.callSpan]
     const variables = new Map<string, Variable>()
     // The defaults of options belong to the function too.
-    scope = { parent, declaration, name, variables, declaredNames: checked.scope.declaredNames }
-    callSpan ??= span
+    current.scope = { parent, declaration, name, variables, declaredNames: checked.scope.declaredNames }
+    current.callSpan ??= span
     insertions.push(patchFunction)
     const declareArgument = (name: string, value: Value | null) => {
       // A function can be called once the variable that an argument stands for has changed.
@@ -1198,8 +967,8 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
     }
     const result = checkBody(declaration)
     insertions.pop()
-    scope = outerScope
-    callSpan = outerCallSpan
+    current.scope = outerScope
+    current.callSpan = outerCallSpan
     // Shared, so that functions that call others do not become a deeply nested expression.
     return result && shareArgument(result)
   }
@@ -1219,12 +988,12 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
     const example = creators.get(name)
     const { variable, isDeclared } = findVariable(name)
     const declaration = variable ? undefined : functionDeclarations.get(name)
-    const isInFunction = scope.declaration !== null
+    const isInFunction = current.scope.declaration !== null
     const caller = declaration && findFunctionsAround().find((caller) => callsFunction(declaration, caller))
     if (name === curveName) {
       report(`"${name}" bends a segment, so it can only be a level of "segments", as in "${curveExample}"`, span)
     } else if (name === 'createParam' && isInFunction) {
-      report(`A function cannot create a param. Create it above ${describeScope()}, which can then read it, or pass it in as an argument`, span)
+      report(`A function cannot create a param. Create it above ${describeScope(current.scope)}, which can then read it, or pass it in as an argument`, span)
     } else if (example) {
       report(`"${name}" has to be the whole value of a declaration, as in "${example}"`, span)
     } else if (isDeclared && !variable && isFunctionAround(name)) {
@@ -1237,13 +1006,6 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
       const known = languageNames.has(name) || isDeclared
       report(known ? `"${name}" is not a function` : `Unknown function "${name}"`, span)
     }
-  }
-
-  /** The names of the functions that contain this point. */
-  function findFunctionsAround(): string[] {
-    const names: string[] = []
-    for (let current: Scope | null = scope; current; current = current.parent) if (current.name !== null) names.push(current.name)
-    return names
   }
 
   /** Whether a function calls another one, directly or through others. */
@@ -1315,16 +1077,16 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
     if (!value) return
     // Computed here, because the variables in it can change later, but not stored until the end of the sample.
     // A condition is not flushed, because tiny values hold as well.
-    const written = builder.createLocal(store.kind === 'timer' ? value : flush(value))
+    const written = current.builder.createLocal(store.kind === 'timer' ? value : flush(value))
     switch (store.kind) {
       case 'zbuf':
-        builder.stateUpdates.push({ kind: 'setState', state: store.state, value: written })
+        current.builder.stateUpdates.push({ kind: 'setState', state: store.state, value: written })
         break
       case 'delay':
-        builder.stateUpdates.push({ kind: 'writeDelay', delay: store.delay, value: written })
+        current.builder.stateUpdates.push({ kind: 'writeDelay', delay: store.delay, value: written })
         break
       case 'timer':
-        builder.stateUpdates.push(
+        current.builder.stateUpdates.push(
           { kind: 'setState', state: store.time, value: translateTimerUpdate(store, written) },
           { kind: 'setState', state: store.previous, value: written },
         )
@@ -1350,7 +1112,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
     const owner = checkValue(receiver)
     if (!owner) return null
     // What an argument turns out to be can only be wrong in a call.
-    if (callSpan || owner.kind === 'object' || findUnknown(owner)) return findMember(owner, receiver, method, methodSpan)
+    if (current.callSpan || owner.kind === 'object' || findUnknown(owner)) return findMember(owner, receiver, method, methodSpan)
     report(noMethods, receiver.span)
     return null
   }
@@ -1391,8 +1153,8 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
         report('Outputs cannot be read', reference.span)
         return null
       case 'in': {
-        if (scope.declaration) {
-          report(`A function cannot use "in". Give it an argument for the input, and pass "in[0]" in where ${describeScope()} is called`, reference.span)
+        if (current.scope.declaration) {
+          report(`A function cannot use "in". Give it an argument for the input, and pass "in[0]" in where ${describeScope(current.scope)} is called`, reference.span)
           return null
         }
         const channel = checkChannel(reference)
@@ -1408,19 +1170,6 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
         return null
       }
     }
-  }
-
-  /** Null if there was an error. */
-  function checkVariableRead(reference: Reference): Value | null {
-    const variable = checkVariable(reference)
-    if (!variable) return null
-    variable.isUsed = true
-    const { content } = variable
-    if (content?.kind === 'function' && !callSpan) content.checked.isPassed = true
-    if (!isStore(content)) return content
-    const { name, kind } = content
-    report(`"${name}" is a ${kind}, not a number. ${readHints[kind]} "${getReadExample(content)}"`, reference.span)
-    return null
   }
 
   function checkStatement(statement: Statement): void {
@@ -1445,10 +1194,10 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
   if (!hasErrors(diagnostics)) warnAboutUnusedNames()
   for (let channel = 0; channel < channels.outputs; channel++) {
     const local = outputLocals.get(channel)
-    if (local !== undefined) builder.body.push({ kind: 'setOutput', channel, value: { kind: 'local', type: 'sample', local } })
-    else if (!assignedOutputs.has(channel)) builder.body.push({ kind: 'setOutput', channel, value: silence })
+    if (local !== undefined) current.builder.body.push({ kind: 'setOutput', channel, value: { kind: 'local', type: 'sample', local } })
+    else if (!assignedOutputs.has(channel)) current.builder.body.push({ kind: 'setOutput', channel, value: silence })
   }
-  return { ir: builder.build(channels, params.map(translateParam)), params, delayNames: builder.delayNames }
+  return { ir: current.builder.build(channels, params.map(translateParam)), params, delayNames: current.builder.delayNames }
 }
 
 function translateParam(param: ParamInfo): IrParam {

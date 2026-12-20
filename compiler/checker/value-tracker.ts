@@ -1,0 +1,150 @@
+import { evaluateConstant, isFixed } from '../constants'
+import type { Span } from '../diagnostics'
+import type { IrExpression } from '../ir'
+import type { SimpleExpression } from '../patch-builder'
+import type { Declaration, Expression } from '../syntax'
+import type { Place } from './context'
+import { describePath, describeSubject, getCallExample, getNumberHint } from './messages'
+import type { Reporter } from './reporter'
+import { isFunction, isNumber, valueNames, type UnknownValue, type Value, type ValueKind } from './values'
+
+/** For a value that depends on the arguments of a function, when that is checked by itself. */
+export const undecided = Symbol('undecided')
+
+export type ValueTracker = ReturnType<typeof createValueTracker>
+
+/** Creates what keeps track of what is known about the values, beyond what they are in the IR. */
+export function createValueTracker(current: Place, { reportCreation, reportMismatch }: Reporter) {
+  /** What stands for the arguments of functions that are checked by themselves, and the variables that depend on nothing else that can change. */
+  const assumedFixed = new Set<IrExpression>()
+  /** Those of the `assumedFixed` that can be anything in a call. */
+  const unknowns = new Map<IrExpression, UnknownValue>()
+  /**
+   * Constants that follow from comparing symbols alone, such as whether a function was called with a
+   * certain option. As a condition, they leave out the side that is not chosen.
+   */
+  const symbolConditions = new Set<IrExpression>()
+  /** What reads the variables that can be assigned again. */
+  const changing = new Set<IrExpression>()
+
+  /** What stands for a value that each call of the function decides about. */
+  function createUnknown(): IrExpression {
+    const value: IrExpression = { kind: 'local', type: 'sample', local: current.builder.addLocal() }
+    assumedFixed.add(value)
+    unknowns.set(value, { use: null, members: new Map() })
+    return value
+  }
+
+  /** What stands for a value that is not known, because a function is checked by itself. */
+  function findUnknown(value: Value): UnknownValue | undefined {
+    return isNumber(value) ? unknowns.get(value) : undefined
+  }
+
+  /** What stands for a member of an unknown value, which has to be an object then. */
+  function useMember(unknown: UnknownValue, name: string): IrExpression {
+    unknown.use = 'object'
+    const member = unknown.members.get(name) ?? createUnknown()
+    unknown.members.set(name, member)
+    return member
+  }
+
+  /** Null if it is not known yet. */
+  function findKind(value: Value): ValueKind | null {
+    if (isFunction(value)) return 'function'
+    if (!isNumber(value)) return value.kind === 'choice' ? 'symbol' : value.kind
+    const unknown = unknowns.get(value)
+    return unknown ? unknown.use : 'number'
+  }
+
+  /** Reports anything else where only a number can be. */
+  function requireNumber(value: Value | null, expression: Expression): IrExpression | null {
+    if (!value) return null
+    if (isFunction(value)) {
+      const path = describePath(expression)
+      const hint = path ? `, as in "${getCallExample(value, path)}"` : '. Give it a name first, as in "const double = fn(x) { return x * 2; };"'
+      reportMismatch(`${describeSubject(expression)} is a function, so it has to be called${hint}`, expression.span)
+      return null
+    }
+    if (!isNumber(value)) {
+      reportMismatch(`${describeSubject(expression)} is ${valueNames[value.kind]}, not a number${getNumberHint(value, expression)}`, expression.span)
+      return null
+    }
+    const unknown = unknowns.get(value)
+    if (unknown) unknown.use ??= 'number'
+    if (!unknown || unknown.use === 'number') return value
+    reportMismatch(`${describeSubject(expression)} is also used as ${valueNames[unknown.use!]}, so it cannot be a number`, expression.span)
+    return null
+  }
+
+  /** Whether a value depends on the arguments of a function that is checked by itself, and could be fixed in a call. */
+  function isUndecided(value: IrExpression): boolean {
+    return !isFixed(value) && isFixed(value, assumedFixed)
+  }
+
+  /** The number that a creator is called with, which has to be constant. Null if there was an error. */
+  function evaluateCreatorValue(creator: string, name: string, checked: IrExpression, span: Span): number | typeof undecided | null {
+    if (isUndecided(checked)) return undecided
+    const value = evaluateConstant(checked)
+    if (value === null) {
+      reportCreation(
+        name,
+        `A value for "${creator}" has to be constant, so it cannot depend on inputs, params, zbufs, delays, timers, the sample rate or "let" variables`,
+        span,
+      )
+      return null
+    }
+    if (!Number.isFinite(value)) {
+      reportCreation(name, `A value for "${creator}" has to be finite, not ${value}`, span)
+      return null
+    }
+    return value
+  }
+
+  /** What a variable with this number holds. */
+  function createContent(keyword: Declaration['keyword'], value: IrExpression): SimpleExpression {
+    if (keyword === 'let') {
+      const content = current.builder.createLocal(value)
+      changing.add(content)
+      return content
+    }
+    return inherit(value, current.builder.createFixed(value) ?? current.builder.createLocal(value))
+  }
+
+  function shareValue(value: IrExpression): IrExpression {
+    return inherit(value, current.builder.share(value))
+  }
+
+  /** A value that stays the same until the end of the sample, whatever is assigned until then. */
+  function settleValue(value: Value): Value {
+    if (!isNumber(value)) return value
+    return changing.has(value) ? current.builder.createLocal(value) : shareValue(value)
+  }
+
+  /** Passes on what is known about a value to another expression for it, which it returns. */
+  function inherit<Expression extends IrExpression>(value: IrExpression, expression: Expression): Expression {
+    if (isUndecided(value)) assumedFixed.add(expression)
+    if (symbolConditions.has(value)) symbolConditions.add(expression)
+    return expression
+  }
+
+  /** Marks what is computed from operands as a `symbolCondition` if all of them are. */
+  function combineConditions(result: IrExpression, ...operands: IrExpression[]): IrExpression {
+    if (operands.every((operand) => symbolConditions.has(operand))) symbolConditions.add(result)
+    return result
+  }
+
+  return {
+    symbolConditions,
+    createUnknown,
+    findUnknown,
+    useMember,
+    findKind,
+    requireNumber,
+    isUndecided,
+    evaluateCreatorValue,
+    createContent,
+    shareValue,
+    settleValue,
+    combineConditions,
+  }
+}
