@@ -116,7 +116,7 @@ Any value can be a condition, not just a comparison. 0 and `-0` do not hold, and
 const frequency = createParam(20, 2000, 220);
 const width = createParam(0.05, 0.95, 0.5);
 const phase = createZbuf();
-phase.write(fract(phase.read() + frequency / samplerate));
+phase.write(fract(phase.read() + hzToPhase(frequency)));
 out[0] = (phase.read() < width ? 1 : -1) * 0.2;
 ```
 
@@ -217,13 +217,12 @@ The fade takes `msToSamples(ms)` samples, so each of them adds that fraction of 
 
 ## Frequencies
 
-Filters and oscillators need to know how far a wave gets from one sample to the next. That is measured in radians, of which a full turn has 2π. [`pi`](reference.md#pi) and [`samplerate`](reference.md#samplerate) convert a frequency in Hz to radians per sample:
+Oscillators and filters need to know how far a wave gets from one sample to the next. That is its frequency divided by the sample rate: at 48000 Hz, a 480 Hz wave gets through a hundredth of its period with every sample. There are two ways to measure it:
 
-```c
-// How far a 1 kHz sine turns from one sample to the next.
-const step = 2 * pi * 1000 / samplerate;
-out[0] = in[0] * step;
-```
+- In periods, with [`hzToPhase`](reference.md#hztophase). This suits a phase that runs from 0 to 1, as in the [oscillators](#a-triangle-oscillator) below.
+- In radians, of which a full period has 2π, with [`hzToRadians`](reference.md#hztoradians). The formulas of filters use these, as in the [lowpass](#a-one-pole-lowpass) below.
+
+[`hzToSamples`](reference.md#hztosamples) looks at it the other way round, and tells how many samples a whole period takes.
 
 ## Zbufs
 
@@ -291,7 +290,7 @@ This filter lets low frequencies pass and turns down those above the cutoff:
 const cutoff = createParam(20, 20000, 1000);
 const z = createZbuf();
 
-const w = 2 * pi * cutoff / samplerate;
+const w = hzToRadians(cutoff);
 const g = w / (1 + w);
 
 const y = z.read() + g * (in[0] - z.read());
@@ -313,14 +312,14 @@ This patch makes a sound of its own, a triangle wave with clipped peaks, without
 const frequency = createParam(20, 2000, 220);
 const phase = createZbuf();
 
-const next = phase.read() + frequency / samplerate;
+const next = phase.read() + hzToPhase(frequency);
 phase.write(fract(next));
 
 const triangle = 1 - 4 * abs(phase.read() - 0.5);
 out[0] = clamp(triangle, -0.5, 0.5) * 0.3;
 ```
 
-- `phase` tells how much of the current period is over, from 0 to 1. Each sample, it moves on by `frequency / samplerate`, the part of a period that a sample takes.
+- `phase` tells how much of the current period is over, from 0 to 1. Each sample, it moves on by `hzToPhase(frequency)`, the part of a period that a sample takes.
 - `fract(next)` is what `next` has after the decimal point. It takes `phase` back to the start when a period is complete.
 - `abs(phase.read() - 0.5)` is the distance to the middle of the period, which falls from 0.5 to 0 and rises again. The rest of the line turns it into a wave from -1 to 1.
 - `clamp(triangle, -0.5, 0.5)` cuts off what is above 0.5 or below -0.5.
@@ -332,7 +331,7 @@ With a phase that runs from 0 to 1 in the same way, [`sin`](reference.md#sin) ma
 ```c
 const frequency = createParam(20, 2000, 220);
 const phase = createZbuf();
-phase.write(fract(phase.read() + frequency / samplerate));
+phase.write(fract(phase.read() + hzToPhase(frequency)));
 out[0] = sin(2 * pi * phase.read()) * 0.3;
 ```
 

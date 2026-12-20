@@ -82,7 +82,6 @@ out[0] = in[0] / pi;
 ```
 
 - It is a [constant expression](guide.md#constant-expressions).
-- With [`samplerate`](#samplerate), it converts a [frequency](guide.md#frequencies) to radians per sample.
 
 ### `samplerate`
 
@@ -97,7 +96,7 @@ level.write(level.read() * (1 - 5 / samplerate));
 
 - It is often 44100 or 48000, depending on the audio device, and never changes while a patch runs.
 - It is not a [constant expression](guide.md#constant-expressions), because it is only known when the patch starts.
-- The [conversions](#conversions) use it to turn times into samples and back.
+- The [conversions](#conversions) use it to convert times and frequencies.
 
 ## Functions
 
@@ -152,7 +151,7 @@ The fraction of `x`, from 0 up to 1. It is the same as `x - floor(x)`.
 ```c
 // A sawtooth wave.
 const phase = createZbuf();
-phase.write(fract(phase.read() + 220 / samplerate));
+phase.write(fract(phase.read() + hzToPhase(220)));
 out[0] = (phase.read() - 0.5) * 0.3;
 ```
 
@@ -261,7 +260,7 @@ The cosine of `x`, an angle in radians. It is the same wave as [`sin`](#sin), a 
 ```c
 // A tremolo that starts at full level.
 const phase = createZbuf();
-phase.write(fract(phase.read() + 4 / samplerate));
+phase.write(fract(phase.read() + hzToPhase(4)));
 out[0] = in[0] * (0.5 + 0.5 * cos(2 * pi * phase.read()));
 ```
 
@@ -270,7 +269,7 @@ out[0] = in[0] * (0.5 + 0.5 * cos(2 * pi * phase.read()));
 
 ## Conversions
 
-[Functions](guide.md#functions) that convert between [times](guide.md#times) and samples, at the [`samplerate`](#samplerate) of the patch. They do not round: 1 ms at 44100 Hz is 44.1 samples. Like `samplerate`, they are not [constant expressions](guide.md#constant-expressions).
+[Functions](guide.md#functions) that convert between [times](guide.md#times), [frequencies](guide.md#frequencies) and samples, at the [`samplerate`](#samplerate) of the patch. They do not round: 1 ms at 44100 Hz is 44.1 samples. Like `samplerate`, they are not [constant expressions](guide.md#constant-expressions).
 
 ### `msToSamples`
 
@@ -322,6 +321,49 @@ How many seconds a number of samples takes. It is the same as `samples / sampler
 const count = createZbuf();
 count.write(count.read() + 1);
 out[0] = in[0] / (1 + samplesToSec(count.read()));
+```
+
+### `hzToSamples`
+
+`hzToSamples(hz)`
+
+How many samples one period of a frequency takes. It is the same as `samplerate / hz`.
+
+```c
+// A wave of short pulses, each 20 samples long.
+const count = createZbuf();
+count.write(wrap(count.read() + 1, 0, hzToSamples(220)));
+out[0] = (count.read() < 20) * 0.2;
+```
+
+- For 0 Hz, the result is an infinity.
+
+### `hzToPhase`
+
+`hzToPhase(hz)`
+
+How far a phase from 0 to 1 moves with each sample at a frequency. It is the same as `hz / samplerate`.
+
+```c
+// A square wave.
+const phase = createZbuf();
+phase.write(fract(phase.read() + hzToPhase(220)));
+out[0] = phase.read() < 0.5 ? 0.1 : -0.1;
+```
+
+### `hzToRadians`
+
+`hzToRadians(hz)`
+
+How far an angle in radians moves with each sample at a frequency. It is the same as `2 * pi * hz / samplerate`.
+
+```c
+// Turns down the frequencies below 200 Hz.
+const z = createZbuf();
+const w = hzToRadians(200);
+const low = z.read() + w / (1 + w) * (in[0] - z.read());
+z.write(low);
+out[0] = in[0] - low;
 ```
 
 ## Creators

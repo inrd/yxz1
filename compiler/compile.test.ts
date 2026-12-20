@@ -418,11 +418,23 @@ describe('a compiled patch', () => {
     ])
   })
 
+  test.each([44100, 48000])('converts frequencies at %d Hz', (rate) => {
+    expect(run('out[0] = hzToSamples(100); out[1] = hzToPhase(12000); out[2] = hzToRadians(1000); out[3] = hzToSamples(0);', rate)).toEqual([
+      constant(rate === 44100 ? 441 : 480),
+      constant(rate === 44100 ? 12000 / 44100 : 0.25),
+      constant((2 * Math.PI * 1000) / rate),
+      constant(Infinity),
+    ])
+  })
+
   test.each([
     ['msToSamples', (x: string) => `${x} * samplerate / 1000`],
     ['secToSamples', (x: string) => `${x} * samplerate`],
     ['samplesToMs', (x: string) => `${x} * 1000 / samplerate`],
     ['samplesToSec', (x: string) => `${x} / samplerate`],
+    ['hzToSamples', (x: string) => `samplerate / ${x}`],
+    ['hzToPhase', (x: string) => `${x} / samplerate`],
+    ['hzToRadians', (x: string) => `2 * pi * ${x} / samplerate`],
   ])('computes %s exactly as its formula', (name, formula) => {
     for (const rate of [44100, 48000]) {
       for (const value of ['in[0]', '(in[0] * 1234.5)', '0.1', '0', '(-1 / 0)', '(0 / 0)']) {
@@ -892,7 +904,7 @@ describe('errors', () => {
   })
 
   test('never throw, whatever the source', () => {
-    const pieces = ['out', 'in', '[', ']', '0', '31', '1e999', '=', '*', '+', '-', '/', '<', '<=', '==', '!=', '&&', '||', '!', '?', ':', '(', ')', ',', 'let', 'const', 'a', 'pi', 'samplerate', 'createParam', 'createParam(0, 1, 0)', 'createZbuf', 'createZbuf()', 'createZbuf(1)', 'abs', 'abs(', 'floor(1.5)', 'min(', 'max(1, 2)', 'clamp(', 'clamp(1, 2, 3)', 'fract(', 'wrap(', 'lerp(', 'sin(', 'cos(2)', 'msToSamples(', 'samplesToSec(1)', '.', 'a.read()', 'a.write(', ';', '\n', '//', '\ud800', '🎵', ' ']
+    const pieces = ['out', 'in', '[', ']', '0', '31', '1e999', '=', '*', '+', '-', '/', '<', '<=', '==', '!=', '&&', '||', '!', '?', ':', '(', ')', ',', 'let', 'const', 'a', 'pi', 'samplerate', 'createParam', 'createParam(0, 1, 0)', 'createZbuf', 'createZbuf()', 'createZbuf(1)', 'abs', 'abs(', 'floor(1.5)', 'min(', 'max(1, 2)', 'clamp(', 'clamp(1, 2, 3)', 'fract(', 'wrap(', 'lerp(', 'sin(', 'cos(2)', 'msToSamples(', 'samplesToSec(1)', 'hzToPhase(', 'hzToRadians(1)', '.', 'a.read()', 'a.write(', ';', '\n', '//', '\ud800', '🎵', ' ']
     let seed = 1
     for (let i = 0; i < 20000; i++) {
       let source = ''
