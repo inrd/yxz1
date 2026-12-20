@@ -26,7 +26,13 @@ export function describeScope({ name }: Scope): string {
 export function describePath(expression: Expression): string | null {
   switch (expression.kind) {
     case 'reference':
-      return expression.index ? null : expression.name
+      if (!expression.index) return expression.name
+      // A channel is no item.
+      return expression.name === 'in' || expression.name === 'out' ? null : `${expression.name}[${describeIndex(expression.index)}]`
+    case 'item': {
+      const owner = describePath(expression.receiver)
+      return owner && `${owner}[${describeIndex(expression.index)}]`
+    }
     case 'call':
       return `${expression.name}(...)`
     case 'resultCall': {
@@ -40,6 +46,14 @@ export function describePath(expression: Expression): string | null {
     default:
       return null
   }
+}
+
+function describeIndex(index: Expression): string {
+  return index.kind === 'number' ? String(index.value) : (describePath(index) ?? '...')
+}
+
+export function describeItemCount(count: number): string {
+  return count === 0 ? 'no items' : count === 1 ? 'only one item' : `${count} items`
 }
 
 /** How messages start that are about what an expression gives. */
@@ -87,7 +101,8 @@ export function getNumberHint(value: Exclude<Value, IrExpression | FunctionValue
   const path = describePath(expression)
   if (value.kind === 'symbol') return `. It can only be compared, as in "${path ?? 'mode'} == '${value.name}'"`
   if (value.kind === 'choice') return `. It can only be compared, as in "${path ?? value.name} == '${value.choices[0]}'"`
-  const example = path && value.kind === 'object' && findNumberPath(value)
+  if (value.kind === 'list') return path && value.items[0] && isNumber(value.items[0]) ? `. Use one of its items, as in "${path}[0]"` : ''
+  const example = path && findNumberPath(value)
   return example ? `. Use one of its members, as in "${path}${example}"` : ''
 }
 

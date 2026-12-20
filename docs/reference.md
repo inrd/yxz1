@@ -70,7 +70,7 @@ out[0] = in[0] * gain;
 ```
 
 - The value is required. It can be different for every sample, as in `const quiet = in[0] * 0.5;`.
-- Unlike with `let`, the value can also be an [object](guide.md#objects), a [symbol](guide.md#symbols) or a [function](guide.md#functions-as-values). Names in braces stand for the members of an object.
+- Unlike with `let`, the value can also be an [object](guide.md#objects), a [symbol](guide.md#symbols), a [function](guide.md#functions-as-values) or a [list](guide.md#lists). Names in braces stand for the members of an object.
 - It is a [constant expression](guide.md#constant-expressions) if its value is one.
 
 ### `fn`
@@ -98,7 +98,7 @@ out[1] = saturate(in[1], 8);
 - The last statement in the braces has to be [`return`](#return).
 - It has to be declared above the statements that call it, and only once. No variable of the patch can have the same name.
 - `=> value` is short for `{ return value; }`, for functions that need no other statements. Braces after the arrow are those of an [object](guide.md#objects).
-- The arguments are numbers, [objects](guide.md#objects-as-arguments), [symbols](guide.md#symbols) or [functions](guide.md#functions-as-values). They can be used like variables declared with [`const`](#const), so they cannot be assigned. Each is computed once per sample, however often the function uses it.
+- The arguments are numbers, [objects](guide.md#objects-as-arguments), [symbols](guide.md#symbols), [functions](guide.md#functions-as-values) or [lists](guide.md#lists). They can be used like variables declared with [`const`](#const), so they cannot be assigned. Each is computed once per sample, however often the function uses it.
 - A call with constant or [fixed](guide.md#fixed-values) values is constant or fixed itself, unless the result depends on a `let` variable of the function or on what a zbuf, a delay or a timer reads.
 - Without a name, it is a value that can be [passed on](guide.md#functions-without-a-name), and the statement that it is a part of ends with a semicolon as usual. Within a function, this is the only kind of `fn` there can be. To give it a name there, use `const`, as in `const double = fn(x) => x * 2;`.
 
@@ -117,7 +117,7 @@ out[0] = middle(in[0], in[1]);
 ```
 
 - Every function has exactly one, as its last statement. To choose between two results, use [`?` and `:`](guide.md#choosing-between-two-values) in the value.
-- The value is required. It is a number, an [object](guide.md#objects) with several values, a [symbol](guide.md#symbols) or a [function](guide.md#functions-that-make-functions). A function cannot return a zbuf, a delay or a timer, only what it reads.
+- The value is required. It is a number, an [object](guide.md#objects) or a [list](guide.md#lists) with several values, a [symbol](guide.md#symbols) or a [function](guide.md#functions-that-make-functions). A function cannot return a zbuf, a delay or a timer, only what it reads.
 
 ## Built-in values
 
@@ -552,7 +552,7 @@ out[0] = in[0] * gain;
   - `mid` is the value in the [middle of the knob's travel](guide.md#the-travel-of-a-knob). It has to lie between the minimum and the maximum, and be neither of them. Without it, the knob is linear.
   - `step` is the distance between the values that the param can have, counted from the minimum: with a minimum of 1 and a step of 2 they are 1, 3, 5 and so on. Any other value becomes [the nearest of them](guide.md#steps). It has to be above 0, and the maximum and the default have to fall on a step.
 - Without the numbers, the braces contain the names that the param [chooses from](guide.md#choices):
-  - `choices` is a list of at least two different [symbols](guide.md#symbols) in square brackets, separated by commas, such as `['sine', 'saw']`. Lists cannot be used for anything else.
+  - `choices` is a [list](guide.md#lists) of at least two different [symbols](guide.md#symbols), such as `['sine', 'saw']`.
   - `default` is the one that it starts with. Without it, that is the first one.
 
 ### `createZbuf`

@@ -209,7 +209,7 @@ describe('errors', () => {
     ['fn f(x) { return x; } const z = createZbuf(); z.write(1); out[0] = f(z);', ['error 1:70 [z] "z" is a zbuf, not a number. Its value is "z.read()"']],
     ['fn f(x) { return x; } f(1);', ['error 1:23 [f(1)] "f" has no effect as a statement, only as a value, as in "out[0] = f(x);"']],
     ['fn f(x) { return x; } out[0] = f;', ['error 1:32 [f] "f" is a function, so it has to be called, as in "f(x)"']],
-    ['fn f(x) { return x; } out[0] = f[0];', ['error 1:32 [f[0]] "f" is a function, so it has no channels']],
+    ['fn f(x) { return x; } out[0] = f[0];', ['error 1:32 [f[0]] "f" is a function, not a list, so it has no items']],
     ['fn f(x) { return x; } f = 1;', ['error 1:23 [f] "f" is a function, so it cannot be assigned']],
     ['out[0] = f(1); fn f(x) { return x; }', ['error 1:10 [f(1)] "f" is called before its declaration. Declare it further up']],
     ['fn f(x) { return g(x); } fn g(x) { return x; } out[0] = f(1);', ['error 1:18 [g(x)] "g" is called before its declaration. Declare it further up']],

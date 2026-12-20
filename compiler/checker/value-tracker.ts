@@ -31,7 +31,7 @@ export function createValueTracker(current: Place, { reportCreation, reportMisma
   function createUnknown(): IrExpression {
     const value: IrExpression = { kind: 'local', type: 'sample', local: current.builder.addLocal() }
     assumedFixed.add(value)
-    unknowns.set(value, { use: null, members: new Map() })
+    unknowns.set(value, { use: null, members: new Map(), items: new Map() })
     return value
   }
 
@@ -46,6 +46,21 @@ export function createValueTracker(current: Place, { reportCreation, reportMisma
     const member = unknown.members.get(name) ?? createUnknown()
     unknown.members.set(name, member)
     return member
+  }
+
+  /** What stands for an item of an unknown value, which has to be a list then. */
+  function useItem(unknown: UnknownValue, index: number): IrExpression {
+    unknown.use = 'list'
+    const item = unknown.items.get(index) ?? createUnknown()
+    unknown.items.set(index, item)
+    return item
+  }
+
+  /** What stands for the `length` of an unknown value. That can be a list, or an object with such a member. */
+  function useLength(unknown: UnknownValue): IrExpression {
+    const length = unknown.members.get('length') ?? createUnknown()
+    unknown.members.set('length', length)
+    return length
   }
 
   /** Null if it is not known yet. */
@@ -138,6 +153,8 @@ export function createValueTracker(current: Place, { reportCreation, reportMisma
     createUnknown,
     findUnknown,
     useMember,
+    useItem,
+    useLength,
     findKind,
     requireNumber,
     isUndecided,

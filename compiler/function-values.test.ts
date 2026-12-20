@@ -157,7 +157,6 @@ describe('errors with a function as a value', () => {
     ['const f = createZbuf;', ['error 1:11 [createZbuf] "createZbuf" has to be called, as in "const z = createZbuf();"']],
     ['const o = { curve };', ['error 1:13 [curve] "curve" has to be called, as in "segments(timer.read(), 0, 100, 1, 2000, curve(0, 5))"']],
     [`const p = createParam({ choices: ['a', tanh] });`, ['error 1:40 [tanh] A choice has to be a symbol, which is a name in quotes, not a function']],
-    ['const l = [tanh];', [`error 1:11 [[tanh]] A list can only give the "choices" of a param, as in "const wave = createParam({ choices: ['sine', 'saw'] });"`]],
     // Choosing and comparing.
     ['const f = in[0] > 0 ? tanh : sin; out[0] = f(in[0]);', [`error 1:11 [in[0] > 0] ${compileTimeHint} "... ? tanh(x) : sin(x)"`]],
     ['const p = createParam(0, 1, 0); const o = { f: abs }; const f = p ? o.f : sin; out[0] = f(1);', [`error 1:65 [p] ${compileTimeHint} "... ? o.f(x) : sin(x)"`]],

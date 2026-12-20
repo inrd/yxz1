@@ -18,6 +18,11 @@ const sources: Record<string, (depth: number) => string> = {
   segments: (depth) => `out[0] = ${repeat('segments(1, 1, 1, curve(1, ', '1', '))', depth)};`,
   methods: (depth) => `out[0] = ${repeat('a.f(', '1', ')', depth)};`,
   objects: (depth) => `const a = ${repeat('{ a: ', '1', ' }', depth)};`,
+  // These nest to the left, so that each level holds the one before.
+  members: (depth) => `const a = ${repeat('{ a: ', '1', ' }', 499)}; out[0] = a${'.a'.repeat(depth)};`,
+  items: (depth) => `const a = ${repeat('[', '1', ']', 999)}; out[0] = a${'[0]'.repeat(depth)};`,
+  'items of functions': (depth) => `const f = fn(a) => a${'[0]'.repeat(depth)}; const a = ${repeat('[', '1', ']', 999)}; out[0] = f(a);`,
+  sums: (depth) => `out[0] = in[0]${' + in[0]'.repeat(depth)};`,
   conditionals: (depth) => `out[0] = ${repeat('in[0] ? ', '1', ' : 1', depth)};`,
   functions: (depth) => `const a = ${repeat('fn() { const a = ', '1', '; return a; }', depth)};`,
   'short functions': (depth) => `const a = ${repeat('fn() => sin(', '1', ')', depth)};`,

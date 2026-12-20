@@ -34,6 +34,8 @@ function show(expression: Expression): string {
       return `{${expression.members.map(({ name, value }) => `${name}: ${show(value)}`).join(', ')}}`
     case 'list':
       return `[${expression.items.map(show).join(', ')}]`
+    case 'item':
+      return `${show(expression.receiver)}[${show(expression.index)}]`
     case 'member':
       return `${show(expression.receiver)}.${expression.name}`
     case 'negate':
@@ -841,7 +843,7 @@ describe('errors', () => {
     ['minus signs', '- ', 2005, '-'],
     ['exclamation marks', '!', 1005, '!'],
     ['both, after operators', '1+1*-(', 1506, '+'],
-    ['brackets', 'in[', 3007, '['],
+    ['brackets', 'in[', 1507, '['],
     ['lists', '[', 1005, '['],
     ['calls', 'f(', 1006, '('],
     ['calls of results', 'f()(', 1340, '('],

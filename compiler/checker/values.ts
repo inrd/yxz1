@@ -90,7 +90,7 @@ export interface ObjectValue {
    * Null for one that has an error.
    */
   members: ReadonlyMap<string, Value | null>
-  /** Whether no member has an error, those of the objects in it included. */
+  /** Whether no member has an error, those of the objects and lists in it included. */
   isComplete: boolean
 }
 
@@ -110,11 +110,13 @@ export interface ChoiceValue {
   number: SimpleExpression
 }
 
-/** The choices of a param, before it is created. */
+/** Values in a fixed order. Like an object, it only exists while compiling, so an index has to be known by then. */
 export interface ListValue {
   kind: 'list'
-  /** Null for one that has an error. In a function that is checked by itself, they can be unknown. */
-  items: (SymbolValue | IrExpression | null)[]
+  /** Null for one that has an error. */
+  items: readonly (Value | null)[]
+  /** Whether no item has an error, those of the objects and lists in it included. */
+  isComplete: boolean
 }
 
 /**
@@ -132,6 +134,8 @@ export interface UnknownValue {
   use: ValueKind | null
   /** What stands for the members that the function uses. */
   members: Map<string, IrExpression>
+  /** What stands for the items that it uses, by their index. */
+  items: Map<number, IrExpression>
 }
 
 export interface Variable {
@@ -190,8 +194,7 @@ export function isParam(content: Variable['content'] | undefined): boolean {
 
 /** Whether a value has no error anywhere in it. */
 export function isComplete(value: Value | null): value is Value {
-  if (value?.kind === 'list') return !value.items.includes(null)
-  return value !== null && (value.kind !== 'object' || value.isComplete)
+  return value !== null && ((value.kind !== 'object' && value.kind !== 'list') || value.isComplete)
 }
 
 /** Lets messages about a function without a name use that of what holds it. */

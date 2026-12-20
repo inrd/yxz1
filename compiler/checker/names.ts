@@ -2,9 +2,9 @@ import type { Span } from '../diagnostics'
 import { languageNames } from '../language-names'
 import type { Assignment, Reference } from '../syntax'
 import type { Place } from './context'
-import { getReadExample, readHints, writers } from './messages'
+import { describeKind, getReadExample, readHints, writers } from './messages'
 import type { Reporter } from './reporter'
-import { isFunction, isParam, isStore, type Scope, type Value, type Variable } from './values'
+import { isNumber, isParam, isStore, type Scope, type Value, type Variable } from './values'
 
 /** Well below the number of locals that browsers accept in a function, which is 50000. */
 const maxVariables = 10000
@@ -54,7 +54,10 @@ export function createNameChecker(current: Place, { report }: Reporter) {
     }
     const { content, role } = variable
     if (index) {
-      report(`"${name}" is a ${isFunction(content) ? 'function' : 'variable'}, so it has no channels`, span)
+      // What an argument stands for can be a list as well.
+      const canBeList = content?.kind === 'list' || (role === 'argument' && content !== null && !isStore(content) && isNumber(content))
+      const kind = isStore(content) ? `a ${content.kind}` : content ? describeKind(content) : 'a variable'
+      report(canBeList ? 'An item of a list cannot be assigned, because a list never changes' : `"${name}" is ${kind}, not a list, so it has no items`, span)
       return null
     }
     if (isOutside && isStore(content)) {

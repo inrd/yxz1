@@ -122,6 +122,7 @@ export type Expression =
   | ObjectExpression
   | ListExpression
   | MemberExpression
+  | ItemExpression
   | NegateExpression
   | NotExpression
   | BinaryExpression
@@ -141,7 +142,7 @@ export interface SymbolLiteral {
   span: Span
 }
 
-/** A name, with the index in brackets if there is one. */
+/** A name, with the index in brackets if there is one, for a channel or an item of a list. */
 export interface Reference {
   kind: 'reference'
   name: string
@@ -204,6 +205,14 @@ export interface MemberExpression {
   receiver: Expression
   name: string
   nameSpan: Span
+  span: Span
+}
+
+/** An index in brackets after anything else than a name, as in `receiver.name[index]` or `name[index][index]`. */
+export interface ItemExpression {
+  kind: 'item'
+  receiver: Expression
+  index: Expression
   span: Span
 }
 

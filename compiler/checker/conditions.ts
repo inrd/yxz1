@@ -33,6 +33,11 @@ export function createConditionChecker(
       const [first, second] = [requireSymbol(a, left, b, right), requireSymbol(b, right, a, left)]
       return first && second && compareSymbols(expression, first, second)
     }
+    if (kinds[0] === 'list' && kinds[1] === 'list') {
+      const [first, second] = [describePath(left) ?? 'a', describePath(right) ?? 'b']
+      reportMismatch(`Lists cannot be compared. Compare their items instead, as in "${first}[0] == ${second}[0]"`, expression.span)
+      return null
+    }
     // Two unknown ones can still be symbols in a call.
     const areUnknown = kinds[0] === null && kinds[1] === null
     const first = areUnknown && isNumber(a) ? a : requireNumber(a, left)
@@ -98,8 +103,9 @@ export function createConditionChecker(
         )
         return null
       }
-      if (kinds.includes('symbol')) {
-        reportMismatch('This condition can change while the patch plays, so it can only choose between numbers, not symbols', condition.span)
+      if (kinds.includes('symbol') || kinds.includes('list')) {
+        const things = kinds.includes('symbol') ? 'symbols' : 'lists'
+        reportMismatch(`This condition can change while the patch plays, so it can only choose between numbers, not ${things}`, condition.span)
         return null
       }
     }

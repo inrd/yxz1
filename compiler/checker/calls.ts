@@ -102,7 +102,7 @@ export function createCallChecker(
     const owner = checkValue(receiver)
     if (!owner) return null
     // What an argument turns out to be can only be wrong in a call.
-    if (current.callSpan || owner.kind === 'object' || findUnknown(owner)) return findMember(owner, receiver, method, methodSpan)
+    if (current.callSpan || owner.kind === 'object' || owner.kind === 'list' || findUnknown(owner)) return findMember(owner, receiver, method, methodSpan)
     report(noMethods, receiver.span)
     return null
   }

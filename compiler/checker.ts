@@ -5,11 +5,11 @@ import { createConditionChecker } from './checker/conditions'
 import type { CodeChecker, Place } from './checker/context'
 import { findDeclaredNames } from './checker/declarations'
 import { createFunctionChecker } from './checker/functions'
-import { describeKind } from './checker/messages'
+import { createListChecker } from './checker/lists'
 import { createNameChecker } from './checker/names'
 import { createObjectChecker } from './checker/objects'
 import { operations } from './checker/operations'
-import { choiceExample, createParamChecker, translateParam } from './checker/params'
+import { createParamChecker, translateParam } from './checker/params'
 import { createReporter } from './checker/reporter'
 import { createStoreChecker } from './checker/stores'
 import { findUnusedNames } from './checker/unused-names'
@@ -76,6 +76,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
   const code: CodeChecker = { checkValue, checkExpression, checkStatement }
   const channels = createChannelChecker(current, reporter, code)
   const objects = createObjectChecker(reporter, tracker, code)
+  const lists = createListChecker(reporter, tracker, names, code)
   const conditions = createConditionChecker(current, reporter, tracker, code)
   const params = createParamChecker(reporter, tracker, objects, code)
   const stores = createStoreChecker(current, reporter, tracker, code)
@@ -86,6 +87,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
   const { checkNewName, checkVariableRead, checkAssignedVariable } = names
   const { checkInputRead, checkOutputAssignment } = channels
   const { checkObject, checkMember, findMember } = objects
+  const { checkList, checkItem } = lists
   const { checkEquality, checkConditional } = conditions
   const { checkParam } = params
   const { checkZbuf, checkDelay, checkTimer, checkStoreRead } = stores
@@ -194,7 +196,8 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
       case 'symbol':
         return { kind: 'symbol', name: expression.name }
       case 'reference':
-        return expression.name === 'in' ? checkInputRead(expression) : checkRead(expression)
+        if (expression.name === 'in') return checkInputRead(expression)
+        return expression.index ? checkNamedItem(expression, expression.index) : checkRead(expression)
       case 'call':
         return checkCall(expression)
       case 'methodCall': {
@@ -214,9 +217,9 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
       case 'object':
         return checkObject(expression)
       case 'list':
-        report(`A list can only give the "choices" of a param, as in "${choiceExample}"`, expression.span)
-        expression.items.forEach(checkValue)
-        return null
+        return checkList(expression)
+      case 'item':
+        return checkItem(checkValue(expression.receiver), expression.receiver, expression.index, expression.span)
       case 'member':
         return checkMember(expression)
       case 'negate': {
@@ -239,7 +242,13 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
     }
   }
 
-  /** The value of a name other than `in`. Null if there was an error. */
+  /** The item of the list with a name. Null if there was an error. */
+  function checkNamedItem(reference: Reference, index: Expression): Value | null {
+    const list: Reference = { ...reference, index: null }
+    return checkItem(checkRead(list), list, index, reference.span)
+  }
+
+  /** The value of a name other than `in`, without an index. Null if there was an error. */
   function checkRead(reference: Reference): Value | null {
     const example = reference.name === curveName ? curveExample : creators.get(reference.name)
     if (example) {
@@ -250,11 +259,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
       report('Outputs cannot be read', reference.span)
       return null
     }
-    const languageValue = languageValues.get(reference.name) ?? findLanguageFunction(reference.name)
-    if (!languageValue) return checkVariableRead(reference)
-    if (!reference.index) return languageValue
-    report(`"${reference.name}" is ${describeKind(languageValue)}, so it has no channels`, reference.span)
-    return null
+    return languageValues.get(reference.name) ?? findLanguageFunction(reference.name) ?? checkVariableRead(reference)
   }
 
   function checkStatement(statement: Statement): void {

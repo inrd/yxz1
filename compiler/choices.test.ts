@@ -27,6 +27,7 @@ describe('a param with choices', () => {
     ['in another order, with commas at the end', "const x = createParam({ default: \"b\", choices: ['a', 'b',], });", 1],
     ['from variables', "const A = 'a'; const o = { b: 'b' }; const x = createParam({ choices: [A, o.b], default: A });", 0],
     ['from an object in a variable', "const o = { choices: ['a', 'b'], default: 'b' }; const x = createParam(o);", 1],
+    ['from a list in a variable', "const names = ['a', 'b']; const x = createParam({ choices: names, default: names[1] });", 1],
     ['from a function', "fn pair(a, b) { return { choices: [a, b] }; } const x = createParam(pair('a', 'b'));", 0],
   ])('can be created %s', (_, source, initial) => {
     expect(getParams(`${source} out[0] = x == 'a';`)).toStrictEqual([{ id: 0, name: 'x', choices: ['a', 'b'], default: initial }])
@@ -89,7 +90,7 @@ describe('errors', () => {
     ["{ choices: ['a', 'b', 'a'] }", [`error 1:45 ['a'] There already is a choice 'a'`]],
     ["{ choices: ['a', ''] }", [`error 1:40 [''] A symbol cannot be empty`]],
     ["{ choices: ['a', 1] }", ['error 1:40 [1] A choice has to be a symbol, which is a name in quotes, not a number']],
-    ["{ choices: ['a', ['b']] }", [`error 1:40 [['b']] A list can only give the "choices" of a param, as in "${choiceExample}"`]],
+    ["{ choices: ['a', ['b']] }", ["error 1:40 [['b']] A choice has to be a symbol, which is a name in quotes, not a list"]],
     ["{ choices: [a, 'b'] }", ['error 1:35 [a] "a" is used before its declaration']],
     ["{ choices: [foo, 'b'] }", ['error 1:35 [foo] Unknown name "foo"']],
     ["{ choices: 'a' }", [`error 1:34 ['a'] The choices of a param have to be a list of symbols, as in "['sine', 'saw']"`]],
@@ -101,13 +102,12 @@ describe('errors', () => {
     ["{ choices: ['a', 'b'], step: 1 }", ['error 1:52 [1] "step" is only for params with a range of numbers, not for choices']],
     ["{ default: 'a' }", [`error 1:11 [createParam({ default: 'a' })] "createParam" takes either a range of numbers, as in "const gain = createParam(0, 1, 0.5);", or choices, as in "${choiceExample}"`]],
     ["{ options: ['a', 'b'] }", [
-      `error 1:34 [['a', 'b']] A list can only give the "choices" of a param, as in "${choiceExample}"`,
       `error 1:11 [createParam({ options: ['a', 'b'] })] "createParam" takes either a range of numbers, as in "const gain = createParam(0, 1, 0.5);", or choices, as in "${choiceExample}"`,
     ]],
     ["0, 2, 1, { choices: ['a', 'b'] }", [`error 1:11 [createParam(0, 2, 1, { choices: ['a', 'b'] })] ${bothHint}`]],
     ["0, 1, { choices: ['a', 'b'] }", [`error 1:11 [createParam(0, 1, { choices: ['a', 'b'] })] ${bothHint}`]],
     ["{ choices: ['a', 'b'] }, 'b'", [`error 1:11 [createParam({ choices: ['a', 'b'] }, 'b')] ${bothHint}`]],
-    ["['a', 'b'], 'b'", [`error 1:23 [['a', 'b']] A list can only give the "choices" of a param, as in "${choiceExample}"`]],
+    ["['a', 'b'], 'b'", [`error 1:11 [createParam(['a', 'b'], 'b')] "createParam" takes the minimum, the maximum and the default, as in "const gain = createParam(0, 1, 0.5);"`]],
     ["'a', 'b'", [`error 1:11 [createParam('a', 'b')] "createParam" takes the minimum, the maximum and the default, as in "const gain = createParam(0, 1, 0.5);"`]],
   ])('in createParam(%s)', (values, errors) => {
     expect(check(`const a = createParam(${values}); out[0] = a == 'a';`)).toEqual(errors)
@@ -144,15 +144,10 @@ describe('errors', () => {
   })
 
   test.each([
-    ["const o = ['a', 'b'];", [`error 1:11 [['a', 'b']] A list can only give the "choices" of a param, as in "${choiceExample}"`]],
     ["const o = { choices: ['a', 'b'] }; out[0] = o.choices;", ['error 1:45 [o.choices] "o.choices" is a list, not a number']],
     ["const o = { choices: ['a', 'b'] }; out[0] = o.choices == 'a';", ['error 1:45 [o.choices] "o.choices" is a list, so it cannot be compared with a symbol']],
-    ['const o = { choices: [1, 2] };', [
-      'error 1:23 [1] A choice has to be a symbol, which is a name in quotes, not a number',
-      'error 1:26 [2] A choice has to be a symbol, which is a name in quotes, not a number',
-    ]],
-    ['fn f(x) { return { choices: [x, 1] }; }', ['error 1:33 [1] A choice has to be a symbol, which is a name in quotes, not a number']],
-    ["fn f(x) { return { choices: [x, 'b'] }; }\nconst a = createParam(f(1)); out[0] = a == 'b';", ['error 2:23 [f(1)] This call does not fit "f". A choice has to be a symbol, which is a name in quotes, not a number']],
+    ['const o = [1, 2]; const a = createParam({ choices: o });', ['error 1:52 [o] A choice has to be a symbol, which is a name in quotes, not a number']],
+    ["fn f(x) { return { choices: [x, 'b'] }; }\nconst a = createParam(f(1)); out[0] = a == 'b';", ['error 2:23 [f(1)] A choice has to be a symbol, which is a name in quotes, not a number']],
     // While typing.
     ["const a = createParam({ choices: ['a', 'b' });\nout[0] = 1;", ['error 1:34 [[] This "[" has no "]"']],
     ["const a = createParam({ choices: ['a', 'b\nout[0] = 1;", [`error 1:40 ['b] This symbol has no closing quote`]],

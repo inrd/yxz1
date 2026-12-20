@@ -134,7 +134,7 @@ const amount = createParam(0, 10, 1);
 out[0] = in[0] * (amount == 0 ? 1 : sin(amount) / amount);
 ```
 
-The two values are numbers. If the condition is a [constant expression](#constant-expressions), they can also be two [symbols](#symbols) or two [objects](#objects). If it only compares symbols, the value that is not chosen is [left out](#symbols) of the patch.
+The two values are numbers. If the condition is a [constant expression](#constant-expressions), they can also be two [symbols](#symbols), two [objects](#objects) or two [lists](#lists). If it only compares symbols, the value that is not chosen is [left out](#symbols) of the patch.
 
 ## Functions
 
@@ -663,7 +663,7 @@ out[1] = bands.high;
 
 The braces enclose the members of the object, separated by commas. `high: x - low` gives the member `high` a value, and `low` on its own is short for `low: low`. A dot reads a member, as in `bands.low`. What is not needed can be left unread.
 
-A member can be any number, whether it is constant or different for every sample, a [symbol](#symbols), a [function](#functions-as-values) or another object:
+A member can be any number, whether it is constant or different for every sample, a [symbol](#symbols), a [function](#functions-as-values), a [list](#lists) or another object:
 
 ```c
 const LEVELS = {
@@ -712,7 +712,7 @@ out[0] = mix(LEVELS, in[0], tanh(in[0] * drive));
 out[1] = mix(LEVELS, in[1], tanh(in[1] * drive));
 ```
 
-How the function uses an argument decides whether a call has to pass in a number, an object, a [symbol](#symbols) or a [function](#functions-as-values), and which members an object needs. It can have others too.
+How the function uses an argument decides whether a call has to pass in a number, an object, a [symbol](#symbols), a [function](#functions-as-values) or a [list](#lists), and which members an object needs. It can have others too.
 
 ### Options
 
@@ -733,7 +733,7 @@ out[1] = in[1] * 0.5 + echo(in[1], { feedback: 0.8, ms: 200 }) * 0.4;
 - The call passes in an object, so the order does not matter, and a variable that holds an object works too. Inside of the function, each option is an argument of its own.
 - `ms` has no default, so every call has to give it. If all options have one, the whole object can be left out at the end of a call.
 - An option that the function does not have is an error, so a misspelled name cannot go unnoticed.
-- A default can be anything that could stand at the start of the function: a number, an object, a [symbol](#symbols), a [function](#functions-as-values), or an expression with the arguments before it, as in `{ ms, maxMs = ms * 2 }`. It is only computed for the calls that leave the option out.
+- A default can be anything that could stand at the start of the function: a number, an object, a [symbol](#symbols), a [function](#functions-as-values), a [list](#lists), or an expression with the arguments before it, as in `{ ms, maxMs = ms * 2 }`. It is only computed for the calls that leave the option out.
 
 ## Symbols
 
@@ -872,6 +872,33 @@ out[0] = (shape == 'soft' ? tanh(loud) : hard(loud)) * 0.5;
 
 Functions cannot be compared with each other either.
 
+## Lists
+
+A list holds several values in a fixed order. Square brackets enclose its items, separated by commas, and an index in brackets reads one of them. The first item has the index 0:
+
+```c
+// A chord of three notes, tuned in whole ratios.
+const ratios = [1, 5 / 4, 3 / 2];
+
+fn tone(hz) {
+  const phase = createZbuf();
+  phase.write(fract(phase.read() + hzToPhase(hz)));
+  return sin(2 * pi * phase.read());
+}
+
+const root = createParam(50, 500, 220);
+const sum = tone(root * ratios[0]) + tone(root * ratios[1]) + tone(root * ratios[2]);
+out[0] = sum / ratios.length * 0.3;
+```
+
+`ratios.length` is the number of items, so the last one has the index `ratios.length - 1`.
+
+- An item can be any number, whether it is constant or different for every sample, a [symbol](#symbols), an [object](#objects), a [function](#functions-as-values) or another list. `shapes[0](x)` calls a function in a list, and `bands[1].low` reads a member of an object in one.
+- A [zbuf](#zbufs), a [delay](#delays) or a [timer](#timers) cannot be an item, only a value that it reads.
+- The index has to be a [constant expression](#constant-expressions). It cannot come from a param or a signal, so a list is not a table to play from. An index that the list does not have is an error.
+- Like an object, a list never changes: its items keep the values that they had when it was created, and none can be added, removed or assigned. It can only be declared with `const`, and costs nothing while a patch plays.
+- A list can be passed to a function and returned by one, and be an [option](#options) or a member of an object.
+
 ## Envelopes
 
 An envelope is a shape that a sound follows after each [trigger](#triggers), most often in its level. [`segments`](reference.md#segments) makes one from the time since the trigger and a list of levels with the lengths between them:
@@ -978,7 +1005,7 @@ out[0] = in[0] * envelope(clock.read() < 0.5, 20, 600);
 
 ## Constant expressions
 
-A constant expression consists only of numbers, `pi`, comparisons of [symbols](#symbols), operators, parentheses, calls of [functions](#functions) and names declared with `const` whose own value is a constant expression. A member of an [object](#objects) counts by its own value, whatever the others are. What a function is called with has to be constant too. [Your own functions](#your-own-functions) count as well, under [a few conditions](reference.md#fn). The compiler computes it once, with the same result as if the patch did.
+A constant expression consists only of numbers, `pi`, comparisons of [symbols](#symbols), operators, parentheses, calls of [functions](#functions) and names declared with `const` whose own value is a constant expression. A member of an [object](#objects) and an item of a [list](#lists) count by their own value, whatever the others are, and the length of a list is always constant. What a function is called with has to be constant too. [Your own functions](#your-own-functions) count as well, under [a few conditions](reference.md#fn). The compiler computes it once, with the same result as if the patch did.
 
 One is required where a value has to be known before the patch starts: for channels, for the values that [`createParam`](reference.md#createparam) takes and for the initial value of a zbuf. Here, they give the channels names:
 

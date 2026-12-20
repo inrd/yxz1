@@ -512,7 +512,7 @@ describe('a compiled patch', () => {
     expect(run(`out[0] = ${'('.repeat(999)}1${')'.repeat(999)};`)).toEqual([constant(1)])
     expect(run(`out[0] = ${'- '.repeat(999)}1;`)).toEqual([constant(-1)])
     expect(run(`const a = ${'-('.repeat(500)}1${')'.repeat(500)}; out[a] = a;`)).toEqual([silence, constant(1)])
-    expect(run(`out[${'('.repeat(999)}0${')'.repeat(999)}] = 1;`)).toEqual([constant(1)])
+    expect(run(`out[${'('.repeat(998)}0${')'.repeat(998)}] = 1;`)).toEqual([constant(1)])
     expect(run(`out[0] = ${'0?1:'.repeat(999)}2;`)).toEqual([constant(2)])
     expect(run(`out[0] = ${'1?'.repeat(999)}2${':1'.repeat(999)};`)).toEqual([constant(2)])
     expect(run(`out[0] = ${'1+('.repeat(499)}1${')'.repeat(499)};`)).toEqual([constant(500)])
@@ -951,12 +951,12 @@ describe('errors', () => {
     const nested = (depth: number) => `out[0] = ${'in['.repeat(depth)}0${']'.repeat(depth)};`
     const tooDeep = 'Statement has more than 1000 operators, parentheses and brackets'
     const notConstant = 'A channel has to be constant, so it cannot depend on inputs, params, zbufs, delays, timers, the sample rate or "let" variables'
-    expect(compile(nested(999)).diagnostics.map(({ message }) => message)).toEqual([notConstant])
+    expect(compile(nested(499)).diagnostics.map(({ message }) => message)).toEqual([notConstant])
     expect(compile(nested(100000)).diagnostics.map(({ message }) => message)).toEqual([tooDeep])
   })
 
   test('never throw, whatever the source', () => {
-    const pieces = ['out', 'in', '[', ']', '0', '31', '1e999', '=', '*', '+', '-', '/', '<', '<=', '==', '!=', '&&', '||', '!', '?', ':', '(', ')', ',', 'let', 'const', 'a', 'pi', 'samplerate', 'createParam', 'createParam(0, 1, 0)', 'createZbuf', 'createZbuf()', 'createZbuf(1)', 'createDelay', 'createDelay(', 'createDelay(9)', 'abs', 'abs(', 'floor(1.5)', 'min(', 'max(1, 2)', 'clamp(', 'clamp(1, 2, 3)', 'fract(', 'wrap(', 'lerp(', 'sin(', 'cos(2)', 'exp(', 'tanh(1)', 'log(0)', 'pow(', 'pow(2, 3)', 'msToSamples(', 'samplesToSec(1)', 'hzToPhase(', 'hzToRadians(1)', '.', 'a.read()', 'a.read(', 'a.write(', '{', '}', '{ a: 1 }', 'a:', '.a', 'fn f(a) {', 'fn f({ a = 1 }) {', 'fn(a) {', 'fn(a) =>', '=>', 'f(1)(', 'a.f(tanh)', 'const a = fn(a) { return a; };', 'f(', 'return', ';', '\n', '//', '\ud800', '🎵', ' ']
+    const pieces = ['out', 'in', '[', ']', '0', '31', '1e999', '=', '*', '+', '-', '/', '<', '<=', '==', '!=', '&&', '||', '!', '?', ':', '(', ')', ',', 'let', 'const', 'a', 'pi', 'samplerate', 'createParam', 'createParam(0, 1, 0)', 'createZbuf', 'createZbuf()', 'createZbuf(1)', 'createDelay', 'createDelay(', 'createDelay(9)', 'abs', 'abs(', 'floor(1.5)', 'min(', 'max(1, 2)', 'clamp(', 'clamp(1, 2, 3)', 'fract(', 'wrap(', 'lerp(', 'sin(', 'cos(2)', 'exp(', 'tanh(1)', 'log(0)', 'pow(', 'pow(2, 3)', 'msToSamples(', 'samplesToSec(1)', 'hzToPhase(', 'hzToRadians(1)', '.', 'a.read()', 'a.read(', 'a.write(', '{', '}', '{ a: 1 }', 'a:', '.a', 'fn f(a) {', 'fn f({ a = 1 }) {', 'fn(a) {', 'fn(a) =>', '=>', '[1, a]', 'a[0]', '.length', 'f(1)(', 'a.f(tanh)', 'const a = fn(a) { return a; };', 'f(', 'return', ';', '\n', '//', '\ud800', '🎵', ' ']
     let seed = 1
     for (let i = 0; i < 20000; i++) {
       let source = ''

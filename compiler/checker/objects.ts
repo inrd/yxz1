@@ -1,11 +1,12 @@
 import type { Span } from '../diagnostics'
 import { languageFunctions } from '../language-functions'
-import type { Expression, ListExpression, MemberExpression, ObjectExpression, Option } from '../syntax'
+import { createConstant } from '../ir'
+import type { Expression, MemberExpression, ObjectExpression, Option } from '../syntax'
 import type { CodeChecker } from './context'
 import { describeKind, describeMembers, describeSubject } from './messages'
 import type { Reporter } from './reporter'
 import type { ValueTracker } from './value-tracker'
-import { isComplete, isNumber, valueNames, type ListValue, type ObjectValue, type Value } from './values'
+import { isComplete, valueNames, type ObjectValue, type Value } from './values'
 
 /** An option that a function takes. */
 export interface OptionInfo {
@@ -20,32 +21,17 @@ export type ObjectChecker = ReturnType<typeof createObjectChecker>
 /** Creates what checks objects, their members, and the options that functions take. */
 export function createObjectChecker(
   { report, reportMismatch }: Reporter,
-  { findUnknown, findKind, useMember, settleValue }: ValueTracker,
+  { findUnknown, findKind, useMember, useLength, settleValue }: ValueTracker,
   { checkValue }: CodeChecker,
 ) {
   function checkObject({ members }: ObjectExpression): ObjectValue {
     const values = new Map<string, Value | null>()
     for (const { name, nameSpan, value } of members) {
       if (values.has(name)) report(`The object already has a member "${name}"`, nameSpan)
-      const checkedValue = name === 'choices' && value.kind === 'list' ? checkList(value) : checkValue(value)
+      const checkedValue = checkValue(value)
       values.set(name, checkedValue && settleValue(checkedValue))
     }
     return { kind: 'object', members: values, isComplete: [...values.values()].every(isComplete) }
-  }
-
-  function checkList({ items }: ListExpression): ListValue {
-    return {
-      kind: 'list',
-      items: items.map((item) => {
-        const value = checkValue(item)
-        if (!value || value.kind === 'symbol') return value
-        const unknown = findUnknown(value)
-        if (unknown) unknown.use ??= 'symbol'
-        if (isNumber(value) && unknown?.use === 'symbol') return value
-        reportMismatch(`A choice has to be a symbol, which is a name in quotes, not ${describeKind(value)}`, item.span)
-        return null
-      }),
-    }
   }
 
   /** Null if there was an error. */
@@ -62,8 +48,14 @@ export function createObjectChecker(
       if (member === undefined) reportMismatch(`${subject} has no member "${name}". ${describeMembers(owner.members.keys())}`, span)
       return member ?? null
     }
+    if (owner.kind === 'list') {
+      if (name === 'length') return createConstant(owner.items.length)
+      reportMismatch(`${subject} is a list, so it has no member "${name}", only "length"`, span)
+      return null
+    }
     const unknown = findUnknown(owner)
     const kind = findKind(owner)
+    if (unknown && name === 'length' && (kind === null || kind === 'list')) return useLength(unknown)
     if (unknown && (kind === null || kind === 'object')) return useMember(unknown, name)
     reportMismatch(`${subject} is ${unknown ? `also used as ${valueNames[kind!]}` : describeKind(owner)}, so it has no member "${name}"`, span)
     return null
@@ -104,6 +96,7 @@ export function getOptionInfo({ name, fallback }: Option): OptionInfo {
 function getOptionExample(fallback: Expression | null): string {
   if (fallback?.kind === 'symbol') return `'${fallback.name}'`
   if (fallback?.kind === 'functionExpression') return 'tanh'
+  if (fallback?.kind === 'list') return '[1, 2]'
   return fallback?.kind === 'reference' && languageFunctions.has(fallback.name) ? fallback.name : '1'
 }
 

@@ -14,6 +14,7 @@ import type {
   Expression,
   FunctionDeclaration,
   FunctionExpression,
+  ItemExpression,
   ListExpression,
   Member,
   MemberDeclaration,
@@ -40,7 +41,7 @@ const maxOperators = 1000
 /** As how many operators a function in braces counts for what it contains, because it nests about as deeply. */
 const operatorsPerBody = 5
 
-/** As how many more operators the parentheses of a call and the braces of an object count for what they contain, for the same reason. */
+/** As how many more operators the parentheses of a call, the braces of an object and the brackets of an index count for what they contain, for the same reason. */
 const extraOperatorsPerNesting = 1
 
 /** Operators with a higher precedence bind tighter. */
@@ -306,12 +307,9 @@ class Parser {
       const value = this.parseValue()
       return { kind: 'assignment', target, operator, value, span: this.spanFrom(start) }
     }
-    if (operator || this.isPunctuator('=')) {
-      const problem = target.kind === 'member' ? 'A member cannot be assigned, because an object never changes' : 'A call cannot be assigned'
-      this.fail(problem, target.span)
-    }
+    if (operator || this.isPunctuator('=')) this.fail(getAssignmentProblem(target), target.span)
     // Most likely a method that is still being typed.
-    if (target.kind === 'member') this.failExpected('"("')
+    if (target.kind === 'member' || target.kind === 'item') this.failExpected('"("')
     this.expectStatementEnd()
     return { kind: 'callStatement', call: target, span: this.spanFrom(start) }
   }
@@ -428,15 +426,20 @@ class Parser {
   }
 
   /**
-   * The method calls, the members and the calls of a result that follow an operand, if any.
+   * The method calls, the members, the items and the calls of a result that follow an operand, if any.
    * The operand starts at `start`, with its parentheses.
    */
-  private parseDots<Operand extends Expression>(operand: Operand, start: Span): Operand | MethodCall | MemberExpression | ResultCall {
-    let receiver: Operand | MethodCall | MemberExpression | ResultCall = operand
+  private parseDots<Operand extends Expression>(operand: Operand, start: Span): Operand | Dotted {
+    let receiver: Operand | Dotted = operand
     while (true) {
-      if (this.isPunctuator('(') && isCall(receiver)) {
+      if (this.isPunctuator('(') && (isCall(receiver) || isItem(receiver))) {
         const args = this.parseArguments()
         receiver = { kind: 'resultCall', callee: receiver, args, span: this.spanFrom(start) }
+        continue
+      }
+      if (this.isPunctuator('[') && canHaveItems(receiver)) {
+        const index = this.parseIndex()
+        receiver = { kind: 'item', receiver, index, span: this.spanFrom(start) }
         continue
       }
       if (!this.isPunctuator('.')) return receiver
@@ -584,11 +587,19 @@ class Parser {
   private parseReference(): Reference {
     const { text: name, span } = this.advance()
     if (!this.isPunctuator('[')) return { kind: 'reference', name, index: null, span }
+    const index = this.parseIndex()
+    return { kind: 'reference', name, index, span: this.spanFrom(span) }
+  }
+
+  /** A value in brackets. */
+  private parseIndex(): Expression {
     this.advanceOperator()
+    this.operators += extraOperatorsPerNesting
     // Not a whole expression, because an equals sign after it rather means that the bracket is missing.
     const index = this.parseConditional()
     this.expectPunctuator(']')
-    return { kind: 'reference', name, index, span: this.spanFrom(span) }
+    this.operators -= extraOperatorsPerNesting
+    return index
   }
 
   /** Whether a function without a name starts here, and not the declaration of one, in front of which something is missing. */
@@ -674,6 +685,9 @@ class Parser {
   }
 }
 
+/** What can follow an operand without an operator. */
+type Dotted = MethodCall | MemberExpression | ItemExpression | ResultCall
+
 interface OpenBrace {
   position: number
   /** Whether it starts the body of a function, and not a part of a statement. */
@@ -756,6 +770,22 @@ function nameFunction(value: Expression, name: string): Expression {
 
 function isCall(expression: Expression): expression is Call | MethodCall | ResultCall {
   return expression.kind === 'call' || expression.kind === 'methodCall' || expression.kind === 'resultCall'
+}
+
+/** Whether an expression is an item of a list, going by how it is written. The brackets of `in` and `out` select a channel. */
+function isItem(expression: Expression): boolean {
+  if (expression.kind === 'reference') return expression.index !== null && expression.name !== 'in' && expression.name !== 'out'
+  return expression.kind === 'item'
+}
+
+/** Whether an index can follow. After anything else, a semicolon or an operator is missing instead. */
+function canHaveItems(expression: Expression): boolean {
+  return expression.kind === 'list' || expression.kind === 'member' || expression.kind === 'conditional' || isCall(expression) || isItem(expression)
+}
+
+function getAssignmentProblem({ kind }: Dotted | Call): string {
+  if (kind === 'member') return 'A member cannot be assigned, because an object never changes'
+  return kind === 'item' ? 'An item of a list cannot be assigned, because a list never changes' : 'A call cannot be assigned'
 }
 
 function isBinaryOperator(text: string): text is BinaryOperator {

@@ -64,8 +64,6 @@ export function createParamChecker(
   function checkRangeParam(name: string, args: Expression[], values: (Value | null)[], span: Span): SimpleExpression | null {
     const [min, max, initial, options] = args
     if (!min || !max || !initial || args.length > 4) {
-      // That has its own message.
-      if (args.some(({ kind }) => kind === 'list')) return null
       const hint = args.length > 4 ? '. Options can follow in braces, as in "{ mid: 0.1 }"' : ''
       report(`"createParam" takes the minimum, the maximum and the default, as in "${creators.get('createParam')}"${hint}`, span)
       return null
@@ -132,10 +130,13 @@ export function createParamChecker(
       return null
     }
     const choices: string[] = []
+    const getSpan = (i: number) => ((listExpression.kind === 'list' && listExpression.items[i]) || listExpression).span
     for (const [i, item] of list.items.entries()) {
-      // Every other item has been reported with the list.
-      if (item?.kind !== 'symbol') return null
-      const { span } = (listExpression.kind === 'list' && listExpression.items[i]) || listExpression
+      if (item!.kind !== 'symbol') {
+        report(`A choice has to be a symbol, which is a name in quotes, not ${describeKind(item!)}`, getSpan(i))
+        return null
+      }
+      const span = getSpan(i)
       if (choices.includes(item.name)) {
         report(`There already is a choice '${item.name}'`, span)
         return null
