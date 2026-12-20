@@ -206,13 +206,29 @@ test.each(['min', 'max'])('translates a call of %s to the IR', (name) => {
   expect(ir.body[0]!.value).toMatchObject({ kind: name, type: 'sample', left: { kind: 'input', channel: 0 }, right: { value: 2 } })
 })
 
+test('translates a call of clamp to min and max', () => {
+  const { ir, diagnostics } = checkSource('out[0] = clamp(in[0], in[1], 2);')
+  expect(diagnostics).toEqual([])
+  expect(ir.body[0]!.value).toEqual({
+    kind: 'min',
+    type: 'sample',
+    left: {
+      kind: 'max',
+      type: 'sample',
+      left: { kind: 'input', type: 'sample', channel: 0 },
+      right: { kind: 'input', type: 'sample', channel: 1 },
+    },
+    right: { kind: 'constant', type: 'sample', value: 2 },
+  })
+})
+
 test('treats a call with constant values as a constant expression', () => {
   const { ir, diagnostics } = checkSource(`
     const two = floor(abs(-2.5));
     const a = createParam(-two, max(sqrt(9), two), abs(-1));
     const z = createZbuf(sqrt(two * 2));
     z.write(a);
-    out[min(floor(1.5), 7)] = in[abs(-two)] + z.read();`)
+    out[min(floor(1.5), 7)] = in[clamp(9, 0, abs(-two))] + z.read();`)
   expect(diagnostics).toEqual([])
   expect(ir.params).toEqual([{ id: 0, name: 'a', min: -2, max: 3, default: 1 }])
   expect(ir.states).toEqual([{ type: 'sample', initial: 2 }])
@@ -299,6 +315,12 @@ describe('errors', () => {
     ['const a = createParam(0, min(1, 0 / 0), 0);', 'error 1:26 [min(1, 0 / 0)] A value for "createParam" has to be finite, not NaN'],
     ['out[max(0, in[0])] = 1;', 'error 1:5 [max(0, in[0])] A channel has to be constant, so it cannot depend on inputs, params, zbufs, "samplerate" or "let" variables'],
     ['out[0] = min(a, 1);', 'error 1:14 [a] Unknown name "a"'],
+    ['out[0] = clamp(1, 2);', 'error 1:10 [clamp(1, 2)] "clamp" takes three values, as in "clamp(in[0], -0.5, 0.5)"'],
+    ['out[0] = clamp(1, 2, 3, 4);', 'error 1:10 [clamp(1, 2, 3, 4)] "clamp" takes three values, as in "clamp(in[0], -0.5, 0.5)"'],
+    ['out[0] = clamp;', 'error 1:10 [clamp] "clamp" has to be called, as in "clamp(in[0], -0.5, 0.5)"'],
+    ['clamp(1, 2, 3);', 'error 1:1 [clamp(1, 2, 3)] "clamp" has no effect as a statement, only as a value, as in "out[0] = clamp(in[0], -0.5, 0.5);"'],
+    ['let clamp = 1;', 'error 1:5 [clamp] "clamp" is part of the language, so it cannot be declared'],
+    ['out[clamp(1, 0, in[0])] = 1;', 'error 1:5 [clamp(1, 0, in[0])] A channel has to be constant, so it cannot depend on inputs, params, zbufs, "samplerate" or "let" variables'],
     ['out[0] = abs;', 'error 1:10 [abs] "abs" has to be called, as in "abs(in[0])"'],
     ['out[0] = 2 * abs[0];', 'error 1:14 [abs[0]] "abs" has to be called, as in "abs(in[0])"'],
     ['abs(1);', 'error 1:1 [abs(1)] "abs" has no effect as a statement, only as a value, as in "out[0] = abs(in[0]);"'],

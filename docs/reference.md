@@ -162,11 +162,27 @@ out[0] = min(in[0], 0.5);
 The greater of `a` and `b`. As a lower limit, it keeps a value from getting less.
 
 ```c
-// Cuts off the peaks of the input on both sides.
-out[0] = max(-0.5, min(0.5, in[0]));
+// Cuts off the lower peaks of the input.
+out[0] = max(in[0], -0.5);
 ```
 
 - NaN is passed on as by [`min`](#min).
+
+### `clamp`
+
+`clamp(x, minimum, maximum)`
+
+The value `x`, limited to the range from `minimum` to `maximum`. It is the same as `min(max(x, minimum), maximum)`.
+
+```c
+// Cuts off the peaks of the input on both sides.
+const limit = createParam(0, 1, 0.5);
+out[0] = clamp(in[0], -limit, limit);
+```
+
+- The limits can be different for every sample.
+- If `minimum` is above `maximum`, the result is `maximum`.
+- NaN is passed on as by [`min`](#min), also from the limits.
 
 ## Creators
 

@@ -99,6 +99,24 @@ describe('a compiled patch', () => {
     ])
   })
 
+  test('computes clamp, with limits that can change, passing NaN on', () => {
+    expect(run('out[0] = clamp(in[0], -0.5, 0.25); out[1] = clamp(0, in[0], in[1]); out[2] = clamp(in[0], 1, -1);')).toEqual([
+      Array.from(left, (sample) => Math.min(Math.max(sample, -0.5), 0.25)),
+      Array.from(left, (sample, i) => Math.min(Math.max(0, sample), right[i]!)),
+      constant(-1),
+    ])
+    expect(run('out[0] = clamp(0 / 0, 0, 1); out[1] = clamp(in[0], 0 / 0, 1); out[2] = clamp(in[0], 0, 0 / 0);')).toEqual([
+      constant(NaN),
+      constant(NaN),
+      constant(NaN),
+    ])
+    expect(run('out[0] = clamp(1 / 0, 0, 1); out[1] = clamp(-1 / 0, 0, 1); out[2] = clamp(-0, 0, 1);')).toEqual([
+      constant(1),
+      constant(0),
+      constant(0),
+    ])
+  })
+
   test('recomputes variables on every sample', () => {
     expect(run('let a = in[0] * 2;\nlet b = a + 1;\na = a * b;\nout[0] = a;\na = 0;\nout[1] = b - a;')).toEqual([
       Array.from(left, (sample) => sample * 2 * (sample * 2 + 1)),
@@ -121,6 +139,7 @@ describe('a compiled patch', () => {
     for (const name of ['min', 'max']) {
       for (const values of ['1, 2', '0, -0', '-0, 0', '0 / 0, 1', '1, 0 / 0', '1 / 0, -1 / 0']) expressions.push(`${name}(${values})`)
     }
+    for (const values of ['3, 1, 2', '0, 1, 2', '0, 2, 1', '-0, 0, 1', '0 / 0, 1, 2', '1, 0, 0 / 0']) expressions.push(`clamp(${values})`)
     for (const expression of expressions) {
       const computed = run(`out[0] = ${expression};`)
       expect(run(`const a = ${expression}; out[0] = a;`)).toEqual(computed)
@@ -505,7 +524,7 @@ test('a triangle oscillator with clipped peaks gives what a direct computation d
     phase.write(next - floor(next));
 
     const triangle = 1 - 4 * abs(phase.read() - 0.5);
-    out[0] = max(-0.5, min(0.5, triangle)) * 0.3;`
+    out[0] = clamp(triangle, -0.5, 0.5) * 0.3;`
   let phase = 0
   const expected = Array.from({ length: blockSize }, () => {
     const triangle = 1 - 4 * Math.abs(phase - 0.5)
@@ -569,7 +588,7 @@ describe('errors', () => {
   })
 
   test('never throw, whatever the source', () => {
-    const pieces = ['out', 'in', '[', ']', '0', '31', '1e999', '=', '*', '+', '-', '/', '(', ')', ',', 'let', 'const', 'a', 'pi', 'samplerate', 'createParam', 'createParam(0, 1, 0)', 'createZbuf', 'createZbuf()', 'createZbuf(1)', 'abs', 'abs(', 'floor(1.5)', 'min(', 'max(1, 2)', '.', 'a.read()', 'a.write(', ';', '\n', '//', '\ud800', '🎵', ' ']
+    const pieces = ['out', 'in', '[', ']', '0', '31', '1e999', '=', '*', '+', '-', '/', '(', ')', ',', 'let', 'const', 'a', 'pi', 'samplerate', 'createParam', 'createParam(0, 1, 0)', 'createZbuf', 'createZbuf()', 'createZbuf(1)', 'abs', 'abs(', 'floor(1.5)', 'min(', 'max(1, 2)', 'clamp(', 'clamp(1, 2, 3)', '.', 'a.read()', 'a.write(', ';', '\n', '//', '\ud800', '🎵', ' ']
     let seed = 1
     for (let i = 0; i < 20000; i++) {
       let source = ''

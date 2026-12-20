@@ -22,11 +22,14 @@ const languageValues = new Map<string, IrExpression>([
 /** What computes a value from others. */
 interface LanguageFunction {
   /** How many values it takes. */
-  count: 1 | 2
+  count: 1 | 2 | 3
   example: string
   /** Translates a call with that many values. */
   translate: (values: IrExpression[]) => IrExpression
 }
+
+/** How messages tell the number of values. */
+const countNames = { 1: 'one value', 2: 'two values', 3: 'three values' } as const
 
 const languageFunctions = new Map<string, LanguageFunction>([
   ['abs', createUnaryFunction('absolute', 'abs(in[0])')],
@@ -34,6 +37,7 @@ const languageFunctions = new Map<string, LanguageFunction>([
   ['floor', createUnaryFunction('floor', 'floor(in[0])')],
   ['min', createBinaryFunction('min', 'min(in[0], 0.5)')],
   ['max', createBinaryFunction('max', 'max(in[0], -0.5)')],
+  ['clamp', { count: 3, example: 'clamp(in[0], -0.5, 0.5)', translate: translateClamp }],
 ])
 
 /** What creates something when the patch starts, with an example of each. */
@@ -316,7 +320,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): IrPatch {
   /** Null if there was an error. */
   function checkFunctionCall({ name, args, span }: Call, { count, example, translate }: LanguageFunction): IrExpression | null {
     const hasRightCount = args.length === count
-    if (!hasRightCount) report(`"${name}" takes ${count === 1 ? 'one value' : 'two values'}, as in "${example}"`, span)
+    if (!hasRightCount) report(`"${name}" takes ${countNames[count]}, as in "${example}"`, span)
     const values = args.map(checkExpression)
     return hasRightCount && values.every((value) => value !== null) ? translate(values) : null
   }
@@ -479,6 +483,12 @@ function createUnaryFunction(kind: IrUnaryOperation, example: string): LanguageF
 
 function createBinaryFunction(kind: IrBinaryOperation, example: string): LanguageFunction {
   return { count: 2, example, translate: ([left, right]) => ({ kind, type: 'sample', left: left!, right: right! }) }
+}
+
+/** With limits in the wrong order, the maximum wins. */
+function translateClamp([value, minimum, maximum]: IrExpression[]): IrExpression {
+  const raised: IrExpression = { kind: 'max', type: 'sample', left: value!, right: minimum! }
+  return { kind: 'min', type: 'sample', left: raised, right: maximum! }
 }
 
 const silence: IrExpression = { kind: 'constant', type: 'sample', value: 0 }
