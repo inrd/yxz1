@@ -20,18 +20,22 @@ export const tokenPattern = new RegExp(
     /(?<number>(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?(?![\w.]))/,
     /(?<invalidNumber>\.?\d[\w.]*)/,
     /(?<name>[A-Za-z_]\w*)/,
-    /(?<symbol>[<>=!+\-*/]=|&&|\|\||\+\+|--|[!<>=+\-*/?:.,;()[\]])/,
-    /(?<unexpected>%=|.)/,
+    /(?<symbol>(?!\*\*)(?:[<>=!+\-*/]=|&&|\|\||\+\+|--|[!<>=+\-*/?:.,;()[\]]))/,
+    /(?<unexpected>\*\*=?|[%^]=|.)/,
   ]
     .map(({ source }) => source)
     .join('|'),
   'gu',
 )
 
-/** What to write instead of the operators that C has for this. */
-const moduloHints = new Map([
+/** What to write instead of operators that other languages have. */
+const operatorHints = new Map([
   ['%', 'There is no "%". Write "wrap(a, 0, b)" instead'],
   ['%=', 'There is no "%=". Write "a = wrap(a, 0, b)" instead'],
+  ['^', 'There is no "^". Write "pow(a, b)" instead'],
+  ['^=', 'There is no "^=". Write "a = pow(a, b)" instead'],
+  ['**', 'There is no "**". Write "pow(a, b)" instead'],
+  ['**=', 'There is no "**=". Write "a = pow(a, b)" instead'],
 ])
 
 /** Splits the source into tokens. The last one is always of the kind `end`. */
@@ -51,7 +55,7 @@ export function tokenize(source: string, diagnostics: Diagnostic[]): Token[] {
     } else if (invalidNumber !== undefined) {
       diagnostics.push(createError(`Invalid number "${text}"`, span))
     } else if (unexpected !== undefined) {
-      diagnostics.push(createError(moduloHints.get(text) ?? `Unexpected character "${text}"`, span))
+      diagnostics.push(createError(operatorHints.get(text) ?? `Unexpected character "${text}"`, span))
     }
   }
   // Right after the last token, where something is missing if the source ends too early.

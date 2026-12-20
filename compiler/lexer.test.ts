@@ -66,6 +66,14 @@ test('suggests wrap for a percent sign', () => {
   expect(lex('a %= b').errors).toEqual(['error 1:3 [%=] There is no "%=". Write "a = wrap(a, 0, b)" instead'])
 })
 
+test('suggests pow for the operators of other languages', () => {
+  expect(lex('a ^ b').errors).toEqual(['error 1:3 [^] There is no "^". Write "pow(a, b)" instead'])
+  expect(lex('a ^= b').errors).toEqual(['error 1:3 [^=] There is no "^=". Write "a = pow(a, b)" instead'])
+  expect(lex('a**b').errors).toEqual(['error 1:2 [**] There is no "**". Write "pow(a, b)" instead'])
+  expect(lex('a **= b').errors).toEqual(['error 1:3 [**=] There is no "**=". Write "a = pow(a, b)" instead'])
+  expect(lex('a * b *= 2').errors).toEqual([])
+})
+
 test('does not know a single ampersand or bar', () => {
   expect(lex('a & b | c').errors).toEqual([
     'error 1:3 [&] Unexpected character "&"',
