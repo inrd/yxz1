@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { check } from './checker'
 import type { Diagnostic } from './diagnostics'
-import type { IrExpression } from './ir'
+import type { IrExpression, IrPatch } from './ir'
 import { tokenize } from './lexer'
 import { parse } from './parser'
 import { describeDiagnostics } from './test-utils'
@@ -10,6 +10,12 @@ function checkSource(source: string) {
   const found: Diagnostic[] = []
   const { ir, params } = check(parse(tokenize(source, found), found), found)
   return { ir, params, diagnostics: describeDiagnostics(source, found) }
+}
+
+/** What the first statement sets something to. */
+function getFirstValue({ body }: IrPatch): IrExpression | null {
+  const statement = body[0]!
+  return statement.kind === 'if' ? null : statement.value
 }
 
 test('translates an assignment to the IR', () => {
@@ -264,11 +270,11 @@ test.each([
 ])('translates %s to the IR', (operator, kind) => {
   const { ir, diagnostics } = checkSource(`out[0] = 1 ${operator} 2;`)
   expect(diagnostics).toEqual([])
-  expect(ir.body[0]!.value).toMatchObject({ kind, left: { value: 1 }, right: { value: 2 } })
+  expect(getFirstValue(ir)).toMatchObject({ kind, left: { value: 1 }, right: { value: 2 } })
 })
 
 test('translates a minus sign to the IR', () => {
-  expect(checkSource('out[0] = -1;').ir.body[0]!.value).toEqual({
+  expect(getFirstValue(checkSource('out[0] = -1;').ir)).toEqual({
     kind: 'negate',
     type: 'sample',
     operand: { kind: 'constant', type: 'sample', value: 1 },
@@ -289,19 +295,19 @@ test.each([
 ])('translates a call of %s to the IR', (name, kind) => {
   const { ir, diagnostics } = checkSource(`out[0] = ${name}(in[0]);`)
   expect(diagnostics).toEqual([])
-  expect(ir.body[0]!.value).toEqual({ kind, type: 'sample', operand: { kind: 'input', type: 'sample', channel: 0 } } as IrExpression)
+  expect(getFirstValue(ir)).toEqual({ kind, type: 'sample', operand: { kind: 'input', type: 'sample', channel: 0 } } as IrExpression)
 })
 
 test.each(['min', 'max'])('translates a call of %s to the IR', (name) => {
   const { ir, diagnostics } = checkSource(`out[0] = ${name}(in[0], 2);`)
   expect(diagnostics).toEqual([])
-  expect(ir.body[0]!.value).toMatchObject({ kind: name, type: 'sample', left: { kind: 'input', channel: 0 }, right: { value: 2 } })
+  expect(getFirstValue(ir)).toMatchObject({ kind: name, type: 'sample', left: { kind: 'input', channel: 0 }, right: { value: 2 } })
 })
 
 test('translates a call of clamp to min and max', () => {
   const { ir, diagnostics } = checkSource('out[0] = clamp(in[0], in[1], 2);')
   expect(diagnostics).toEqual([])
-  expect(ir.body[0]!.value).toEqual({
+  expect(getFirstValue(ir)).toEqual({
     kind: 'min',
     type: 'sample',
     left: {

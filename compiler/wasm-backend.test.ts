@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { WasmPatch } from '../engine/patch'
 import type { PatchExports } from '../runtime/abi'
-import type { IrBinaryOperation, IrExpression, IrPatch, IrUnaryOperation } from './ir'
+import type { IrBinaryOperation, IrExpression, IrPatch, IrStatement, IrUnaryOperation } from './ir'
 import { generateWasm } from './wasm-backend'
 import { encodeSigned, encodeSigned64, encodeUnsigned } from './wasm-format'
 
@@ -241,8 +241,8 @@ describe.each(Object.entries(patches))('%s patch', (_, patch) => {
       blockSize,
     )
     // Plain arrays, unlike typed ones, compare NaN and -0 exactly.
-    const expected = patch.body.map(({ value }) =>
-      Array.from({ length: blockSize }, (_, i) => evaluate(value, i)),
+    const expected = patch.body.map((statement) =>
+      Array.from({ length: blockSize }, (_, i) => evaluate((statement as Extract<IrStatement, { kind: 'setOutput' }>).value, i)),
     )
     expect(instance.process(inputs).map((samples) => Array.from(samples))).toEqual(expected)
   })
@@ -342,6 +342,51 @@ test('computes fixed values from the sample rate and from each other', () => {
   }
   expect(play(44100)).toEqual([44.1, 44.1 * 44.1, 44.1 * 44.1])
   expect(play(48000)).toEqual([48, 48 * 48, -1])
+})
+
+describe('a branch', () => {
+  const local = (local: number): IrExpression => ({ kind: 'local', type: 'sample', local })
+  const setLocal = (local: number, value: number): IrStatement => ({ kind: 'setLocal', local, value: constant(value) })
+  const branch = (condition: IrExpression, whenTrue: IrStatement[], whenFalse: IrStatement[]): IrStatement => ({ kind: 'if', condition, whenTrue, whenFalse })
+
+  test.each([
+    ...specialValues.map((value) => [constant(value), value !== 0] as const),
+    ...comparisons.map((kind) => [operation(kind, constant(1), constant(2)), ['notEqual', 'lessThan', 'lessOrEqual'].includes(kind)] as const),
+  ])('runs the side that %j chooses', (condition, isTrue) => {
+    const patch: IrPatch = {
+      ...createPatch(0, [0, 1, 2, 3].map(local)),
+      locals: ['sample', 'sample', 'sample', 'sample'],
+    }
+    patch.body.unshift(
+      ...[0, 1, 2, 3].map((index) => setLocal(index, 0)),
+      branch(condition, [setLocal(0, 1)], [setLocal(0, 2)]),
+      branch(condition, [setLocal(1, 1)], []),
+      branch(condition, [], [setLocal(2, 2)]),
+      branch(condition, [branch(condition, [setLocal(3, 1)], [setLocal(3, 5)])], [branch(condition, [setLocal(3, 5)], [setLocal(3, 2)])]),
+    )
+    const instance = new WasmPatch({ module: new WebAssembly.Module(generateWasm(patch)), channels: patch.channels }, 48000, blockSize)
+    expect(instance.process([]).map((samples) => samples.at(-1))).toEqual(isTrue ? [1, 1, 0, 1] : [2, 0, 2, 2])
+  })
+
+  test('moves the delays on that it writes, and no others', () => {
+    const readDelay = (delay: number): IrExpression => ({ kind: 'readDelay', type: 'sample', delay, time: constant(2) })
+    const writeDelay = (delay: number): IrStatement => ({ kind: 'writeDelay', delay, value: input(0) })
+    const patch: IrPatch = {
+      ...createPatch(2, [readDelay(0), readDelay(1), readDelay(2)]),
+      delays: [0, 1, 2].map(() => ({ type: 'sample', maximum: constant(3) })),
+    }
+    patch.body.push(writeDelay(0), branch(input(1), [writeDelay(1)], [writeDelay(2)]))
+    const instance = new WasmPatch({ module: new WebAssembly.Module(generateWasm(patch)), channels: patch.channels }, 48000, 10)
+    const inputs = [[1, 2, 3, 4, 5, 6, 7, 8, 9, 10], [1, 1, 0, 0, 0, 1, 0, 1, 1, 0]].map((samples) => Float32Array.from(samples))
+    const expected = [
+      [0, 0, 1, 2, 3, 4, 5, 6, 7, 8],
+      [0, 0, 1, 1, 1, 1, 2, 2, 6, 8],
+      [0, 0, 0, 0, 3, 4, 4, 5, 5, 5],
+    ]
+    expect(instance.process(inputs).map((samples) => Array.from(samples))).toEqual(expected)
+    instance.reset()
+    expect(instance.process(inputs).map((samples) => Array.from(samples))).toEqual(expected)
+  })
 })
 
 test('encodes integers as LEB128', () => {

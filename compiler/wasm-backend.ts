@@ -101,17 +101,32 @@ interface Globals {
    * of two, so this mask does the modulo, and no index can lead outside of the buffer.
    */
   firstOfRings: number
+  /**
+   * For each delay that is written in a branch, what it has instead of `position`: counts the values
+   * that it was given, because it stands still while the branch does not run.
+   */
+  ownPositions: ReadonlyMap<number, number>
   count: number
 }
 
-function layOutGlobals({ params, fixedValues, states, delays }: IrPatch): Globals {
+function layOutGlobals({ params, fixedValues, states, delays, body }: IrPatch): Globals {
   const firstOfParams = 1
   const firstOfStates = firstOfParams + params.length
   const firstOfFixed = firstOfStates + states.length
   const position = firstOfFixed + fixedValues.length
   const firstOfRings = position + 1
-  const count = firstOfRings + 2 * delays.length
-  return { sampleRate: 0, firstOfParams, firstOfStates, firstOfFixed, position, firstOfRings, count }
+  const firstOfOwnPositions = firstOfRings + 2 * delays.length
+  const ownPositions = new Map(findBranchDelays(body).map((delay, i) => [delay, firstOfOwnPositions + i]))
+  const count = firstOfOwnPositions + ownPositions.size
+  return { sampleRate: 0, firstOfParams, firstOfStates, firstOfFixed, position, firstOfRings, ownPositions, count }
+}
+
+/** The delays that are written in a branch. */
+function findBranchDelays(body: IrStatement[], isBranch = false): number[] {
+  return body.flatMap((statement) => {
+    if (statement.kind === 'if') return [...findBranchDelays(statement.whenTrue, true), ...findBranchDelays(statement.whenFalse, true)]
+    return isBranch && statement.kind === 'writeDelay' ? statement.delay : []
+  })
 }
 
 /** Writes a module with the interface in `runtime/abi.ts`. */
@@ -261,29 +276,47 @@ function generateProcess({ body }: IrPatch, globals: Globals): number[] {
 }
 
 function generateStatement(statement: IrStatement, globals: Globals, code: number[]): void {
-  const { value } = statement
   switch (statement.kind) {
     case 'setOutput':
       generateAddress(local.out, statement.channel, code)
-      generateExpression(value, globals, code)
-      code.push(types[value.type].store, ...sampleAccess)
+      generateExpression(statement.value, globals, code)
+      code.push(types[statement.value.type].store, ...sampleAccess)
       break
     case 'setLocal':
-      generateExpression(value, globals, code)
+      generateExpression(statement.value, globals, code)
       code.push(opcode.localSet, ...encodeUnsigned(local.firstOfPatch + statement.local))
       break
     case 'setState':
-      generateExpression(value, globals, code)
+      generateExpression(statement.value, globals, code)
       code.push(opcode.globalSet, ...encodeUnsigned(globals.firstOfStates + statement.state))
       break
     case 'writeDelay': {
-      code.push(opcode.localGet, local.position)
+      generatePosition(statement.delay, globals, code)
       generateRingAddress(statement.delay, globals, code)
-      generateExpression(value, globals, code)
-      code.push(types[value.type].store, ...sampleAccess)
+      generateExpression(statement.value, globals, code)
+      code.push(types[statement.value.type].store, ...sampleAccess)
+      const ownPosition = globals.ownPositions.get(statement.delay)
+      if (ownPosition === undefined) break
+      generatePosition(statement.delay, globals, code)
+      code.push(opcode.i32Const, 1, opcode.i32Add, opcode.globalSet, ...encodeUnsigned(ownPosition))
       break
     }
+    case 'if':
+      generateCondition(statement.condition, globals, code)
+      code.push(opcode.if, emptyBlock)
+      for (const inner of statement.whenTrue) generateStatement(inner, globals, code)
+      if (statement.whenFalse.length > 0) code.push(opcode.else)
+      for (const inner of statement.whenFalse) generateStatement(inner, globals, code)
+      code.push(opcode.end)
+      break
   }
+}
+
+/** The position at which a delay gets its next value. */
+function generatePosition(delay: number, { ownPositions }: Globals, code: number[]): void {
+  const ownPosition = ownPositions.get(delay)
+  if (ownPosition === undefined) code.push(opcode.localGet, local.position)
+  else code.push(opcode.globalGet, ...encodeUnsigned(ownPosition))
 }
 
 /** Turns the position on the stack into the address of its value. */
@@ -319,7 +352,7 @@ function generateExpression(expression: IrExpression, globals: Globals, code: nu
       code.push(opcode.globalGet, ...encodeUnsigned(globals.firstOfStates + expression.state))
       break
     case 'readDelay': {
-      code.push(opcode.localGet, local.position)
+      generatePosition(expression.delay, globals, code)
       generateExpression(expression.time, globals, code)
       code.push(...types[expression.time.type].toInteger, opcode.i32Sub)
       generateRingAddress(expression.delay, globals, code)

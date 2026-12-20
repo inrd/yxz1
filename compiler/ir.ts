@@ -22,7 +22,7 @@ export interface IrPatch {
   fixedValues: IrExpression[]
   /** Runs once per sample, in order. Sets every output channel at least once. */
   body: IrStatement[]
-  /** The type of each local. A local is set before it is read, in every sample. */
+  /** The type of each local. A local is set before it is read, in every sample, whichever branches run. */
   locals: IrType[]
   /** The values that are kept between samples. */
   states: IrState[]
@@ -42,11 +42,11 @@ export interface IrState {
   initial: number
 }
 
-/** Keeps the values written in the latest samples. `init` and `reset` set all of them to 0. */
+/** Keeps the latest values that it was given. `init` and `reset` set all of them to 0. */
 export interface IrDelay {
   type: IrType
   /**
-   * How many samples ago the oldest value that can be read was written. Can be a fraction.
+   * How many values back the oldest one is that can be read. Can be a fraction.
    * Consists of the same as the `fixedValues`. `init` checks the limits in `runtime/abi.ts`,
    * because it can depend on the sample rate.
    */
@@ -63,10 +63,16 @@ export type IrStatement =
   /** Takes effect immediately, so a delay has to set its state after everything that reads it. */
   | { kind: 'setState'; state: number; value: IrExpression }
   /**
-   * Sets the value of the current sample. At most one per delay, after everything that reads the
-   * delay, so that the value can take the place of the oldest one. 0 is written if there is none.
+   * Gives a delay its next value, which moves it on. At most one per delay, after everything that
+   * reads the delay, so that the value can take the place of the oldest one. In a branch, the delay
+   * stands still in the samples in which that does not run. Without any, it always reads as 0.
    */
   | { kind: 'writeDelay'; delay: number; value: IrExpression }
+  /**
+   * Runs `whenFalse` if the condition is 0 or -0, otherwise `whenTrue`, also for NaN. Either can be
+   * empty. Unlike with a `select`, the other one takes no time.
+   */
+  | { kind: 'if'; condition: IrExpression; whenTrue: IrStatement[]; whenFalse: IrStatement[] }
 
 export type IrExpression =
   | { kind: 'constant'; type: IrType; value: number }
@@ -80,9 +86,10 @@ export type IrExpression =
   | { kind: 'local'; type: IrType; local: number }
   | { kind: 'state'; type: IrType; state: number }
   /**
-   * What the delay was given `time` samples ago, or 0 before the first value. `time` is a whole
-   * number from 1 to the maximum, rounded up. With anything else, NaN included, the result can be
-   * any number, but nothing outside the delay may be accessed. Converting NaN to an integer is
+   * The value that the delay was given `time` values ago, so 1 stands for the latest one. 0 before
+   * the first. For a delay that gets a value in every sample, this counts the samples. `time` is a
+   * whole number from 1 to the maximum, rounded up. With anything else, NaN included, the result can
+   * be any number, but nothing outside the delay may be accessed. Converting NaN to an integer is
    * undefined in C, so it needs a check there.
    */
   | { kind: 'readDelay'; type: IrType; delay: number; time: IrExpression }
