@@ -239,7 +239,7 @@ out[0] = lerp(in[0], distorted, mix);
 
 `segments(t, level, length, level, ...)`
 
-The value at the time `t` of a shape made of straight lines, such as an [envelope](guide.md#envelopes). The shape starts at the first level. After that come pairs of a length and a level: how many samples the next segment takes, and where it leads.
+The value at the time `t` of a shape made of straight lines and [curves](#curve), such as an [envelope](guide.md#envelopes). The shape starts at the first level. After that come pairs of a length and a level: how many samples the next segment takes, and where it leads.
 
 ```c
 // Opens quickly and closes slowly, a single time.
@@ -254,6 +254,27 @@ out[0] = in[0] * segments(timer.read(), 0, msToSamples(10), 1, secToSamples(2), 
 - A length of 0 jumps to the next level at once. A negative length counts as 0.
 - The levels and the lengths can be different for every sample. Nothing is kept from one sample to the next, so the result always lies on the shape that they give at that moment.
 - If `t` is NaN, so is the result, which [mutes the sound](guide.md#loud-output) if it reaches an output.
+
+### `curve`
+
+`curve(level, amount)`
+
+Takes the place of a level in [`segments`](#segments), and bends the segment that leads to it. The greater the amount, the stronger the bend.
+
+```c
+// Fades the input out a single time, along a curve that the param bends both ways.
+const amount = createParam(-10, 10, 5);
+const timer = createTimer();
+timer.restart(1);
+out[0] = in[0] * segments(timer.read(), 1, secToSamples(2), curve(0, amount));
+```
+
+- With a positive amount, the segment is fast at first and then slows down, whether it rises or falls. With a negative amount, it is slow at first. An amount of 0 gives a straight line, the same as without `curve`.
+- The curve is a part of an exponential one. At the position `x` of the segment, from 0 to 1, it has covered `(1 - exp(-amount * x)) / (1 - exp(-amount))` of the way. With an amount of 5, that is 92% in the first half.
+- The level is still reached exactly at the end of the segment, and on the way there the result stays between the two levels, apart from rounding in the last digits.
+- The amount can be different for every sample, and passes smoothly through 0.
+- Beyond 700 or -700, the amount counts as that, also if it is an infinity. This is almost a jump, at the start of the segment or at its end. If the amount is NaN, so is the result during the segment.
+- It is not a value, so it cannot stand anywhere else, not even as the first level, which no segment leads to.
 
 ### `sin`
 

@@ -1,4 +1,5 @@
 import { maxDelaySamples, type ParamInfo } from '../runtime/abi'
+import { translateBend, translateBentPosition, type Bend } from '../runtime/curve'
 import { translateExp, translateTanh } from '../runtime/exponential'
 import { translateLog } from '../runtime/logarithm'
 import { translatePow } from '../runtime/power'
@@ -65,9 +66,15 @@ interface LanguageFunction {
   /** How many values it takes, or what checks that if it can take different numbers of them. */
   count: 1 | 2 | 3 | CountCheck
   example: string
-  /** Translates a call with the right number of values. One that the result uses more than once has to go through `share`. */
-  translate: (values: IrExpression[], share: Share) => IrExpression
+  /**
+   * Translates a call with the right number of values. One that the result uses more than once has to
+   * go through `share`. The amounts are for the values given as a `curve`, which only `segments` can have.
+   */
+  translate: (values: IrExpression[], share: Share, amounts: Amounts) => IrExpression
 }
+
+/** The amounts of the values given as a `curve`, by the index of the value. */
+type Amounts = ReadonlyMap<number, IrExpression>
 
 interface CountCheck {
   /** How messages tell what the function takes. */
@@ -112,6 +119,10 @@ const languageFunctions = new Map<string, LanguageFunction>([
   ['hzToRadians', createConversion('hzToRadians(440)', (hz, rate) => combine('divide', combine('multiply', createConstant(2 * Math.PI), hz), rate))],
 ])
 
+/** A level with the amount that the segment before it bends by. It is no function, because it has no value of its own. */
+const curveName = 'curve'
+const curveExample = 'segments(timer.read(), 0, 100, 1, 2000, curve(0, 5))'
+
 /** What creates something when the patch starts, with an example of each. */
 const creators = new Map([
   ['createParam', 'const gain = createParam(0, 1, 0.5);'],
@@ -127,6 +138,7 @@ export const languageNames: ReadonlySet<string> = new Set([
   ...creators.keys(),
   ...languageValues.keys(),
   ...languageFunctions.keys(),
+  curveName,
 ])
 
 type NumberContent = Extract<IrExpression, { kind: 'constant' | 'sampleRate' | 'fixed' | 'param' | 'local' }>
@@ -554,14 +566,32 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
   function checkFunctionCall({ name, args, span }: Call, { count, example, translate }: LanguageFunction): IrExpression | null {
     const problem = findCountProblem(count, args.length)
     if (problem) report(`"${name}" takes ${problem.expected}, as in "${example}"${problem.hint}`, span)
-    const values = args.map(checkExpression)
-    return !problem && values.every((value) => value !== null) ? translate(values, shareValue) : null
+    const amounts = new Map<number, IrExpression>()
+    const values = args.map((arg, i) => {
+      if (name !== 'segments' || arg.kind !== 'call' || arg.name !== curveName) return checkExpression(arg)
+      // With values missing, what this one was meant to be is unknown.
+      const misplaced = problem ? null : findCurveProblem(i)
+      if (misplaced) report(misplaced, arg.span)
+      const curve = checkCurve(arg)
+      if (curve) amounts.set(i, curve.amount)
+      return curve && !misplaced ? curve.level : null
+    })
+    return !problem && values.every((value) => value !== null) ? translate(values, shareValue, amounts) : null
+  }
+
+  /** Null if there was an error. */
+  function checkCurve({ args, span }: Call): { level: IrExpression; amount: IrExpression } | null {
+    if (args.length !== 2) report(`"${curveName}" takes two values, a level and an amount, as in "${curveName}(0, 5)"`, span)
+    const [level, amount] = args.map(checkExpression)
+    return args.length === 2 && level && amount ? { level, amount } : null
   }
 
   /** Reports a call of something that is not a function. */
   function reportCall({ name, span }: Call): void {
     const example = creators.get(name)
-    if (example) {
+    if (name === curveName) {
+      report(`"${name}" bends a segment, so it can only be a level of "segments", as in "${curveExample}"`, span)
+    } else if (example) {
       report(`"${name}" has to be the whole value of a declaration, as in "${example}"`, span)
     } else {
       const known = languageNames.has(name) || declaredNames.has(name)
@@ -683,7 +713,10 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
 
   function checkRead(reference: Reference): IrExpression | null {
     readNames.add(reference.name)
-    const example = creators.get(reference.name) ?? languageFunctions.get(reference.name)?.example
+    const example =
+      reference.name === curveName
+        ? curveExample
+        : (creators.get(reference.name) ?? languageFunctions.get(reference.name)?.example)
     if (example) {
       report(`"${reference.name}" has to be called, as in "${example}"`, reference.span)
       return null
@@ -850,21 +883,30 @@ function findMissingOfSegments(count: number): string | null {
   return count % 2 === 0 ? null : 'the level after the last length'
 }
 
+/** What a message has to tell if a value of `segments` cannot be a `curve`, otherwise null. */
+function findCurveProblem(index: number): string | null {
+  if (index === 1) return `The first level cannot be a "${curveName}", because no segment leads to it`
+  if (index % 2 === 1) return null
+  return `${index === 0 ? 'The time' : 'A length'} cannot be a "${curveName}", only a level can, as in "${curveExample}"`
+}
+
 /**
  * Computes every segment, and chooses the last one that has started. One without a length is never
  * chosen, because the next one starts at the same time, so its division by zero does not matter.
  * No comparison holds for NaN, so that a time of NaN reaches the first segment and gives NaN.
  */
-function translateSegments([t, first, ...rest]: IrExpression[], share: Share): IrExpression {
+function translateSegments(values: IrExpression[], share: Share, amounts: Amounts): IrExpression {
+  // The curves use the lengths too.
+  const [t, first, ...rest] = amounts.size > 0 ? values.map(share) : values
   const time = share(t!)
+  const bentPosition = amounts.size > 0 ? translateCurvePosition(time, rest, amounts, share) : null
   let level = share(first!)
   let start = createConstant(0)
   let result: IrExpression | null = null
   for (let i = 0; i < rest.length; i += 2) {
     const end = share(combine('add', start, combine('max', rest[i]!, createConstant(0))))
     const nextLevel = share(rest[i + 1]!)
-    // Relative to the rounded end, so that it stays below 1 until then.
-    const position = combine('divide', combine('subtract', time, start), combine('subtract', end, start))
+    const position = bentPosition && amounts.has(i + 3) ? bentPosition : translatePosition(time, start, end)
     // Exact at the start, and everywhere if both levels are the same. The end belongs to what comes next.
     const value = combine('add', level, combine('multiply', combine('subtract', nextLevel, level), position))
     // Shared, so that many segments do not become a deeply nested expression.
@@ -877,6 +919,41 @@ function translateSegments([t, first, ...rest]: IrExpression[], share: Share): I
     level = nextLevel
   }
   return choose(combine('greaterOrEqual', time, start), level, result!)
+}
+
+/** How far a segment has got at a time, from 0 to 1. Relative to the rounded end, so that it stays below 1 until then. */
+function translatePosition(time: IrExpression, start: IrExpression, end: IrExpression): IrExpression {
+  return combine('divide', combine('subtract', time, start), combine('subtract', end, start))
+}
+
+interface CurvedSegment extends Bend {
+  start: IrExpression
+  end: IrExpression
+}
+
+function chooseSegment(condition: IrExpression, whenTrue: CurvedSegment, whenFalse: CurvedSegment, share: Share): CurvedSegment {
+  const pick = (key: keyof CurvedSegment) => share(choose(condition, whenTrue[key], whenFalse[key]))
+  return { start: pick('start'), end: pick('end'), exponent: pick('exponent'), divisor: pick('divisor') }
+}
+
+/**
+ * The bent position within the last curved segment that has started. Bending is most of the work, so
+ * the segment is chosen first, and only one position is bent, however many curves there are.
+ * Takes the lengths and levels after the first level.
+ */
+function translateCurvePosition(time: IrExpression, rest: IrExpression[], amounts: Amounts, share: Share): IrExpression {
+  let start = createConstant(0)
+  let chosen: CurvedSegment | null = null
+  for (let i = 0; i < rest.length; i += 2) {
+    const end = share(combine('add', start, combine('max', rest[i]!, createConstant(0))))
+    const amount = amounts.get(i + 3)
+    if (amount) {
+      const segment = { start, end, ...translateBend(amount, share) }
+      chosen = chosen ? chooseSegment(combine('greaterOrEqual', time, start), segment, chosen, share) : segment
+    }
+    start = end
+  }
+  return share(translateBentPosition(translatePosition(time, chosen!.start, chosen!.end), chosen!, share))
 }
 
 const silence: IrExpression = { kind: 'constant', type: 'sample', value: 0 }
