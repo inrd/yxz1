@@ -11,9 +11,9 @@
   <body>
     <header>
       <h1><img src="/ui/logo.svg" alt="yxz1" width="306" height="60" /></h1>
-      <button id="toggle" class="transport" disabled>Start</button>
+      <button id="dsp" aria-pressed="false" title="Turn the audio on or off" disabled>DSP</button>
       <div class="display">
-        <p id="status">Loading</p>
+        <p id="error" role="alert"></p>
         <p id="output-status" role="status"></p>
         <button id="unmute" hidden>Unmute</button>
       </div>

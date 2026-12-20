@@ -16,7 +16,7 @@ import { load, save } from './storage'
 /** The pause in typing after which the code is compiled, in milliseconds. */
 const compileDelay = 400
 
-const toggleButton = document.querySelector<HTMLButtonElement>('#toggle')!
+const dspButton = document.querySelector<HTMLButtonElement>('#dsp')!
 const volumeSlider = document.querySelector<HTMLInputElement>('#volume')!
 const volumeValue = document.querySelector<HTMLOutputElement>('#volume-value')!
 const docsButton = document.querySelector<HTMLButtonElement>('#toggle-docs')!
@@ -34,14 +34,16 @@ const compileWhileTypingBox = document.querySelector<HTMLInputElement>('#compile
 const paramControls = document.querySelector<HTMLElement>('#param-controls')!
 const resetParamsButton = document.querySelector<HTMLButtonElement>('#reset-params')!
 const messages = document.querySelector<HTMLElement>('#messages')!
-const status = document.querySelector<HTMLElement>('#status')!
+const errorMessage = document.querySelector<HTMLElement>('#error')!
 
 function showError(error: unknown): void {
-  status.textContent = String(error)
+  errorMessage.textContent = String(error)
 }
 
 function showOutputStatus(status: OutputStatus): void {
-  unmuteButton.hidden = status.state !== 'muted'
+  const isMuted = status.state === 'muted'
+  unmuteButton.hidden = !isMuted
+  dspButton.classList.toggle('muted', isMuted)
   switch (status.state) {
     case 'clear':
       outputStatus.textContent = ''
@@ -79,12 +81,6 @@ async function main(): Promise<void> {
   let params: readonly ParamInfo[] = []
   let paramValues = new Map<string, number>()
   let compilations = 0
-
-  function showStatus(): void {
-    toggleButton.textContent = playing ? 'Stop' : 'Start'
-    toggleButton.classList.toggle('playing', playing)
-    status.textContent = playing ? 'Playing' : 'Stopped'
-  }
 
   function playPatch(): void {
     if (patch) engine?.swap(patch, params.map(({ id, name }) => [id, paramValues.get(name)!]))
@@ -164,6 +160,7 @@ async function main(): Promise<void> {
   }
 
   async function toggle(): Promise<void> {
+    errorMessage.textContent = ''
     if (playing) {
       engine?.stop()
     } else {
@@ -176,15 +173,15 @@ async function main(): Promise<void> {
       await engine.start()
     }
     playing = !playing
-    showStatus()
+    dspButton.ariaPressed = String(playing)
   }
 
-  toggleButton.addEventListener('click', () => {
+  dspButton.addEventListener('click', () => {
     // Disabled meanwhile so that a second click cannot create a second engine.
-    toggleButton.disabled = true
+    dspButton.disabled = true
     toggle()
       .catch(showError)
-      .finally(() => (toggleButton.disabled = false))
+      .finally(() => (dspButton.disabled = false))
   })
 
   unmuteButton.addEventListener('click', () => engine?.unmute())
@@ -202,9 +199,8 @@ async function main(): Promise<void> {
   updateTestSource()
   showParams()
   await compileCode()
-  toggleButton.disabled = false
+  dspButton.disabled = false
   compileButton.disabled = false
-  showStatus()
 }
 
 main().catch(showError)

@@ -11,9 +11,9 @@ try {
   await using view = new Bun.WebView({ ...size, backend: { type: 'chrome', url: false } })
   await view.navigate(server.resolvedUrls!.local[0]!)
   await view.cdp('Emulation.setDeviceMetricsOverride', { ...size, deviceScaleFactor: 2, mobile: false })
-  // The Start button is enabled once the patch has compiled.
+  // The DSP button is enabled once the patch has compiled.
   await view.evaluate(`new Promise((resolve) => {
-    const check = () => document.querySelector('#toggle').disabled ? requestAnimationFrame(check) : resolve(null)
+    const check = () => document.querySelector('#dsp').disabled ? requestAnimationFrame(check) : resolve(null)
     check()
   })`)
   // The docs fill the space that the short patch leaves.
