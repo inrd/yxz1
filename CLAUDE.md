@@ -77,6 +77,7 @@ Each patch has its own number of input and output channels, either of which can 
 
 - Backends consume the IR only, never the syntax tree.
 - The IR has no objects, no lists and no symbols. The checker takes objects and lists apart, so that each member or item is a value of its own, and turns comparisons of symbols into numbers.
+- The IR has no lists of zbufs or delays either, only the items, as zbufs and delays of their own. The checker finds out which one an index means, and checks for each that only one statement writes it.
 - The IR has no functions. The checker inserts the body of a function at every call, with its own zbufs, delays and timers. A `return` in a branch sets a local, and what follows stands in an `if` that asks for it. Functions are values too, but only in the checker, which always knows which one a call means. It also checks each body once by itself, so that errors are reported there and not per call.
 - The IR has branches, as an `if` with statements on both sides, so what does not run takes no time. A zbuf, a delay or a timer belongs to the block in which it is created, and changes at the end of that. In a branch, it therefore stands still while that does not run. If the condition is known while compiling, the checker only keeps one side, and the IR has no `if` for it.
 - The IR has no loops. The checker writes the body out once per pass, and stops at the first pass with an error, so that it is reported once. `checker/growth.ts` limits how large calls and loops can make a patch.

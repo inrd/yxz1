@@ -6,9 +6,10 @@ import { findDeclaredNames } from './declarations'
 import type { GrowthChecker } from './growth'
 import { describeKind, describePath, describeSubject } from './messages'
 import type { NameChecker } from './names'
+import type { OwnerChecker } from './owners'
 import type { Reporter } from './reporter'
 import { undecided, type ValueTracker } from './value-tracker'
-import { nameValue, valueNames, type Scope, type Value } from './values'
+import { isStore, isStoreList, nameValue, valueNames, type Scope, type Variable } from './values'
 
 const comparisons: Record<OrderOperator, (counter: number, end: number) => boolean> = {
   '<': (counter, end) => counter < end,
@@ -17,9 +18,12 @@ const comparisons: Record<OrderOperator, (counter: number, end: number) => boole
   '>=': (counter, end) => counter >= end,
 }
 
+/** What a name in the header stands for, or the list of the loop. Null if there was an error. */
+type Content = Variable['content']
+
 /** What the counter or the name for the item is in a pass. */
 interface PassInfo {
-  content: Value | null
+  content: Content
   label: string
 }
 
@@ -32,8 +36,9 @@ export function createLoopChecker(
   { countProblems, reportMismatch, reportValue }: Reporter,
   { createUnknown, findUnknown, isUndecided, createPassConstant }: ValueTracker,
   { checkNewName }: NameChecker,
+  { checkOwner, createStandIn }: OwnerChecker,
   { isTooLarge, reportLoopGrowth }: GrowthChecker,
-  { checkValue, checkExpression, checkStatement }: CodeChecker,
+  { checkExpression, checkStatement }: CodeChecker,
 ) {
   /** The scopes of all passes outside of calls, to find what none of them uses. */
   const checkedLoops = new Map<Loop, Scope[]>()
@@ -43,14 +48,15 @@ export function createLoopChecker(
     // Nests in the stack as an expression does.
     current.depth++
     if (current.depth > current.deepest) current.deepest = current.depth
-    const passes = header.kind === 'count' ? findCounts(header) : findItems(header)
+    const list = header.kind === 'list' ? checkHeader(header, () => checkOwner(header.list)) : null
+    const passes = header.kind === 'count' ? findCounts(header) : list && findItems(header, list)
     // Where it never runs, there can be any number of them.
-    if (passes && !current.isLeftOut) insertPasses(loop, passes)
-    else checkBodyAlone(loop)
+    if (passes && !current.isLeftOut) insertPasses(loop, passes, list)
+    else checkBodyAlone(loop, list)
     current.depth--
   }
 
-  function insertPasses(loop: Loop, passes: Iterable<PassInfo>): void {
+  function insertPasses(loop: Loop, passes: Iterable<PassInfo>, list: Content): void {
     const problemCount = countProblems()
     let index = 0
     for (const { content, label } of passes) {
@@ -65,23 +71,31 @@ export function createLoopChecker(
       index++
     }
     if (isTooLarge()) return reportLoopGrowth(loop)
-    if (index === 0) checkBodyAlone(loop)
+    if (index === 0) checkBodyAlone(loop, list)
   }
 
   /** Finds the errors in a loop without any passes, or with a number of them that is not known. Nothing of it gets into the patch. */
-  function checkBodyAlone(loop: Loop): void {
+  function checkBodyAlone(loop: Loop, list: Content): void {
     // Once is enough, and a body that is inserted has been checked before.
     if (current.callSpan || checkedLoops.has(loop)) return
     const { builder } = current
     current.builder = new PatchBuilder()
-    const content = createUnknown()
-    if (loop.header.kind === 'count') findUnknown(content)!.use = 'number'
-    checkBody(loop, content)
+    checkBody(loop, createAnyContent(loop, list))
     current.builder = builder
   }
 
+  /** What stands for the counter or the item of any pass. */
+  function createAnyContent({ header }: Loop, list: Content): Content {
+    if (isStoreList(list)) return createStandIn(list)
+    // With an error in the list, what the item is used for does not matter.
+    if (header.kind === 'list' && !list) return null
+    const content = createUnknown()
+    if (header.kind === 'count') findUnknown(content)!.use = 'number'
+    return content
+  }
+
   /** Checks the body for one pass. */
-  function checkBody(loop: Loop, content: Value | null): void {
+  function checkBody(loop: Loop, content: Content): void {
     const { header, body } = loop
     const { name, nameSpan } = header
     const { scope } = current
@@ -149,11 +163,13 @@ export function createLoopChecker(
   }
 
   /** The passes of a loop that goes through a list. Null if there was an error, or if the list is not known yet. */
-  function findItems(header: ListHeader): Iterable<PassInfo> | null {
-    const { name, list } = header
-    const owner = checkHeader(header, () => checkValue(list))
-    if (!owner) return null
+  function findItems({ name, list }: ListHeader, owner: NonNullable<Content>): Iterable<PassInfo> | null {
     const path = describePath(list)
+    if (isStoreList(owner)) return owner.items?.map((item, i) => ({ content: item, label: `${name} = ${path}[${i}]` })) ?? null
+    if (isStore(owner)) {
+      reportMismatch(`${describeSubject(list)} is a ${owner.kind}, not a list, so a loop cannot go through it`, list.span)
+      return null
+    }
     if (owner.kind === 'list') {
       if (!owner.isComplete) return null
       return owner.items.map((item, i) => ({

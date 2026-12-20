@@ -2,9 +2,9 @@ import type { Span } from '../diagnostics'
 import { languageNames } from '../language-names'
 import type { Assignment, Reference } from '../syntax'
 import type { Place } from './context'
-import { describeKind, getReadExample, readHints, writers } from './messages'
+import { describeKind, describePath, getReadExample, readHints, writers } from './messages'
 import type { Reporter } from './reporter'
-import { isNumber, isParam, isStore, type Scope, type Store, type Value, type Variable } from './values'
+import { isNumber, isParam, isStore, isStoreList, type Scope, type Store, type StoreList, type Value, type Variable } from './values'
 
 /** Well below the number of locals that browsers accept in a function, which is 50000. */
 const maxVariables = 10000
@@ -56,11 +56,16 @@ export function createNameChecker(current: Place, { report }: Reporter) {
       return null
     }
     const { content, role } = variable
-    if (index) {
+    if (index && !isStoreList(content)) {
       // What an argument stands for can be a list as well.
       const canBeList = content?.kind === 'list' || (role === 'argument' && content !== null && !isStore(content) && isNumber(content))
       const kind = isStore(content) ? `a ${content.kind}` : content ? describeKind(content) : 'a variable'
       report(canBeList ? 'An item of a list cannot be assigned, because a list never changes' : `"${name}" is ${kind}, not a list, so it has no items`, span)
+      return null
+    }
+    if (isOutside && isStoreList(content)) {
+      const { itemKind } = content
+      report(`"${name}" is a list of ${itemKind}s outside of the function, which cannot use it. Create the ${itemKind}s inside, or pass in a value that one of them reads`, span)
       return null
     }
     if (isOutside && isStore(content)) {
@@ -83,15 +88,20 @@ export function createNameChecker(current: Place, { report }: Reporter) {
     variable.isUsed = true
     const { content } = variable
     if (content?.kind === 'function' && !current.callSpan) content.checked.isPassed = true
-    if (!isStore(content)) return content
-    reportStoreValue(content, reference.name, reference.span)
+    if (isStore(content)) reportStoreValue(content.kind, reference.name, reference.span)
+    else if (isStoreList(content)) reportStoreListValue(content, reference)
+    else return content
     return null
   }
 
   /** Reports a store in the place of a value. */
-  function reportStoreValue(store: Store, path: string, span: Span): void {
-    const { kind } = store
-    report(`"${path}" is a ${kind}, not a number. ${readHints[kind]} "${getReadExample(store, path)}"`, span)
+  function reportStoreValue(kind: Store['kind'], path: string, span: Span): void {
+    report(`"${path}" is a ${kind}, not a number. ${readHints[kind]} "${getReadExample(kind, path)}"`, span)
+  }
+
+  /** Like `reportStoreValue`, for a list of stores. Its items are not read by themselves either. */
+  function reportStoreListValue({ itemKind }: StoreList, { name, span }: Reference): void {
+    report(`"${name}" is a list of ${itemKind}s, which can only be used through its items, as in "${getReadExample(itemKind, `${name}[0]`)}"`, span)
   }
 
   /** The variable that an assignment changes. Null if there was an error. */
@@ -113,11 +123,18 @@ export function createNameChecker(current: Place, { report }: Reporter) {
       report(`"${target.name}" is a param, so it cannot be assigned`, target.span)
       return null
     }
-    if (isStore(variable?.content)) {
-      const { kind, name } = variable.content
+    const content = variable?.content
+    if (isStoreList(content) && !target.index) {
+      const { itemKind } = content
+      report(`"${target.name}" is a list of ${itemKind}s, so it cannot be assigned. Write to one of its items, as in "${target.name}[0].write(1);"`, target.span)
+      return null
+    }
+    if (isStore(content) || isStoreList(content)) {
+      const kind = isStore(content) ? content.kind : content.itemKind
+      const path = describePath(target)
       const { method, done, example } = writers[kind]
-      const value = operator && kind === 'zbuf' ? `${name}.read() ${operator} 1` : example
-      report(`"${name}" is a ${kind}, so it cannot be assigned, only ${done}, as in "${name}.${method}(${value});"`, target.span)
+      const value = operator && kind === 'zbuf' ? `${path}.read() ${operator} 1` : example
+      report(`"${path}" is a ${kind}, so it cannot be assigned, only ${done}, as in "${path}.${method}(${value});"`, target.span)
       return null
     }
     if (variable?.role === 'function') {

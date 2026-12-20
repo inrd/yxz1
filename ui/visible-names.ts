@@ -5,13 +5,16 @@ import type { Argument, Branch, Expression, FunctionNode, IfStatement, Loop, Pro
 /** A zbuf, a delay or a timer. */
 export type StoreKind = keyof typeof writers
 
-export type VisibleKind = 'let' | 'const' | 'param' | StoreKind | 'function' | 'argument' | 'counter'
+/** A list of zbufs or of delays. */
+export type StoreListKind = 'zbufs' | 'delays'
+
+export type VisibleKind = 'let' | 'const' | 'param' | StoreKind | StoreListKind | 'function' | 'argument' | 'counter'
 
 /** A name that the patch declares. */
 export interface VisibleName {
   name: string
   kind: VisibleKind
-  /** What its declaration gives it. Null if that is unknown, as for an argument. */
+  /** What its declaration gives it, or for an item of a list of zbufs or delays what created the list. Null if that is unknown, as for an argument. */
   value: Expression | FunctionNode | null
   /** Where this value is computed. */
   scope: Scope
@@ -30,9 +33,13 @@ export interface Scope {
 const createdKinds = new Map<string, VisibleKind>([
   ['createParam', 'param'],
   ['createZbuf', 'zbuf'],
+  ['createZbufs', 'zbufs'],
   ['createDelay', 'delay'],
+  ['createDelays', 'delays'],
   ['createTimer', 'timer'],
 ])
+
+const itemKinds: Record<StoreListKind, StoreKind> = { zbufs: 'zbuf', delays: 'delay' }
 
 /** Finds the innermost scope around an offset, with what is declared before it. The program has to end there. */
 export function findScope({ statements }: Program, offset: number): Scope {
@@ -64,7 +71,7 @@ export function listVisibleNames(scope: Scope): VisibleName[] {
   for (let outer: Scope | null = scope; outer; outer = outer.parent) {
     for (const [name, declared] of outer.names) {
       // An inner name hides an outer one, even if it cannot be used itself.
-      if (!names.has(name)) names.set(name, isOutside && (declared.kind === 'let' || isStore(declared.kind)) ? null : declared)
+      if (!names.has(name)) names.set(name, isOutside && (declared.kind === 'let' || isStore(declared.kind) || isStoreList(declared.kind)) ? null : declared)
     }
     if (outer.body === 'function') isOutside = true
   }
@@ -73,6 +80,15 @@ export function listVisibleNames(scope: Scope): VisibleName[] {
 
 export function isStore(kind: VisibleKind): kind is StoreKind {
   return Object.hasOwn(writers, kind)
+}
+
+export function isStoreList(kind: VisibleKind): kind is StoreListKind {
+  return Object.hasOwn(itemKinds, kind)
+}
+
+/** What an item of a list of zbufs or delays is. Undefined if the name stands for anything else. */
+export function findItem({ kind, value }: VisibleName): { kind: StoreKind; value: VisibleName['value'] } | undefined {
+  return isStoreList(kind) ? { kind: itemKinds[kind], value } : undefined
 }
 
 /** The names of the members that a path like `object.member` has. Empty if it is no object, or if that cannot be told. */
@@ -149,7 +165,10 @@ function isDefaultOf(args: readonly Argument[], name: string, offset: number): b
 function enterLoop({ header, headerSpan, body, span }: Loop, outer: Scope, offset: number): Scope {
   if (span.start > offset || headerSpan.end > offset || span.end <= offset) return outer
   const scope = createScope(outer, 'loop')
-  add(scope, header.name, header.kind === 'count' ? 'counter' : 'const', null)
+  const list = header.kind === 'list' && header.list.kind === 'reference' && !header.list.index ? header.list.name : null
+  const owner = listVisibleNames(outer).find(({ name }) => name === list)
+  const item = owner && findItem(owner)
+  add(scope, header.name, item?.kind ?? (header.kind === 'count' ? 'counter' : 'const'), item?.value ?? null)
   return enter(body, scope, offset)
 }
 

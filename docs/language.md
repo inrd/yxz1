@@ -780,7 +780,7 @@ out[0] = sum / ratios.length * 0.3;
 `ratios.length` is the number of items, so the last one has the index `ratios.length - 1`.
 
 - An item can be any number, whether it is constant or different for every sample, a [symbol](#symbols), an [object](#objects), a [function](#functions-as-values) or another list. `shapes[0](x)` calls a function in a list, and `bands[1].low` reads a member of an object in one.
-- A [zbuf](#zbufs), a [delay](#delays) or a [timer](#timers) cannot be an item, only a value that it reads.
+- A [zbuf](#zbufs), a [delay](#delays) or a [timer](#timers) cannot be an item, only a value that it reads. Several zbufs or delays can be [created as a list](#lists-of-zbufs-and-delays) of their own kind, though.
 - The index has to be a [constant expression](#constant-expressions). It cannot come from a param or a signal, so a list is not a table to play from. An index that the list does not have is an error.
 - Like an object, a list never changes: its items keep the values that they had when it was created, and none can be added, removed or assigned. It can only be declared with `const`, and costs nothing while a patch plays.
 - A list can be passed to a function and returned by one, and be an [option](#options) or a member of an object.
@@ -829,7 +829,7 @@ The compiler writes the body out, once for every pass. The result is the same as
 
 Each pass has its own [zbufs](#zbufs), [delays](#delays) and [timers](#timers), and keeps them from one sample to the next. They belong to the pass, whether they are created in the body or in a [function that it calls](#memory-of-a-function). That makes the filters in a [bank of resonators](recipes.md#bank-of-resonators) separate ones, side by side. When each pass goes on with the result of the one before it, they are in series instead, as in a [steep lowpass](recipes.md#steep-lowpass).
 
-What is declared in the body exists only there, and anew in each pass. To carry a value from one pass to the next, declare it with `let` above the loop, like `sum` in the first example. A zbuf cannot do this, because what is written to it arrives on the next sample. One that stands above the loop can be read in every pass, but not written, because only [one statement](reference.md#createzbuf) can do that in a sample, and several passes count as several statements.
+What is declared in the body exists only there, and anew in each pass. To carry a value from one pass to the next, declare it with `let` above the loop, like `sum` in the first example. A zbuf cannot do this, because what is written to it arrives on the next sample. One that stands above the loop can be read in every pass, but not written, because only [one statement](reference.md#createzbuf) can do that in a sample, and several passes count as several statements. With a [list of zbufs](#lists-of-zbufs-and-delays), every pass can write its own, and read those of the others.
 
 ### The counter
 
@@ -891,6 +891,32 @@ out[1] = fold(in[1], 6) * 0.5;
 A loop can also have no passes at all, for example if a list is empty, and does nothing then.
 
 Loops can stand inside each other, and the numbers of their passes multiply. They count towards the [size of a patch](#functions-that-call-others), so an extremely long loop is an error.
+
+### Lists of zbufs and delays
+
+<!-- search: array, network, neighbor, shared memory, matrix, several -->
+
+What a pass creates is [out of reach](#memory-of-a-pass) for the other passes. If they need each other's memory, create it above the loop, as a list. [`createDelays`](reference.md#createdelays) takes a list with the maximum time of each delay:
+
+```c
+// Four delays, each of which also gets what comes out of the others.
+const lines = createDelays([5000, 7000, 11000, 13000]);
+
+let sum = 0;
+for (const line of lines) sum += line.read(line.length);
+
+for (let i = 0; i < lines.length; i++) {
+  const own = lines[i].read(lines[i].length);
+  lines[i].write(in[0] * 0.25 + (own - sum * 0.5) * 0.8);
+}
+out[0] = sum * 0.5;
+```
+
+The first loop adds up what all of them give, and the second one uses that sum for each of them. `lines.length` is the number of delays, and `lines[i].length` the maximum time of one.
+
+[`createZbufs`](reference.md#createzbufs) creates zbufs in the same way. It takes their number, or a list of their initial values.
+
+Each item is a zbuf or delay like any other, with [one statement](reference.md#createzbuf) that writes it in a sample. In a loop, `lines[i]` is another one in each pass, so a single statement there can write them all. As in other [lists](#lists), the index has to be a [constant expression](#constant-expressions).
 
 ## Functions as values
 

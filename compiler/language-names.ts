@@ -5,7 +5,9 @@ import { curveName, languageFunctions } from './language-functions'
 export const creators = new Map([
   ['createParam', 'const gain = createParam(0, 1, 0.5);'],
   ['createZbuf', 'const z = createZbuf();'],
+  ['createZbufs', 'const zs = createZbufs(4);'],
   ['createDelay', 'const echo = createDelay(secToSamples(1));'],
+  ['createDelays', 'const lines = createDelays([1031, 1327]);'],
   ['createTimer', 'const timer = createTimer();'],
 ])
 

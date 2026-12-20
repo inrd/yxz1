@@ -96,11 +96,11 @@ describe('errors', () => {
     ['out[0] = a[0](1);', ['error 2:10 [a[0](1)] "a[0]" is a number, so it cannot be called. To multiply, write "a[0] * (...)"']],
     ['out[0] = [tanh][0](1, 2);', ['error 2:10 [[tanh][0](1, 2)] This function takes one value, as in "f(in[0])"']],
     // What it cannot hold.
-    ['const z = createZbuf(); const b = [z]; out[0] = 1;', ['error 2:36 [z] A list cannot hold a zbuf so far, only numbers, symbols, objects, functions and other lists']],
+    ['const z = createZbuf(); const b = [z]; out[0] = 1;', ['error 2:36 [z] A list in brackets cannot hold a zbuf, only numbers, symbols, objects, functions and other lists']],
     ['const b = [createZbuf(), createDelay(9), createTimer()];', [
-      'error 2:12 [createZbuf()] A list cannot hold a zbuf so far, only numbers, symbols, objects, functions and other lists',
-      'error 2:26 [createDelay(9)] A list cannot hold a delay so far, only numbers, symbols, objects, functions and other lists',
-      'error 2:42 [createTimer()] A list cannot hold a timer so far, only numbers, symbols, objects, functions and other lists',
+      'error 2:12 [createZbuf()] A list in brackets cannot hold a zbuf, only numbers, symbols, objects, functions and other lists. To create several at once, write "const zs = createZbufs(4);"',
+      'error 2:26 [createDelay(9)] A list in brackets cannot hold a delay, only numbers, symbols, objects, functions and other lists. To create several at once, write "const lines = createDelays([1031, 1327]);"',
+      'error 2:42 [createTimer()] A list in brackets cannot hold a timer, only numbers, symbols, objects, functions and other lists',
     ]],
     ['const b = [1, c]; out[0] = b[0] + b[1];', ['error 2:15 [c] Unknown name "c"']],
     // In functions.

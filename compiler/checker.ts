@@ -9,6 +9,7 @@ import { createFunctionChecker } from './checker/functions'
 import { createGrowthChecker } from './checker/growth'
 import { createListChecker } from './checker/lists'
 import { createLoopChecker } from './checker/loops'
+import { describePath } from './checker/messages'
 import { createNameChecker } from './checker/names'
 import { createObjectChecker } from './checker/objects'
 import { operations } from './checker/operations'
@@ -16,6 +17,7 @@ import { createOwnerChecker } from './checker/owners'
 import { createParamChecker, translateParam } from './checker/params'
 import { createReporter } from './checker/reporter'
 import { createReturnChecker } from './checker/returns'
+import { createStoreListChecker } from './checker/store-lists'
 import { createStoreChecker } from './checker/stores'
 import { findUnusedNames } from './checker/unused-names'
 import { createValueTracker } from './checker/value-tracker'
@@ -23,6 +25,7 @@ import {
   findLanguageFunction,
   isNumber,
   isStore,
+  isStoreList,
   nameValue,
   valueNames,
   type Scope,
@@ -85,21 +88,22 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
   const names = createNameChecker(current, reporter)
   const code: CodeChecker = { checkValue, checkExpression, checkStatement }
   const channels = createChannelChecker(current, reporter, tracker, code)
-  const owners = createOwnerChecker(names, code)
+  const owners = createOwnerChecker(reporter, tracker, names, code)
   const objects = createObjectChecker(reporter, tracker, names, owners, code)
-  const lists = createListChecker(reporter, tracker, names, code)
+  const lists = createListChecker(reporter, tracker, names, owners, code)
   const conditions = createConditionChecker(current, reporter, tracker, code)
   const params = createParamChecker(reporter, tracker, objects, code)
   const stores = createStoreChecker(current, reporter, tracker, code)
+  const storeLists = createStoreListChecker(current, reporter, tracker, stores, code)
   const growth = createGrowthChecker(diagnostics, current)
   const returns = createReturnChecker(current, reporter, tracker, code)
   const branches = createBranchChecker(current, reporter, tracker, returns, code)
   const functions = createFunctionChecker(program, diagnostics, current, tracker, names, growth, returns, branches, code)
-  const loops = createLoopChecker(current, reporter, tracker, names, growth, code)
+  const loops = createLoopChecker(current, reporter, tracker, names, owners, growth, code)
   const calls = createCallChecker(current, reporter, tracker, names, owners, objects, stores, functions, code)
   const { report, reportMismatch } = reporter
   const { findUnknown, requireNumber, createContent, combineConditions, combinePassConstants } = tracker
-  const { checkNewName, checkVariableRead, checkAssignedVariable } = names
+  const { findVariable, checkNewName, checkVariableRead, reportStoreValue, checkAssignedVariable } = names
   const { checkInputRead, checkOutputAssignment } = channels
   const { checkOwner } = owners
   const { checkObject, checkMember, findMember } = objects
@@ -107,6 +111,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
   const { checkEquality, checkConditional } = conditions
   const { checkParam } = params
   const { checkZbuf, checkDelay, checkTimer, checkStoreRead } = stores
+  const { checkZbufs, checkDelays } = storeLists
   const { checkReturn } = returns
   const { createFunction } = functions
   const { checkLoop } = loops
@@ -146,6 +151,8 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
     if (value.kind === 'call' && value.name === 'createParam' && !current.scope.declaration && !current.scope.block) return checkParam(name, value)
     if (value.kind === 'call' && value.name === 'createZbuf') return checkZbuf(name, value)
     if (value.kind === 'call' && value.name === 'createDelay') return checkDelay(name, value)
+    if (value.kind === 'call' && value.name === 'createZbufs') return checkZbufs(name, value)
+    if (value.kind === 'call' && value.name === 'createDelays') return checkDelays(name, value)
     if (value.kind === 'call' && value.name === 'createTimer') return checkTimer(name, value)
     const content = createVariableContent(keyword, name, checkValue(value), value)
     // Only another way to declare a function.
@@ -263,6 +270,11 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
 
   /** The item of the list with a name. Null if there was an error. */
   function checkNamedItem(reference: Reference, index: Expression): Value | null {
+    if (isStoreList(findVariable(reference.name).variable?.content)) {
+      const item = checkOwner(reference)
+      if (isStore(item)) reportStoreValue(item.kind, describePath(reference)!, reference.span)
+      return null
+    }
     const list: Reference = { ...reference, index: null }
     return checkItem(checkRead(list), list, index, reference.span)
   }

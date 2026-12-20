@@ -1,9 +1,10 @@
 import { maxDelaySamples } from '../../runtime/abi'
 import { evaluateConstant } from '../constants'
+import type { Span } from '../diagnostics'
 import { choose, combine, createConstant, createUnary, type IrExpression, type Share } from '../ir'
 import { translateLerp } from '../language-functions'
 import { creators } from '../language-names'
-import type { Call, Expression, MethodCall } from '../syntax'
+import type { Call, MethodCall } from '../syntax'
 import { canFollow } from './branches'
 import type { CodeChecker, Place } from './context'
 import { describePath, getReadExample, writers } from './messages'
@@ -22,7 +23,7 @@ export function createStoreChecker(
 ) {
   function createStore(name: string) {
     const { builder } = current
-    return { name, isRead: false, writes: [], builder, block: builder.block, pending: null }
+    return { name, list: null, isRead: false, writes: [], builder, block: builder.block, pending: null }
   }
 
   /** Null if there was an error. */
@@ -32,8 +33,14 @@ export function createStoreChecker(
       args.forEach(checkExpression)
       return null
     }
-    const value = args[0] ? checkCreatorValue('createZbuf', name, args[0]) : 0
-    if (value === null) return null
+    const [argument] = args
+    const checked = argument && checkExpression(argument)
+    if (checked === null) return null
+    const value = checked ? evaluateCreatorValue('createZbuf', name, checked, argument!.span) : 0
+    return value === null ? null : createZbuf(name, value)
+  }
+
+  function createZbuf(name: string, value: number | typeof undecided): Zbuf {
     if (value === undecided) return { kind: 'zbuf', ...createStore(name), state: current.builder.addState(0), initial: null }
     // Flushed like what is written, so that a zbuf never holds a tiny value.
     const initial = evaluateConstant(flush({ kind: 'constant', type: 'sample', value }))!
@@ -50,13 +57,17 @@ export function createStoreChecker(
       return null
     }
     const checked = checkExpression(argument)
-    if (!checked) return null
+    return checked && createDelay(name, checked, argument.span)
+  }
+
+  /** Null if there was an error. The hint is for the end of messages about it. */
+  function createDelay(name: string, checked: IrExpression, span: Span, hint = ''): Delay | null {
     const fixed = isUndecided(checked) ? checked : current.builder.createFixed(checked)
     if (!fixed) {
       reportCreation(
         name,
-        'The maximum of a delay has to be fixed once the patch starts, so it cannot depend on inputs, params, zbufs, delays, timers or "let" variables',
-        argument.span,
+        `The maximum of a delay has to be fixed once the patch starts, so it cannot depend on inputs, params, zbufs, delays, timers or "let" variables${hint}`,
+        span,
       )
       return null
     }
@@ -64,12 +75,12 @@ export function createStoreChecker(
     // One that depends on the sample rate can only be checked when the patch starts.
     const constant = evaluateConstant(maximum) ?? 1
     if (!(constant >= 1 && constant <= maxDelaySamples)) {
-      reportCreationValue(name, `The maximum of a delay has to be from 1 to ${maxDelaySamples} samples, not ${constant}`, argument.span)
+      reportCreationValue(name, `The maximum of a delay has to be from 1 to ${maxDelaySamples} samples, not ${constant}${hint}`, span)
       return null
     }
     current.builder.delaySamples += Math.ceil(constant)
     if (current.builder.delaySamples > maxDelaySamples) {
-      reportCreationValue(name, `The delays of a patch can be up to ${maxDelaySamples} samples long together, and with this one they are longer`, argument.span)
+      reportCreationValue(name, `The delays of a patch can be up to ${maxDelaySamples} samples long together, and with this one they are longer${hint}`, span)
       return null
     }
     const delay = current.builder.addDelay(current.scope.name === null ? name : `${name} in ${current.scope.name}`, maximum)
@@ -89,12 +100,6 @@ export function createStoreChecker(
     return { kind: 'timer', ...createStore(name), time, previous }
   }
 
-  /** A value that a creator takes, which has to be known before the patch starts. Null if there was an error. */
-  function checkCreatorValue(creator: string, name: string, expression: Expression): number | typeof undecided | null {
-    const checked = checkExpression(expression)
-    return checked && evaluateCreatorValue(creator, name, checked, expression.span)
-  }
-
   /** A call of a method that is used as a value, which can only be `read`. Null if there was an error. */
   function checkStoreRead(store: Store, { receiver, method, args, span }: MethodCall): IrExpression | null {
     const path = describePath(receiver) ?? store.name
@@ -103,7 +108,7 @@ export function createStoreChecker(
       report(`"${path}.${method}" gives no value, so it has to be a statement of its own`, span)
     } else if (args.length !== count) {
       const expected = count === 1 ? 'one value, the time in samples' : 'no values'
-      report(`"${path}.read" takes ${expected}, as in "${getReadExample(store, path)}"`, span)
+      report(`"${path}.read" takes ${expected}, as in "${getReadExample(store.kind, path)}"`, span)
     } else {
       store.isRead = true
       if (store.kind === 'zbuf') return createStateRead(store.state)
@@ -120,7 +125,7 @@ export function createStoreChecker(
     const { receiver, method, args, span } = call
     const path = describePath(receiver) ?? store.name
     if (method === 'read') {
-      report(`"${path}.read" has no effect as a statement, only as a value, as in "out[0] = ${getReadExample(store, path)};"`, span)
+      report(`"${path}.read" has no effect as a statement, only as a value, as in "out[0] = ${getReadExample(store.kind, path)};"`, span)
     } else if (args.length !== 1) {
       const { expected, example } = writers[store.kind]
       report(`"${path}.${method}" takes ${expected}, as in "${path}.${method}(${example});"`, span)
@@ -134,10 +139,15 @@ export function createStoreChecker(
   }
 
   /** Reports a write if another one can happen in the same sample. */
-  function checkRepetition({ kind, name, writes }: Store, next: StoreWrite): void {
+  function checkRepetition({ kind, name, list, writes }: Store, next: StoreWrite): void {
     const { span } = next.call
     const other = writes.find((write) => canBothHappen(write, next))
     if (!other) return
+    if (other.call === next.call && list !== null) {
+      const advice = `Every pass has to write to another item, as with "${list}[i]" and "i" as the counter`
+      reportMismatch(`"${name}" is written in more than one pass of the loop, but a ${kind} can only be written once. ${advice}`, span)
+      return
+    }
     if (other.call === next.call) {
       const limit = kind === 'timer' ? 'a timer can only have one "restart"' : `a ${kind} can only be written once`
       const advice = `Create it inside of the loop, so that every pass has a ${kind} of its own`
@@ -184,7 +194,7 @@ export function createStoreChecker(
     }
   }
 
-  return { checkZbuf, checkDelay, checkTimer, checkStoreRead, checkStoreStatement }
+  return { checkZbuf, createZbuf, checkDelay, createDelay, checkTimer, checkStoreRead, checkStoreStatement }
 }
 
 /** Whether two statements that change the same store can run in the same sample. */

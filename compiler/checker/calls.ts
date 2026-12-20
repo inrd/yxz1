@@ -26,6 +26,7 @@ import {
   isComplete,
   isFunction,
   isStore,
+  isStoreList,
   valueNames,
   type FunctionValue,
   type LanguageFunctionValue,
@@ -77,7 +78,7 @@ export function createCallChecker(
     const languageFunction = findLanguageFunction(call.name)
     if (languageFunction) return languageFunction
     const { variable } = findVariable(call.name)
-    if (!variable || isStore(variable.content)) {
+    if (!variable || isStore(variable.content) || isStoreList(variable.content)) {
       reportCall(call)
       return null
     }
@@ -102,6 +103,7 @@ export function createCallChecker(
       report(`Unknown method "${method}". A ${owner.kind} has "read" and "${writer}"`, methodSpan)
       return null
     }
+    if (isStoreList(owner)) return findMember(owner, receiver, method, methodSpan)
     // What an argument turns out to be can only be wrong in a call.
     if (current.callSpan || owner.kind === 'object' || owner.kind === 'list' || findUnknown(owner)) return findMember(owner, receiver, method, methodSpan)
     report(noMethods, receiver.span)

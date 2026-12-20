@@ -95,6 +95,29 @@ z.write(in[0]);
 - `read` and `write` are not taken by the language and can still be names of variables.
 - Any value between `-1e-30` and `1e-30` is stored as 0, which also goes for the initial value. That is far too quiet to hear, but [matters for speed](language.md#tiny-values). Infinities and NaN are stored as they are.
 
+### `createZbufs`
+
+<!-- search: read, write, list, array, several, length -->
+
+`createZbufs(count)` or `createZbufs(initials)`
+
+Creates a [list of zbufs](language.md#lists-of-zbufs-and-delays). It is for loops whose passes need each other's memory.
+
+```c
+// Delays the input by four samples, from one zbuf to the next.
+const zs = createZbufs(4);
+zs[0].write(in[0]);
+for (let i = 1; i < zs.length; i++) zs[i].write(zs[i - 1].read());
+out[0] = zs[3].read();
+```
+
+- `count` is a whole number from 1 to 1000, and a [constant expression](language.md#constant-expressions). All of the zbufs start at 0 then.
+- `initials` is a [list](language.md#lists) of at least one initial value, such as `[1, 0, 0]`. There is one zbuf for each.
+- `zs[0]` is the first zbuf, and works like one from [`createZbuf`](#createzbuf). Only one statement can write each of them in the same sample. The index is a [constant expression](language.md#constant-expressions).
+- `zs.length` is the number of zbufs.
+- `for (const z of zs)` goes through them in a [loop](#for).
+- The list is not a value, and neither is a zbuf in it. So they cannot be passed to a function, be a member of an object or get another name with `const`.
+
 ### `createDelay`
 
 <!-- search: read, write, delay line, buffer, echo, ring buffer, tap -->
@@ -119,6 +142,27 @@ out[1] = late.read(500);
 - The maximum has to be [fixed](language.md#fixed-values) once the patch starts. It can be a fraction, and goes from 1 to 10000000, which is about 3.5 minutes at 48000 Hz. That is also the limit for all delays of a patch together.
 - The delay is emptied whenever a [zbuf](#createzbuf) goes back to its initial value. What is said there about names and about tiny values, infinities and NaN goes for delays as well.
 - It is not a number itself, so `late` without `.read(time)` or `.length` is an error.
+
+### `createDelays`
+
+<!-- search: read, write, list, array, several, length, network -->
+
+`createDelays(maximums)`
+
+Creates a [list of delays](language.md#lists-of-zbufs-and-delays). It is for loops whose passes need each other's memory.
+
+```c
+// Plays the input after three different times.
+const lines = createDelays([3000, 7000, 12000]);
+for (const line of lines) {
+  line.write(in[0]);
+  out[0] += line.read(line.length) / lines.length;
+}
+```
+
+- `maximums` is a [list](language.md#lists) with at least one item. There is one delay for each, with that maximum, for which the rules of [`createDelay`](#createdelay) apply.
+- `lines[0]` is the first delay. Everything that [`createZbufs`](#createzbufs) says about its zbufs and their list goes for delays as well.
+- `lines.length` is the number of delays, and `lines[0].length` the maximum of the first one, in samples.
 
 ### `createTimer`
 
@@ -300,7 +344,7 @@ for (let i = 1; i <= 5; i += 2) out[0] += sin(mono * i * pi) * 0.3 / i;
 - The counter starts at `start`. Before each pass, it is compared with `end`, and if that does not hold, the loop is over. After each pass, it changes by the step.
 - The comparison is `<` or `<=` when counting up with `name++` or `name += step`, and `>` or `>=` when counting down with `name--` or `name -= step`. The counter stands on its left.
 - `start` and `step` are whole numbers, and the step is not 0. `end` can have a fraction. All three are [constant expressions](language.md#constant-expressions).
-- In the second form, the items can be of any kind, also different for every sample, but the list has to be one whose [length is known](language.md#the-number-of-passes).
+- In the second form, the items can be of any kind, also different for every sample, but the list has to be one whose [length is known](language.md#the-number-of-passes). It can also be a [list of zbufs or delays](language.md#lists-of-zbufs-and-delays).
 - The counter and the name of the item exist only inside of the loop, and cannot be assigned there, not even the counter with its `let`. The counter is a [constant expression](language.md#the-counter), and an item is one if its value is.
 - The statements can be any except for `return` and the declaration of a named [`fn`](#fn). They also cannot create a [param](#createparam). A function without a name can be the value of a `const`.
 - `of` is not taken by the language and can still be the name of a variable.

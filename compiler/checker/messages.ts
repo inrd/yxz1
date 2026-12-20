@@ -134,8 +134,8 @@ export const readHints = {
   timer: 'Its time in samples is',
 } as const
 
-/** How to read a store that messages name with `path`. */
-export function getReadExample({ kind }: Store, path: string): string {
+/** How to read what messages name with `path`. */
+export function getReadExample(kind: Store['kind'], path: string): string {
   return kind === 'delay' ? `${path}.read(100)` : `${path}.read()`
 }
 
@@ -149,6 +149,12 @@ export function getInitialValue(store: Store): number | string {
     case 'timer':
       return Infinity
   }
+}
+
+/** The same for all items of a list, as far as it is the same for each. */
+export function getInitialValues(items: readonly Store[]): number | string {
+  const [first, ...others] = new Set(items.map(getInitialValue))
+  return first === undefined || typeof first === 'string' || others.length > 0 ? 'their initial values' : first
 }
 
 export function describeMembers(names: Iterable<string>): string {

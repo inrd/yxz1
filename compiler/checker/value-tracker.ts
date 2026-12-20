@@ -98,20 +98,20 @@ export function createValueTracker(current: Place, { reportCreation, reportCreat
     return !isFixed(value) && isFixed(value, assumedFixed)
   }
 
-  /** The number that a creator is called with, which has to be constant. Null if there was an error. */
-  function evaluateCreatorValue(creator: string, name: string, checked: IrExpression, span: Span): number | typeof undecided | null {
+  /** The number that a creator is called with, which has to be constant. Null if there was an error. The hint is for the end of messages about it. */
+  function evaluateCreatorValue(creator: string, name: string, checked: IrExpression, span: Span, hint = ''): number | typeof undecided | null {
     if (isUndecided(checked)) return undecided
     const value = evaluateConstant(checked)
     if (value === null) {
       reportCreation(
         name,
-        `A value for "${creator}" has to be constant, so it cannot depend on inputs, params, zbufs, delays, timers, the sample rate or "let" variables`,
+        `A value for "${creator}" has to be constant, so it cannot depend on inputs, params, zbufs, delays, timers, the sample rate or "let" variables${hint}`,
         span,
       )
       return null
     }
     if (!Number.isFinite(value)) {
-      reportCreationValue(name, `A value for "${creator}" has to be finite, not ${value}`, span)
+      reportCreationValue(name, `A value for "${creator}" has to be finite, not ${value}${hint}`, span)
       return null
     }
     return value

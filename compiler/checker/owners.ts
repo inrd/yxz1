@@ -1,17 +1,85 @@
+import { evaluateConstant } from '../constants'
+import type { IrExpression } from '../ir'
 import type { Expression } from '../syntax'
 import type { CodeChecker } from './context'
+import { describeItemCount } from './messages'
 import type { NameChecker } from './names'
-import { isStore, type Store, type Value } from './values'
+import type { Reporter } from './reporter'
+import { undecided, type ValueTracker } from './value-tracker'
+import { isStore, isStoreList, type Store, type StoreList, type Value } from './values'
 
 export type OwnerChecker = ReturnType<typeof createOwnerChecker>
 
-/** Creates what looks up whose member or method is meant. Unlike a value, that can also be a zbuf, a delay or a timer. */
-export function createOwnerChecker({ findVariable, checkVariable }: NameChecker, { checkValue }: CodeChecker) {
-  /** What an expression stands for in front of a dot. Null if there was an error. */
-  function checkOwner(expression: Expression): Value | Store | null {
-    const isOfStore = expression.kind === 'reference' && isStore(findVariable(expression.name).variable?.content)
-    return isOfStore ? (checkVariable(expression)?.content ?? null) : checkValue(expression)
+/**
+ * Creates what looks up whose member, method or item is meant. Unlike a value, that can also be a
+ * zbuf, a delay or a timer, or a list of them.
+ */
+export function createOwnerChecker(
+  { reportMismatch, reportValue }: Reporter,
+  { createUnknown, findUnknown, isUndecided }: ValueTracker,
+  { findVariable, checkVariable }: NameChecker,
+  { checkValue, checkExpression }: CodeChecker,
+) {
+  /** What an expression stands for in front of a dot, or as the list of a loop. Null if there was an error. */
+  function checkOwner(expression: Expression): Value | Store | StoreList | null {
+    if (expression.kind !== 'reference') return checkValue(expression)
+    const content = findVariable(expression.name).variable?.content
+    if (!isStore(content) && !isStoreList(content)) return checkValue(expression)
+    const variable = checkVariable(expression)
+    if (!variable) return null
+    variable.isUsed = true
+    return isStoreList(content) && expression.index ? checkStoreItem(content, expression.name, expression.index) : content
   }
 
-  return { checkOwner }
+  /** Null if there was an error. */
+  function checkStoreItem(list: StoreList, name: string, index: Expression): Store | null {
+    const checkedIndex = checkExpression(index)
+    const position = checkedIndex && evaluateIndex(list.items?.length ?? null, name, index, checkedIndex)
+    if (position === null) return null
+    return position === undecided || !list.items ? createStandIn(list) : list.items[position]!
+  }
+
+  /**
+   * What stands for an item of a list as long as it is not known which one is meant. Each time another
+   * one, because it can be another one in a call or a pass. Nothing of this code gets into the patch,
+   * so it has no index in the IR.
+   */
+  function createStandIn({ itemKind, name, builder, block, standIns }: StoreList): Store {
+    const base = { name: `${name}[...]`, list: name, isRead: false, writes: [], builder, block, pending: null }
+    let item: Store
+    if (itemKind === 'zbuf') {
+      item = { kind: 'zbuf', ...base, state: NaN, initial: null }
+    } else {
+      const maximum = createUnknown()
+      findUnknown(maximum)!.use = 'number'
+      item = { kind: 'delay', ...base, delay: NaN, maximum }
+    }
+    standIns.push(item)
+    return item
+  }
+
+  /**
+   * The position of the item that an index stands for. `count` is null if the number of items is not
+   * known yet, and `path` is how messages name the list, if it has a name. Null if there was an error.
+   */
+  function evaluateIndex(count: number | null, path: string | null, index: Expression, checkedIndex: IrExpression): number | typeof undecided | null {
+    if (isUndecided(checkedIndex)) return undecided
+    const position = evaluateConstant(checkedIndex)
+    if (position === null) {
+      reportMismatch(
+        'The index of an item has to be known while compiling, so it cannot depend on inputs, params, zbufs, delays, timers, the sample rate or "let" variables',
+        index.span,
+      )
+      return null
+    }
+    // Turns -0 into 0.
+    if (Number.isInteger(position) && position >= 0 && position < (count ?? Infinity)) return Math.abs(position)
+    const range = count === 1 ? '0' : `a whole number from 0${count === null ? '' : ` to ${count - 1}`}`
+    const reason = count === null ? '' : `${path === null ? 'This list' : `"${path}"`} has ${describeItemCount(count)}, so `
+    const problem = count === 0 ? `${reason}there is none to read` : `${reason}${reason ? 'the' : 'The'} index has to be ${range}, not ${position}`
+    reportValue(problem, index.span)
+    return null
+  }
+
+  return { checkOwner, createStandIn, evaluateIndex }
 }

@@ -5,7 +5,10 @@ import type { Branch } from './context'
 import type { Declaration, FunctionNode, MethodCall } from '../syntax'
 
 interface StoreBase {
+  /** How messages name it. For an item of a list, that includes its index. */
   name: string
+  /** The name of the list that it is an item of. Null if it is none. */
+  list: string | null
   isRead: boolean
   /** The statements that change it, of which only one can run in a sample. */
   writes: StoreWrite[]
@@ -55,6 +58,20 @@ export interface StoreWrite {
 
 /** What keeps values from one sample to the next, and is used through its methods. */
 export type Store = Zbuf | Delay | Timer
+
+/** Zbufs or delays that were created together. Each is used as if it had been created by itself. */
+export interface StoreList {
+  kind: 'storeList'
+  name: string
+  itemKind: 'zbuf' | 'delay'
+  /** Never empty. Null if their number depends on the call of the function that the list is in. */
+  items: readonly (Zbuf | Delay)[] | null
+  /** What was used in the place of items that are not known yet, to tell what is done with the list. */
+  standIns: Store[]
+  /** Where it was created, as for each of the items. */
+  builder: PatchBuilder
+  block: Block
+}
 
 /** A function that the patch contains. Every call inserts its body anew, with memory of its own. */
 export interface PatchFunction {
@@ -158,8 +175,8 @@ export interface Variable {
    * otherwise its fixed value, param or local, or for an argument also an input or state.
    * Null if the value has an error.
    */
-  content: Value | Store | null
-  /** Whether its value is read, or its function is called or used as a value. */
+  content: Value | Store | StoreList | null
+  /** Whether its value is read, its function is called or used as a value, or the store that it stands for is used. */
   isUsed: boolean
 }
 
@@ -204,6 +221,10 @@ export function isFunction(content: Variable['content'] | undefined): content is
 
 export function isStore(content: Variable['content'] | undefined): content is Store {
   return content?.kind === 'zbuf' || content?.kind === 'delay' || content?.kind === 'timer'
+}
+
+export function isStoreList(content: Variable['content'] | undefined): content is StoreList {
+  return content?.kind === 'storeList'
 }
 
 export function isParam(content: Variable['content'] | undefined): boolean {

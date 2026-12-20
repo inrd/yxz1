@@ -896,7 +896,7 @@ input[type='checkbox'] {
 .doc-index {
   flex: 1;
   min-height: 0;
-  padding: 6px 4px;
+  padding: 4px;
   overflow: auto;
 }
 
@@ -909,7 +909,7 @@ input[type='checkbox'] {
 .doc-groups {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
-  gap: 2px 0;
+  gap: 1px 0;
 }
 
 .doc-groups > section {

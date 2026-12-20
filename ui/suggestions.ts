@@ -6,7 +6,7 @@ import { parse } from '../compiler/parser'
 import type { Argument } from '../compiler/syntax'
 import { completeTokens, findPlace, findTypedName, type Place } from './cursor-place'
 import type { DocName } from './doc-index'
-import { canFollowElse, findScope, isInFunction, isStore, listMembers, listVisibleNames, type Scope, type VisibleName } from './visible-names'
+import { canFollowElse, findScope, isInFunction, isStore, isStoreList, listMembers, listVisibleNames, type Scope, type VisibleName } from './visible-names'
 
 export interface Suggestion {
   name: string
@@ -57,9 +57,9 @@ function isOwnNameFor(place: Place, { kind }: VisibleName): boolean {
   switch (place) {
     case 'statement':
       // Only what a statement can change.
-      return kind === 'let' || isStore(kind)
+      return kind === 'let' || isStore(kind) || isStoreList(kind)
     case 'member':
-      return !isStore(kind)
+      return !isStore(kind) && !isStoreList(kind)
     default:
       return place !== 'header'
   }

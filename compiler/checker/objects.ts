@@ -2,12 +2,12 @@ import type { Span } from '../diagnostics'
 import { languageFunctions } from '../language-functions'
 import type { Expression, MemberExpression, ObjectExpression, Option } from '../syntax'
 import type { CodeChecker } from './context'
-import { describeKind, describeMembers, describePath, describeSubject, getReadExample, readHints } from './messages'
+import { describeKind, describeMembers, describePath, describeSubject, getReadExample, readHints, writers } from './messages'
 import type { NameChecker } from './names'
 import type { OwnerChecker } from './owners'
 import type { Reporter } from './reporter'
 import type { ValueTracker } from './value-tracker'
-import { isComplete, isStore, valueNames, type ObjectValue, type Store, type Value } from './values'
+import { isComplete, isStore, valueNames, type ObjectValue, type Store, type StoreList, type Value } from './values'
 
 /** An option that a function takes. */
 export interface OptionInfo {
@@ -22,7 +22,7 @@ export type ObjectChecker = ReturnType<typeof createObjectChecker>
 /** Creates what checks objects, their members, and the options that functions take. */
 export function createObjectChecker(
   { report, reportMismatch }: Reporter,
-  { findUnknown, findKind, useMember, useLength, settleValue, createPassConstant }: ValueTracker,
+  { createUnknown, findUnknown, findKind, useMember, useLength, settleValue, createPassConstant }: ValueTracker,
   { reportStoreValue }: NameChecker,
   { checkOwner }: OwnerChecker,
   { checkValue }: CodeChecker,
@@ -44,7 +44,7 @@ export function createObjectChecker(
   }
 
   /** The member of what an expression gives. Null if there was an error. */
-  function findMember(owner: Value | Store, expression: Expression, name: string, span: Span): Value | null {
+  function findMember(owner: Value | Store | StoreList, expression: Expression, name: string, span: Span): Value | null {
     if (isStore(owner)) return findStoreMember(owner, expression, name, span)
     const subject = describeSubject(expression)
     if (owner.kind === 'object') {
@@ -52,6 +52,7 @@ export function createObjectChecker(
       if (member === undefined) reportMismatch(`${subject} has no member "${name}". ${describeMembers(owner.members.keys())}`, span)
       return member ?? null
     }
+    if (owner.kind === 'storeList') return findStoreListMember(owner, subject, name, span)
     if (owner.kind === 'list') {
       if (name === 'length') return createPassConstant(owner.items.length)
       reportMismatch(`${subject} is a list, so it has no member "${name}", only "length"`, span)
@@ -69,9 +70,24 @@ export function createObjectChecker(
   function findStoreMember(store: Store, expression: Expression, name: string, span: Span): Value | null {
     const { kind } = store
     const path = describePath(expression) ?? store.name
-    if (name !== 'length') reportStoreValue(store, path, expression.span)
+    if (name !== 'length') reportStoreValue(kind, path, expression.span)
     else if (kind === 'delay') return store.maximum
-    else report(`"${path}" is a ${kind}, so it has no "length", which only delays and lists have. ${readHints[kind]} "${getReadExample(store, path)}"`, span)
+    else report(`"${path}" is a ${kind}, so it has no "length", which only delays and lists have. ${readHints[kind]} "${getReadExample(kind, path)}"`, span)
+    return null
+  }
+
+  /** Null if there was an error. */
+  function findStoreListMember({ itemKind, name: listName, items }: StoreList, subject: string, name: string, span: Span): Value | null {
+    if (name === 'length') {
+      if (items) return createPassConstant(items.length)
+      const length = createUnknown()
+      findUnknown(length)!.use = 'number'
+      return length
+    }
+    const { method, example } = writers[itemKind]
+    const item = `${listName}[0]`
+    const hint = name === 'read' ? `. Read one of its items, as in "${getReadExample(itemKind, item)}"` : name === method ? `. Write to one of its items, as in "${item}.${method}(${example});"` : ', only "length"'
+    report(`${subject} is a list of ${itemKind}s, so it has no "${name}"${hint}`, span)
     return null
   }
 
