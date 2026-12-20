@@ -1,4 +1,5 @@
 import { maxDelaySamples, type ParamInfo } from '../runtime/abi'
+import { translateExp } from '../runtime/exponential'
 import { translateCos, translateSin } from '../runtime/sine'
 import { evaluateConstant, isFixed } from './constants'
 import { createError, createWarning, hasErrors, type Diagnostic, type Span } from './diagnostics'
@@ -96,6 +97,7 @@ const languageFunctions = new Map<string, LanguageFunction>([
   }],
   ['sin', { count: 1, example: 'sin(in[0])', translate: ([x], share) => translateSin(x!, share) }],
   ['cos', { count: 1, example: 'cos(in[0])', translate: ([x], share) => translateCos(x!, share) }],
+  ['exp', { count: 1, example: 'exp(in[0])', translate: ([x], share) => translateExp(x!, share) }],
   ['msToSamples', createConversion('msToSamples(5)', (ms, rate) => combine('divide', combine('multiply', ms, rate), createConstant(1000)))],
   ['secToSamples', createConversion('secToSamples(2)', (sec, rate) => combine('multiply', sec, rate))],
   ['samplesToMs', createConversion('samplesToMs(100)', (samples, rate) => combine('divide', combine('multiply', samples, createConstant(1000)), rate))],

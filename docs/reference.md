@@ -288,6 +288,24 @@ out[0] = in[0] * (0.5 + 0.5 * cos(2 * pi * phase.read()));
 - `cos(0)` is exactly 1, and `cos(-x)` is the same as `cos(x)`.
 - The range of the result, its accuracy and what infinities and NaN give are as for [`sin`](#sin).
 
+### `exp`
+
+`exp(x)`
+
+The exponential function: the number e, about 2.71828, to the power of `x`.
+
+```c
+// Fades the input out, always losing the same part of what is left.
+const timer = createTimer();
+timer.restart(1);
+out[0] = in[0] * exp(-timer.read() / secToSamples(1));
+```
+
+- With `-t / length`, it falls from 1 at the time 0 to about 0.37 after the `length`, 0.14 after twice that and 0.05 after three times. An [envelope](guide.md#exponential-decays) can use this.
+- `exp(0)` is exactly 1, and the result is never negative. Above about 709.78, `x` gives an infinity, and below about -745.13 it gives 0.
+- The result is off by less than `2e-16` of its size, about as little as 64-bit numbers allow. Only results below about `1e-308`, which have fewer digits, can be off by more.
+- If `x` is NaN, so is the result, which [mutes the sound](guide.md#loud-output) if it reaches an output.
+
 ## Conversions
 
 [Functions](guide.md#functions) that convert between [times](guide.md#times), [frequencies](guide.md#frequencies) and samples, at the [`samplerate`](#samplerate) of the patch. They do not round: 1 ms at 44100 Hz is 44.1 samples. Like `samplerate`, they are not [constant expressions](guide.md#constant-expressions).

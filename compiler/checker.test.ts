@@ -326,6 +326,7 @@ test.each([
   ['sin(in[0] * 2)', 4],
   ['cos(in[0])', 5],
   ['sin(2.5)', 0],
+  ['exp(2.5)', 0],
 ])('computes what %s uses more than once ahead of the statement', (expression, count) => {
   const { ir, diagnostics } = checkSource(`out[0] = ${expression};`)
   expect(diagnostics).toEqual([])
@@ -344,6 +345,15 @@ test('treats a call of sin or cos with a constant value as a constant expression
   expect(diagnostics).toEqual([])
   expect(ir.channels).toEqual({ inputs: 3, outputs: 2 })
   expect(ir.params).toEqual([{ id: 0, name: 'a', min: -1, max: 1, default: 0 }])
+  expect(ir.locals).toEqual([])
+})
+
+test.each([
+  ['exp(0)', 1],
+])('treats %s as a constant expression', (expression, value) => {
+  const { ir, diagnostics } = checkSource(`const a = createParam(-1, 10, ${expression}); out[0] = a;`)
+  expect(diagnostics).toEqual([])
+  expect(ir.params).toEqual([{ id: 0, name: 'a', min: -1, max: 10, default: value }])
   expect(ir.locals).toEqual([])
 })
 
@@ -488,6 +498,11 @@ describe('errors', () => {
     ['cos = 1;', 'error 1:1 [cos] "cos" is part of the language, so it cannot be assigned'],
     ['out[sin(in[0])] = 1;', 'error 1:5 [sin(in[0])] A channel has to be constant, so it cannot depend on inputs, params, zbufs, delays, timers, the sample rate or "let" variables'],
     ['const z = createZbuf(cos(1 / 0));', 'error 1:22 [cos(1 / 0)] A value for "createZbuf" has to be finite, not NaN'],
+    ['out[0] = exp(1, 2);', 'error 1:10 [exp(1, 2)] "exp" takes one value, as in "exp(in[0])"'],
+    ['out[0] = exp;', 'error 1:10 [exp] "exp" has to be called, as in "exp(in[0])"'],
+    ['exp(1);', 'error 1:1 [exp(1)] "exp" has no effect as a statement, only as a value, as in "out[0] = exp(in[0]);"'],
+    ['let exp = 1;', 'error 1:5 [exp] "exp" is part of the language, so it cannot be declared'],
+    ['const z = createZbuf(exp(1000));', 'error 1:22 [exp(1000)] A value for "createZbuf" has to be finite, not Infinity'],
     ['out[fract(in[0])] = 1;', 'error 1:5 [fract(in[0])] A channel has to be constant, so it cannot depend on inputs, params, zbufs, delays, timers, the sample rate or "let" variables'],
     ['out[0] = msToSamples();', 'error 1:10 [msToSamples()] "msToSamples" takes one value, as in "msToSamples(5)"'],
     ['out[0] = secToSamples(1, 2);', 'error 1:10 [secToSamples(1, 2)] "secToSamples" takes one value, as in "secToSamples(2)"'],

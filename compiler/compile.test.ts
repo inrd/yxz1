@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { WasmPatch } from '../engine/patch'
 import type { PatchExports } from '../runtime/abi'
 import { compile, isSamePatch } from './compile'
-import { describeDiagnostics } from './test-utils'
+import { computeCalls, describeDiagnostics } from './test-utils'
 
 const blockSize = 128
 const constant = (value: number) => Array.from({ length: blockSize }, () => value)
@@ -162,17 +162,7 @@ describe('a compiled patch', () => {
   })
 
   describe('computes sin and cos', () => {
-    /** The results for any f64 values, which the inputs of `run` cannot carry. */
-    function compute(name: 'sin' | 'cos', values: number[]): number[] {
-      const { exports } = new WebAssembly.Instance(new WebAssembly.Module(compile(`out[0] = ${name}(in[0]);`).patch!.bytes))
-      const { memory, init, process } = exports as unknown as PatchExports
-      init(48000)
-      const bytes = values.length * 8
-      memory.grow(Math.ceil((2 * bytes) / 65536))
-      new Float64Array(memory.buffer).set(values)
-      process(0, bytes, values.length)
-      return Array.from(new Float64Array(memory.buffer, bytes, values.length))
-    }
+    const compute = (name: 'sin' | 'cos', values: number[]) => computeCalls(name, values)
 
     /** Values of both signs, spread evenly up to a limit. */
     const spread = (limit: number) => Array.from({ length: 100001 }, (_, i) => ((i - 50000) / 50000) * limit)
@@ -964,7 +954,7 @@ describe('errors', () => {
   })
 
   test('never throw, whatever the source', () => {
-    const pieces = ['out', 'in', '[', ']', '0', '31', '1e999', '=', '*', '+', '-', '/', '<', '<=', '==', '!=', '&&', '||', '!', '?', ':', '(', ')', ',', 'let', 'const', 'a', 'pi', 'samplerate', 'createParam', 'createParam(0, 1, 0)', 'createZbuf', 'createZbuf()', 'createZbuf(1)', 'createDelay', 'createDelay(', 'createDelay(9)', 'abs', 'abs(', 'floor(1.5)', 'min(', 'max(1, 2)', 'clamp(', 'clamp(1, 2, 3)', 'fract(', 'wrap(', 'lerp(', 'sin(', 'cos(2)', 'msToSamples(', 'samplesToSec(1)', 'hzToPhase(', 'hzToRadians(1)', '.', 'a.read()', 'a.read(', 'a.write(', ';', '\n', '//', '\ud800', '🎵', ' ']
+    const pieces = ['out', 'in', '[', ']', '0', '31', '1e999', '=', '*', '+', '-', '/', '<', '<=', '==', '!=', '&&', '||', '!', '?', ':', '(', ')', ',', 'let', 'const', 'a', 'pi', 'samplerate', 'createParam', 'createParam(0, 1, 0)', 'createZbuf', 'createZbuf()', 'createZbuf(1)', 'createDelay', 'createDelay(', 'createDelay(9)', 'abs', 'abs(', 'floor(1.5)', 'min(', 'max(1, 2)', 'clamp(', 'clamp(1, 2, 3)', 'fract(', 'wrap(', 'lerp(', 'sin(', 'cos(2)', 'exp(', 'msToSamples(', 'samplesToSec(1)', 'hzToPhase(', 'hzToRadians(1)', '.', 'a.read()', 'a.read(', 'a.write(', ';', '\n', '//', '\ud800', '🎵', ' ']
     let seed = 1
     for (let i = 0; i < 20000; i++) {
       let source = ''

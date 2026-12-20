@@ -136,7 +136,7 @@ out[0] = in[0] * (amount == 0 ? 1 : sin(amount) / amount);
 
 ## Functions
 
-A function computes a value from those in its parentheses. [`abs`](reference.md#abs), [`sqrt`](reference.md#sqrt), [`floor`](reference.md#floor), [`fract`](reference.md#fract), [`sin`](reference.md#sin), [`cos`](reference.md#cos) and the [conversions](reference.md#conversions) take one value, [`min`](reference.md#min) and [`max`](reference.md#max) two and [`clamp`](reference.md#clamp), [`wrap`](reference.md#wrap) and [`lerp`](reference.md#lerp) three, separated by commas. [`segments`](reference.md#segments) takes as many as its shape needs. A call is a value itself, so it can be a part of an expression, or stand inside another call:
+A function computes a value from those in its parentheses. [`abs`](reference.md#abs), [`sqrt`](reference.md#sqrt), [`floor`](reference.md#floor), [`fract`](reference.md#fract), [`sin`](reference.md#sin), [`cos`](reference.md#cos), [`exp`](reference.md#exp) and the [conversions](reference.md#conversions) take one value, [`min`](reference.md#min) and [`max`](reference.md#max) two and [`clamp`](reference.md#clamp), [`wrap`](reference.md#wrap) and [`lerp`](reference.md#lerp) three, separated by commas. [`segments`](reference.md#segments) takes as many as its shape needs. A call is a value itself, so it can be a part of an expression, or stand inside another call:
 
 ```c
 // The root of the input without its sign on the left, and the input rounded to steps of 0.1 on the right.
@@ -330,6 +330,8 @@ out[0] = y;
 
 At the cutoff, the output is about 3 dB quieter than the input, and above it the level falls by about 6 dB per octave. Close to half the sample rate the curve deviates from this: with the cutoff at 20000 and a sample rate of 48000, the output is 4.7 dB quieter there, and higher frequencies fall off less.
 
+`w / (1 + w)` is a simple stand-in for `1 - exp(-w)`. With that, the distance shrinks exactly as fast as in the electronic circuit that this filter imitates, for which [`exp`](reference.md#exp) is the natural curve. For low cutoffs, the two are almost the same. The higher the cutoff, the more `1 - exp(-w)` lets through: in the case above, the output is only 1.2 dB quieter at the cutoff.
+
 ### A triangle oscillator
 
 This patch makes a sound of its own, a triangle wave with clipped peaks, without using the input:
@@ -494,6 +496,25 @@ out[0] = in[0] * env * env;
 - The envelope starts at 0, takes `attackMs` to get to 1 and then `decayMs` to get back to 0. There it stays until the next trigger. More segments make longer shapes.
 - It is 0 before the first trigger too, because `segments` gives the last level for the [infinite time](reference.md#createtimer) that the timer reads until then.
 - `env * env` bends the lines: the sound falls quickly at first and then more and more slowly, which is closer to how plucked strings and drums fade.
+
+### Exponential decays
+
+Many sounds fade by losing the same part of their level again and again, so that they fall quickly at first and never quite end. [`exp`](reference.md#exp) gives this curve, directly from the time since the trigger:
+
+```c
+// Turns the input into a series of sounds that ring out.
+const rate = createParam(0.5, 8, 2);
+const decayMs = createParam(10, 1000, 100);
+
+const clock = createZbuf();
+clock.write(fract(clock.read() + hzToPhase(rate)));
+const timer = createTimer();
+timer.restart(clock.read() < 0.5);
+
+out[0] = in[0] * exp(-timer.read() / msToSamples(decayMs));
+```
+
+After `decayMs`, about a third of the level is left, and after seven times as long a thousandth, which is -60 dB. Before the first trigger, the infinite time gives a level of 0. The sound starts with a jump to the full level, which can click. Multiplying by a short attack made with `segments` avoids that.
 
 ### Gates
 
