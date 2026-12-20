@@ -823,6 +823,23 @@ input[type='checkbox'] {
   border-bottom: 1px solid var(--edge);
 }
 
+/* Narrower than other tabs, because there are more of them. Next to the title they need about 360px, and otherwise get a row of their own. */
+#docs-tabs > button {
+  flex: auto;
+  padding: 0 6px;
+}
+
+@container (width < 360px) {
+  #docs-tabs {
+    flex: 1 0 100%;
+    margin-left: -8px;
+  }
+
+  #docs-tabs > button {
+    padding: 0;
+  }
+}
+
 /* The index: as many columns as there is room for. */
 
 .doc-filter {

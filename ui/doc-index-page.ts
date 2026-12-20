@@ -120,11 +120,11 @@ function createNameLink({ id, name, kind, description }: DocName): HTMLElement {
   return createLink(id, code, description)
 }
 
-function createTopicLink({ id, title, section }: DocTopic): HTMLElement {
+function createTopicLink({ id, title, page, section }: DocTopic): HTMLElement {
   const name = document.createElement('span')
   name.className = 'doc-topic'
   name.textContent = title
-  return createLink(id, name, section === null ? 'Guide' : `Guide, ${section}`)
+  return createLink(id, name, section === null ? page : `${page} › ${section}`)
 }
 
 function createLink(id: string, name: HTMLElement, description: string): HTMLElement {

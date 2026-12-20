@@ -1,10 +1,8 @@
 # Reference
 
-Every name that is part of the language. None of them can be declared as a variable. The [guide](guide.md) explains how they work together.
+Every name that is part of the language. None of them can be declared as a variable. The page about the [language](language.md) explains how they work together. From the editor, a [shortcut](app.md#looking-up-a-name) leads to the entry of a name.
 
-To open the entry of a name from the editor, press F1 with the cursor on it, or click it with Ctrl held (Cmd on a Mac). Shift+F1 leads to the index of all names, and to the field that filters them.
-
-All of the [functions](guide.md#functions) except for [`curve`](#curve) can also be [passed to other functions](guide.md#functions-as-values), by their name without parentheses.
+All of the [functions](language.md#built-in-functions) except for [`curve`](#curve) can also be [passed to other functions](language.md#functions-as-values), by their name without parentheses.
 
 ## Channels
 
@@ -21,7 +19,7 @@ The current sample of an input channel. `in[0]` is the left channel and `in[1]` 
 out[0] = (in[0] + in[1]) * 0.5;
 ```
 
-- The channel is a [constant expression](guide.md#constant-expressions) that gives a whole number from 0 to 31.
+- The channel is a [constant expression](language.md#constant-expressions) that gives a whole number from 0 to 31.
 - It can only be read, not assigned.
 - Channels from `in[2]` on are silent, because the input is stereo. The built-in test source plays the same signal on `in[0]` and `in[1]`.
 
@@ -39,12 +37,12 @@ out[0] = in[0];
 out[1] = in[0] * 0.5;
 ```
 
-- The channel is a [constant expression](guide.md#constant-expressions) that gives a whole number from 0 to 31.
+- The channel is a [constant expression](language.md#constant-expressions) that gives a whole number from 0 to 31.
 - It can be assigned more than once, and the last value is the one you hear.
-- It cannot be read, only [changed](guide.md#changing-a-value) with `+=` and the like.
+- It cannot be read, only [changed](language.md#changing-a-value) with `+=` and the like.
 - If `out[0]` is the only output, it plays on both sides. Otherwise `out[0]` plays on the left and `out[1]` on the right, and the others are not heard.
 - An output that is never assigned is silent if the patch uses a higher one.
-- Full scale is the range from `-1` to `1`. Beyond it, the output is [protected](guide.md#loud-output).
+- Full scale is the range from `-1` to `1`. Beyond it, the output is [protected](app.md#loud-output).
 
 ## Params and memory
 
@@ -56,7 +54,7 @@ Names that start with `create` stand for what happens once, when the patch start
 
 `createParam(minimum, maximum, default, { mid, step })` or `createParam({ choices, default })`
 
-Creates a [param](guide.md#params), a value with a knob or a menu. It can be changed from outside while the patch plays.
+Creates a [param](language.md#params), a value with a knob or a menu. It can be changed from outside while the patch plays.
 
 ```c
 const gain = createParam(0, 1, 0.5);
@@ -64,14 +62,14 @@ out[0] = in[0] * gain;
 ```
 
 - The param takes the name of the variable. It reads as a number, unless it has `choices`.
-- It has to be created outside of [functions](guide.md#what-a-function-can-use) and [loops](guide.md#loops), which can read it.
+- It has to be created outside of [functions](language.md#what-a-function-can-use) and [loops](language.md#loops), which can read it.
 - It starts at the default and never leaves its range: a value below the minimum becomes the minimum, and one above the maximum becomes the maximum.
-- All values have to be finite [constant expressions](guide.md#constant-expressions). The minimum has to be less than the maximum, and the default has to lie within the range.
-- What is in braces after the numbers are [options](guide.md#options), which can be left out:
-  - `mid` is the value in the [middle of the knob's travel](guide.md#the-travel-of-a-knob). It has to lie between the minimum and the maximum, and be neither of them. Without it, the knob is linear.
-  - `step` is the distance between the values that the param can have, counted from the minimum: with a minimum of 1 and a step of 2 they are 1, 3, 5 and so on. Any other value becomes [the nearest of them](guide.md#steps). It has to be above 0, and the maximum and the default have to fall on a step.
-- Without the numbers, the braces contain the names that the param [chooses from](guide.md#choices):
-  - `choices` is a [list](guide.md#lists) of at least two different [symbols](guide.md#symbols), such as `['sine', 'saw']`.
+- All values have to be finite [constant expressions](language.md#constant-expressions). The minimum has to be less than the maximum, and the default has to lie within the range.
+- What is in braces after the numbers are [options](language.md#options), which can be left out:
+  - `mid` is the value in the [middle of the knob's travel](language.md#the-travel-of-a-knob). It has to lie between the minimum and the maximum, and be neither of them. Without it, the knob is linear.
+  - `step` is the distance between the values that the param can have, counted from the minimum: with a minimum of 1 and a step of 2 they are 1, 3, 5 and so on. Any other value becomes [the nearest of them](language.md#steps). It has to be above 0, and the maximum and the default have to fall on a step.
+- Without the numbers, the braces contain the names that the param [chooses from](language.md#choices):
+  - `choices` is a [list](language.md#lists) of at least two different [symbols](language.md#symbols), such as `['sine', 'saw']`.
   - `default` is the one that it starts with. Without it, that is the first one.
 
 ### `createZbuf`
@@ -80,7 +78,7 @@ out[0] = in[0] * gain;
 
 `createZbuf()` or `createZbuf(initial)`
 
-Creates a [zbuf](guide.md#zbufs), one sample of memory. It keeps a value from each sample to the next.
+Creates a [zbuf](language.md#zbufs), one sample of memory. It keeps a value from each sample to the next.
 
 ```c
 // Delays the input by one sample.
@@ -90,12 +88,12 @@ z.write(in[0]);
 ```
 
 - `z.read()` is a value. It gives what was written on the previous sample, even after a `write`. It can be used as often as needed.
-- `z.write(value);` is a statement. It stores a value for the next sample. Each zbuf can be written by one statement only, and not in [several passes](guide.md#memory-of-a-pass) of a loop.
-- The initial value is what `read` gives until the first written one arrives. It is 0 if left out, and has to be a finite [constant expression](guide.md#constant-expressions).
-- The zbuf goes back to its initial value when a [changed patch](guide.md#compiling) is compiled, and when the [sound comes back](guide.md#loud-output) with the Unmute button.
+- `z.write(value);` is a statement. It stores a value for the next sample. Each zbuf can be written by one statement only, and not in [several passes](language.md#memory-of-a-pass) of a loop.
+- The initial value is what `read` gives until the first written one arrives. It is 0 if left out, and has to be a finite [constant expression](language.md#constant-expressions).
+- The zbuf goes back to its initial value when a [changed patch](app.md#compiling) is compiled, and when the [sound comes back](app.md#loud-output) with the Unmute button.
 - It is not a number itself, so `z` without `.read()` is an error.
 - `read` and `write` are not taken by the language and can still be names of variables.
-- Any value between `-1e-30` and `1e-30` is stored as 0, which also goes for the initial value. That is far too quiet to hear, but [matters for speed](guide.md#tiny-values). Infinities and NaN are stored as they are.
+- Any value between `-1e-30` and `1e-30` is stored as 0, which also goes for the initial value. That is far too quiet to hear, but [matters for speed](language.md#tiny-values). Infinities and NaN are stored as they are.
 
 ### `createDelay`
 
@@ -103,7 +101,7 @@ z.write(in[0]);
 
 `createDelay(maximum)`
 
-Creates a [delay](guide.md#delays), a memory of many samples. It keeps the latest values.
+Creates a [delay](language.md#delays), a memory of many samples. It keeps the latest values.
 
 ```c
 // Plays the input on the left, and 500 samples later on the right.
@@ -117,7 +115,7 @@ out[1] = late.read(500);
 - The time can be different for every sample. It is limited to the range from 1 to the maximum. If it is NaN, so is the result.
 - A time between two samples gives a value between theirs, on a straight line as with [`lerp`](#lerp): `late.read(1.5)` is the average of `late.read(1)` and `late.read(2)`. At a whole number, the result is exactly what was written.
 - `late.write(value);` is a statement. It stores the value of the current sample, which no `read` gives before the next sample. Each delay can be written by one statement only, as a [zbuf](#createzbuf).
-- The maximum has to be [fixed](guide.md#fixed-values) once the patch starts. It can be a fraction, and goes from 1 to 10000000, which is about 3.5 minutes at 48000 Hz. That is also the limit for all delays of a patch together.
+- The maximum has to be [fixed](language.md#fixed-values) once the patch starts. It can be a fraction, and goes from 1 to 10000000, which is about 3.5 minutes at 48000 Hz. That is also the limit for all delays of a patch together.
 - The delay is emptied whenever a [zbuf](#createzbuf) goes back to its initial value. What is said there about names and about tiny values, infinities and NaN goes for delays as well.
 - It is not a number itself, so `late` without `.read(time)` is an error.
 
@@ -127,7 +125,7 @@ out[1] = late.read(500);
 
 `createTimer()`
 
-Creates a [timer](guide.md#timers), the time since a trigger. It counts the samples since its last [trigger](guide.md#triggers).
+Creates a [timer](language.md#timers), the time since a trigger. It counts the samples since its last [trigger](language.md#triggers).
 
 ```c
 // Lets the input through for 100 ms, once per second.
@@ -152,7 +150,7 @@ out[0] = in[0] * (timer.read() < msToSamples(100));
 
 `let name = value;` or `let { member, ... } = object;`
 
-Declares a [variable](guide.md#variables) that can be assigned again.
+Declares a [variable](language.md#variables) that can be assigned again.
 
 ```c
 let level = in[0] * 0.5;
@@ -161,8 +159,8 @@ out[0] = level;
 ```
 
 - The value is required.
-- Names in braces stand for [members of an object](guide.md#objects).
-- It is never a [constant expression](guide.md#constant-expressions), not even if it is assigned only once.
+- Names in braces stand for [members of an object](language.md#objects).
+- It is never a [constant expression](language.md#constant-expressions), not even if it is assigned only once.
 
 ### `const`
 
@@ -170,7 +168,7 @@ out[0] = level;
 
 `const name = value;` or `const { member, ... } = object;`
 
-Declares a [variable](guide.md#variables) that cannot be assigned again.
+Declares a [variable](language.md#variables) that cannot be assigned again.
 
 ```c
 const gain = 0.5;
@@ -178,8 +176,8 @@ out[0] = in[0] * gain;
 ```
 
 - The value is required. It can be different for every sample, as in `const quiet = in[0] * 0.5;`.
-- Unlike with `let`, the value can also be an [object](guide.md#objects), a [symbol](guide.md#symbols), a [function](guide.md#functions-as-values) or a [list](guide.md#lists). Names in braces stand for the members of an object.
-- It is a [constant expression](guide.md#constant-expressions) if its value is one.
+- Unlike with `let`, the value can also be an [object](language.md#objects), a [symbol](language.md#symbols), a [function](language.md#functions-as-values) or a [list](language.md#lists). Names in braces stand for the members of an object.
+- It is a [constant expression](language.md#constant-expressions) if its value is one.
 
 ### `fn`
 
@@ -191,7 +189,7 @@ out[0] = in[0] * gain;
 
 `fn(argument, ...) { statements }` or `fn(argument, ...) => value`, as a value
 
-Declares a [function](guide.md#your-own-functions). It computes a value from its arguments.
+Declares a [function](language.md#your-own-functions). It computes a value from its arguments.
 
 ```c
 // Rounds off the peaks of both channels, the right one more.
@@ -204,13 +202,13 @@ out[0] = saturate(in[0], 2);
 out[1] = saturate(in[1], 8);
 ```
 
-- It is called like a built-in function, with a value for every argument, and an object for [options](guide.md#options) in braces. There can be any number of arguments, also none, as in `fn name() { ... }`.
+- It is called like a built-in function, with a value for every argument, and an object for [options](language.md#options) in braces. There can be any number of arguments, also none, as in `fn name() { ... }`.
 - The last statement in the braces has to be [`return`](#return).
 - It has to be declared above the statements that call it, and only once. No variable of the patch can have the same name.
-- `=> value` is short for `{ return value; }`, for functions that need no other statements. Braces after the arrow are those of an [object](guide.md#objects).
-- The arguments are numbers, [objects](guide.md#objects-as-arguments), [symbols](guide.md#symbols), [functions](guide.md#functions-as-values) or [lists](guide.md#lists). They can be used like variables declared with [`const`](#const), so they cannot be assigned. Each is computed once per sample, however often the function uses it.
-- A call with constant or [fixed](guide.md#fixed-values) values is constant or fixed itself, unless the result depends on a `let` variable of the function or on what a zbuf, a delay or a timer reads.
-- Without a name, it is a value that can be [passed on](guide.md#functions-without-a-name), and the statement that it is a part of ends with a semicolon as usual. Within a function, this is the only kind of `fn` there can be. To give it a name there, use `const`, as in `const double = fn(x) => x * 2;`.
+- `=> value` is short for `{ return value; }`, for functions that need no other statements. Braces after the arrow are those of an [object](language.md#objects).
+- The arguments are numbers, [objects](language.md#objects-as-arguments), [symbols](language.md#symbols), [functions](language.md#functions-as-values) or [lists](language.md#lists). They can be used like variables declared with [`const`](#const), so they cannot be assigned. Each is computed once per sample, however often the function uses it.
+- A call with constant or [fixed](language.md#fixed-values) values is constant or fixed itself, unless the result depends on a `let` variable of the function or on what a zbuf, a delay or a timer reads.
+- Without a name, it is a value that can be [passed on](language.md#functions-without-a-name), and the statement that it is a part of ends with a semicolon as usual. Within a function, this is the only kind of `fn` there can be. To give it a name there, use `const`, as in `const double = fn(x) => x * 2;`.
 
 ### `return`
 
@@ -226,8 +224,8 @@ fn middle(a, b) {
 out[0] = middle(in[0], in[1]);
 ```
 
-- Every function has exactly one, as its last statement. To choose between two results, use [`?` and `:`](guide.md#choosing-between-two-values) in the value.
-- The value is required. It is a number, an [object](guide.md#objects) or a [list](guide.md#lists) with several values, a [symbol](guide.md#symbols) or a [function](guide.md#functions-that-make-functions). A function cannot return a zbuf, a delay or a timer, only what it reads.
+- Every function has exactly one, as its last statement. To choose between two results, use [`?` and `:`](language.md#choosing-between-two-values) in the value.
+- The value is required. It is a number, an [object](language.md#objects) or a [list](language.md#lists) with several values, a [symbol](language.md#symbols) or a [function](language.md#functions-that-make-functions). A function cannot return a zbuf, a delay or a timer, only what it reads.
 
 ### `for`
 
@@ -237,7 +235,7 @@ out[0] = middle(in[0], in[1]);
 
 `for (const name of list) { statements }`
 
-Repeats statements in a [loop](guide.md#loops). It either counts, or goes through the items of a [list](guide.md#lists).
+Repeats statements in a [loop](language.md#loops). It either counts, or goes through the items of a [list](language.md#lists).
 
 ```c
 // The average of both channels, and then a few harmonics of their peaks.
@@ -249,16 +247,16 @@ for (let i = 1; i <= 5; i += 2) out[0] += sin(mono * i * pi) * 0.3 / i;
 - A single statement needs no braces.
 - The counter starts at `start`. Before each pass, it is compared with `end`, and if that does not hold, the loop is over. After each pass, it changes by the step.
 - The comparison is `<` or `<=` when counting up with `name++` or `name += step`, and `>` or `>=` when counting down with `name--` or `name -= step`. The counter stands on its left.
-- `start` and `step` are whole numbers, and the step is not 0. `end` can have a fraction. All three are [constant expressions](guide.md#constant-expressions).
-- In the second form, the items can be of any kind, also different for every sample, but the list has to be one whose [length is known](guide.md#the-number-of-passes).
-- The counter and the name of the item exist only inside of the loop, and cannot be assigned there, not even the counter with its `let`. The counter is a [constant expression](guide.md#the-counter), and an item is one if its value is.
+- `start` and `step` are whole numbers, and the step is not 0. `end` can have a fraction. All three are [constant expressions](language.md#constant-expressions).
+- In the second form, the items can be of any kind, also different for every sample, but the list has to be one whose [length is known](language.md#the-number-of-passes).
+- The counter and the name of the item exist only inside of the loop, and cannot be assigned there, not even the counter with its `let`. The counter is a [constant expression](language.md#the-counter), and an item is one if its value is.
 - The statements can be any except for `return` and the declaration of a named [`fn`](#fn). They also cannot create a [param](#createparam). A function without a name can be the value of a `const`.
 - `of` is not taken by the language and can still be the name of a variable.
 - A loop always goes through all of its passes. There is no `break` or `continue`, and no `while`.
 
 ## Times and frequencies
 
-The names with `To` are conversions, which are [functions](guide.md#functions) that convert between [times](guide.md#times), [frequencies](guide.md#frequencies) and samples, at the [`samplerate`](#samplerate) of the patch. They do not round: 1 ms at 44100 Hz is 44.1 samples. Like `samplerate`, they are not [constant expressions](guide.md#constant-expressions).
+The names with `To` are conversions, which are [functions](language.md#built-in-functions) that convert between [times](language.md#times), [frequencies](language.md#frequencies) and samples, at the [`samplerate`](#samplerate) of the patch. They do not round: 1 ms at 44100 Hz is 44.1 samples. Like `samplerate`, they are not [constant expressions](language.md#constant-expressions).
 
 ### `samplerate`
 
@@ -274,7 +272,7 @@ level.write(level.read() * (1 - 5 / samplerate));
 ```
 
 - It is often 44100 or 48000, depending on the audio device, and never changes while a patch runs.
-- It is not a [constant expression](guide.md#constant-expressions), because it is only known when the patch starts. From then on it is [fixed](guide.md#fixed-values), which is enough for the maximum of a delay.
+- It is not a [constant expression](language.md#constant-expressions), because it is only known when the patch starts. From then on it is [fixed](language.md#fixed-values), which is enough for the maximum of a delay.
 - The conversions below use it to convert times and frequencies.
 
 ### `msToSamples`
@@ -402,10 +400,10 @@ const drive = createParam(1, 10, 2);
 out[0] = sin(in[0] * drive) * 0.5;
 ```
 
-- A phase from 0 to 1 becomes an angle with `2 * pi * phase`, as in a [sine oscillator](guide.md#a-sine-oscillator).
+- A phase from 0 to 1 becomes an angle with `2 * pi * phase`, as in a [sine oscillator](recipes.md#sine).
 - The result is never beyond -1 or 1. It is exact at 0, and `sin(-x)` is the same as `-sin(x)`, except that the last digits can differ for an extremely large `x`.
 - The error is below `2.5e-16`, about as small as 64-bit numbers allow, as long as `x` is between `-1e8` and `1e8`. That is about 16 million periods. Further out the error grows along with the distance between neighboring numbers, which is about `1e-7` at `1e9`. From about `1e16` on, the result is arbitrary.
-- If `x` is an infinity or NaN, the result is NaN, which [mutes the sound](guide.md#loud-output) if it reaches an output.
+- If `x` is an infinity or NaN, the result is NaN, which [mutes the sound](app.md#loud-output) if it reaches an output.
 
 ### `cos`
 
@@ -436,7 +434,7 @@ The number π, about 3.14159.
 out[0] = in[0] / pi;
 ```
 
-- It is a [constant expression](guide.md#constant-expressions).
+- It is a [constant expression](language.md#constant-expressions).
 
 ## Mixing and envelopes
 
@@ -464,7 +462,7 @@ out[0] = lerp(in[0], distorted, mix);
 
 `segments(t, level, length, level, ...)`
 
-The value of an [envelope](guide.md#envelopes) at the time `t`. The shape can be any that is made of straight lines and [curves](#curve). It starts at the first level. After that come pairs of a length and a level: how many samples the next segment takes, and where it leads.
+The value of an [envelope](recipes.md#envelopes) at the time `t`. The shape can be any that is made of straight lines and [curves](#curve). It starts at the first level. After that come pairs of a length and a level: how many samples the next segment takes, and where it leads.
 
 ```c
 // Opens quickly and closes slowly, a single time.
@@ -478,7 +476,7 @@ out[0] = in[0] * segments(timer.read(), 0, msToSamples(10), 1, secToSamples(2), 
 - `t` and the lengths can be fractions. Each level is reached exactly at the end of its segment, when `t` is the sum of the lengths up to there.
 - A length of 0 jumps to the next level at once. A negative length counts as 0.
 - The levels and the lengths can be different for every sample. Nothing is kept from one sample to the next, so the result always lies on the shape that they give at that moment.
-- If `t` is NaN, so is the result, which [mutes the sound](guide.md#loud-output) if it reaches an output.
+- If `t` is NaN, so is the result, which [mutes the sound](app.md#loud-output) if it reaches an output.
 
 ### `curve`
 
@@ -518,7 +516,7 @@ The lesser of `a` and `b`. As an upper limit, it keeps a value from getting grea
 out[0] = min(in[0], 0.5);
 ```
 
-- If `a` or `b` is NaN, so is the result. A limit therefore does not hide a mistake, which still [mutes the sound](guide.md#loud-output).
+- If `a` or `b` is NaN, so is the result. A limit therefore does not hide a mistake, which still [mutes the sound](app.md#loud-output).
 
 ### `max`
 
@@ -559,7 +557,7 @@ out[0] = clamp(in[0], -limit, limit);
 
 `tanh(x)`
 
-The hyperbolic tangent of `x`, a soft limit. It is a curve in the shape of an S: around 0 the result is almost `x` itself, and further out it gets closer and closer to -1 or 1. This suits [saturation](guide.md#saturation).
+The hyperbolic tangent of `x`, a soft limit. It is a curve in the shape of an S: around 0 the result is almost `x` itself, and further out it gets closer and closer to -1 or 1. This suits [saturation](recipes.md#saturation).
 
 ```c
 // Rounds off the peaks of the input.
@@ -570,7 +568,7 @@ out[0] = tanh(in[0] * drive) * 0.5;
 - The result is never beyond -1 or 1. It is exactly 1 from about 19.1 on, also for an infinity.
 - `tanh(0)` is exactly 0, and `tanh(-x)` is the same as `-tanh(x)`.
 - The result is off by less than `5e-16` of its size, even for the quietest signals.
-- If `x` is NaN, so is the result, which [mutes the sound](guide.md#loud-output) if it reaches an output.
+- If `x` is NaN, so is the result, which [mutes the sound](app.md#loud-output) if it reaches an output.
 
 ### `wrap`
 
@@ -590,7 +588,7 @@ out[0] = wrap(in[0] * drive, -0.5, 0.5);
 - A value within the range stays as it is. One that is moved can end up past an end of the range by a rounding error.
 - `wrap(x, 0, 1)` is the same as [`fract(x)`](#fract).
 - `wrap(x, 0, n)` is the modulo, for which there is no `%`. Unlike `%` in C, it also brings negative values into the range: `wrap(-1, 0, 4)` is `3`.
-- The limits can be different for every sample. If they are equal, the result is NaN, which [mutes the sound](guide.md#loud-output) if it reaches an output.
+- The limits can be different for every sample. If they are equal, the result is NaN, which [mutes the sound](app.md#loud-output) if it reaches an output.
 
 ## Rounding and signs
 
@@ -625,7 +623,7 @@ phase.write(fract(phase.read() + hzToPhase(220)));
 out[0] = (phase.read() - 0.5) * 0.3;
 ```
 
-- It counts up from the next lower whole number, also for negative numbers: `fract(-0.25)` is `0.75`. The phase of an [oscillator](guide.md#a-triangle-oscillator) therefore stays in its range even with a negative frequency.
+- It counts up from the next lower whole number, also for negative numbers: `fract(-0.25)` is `0.75`. The phase of an [oscillator](recipes.md#sine) therefore stays in its range even with a negative frequency.
 - The result is below 1, except that rounding makes it exactly 1 if `x` is negative and extremely close to 0.
 
 ### `abs`
@@ -649,7 +647,7 @@ out[0] = abs(in[0]);
 
 `pow(x, y)`
 
-`x` to the power of `y`. There is no `^` or `**` for this. The guide shows how to convert [decibels and notes](guide.md#decibels-and-notes) with it.
+`x` to the power of `y`. There is no `^` or `**` for this. A recipe shows how to convert [decibels and notes](recipes.md#decibels-and-notes) with it.
 
 ```c
 // A fade whose curve can be bent.
@@ -660,7 +658,7 @@ out[0] = in[0] * pow(min(timer.read() / secToSamples(2), 1), bend);
 ```
 
 - `pow(x, 0)` is exactly 1 and `pow(x, 1)` exactly `x`, whatever `x` is. Whole powers of 2 are exact too, so `pow(2, 3)` is `8`. Others can be off in the last digit, even if they are whole numbers. To square a value, `x * x` is more precise, and faster.
-- A negative `x` needs a whole `y`: `pow(-2, 3)` is `-8`, while `pow(-2, 0.5)` is NaN, which [mutes the sound](guide.md#loud-output) if it reaches an output.
+- A negative `x` needs a whole `y`: `pow(-2, 3)` is `-8`, while `pow(-2, 0.5)` is NaN, which [mutes the sound](app.md#loud-output) if it reaches an output.
 - If `x` is 0, the result is 0 for a positive `y` and an infinity for a negative one. A result that is too large is an infinity as well.
 - The result is off by less than `5e-15` of its size if that is from `1e-6` to `1e6`, or from -120 to 120 dB. Beyond, the error grows along with the number of digits before or after the decimal point, up to `2e-13` for the largest and the smallest results.
 - If `x` or `y` is NaN, so is the result, unless `y` is 0.
@@ -680,7 +678,7 @@ out[0] = in[0] * sqrt(1 - position);
 out[1] = in[0] * sqrt(position);
 ```
 
-- If `x` is less than 0, the result is NaN, which [mutes the sound](guide.md#loud-output) if it reaches an output.
+- If `x` is less than 0, the result is NaN, which [mutes the sound](app.md#loud-output) if it reaches an output.
 
 ### `exp`
 
@@ -697,10 +695,10 @@ timer.restart(1);
 out[0] = in[0] * exp(-timer.read() / secToSamples(1));
 ```
 
-- With `-t / length`, it falls from 1 at the time 0 to about 0.37 after the `length`, 0.14 after twice that and 0.05 after three times. An [envelope](guide.md#exponential-decays) can use this.
+- With `-t / length`, it falls from 1 at the time 0 to about 0.37 after the `length`, 0.14 after twice that and 0.05 after three times. An [envelope](recipes.md#exponential-decay) can use this.
 - `exp(0)` is exactly 1, and the result is never negative. Above about 709.78, `x` gives an infinity, and below about -745.13 it gives 0.
 - The result is off by less than `2e-16` of its size, about as little as 64-bit numbers allow. Only results below about `1e-308`, which have fewer digits, can be off by more.
-- If `x` is NaN, so is the result, which [mutes the sound](guide.md#loud-output) if it reaches an output.
+- If `x` is NaN, so is the result, which [mutes the sound](app.md#loud-output) if it reaches an output.
 
 ### `log`
 
@@ -720,4 +718,4 @@ out[0] = (in[0] < 0 ? -level : level) * 0.3;
 - For another base, divide by its logarithm: `log(x) / log(2)` tells how many octaves `x` is above 1.
 - `log(1)` is exactly 0, and values below 1 give negative results. 0 gives a negative infinity.
 - The result is off by less than `2e-16` of its size, even close to 1, where it is tiny.
-- If `x` is less than 0 or NaN, the result is NaN, which [mutes the sound](guide.md#loud-output) if it reaches an output.
+- If `x` is less than 0 or NaN, the result is NaN, which [mutes the sound](app.md#loud-output) if it reaches an output.

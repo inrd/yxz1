@@ -1,0 +1,108 @@
+# App
+
+How the page around the code works. What the code itself means is explained on the page about the [language](language.md).
+
+## Compiling
+
+<!-- search: run, build, shortcut, Ctrl+Enter, Cmd+Enter -->
+
+The code is compiled when you pause while typing, and the new patch takes over from the old one with a short crossfade. A pause in the middle of a number can therefore be heard: on the way to `0.25`, `0.2` is a patch too. Turn off "Compile while typing" to decide yourself when to compile, with the button or Ctrl+Enter (Cmd+Enter on a Mac). These compile at once in either case.
+
+If a change makes no difference to the patch, such as one in a comment or in the name of a variable, the patch keeps playing as it is. Its [zbufs](language.md#zbufs), [delays](language.md#delays) and [timers](language.md#timers) start over only when a different patch takes over.
+
+The browser remembers this setting when you close or reload the page.
+
+## Errors and warnings
+
+<!-- search: diagnostics, problems, F8 -->
+
+The editor marks errors and warnings in the code while you type. Point at one to read it, or press F8 to go to the next one. Ctrl+Shift+M (Cmd+Shift+M on a Mac) lists them all.
+
+An error inside of a function is marked there, once, however often the function is called. Some things depend on what a call passes in, such as whether the maximum of a delay is [fixed](language.md#fixed-values), whether an [object](language.md#objects-as-arguments) has the members that the function reads, or whether a [function](language.md#functions-as-values) takes as many values as it is called with. If that is wrong, the call is marked, and the message names the function and what does not work in it. If functions call each other, the mark is at the outermost call that could be the reason.
+
+An error inside of a [loop](language.md#loops) is marked there as well, once for all passes. If it does not happen in the first pass, the message tells in which one, as in "This happens at i = 3".
+
+Compiling also lists them below the code, with their line and column. If a patch has errors, its previous version keeps playing. After [opening](#saved-patches) a patch with errors, there is none, so nothing plays until they are fixed. More can appear once the first ones are fixed.
+
+A patch without errors can still be unable to start, if its [delays](language.md#delays) are too long for the sample rate or for the memory of the device. This is shown in the same place, and what plays then is the same as with errors. It is only known while DSP is on, or once it is switched on.
+
+Warnings point out what is probably a mistake: a variable or an argument that is never read, a function that is never called, a zbuf or delay that is never read or never written, or a timer that is never read or never restarted. An argument is fine without being read if its function is used [as a value](language.md#functions-as-values), because what calls it decides what it is given. They are shown once there are no errors, and the patch plays all the same.
+
+## Knobs and menus
+
+<!-- search: params, sliders, controls, number field, reset, shift -->
+
+The page shows a knob and a number field for each [param](language.md#params) that is a number, and a menu for each one with [choices](language.md#choices). Drag the knob up or down to turn it, with Shift held for small changes. If the param has [steps](language.md#steps), the knob goes from one to the next, and the arrow keys move it by one.
+
+A number typed into the field applies with Enter or when leaving the field. Outside the range, it becomes the nearest end of it, and between two steps the nearest one.
+
+When the patch is compiled again, a param keeps its value if there was one with the same name before. The value is limited to the new range, and goes to the nearest step. A new default therefore only shows with the Reset button, which sets all params to their defaults. A param with choices keeps its choice, even if others were added or the order is different. If that name is gone, it goes back to the default.
+
+## Saved patches
+
+<!-- search: save, open, rename, delete, undo, presets -->
+
+The browser keeps every patch under a name, with its code and the values of its [params](#knobs-and-menus). It saves each change at once, so there is no button for it. The name of the current patch stands above the code, and the Patches button next to it shows or hides the list of all of them.
+
+- Click a patch to open it. It is compiled at once, even if "Compile while typing" is off, and its params take the values that were saved with it, or else their defaults.
+- New adds a patch with a short example, and opens it.
+- The menu next to each name renames, duplicates, exports or deletes the patch. After deleting one, Undo brings it back as long as the button is shown.
+- No two patches can have the same name, even if upper and lower case differ. What gets a taken name, such as a copy, gets a number after it.
+
+In the list, the up and down arrow keys go from patch to patch, and Tab reaches the menu of each.
+
+The undo history of the editor belongs to a patch too. It is kept until the page is closed.
+
+If several tabs are open, the list is the same in all of them. If two show the same patch, each follows what is typed and turned in the other, and the last change counts.
+
+### Files
+
+<!-- search: import, export, backup, download -->
+
+The patches are only in this browser, on this device, and are lost if its data for this page is deleted. Export them to keep them elsewhere:
+
+- Export in the menu of a patch saves it as a text file. The values of its params follow the code as comments, so the file is a valid patch as it is:
+
+  ```c
+  const gain = createParam(0, 1, 0.5);
+  const wave = createParam({ choices: ['soft', 'hard'] });
+  const loud = in[0] * gain * 4;
+  out[0] = (wave == 'soft' ? tanh(loud) : clamp(loud, -1, 1)) * 0.5;
+
+  // Param values:
+  // gain = 0.25
+  // wave = 'hard'
+  ```
+
+- Export all saves every patch in a single file, as a backup.
+
+Import takes both kinds, also several files at once, and adds what they contain. It never replaces a patch. The comments with the values can be edited, and lines among them that make no sense are ignored. They have to be the last lines of the file to be taken out of the code again.
+
+## Loud output
+
+<!-- search: clipping, mute, unmute, limiter, protection, NaN -->
+
+Full scale is the range from `-1` to `1`. Up to there, what you hear is exactly what the patch computes. Beyond it, the output is protected, because a small typo can make a patch dangerously loud:
+
+- Up to 12 dB above full scale, which is a factor of about 4, the output is clipped to full scale and the page says so.
+- Above that, or if an output is an infinity or NaN, both sides are muted before any of it is played. The page shows the reason.
+
+The sound comes back with the next [changed patch](#compiling) that compiles, or with the Unmute button. If the output is still too loud, it is muted again.
+
+Unmute also sets every [zbuf](language.md#zbufs) of the patch back to its [initial value](language.md#the-initial-value), empties every [delay](language.md#delays), makes every [timer](language.md#timers) wait for its first trigger again, and leaves the params as they are. A patch with [feedback](language.md#feedback) that blew up can therefore be saved without compiling it again: turn down the param that caused it, then unmute.
+
+The main volume comes after this protection. It never raises the level, and changes neither when the output clips nor when it is muted.
+
+## Dropouts
+
+<!-- search: CPU, performance, crackle, glitch, speed -->
+
+The sound is computed in short blocks, and each one has to be ready when it is due. A patch that takes longer than that leaves gaps, which are heard as crackling or as a broken, stuttering sound. The page says so from the first gap until a few seconds after the last one, if the browser reports them.
+
+What helps is a patch with less to compute for each sample. Functions such as [`sin`](reference.md#sin), [`exp`](reference.md#exp), [`pow`](reference.md#pow) and [`tanh`](reference.md#tanh) take much longer than `+` and `*`, so look for results that can be computed once and used several times. If a light patch drops out too, another program may be keeping the computer busy.
+
+## Looking up a name
+
+<!-- search: help, docs, index, F1, Shift+F1, shortcut -->
+
+To open the entry of a name in the [reference](reference.md) from the editor, press F1 with the cursor on it, or click it with Ctrl held (Cmd on a Mac). Shift+F1 leads to the index of all names, and to the field that filters them.

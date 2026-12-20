@@ -10,7 +10,10 @@ async function readHeadings(page: string) {
   return renderMarkdown(await Bun.file(join(import.meta.dir, `../docs/${page}.md`)).text(), page).headings
 }
 
-const index = createDocIndex(await readHeadings('reference'), await readHeadings('guide'))
+const index = createDocIndex(
+  await readHeadings('reference'),
+  await Promise.all(['language', 'recipes', 'app'].map(readHeadings)),
+)
 
 function search(text: string) {
   const { names, topics } = searchDocs(index, text)
@@ -56,10 +59,11 @@ test.each([
   expect(index.names.find((other) => other.name === name)?.kind).toBe(kind)
 })
 
-test('a part of a section of the guide tells which one it is in', () => {
-  expect(index.topics.find(({ title }) => title === 'Feedback')?.section).toBe('Zbufs')
-  expect(index.topics.find(({ title }) => title === 'Zbufs')?.section).toBeNull()
-  expect(index.topics.some(({ title }) => title === 'Guide')).toBe(false)
+test('a topic tells which page and section it is in', () => {
+  expect(index.topics.find(({ title }) => title === 'Feedback')).toMatchObject({ page: 'Language', section: 'Zbufs' })
+  expect(index.topics.find(({ title }) => title === 'Lowpass')).toMatchObject({ page: 'Recipes', section: 'Filters' })
+  expect(index.topics.find(({ title }) => title === 'Dropouts')).toMatchObject({ page: 'App', section: null })
+  expect(index.topics.some(({ title }) => title === 'Recipes')).toBe(false)
 })
 
 test('without a text, everything is found in its order', () => {
@@ -101,15 +105,17 @@ test.each([
 })
 
 test.each([
-  ['filter', 'A one-pole lowpass'],
-  ['low-pass', 'A one-pole lowpass'],
-  ['low-', 'A one-pole lowpass'],
+  ['filter', 'Filters'],
+  ['low-pass', 'Lowpass'],
+  ['low-', 'Lowpass'],
   ['dB', 'Decibels and notes'],
   ['if', 'Choosing between two values'],
-  ['oscillator sine', 'A sine oscillator'],
-  ['chorus', 'Changing times'],
+  ['oscillator sine', 'Sine'],
+  ['chorus', 'Chorus'],
+  ['echo', 'Echo'],
+  ['mute', 'Loud output'],
   ['-', 'Values'],
-])('"%s" finds the part of the guide called "%s" first', (text, title) => {
+])('"%s" finds the topic "%s" first', (text, title) => {
   expect(search(text).topics[0]).toBe(title)
 })
 

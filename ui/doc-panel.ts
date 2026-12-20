@@ -1,12 +1,14 @@
 import { highlightCode } from '@lezer/highlight'
-import guide, { headings as guideHeadings } from '../docs/guide.md'
+import app, { headings as appHeadings } from '../docs/app.md'
+import language, { headings as languageHeadings } from '../docs/language.md'
+import recipes, { headings as recipeHeadings } from '../docs/recipes.md'
 import reference, { headings as referenceHeadings } from '../docs/reference.md'
 import { setUpDocContents, type DocContents } from './doc-contents'
 import type { DocHeading } from './doc-heading'
 import { createDocIndex } from './doc-index'
 import { setUpIndexPage } from './doc-index-page'
 import { getEntryId } from './doc-lookup'
-import { highlightStyle, language } from './language'
+import { highlightStyle, language as codeLanguage } from './language'
 import { setUpSection } from './section'
 import { setUpTabs, type Page } from './tabs'
 
@@ -33,11 +35,13 @@ interface Place {
 /** Fills the section with the pages of the docs and a tab for each, and makes it open and close. */
 export function setUpDocPanel(element: HTMLElement): DocPanel {
   const indexPage = createPage('Index')
-  const index = setUpIndexPage(indexPage.content, createDocIndex(referenceHeadings, guideHeadings))
+  const index = setUpIndexPage(indexPage.content, createDocIndex(referenceHeadings, [languageHeadings, recipeHeadings, appHeadings]))
   const pages: DocPage[] = [
     { ...indexPage, scroller: indexPage.content.querySelector<HTMLElement>('.doc-index')! },
-    createTextPage('Guide', guide, guideHeadings),
+    createTextPage('Language', language, languageHeadings),
+    createTextPage('Recipes', recipes, recipeHeadings),
     createTextPage('Reference', reference, referenceHeadings),
+    createTextPage('App', app, appHeadings),
   ]
   const section = setUpSection(element)
   /** What had the focus before the filter got it from elsewhere. */
@@ -167,7 +171,7 @@ function highlight(element: HTMLElement): void {
   element.replaceChildren()
   highlightCode(
     code,
-    language.parser.parse(code),
+    codeLanguage.parser.parse(code),
     highlightStyle,
     (text, style) => {
       if (!style) return element.append(text)

@@ -1,0 +1,960 @@
+# Language
+
+This page explains how the language works, from the first steps to what only larger patches need. Up to the [zbufs](#zbufs), it covers what a first filter takes. The [reference](reference.md) describes each name of the language, and the [recipes](recipes.md) are complete patches to start from.
+
+A patch is a list of statements that compute its outputs from its inputs. The whole list runs once for every sample, from top to bottom.
+
+```c
+// Plays the left channel of the input at half its level.
+out[0] = in[0] * 0.5;
+```
+
+## Statements
+
+<!-- search: semicolon, ;, = -->
+
+A statement gives a value to an output channel, to a [variable](#variables), to a [zbuf](#zbufs) or to a [delay](#delays), or a condition to a [timer](#timers). It ends with a semicolon, which is required. A [loop](#loops) repeats other statements. Here are two statements:
+
+```c
+out[0] = in[0];
+out[1] = 0.25;
+```
+
+`=` takes effect immediately, so a later statement can replace what an earlier one assigned, or [change](#changing-a-value) it. This patch plays the right channel only:
+
+```c
+out[0] = in[0];
+out[0] = in[1];
+```
+
+An empty patch is valid, and silent.
+
+## Comments
+
+<!-- search: //, /* -->
+
+Everything from `//` to the end of the line is ignored:
+
+```c
+// On a line of its own,
+out[0] = in[0]; // or after a statement.
+```
+
+## Channels
+
+<!-- search: stereo, mono, left, right, input, output -->
+
+[`in`](reference.md#in) and [`out`](reference.md#out) stand for the channels of the input and the output, with their number in brackets. 0 is the left one and 1 the right one. This patch swaps them:
+
+```c
+out[0] = in[1];
+out[1] = in[0];
+```
+
+A patch has as many channels as the highest one it uses requires. With `out[0]` alone it is mono, and plays on both sides. This one has two outputs, because it uses `out[1]`, and plays on the right only:
+
+```c
+out[1] = in[0];
+```
+
+Instead of a number, a [constant expression](#constant-expressions) can select the channel, for example to give the channels names.
+
+## Values
+
+<!-- search: numbers, arithmetic, float, double, infinity, NaN, +, -, *, /, divide -->
+
+Every value is a 64-bit floating-point number. Numbers are decimal, with an optional fraction and exponent: `2`, `0.5`, `.5` and `1e-3`.
+
+`+`, `-`, `*` and `/` add, subtract, multiply and divide. `*` and `/` come before `+` and `-`, and operators of the same rank are evaluated from left to right:
+
+```c
+// The difference between the channels on the left, and their ring modulation on the right.
+out[0] = in[0] * 0.5 - in[1] * 0.5;
+out[1] = in[0] * in[1] * 0.8;
+```
+
+Parentheses group what has to be computed first, and a minus sign in front of a value negates it:
+
+```c
+// Mono on the left, and the input upside down on the right.
+out[0] = (in[0] + in[1]) * 0.5;
+out[1] = -in[0];
+```
+
+Division always keeps the fraction, so `1 / 2` is `0.5`. Dividing by zero is not an error: it gives an infinity, or NaN ("not a number") for `0 / 0`. These spread to whatever is computed from them. If one reaches an output, the [sound is muted](app.md#loud-output).
+
+A statement can have up to 1000 operators, counting minus signs and pairs of parentheses or brackets. Calls, objects and functions that are deeply nested in each other reach this limit earlier.
+
+## Variables
+
+<!-- search: let, const, var -->
+
+A variable holds a value under a name. [`let`](reference.md#let) declares one that further statements can assign again:
+
+```c
+let mono = (in[0] + in[1]) * 0.5;
+let side = in[0] - mono;
+side *= 2;
+
+// Twice the stereo width.
+out[0] = mono + side;
+out[1] = mono - side;
+```
+
+With [`const`](reference.md#const), it cannot be assigned again:
+
+```c
+const gain = 0.5;
+const quiet = in[0] * gain;
+out[0] = quiet;
+```
+
+Only the name is fixed, not the value: `quiet` is different for every sample. Use `const` for everything that is assigned once, so that a later statement cannot change it by mistake, and `let` for what is computed in several steps.
+
+Variables are computed anew for every sample and keep nothing from one sample to the next. To keep a value, write it to a [zbuf](#zbufs) or a [delay](#delays). To know how long ago something happened, use a [timer](#timers).
+
+### Changing a value
+
+<!-- search: +=, -=, *=, /=, ++, increment, decrement, overtones -->
+
+`+=`, `-=`, `*=` and `/=` compute the new value of a `let` variable from its old one: `side *= 2;` is short for `side = side * 2;`. Everything after the operator is computed first, so `a *= b + 1;` means `a = a * (b + 1);`.
+
+`i++;` and `i--;` are short for `i += 1;` and `i -= 1;`. They give no value, so they can only be statements of their own: `x = i++ * 2;` is an error. To subtract a negative value, put a space between the signs, as in `a - -b`.
+
+All of these also work on an output, although it cannot be read in any other way. `out[0] += x;` adds `x` to what the patch has assigned to `out[0]` so far in this sample, starting from 0. This way, a sound can be put together in several steps:
+
+```c
+// The input with its square and its cube, which add overtones.
+let power = in[0];
+out[0] += power * 0.5;
+power *= in[0];
+out[0] += power * 0.3;
+power *= in[0];
+out[0] += power * 0.2;
+```
+
+### Names
+
+<!-- search: identifiers, reserved -->
+
+A variable has to be declared before the statements that use it, and only once. Names consist of letters, digits and underscores, and cannot start with a digit. Upper and lower case differ. The names in the [reference](reference.md) are taken by the language. A patch can have up to 10000 variables, whichever way they are declared.
+
+## Built-in functions
+
+<!-- search: call, math -->
+
+A function computes a value from those in its parentheses, which are separated by commas. A call is a value itself, so it can be a part of an expression, or stand inside another call:
+
+```c
+// The root of the input without its sign on the left, and the input rounded to steps of 0.1 on the right.
+out[0] = sqrt(abs(in[0])) * 0.5;
+out[1] = floor(in[1] * 10 + 0.5) / 10;
+```
+
+[`abs`](reference.md#abs) and [`sqrt`](reference.md#sqrt) take one value. Others take more, such as [`min`](reference.md#min) with two and [`clamp`](reference.md#clamp) with three. The reference describes all of them, sorted by what they are for: [times and frequencies](reference.md#times-and-frequencies), [waves](reference.md#waves), [mixing and envelopes](reference.md#mixing-and-envelopes), [limits](reference.md#limits), [rounding and signs](reference.md#rounding-and-signs), and [powers and logarithms](reference.md#powers-and-logarithms).
+
+A call on its own, such as `abs(in[0]);`, would have no effect, and is an error.
+
+A patch can also declare [functions of its own](#your-own-functions).
+
+## Params
+
+<!-- search: parameters, knobs, sliders, controls -->
+
+A param is a value that can be changed from outside while the patch plays. Most are numbers, and some [choose between names](#choices). For a number, [`createParam`](reference.md#createparam) takes the minimum, the maximum and the default:
+
+```c
+const gain = createParam(0, 1, 0.5);
+out[0] = in[0] * gain;
+```
+
+A param cannot be assigned. To compute something from it, declare another variable:
+
+```c
+const LIMIT = 2;
+const width = createParam(0, LIMIT, LIMIT / 2);
+
+const mono = (in[0] + in[1]) * 0.5;
+const side = (in[0] - in[1]) * 0.5 * width;
+out[0] = mono + side;
+out[1] = mono - side;
+```
+
+The page shows a [knob](app.md#knobs-and-menus) for each of these params.
+
+A change applies at once, without smoothing. Such a jump can be heard: changing a gain while a sound plays may crackle.
+
+### The travel of a knob
+
+<!-- search: mid, logarithmic, scale, skew, slider -->
+
+Halfway along its travel, a knob stands at the center of its range. From 1 to 100 that is 50.5, and the way from 1 to 2, which doubles a level, only takes a hundredth of the travel. The [option](#options) `mid` puts another value in the middle, so that the low values get more room:
+
+```c
+const drive = createParam(1, 100, 10, { mid: 10 });
+out[0] = tanh(in[0] * drive) * 0.5;
+```
+
+The knob follows a smooth curve from the minimum over `mid` to the maximum. If the minimum is above 0, the square root of `minimum * maximum` in the middle, as here, makes equal turns multiply the value by equal factors. This suits frequencies and times as well. A `mid` above the center gives the high values more room instead.
+
+The curve only changes how the knob turns. The patch always reads the value that the field shows.
+
+### Steps
+
+<!-- search: integer, quantize, bit crusher -->
+
+Some values only make sense in steps, like a number of semitones or of repeats. The option `step` sets the distance between them:
+
+```c
+// Reduces the resolution of the input to a few levels.
+const levels = createParam(1, 16, 4, { step: 1 });
+out[0] = floor(in[0] * levels + 0.5) / levels;
+```
+
+The param then never has a value in between, so the patch can rely on it: with steps of 1 from 1, `levels` is always a whole number, and `levels == 4` holds when the field shows 4.
+
+`step` and `mid` can be used together, as in `{ mid: 640, step: 10 }`.
+
+## Zbufs
+
+<!-- search: unit delay, z-1, state, history, memory, high-pass, highpass -->
+
+A zbuf keeps one value from each sample to the next. This makes it a delay of one sample, the building block of filters. [`createZbuf`](reference.md#createzbuf) creates one:
+
+```c
+const z = createZbuf();
+
+// The difference to the previous sample, which removes low frequencies.
+out[0] = in[0] - z.read();
+z.write(in[0]);
+```
+
+`z.read()` gives the value of the previous sample, and `z.write(in[0]);` stores one for the next. The order of the two makes no difference, so this patch does the same:
+
+```c
+const z = createZbuf();
+z.write(in[0]);
+out[0] = in[0] - z.read();
+```
+
+This is why a zbuf is not a variable. `=` takes effect immediately, so the order of assignments matters. `write` takes effect on the next sample, so it can be placed wherever the value is ready, and zbufs can feed each other without one of them being a sample late. Only the value that is written depends on the place: it is computed there, from what the variables hold at that point.
+
+### The initial value
+
+<!-- search: default, start -->
+
+On the first sample there is no previous one, so `read` gives an initial value. That is 0, unless `createZbuf` is given another one. Some patches only work with that:
+
+```c
+// Fades the input out, from full level to silence.
+const level = createZbuf(1);
+out[0] = in[0] * level.read();
+level.write(level.read() * 0.9999);
+```
+
+Started at 0, `level` would stay there, because 0 times anything is 0.
+
+### Feedback
+
+<!-- search: recursion, IIR, smoothing -->
+
+A value that is computed from `z.read()` and written back to `z` goes round in a loop, so each output depends on all the input before it. This patch smooths the input, more so with more feedback:
+
+```c
+const feedback = createParam(0, 0.99, 0.9);
+const z = createZbuf();
+
+const y = in[0] * (1 - feedback) + z.read() * feedback;
+z.write(y);
+out[0] = y;
+```
+
+This is a first filter. The [lowpass](recipes.md#lowpass) is the same one, with a cutoff in Hz.
+
+Feedback is powerful, and easy to get wrong:
+
+- If more comes back than went in, the signal grows without end. Here, this would take a `feedback` above 1 or below -1. The output becomes too loud within moments and is [muted](app.md#loud-output).
+- Below 1 it can still get loud. Without the factor `1 - feedback`, the patch would raise low frequencies by up to 100 times.
+- An infinity or NaN that gets into the loop usually stays there, even if the input and the params are fine again. The zbuf has to start over to get rid of it, which happens with Unmute or when a [changed patch](app.md#compiling) is compiled.
+
+### Tiny values
+
+<!-- search: denormals, subnormals -->
+
+After the input falls silent, feedback goes on with smaller and smaller values. Processors compute very slowly with the tiniest of them, called denormals, which can cause dropouts. [`write`](reference.md#createzbuf) therefore stores 0 in their place.
+
+## Conditions
+
+<!-- search: boolean, true, false, gate -->
+
+A condition tells whether something holds. It is a number like any other: 1 if it holds, and 0 if not. Multiplying by it therefore switches a signal on and off:
+
+```c
+// A simple gate, which silences everything up to the threshold.
+const threshold = createParam(0, 1, 0.05);
+out[0] = in[0] * (abs(in[0]) > threshold);
+```
+
+Any value can be a condition, not just a comparison like this one. 0 and `-0` do not hold, and everything else does, even NaN.
+
+### Comparisons
+
+<!-- search: <, <=, >, >=, ==, !=, equal, greater, less, boolean -->
+
+`<`, `<=`, `>` and `>=` compare two values by size. `==` tells whether they are equal, and `!=` whether they differ.
+
+In an expression, comparisons come after `+` and `-`, with `==` and `!=` after the other four. This is why the one in the gate above has parentheses.
+
+`==` holds for exactly equal values only, and computed ones are often off by a tiny amount: `0.1 + 0.2 == 0.3` gives 0. NaN is not equal to anything, not even to itself, so every comparison with it gives 0, except for `!=`, which gives 1. `-0` and `0` are equal. Both operators also compare [symbols](#symbols).
+
+Comparisons cannot be chained. `0 < x < 1` would not check whether `x` lies between 0 and 1: it would compare the result of `0 < x`, which is 1 or 0, with 1. Write `0 < x && x < 1` instead.
+
+### Combining conditions
+
+<!-- search: &&, ||, !, and, or, not, boolean, logic -->
+
+`&&` gives 1 if both of its sides hold, and `||` if at least one does. Otherwise they give 0:
+
+```c
+// 1 where the input is positive, but not above 0.5.
+out[0] = in[0] > 0 && in[0] <= 0.5;
+
+// 1 where either channel is loud.
+out[1] = abs(in[0]) > 0.5 || abs(in[1]) > 0.5;
+```
+
+They come after the comparisons, with `&&` before `||`, so `a || b && c` means `a || (b && c)`.
+
+`!` in front of a condition inverts it, giving 1 if it does not hold and 0 if it does. Like a minus sign, it applies only to the value right after it, so more than that needs parentheses:
+
+```c
+// The input, except where both channels are positive.
+out[0] = in[0] * !(in[0] > 0 && in[1] > 0);
+```
+
+### Choosing between two values
+
+<!-- search: ?, :, if, else, ternary, conditional, switch, branch -->
+
+`condition ? a : b` gives `a` if the condition holds, and `b` if not:
+
+```c
+// Turns the input into a square wave.
+out[0] = (in[0] > 0 ? 1 : -1) * 0.2;
+```
+
+`?` and `:` come after all other operators, so the parentheses are necessary here too. Without them, only `-1` would be multiplied by 0.2. Several conditions in a row need none, and the first one that holds decides:
+
+```c
+// Only three levels are left of the input.
+out[0] = in[0] > 0.3 ? 0.5 : in[0] < -0.3 ? -0.5 : 0;
+```
+
+Both values are computed, so choosing the simpler one saves no time. The other one has no effect on the result, even if it is an infinity or NaN. This makes it safe to exclude a division by zero:
+
+```c
+const amount = createParam(0, 10, 1);
+out[0] = in[0] * (amount == 0 ? 1 : sin(amount) / amount);
+```
+
+The two values are numbers. If the condition is a [constant expression](#constant-expressions), they can also be two [symbols](#symbols), two [objects](#objects) or two [lists](#lists). If it only compares symbols, or comes from the [counter of a loop](#the-counter), the value that is not chosen is [left out](#symbols) of the patch.
+
+## Times
+
+<!-- search: milliseconds, seconds, sample rate, fade -->
+
+A patch runs once per sample, so it measures time in samples. How long a sample takes depends on the [sample rate](reference.md#samplerate), which is not the same on every device. [Conversions](reference.md#times-and-frequencies) such as [`msToSamples`](reference.md#mstosamples) let a patch use milliseconds or seconds instead, which last equally long at any sample rate:
+
+```c
+// Fades the input in.
+const ms = createParam(1, 5000, 2000);
+const level = createZbuf();
+level.write(min(level.read() + 1 / msToSamples(ms), 1));
+out[0] = in[0] * level.read();
+```
+
+The fade takes `msToSamples(ms)` samples, so each of them adds that fraction of the full level. `level` is a [zbuf](#zbufs), which keeps it from one sample to the next.
+
+## Frequencies
+
+<!-- search: Hz, pitch, phase, radians, sample rate -->
+
+Oscillators and filters need to know how far a wave gets from one sample to the next. That is its frequency divided by the sample rate: at 48000 Hz, a 480 Hz wave gets through a hundredth of its period with every sample. There are two ways to measure it:
+
+- In periods, with [`hzToPhase`](reference.md#hztophase). This suits a phase that runs from 0 to 1, as [oscillators](recipes.md#sine) do.
+- In radians, of which a full period has 2π, with [`hzToRadians`](reference.md#hztoradians). The formulas of filters use these, as in a [lowpass](recipes.md#lowpass).
+
+[`hzToSamples`](reference.md#hztosamples) looks at it the other way round, and tells how many samples a whole period takes.
+
+## Delays
+
+<!-- search: echo, delay line, buffer, tap -->
+
+A delay keeps the values of many samples, so a patch can read what was written a while ago. [`createDelay`](reference.md#createdelay) creates one. It takes the longest time that can be read, in samples. Here, that is one second:
+
+```c
+// Adds a single echo.
+const ms = createParam(10, 1000, 300);
+const echo = createDelay(secToSamples(1));
+echo.write(in[0]);
+out[0] = (in[0] + echo.read(msToSamples(ms))) * 0.5;
+```
+
+`echo.read(msToSamples(ms))` gives what was written that many samples ago, and silence until then.
+
+`write` takes effect at the end of the sample, as that of a [zbuf](#zbufs) does, so its place makes no difference here either. A time of 1 therefore gives the value of the previous sample, which makes such a delay the same as a zbuf.
+
+A delay can be read more than once, at different times, as in a [ping-pong echo](recipes.md#ping-pong-echo). For an [echo that repeats](recipes.md#echo), a part of what it gives is written to it again.
+
+### Changing times
+
+<!-- search: modulation, interpolation, vibrato, Doppler -->
+
+A time that changes gradually also changes the pitch, because it plays what the delay holds faster or slower than it was written. A [chorus](recipes.md#chorus) uses this.
+
+Such times are rarely whole numbers of samples. [`read`](reference.md#createdelay) interpolates between the two nearest ones, so the sound glides. With whole numbers only, it would jump from one sample to the next, which is heard as noise. Interpolation has a side effect: it makes the highest frequencies quieter, most of all halfway between two samples.
+
+A time that jumps, such as that of an echo when its knob is turned, can be heard as a crackle, like any other [param](#params).
+
+## Timers
+
+<!-- search: clock, counter -->
+
+A timer tells how long ago something happened, in samples. [`createTimer`](reference.md#createtimer) creates one:
+
+```c
+// Whenever the input rises above 0.5, lets it through for 50 ms.
+const timer = createTimer();
+timer.restart(in[0] > 0.5);
+out[0] = in[0] * (timer.read() < msToSamples(50));
+```
+
+`timer.restart(condition);` starts the timer again, and `timer.read()` gives the time since then. As with a [zbuf](#zbufs), the order of the two makes no difference.
+
+### Triggers
+
+<!-- search: events, edge, clock -->
+
+What restarts a timer is a trigger: the moment when a [condition](#conditions) that did not hold begins to hold. There is nothing special to create for it. How long it goes on to hold does not matter. It has to stop holding before it can trigger again.
+
+Any condition can be a trigger, so one that looks at a slow phase makes a steady [clock](recipes.md#clock), and one that looks at the level of the input [reacts to a sound](recipes.md#trigger-from-the-input). What follows a trigger is often an [envelope](recipes.md#envelopes).
+
+`timer.read() == 0` holds for a single sample after each trigger. This helps to do something once, such as [keeping a value](recipes.md#sample-and-hold).
+
+## Your own functions
+
+<!-- search: fn, define, subroutine, macro -->
+
+Often the same few statements are needed more than once, such as a filter for each channel. A function gives them a name, so that they are written only once. [`fn`](reference.md#fn) declares one:
+
+```c
+fn lowpass(x, cutoff) {
+  const last = createZbuf();
+  const y = lerp(last.read(), x, 1 - exp(-hzToRadians(cutoff)));
+  last.write(y);
+  return y;
+}
+
+const cutoff = createParam(50, 5000, 800, { mid: 500 });
+out[0] = lowpass(in[0], cutoff);
+out[1] = lowpass(in[1], cutoff * 2);
+```
+
+`x` and `cutoff` are the arguments, which stand for the values that a call gives in the same order. The statements in the braces are those of the [lowpass](recipes.md#lowpass), with the more exact formula. [`return`](reference.md#return) ends them with the value of the call.
+
+The result is the same as if the statements stood in the place of each call, down to the last digit. A function therefore makes a patch shorter, but not faster: two calls take twice as long to compute as one.
+
+### Memory of a function
+
+<!-- search: state, instances, static -->
+
+Each call in the code has its own [zbufs](#zbufs), [delays](#delays) and [timers](#timers), and keeps them from one sample to the next. The two calls above are two filters that know nothing of each other. The same goes for calls within functions, so this one contains two filters, and the patch four:
+
+```c
+fn lowpass(x, cutoff) {
+  const last = createZbuf();
+  const y = lerp(last.read(), x, 1 - exp(-hzToRadians(cutoff)));
+  last.write(y);
+  return y;
+}
+
+// Turns down what is above the cutoff twice as steeply.
+fn steep(x, cutoff) {
+  return lowpass(lowpass(x, cutoff), cutoff);
+}
+
+const cutoff = createParam(50, 5000, 800, { mid: 500 });
+out[0] = steep(in[0], cutoff);
+out[1] = steep(in[1], cutoff);
+```
+
+Every call runs on every sample, also on the side of [`?` and `:`](#choosing-between-two-values) that is not chosen, and after `&&` and `||`. A filter or an envelope there goes on in the background, and is up to date once its side is chosen. A side that can never be chosen, because of the [symbols](#symbols) that the condition compares or the [pass of a loop](#the-counter) that it stands in, is left out.
+
+The maximum of a delay can come from an argument, as long as it is [fixed](#fixed-values) in each call:
+
+```c
+fn echo(x, ms, maxMs) {
+  const line = createDelay(msToSamples(maxMs));
+  const delayed = line.read(msToSamples(ms));
+  line.write(x + delayed * 0.5);
+  return delayed;
+}
+
+const ms = createParam(10, 500, 300);
+out[0] = in[0] * 0.5 + echo(in[0], ms, 500) * 0.4;
+out[1] = in[1] * 0.5 + echo(in[1], ms * 2, 1000) * 0.4;
+```
+
+### What a function can use
+
+<!-- search: scope, globals -->
+
+Besides its arguments, a function can read the [params](#params) and the variables declared with `const` that stand above it:
+
+```c
+const drive = createParam(1, 20, 4);
+const LEVEL = 0.5;
+
+fn saturate(x) {
+  return tanh(x * drive) * LEVEL;
+}
+
+out[0] = saturate(in[0]);
+out[1] = saturate(in[1]);
+```
+
+It cannot use `in`, `out`, or the `let` variables, zbufs, delays and timers of the patch. Whatever else it needs has to be passed in, and all that it does is to return a value. So a call shows everything that goes in and comes out.
+
+The arguments and variables of a function exist only inside of it. They can have the same names as others in the patch, so a function can be copied from one patch to another. Inside, such a name stands for that of the function.
+
+### Functions that call others
+
+<!-- search: nesting, recursion, limits, size -->
+
+A function can call those declared above it, but never itself, not even through others or through a function that it is given.
+
+Functions that call others several times can make a patch very large with a few lines of code: if each of ten functions calls the one before it twice, the last one contains the first 512 times. From a certain size on, long after such a patch has become too heavy to play, the compiler reports an error. [Loops](#loops) with many passes can get there too.
+
+## Objects
+
+<!-- search: struct, record, members, fields, braces -->
+
+An object holds several values, each under a name of its own. A function returns one value, so an object lets it return several at once:
+
+```c
+// Splits a signal into what is below and what is above a frequency.
+fn split(x, cutoff) {
+  const last = createZbuf();
+  const low = lerp(last.read(), x, 1 - exp(-hzToRadians(cutoff)));
+  last.write(low);
+  return { low, high: x - low };
+}
+
+const cutoff = createParam(50, 5000, 800, { mid: 500 });
+const bands = split(in[0], cutoff);
+out[0] = bands.low;
+out[1] = bands.high;
+```
+
+The braces enclose the members of the object, separated by commas. `high: x - low` gives the member `high` a value, and `low` on its own is short for `low: low`. A dot reads a member, as in `bands.low`. What is not needed can be left unread.
+
+A member can be any number, whether it is constant or different for every sample, a [symbol](#symbols), a [function](#functions-as-values), a [list](#lists) or another object:
+
+```c
+const LEVELS = {
+  left: { low: 1, high: 0.2 },
+  right: { low: 0.2, high: 1 },
+};
+
+out[0] = in[0] * LEVELS.left.low + in[1] * LEVELS.left.high;
+out[1] = in[0] * LEVELS.right.low + in[1] * LEVELS.right.high;
+```
+
+- An object never changes. Its members keep the values that they had when it was created, and none can be added or assigned later. So it can only be declared with `const`, not with `let`.
+- It is not a number itself. To compute something or to assign an output, use its members.
+- A member can have any name except for `let`, `const`, `fn`, `return` and `for`, also one that is otherwise taken by the language, such as `min`.
+- A [zbuf](#zbufs), a [delay](#delays) or a [timer](#timers) cannot be a member, only a value that it reads.
+- Objects cost nothing while a patch plays. The compiler takes them apart, and the result is the same, down to the last digit, as with a variable for each member.
+
+Names in braces declare a variable for each member that is needed:
+
+```c
+fn rotate(x, y, angle) {
+  return { x: x * cos(angle) - y * sin(angle), y: x * sin(angle) + y * cos(angle) };
+}
+
+// Turns the stereo image.
+const angle = createParam(-1, 1, 0);
+const { x, y } = rotate(in[0], in[1], angle);
+out[0] = x * 0.7;
+out[1] = y * 0.7;
+```
+
+This is the same as `const x = result.x;` and `const y = result.y;` for a single `result` of the call. It works with `let` too, if the members are numbers.
+
+### Objects as arguments
+
+A function can also take an object, and read its members:
+
+```c
+fn mix(levels, a, b) {
+  return a * levels.dry + b * levels.wet;
+}
+
+const drive = createParam(1, 20, 8);
+const LEVELS = { dry: 0.6, wet: 0.2 };
+out[0] = mix(LEVELS, in[0], tanh(in[0] * drive));
+out[1] = mix(LEVELS, in[1], tanh(in[1] * drive));
+```
+
+How the function uses an argument decides whether a call has to pass in a number, an object, a [symbol](#symbols), a [function](#functions-as-values) or a [list](#lists), and which members an object needs. It can have others too.
+
+### Options
+
+<!-- search: named arguments, optional, default -->
+
+In a call like `echo(in[0], 300, 0.5)`, nothing tells what the numbers are for. With braces around some of the arguments, a call gives their names along with the values, and those with a default can be left out:
+
+```c
+fn echo(x, { ms, feedback = 0.5 }) {
+  const line = createDelay(secToSamples(1));
+  const delayed = line.read(msToSamples(ms));
+  line.write(x + delayed * feedback);
+  return delayed;
+}
+
+out[0] = in[0] * 0.5 + echo(in[0], { ms: 300 }) * 0.4;
+out[1] = in[1] * 0.5 + echo(in[1], { feedback: 0.8, ms: 200 }) * 0.4;
+```
+
+- The call passes in an object, so the order does not matter, and a variable that holds an object works too. Inside of the function, each option is an argument of its own.
+- `ms` has no default, so every call has to give it. If all options have one, the whole object can be left out at the end of a call.
+- An option that the function does not have is an error, so a misspelled name cannot go unnoticed.
+- A default can be anything that could stand at the start of the function: a number, an object, a [symbol](#symbols), a [function](#functions-as-values), a [list](#lists), or an expression with the arguments before it, as in `{ ms, maxMs = ms * 2 }`. It is only computed for the calls that leave the option out.
+
+## Symbols
+
+<!-- search: strings, enum, quotes, text, filter types -->
+
+A symbol is a name in quotes, such as `'lowpass'`. It stands for nothing but itself, and is there to be compared. It names the [choices](#choices) of a param, and as an [option](#options), it can tell a function in words what to do:
+
+```c
+fn filter(x, { type = 'lowpass', cutoff }) {
+  const last = createZbuf();
+  const low = lerp(last.read(), x, 1 - exp(-hzToRadians(cutoff)));
+  last.write(low);
+  return type == 'lowpass' ? low : x - low;
+}
+
+out[0] = filter(in[0], { cutoff: 800 });
+out[1] = filter(in[1], { type: 'highpass', cutoff: 800 });
+```
+
+`==` gives 1 if two symbols are the same and 0 if not, and `!=` the opposite. Nothing else can be done with them: a symbol is not a number, and cannot be changed or put together from others.
+
+- A [param with choices](#choices) can take the place of a symbol in a comparison. Its choice can change while the patch plays, so the result is not constant then, and two such params cannot be compared with each other.
+- A symbol can be held by a `const`, be a member of an [object](#objects), and be passed to a function and returned by one. It never changes, so a variable declared with `let` or a [zbuf](#zbufs) cannot hold one.
+- Symbols only exist while the patch is compiled. A comparison of two is a [constant expression](#constant-expressions), and costs nothing while the patch plays.
+- If the condition before `?` consists of nothing but such comparisons, only the side that is chosen gets into the patch. So a function can have many types, and each call only takes the time for its own. This does not apply to what is computed in a variable before, like `low` here.
+- A function does not know which symbols it is meant for, so a misspelled one is not an error. Here, everything but `'lowpass'` gives the high frequencies.
+- Single and double quotes mean the same. Between them can be any characters except for quotes, backslashes and tabs, also spaces if they are not at the start or the end: `'band pass'`. Upper and lower case differ.
+
+### Choices
+
+<!-- search: options, menu, dropdown, enum -->
+
+Some params choose between a few things that have names, such as the shapes of a wave. With `choices`, `createParam` takes these names instead of a range:
+
+```c
+const wave = createParam({ choices: ['sine', 'saw', 'square'], default: 'saw' });
+const phase = createZbuf();
+phase.write(fract(phase.read() + hzToPhase(220)));
+
+const sine = sin(2 * pi * phase.read());
+const saw = phase.read() * 2 - 1;
+const square = phase.read() < 0.5 ? 1 : -1;
+out[0] = (wave == 'saw' ? saw : wave == 'square' ? square : sine) * 0.2;
+```
+
+The page shows a [menu](app.md#knobs-and-menus) with the names. In the patch, they are [symbols](#symbols), and all that can be done with such a param is to compare it with one of them, using `==` or `!=`. A name that is not among the choices is an error there, so a misspelled one cannot go unnoticed.
+
+A param with choices can also be passed to a function that compares its argument with symbols, such as the [filter](#symbols) above. Every name that the function compares it with then has to be among the choices.
+
+## Lists
+
+<!-- search: arrays, items, length, index, [] -->
+
+A list holds several values in a fixed order. Square brackets enclose its items, separated by commas, and an index in brackets reads one of them. The first item has the index 0:
+
+```c
+// A chord of three notes, tuned in whole ratios.
+const ratios = [1, 5 / 4, 3 / 2];
+
+fn tone(hz) {
+  const phase = createZbuf();
+  phase.write(fract(phase.read() + hzToPhase(hz)));
+  return sin(2 * pi * phase.read());
+}
+
+const root = createParam(50, 500, 220);
+const sum = tone(root * ratios[0]) + tone(root * ratios[1]) + tone(root * ratios[2]);
+out[0] = sum / ratios.length * 0.3;
+```
+
+`ratios.length` is the number of items, so the last one has the index `ratios.length - 1`.
+
+- An item can be any number, whether it is constant or different for every sample, a [symbol](#symbols), an [object](#objects), a [function](#functions-as-values) or another list. `shapes[0](x)` calls a function in a list, and `bands[1].low` reads a member of an object in one.
+- A [zbuf](#zbufs), a [delay](#delays) or a [timer](#timers) cannot be an item, only a value that it reads.
+- The index has to be a [constant expression](#constant-expressions). It cannot come from a param or a signal, so a list is not a table to play from. An index that the list does not have is an error.
+- Like an object, a list never changes: its items keep the values that they had when it was created, and none can be added, removed or assigned. It can only be declared with `const`, and costs nothing while a patch plays.
+- A list can be passed to a function and returned by one, and be an [option](#options) or a member of an object.
+- To do something with every item, go through the list with a [loop](#loops).
+
+## Loops
+
+<!-- search: for, while, repeat, iterate, break, continue -->
+
+A loop repeats statements. [`for`](reference.md#for) goes through the items of a [list](#lists), one after the other:
+
+```c
+// Echoes after three different times.
+const echo = createDelay(msToSamples(500));
+echo.write(in[0]);
+
+let sum = in[0];
+for (const ms of [120, 310, 500]) {
+  sum += echo.read(msToSamples(ms));
+}
+out[0] = sum / 4;
+```
+
+The statements in the braces are the body of the loop. A single one needs no braces. Each time they are repeated is a pass. In the first one, `ms` is 120, in the second one 310, and so on. All passes happen within the same sample, so after the loop, `sum` is complete.
+
+The other form counts, here through the index of each item:
+
+```c
+const freqs = [220, 410, 660, 930];
+const time = createZbuf();
+time.write(time.read() + 1);
+
+// Sine waves, each quieter than the one before.
+for (let i = 0; i < freqs.length; i++) {
+  out[0] += sin(hzToRadians(freqs[i]) * time.read()) * 0.2 / (i + 1);
+}
+```
+
+The header reads: start with `i` at 0, go on as long as `i` is less than the length, and add 1 after each pass. Loops can also count [down or in larger steps](reference.md#for).
+
+The compiler writes the body out, once for every pass. The result is the same as if you had done so yourself, down to the last digit. A loop therefore makes a patch shorter, but not faster: four passes take four times as long to compute as one.
+
+### Memory of a pass
+
+<!-- search: state, instances, series, parallel -->
+
+Each pass has its own [zbufs](#zbufs), [delays](#delays) and [timers](#timers), and keeps them from one sample to the next. They belong to the pass, whether they are created in the body or in a [function that it calls](#memory-of-a-function). That makes the filters in a [bank of resonators](recipes.md#bank-of-resonators) separate ones, side by side. When each pass goes on with the result of the one before it, they are in series instead, as in a [steep lowpass](recipes.md#steep-lowpass).
+
+What is declared in the body exists only there, and anew in each pass. To carry a value from one pass to the next, declare it with `let` above the loop, like `sum` in the first example. A zbuf cannot do this, because what is written to it arrives on the next sample. One that stands above the loop can be read in every pass, but not written, because only [one statement](reference.md#createzbuf) can do that, and several passes count as several statements.
+
+### The counter
+
+<!-- search: index, iterator -->
+
+The counter of a loop, such as `i`, is a [constant expression](#constant-expressions). It can select a channel or an item, and set the length of a delay:
+
+```c
+// Echoes that alternate between left and right, each quieter than the one before.
+for (let i = 0; i < 4; i++) {
+  const line = createDelay(secToSamples(0.2 * (i + 1)));
+  line.write(in[0]);
+  out[wrap(i, 0, 2)] += line.read(secToSamples(0.2 * (i + 1))) * 0.5 / (i + 1);
+}
+```
+
+If a condition before `?` is known because of the counter, or of the length of a list, only the side that is chosen gets into the patch. What the other one could not do in this pass is no error. So the first pass can be an exception:
+
+```c
+const levels = [0.5, 0.3, 0.1];
+let difference = 0;
+for (let i = 0; i < levels.length; i++) {
+  // There is no item before the first one.
+  difference += i == 0 ? 0 : levels[i - 1] - levels[i];
+}
+out[0] = in[0] * difference;
+```
+
+### The number of passes
+
+<!-- search: count, limits -->
+
+How often a loop repeats has to be known while compiling. Where it starts and ends, and the list that it goes through, therefore cannot depend on a [param](#params) or a signal. To let a param decide how much is heard, repeat up to the maximum, and choose within the body:
+
+```c
+// Adds up to eight harmonics.
+const count = createParam(1, 8, 4, { step: 1 });
+const phase = createZbuf();
+phase.write(fract(phase.read() + hzToPhase(110)));
+for (let i = 1; i <= 8; i++) {
+  out[0] += i <= count ? sin(2 * pi * phase.read() * i) * 0.2 / i : 0;
+}
+```
+
+In a function, the number can come from an argument, if it is constant in each call:
+
+```c
+// Folds the peaks back, again and again.
+fn fold(x, count) {
+  let y = x;
+  for (let i = 0; i < count; i++) y = sin(y * 2);
+  return y;
+}
+
+out[0] = fold(in[0], 2) * 0.5;
+out[1] = fold(in[1], 6) * 0.5;
+```
+
+A loop can also have no passes at all, for example if a list is empty, and does nothing then.
+
+Loops can stand inside each other, and the numbers of their passes multiply. They count towards the [size of a patch](#functions-that-call-others), so an extremely long loop is an error.
+
+## Functions as values
+
+<!-- search: higher-order, callback, first-class -->
+
+Some functions are the same except for one step in the middle. That step can be an argument too, because a function can be passed to another one like a number. Its name without parentheses stands for the function itself:
+
+```c
+fn drive(x) {
+  return tanh(x * 4);
+}
+
+// Mixes a signal with what an effect makes of it.
+fn wetDry(x, effect, mix) {
+  return lerp(x, effect(x), mix);
+}
+
+const mix = createParam(0, 1, 0.5);
+out[0] = wetDry(in[0], drive, mix);
+out[1] = wetDry(in[1], sin, mix);
+```
+
+Inside of `wetDry`, `effect` is another name for the function that the call passes in. That can be one of the patch, like `drive`, or a built-in one, like [`sin`](reference.md#sin). `wetDry` works with any function that takes one value.
+
+A function can also get another name with `const`, be an [option](#options) or its default, and be a member of an [object](#objects), which keeps those together that belong together:
+
+```c
+fn fold(x) {
+  return sin(x * 5);
+}
+
+fn distort(x, { gain = 1, shape = tanh }) {
+  return shape(x * gain) * 0.5;
+}
+
+const shapes = { soft: tanh, fold };
+const favorite = shapes.fold;
+
+out[0] = distort(in[0], { gain: 4 }) + shapes.soft(in[1]) * 0.2;
+out[1] = distort(in[1], { shape: favorite });
+```
+
+The result is the same, down to the last digit, as with the body of the function in the place of the call, and costs nothing extra.
+
+Passing a function does not share its [memory](#memory-of-a-function). As always, each call in the code has its own, also where the function goes by another name:
+
+```c
+fn smooth(x) {
+  const last = createZbuf();
+  const y = lerp(last.read(), x, 0.1);
+  last.write(y);
+  return y;
+}
+
+// Two filters, one after the other, and not one that runs twice as fast.
+fn twice(f, x) {
+  return f(f(x));
+}
+
+out[0] = twice(smooth, in[0]);
+out[1] = twice(tanh, in[1]);
+```
+
+### Functions without a name
+
+<!-- search: anonymous, lambda, closure -->
+
+A function that is only needed in one place can be written right there, without a name. If it only returns a value, `=>` makes it short:
+
+```c
+fn wetDry(x, effect, mix) {
+  return lerp(x, effect(x), mix);
+}
+
+const limit = createParam(0.1, 1, 0.4);
+
+out[0] = wetDry(in[0], fn(x) => clamp(x * 4, -limit, limit), 0.5);
+out[1] = wetDry(in[1], fn(x) {
+  const last = createZbuf();
+  last.write(x);
+  return x - last.read();
+}, 0.5);
+```
+
+The first one reads the param `limit`. Such a function can use [the same as any other](#what-a-function-can-use), and within another function also the arguments and the `const` variables of that. This gives it values that the function which calls it knows nothing about: `wetDry` only passes in `x`.
+
+### Functions that make functions
+
+<!-- search: closure, currying, factory -->
+
+A function can return another one, which keeps the arguments that it reads. This way, a function can be prepared in one place and used in others:
+
+```c
+fn makeDrive(amount) {
+  return fn(x) => tanh(x * amount) / tanh(amount);
+}
+
+const warm = makeDrive(2);
+const harsh = makeDrive(20);
+
+out[0] = warm(in[0]) * 0.5;
+out[1] = harsh(in[1]) * 0.2;
+```
+
+`makeDrive(2)(in[0])` does the same without a variable.
+
+### Choosing between functions
+
+The compiler has to know which function each call means, because it puts its body there. So the choice cannot change while the patch plays: a variable declared with `let` or a [zbuf](#zbufs) cannot hold a function, and `?` and `:` can only choose between two if the condition is a [constant expression](#constant-expressions), such as a comparison of [symbols](#symbols). To switch with a param, choose between the results:
+
+```c
+const shape = createParam({ choices: ['soft', 'hard'] });
+const hard = fn(x) => clamp(x, -1, 1);
+const loud = in[0] * 4;
+out[0] = (shape == 'soft' ? tanh(loud) : hard(loud)) * 0.5;
+```
+
+Functions cannot be compared with each other either.
+
+## Constant expressions
+
+<!-- search: compile time -->
+
+A constant expression consists only of numbers, `pi`, comparisons of [symbols](#symbols), operators, parentheses, calls of [functions](#built-in-functions), [counters of loops](#the-counter) and names declared with `const` whose own value is a constant expression. A member of an [object](#objects) and an item of a [list](#lists) count by their own value, whatever the others are, and the length of a list is always constant. What a function is called with has to be constant too. [Your own functions](#your-own-functions) count as well, under [a few conditions](reference.md#fn). The compiler computes it once, with the same result as if the patch did.
+
+One is required where a value has to be known before the patch starts: for channels, for the values that [`createParam`](reference.md#createparam) takes and for the initial value of a zbuf. Here, they give the channels names:
+
+```c
+const LEFT = 0;
+const RIGHT = LEFT + 1;
+
+// Plays the right channel of the input on both sides.
+out[LEFT] = in[RIGHT];
+out[LEFT + 1] = in[RIGHT];
+```
+
+Not constant are inputs, variables declared with `let`, [params](#params), what a [zbuf](#zbufs), a [delay](#delays) or a [timer](#timers) reads, [`samplerate`](reference.md#samplerate) and the [conversions](reference.md#times-and-frequencies), which use it. Neither is a `const` that depends on an input, a param, a zbuf, a delay, a timer, `samplerate` or on a `let` variable, like `quiet` [above](#variables).
+
+### Fixed values
+
+The maximum of a [delay](#delays) does not have to be constant, only fixed once the patch starts. So it can also depend on [`samplerate`](reference.md#samplerate) and the [conversions](reference.md#times-and-frequencies), directly or through a `const` that is computed from nothing else, like `step` in the [ping-pong echo](recipes.md#ping-pong-echo). Everything else that is not constant is not fixed either.
+
+The compiler does not know the sample rate, so it cannot tell whether such a maximum is too long. That shows when the patch [starts](app.md#errors-and-warnings).

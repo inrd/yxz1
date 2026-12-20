@@ -19,10 +19,12 @@ export interface DocName {
   searchWords: readonly string[]
 }
 
-/** A section of the guide, or a part of one. */
+/** A section of a page about something else than single names, or a part of one. */
 export interface DocTopic {
   id: string
   title: string
+  /** The title of the page. */
+  page: string
   /** The title of the section that it is a part of. Null if it is a section itself. */
   section: string | null
   searchWords: readonly string[]
@@ -33,8 +35,8 @@ export interface DocIndex {
   topics: readonly DocTopic[]
 }
 
-/** Creates the index from the headings of both pages, in the order that they have there. */
-export function createDocIndex(reference: readonly DocHeading[], guide: readonly DocHeading[]): DocIndex {
+/** Creates the index from the headings of the reference and of the other pages, in the order that they have there. */
+export function createDocIndex(reference: readonly DocHeading[], pages: readonly (readonly DocHeading[])[]): DocIndex {
   const names: DocName[] = []
   let group = ''
   for (const { id, depth, title, usages, summary, searchWords } of reference) {
@@ -42,11 +44,12 @@ export function createDocIndex(reference: readonly DocHeading[], guide: readonly
     if (depth === 3) names.push({ id, name: title, kind: findKind(title), group, usages, description: summary, searchWords })
   }
   const topics: DocTopic[] = []
+  let page = ''
   let section = ''
-  for (const { id, depth, title, searchWords } of guide) {
-    if (depth === 1) continue
+  for (const { id, depth, title, searchWords } of pages.flat()) {
+    if (depth === 1) page = title
     if (depth === 2) section = title
-    topics.push({ id, title, section: depth === 2 ? null : section, searchWords })
+    if (depth > 1) topics.push({ id, title, page, section: depth === 2 ? null : section, searchWords })
   }
   return { names, topics }
 }
@@ -97,10 +100,12 @@ function rankName({ name, description, searchWords }: DocName, word: string): nu
 }
 
 function rankTopic({ title, searchWords }: DocTopic, word: string): number {
-  if (title.toLowerCase().startsWith(word)) return 0
-  if (searchWords.some((other) => other.toLowerCase() === word)) return 1
-  if (hasWord(title, word)) return 2
-  return searchWords.some((other) => hasWord(other, word)) ? 3 : Infinity
+  const lowerTitle = title.toLowerCase()
+  if (lowerTitle === word) return 0
+  if (lowerTitle.startsWith(word)) return 1
+  if (searchWords.some((other) => other.toLowerCase() === word)) return 2
+  if (hasWord(title, word)) return 3
+  return searchWords.some((other) => hasWord(other, word)) ? 4 : Infinity
 }
 
 /** Whether one of the words of a text starts with another text, which is in lower case. */

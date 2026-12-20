@@ -28,9 +28,20 @@ Chromium is the primary target.
 - `runtime/`: math approximations, shared ABI definitions, and how controls map to the values of params.
 - `engine/`: AudioWorklet processor, module host, routing, ring buffers. The hand-written patches in `engine/patches/` are for tests only.
 - `ui/`: editor, scopes, sample library, patch manager.
-- `docs/`: the language documentation. `guide.md` explains ideas and `reference.md` has an entry for each name of the language. State each fact in one of them, and link to it from the other. The tests compile every code block and check that no entry is missing. The app shows both in a panel, rendered at build time by the plugin in `scripts/markdown.ts`. The same plugin collects the data of the index of names: the first sentence of an entry is its description there, so it has to be short, and further search words stand below a heading in a comment, `<!-- search: ... -->`.
+- `docs/`: the documentation, which the app shows in a panel. See [Docs](#docs) for what belongs to which page. The plugin in `scripts/markdown.ts` renders it at build time. The same plugin collects the data of the index of names: the first sentence of an entry is its description there, so it has to be short, and further search words stand below a heading in a comment, `<!-- search: ... -->`.
 
 `compiler/` and `engine/` must not depend on `ui/`.
+
+## Docs
+
+Each page is a file and a tab of the panel, and each fact stands on one of them only. The others link to it.
+
+- `language.md` explains the ideas of the language, in the order in which one learns them: what a first filter needs comes first, and what only larger patches need comes last. Its examples are small, and show nothing but the idea.
+- `recipes.md` has complete patches for a purpose, such as a filter or an envelope. The title says what the patch makes. Below it are the patch and a few sentences about how it works and what to change, with links to the language for the rest.
+- `reference.md` has an entry for each name of the language, with its exact behavior and limits. The sections group the names by purpose, and the index shows these groups. Keep them small.
+- `app.md` describes everything around the code: compiling, errors, knobs, saved patches, and the protection of the output.
+
+The tests compile every code block without warnings, and check that no entry is missing and that every link leads to a heading. The links also have to work in the files themselves, as in `[zbuf](language.md#zbufs)`.
 
 ## Audio engine
 

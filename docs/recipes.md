@@ -1,0 +1,411 @@
+# Recipes
+
+Complete patches to start from, which can be used as they are. The text below each one says how it works and what to change, and the page about the [language](language.md) explains the rest.
+
+## Filters
+
+### Lowpass
+
+<!-- search: low-pass, one-pole, filter, LPF, cutoff, smoothing, RC -->
+
+This filter lets low frequencies pass and turns down those above the cutoff:
+
+```c
+const cutoff = createParam(20, 20000, 1000, { mid: 640 });
+const z = createZbuf();
+
+const w = hzToRadians(cutoff);
+const g = w / (1 + w);
+
+const y = z.read() + g * (in[0] - z.read());
+z.write(y);
+out[0] = y;
+```
+
+- `z` holds the previous output, so this is a filter with [feedback](language.md#feedback). Each sample, the output moves from there towards the input, by the fraction `g` of the distance. Slow changes of the input are followed, while fast ones are over before the output gets far.
+- `w` is the cutoff in [radians per sample](language.md#frequencies). From it, `g` becomes a fraction between 0 and 1: close to 0 for a low cutoff, where the output moves slowly, and larger for a higher one.
+- Because `g` is always below 1, the output never moves past the input, so this feedback cannot grow.
+
+At the cutoff, the output is about 3 dB quieter than the input, and above it the level falls by about 6 dB per octave. This is called a one-pole filter. Close to half the sample rate the curve deviates from this: with the cutoff at 20000 and a sample rate of 48000, the output is 4.7 dB quieter there, and higher frequencies fall off less.
+
+`w / (1 + w)` is a simple stand-in for `1 - exp(-w)`. With that, the distance shrinks exactly as fast as in the electronic circuit that this filter imitates, for which [`exp`](reference.md#exp) is the natural curve. For low cutoffs, the two are almost the same. The higher the cutoff, the more `1 - exp(-w)` lets through: in the case above, the output is only 1.2 dB quieter at the cutoff.
+
+To filter both channels, make the filter a [function](language.md#your-own-functions).
+
+### Steep lowpass
+
+<!-- search: low-pass, series, cascade, slope, four-pole, filter -->
+
+Four filters in a row, which turn down what is above the cutoff four times as steeply:
+
+```c
+fn lowpass(x, cutoff) {
+  const last = createZbuf();
+  const y = lerp(last.read(), x, 1 - exp(-hzToRadians(cutoff)));
+  last.write(y);
+  return y;
+}
+
+const cutoff = createParam(50, 5000, 800, { mid: 500 });
+let y = in[0];
+for (let i = 0; i < 4; i++) y = lowpass(y, cutoff);
+out[0] = y;
+```
+
+Each pass of the [loop](language.md#loops) goes on with the result of the one before it, so the [lowpasses](#lowpass) are in series. Change the 4 to have more or fewer of them. Each one also takes its own 3 dB at the cutoff, which adds up to about 12 dB here.
+
+### Bank of resonators
+
+<!-- search: filter bank, parallel, modal, ring, bandpass, band-pass -->
+
+Four filters side by side, which ring at frequencies of their own:
+
+```c
+fn resonator(x, hz) {
+  const last = createZbuf();
+  const before = createZbuf();
+  const ring = 0.999;
+  const w = hzToRadians(hz);
+  const y = x * (1 - ring) * sin(w) + 2 * ring * cos(w) * last.read() - ring * ring * before.read();
+  before.write(last.read());
+  last.write(y);
+  return y;
+}
+
+const freqs = [220, 410, 660, 930];
+let sum = 0;
+for (const hz of freqs) {
+  sum += resonator(in[0], hz);
+}
+out[0] = sum / freqs.length;
+```
+
+- Every filter gets the input, and their results are added up. Each pass of the loop has [a filter of its own](language.md#memory-of-a-pass).
+- `freqs` can have any number of items.
+- `ring` is the part of the sound that is left after each sample. The closer it is to 1, the longer the filters ring. It has to stay below 1.
+
+## Oscillators
+
+### Sine
+
+<!-- search: sine wave, synth, tone, waveform, oscillator -->
+
+The purest tone, which has no overtones. The patch makes it on its own, without using the input:
+
+```c
+const frequency = createParam(20, 2000, 220, { mid: 200 });
+const phase = createZbuf();
+phase.write(fract(phase.read() + hzToPhase(frequency)));
+out[0] = sin(2 * pi * phase.read()) * 0.3;
+```
+
+- `phase` tells how much of the current period is over, from 0 to 1. Each sample, it moves on by [`hzToPhase(frequency)`](reference.md#hztophase), the part of a period that a sample takes.
+- [`fract`](reference.md#fract) gives what is after the decimal point. It takes `phase` back to the start when a period is complete.
+- [`sin`](reference.md#sin) takes an angle in radians, so `2 * pi` turns one period of the phase into a full turn.
+
+### Triangle
+
+<!-- search: triangle wave, synth, phasor, waveform, oscillator -->
+
+A triangle wave with clipped peaks:
+
+```c
+const frequency = createParam(20, 2000, 220, { mid: 200 });
+const phase = createZbuf();
+phase.write(fract(phase.read() + hzToPhase(frequency)));
+
+const triangle = 1 - 4 * abs(phase.read() - 0.5);
+out[0] = clamp(triangle, -0.5, 0.5) * 0.3;
+```
+
+- `phase` is the same as for the [sine](#sine).
+- `abs(phase.read() - 0.5)` is the distance to the middle of the period, which falls from 0.5 to 0 and rises again. The rest of the line turns it into a wave from -1 to 1.
+- `clamp(triangle, -0.5, 0.5)` cuts off what is above 0.5 or below -0.5. Use `triangle` itself to keep the peaks.
+
+### Square and saw
+
+<!-- search: square wave, pulse width, PWM, sawtooth, synth, waveform, oscillator -->
+
+A square wave with adjustable width:
+
+```c
+const frequency = createParam(20, 2000, 220, { mid: 200 });
+const width = createParam(0.05, 0.95, 0.5);
+const phase = createZbuf();
+phase.write(fract(phase.read() + hzToPhase(frequency)));
+out[0] = (phase.read() < width ? 1 : -1) * 0.2;
+```
+
+`phase` is the same as for the [sine](#sine). The wave is at 1 until `phase` reaches `width`, and at -1 for the rest of the period. `phase.read() * 2 - 1` in the place of the parentheses makes a saw, which rises from -1 to 1.
+
+## Level and pitch
+
+### Decibels and notes
+
+<!-- search: dB, gain, volume, level, loudness, MIDI, pitch, semitones, octaves, log10 -->
+
+Loudness and pitch are heard in ratios: twice the level is always the same step up, whether it starts from a quiet sound or a loud one. Decibels and note numbers count such steps, and [`pow`](reference.md#pow) turns them into the factors and frequencies that a patch computes with:
+
+```c
+// A sine wave with its pitch in semitones and its level in decibels.
+const note = createParam(24, 96, 57, { step: 1 });
+const db = createParam(-60, 0, -12);
+const phase = createZbuf();
+phase.write(fract(phase.read() + hzToPhase(440 * pow(2, (note - 69) / 12))));
+out[0] = sin(2 * pi * phase.read()) * pow(10, db / 20);
+```
+
+- `pow(10, db / 20)` is the factor for a number of decibels. 0 dB is 1, and every 20 dB are a factor of 10. About 6 dB double the level, and -6 dB halve it.
+- `440 * pow(2, (note - 69) / 12)` is the frequency of a note as MIDI numbers them. Note 69 is the A at 440 Hz, a step of 1 is a semitone, and 12 of them are an octave, which doubles the frequency.
+
+The other way round, `20 * log(x) / log(10)` gives the decibels of a factor, with the natural logarithm [`log`](reference.md#log).
+
+### Saturation
+
+<!-- search: distortion, overdrive, drive, soft clip, waveshaper, tube, tape -->
+
+A signal that gets too loud for an amplifier or a tape is not cut off at once. Its peaks are pressed together, more so the louder they are. This adds overtones, which make the sound warmer or, with more of them, distorted. [`tanh`](reference.md#tanh) has the right shape for this:
+
+```c
+const driveDb = createParam(0, 40, 12);
+const drive = pow(10, driveDb / 20);
+out[0] = tanh(in[0] * drive) * 0.5;
+```
+
+With little drive, the signal stays on the middle part of the curve, which is almost straight, so it hardly changes. With more, its peaks reach the flat ends, and a sine wave gets closer and closer to a square wave. The level can never get above that of the factor at the end, here 0.5.
+
+[`clamp`](reference.md#clamp) limits a signal too, but with a sharp corner where it starts to. This sounds harsher.
+
+## Echo and chorus
+
+### Echo
+
+<!-- search: delay, feedback, repeats -->
+
+Repeats the input, more quietly each time:
+
+```c
+const ms = createParam(10, 1000, 300);
+const feedback = createParam(0, 0.95, 0.5);
+const echo = createDelay(secToSamples(1));
+
+const delayed = echo.read(msToSamples(ms));
+echo.write(in[0] + delayed * feedback);
+out[0] = (in[0] + delayed) * 0.5;
+```
+
+What is written to the [delay](language.md#delays) is the input plus a part of what came out of it, so it goes round as in a [zbuf with feedback](language.md#feedback). Each echo is followed by a quieter one. The same care is needed: with `feedback` at 1 or above, the echoes would never fade.
+
+For longer times, raise the maximum of `ms` and that of the delay.
+
+### Ping-pong echo
+
+<!-- search: delay, stereo, tap, left, right -->
+
+Four repeats, which alternate between left and right:
+
+```c
+const step = msToSamples(200);
+const tap = createDelay(step * 4);
+tap.write(in[0]);
+out[0] = in[0] * 0.5 + tap.read(step) * 0.4 + tap.read(step * 3) * 0.2;
+out[1] = in[0] * 0.5 + tap.read(step * 2) * 0.3 + tap.read(step * 4) * 0.1;
+```
+
+A single delay is read at four times. The factors behind them are the levels of the repeats.
+
+### Chorus
+
+<!-- search: flanger, vibrato, LFO, modulation, detune -->
+
+Mixes the input with a copy whose delay swings back and forth, so that the two are always slightly out of tune:
+
+```c
+const rate = createParam(0.1, 5, 0.8);
+const depth = createParam(0, 10, 2);
+const voice = createDelay(msToSamples(25));
+voice.write(in[0]);
+
+const phase = createZbuf();
+phase.write(fract(phase.read() + hzToPhase(rate)));
+const ms = 15 + depth * sin(2 * pi * phase.read());
+out[0] = (in[0] + voice.read(msToSamples(ms))) * 0.5;
+```
+
+A slow [sine](#sine) changes the time of the delay, which also [changes the pitch](language.md#changing-times). `rate` is how often it swings per second, and `depth` how far, in milliseconds to either side of 15.
+
+## Triggers
+
+### Clock
+
+<!-- search: metronome, pulse, rhythm, tempo, BPM, LFO, sequencer -->
+
+Cuts the input into pieces of 50 ms, two per second:
+
+```c
+const rate = createParam(0.5, 8, 2);
+const clock = createZbuf();
+clock.write(fract(clock.read() + hzToPhase(rate)));
+
+const timer = createTimer();
+timer.restart(clock.read() < 0.5);
+out[0] = in[0] * (timer.read() < msToSamples(50));
+```
+
+`clock` is a phase that runs from 0 to 1, like that of an [oscillator](#sine), only much slower. `clock.read() < 0.5` holds during the first half of each period, so it [triggers](language.md#triggers) whenever a period begins. This makes a steady clock, with `rate` triggers per second. The first one comes at once, because `clock` starts at 0.
+
+### Trigger from the input
+
+<!-- search: envelope follower, peak, threshold, onset, transient, drum -->
+
+Plays a short tone whenever the input gets loud:
+
+```c
+const threshold = createParam(0.01, 1, 0.2);
+const level = createZbuf();
+level.write(max(abs(in[0]), level.read() * 0.999));
+
+const timer = createTimer();
+timer.restart(level.read() > threshold);
+
+const tone = sin(hzToRadians(880) * timer.read()) * 0.2;
+out[0] = timer.read() < msToSamples(30) ? tone : 0;
+```
+
+- `level` jumps up to each peak of the input and then falls slowly. Without it, `abs(in[0]) > threshold` would trigger again with every half of a wave, because the input passes through 0 in between.
+- Before the first trigger, the time is an [infinity](reference.md#createtimer), whose sine is NaN. `?` and `:` [keep that out](language.md#choosing-between-two-values) of the output, while multiplying by the condition would not.
+
+### Sample and hold
+
+<!-- search: S&H, downsample, sample rate reduction, lo-fi, decimate -->
+
+Holds each level of the input for a while, 2000 times per second:
+
+```c
+const clock = createZbuf();
+clock.write(fract(clock.read() + hzToPhase(2000)));
+const timer = createTimer();
+timer.restart(clock.read() < 0.5);
+
+const held = createZbuf();
+const value = timer.read() == 0 ? in[0] : held.read();
+held.write(value);
+out[0] = value;
+```
+
+On the [first sample](language.md#triggers) after each trigger of the [clock](#clock), `value` comes from the input. After that it comes from `held`, which keeps it.
+
+## Envelopes
+
+An envelope is a shape that a sound follows after each [trigger](language.md#triggers), most often in its level.
+
+### Plucked sound
+
+<!-- search: ADSR, attack, decay, AD, pluck, percussion, envelope -->
+
+Turns the input into a series of plucked sounds. [`segments`](reference.md#segments) makes the envelope from the time since the trigger and a list of levels with the lengths between them:
+
+```c
+const rate = createParam(0.5, 8, 2);
+const attackMs = createParam(0, 100, 5, { mid: 10 });
+const decayMs = createParam(10, 1000, 300, { mid: 100 });
+
+const clock = createZbuf();
+clock.write(fract(clock.read() + hzToPhase(rate)));
+const timer = createTimer();
+timer.restart(clock.read() < 0.5);
+
+const env = segments(timer.read(), 0,
+  msToSamples(attackMs), 1,
+  msToSamples(decayMs), curve(0, 5));
+out[0] = in[0] * env;
+```
+
+- The envelope starts at 0, takes `attackMs` to get to 1 and then `decayMs` to get back to 0. There it stays until the next trigger of the [clock](#clock). More segments make longer shapes.
+- It is 0 before the first trigger too, because `segments` gives the last level for the [infinite time](reference.md#createtimer) that the timer reads until then.
+- A segment is a straight line, unless [`curve`](reference.md#curve) bends it. Here, the sound falls quickly at first and then more and more slowly, which is closer to how plucked strings and drums fade. A negative amount does the opposite: the sound stays loud for longer and then ends suddenly.
+
+### Exponential decay
+
+<!-- search: exp, ring out, RT60, release, envelope -->
+
+Many sounds fade by losing the same part of their level again and again, so that they fall quickly at first and never quite end. A `curve` has the same shape, but ends after a given time. [`exp`](reference.md#exp) gives the endless one, directly from the time since the trigger:
+
+```c
+// Turns the input into a series of sounds that ring out.
+const rate = createParam(0.5, 8, 2);
+const decayMs = createParam(10, 1000, 100, { mid: 100 });
+
+const clock = createZbuf();
+clock.write(fract(clock.read() + hzToPhase(rate)));
+const timer = createTimer();
+timer.restart(clock.read() < 0.5);
+
+out[0] = in[0] * exp(-timer.read() / msToSamples(decayMs));
+```
+
+After `decayMs`, about a third of the level is left, and after seven times as long a thousandth, which is -60 dB. Before the first trigger, the infinite time gives a level of 0. The sound starts with a jump to the full level, which can click. Multiplying by a short attack made with `segments` avoids that.
+
+### Sustain and release
+
+<!-- search: ADSR, gate, note on, note off, key, envelope -->
+
+Some envelopes also depend on when something ends, like a sound that lasts as long as a key is held. The condition for that is called a gate. One timer tells how long ago it opened, and a second one how long ago it closed:
+
+```c
+// Rises and falls to a steady level while the gate is open, and fades out once it closes.
+const rate = createParam(0.5, 8, 1);
+const width = createParam(0.05, 0.95, 0.5);
+const sustain = createParam(0, 1, 0.4);
+
+const clock = createZbuf();
+clock.write(fract(clock.read() + hzToPhase(rate)));
+const gate = clock.read() < width;
+
+const opened = createTimer();
+opened.restart(gate);
+const closed = createTimer();
+closed.restart(!gate);
+
+const isOpen = opened.read() < closed.read();
+const held = createZbuf();
+const env = isOpen
+  ? segments(opened.read(), 0, msToSamples(10), 1, msToSamples(150), sustain)
+  : segments(closed.read(), held.read(), msToSamples(300), 0);
+held.write(isOpen ? env : held.read());
+out[0] = in[0] * env;
+```
+
+- While the gate is open, the envelope stays at `sustain` after the last segment, however long that takes.
+- `isOpen` compares the timers instead of using `gate`, because they restart one sample after the gate changes. For that one sample, `gate` would choose a timer that still has its old time.
+- `held` keeps the last level from before the gate closed, so the fade starts there, even if the gate closes before `sustain` is reached. It starts at 0, so nothing is heard if the gate is closed at first.
+
+### Retriggering without a click
+
+<!-- search: retrigger, current level, legato, envelope -->
+
+If a trigger comes while an envelope is still above 0, a shape that starts at 0 jumps down, which can be heard as a click. The [gate above](#sustain-and-release) does this at a high `rate`. This [function](language.md#your-own-functions) starts the shape from the level reached so far instead:
+
+```c
+fn envelope(trigger, attackMs, decayMs) {
+  const timer = createTimer();
+  timer.restart(trigger);
+
+  const last = createZbuf();
+  const start = createZbuf();
+  const from = timer.read() == 0 ? last.read() : start.read();
+  start.write(from);
+
+  const env = segments(timer.read(), from, msToSamples(attackMs), 1, msToSamples(decayMs), 0);
+  last.write(env);
+  return env;
+}
+
+const clock = createZbuf();
+clock.write(fract(clock.read() + hzToPhase(4)));
+
+// The decay is longer than the time between two triggers.
+out[0] = in[0] * envelope(clock.read() < 0.5, 20, 600);
+```
+
+`last` holds the envelope of the previous sample. Right after a trigger, `from` takes that level, and `start` keeps it until the next trigger.
