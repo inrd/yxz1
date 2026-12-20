@@ -1,6 +1,8 @@
 import type { Span } from '../diagnostics'
+import type { IrExpression } from '../ir'
 import { PatchBuilder } from '../patch-builder'
-import type { Scope } from './values'
+import type { Expression } from '../syntax'
+import type { Scope, Value } from './values'
 
 /**
  * Where the checker is at the moment. All of its parts share this one object. Whatever changes the
@@ -21,4 +23,15 @@ export interface Place {
   deepest: number
   /** How many expressions were translated for calls so far, in the whole patch. */
   insertedExpressions: number
+}
+
+/**
+ * Checks any code. This is what the parts need from the checker itself, because what they check
+ * contains expressions, and those can contain everything again.
+ */
+export interface CodeChecker {
+  /** Null if there was an error. */
+  checkValue: (expression: Expression) => Value | null
+  /** Like `checkValue`, but reports anything else than a number. */
+  checkExpression: (expression: Expression) => IrExpression | null
 }

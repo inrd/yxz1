@@ -1,0 +1,123 @@
+import { evaluateConstant } from '../constants'
+import { choose, combine, createConstant, type IrExpression } from '../ir'
+import { PatchBuilder } from '../patch-builder'
+import type { BinaryExpression, BinaryOperator, ConditionalExpression, Expression } from '../syntax'
+import type { CodeChecker, Place } from './context'
+import { describeChoices, describeKind, describePath, describeSubject } from './messages'
+import { operations } from './operations'
+import type { Reporter } from './reporter'
+import type { ValueTracker } from './value-tracker'
+import { isNumber, valueNames, type ChoiceValue, type SymbolValue, type Value } from './values'
+
+/** What can be on a side of a comparison of symbols. A number stands for an unknown symbol. */
+type Comparable = SymbolValue | ChoiceValue | IrExpression
+
+/** Creates what checks comparisons and conditionals, including those that are decided while compiling. */
+export function createConditionChecker(
+  current: Place,
+  { reportMismatch }: Reporter,
+  { symbolConditions, createUnknown, findUnknown, findKind, requireNumber, isUndecided }: ValueTracker,
+  { checkValue, checkExpression }: CodeChecker,
+) {
+  /** `==` or `!=`, which can also compare symbols. Null if there was an error. */
+  function checkEquality(expression: BinaryExpression): IrExpression | null {
+    const { operator, left, right } = expression
+    const [a, b] = [checkValue(left), checkValue(right)]
+    if (!a || !b) return null
+    const kinds = [findKind(a), findKind(b)]
+    if (kinds.includes('function')) {
+      reportMismatch(`Functions cannot be compared. To tell them apart, pass a symbol along and compare that, as in "mode == 'soft'"`, expression.span)
+      return null
+    }
+    if (kinds.includes('symbol')) {
+      const [first, second] = [requireSymbol(a, left, b, right), requireSymbol(b, right, a, left)]
+      return first && second && compareSymbols(expression, first, second)
+    }
+    // Two unknown ones can still be symbols in a call.
+    const areUnknown = kinds[0] === null && kinds[1] === null
+    const first = areUnknown && isNumber(a) ? a : requireNumber(a, left)
+    const second = areUnknown && isNumber(b) ? b : requireNumber(b, right)
+    return first && second && combine(operations[operator], first, second)
+  }
+
+  /** Null if there was an error. */
+  function compareSymbols({ operator, left, right, span }: BinaryExpression, a: Comparable, b: Comparable): IrExpression | null {
+    if (a.kind === 'choice' && b.kind === 'choice') {
+      reportMismatch(`Two params with choices cannot be compared with each other, only with a symbol, as in "${describePath(left) ?? a.name} == '${a.choices[0]}'"`, span)
+      return null
+    }
+    if (a.kind === 'choice' && b.kind === 'symbol') return compareChoice(operator, a, left, b, right)
+    if (a.kind === 'symbol' && b.kind === 'choice') return compareChoice(operator, b, right, a, left)
+    if (a.kind === 'symbol' && b.kind === 'symbol') {
+      const result = createConstant(Number((a.name === b.name) === (operator === '==')))
+      symbolConditions.add(result)
+      return result
+    }
+    // The result of every call depends on what it passes in. Until then, any comparison with that will do.
+    return combine(operations[operator], isNumber(a) ? a : createConstant(0), isNumber(b) ? b : createConstant(0))
+  }
+
+  /** Null if the symbol is none of the choices, which is an error, because it is most likely misspelled. */
+  function compareChoice(operator: BinaryOperator, { name, choices, number }: ChoiceValue, param: Expression, symbol: SymbolValue, expression: Expression): IrExpression | null {
+    const index = choices.indexOf(symbol.name)
+    if (index >= 0) return combine(operations[operator], number, createConstant(index))
+    reportMismatch(`"${describePath(param) ?? name}" has no choice '${symbol.name}'. ${describeChoices(choices)}`, expression.span)
+    return null
+  }
+
+  /** Reports what cannot be compared with another value, which is a symbol or can be one. Null if there was an error. */
+  function requireSymbol(value: Value, expression: Expression, other: Value, otherExpression: Expression): Comparable | null {
+    if (value.kind === 'symbol' || value.kind === 'choice') return value
+    const unknown = findUnknown(value)
+    if (unknown) unknown.use ??= 'symbol'
+    if (unknown?.use === 'symbol' && isNumber(value)) return value
+    const path = describePath(otherExpression)
+    const otherName =
+      other.kind === 'choice' ? `"${path ?? other.name}", only a symbol can, as in "${path ?? other.name} == '${other.choices[0]}'"` : 'a symbol'
+    reportMismatch(`${describeSubject(expression)} is ${unknown ? `also used as ${valueNames[unknown.use!]}` : describeKind(value)}, so it cannot be compared with ${otherName}`, expression.span)
+    return null
+  }
+
+  /** Null if there was an error. */
+  function checkConditional({ condition, whenTrue, whenFalse }: ConditionalExpression): Value | null {
+    const checkedCondition = checkExpression(condition)
+    const known = checkedCondition && evaluateConstant(checkedCondition)
+    const isLeftOut = checkedCondition !== null && symbolConditions.has(checkedCondition)
+    const a = isLeftOut && known === 0 ? checkLeftOut(whenTrue) : checkValue(whenTrue)
+    const b = isLeftOut && known !== 0 ? checkLeftOut(whenFalse) : checkValue(whenFalse)
+    if (!checkedCondition || !a || !b) return null
+    const kinds = [findKind(a), findKind(b)]
+    if (!kinds.includes('number')) {
+      if (known !== null) return known !== 0 ? a : b
+      if (isUndecided(checkedCondition)) return createUnknown()
+      if (kinds.includes('function')) {
+        const [first, second] = [describePath(whenTrue) ?? 'a', describePath(whenFalse) ?? 'b']
+        reportMismatch(
+          `Which function is meant has to be known while compiling, but this condition is not. Choose between the results instead, as in "... ? ${first}(x) : ${second}(x)"`,
+          condition.span,
+        )
+        return null
+      }
+      if (kinds.includes('symbol')) {
+        reportMismatch('This condition can change while the patch plays, so it can only choose between numbers, not symbols', condition.span)
+        return null
+      }
+    }
+    const first = requireNumber(a, whenTrue)
+    const second = requireNumber(b, whenFalse)
+    if (!first || !second) return null
+    if (isLeftOut) return known === 0 ? second : first
+    return choose(checkedCondition, first, second)
+  }
+
+  /** Finds the errors in what a patch never uses, but leaves out all that computing it would take. */
+  function checkLeftOut(expression: Expression): Value | null {
+    const outerBuilder = current.builder
+    current.builder = new PatchBuilder()
+    const value = checkValue(expression)
+    current.builder = outerBuilder
+    return value
+  }
+
+  return { checkEquality, checkConditional }
+}
