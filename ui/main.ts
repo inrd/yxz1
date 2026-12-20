@@ -13,6 +13,7 @@ import { createLevelStrip } from './level-strip'
 import { showParamControls } from './param-controls'
 import { carryOver } from './param-values'
 import { setUpSection } from './section'
+import { createSpectrum } from './spectrum'
 import { load, save } from './storage'
 import { createVisualizer } from './visualizer'
 
@@ -34,6 +35,8 @@ const levelValue = document.querySelector<HTMLOutputElement>('#level-value')!
 const codeContainer = document.querySelector<HTMLElement>('#code')!
 const compileButton = document.querySelector<HTMLButtonElement>('#compile')!
 const compileWhileTypingBox = document.querySelector<HTMLInputElement>('#compile-while-typing')!
+const outputSection = document.querySelector<HTMLElement>('#output')!
+const spectrumPlot = document.querySelector<HTMLElement>('#spectrum')!
 const paramsSection = document.querySelector<HTMLElement>('#params')!
 const paramControls = document.querySelector<HTMLElement>('#param-controls')!
 const resetParamsButton = document.querySelector<HTMLButtonElement>('#reset-params')!
@@ -67,7 +70,7 @@ function showOutputStatus(status: OutputStatus): void {
 
 async function main(): Promise<void> {
   const docs = setUpDocPanel(docsSection)
-  setUpSection(paramsSection)
+  for (const section of [outputSection, paramsSection]) setUpSection(section)
   const editor = createEditor(codeContainer, {
     code: load('code') ?? initialCode,
     labelId: 'code-label',
@@ -75,7 +78,10 @@ async function main(): Promise<void> {
     onCompile: () => compileCode().catch(showError),
     onOpenDocs: docs.open,
   })
-  const visualizer = createVisualizer([createLevelStrip(levelStripCanvas)])
+  const visualizer = createVisualizer([
+    createLevelStrip(levelStripCanvas),
+    createSpectrum(spectrumPlot.querySelector('canvas')!),
+  ])
   let engine: Engine | undefined
   let playing = false
   let compileTimer: ReturnType<typeof setTimeout> | undefined
