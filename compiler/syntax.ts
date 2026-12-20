@@ -101,6 +101,7 @@ export interface CallStatement {
 
 export type Expression =
   | NumberLiteral
+  | SymbolLiteral
   | Reference
   | Call
   | MethodCall
@@ -114,6 +115,14 @@ export type Expression =
 export interface NumberLiteral {
   kind: 'number'
   value: number
+  span: Span
+}
+
+/** A name in quotes, which stands for nothing but itself. */
+export interface SymbolLiteral {
+  kind: 'symbol'
+  /** Without the quotes. */
+  name: string
   span: Span
 }
 

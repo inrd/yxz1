@@ -30,7 +30,7 @@ export const language = StreamLanguage.define<State>({
     const isFirst = stream.string.slice(0, stream.pos).trim() === ''
     stream.pos = nextToken.lastIndex
     const [text] = match
-    const { skipped, number, name } = match.groups!
+    const { skipped, number, symbol, openSymbol, name } = match.groups!
     const { previous } = state
     if (skipped?.startsWith('//')) return 'lineComment'
     if (skipped === undefined) {
@@ -38,6 +38,7 @@ export const language = StreamLanguage.define<State>({
       updateState(state, text)
     }
     if (number !== undefined) return 'number'
+    if (symbol !== undefined || openSymbol !== undefined) return 'string'
     if (name === undefined) return null
     if (keywords.has(text)) return 'keyword'
     if (isMemberName(previous, stream.string.slice(stream.pos))) return null
@@ -78,5 +79,6 @@ export const highlightStyle = HighlightStyle.define([
   { tag: tags.keyword, color: '#f4b63a' },
   { tag: tags.standard(tags.variableName), color: '#8cc4f0' },
   { tag: tags.number, color: '#f09a78' },
+  { tag: tags.string, color: '#a5d186' },
   { tag: tags.lineComment, color: '#929aa6' },
 ])

@@ -25,8 +25,10 @@ import {
 import { PatchBuilder, type SimpleExpression } from './patch-builder'
 import type {
   Assignment,
+  BinaryExpression,
   BinaryOperator,
   Call,
+  ConditionalExpression,
   Declaration,
   DeclaredName,
   Expression,
@@ -175,13 +177,22 @@ interface ObjectValue {
   isComplete: boolean
 }
 
-/** What an expression can give, and a function can take and return. */
-type Value = IrExpression | ObjectValue
+/** A name in quotes. Like an object, it only exists while compiling, so comparing two gives a constant. */
+interface SymbolValue {
+  kind: 'symbol'
+  name: string
+}
 
-/** What stands for an argument of a function that is checked by itself. Each call decides whether it is a number or an object. */
+/** What an expression can give, and a function can take and return. */
+type Value = IrExpression | ObjectValue | SymbolValue
+
+/** The kinds of values that cannot take the place of each other. */
+type ValueKind = 'number' | 'object' | 'symbol'
+
+/** What stands for an argument of a function that is checked by itself. Each call decides which kind of value it is. */
 interface UnknownValue {
   /** What the function uses it as so far. Null if it does not matter yet. */
-  use: 'number' | 'object' | null
+  use: ValueKind | null
   /** What stands for the members that the function uses. */
   members: Map<string, IrExpression>
 }
@@ -214,12 +225,14 @@ interface Scope {
 interface OptionInfo {
   name: string
   isRequired: boolean
+  /** A value for messages. */
+  example: string
 }
 
 /** What `createParam` can take in braces after its other values. */
 const paramOptions: OptionInfo[] = [
-  { name: 'mid', isRequired: false },
-  { name: 'step', isRequired: false },
+  { name: 'mid', isRequired: false, example: '1' },
+  { name: 'step', isRequired: false, example: '1' },
 ]
 
 /** The value of an option that has to be a constant number. */
@@ -290,7 +303,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
   }
 
   /**
-   * Reports that something is not the number or the object that it has to be. Only once per call,
+   * Reports that something is not the kind of value that it has to be. Only once per call,
    * because a single wrong value can be used in many places of a function.
    */
   function reportMismatch(message: string, span: Span): void {
@@ -467,7 +480,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
     const value = fallback && checkValue(fallback)
     const option = declareArgument(name, nameSpan)
     // What the function does with it has to work for the default too.
-    if (value && !(value.kind !== 'object' && unknowns.has(value))) option.use = value.kind === 'object' ? 'object' : 'number'
+    if (value) option.use = findKind(value)
   }
 
   /** The value that the function returns. Null if there was an error. */
@@ -501,9 +514,9 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
   /** What a variable holds that is declared with the value of an expression. Null if there was an error. */
   function createVariableContent(keyword: Declaration['keyword'], name: string, value: Value | null, expression: Expression): Value | null {
     // Neither can change, so the variable is only another name for it.
-    if (keyword === 'const' && value && (value.kind === 'object' || unknowns.has(value))) return value
-    if (value?.kind === 'object') {
-      reportMismatch(`"${name}" is declared with let, so it cannot be an object, which never changes. Use const instead`, expression.span)
+    if (keyword === 'const' && value && (!isNumber(value) || unknowns.has(value))) return value
+    if (value && !isNumber(value)) {
+      reportMismatch(`"${name}" is declared with let, so it cannot be ${valueNames[value.kind]}, which never changes. Use const instead`, expression.span)
       return null
     }
     const number = requireNumber(value, expression)
@@ -675,7 +688,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
 
   /** A value that stays the same until the end of the sample, whatever is assigned until then. */
   function settleValue(value: Value): Value {
-    if (value.kind === 'object') return value
+    if (!isNumber(value)) return value
     return changing.has(value) ? builder.createLocal(value) : shareValue(value)
   }
 
@@ -754,7 +767,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
     return requireNumber(checkValue(expression), expression)
   }
 
-  /** Like `checkExpression`, but the value can also be an object. */
+  /** Like `checkExpression`, but the value can also be an object or a symbol. */
   function checkValue(expression: Expression): Value | null {
     if (callSpan) insertedExpressions++
     deepest = Math.max(deepest, ++depth)
@@ -767,6 +780,8 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
     switch (expression.kind) {
       case 'number':
         return { kind: 'constant', type: 'sample', value: expression.value }
+      case 'symbol':
+        return { kind: 'symbol', name: expression.name }
       case 'reference':
         return checkRead(expression)
       case 'call':
@@ -787,34 +802,90 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
         return operand && combine('equal', operand, createConstant(0))
       }
       case 'binary': {
+        if (expression.operator === '==' || expression.operator === '!=') return checkEquality(expression)
         const left = checkExpression(expression.left)
         const right = checkExpression(expression.right)
         return left && right && { kind: operations[expression.operator], type: 'sample', left, right }
       }
-      case 'conditional': {
-        const condition = checkExpression(expression.condition)
-        const whenTrue = checkExpression(expression.whenTrue)
-        const whenFalse = checkExpression(expression.whenFalse)
-        return condition && whenTrue && whenFalse && choose(condition, whenTrue, whenFalse)
-      }
+      case 'conditional':
+        return checkConditional(expression)
     }
   }
 
-  /** Reports an object where only a number can be. */
+  /** `==` or `!=`, which can also compare symbols. Null if there was an error. */
+  function checkEquality({ operator, left, right }: BinaryExpression): IrExpression | null {
+    const [a, b] = [checkValue(left), checkValue(right)]
+    if (!a || !b) return null
+    const kinds = [findKind(a), findKind(b)]
+    if (kinds.includes('symbol')) return compareSymbols(operator, requireSymbol(a, left), requireSymbol(b, right))
+    // Two unknown ones can still be symbols in a call.
+    const areUnknown = kinds[0] === null && kinds[1] === null
+    const first = areUnknown && isNumber(a) ? a : requireNumber(a, left)
+    const second = areUnknown && isNumber(b) ? b : requireNumber(b, right)
+    return first && second && combine(operations[operator], first, second)
+  }
+
+  function compareSymbols(operator: BinaryOperator, a: SymbolValue | IrExpression | null, b: SymbolValue | IrExpression | null): IrExpression | null {
+    if (!a || !b) return null
+    if (a.kind === 'symbol' && b.kind === 'symbol') return createConstant(Number((a.name === b.name) === (operator === '==')))
+    // The result of every call depends on what it passes in. Until then, any comparison with that will do.
+    return combine(operations[operator], isNumber(a) ? a : createConstant(0), isNumber(b) ? b : createConstant(0))
+  }
+
+  /** Reports what cannot be compared with a symbol. Gives a symbol, or a number that stands for an unknown one. */
+  function requireSymbol(value: Value, expression: Expression): SymbolValue | IrExpression | null {
+    if (value.kind === 'symbol') return value
+    const unknown = findUnknown(value)
+    if (unknown) unknown.use ??= 'symbol'
+    if (unknown?.use === 'symbol' && isNumber(value)) return value
+    const kind = unknown?.use ?? (isNumber(value) ? 'number' : value.kind)
+    reportMismatch(`${describeSubject(expression)} is ${unknown ? 'also used as ' : ''}${valueNames[kind]}, so it cannot be compared with a symbol`, expression.span)
+    return null
+  }
+
+  /** Null if there was an error. */
+  function checkConditional({ condition, whenTrue, whenFalse }: ConditionalExpression): Value | null {
+    const checkedCondition = checkExpression(condition)
+    const [a, b] = [checkValue(whenTrue), checkValue(whenFalse)]
+    if (!checkedCondition || !a || !b) return null
+    const kinds = [findKind(a), findKind(b)]
+    if (!kinds.includes('number')) {
+      const known = evaluateConstant(checkedCondition)
+      if (known !== null) return known !== 0 ? a : b
+      if (isUndecided(checkedCondition)) return createUnknown()
+      if (kinds.includes('symbol')) {
+        reportMismatch('This condition can change while the patch plays, so it can only choose between numbers, not symbols', condition.span)
+        return null
+      }
+    }
+    const first = requireNumber(a, whenTrue)
+    const second = requireNumber(b, whenFalse)
+    return first && second && choose(checkedCondition, first, second)
+  }
+
+  /** What stands for a value that is not known, because a function is checked by itself. */
+  function findUnknown(value: Value): UnknownValue | undefined {
+    return isNumber(value) ? unknowns.get(value) : undefined
+  }
+
+  /** Null if it is not known yet. */
+  function findKind(value: Value): ValueKind | null {
+    if (!isNumber(value)) return value.kind
+    const unknown = unknowns.get(value)
+    return unknown ? unknown.use : 'number'
+  }
+
+  /** Reports anything else where only a number can be. */
   function requireNumber(value: Value | null, expression: Expression): IrExpression | null {
     if (!value) return null
-    const path = describePath(expression)
-    const subject = path ? `"${path}"` : 'This'
-    if (value.kind === 'object') {
-      const example = path && findNumberPath(value)
-      const hint = example ? `. Use one of its members, as in "${path}${example}"` : ''
-      reportMismatch(`${subject} is an object, not a number${hint}`, expression.span)
+    if (!isNumber(value)) {
+      reportMismatch(`${describeSubject(expression)} is ${valueNames[value.kind]}, not a number${getNumberHint(value, expression)}`, expression.span)
       return null
     }
     const unknown = unknowns.get(value)
     if (unknown) unknown.use ??= 'number'
-    if (unknown?.use !== 'object') return value
-    reportMismatch(`${subject} is also used as an object, so it cannot be a number`, expression.span)
+    if (!unknown || unknown.use === 'number') return value
+    reportMismatch(`${describeSubject(expression)} is also used as ${valueNames[unknown.use!]}, so it cannot be a number`, expression.span)
     return null
   }
 
@@ -836,19 +907,17 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
 
   /** The member of what an expression gives. Null if there was an error. */
   function findMember(owner: Value, expression: Expression, name: string, span: Span): Value | null {
-    const path = describePath(expression)
-    const subject = path ? `"${path}"` : 'This'
+    const subject = describeSubject(expression)
     if (owner.kind === 'object') {
       const member = owner.members.get(name)
       if (member === undefined) reportMismatch(`${subject} has no member "${name}". ${describeMembers(owner.members.keys())}`, span)
       return member ?? null
     }
-    const unknown = unknowns.get(owner)
-    if (!unknown || unknown.use === 'number') {
-      reportMismatch(`${subject} is ${unknown ? 'also used as ' : ''}a number, so it has no member "${name}"`, span)
-      return null
-    }
-    return useMember(unknown, name)
+    const unknown = findUnknown(owner)
+    const kind = findKind(owner)
+    if (unknown && (kind === null || kind === 'object')) return useMember(unknown, name)
+    reportMismatch(`${subject} is ${unknown ? 'also used as ' : ''}${valueNames[kind!]}, so it has no member "${name}"`, span)
+    return null
   }
 
   function useMember(unknown: UnknownValue, name: string): IrExpression {
@@ -912,7 +981,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
       const argument = declaration.args[i]!
       const value = values[i]
       if (argument.kind === 'name' || !value) return true
-      return checkOptions(name, argument.options.map(({ name, fallback }) => ({ name, isRequired: !fallback })), value, arg)
+      return checkOptions(name, argument.options.map(getOptionInfo), value, arg)
     })
     if (hasErrors || !values.every(isComplete) || areOptionsRight.includes(false)) return null
     return insertBody(patchFunction, values, span)
@@ -922,12 +991,12 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
   function checkOptions(functionName: string, options: OptionInfo[], value: Value, expression: Expression): boolean {
     const { span } = expression
     if (value.kind !== 'object') {
-      const unknown = unknowns.get(value)
-      if (unknown && unknown.use !== 'number') {
+      const unknown = findUnknown(value)
+      if (unknown && (unknown.use === null || unknown.use === 'object')) {
         unknown.use = 'object'
         return true
       }
-      reportMismatch(`The options of "${functionName}" have to be in braces, as in "{ ${options[0]!.name}: 1 }"`, span)
+      reportMismatch(`The options of "${functionName}" have to be in braces, as in "{ ${options[0]!.name}: ${options[0]!.example} }"`, span)
       return false
     }
     const names = options.map(({ name }) => name)
@@ -944,14 +1013,14 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
 
   /** The value of an option in a call. Null if there was an error. The options can be left out if all of them have a default. */
   function findOption({ name, fallback }: Option, options: Value | undefined): Value | null {
-    if (options && options.kind !== 'object') return useMember(unknowns.get(options)!, name)
+    if (options && options.kind !== 'object') return useMember(findUnknown(options)!, name)
     const value = options?.members.get(name) ?? (fallback && checkValue(fallback))
     return value && shareArgument(value)
   }
 
   /** Nothing in the body of a function can change a variable outside, so what is shared stays valid until its end. */
   function shareArgument(value: Value): Value {
-    return value.kind === 'object' ? value : shareValue(value)
+    return isNumber(value) ? shareValue(value) : value
   }
 
   /** Translates the body of a function for one call, with the right values. Null if there was an error. */
@@ -983,7 +1052,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
     scope = outerScope
     callSpan = outerCallSpan
     // Shared, so that functions that call others do not become a deeply nested expression.
-    return result && result.kind !== 'object' ? shareValue(result) : result
+    return result && shareArgument(result)
   }
 
   /** Reports a call of something that is not a function. */
@@ -1251,6 +1320,10 @@ function countRequired({ args }: FunctionDeclaration): number {
   return args.findLastIndex((argument) => argument.kind === 'name' || argument.options.some(({ fallback }) => !fallback)) + 1
 }
 
+function getOptionInfo({ name, fallback }: Option): OptionInfo {
+  return { name, isRequired: !fallback, example: fallback?.kind === 'symbol' ? `'${fallback.name}'` : '1' }
+}
+
 function describeArgumentCount(declaration: FunctionDeclaration): string {
   const required = countRequired(declaration)
   const { length } = declaration.args
@@ -1274,6 +1347,18 @@ function getCallExample(declaration: FunctionDeclaration): string {
   return `${declaration.name}(${args.join(', ')})`
 }
 
+/** How messages name the kinds of values. */
+const valueNames: Record<ValueKind, string> = {
+  number: 'a number',
+  object: 'an object',
+  symbol: 'a symbol',
+}
+
+/** Whether a value is in the IR. That includes what stands for an unknown value, which can turn out to be something else. */
+function isNumber(value: Value): value is IrExpression {
+  return value.kind !== 'object' && value.kind !== 'symbol'
+}
+
 /** Whether a value has no error anywhere in it. */
 function isComplete(value: Value | null): value is Value {
   return value !== null && (value.kind !== 'object' || value.isComplete)
@@ -1293,6 +1378,21 @@ function describePath(expression: Expression): string | null {
     default:
       return null
   }
+}
+
+/** How messages start that are about what an expression gives. */
+function describeSubject(expression: Expression): string {
+  if (expression.kind === 'symbol') return `'${expression.name}'`
+  const path = describePath(expression)
+  return path ? `"${path}"` : 'This'
+}
+
+/** How to get to a number from something else, for the end of a message. */
+function getNumberHint(value: ObjectValue | SymbolValue, expression: Expression): string {
+  const path = describePath(expression)
+  if (value.kind === 'symbol') return `. It can only be compared, as in "${path ?? 'mode'} == '${value.name}'"`
+  const example = path && findNumberPath(value)
+  return example ? `. Use one of its members, as in "${path}${example}"` : ''
 }
 
 /** What is wrong with the `mid` of a param. Null if it is right. */
@@ -1330,7 +1430,7 @@ function findNumberPath(object: ObjectValue): string | null {
   let value: Value | null = object
   while (value?.kind === 'object') {
     const members: [string, Value | null][] = [...value.members]
-    const member = members.find(([, value]) => value && value.kind !== 'object') ?? members[0]
+    const member = members.find(([, value]) => value && isNumber(value)) ?? members.find(([, value]) => value?.kind !== 'symbol')
     if (!member) return null
     path += `.${member[0]}`
     value = member[1]

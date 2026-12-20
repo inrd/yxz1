@@ -10,6 +10,7 @@ const highlighter = tagHighlighter([
   { tag: tags.keyword, class: 'keyword' },
   { tag: tags.standard(tags.variableName), class: 'language' },
   { tag: tags.number, class: 'number' },
+  { tag: tags.string, class: 'symbol' },
   { tag: tags.lineComment, class: 'comment' },
 ])
 
@@ -38,6 +39,10 @@ test.each([
   ['a = { min: 0, max : pi, in };', ['number 0', 'language pi', 'language in']],
   ['a = b.min + b.filter.in * c.read();', []],
   ['a = b ? pi : min(c, pi) ? in : 1;', ['language pi', 'language min', 'language pi', 'language in', 'number 1']],
+  // Nothing in quotes is a name of the language.
+  [`a = b == 'in' ? pi : "// 1";`, [`symbol 'in'`, 'language pi', `symbol "// 1"`]],
+  [`a = f({ type: 'min', max: 2 });`, [`symbol 'min'`, 'number 2']],
+  [`a = b == 'sa ? pi : 1;\npi`, [`symbol 'sa`, 'language pi', 'number 1', 'language pi']],
   // Not numbers to the compiler either.
   ['a = 1.2.3 + 4x;', []],
   ['a = ? 🎵 \ud800 1;', ['number 1']],
@@ -73,6 +78,9 @@ test.each([
   ['const a = {\n  b: {\n    c: 1,\n  },\n|', 2],
   ['const a = {\n  b: 1,\n|};', 0],
   ['const a = {\n  b: 1,\n};\n|', 0],
+  [`const a = {\n  b: '({[',\n|`, 2],
+  [`const a = {\n  b: ',',\n};\n|`, 0],
+  [`const a = b == ','\n|`, null],
   ['fn f(x) {\n  return {\n|', 4],
   ['fn f(x) {\n  return {\n    x,\n  };\n|}', 0],
   ['const {\n  a,\n|} = b;', 0],

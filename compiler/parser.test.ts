@@ -16,6 +16,8 @@ function show(expression: Expression): string {
   switch (expression.kind) {
     case 'number':
       return String(expression.value)
+    case 'symbol':
+      return `'${expression.name}'`
     case 'reference':
       return expression.index ? `${expression.name}[${show(expression.index)}]` : expression.name
     case 'call':
@@ -632,6 +634,11 @@ describe('errors', () => {
     ['a.f()--;', 'error 1:1 [a.f()] A call cannot be assigned'],
     ['let i++;', 'error 1:6 [++] Expected "=", found "++"'],
     ['5++;', 'error 1:1 [5] Expected a statement, found "5"'],
+    ["'a';", "error 1:1 ['a'] Expected a statement, found 'a'"],
+    ["a 'b';", "error 1:3 ['b'] Expected \"=\", found 'b'"],
+    ["a = b 'c';", 'error 1:6 [] Expected ";" at the end of the statement'],
+    ["a = { 'b': 1 };", "error 1:7 ['b'] Expected a name or \"}\", found 'b'"],
+    ["fn f('a') { return 1; }", "error 1:6 ['a'] Expected a name, found 'a'"],
     ['a = + 1;', 'error 1:5 [+] Expected a value, found "+"'],
     ['let a =+ 1;', 'error 1:8 [+] Expected a value, found "+"'],
     ['a = b < c < d;', 'error 1:11 [<] Comparisons cannot be chained, because each gives 1 or 0. To check both, write "a < b && b < c"'],

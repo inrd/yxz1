@@ -25,6 +25,7 @@ import type {
   Reference,
   ReturnStatement,
   Statement,
+  SymbolLiteral,
 } from './syntax'
 
 /**
@@ -370,6 +371,7 @@ class Parser {
 
   private parseReceiver(): Expression {
     if (this.current.kind === 'number') return this.parseNumber()
+    if (this.current.kind === 'symbol') return this.parseSymbol()
     if (this.current.kind === 'name') return this.parseReferenceOrCall()
     if (this.isPunctuator('(')) return this.parseGroup()
     if (this.isPunctuator('{')) return this.parseObject()
@@ -463,6 +465,11 @@ class Parser {
     return { kind: 'number', value: Number(text), span }
   }
 
+  private parseSymbol(): SymbolLiteral {
+    const { text, span } = this.advance()
+    return { kind: 'symbol', name: text.slice(1, -1), span }
+  }
+
   private parseReferenceOrCall(): Reference | Call {
     const next = this.tokens[this.position + 1]!
     return next.kind === 'punctuator' && next.text === '(' ? this.parseCall() : this.parseReference()
@@ -541,7 +548,9 @@ class Parser {
 
   private failExpected(expected: string): never {
     const { kind, text, span } = this.current
-    this.fail(`Expected ${expected}, found ${kind === 'end' ? 'the end of the code' : `"${text}"`}`, span)
+    // A symbol has quotes of its own.
+    const found = kind === 'end' ? 'the end of the code' : kind === 'symbol' ? text : `"${text}"`
+    this.fail(`Expected ${expected}, found ${found}`, span)
   }
 
   private fail(message: string, span: Span): never {

@@ -70,7 +70,7 @@ out[0] = in[0] * gain;
 ```
 
 - The value is required. It can be different for every sample, as in `const quiet = in[0] * 0.5;`.
-- Unlike with `let`, the value can be an [object](guide.md#objects) too. Names in braces stand for its members.
+- Unlike with `let`, the value can also be an [object](guide.md#objects) or a [symbol](guide.md#symbols). Names in braces stand for the members of an object.
 - It is a [constant expression](guide.md#constant-expressions) if its value is one.
 
 ### `fn`
@@ -93,7 +93,7 @@ out[1] = saturate(in[1], 8);
 - It is called like a built-in function, with a value for every argument, and an object for [options](guide.md#options) in braces. There can be any number of arguments, also none, as in `fn name() { ... }`.
 - The last statement in the braces has to be [`return`](#return).
 - It has to be declared above the statements that call it, and only once. No variable of the patch can have the same name.
-- The arguments are numbers or [objects](guide.md#objects-as-arguments). They can be used like variables declared with [`const`](#const), so they cannot be assigned. Each is computed once per sample, however often the function uses it.
+- The arguments are numbers, [objects](guide.md#objects-as-arguments) or [symbols](guide.md#symbols). They can be used like variables declared with [`const`](#const), so they cannot be assigned. Each is computed once per sample, however often the function uses it.
 - A call with constant or [fixed](guide.md#fixed-values) values is constant or fixed itself, unless the result depends on a `let` variable of the function or on what a zbuf, a delay or a timer reads.
 - A function cannot contain another `fn`.
 
@@ -112,7 +112,7 @@ out[0] = middle(in[0], in[1]);
 ```
 
 - Every function has exactly one, as its last statement. To choose between two results, use [`?` and `:`](guide.md#choosing-between-two-values) in the value.
-- The value is required. It is a number, or an [object](guide.md#objects) with several. A function cannot return a zbuf, a delay or a timer, only what it reads.
+- The value is required. It is a number, an [object](guide.md#objects) with several values or a [symbol](guide.md#symbols). A function cannot return a zbuf, a delay or a timer, only what it reads.
 
 ## Built-in values
 

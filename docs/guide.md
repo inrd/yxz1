@@ -80,7 +80,7 @@ out[0] = in[0] * (abs(in[0]) > threshold);
 
 The parentheses are necessary, because comparisons come after `+` and `-`, with `==` and `!=` after the other four.
 
-`==` holds for exactly equal values only, and computed ones are often off by a tiny amount: `0.1 + 0.2 == 0.3` gives 0. NaN is not equal to anything, not even to itself, so every comparison with it gives 0, except for `!=`, which gives 1. `-0` and `0` are equal.
+`==` holds for exactly equal values only, and computed ones are often off by a tiny amount: `0.1 + 0.2 == 0.3` gives 0. NaN is not equal to anything, not even to itself, so every comparison with it gives 0, except for `!=`, which gives 1. `-0` and `0` are equal. Both operators also compare [symbols](#symbols).
 
 Comparisons cannot be chained. `0 < x < 1` would not check whether `x` lies between 0 and 1: it would compare the result of `0 < x`, which is 1 or 0, with 1. Write `0 < x && x < 1` instead.
 
@@ -133,6 +133,8 @@ Both values are always computed, so choosing the simpler one saves no time. The 
 const amount = createParam(0, 10, 1);
 out[0] = in[0] * (amount == 0 ? 1 : sin(amount) / amount);
 ```
+
+The two values are numbers. If the condition is a [constant expression](#constant-expressions), they can also be two [symbols](#symbols) or two [objects](#objects).
 
 ## Functions
 
@@ -640,7 +642,7 @@ out[1] = bands.high;
 
 The braces enclose the members of the object, separated by commas. `high: x - low` gives the member `high` a value, and `low` on its own is short for `low: low`. A dot reads a member, as in `bands.low`. What is not needed can be left unread.
 
-A member can be any number, whether it is constant or different for every sample, or another object:
+A member can be any number, whether it is constant or different for every sample, a [symbol](#symbols) or another object:
 
 ```c
 const LEVELS = {
@@ -689,7 +691,7 @@ out[0] = mix(LEVELS, in[0], tanh(in[0] * drive));
 out[1] = mix(LEVELS, in[1], tanh(in[1] * drive));
 ```
 
-How the function uses an argument decides whether a call has to pass in a number or an object, and which members that needs. It can have others too.
+How the function uses an argument decides whether a call has to pass in a number, an object or a [symbol](#symbols), and which members an object needs. It can have others too.
 
 ### Options
 
@@ -710,7 +712,30 @@ out[1] = in[1] * 0.5 + echo(in[1], { feedback: 0.8, ms: 200 }) * 0.4;
 - The call passes in an object, so the order does not matter, and a variable that holds an object works too. Inside of the function, each option is an argument of its own.
 - `ms` has no default, so every call has to give it. If all options have one, the whole object can be left out at the end of a call.
 - An option that the function does not have is an error, so a misspelled name cannot go unnoticed.
-- A default can be anything that could stand at the start of the function: a number, an object, or an expression with the arguments before it, as in `{ ms, maxMs = ms * 2 }`. It is only computed for the calls that leave the option out.
+- A default can be anything that could stand at the start of the function: a number, an object, a [symbol](#symbols), or an expression with the arguments before it, as in `{ ms, maxMs = ms * 2 }`. It is only computed for the calls that leave the option out.
+
+## Symbols
+
+A symbol is a name in quotes, such as `'lowpass'`. It stands for nothing but itself, and is there to be compared. As an [option](#options), it can tell a function in words what to do:
+
+```c
+fn filter(x, { type = 'lowpass', cutoff }) {
+  const last = createZbuf();
+  const low = lerp(last.read(), x, 1 - exp(-hzToRadians(cutoff)));
+  last.write(low);
+  return type == 'lowpass' ? low : x - low;
+}
+
+out[0] = filter(in[0], { cutoff: 800 });
+out[1] = filter(in[1], { type: 'highpass', cutoff: 800 });
+```
+
+`==` gives 1 if two symbols are the same and 0 if not, and `!=` the opposite. Nothing else can be done with them: a symbol is not a number, and cannot be changed or put together from others.
+
+- A symbol can be held by a `const`, be a member of an [object](#objects), and be passed to a function and returned by one. It never changes, so a variable declared with `let` or a [zbuf](#zbufs) cannot hold one.
+- Symbols only exist while the patch is compiled. A comparison of two is a [constant expression](#constant-expressions), and costs nothing while the patch plays.
+- A function does not know which symbols it is meant for, so a misspelled one is not an error. Here, everything but `'lowpass'` gives the high frequencies.
+- Single and double quotes mean the same. Between them can be any characters except for quotes, backslashes and tabs, also spaces if they are not at the start or the end: `'band pass'`. Upper and lower case differ.
 
 ## Envelopes
 
@@ -818,7 +843,7 @@ out[0] = in[0] * envelope(clock.read() < 0.5, 20, 600);
 
 ## Constant expressions
 
-A constant expression consists only of numbers, `pi`, operators, parentheses, calls of [functions](#functions) and names declared with `const` whose own value is a constant expression. A member of an [object](#objects) counts by its own value, whatever the others are. What a function is called with has to be constant too. [Your own functions](#your-own-functions) count as well, under [a few conditions](reference.md#fn). The compiler computes it once, with the same result as if the patch did.
+A constant expression consists only of numbers, `pi`, comparisons of [symbols](#symbols), operators, parentheses, calls of [functions](#functions) and names declared with `const` whose own value is a constant expression. A member of an [object](#objects) counts by its own value, whatever the others are. What a function is called with has to be constant too. [Your own functions](#your-own-functions) count as well, under [a few conditions](reference.md#fn). The compiler computes it once, with the same result as if the patch did.
 
 One is required where a value has to be known before the patch starts: for channels, for the values that [`createParam`](reference.md#createparam) takes and for the initial value of a zbuf. Here, they give the channels names:
 

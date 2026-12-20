@@ -45,6 +45,8 @@ test.each([
   ['a.p|i();', null],
   ['// in| a comment', null],
   ['int|o = 1;', null],
+  ["a = b == 'mi|n';", null],
+  ["a = b == 'x' ? p|i : 'min;", 'pi'],
   // Errors elsewhere do not matter.
   ['? 1.2.3 let|', 'let'],
   ['|', null],

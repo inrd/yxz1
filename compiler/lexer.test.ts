@@ -118,6 +118,43 @@ test.each(['1.2.3', '4x', '0x10', '1_000', '1e', '1..2', '.5.'])('rejects the nu
   expect(lex(`a ${text};`).errors).toEqual([`error 1:3 [${text}] Invalid number "${text}"`])
 })
 
+test.each([`'saw'`, `"saw"`, `'band pass'`, `'+12 dB (1/4)'`, `'é♯🎵'`, `'// {['`, `'let'`])('reads the symbol %s', (text) => {
+  const { tokens, errors } = lex(`a ${text};`)
+  expect(tokens[1]).toEqual({ kind: 'symbol', text, span: { start: 2, end: 2 + text.length } })
+  expect(tokens).toHaveLength(4)
+  expect(errors).toEqual([])
+})
+
+test.each([
+  [`''`, 'A symbol cannot be empty'],
+  [`' '`, 'A symbol cannot start or end with a space'],
+  [`"saw "`, 'A symbol cannot start or end with a space'],
+  [`'a"b'`, 'A symbol cannot contain quotes, backslashes or tabs'],
+  [`"don't"`, 'A symbol cannot contain quotes, backslashes or tabs'],
+  [`'a\\n'`, 'A symbol cannot contain quotes, backslashes or tabs'],
+  [`'a\tb'`, 'A symbol cannot contain quotes, backslashes or tabs'],
+])('rejects the symbol %j', (text, error) => {
+  expect(lex(`a ${text};`).errors).toEqual([`error 1:3 [${text}] ${error}`])
+})
+
+test('takes only the next word with a quote that is not closed, and nothing of the next line', () => {
+  for (const quote of [`'`, `"`]) {
+    const { tokens, errors } = lex(`a == ${quote}saw ? 1 : 0;\nb = ${quote}x${quote}; // don't\n${quote}`)
+    expect(errors).toEqual([
+      `error 1:6 [${quote}saw] This symbol has no closing quote`,
+      `error 3:1 [${quote}] This symbol has no closing quote`,
+    ])
+    expect(tokens.map(({ text }) => text)).toEqual(['a', '==', '?', '1', ':', '0', ';', 'b', '=', `${quote}x${quote}`, ';', ''])
+  }
+})
+
+test('explains other quotes', () => {
+  expect(lex('a ‘saw’').errors).toEqual([
+    `error 1:3 [‘] Symbols have straight quotes, as in 'name', not ‘`,
+    `error 1:7 [’] Symbols have straight quotes, as in 'name', not ’`,
+  ])
+})
+
 test('rejects numbers that f64 cannot hold', () => {
   expect(lex('1e308').errors).toEqual([])
   expect(lex('1e309').errors).toEqual(['error 1:1 [1e309] Number is too large'])
