@@ -648,6 +648,27 @@ out[1] = mix(LEVELS, in[1], tanh(in[1] * drive));
 
 How the function uses an argument decides whether a call has to pass in a number or an object, and which members that needs. It can have others too.
 
+### Options
+
+In a call like `echo(in[0], 300, 0.5)`, nothing tells what the numbers are for. With braces around some of the arguments, a call gives their names along with the values, and those with a default can be left out:
+
+```c
+fn echo(x, { ms, feedback = 0.5 }) {
+  const line = createDelay(secToSamples(1));
+  const delayed = line.read(msToSamples(ms));
+  line.write(x + delayed * feedback);
+  return delayed;
+}
+
+out[0] = in[0] * 0.5 + echo(in[0], { ms: 300 }) * 0.4;
+out[1] = in[1] * 0.5 + echo(in[1], { feedback: 0.8, ms: 200 }) * 0.4;
+```
+
+- The call passes in an object, so the order does not matter, and a variable that holds an object works too. Inside of the function, each option is an argument of its own.
+- `ms` has no default, so every call has to give it. If all options have one, the whole object can be left out at the end of a call.
+- An option that the function does not have is an error, so a misspelled name cannot go unnoticed.
+- A default can be anything that could stand at the start of the function: a number, an object, or an expression with the arguments before it, as in `{ ms, maxMs = ms * 2 }`. It is only computed for the calls that leave the option out.
+
 ## Envelopes
 
 An envelope is a shape that a sound follows after each [trigger](#triggers), most often in its level. [`segments`](reference.md#segments) makes one from the time since the trigger and a list of levels with the lengths between them:

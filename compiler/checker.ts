@@ -32,6 +32,7 @@ import type {
   MemberExpression,
   MethodCall,
   ObjectExpression,
+  Option,
   Program,
   Reference,
   ReturnStatement,
@@ -204,6 +205,12 @@ interface Scope {
   variables: Map<string, Variable>
   /** Every name that a statement declares, to tell one that comes too early from an unknown one. */
   declaredNames: ReadonlySet<string>
+}
+
+/** An option that a function takes. */
+interface OptionInfo {
+  name: string
+  isRequired: boolean
 }
 
 /** For a value that depends on the arguments of a function, when that is checked by itself. */
@@ -403,18 +410,34 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
       parent: outerScope,
       declaration,
       variables: new Map(),
-      declaredNames: findDeclaredNames(body.statements),
-    }
-    for (const { name, span } of args) {
-      checkNewName(name, span)
-      scope.variables.set(name, { role: 'argument', content: createUnknown(), isUsed: false })
+      declaredNames: new Set([...findArgumentNames(declaration).map(({ name }) => name), ...findDeclaredNames(body.statements)]),
     }
     deepest = 0
+    for (const argument of args) {
+      if (argument.kind === 'options') argument.options.forEach(checkOption)
+      else declareArgument(argument.name, argument.span)
+    }
     checkBody(declaration)
     const content: PatchFunction = { kind: 'function', declaration, scope, depth: deepest, hasErrors: diagnostics.length > errors }
     builder = patchBuilder
     scope = outerScope
     scope.variables.set(name, { role: 'function', content, isUsed: false })
+  }
+
+  /** Declares what stands for an argument while the function is checked by itself. */
+  function declareArgument(name: string, span: Span): UnknownValue {
+    checkNewName(name, span)
+    const content = createUnknown()
+    scope.variables.set(name, { role: 'argument', content, isUsed: false })
+    return unknowns.get(content)!
+  }
+
+  function checkOption({ name, nameSpan, fallback }: Option): void {
+    // Before the variable exists, because the default cannot use it.
+    const value = fallback && checkValue(fallback)
+    const option = declareArgument(name, nameSpan)
+    // What the function does with it has to work for the default too.
+    if (value && !(value.kind !== 'object' && unknowns.has(value))) option.use = value.kind === 'object' ? 'object' : 'number'
   }
 
   /** The value that the function returns. Null if there was an error. */
@@ -761,6 +784,10 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
       reportMismatch(`${subject} is ${unknown ? 'also used as ' : ''}a number, so it has no member "${name}"`, span)
       return null
     }
+    return useMember(unknown, name)
+  }
+
+  function useMember(unknown: UnknownValue, name: string): IrExpression {
     unknown.use = 'object'
     const member = unknown.members.get(name) ?? createUnknown()
     unknown.members.set(name, member)
@@ -813,14 +840,57 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
   /** Null if there was an error. */
   function checkPatchFunctionCall({ name, args, span }: Call, patchFunction: PatchFunction): Value | null {
     const { declaration, hasErrors } = patchFunction
-    const isCountRight = args.length === declaration.args.length
-    if (!isCountRight) report(`"${name}" takes ${describeCount(declaration.args.length)}, as in "${getCallExample(declaration)}"`, span)
+    const isCountRight = args.length >= countRequired(declaration) && args.length <= declaration.args.length
+    if (!isCountRight) report(`"${name}" takes ${describeArgumentCount(declaration)}, as in "${getCallExample(declaration)}"`, span)
     const values = args.map(checkValue)
-    if (!isCountRight || hasErrors || !values.every(isComplete)) return null
+    if (!isCountRight) return null
+    const areOptionsRight = args.map((arg, i) => {
+      const argument = declaration.args[i]!
+      const value = values[i]
+      if (argument.kind === 'name' || !value) return true
+      return checkOptions(name, argument.options.map(({ name, fallback }) => ({ name, isRequired: !fallback })), value, arg)
+    })
+    if (hasErrors || !values.every(isComplete) || areOptionsRight.includes(false)) return null
     return insertBody(patchFunction, values, span)
   }
 
-  /** Translates the body of a function for one call. Null if there was an error. */
+  /** Whether a value that a function was given for its options is an object with the right members. */
+  function checkOptions(functionName: string, options: OptionInfo[], value: Value, expression: Expression): boolean {
+    const { span } = expression
+    if (value.kind !== 'object') {
+      const unknown = unknowns.get(value)
+      if (unknown && unknown.use !== 'number') {
+        unknown.use = 'object'
+        return true
+      }
+      reportMismatch(`The options of "${functionName}" have to be in braces, as in "{ ${options[0]!.name}: 1 }"`, span)
+      return false
+    }
+    const names = options.map(({ name }) => name)
+    const unknownNames = [...value.members.keys()].filter((name) => !names.includes(name))
+    for (const name of unknownNames) {
+      const member = expression.kind === 'object' ? expression.members.find((member) => member.name === name) : undefined
+      reportMismatch(`"${functionName}" has no option "${name}". ${describeMembers(names)}`, member?.nameSpan ?? span)
+    }
+    // With an unknown one, it is most likely only misspelled.
+    const missing = unknownNames.length > 0 ? undefined : options.find(({ name, isRequired }) => isRequired && !value.members.has(name))
+    if (missing) reportMismatch(`"${functionName}" needs the option "${missing.name}"`, span)
+    return unknownNames.length === 0 && !missing
+  }
+
+  /** The value of an option in a call. Null if there was an error. The options can be left out if all of them have a default. */
+  function findOption({ name, fallback }: Option, options: Value | undefined): Value | null {
+    if (options && options.kind !== 'object') return useMember(unknowns.get(options)!, name)
+    const value = options?.members.get(name) ?? (fallback && checkValue(fallback))
+    return value && shareArgument(value)
+  }
+
+  /** Nothing in the body of a function can change a variable outside, so what is shared stays valid until its end. */
+  function shareArgument(value: Value): Value {
+    return value.kind === 'object' ? value : shareValue(value)
+  }
+
+  /** Translates the body of a function for one call, with the right values. Null if there was an error. */
   function insertBody(patchFunction: PatchFunction, values: Value[], span: Span): Value | null {
     if (insertedExpressions > maxInsertedExpressions || builder.locals.length > maxInsertedLocals || depth + patchFunction.depth > maxDepth) {
       if (!isTooLarge) {
@@ -833,13 +903,18 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
     const { parent, declaredNames } = patchFunction.scope
     const [outerScope, outerCallSpan] = [scope, callSpan]
     const variables = new Map<string, Variable>()
-    for (const [i, { name }] of declaration.args.entries()) {
-      // Nothing in the body can change a variable outside, so what is shared stays valid until the end.
-      const value = values[i]!
-      variables.set(name, { role: 'argument', content: value.kind === 'object' ? value : shareValue(value), isUsed: false })
-    }
+    // The defaults of options belong to the function too.
     scope = { parent, declaration, variables, declaredNames }
     callSpan ??= span
+    for (const [i, argument] of declaration.args.entries()) {
+      if (argument.kind === 'name') {
+        variables.set(argument.name, { role: 'argument', content: shareArgument(values[i]!), isUsed: false })
+        continue
+      }
+      for (const option of argument.options) {
+        variables.set(option.name, { role: 'argument', content: findOption(option, values[i]), isUsed: false })
+      }
+    }
     const result = checkBody(declaration)
     scope = outerScope
     callSpan = outerCallSpan
@@ -875,11 +950,11 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
   function callsFunction(declaration: FunctionDeclaration, name: string): boolean {
     const reached = new Set([declaration])
     // Goes on with the declarations that are added on the way.
-    for (const { body } of reached) {
-      for (const called of findCalledNames(body)) {
+    for (const next of reached) {
+      for (const called of findCalledNames(next)) {
         if (called === name) return true
-        const next = functionDeclarations.get(called)
-        if (next) reached.add(next)
+        const calledDeclaration = functionDeclarations.get(called)
+        if (calledDeclaration) reached.add(calledDeclaration)
       }
     }
     return false
@@ -989,7 +1064,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
       if (statement.kind === 'declaration' || variable.content?.kind !== 'function') continue
       // Those of a call are not looked at, so that each warning comes once.
       const { scope } = variable.content
-      for (const { name, span } of statement.args) warnIfUnused(name, span, scope.variables.get(name)!)
+      for (const { name, span } of findArgumentNames(statement)) warnIfUnused(name, span, scope.variables.get(name)!)
       warnAboutUnusedVariables(statement.body.statements, scope)
     }
   }
@@ -1087,6 +1162,24 @@ function findDeclaredNames(statements: Statement[]): Set<string> {
   )
 }
 
+/** The names of the arguments and the options of a function. */
+function findArgumentNames({ args }: FunctionDeclaration): { name: string; span: Span }[] {
+  return args.flatMap((argument) =>
+    argument.kind === 'options' ? argument.options.map(({ name, nameSpan }) => ({ name, span: nameSpan })) : [argument],
+  )
+}
+
+/** How many values a call needs at least. Options at the end can be left out if all of them have a default. */
+function countRequired({ args }: FunctionDeclaration): number {
+  return args.findLastIndex((argument) => argument.kind === 'name' || argument.options.some(({ fallback }) => !fallback)) + 1
+}
+
+function describeArgumentCount(declaration: FunctionDeclaration): string {
+  const required = countRequired(declaration)
+  const { length } = declaration.args
+  return describeCount(required) + (required < length ? `, or ${describeCount(length)} with options` : '')
+}
+
 /** The names of all functions that are called anywhere in a part of the syntax tree. */
 function findCalledNames(node: object, names = new Set<string>()): Set<string> {
   if ('kind' in node && node.kind === 'call') names.add((node as Call).name)
@@ -1094,9 +1187,14 @@ function findCalledNames(node: object, names = new Set<string>()): Set<string> {
   return names
 }
 
-/** How a function is called, with the names of its arguments. */
-function getCallExample({ name, args }: FunctionDeclaration): string {
-  return `${name}(${args.map(({ name }) => name).join(', ')})`
+/** How a function is called, with the names of its arguments and of the options that it needs. */
+function getCallExample(declaration: FunctionDeclaration): string {
+  const args = declaration.args.slice(0, countRequired(declaration)).map((argument) => {
+    if (argument.kind === 'name') return argument.name
+    const names = argument.options.flatMap(({ name, fallback }) => (fallback ? [] : name))
+    return names.length > 0 ? `{ ${names.join(', ')} }` : '{}'
+  })
+  return `${declaration.name}(${args.join(', ')})`
 }
 
 /** Whether a value has no error anywhere in it. */

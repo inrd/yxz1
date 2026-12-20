@@ -29,10 +29,27 @@ export interface FunctionDeclaration {
   span: Span
 }
 
-/** A name for a value that a function is called with. */
-export interface Argument {
+/** What stands for a value that a function is called with: a name for it, or names for the members of an object. */
+export type Argument = NamedArgument | OptionsArgument
+
+export interface NamedArgument {
+  kind: 'name'
   name: string
   span: Span
+}
+
+/** `{ option, option = fallback, ... }` */
+export interface OptionsArgument {
+  kind: 'options'
+  options: Option[]
+  span: Span
+}
+
+export interface Option {
+  name: string
+  nameSpan: Span
+  /** The value for calls that leave the option out. Null if they have to give it. */
+  fallback: Expression | null
 }
 
 /** Statements in braces. */

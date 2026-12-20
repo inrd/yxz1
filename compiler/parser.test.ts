@@ -393,6 +393,28 @@ describe('errors in objects', () => {
   })
 })
 
+test('reads the options of a function with the position of their parts', () => {
+  const source = 'fn f(x, { a, b = { c: 1 }, }) { return x; }'
+  const { program, errors } = parseSource(source)
+  expect(errors).toEqual([])
+  expect(program.statements).toMatchObject([
+    {
+      args: [
+        { kind: 'name', name: 'x' },
+        {
+          kind: 'options',
+          options: [
+            { name: 'a', nameSpan: { start: 10, end: 11 }, fallback: null },
+            { name: 'b', nameSpan: { start: 13, end: 14 }, fallback: { kind: 'object', span: { start: 17, end: 25 } } },
+          ],
+          span: { start: 8, end: 28 },
+        },
+      ],
+      body: { statements: [{ kind: 'return' }] },
+    },
+  ])
+})
+
 describe('errors in functions', () => {
   // What is being typed stands above code that is fine, and its error must not spill over there.
   const rest = '\n\nfn g(x) {\n  const a = x;\n  return a;\n}\nout[0] = g(in[0]);\n'
@@ -414,6 +436,14 @@ describe('errors in functions', () => {
     ['fn f(x {\n  return x;\n}', ['error 1:8 [{] Expected ")", found "{"']],
     ['fn f(x, ) { return x; }', ['error 1:9 [)] Expected a name, found ")"']],
     ['fn f(x = 1) { return x; }', ['error 1:8 [=] Expected ")", found "="']],
+    ['fn f({', ['error 1:6 [{] This "{" has no "}"']],
+    ['fn f(x, { a', ['error 1:9 [{] This "{" has no "}"']],
+    ['fn f(x, { a, ) {\n  return a;\n}', ['error 1:9 [{] This "{" has no "}"']],
+    ['fn f(x, { a = }) {\n  return a;\n}', ['error 1:15 [}] Expected a value, found "}"']],
+    ['fn f(x, { a b }) {\n  const c = a;\n  return c;\n}', ['error 1:13 [b] Expected "," or "}", found "b"']],
+    ['fn f(x, { a: 1 }) {\n  return a;\n}', ['error 1:12 [:] ":" cannot give an option its default. Write "=" instead']],
+    ['fn f(x, {}) {\n  return x;\n}', ['error 1:9 [{}] The braces have to name the options, as in "{ gain = 1 }"']],
+    ['fn f(x, { a }', ['error 3:1 [fn] Expected ")", found "fn"']],
     ['fn f(2) { return 2; }', ['error 1:6 [2] Expected a name, found "2"']],
     ['fn f x { return x; }', ['error 1:6 [x] Expected "(", found "x"']],
     ['fn (x) { return x; }', ['error 1:4 [(] Expected a name, found "("']],

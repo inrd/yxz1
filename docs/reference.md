@@ -74,7 +74,7 @@ out[0] = in[0] * gain;
 
 ### `fn`
 
-`fn name(argument, ...) { statements }`
+`fn name(argument, ...) { statements }` or `fn name(argument, ..., { option, option = default, ... }) { statements }`
 
 Declares a [function](guide.md#your-own-functions), which computes a value from its arguments.
 
@@ -89,7 +89,7 @@ out[0] = saturate(in[0], 2);
 out[1] = saturate(in[1], 8);
 ```
 
-- It is called like a built-in function, with a value for every argument. There can be any number of arguments, also none, as in `fn name() { ... }`.
+- It is called like a built-in function, with a value for every argument, and an object for [options](guide.md#options) in braces. There can be any number of arguments, also none, as in `fn name() { ... }`.
 - The last statement in the braces has to be [`return`](#return).
 - It has to be declared above the statements that call it, and only once. No variable of the patch can have the same name.
 - The arguments are numbers or [objects](guide.md#objects-as-arguments). They can be used like variables declared with [`const`](#const), so they cannot be assigned. Each is computed once per sample, however often the function uses it.

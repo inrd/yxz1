@@ -17,6 +17,8 @@ import type {
   MethodCall,
   NumberLiteral,
   ObjectExpression,
+  Option,
+  OptionsArgument,
   Program,
   Reference,
   ReturnStatement,
@@ -152,29 +154,47 @@ class Parser {
     if (this.isInBody) this.fail('A function cannot be declared inside another one', start)
     if (this.current.kind !== 'name') this.failExpected('a name')
     const { text: name, span: nameSpan } = this.advance()
-    const args = this.parseArgumentNames()
+    const args = this.parseArgumentList()
     const body = this.parseBody(name)
     return { kind: 'function', name, nameSpan, args, body, span: this.spanFrom(start) }
   }
 
-  private parseArgumentNames(): Argument[] {
+  private parseArgumentList(): Argument[] {
     this.expectSymbol('(')
     const args: Argument[] = []
     if (!this.isSymbol(')')) {
-      args.push(this.parseArgumentName())
+      args.push(this.parseArgument())
       while (this.isSymbol(',')) {
         this.advance()
-        args.push(this.parseArgumentName())
+        args.push(this.parseArgument())
       }
     }
     this.expectSymbol(')')
     return args
   }
 
-  private parseArgumentName(): Argument {
+  private parseArgument(): Argument {
+    if (this.isSymbol('{')) return this.parseOptions()
     if (this.current.kind !== 'name') this.failExpected('a name')
     const { text: name, span } = this.advance()
-    return { name, span }
+    return { kind: 'name', name, span }
+  }
+
+  private parseOptions(): OptionsArgument {
+    const start = this.current.span
+    const options = this.parseBraces((isClosed) => this.parseOption(isClosed), {
+      ':': '":" cannot give an option its default. Write "=" instead',
+    })
+    const span = this.spanFrom(start)
+    if (options.length === 0) this.fail('The braces have to name the options, as in "{ gain = 1 }"', span)
+    return { kind: 'options', options, span }
+  }
+
+  private parseOption(isClosed: boolean): Option {
+    const { text: name, span: nameSpan } = this.advance()
+    if (!this.isSymbol('=')) return { name, nameSpan, fallback: null }
+    this.advance()
+    return { name, nameSpan, fallback: this.parseValueInBraces(isClosed) }
   }
 
   /**
@@ -368,9 +388,12 @@ class Parser {
     const { text: name, span: nameSpan } = this.advance()
     if (!this.isSymbol(':')) return { name, nameSpan, value: { kind: 'reference', name, index: null, span: nameSpan } }
     this.advance()
-    // Without a closing brace, an equals sign rather belongs to the next statement.
-    const value = isClosed ? this.parseExpression() : this.parseConditional()
-    return { name, nameSpan, value }
+    return { name, nameSpan, value: this.parseValueInBraces(isClosed) }
+  }
+
+  /** Without a closing brace, an equals sign after the value rather belongs to the next statement. */
+  private parseValueInBraces(isClosed: boolean): Expression {
+    return isClosed ? this.parseExpression() : this.parseConditional()
   }
 
   /**
