@@ -1,5 +1,5 @@
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
-import { syntaxHighlighting } from '@codemirror/language'
+import { indentOnInput, syntaxHighlighting } from '@codemirror/language'
 import { linter, lintKeymap } from '@codemirror/lint'
 import { EditorView, keymap, lineNumbers } from '@codemirror/view'
 import { docLinks } from './doc-links'
@@ -65,6 +65,7 @@ export function createEditor(
       history(),
       language,
       syntaxHighlighting(highlightStyle),
+      indentOnInput(),
       linter((view) => findDiagnostics(view.state.doc.toString()), { delay: checkDelay }),
       theme,
       EditorView.updateListener.of(({ docChanged }) => {

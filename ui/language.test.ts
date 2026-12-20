@@ -1,4 +1,6 @@
 import { expect, test } from 'bun:test'
+import { EditorState } from '@codemirror/state'
+import { getIndentation } from '@codemirror/language'
 import { highlightTree, tagHighlighter, tags } from '@lezer/highlight'
 import { languageNames } from '../compiler/checker'
 import { keywords } from '../compiler/lexer'
@@ -38,6 +40,28 @@ test.each([
   ['', []],
 ])('highlights %j', (code, pieces) => {
   expect(highlight(code)).toEqual(pieces)
+})
+
+/** The `|` marks the start of the line whose indentation is asked for. */
+test.each([
+  ['|out[0] = 1;', 0],
+  ['fn f(x) {\n|', 2],
+  ['fn f(x) {\n|}', 0],
+  ['fn f(x) {\n  const y = x;\n|', 2],
+  ['fn f(x) {\n  return x;\n|}', 0],
+  ['fn f(x) {\n  return x;\n}\n|', 0],
+  ['fn f(x) { // {\n|', 2],
+  ['fn f(x) {\n  const y = segments(x, 0,\n|1, 2);', 4],
+  ['const a = segments(\n|', 2],
+  ['const a = segments(\n  1\n|);', 0],
+  // Goes on as the line before.
+  ['const a = b\n|? 1 : 2;', null],
+  ['const a = b\n  ? 1\n|: 2;', null],
+  ['const a = b\n  ? 1\n  : 2;\n|', 0],
+  ['}}\n|', 0],
+])('indents %j', (marked, indentation) => {
+  const state = EditorState.create({ doc: marked.replace('|', ''), extensions: language })
+  expect(getIndentation(state, marked.indexOf('|'))).toBe(indentation)
 })
 
 test('knows every keyword and name of the language', () => {
