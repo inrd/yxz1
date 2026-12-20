@@ -221,38 +221,79 @@ input[type='checkbox'] {
   accent-color: var(--accent);
 }
 
-/* Empty unless something is wrong. High enough for the longest message, so that nothing moves when it appears. */
+/* The signal, with a notice on top if something is wrong. High enough for the longest one, so that nothing moves when it appears. */
 
 .display {
   flex: 1;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-content: center;
-  align-items: center;
-  column-gap: var(--inset);
+  position: relative;
   min-width: 0;
   height: 60px;
-  padding: 0 var(--inset);
-  overflow: auto;
+  overflow: hidden;
   background: var(--screen);
   border: 1px solid var(--edge);
   border-radius: 3px;
   box-shadow: inset 0 2px 6px #000;
 }
 
+#visualizer {
+  --signal-left: var(--accent);
+  --signal-right: #7fa6d6;
+  --graticule: #323844;
+
+  position: absolute;
+  inset: 4px var(--inset) 3px;
+  width: calc(100% - 2 * var(--inset));
+  height: calc(100% - 7px);
+}
+
+.notice {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  width: fit-content;
+  max-width: 100%;
+  max-height: 100%;
+  overflow: auto;
+  /* The signal shows through a little. */
+  background: color-mix(in srgb, var(--screen) 88%, transparent);
+}
+
 /* The state of the output is not updated while the audio is off. */
-#dsp[aria-pressed='false'] + .display > :not(#error) {
+#dsp[aria-pressed='false'] + .display :is(#output-status, #unmute) {
   display: none;
 }
 
 #error,
 #output-status {
   grid-column: 1;
+  /* Two lines end above the meter. */
+  padding: 2px var(--inset);
   color: var(--error);
+}
+
+#error:empty,
+#output-status:empty {
+  padding: 0;
 }
 
 #unmute {
   grid-area: 1 / 2 / span 2;
+  height: 18px;
+  margin-right: var(--inset);
+  padding: 0 8px;
+  /* Flat, as a part of the message and not of the casing. */
+  background: none;
+  border-color: currentcolor;
+  box-shadow: none;
+  color: var(--error);
+  line-height: 16px;
+  text-shadow: none;
+}
+
+#unmute:is(:hover, :active) {
+  background: var(--error);
+  color: var(--screen);
 }
 
 /* Modules */

@@ -12,6 +12,7 @@ import { setUpKnob } from './knob'
 import { showParamControls } from './param-controls'
 import { carryOver } from './param-values'
 import { load, save } from './storage'
+import { createVisualizer } from './visualizer'
 
 /** The pause in typing after which the code is compiled, in milliseconds. */
 const compileDelay = 400
@@ -21,6 +22,7 @@ const volumeSlider = document.querySelector<HTMLInputElement>('#volume')!
 const volumeValue = document.querySelector<HTMLOutputElement>('#volume-value')!
 const docsButton = document.querySelector<HTMLButtonElement>('#toggle-docs')!
 const docsPanel = document.querySelector<HTMLElement>('#docs')!
+const visualizerCanvas = document.querySelector<HTMLCanvasElement>('#visualizer')!
 const outputStatus = document.querySelector<HTMLElement>('#output-status')!
 const unmuteButton = document.querySelector<HTMLButtonElement>('#unmute')!
 const sourceSelect = document.querySelector<HTMLSelectElement>('#source')!
@@ -53,9 +55,9 @@ function showOutputStatus(status: OutputStatus): void {
       break
     case 'muted': {
       const reason = Number.isFinite(status.peak)
-        ? `peaked at ${(20 * Math.log10(status.peak)).toFixed(1)} dB above full scale`
-        : 'contained infinity or NaN (not a number)'
-      outputStatus.textContent = `Muted: the output ${reason}. Change and compile the patch, or unmute.`
+        ? `peaked ${(20 * Math.log10(status.peak)).toFixed(1)} dB above full scale`
+        : 'infinity or NaN in the output'
+      outputStatus.textContent = `Muted: ${reason}. Change the patch or unmute.`
       break
     }
   }
@@ -70,6 +72,7 @@ async function main(): Promise<void> {
     onCompile: () => compileCode().catch(showError),
     onOpenDocs: docs.open,
   })
+  const visualizer = createVisualizer(visualizerCanvas)
   let engine: Engine | undefined
   let playing = false
   let compileTimer: ReturnType<typeof setTimeout> | undefined
@@ -163,6 +166,7 @@ async function main(): Promise<void> {
     errorMessage.textContent = ''
     if (playing) {
       engine?.stop()
+      visualizer.stop()
     } else {
       if (!engine) {
         engine = await Engine.create(showError, showOutputStatus)
@@ -171,6 +175,7 @@ async function main(): Promise<void> {
         updateTestSource()
       }
       await engine.start()
+      visualizer.start(engine.signal, engine.sampleRate)
     }
     playing = !playing
     dspButton.ariaPressed = String(playing)
