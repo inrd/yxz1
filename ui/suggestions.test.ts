@@ -250,7 +250,21 @@ test.each([
   ['const t = createTimer(); t.|', ['restart']],
   ['const t = createTimer(); out[0] = 1 + t.|', ['read']],
   ['fn f(x) { const z = createZbuf(); z.|', ['write']],
+  ['const zs = createZbufs(2); out[0] = zs.|', ['length']],
+  ['const zs = createZbufs(2); out[0] = zs[0].|', ['read']],
+  ['const zs = createZbufs(2); zs[0].|', ['write']],
+  ['const ds = createDelays([9]); out[0] = ds[ds.length - 1].|', ['read', 'length']],
+  ['const ds = createDelays([9]); const l = [0]; ds[l[0]].wr|', ['write']],
+  ['const ds = createDelays([9]); out[0] = ds[0].read(ds[0].|', ['read', 'length']],
+  ['const ds = createDelays([9]); for (const d of ds) out[0] += d.|', ['read', 'length']],
+  ['const ds = createDelays([9]); for (let i = 0; i < ds.length; i++) ds[i].|', ['write']],
+  ['const ds = createDelays([9]); for (let i = 0; i < ds.|', ['length']],
+  ['const ds = createDelays([9]); for (const d of ds) d.|', ['write']],
+  ['const ds = createDelays([9]); for (const d of ds) { d.|', ['write']],
+  ['if (1) for (const x of [1]) { const ds = createDelays([9]); if (x) ds[0].|', ['write']],
+  ['const ds = createDelays([9]); for (const d of [1]) out[0] += d.|', []],
   // It cannot be used there.
+  ['const ds = createDelays([9]); fn f(x) { return ds[0].|', []],
   ['const z = createZbuf(); fn f(x) { z.|', []],
   ['const o = { low: 1, high: { a: 2 } }; out[0] = o.|', ['low', 'high']],
   ['const o = { low: 1, high: { a: 2 } }; out[0] = o.high.|', ['a']],
@@ -276,6 +290,9 @@ test('a method leads to the entry of what it belongs to', () => {
     { name: 'read', detail: 'delay', entry },
     { name: 'length', detail: 'delay', entry },
   ])
+  const listEntry = entries.find(({ name }) => name === 'createZbufs')!
+  expect(find('const zs = createZbufs(2); for (const z of zs) z.|')!.items).toEqual([{ name: 'write', detail: 'zbuf', entry: listEntry }])
+  expect(find('const zs = createZbufs(2); out[0] = zs.|')!.items).toEqual([{ name: 'length', detail: 'zbufs', entry: listEntry }])
 })
 
 test.each(['language', 'recipes', 'reference'])('suggests the names that the examples in %s.md use', async (page) => {

@@ -57,8 +57,8 @@ function createCompletion({ name, detail, entry }: Suggestion, isAfterDot: boole
     info: () => (entry ? createInfo(entry, isAfterDot) : null),
     // For its color.
     type: !entry || isAfterDot ? 'own' : entry.kind === 'keyword' ? 'keyword' : 'language',
-    // Those of the patch come first.
-    boost: entry ? 0 : 1,
+    // Those of the patch come first, and the methods of a delay before its length.
+    boost: !entry ? 1 : isAfterDot && name === 'length' ? -1 : 0,
   }
 }
 

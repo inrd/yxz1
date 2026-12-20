@@ -106,7 +106,21 @@ export function completeTokens(tokens: readonly Token[], offset: number): Token[
     if (enclosure === 'arguments') return [')', '{', '}'].map(punctuate)
     return punctuate(text === '(' ? ')' : text === '[' ? ']' : '}')
   })
-  return [...tokens, name, ...closing, punctuate(';'), { kind: 'end', text: '', span: { start: span.end, end: span.end } }]
+  // A statement like "z.write" lacks what it is given. Behind a dot, the statement starts with the name before it.
+  const isMethod = tokens.at(-1)?.text === '.' && findPlace(tokens.slice(0, findItemStart(tokens.slice(0, -1)) ?? -2)) === 'statement'
+  const given = isMethod ? [punctuate('('), name, punctuate(')')] : []
+  return [...tokens, name, ...given, ...closing, punctuate(';'), { kind: 'end', text: '', span: { start: span.end, end: span.end } }]
+}
+
+/** Where a name with an index starts that ends the tokens, as in "name[...]". Null if they end with anything else. */
+export function findItemStart(tokens: readonly Token[]): number | null {
+  let depth = 0
+  for (let i = tokens.length - 1; i > 0; i--) {
+    if (tokens[i]!.text === ']') depth++
+    if (tokens[i]!.text === '[') depth--
+    if (depth === 0) return tokens[i]!.text === '[' && tokens[i - 1]!.kind === 'name' && tokens[i - 2]?.text !== '.' ? i - 1 : null
+  }
+  return null
 }
 
 /** What is not closed at the end of the tokens, and whether they end with the header of a loop or the condition of an `if`. */

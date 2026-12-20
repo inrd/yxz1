@@ -4,9 +4,21 @@ import { languageNames } from '../compiler/language-names'
 import { tokenize, type Token } from '../compiler/lexer'
 import { parse } from '../compiler/parser'
 import type { Argument } from '../compiler/syntax'
-import { completeTokens, findPlace, findTypedName, type Place } from './cursor-place'
+import { completeTokens, findItemStart, findPlace, findTypedName, type Place } from './cursor-place'
 import type { DocName } from './doc-index'
-import { canFollowElse, findScope, isInFunction, isStore, isStoreList, listMembers, listVisibleNames, type Scope, type VisibleName } from './visible-names'
+import {
+  canFollowElse,
+  findItem,
+  findScope,
+  isInFunction,
+  isStore,
+  isStoreList,
+  listMembers,
+  listVisibleNames,
+  type Scope,
+  type StoreKind,
+  type VisibleName,
+} from './visible-names'
 
 export interface Suggestion {
   name: string
@@ -91,8 +103,15 @@ function isValue(place: Place): boolean {
   return place === 'value' || place === 'declared value' || place === 'level'
 }
 
-/** The methods or members of what is before the dot, which has to be a name, or one with members. */
+/** The methods or members of what is before the dot, which has to be a name, or one with members or an index. */
 function suggestAfterDot(tokens: readonly Token[], scope: Scope, languageEntries: readonly DocName[]): Suggestion[] {
+  const find = (text: string | undefined) => listVisibleNames(scope).find(({ name }) => name === text)
+  const itemStart = findItemStart(tokens.slice(0, -1))
+  if (itemStart !== null) {
+    const list = find(tokens[itemStart]!.text)
+    const item = list && findItem(list)
+    return item ? suggestForStore(item.kind, item.value, tokens.slice(0, itemStart), languageEntries) : []
+  }
   const path: string[] = []
   let position = tokens.length
   while (tokens[position - 1]?.text === '.') {
@@ -101,14 +120,23 @@ function suggestAfterDot(tokens: readonly Token[], scope: Scope, languageEntries
     path.unshift(token.text)
     position -= 2
   }
-  const owner = path.length === 1 ? listVisibleNames(scope).find(({ name }) => name === path[0]) : undefined
-  if (!owner || !isStore(owner.kind)) return listMembers(scope, path).map((name) => ({ name, detail: '', entry: null }))
-  const { kind, value } = owner
-  const entry = languageEntries.find(({ name }) => value?.kind === 'call' && name === value.name) ?? null
+  const owner = path.length === 1 ? find(path[0]) : undefined
+  if (owner && isStore(owner.kind)) return suggestForStore(owner.kind, owner.value, tokens.slice(0, position), languageEntries)
+  if (owner && isStoreList(owner.kind)) return [{ name: 'length', detail: owner.kind, entry: findCreator(owner.value, languageEntries) }]
+  return listMembers(scope, path).map((name) => ({ name, detail: '', entry: null }))
+}
+
+/** The methods of a zbuf, a delay or a timer, and what can be read of it. `before` is what comes before its name. */
+function suggestForStore(kind: StoreKind, value: VisibleName['value'], before: readonly Token[], languageEntries: readonly DocName[]): Suggestion[] {
+  const entry = findCreator(value, languageEntries)
   // What changes it gives no value, and reading it does nothing as a statement.
-  const isStatement = findPlace(tokens.slice(0, position)) === 'statement'
-  const names = isStatement ? [writers[kind].method] : kind === 'delay' ? ['read', 'length'] : ['read']
+  const names = findPlace(before) === 'statement' ? [writers[kind].method] : kind === 'delay' ? ['read', 'length'] : ['read']
   return names.map((name) => ({ name, detail: kind, entry }))
+}
+
+/** The entry of what created something. */
+function findCreator(value: VisibleName['value'], languageEntries: readonly DocName[]): DocName | null {
+  return languageEntries.find(({ name }) => value?.kind === 'call' && name === value.name) ?? null
 }
 
 function describe({ kind, value }: VisibleName): string {

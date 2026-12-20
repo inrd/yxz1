@@ -106,7 +106,7 @@ What helps is a patch with less to compute for each sample. Functions such as [`
 
 <!-- search: autocomplete, completion, popup, Ctrl+Space, Tab, Enter -->
 
-While you type a name, a list below it suggests those that start the same and can stand there: names of the language, and what the patch declares above. It opens from the second letter on, and right after the dot of a [zbuf](language.md#zbufs), a [delay](language.md#delays), a [timer](language.md#timers) or an [object](language.md#objects). Ctrl+Space opens it anywhere.
+While you type a name, a list below it suggests those that start the same and can stand there: names of the language, and what the patch declares above. It opens from the second letter on, and right after the dot of a [zbuf](language.md#zbufs), a [delay](language.md#delays), a [timer](language.md#timers), an [object](language.md#objects) or an item of a [list of zbufs or delays](language.md#lists-of-zbufs-and-delays). Ctrl+Space opens it anywhere.
 
 - Tab takes the first name. While there is no list, it moves on to the next control as usual.
 - The up and down arrow keys select a name, which also shows how it is written, and then Enter takes it. Without a selection, Enter starts a new line.
