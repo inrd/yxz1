@@ -182,8 +182,9 @@ class Parser {
   }
 
   private parseOperand(): Expression {
-    // Outside the method calls, so that they bind tighter than the sign.
-    if (this.isSymbol('-')) return this.parseNegation()
+    // Outside the method calls, so that they bind tighter than the prefix.
+    if (this.isSymbol('-')) return this.parsePrefix('negate')
+    if (this.isSymbol('!')) return this.parsePrefix('not')
     const start = this.current.span
     return this.parseMethodCalls(this.parseReceiver(), start)
   }
@@ -208,11 +209,11 @@ class Parser {
     return receiver
   }
 
-  private parseNegation(): Expression {
+  private parsePrefix(kind: 'negate' | 'not'): Expression {
     const start = this.current.span
     this.advanceOperator()
     const operand = this.parseOperand()
-    return { kind: 'negate', operand, span: this.spanFrom(start) }
+    return { kind, operand, span: this.spanFrom(start) }
   }
 
   private parseGroup(): Expression {

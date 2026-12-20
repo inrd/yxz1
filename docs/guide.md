@@ -98,6 +98,13 @@ out[1] = abs(in[0]) > 0.5 || abs(in[1]) > 0.5;
 
 They come after the comparisons, with `&&` before `||`, so `a || b && c` means `a || (b && c)`.
 
+`!` in front of a condition inverts it, giving 1 if it does not hold and 0 if it does. Like a minus sign, it applies only to the value right after it, so more than that needs parentheses:
+
+```c
+// The input, except where both channels are positive.
+out[0] = in[0] * !(in[0] > 0 && in[1] > 0);
+```
+
 Any value can be a condition, not just a comparison. 0 and `-0` do not hold, and everything else does, even NaN.
 
 ### Choosing between two values

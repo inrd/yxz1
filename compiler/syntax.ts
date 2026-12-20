@@ -39,6 +39,7 @@ export type Expression =
   | Call
   | MethodCall
   | NegateExpression
+  | NotExpression
   | BinaryExpression
   | ConditionalExpression
 
@@ -76,6 +77,13 @@ export interface MethodCall {
 
 export interface NegateExpression {
   kind: 'negate'
+  operand: Expression
+  span: Span
+}
+
+/** `!operand` */
+export interface NotExpression {
+  kind: 'not'
   operand: Expression
   span: Span
 }

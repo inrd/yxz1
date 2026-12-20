@@ -351,6 +351,11 @@ export function check(program: Program, diagnostics: Diagnostic[]): IrPatch {
         const operand = checkExpression(expression.operand)
         return operand && { kind: 'negate', type: 'sample', operand }
       }
+      case 'not': {
+        const operand = checkExpression(expression.operand)
+        // Also right for NaN, which holds as a condition and does not equal 0.
+        return operand && combine('equal', operand, createConstant(0))
+      }
       case 'binary': {
         const left = checkExpression(expression.left)
         const right = checkExpression(expression.right)

@@ -54,11 +54,10 @@ test('does not know a single ampersand or bar', () => {
   ])
 })
 
-test('does not know an exclamation mark on its own', () => {
-  expect(lex('!a ! = b').errors).toEqual([
-    'error 1:1 [!] Unexpected character "!"',
-    'error 1:4 [!] Unexpected character "!"',
-  ])
+test('tells an exclamation mark from one before an equals sign', () => {
+  const { tokens, errors } = lex('!a!=!!b ! = c')
+  expect(tokens.map(({ text }) => text)).toEqual(['!', 'a', '!=', '!', '!', 'b', '!', '=', 'c', ''])
+  expect(errors).toEqual([])
 })
 
 test('tells a dot before a name from one in a number', () => {

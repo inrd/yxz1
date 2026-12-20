@@ -24,6 +24,8 @@ function show(expression: Expression): string {
       return `${show(expression.receiver)}.${expression.method}(${expression.args.map(show).join(', ')})`
     case 'negate':
       return `(-${show(expression.operand)})`
+    case 'not':
+      return `(!${show(expression.operand)})`
     case 'binary':
       return `(${show(expression.left)} ${expression.operator} ${show(expression.right)})`
     case 'conditional':
@@ -119,6 +121,11 @@ test.each([
   ['b != c < 2', '(b != (c < 2))'],
   ['b < c != 2', '((b < c) != 2)'],
   ['1 + (b > c) * 2', '(1 + ((b > c) * 2))'],
+  ['!b == c', '((!b) == c)'],
+  ['!(b == c) && !d', '((!(b == c)) && (!d))'],
+  ['!!b * -!c', '((!(!b)) * (-(!c)))'],
+  ['!b.f() ? !in[0] : !f(1)', '((!b.f()) ? (!in[0]) : (!f(1)))'],
+  ['b != !c', '(b != (!c))'],
   ['b && c && d', '((b && c) && d)'],
   ['b || c && d || 1', '((b || (c && d)) || 1)'],
   ['b < c && c < d', '((b < c) && (c < d))'],
@@ -293,6 +300,9 @@ describe('errors', () => {
     ['a = b && = c;', 'error 1:10 [=] Expected a value, found "="'],
     ['a = || b;', 'error 1:5 [||] Expected a value, found "||"'],
     ['a = b && c = d;', 'error 1:12 [=] "=" can only assign at the start of a statement. To compare, write "=="'],
+    ['a = !;', 'error 1:6 [;] Expected a value, found ";"'],
+    ['a = b !c;', 'error 1:6 [] Expected ";" at the end of the statement'],
+    ['a = b ! = c;', 'error 1:6 [] Expected ";" at the end of the statement'],
     ['a = b <;', 'error 1:8 [;] Expected a value, found ";"'],
     ['a = < b;', 'error 1:5 [<] Expected a value, found "<"'],
     ['a = b < = c;', 'error 1:9 [=] Expected a value, found "="'],
@@ -348,6 +358,7 @@ describe('errors', () => {
   test.each([
     ['parentheses', '(', 1005, '('],
     ['minus signs', '-', 1005, '-'],
+    ['exclamation marks', '!', 1005, '!'],
     ['both, after operators', '1+1*-(', 1506, '+'],
     ['brackets', 'in[', 3007, '['],
     ['calls', 'f(', 2006, '('],

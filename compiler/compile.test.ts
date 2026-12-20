@@ -306,6 +306,21 @@ describe('a compiled patch', () => {
     }
   })
 
+  test('inverts a condition, constant or not', () => {
+    const invert = (value: string) => {
+      const [computed, constant] = run(`let x = ${value}; out[0] = !x; const c = !(${value}); out[1] = c;`)
+      expect(constant).toEqual(computed!)
+      return computed![0]
+    }
+    expect(['0', '-0', '1 < 0'].map(invert)).toEqual([1, 1, 1])
+    expect(['1', '-0.5', '5e-324', '1 / 0', '0 / 0'].map(invert)).toEqual([0, 0, 0, 0, 0])
+    expect(run('out[0] = !(in[0] > 0 && in[1] > 0); out[1] = !!in[0]; out[2] = !(in[0] > 0) ? in[0] : 2;')).toEqual([
+      Array.from(left, (sample, i) => (sample > 0 && right[i]! > 0 ? 0 : 1)),
+      Array.from(left, (sample) => (sample === 0 ? 0 : 1)),
+      Array.from(left, (sample) => (sample > 0 ? 2 : sample)),
+    ])
+  })
+
   test('chooses between two values', () => {
     expect(run('out[0] = in[0] < in[1] ? in[0] : in[1] * 2; out[1] = in[0] > 0.5 ? 1 : in[0] < -0.5 ? -1 : 0; out[2] = (in[0] > 0 ? 1 : 2) * 3;')).toEqual([
       Array.from(left, (sample, i) => (sample < right[i]! ? sample : right[i]! * 2)),
@@ -855,7 +870,7 @@ describe('errors', () => {
   })
 
   test('never throw, whatever the source', () => {
-    const pieces = ['out', 'in', '[', ']', '0', '31', '1e999', '=', '*', '+', '-', '/', '<', '<=', '==', '!=', '&&', '||', '?', ':', '(', ')', ',', 'let', 'const', 'a', 'pi', 'samplerate', 'createParam', 'createParam(0, 1, 0)', 'createZbuf', 'createZbuf()', 'createZbuf(1)', 'abs', 'abs(', 'floor(1.5)', 'min(', 'max(1, 2)', 'clamp(', 'clamp(1, 2, 3)', 'fract(', 'wrap(', 'lerp(', 'sin(', 'cos(2)', '.', 'a.read()', 'a.write(', ';', '\n', '//', '\ud800', '🎵', ' ']
+    const pieces = ['out', 'in', '[', ']', '0', '31', '1e999', '=', '*', '+', '-', '/', '<', '<=', '==', '!=', '&&', '||', '!', '?', ':', '(', ')', ',', 'let', 'const', 'a', 'pi', 'samplerate', 'createParam', 'createParam(0, 1, 0)', 'createZbuf', 'createZbuf()', 'createZbuf(1)', 'abs', 'abs(', 'floor(1.5)', 'min(', 'max(1, 2)', 'clamp(', 'clamp(1, 2, 3)', 'fract(', 'wrap(', 'lerp(', 'sin(', 'cos(2)', '.', 'a.read()', 'a.write(', ';', '\n', '//', '\ud800', '🎵', ' ']
     let seed = 1
     for (let i = 0; i < 20000; i++) {
       let source = ''
