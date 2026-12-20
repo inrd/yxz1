@@ -102,7 +102,7 @@ const ifExample = 'if (x > 0) { ... }'
 
 /** Statements of other languages that there are not, with what follows each of them and what to say instead. */
 const statementHints = new Map([
-  ['break', { next: ';', hint: 'There is no "break". A loop always goes through all of its passes' }],
+  ['break', { next: ';', hint: 'There is no "break". A loop always goes through all of its passes, but an "if" can leave out the rest, as in "if (i < count) { ... }"' }],
   ['continue', { next: ';', hint: 'There is no "continue". To leave something out in a pass, put it into an "if", as in "if (i != 2) { ... }"' }],
   ['while', { next: '(', hint: `There is no "while". How often a loop repeats has to be known while compiling, as in "${countExample}"` }],
   ['switch', { next: '(', hint: `There is no "switch". Write "if (mode == 'a') { ... } else if (mode == 'b') { ... }" instead` }],

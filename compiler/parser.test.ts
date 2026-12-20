@@ -707,7 +707,7 @@ describe('loops', () => {
     ['for (let i = 0; i < 4; i++) { const f = fn(x) { return x; y = f(1); }', '1:58 [] This function has no "}" at its end'],
     ['for (let i = 0; i < 4; i++) { const o = { a: 1; y = f(1); }', '1:47 [;] Expected "," or "}", found ";"'],
     ['for (let i = 0; i < 4; i++) { fn h(x) { return x; } }', '1:31 [fn] A function inside a loop has to be a value, as in "const h = fn(x) { return x * 2; };"'],
-    ['for (let i = 0; i < 4; i++) { break; }', '1:31 [break] There is no "break". A loop always goes through all of its passes'],
+    ['for (let i = 0; i < 4; i++) { break; }', '1:31 [break] There is no "break". A loop always goes through all of its passes, but an "if" can leave out the rest, as in "if (i < count) { ... }"'],
     ['for (let i = 0; i < 4; i++) { continue; }', '1:31 [continue] There is no "continue". To leave something out in a pass, put it into an "if", as in "if (i != 2) { ... }"'],
     ['while (y < 4) { y += 1; }', `1:1 [while] ${noWhile}`],
     ['while (y < 4) y += 1;', `1:1 [while] ${noWhile}`],
