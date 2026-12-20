@@ -36,6 +36,8 @@ const sources: Record<string, (depth: number) => string> = {
   'early returns': (depth) => `fn f(x) { ${'if (x > 1) return 1; '.repeat(depth)}return x; } out[0] = f(in[0]);`,
   'early returns in calls without end': (depth) => `const f = fn(self, x) { ${'if (x) return 1; '.repeat(depth)}return self(self, x); };
     out[0] = f(f, in[0]);`,
+  // Not nested, but far more than a call can have values.
+  zbufs: (depth) => `for (let i = 0; i < ${depth * 10}; i++) { const z = createZbuf(); z.write(1); out[0] += z.read(); }`,
   conditionals: (depth) => `out[0] = ${repeat('in[0] ? ', '1', ' : 1', depth)};`,
   functions: (depth) => `const a = ${repeat('fn() { const a = ', '1', '; return a; }', depth)};`,
   'short functions': (depth) => `const a = ${repeat('fn() => sin(', '1', ')', depth)};`,

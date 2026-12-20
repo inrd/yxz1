@@ -168,7 +168,7 @@ function generateInit(patch: IrPatch, globals: Globals): number[] {
     code.push(opcode.globalSet, ...encodeUnsigned(globals.firstOfFixed + index))
   }
   if (patch.delays.length > 0) generateAllocation(patch, globals, code)
-  code.push(...generateStateReset(patch, globals))
+  generateStateReset(patch, globals, code)
   code.push(opcode.i32Const, ...encodeSigned(startStatus.ok))
   return code
 }
@@ -217,7 +217,8 @@ function getRing(delay: number, { firstOfRings }: Globals): { start: number[]; m
 }
 
 function generateReset(patch: IrPatch, globals: Globals): number[] {
-  const code = generateStateReset(patch, globals)
+  const code: number[] = []
+  generateStateReset(patch, globals, code)
   for (const index of patch.delays.keys()) {
     const { start, mask } = getRing(index, globals)
     code.push(opcode.globalGet, ...start, opcode.i32Const, 0)
@@ -227,12 +228,10 @@ function generateReset(patch: IrPatch, globals: Globals): number[] {
   return code
 }
 
-function generateStateReset({ states }: IrPatch, globals: Globals): number[] {
-  return states.flatMap(({ type, initial }, state) => [
-    ...types[type].encodeConstant(initial),
-    opcode.globalSet,
-    ...encodeUnsigned(globals.firstOfStates + state),
-  ])
+function generateStateReset({ states }: IrPatch, globals: Globals, code: number[]): void {
+  for (const [state, { type, initial }] of states.entries()) {
+    code.push(...types[type].encodeConstant(initial), opcode.globalSet, ...encodeUnsigned(globals.firstOfStates + state))
+  }
 }
 
 function generateSetParam({ params }: IrPatch, globals: Globals): number[] {
