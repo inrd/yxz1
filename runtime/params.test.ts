@@ -1,11 +1,11 @@
 import { describe, expect, test } from 'bun:test'
-import type { ParamInfo } from './abi'
+import type { RangeParam } from './abi'
 import { getPosition, getSlope, getValueAt, limitValue, moveBySteps } from './params'
 
-const param = (min: number, max: number, mid?: number): ParamInfo => ({ id: 0, name: 'a', min, max, default: min, mid })
+const param = (min: number, max: number, mid?: number): RangeParam => ({ id: 0, name: 'a', min, max, default: min, mid })
 
 /** How far apart two values are, as a part of the range. */
-const compare = ({ min, max }: ParamInfo, a: number, b: number) => Math.abs(a / max - b / max) / (1 - min / max)
+const compare = ({ min, max }: RangeParam, a: number, b: number) => Math.abs(a / max - b / max) / (1 - min / max)
 
 const curves = [
   [20, 20000, 640],
@@ -90,10 +90,10 @@ describe('a curve', () => {
 })
 
 describe('steps', () => {
-  const stepped = (min: number, max: number, step: number, initial = min): ParamInfo => ({ id: 0, name: 'a', min, max, default: initial, step })
+  const stepped = (min: number, max: number, step: number, initial = min): RangeParam => ({ id: 0, name: 'a', min, max, default: initial, step })
 
   /** Every value that a param can have, from the minimum on. */
-  function listValues(param: ParamInfo): number[] {
+  function listValues(param: RangeParam): number[] {
     const values = [param.min]
     while (values.at(-1)! < param.max) values.push(moveBySteps(param, values.at(-1)!, 1))
     return values

@@ -13,6 +13,7 @@ import type {
   DeclaredName,
   Expression,
   FunctionDeclaration,
+  ListExpression,
   Member,
   MemberDeclaration,
   MemberExpression,
@@ -375,6 +376,7 @@ class Parser {
     if (this.current.kind === 'name') return this.parseReferenceOrCall()
     if (this.isPunctuator('(')) return this.parseGroup()
     if (this.isPunctuator('{')) return this.parseObject()
+    if (this.isPunctuator('[')) return this.parseList()
     return this.failExpected('a value')
   }
 
@@ -444,6 +446,28 @@ class Parser {
     this.advance()
     if (this.outerBrace === opening) this.outerBrace = null
     return items
+  }
+
+  private parseList(): ListExpression {
+    const opening = this.current.span
+    this.advanceOperator()
+    const items: Expression[] = []
+    while (!this.isPunctuator(']')) {
+      this.rejectOpenList(opening)
+      items.push(this.parseExpression())
+      if (this.isPunctuator(']')) break
+      this.rejectOpenList(opening)
+      if (!this.isPunctuator(',')) this.failExpected('"," or "]"')
+      this.advance()
+    }
+    this.advance()
+    return { kind: 'list', items, span: this.spanFrom(opening) }
+  }
+
+  /** Reports that the closing bracket is missing if what comes instead cannot be a part of the list. */
+  private rejectOpenList(opening: Span): void {
+    const { kind, text } = this.current
+    if (kind === 'end' || kind === 'keyword' || [';', ')', '}'].includes(text)) this.fail('This "[" has no "]"', opening)
   }
 
   private parsePrefix(kind: 'negate' | 'not'): Expression {

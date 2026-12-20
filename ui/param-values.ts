@@ -1,25 +1,39 @@
-import type { ParamInfo } from '../runtime/abi'
+import type { ParamInfo, RangeParam } from '../runtime/abi'
 import { getPosition, getSlope, getValueAt, limitToRange, limitValue, moveBySteps } from '../runtime/params'
 
+/** A number, or the name of a choice, because that stays the same when choices are added or change their order. */
+export type ParamValue = number | string
+
 /** The values of a patch's params, by name. */
-export type ParamValuesByName = ReadonlyMap<string, number>
+export type ParamValuesByName = ReadonlyMap<string, ParamValue>
 
 /**
  * The values that a new patch starts with. A param keeps the value that one with
  * the same name had before, limited to its range and its steps, or else has its default.
+ * The same goes for a choice, if there still is one with that name.
  */
-export function carryOver(params: readonly ParamInfo[], previous: ParamValuesByName): Map<string, number> {
-  return new Map(params.map((param) => [param.name, limitValue(param, previous.get(param.name) ?? param.default)]))
+export function carryOver(params: readonly ParamInfo[], previous: ParamValuesByName): Map<string, ParamValue> {
+  return new Map(params.map((param) => [param.name, adapt(param, previous.get(param.name))]))
+}
+
+function adapt(param: ParamInfo, value: ParamValue | undefined): ParamValue {
+  if (param.choices) return param.choices.find((choice) => choice === value) ?? param.choices[param.default]!
+  return limitValue(param, typeof value === 'number' ? value : param.default)
+}
+
+/** The number that a patch takes for a value of one of its params. */
+export function toNumber({ choices }: ParamInfo, value: ParamValue): number {
+  return typeof value === 'number' ? value : choices!.indexOf(value)
 }
 
 /** The value that an entry stands for. Null if it is not a number, as when the field is empty. */
-export function parseEntry(param: ParamInfo, entry: string): number | null {
+export function parseEntry(param: RangeParam, entry: string): number | null {
   const value = Number(entry)
   return entry.trim() === '' || Number.isNaN(value) ? null : limitValue(param, value)
 }
 
 /** The value for a position of the knob from 0 to 1. */
-export function turnTo(param: ParamInfo, position: number): number {
+export function turnTo(param: RangeParam, position: number): number {
   const value = getValueAt(param, position)
   return param.step === undefined ? roundValue(param, value) : limitValue(param, value)
 }
@@ -39,7 +53,7 @@ const keyMoves: Partial<Record<string, { direction: 1 | -1; isLarge: boolean }>>
  * of the travel away, as with any slider. Null if the slider handles the key itself, which it does
  * with all of them if the param has no steps.
  */
-export function moveByKey(param: ParamInfo, value: number, key: string): number | null {
+export function moveByKey(param: RangeParam, value: number, key: string): number | null {
   const move = keyMoves[key]
   if (!move || param.step === undefined) return null
   const { direction, isLarge } = move
@@ -55,7 +69,7 @@ export function moveByKey(param: ParamInfo, value: number, key: string): number 
  * changing as it does there, so that the smallest movement of the knob, a pixel with Shift held,
  * still does something where the values are close together. The ends stay exact.
  */
-export function roundValue(param: ParamInfo, value: number): number {
+export function roundValue(param: RangeParam, value: number): number {
   const { min, max, mid } = param
   const round = (value: number) => {
     if (value <= min || value >= max) return limitToRange(param, value)

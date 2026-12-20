@@ -13,7 +13,7 @@ import { setUpKnob } from './knob'
 import { createLevelStrip } from './level-strip'
 import { createOscilloscope } from './oscilloscope'
 import { showParamControls } from './param-controls'
-import { carryOver } from './param-values'
+import { carryOver, toNumber, type ParamValue } from './param-values'
 import { setUpSection } from './section'
 import { createSpectrum } from './spectrum'
 import { load, save } from './storage'
@@ -107,12 +107,12 @@ async function main(): Promise<void> {
   let patch: PatchModule | undefined
   /** Those of that patch, and their values by name. */
   let params: readonly ParamInfo[] = []
-  let paramValues = new Map<string, number>()
+  let paramValues = new Map<string, ParamValue>()
   let compilations = 0
   let dropoutTimer: ReturnType<typeof setInterval> | undefined
 
   function playPatch(): void {
-    if (patch) engine?.swap(patch, params.map(({ id, name }) => [id, paramValues.get(name)!]))
+    if (patch) engine?.swap(patch, params.map((param) => [param.id, toNumber(param, paramValues.get(param.name)!)]))
   }
 
   /** The patch compiled, but it cannot start at this sample rate, so the previous one keeps playing. */
@@ -125,9 +125,9 @@ async function main(): Promise<void> {
 
   function showParams(): void {
     resetParamsButton.disabled = params.length === 0
-    showParamControls(paramControls, params, paramValues, ({ id, name }, value) => {
-      paramValues.set(name, value)
-      engine?.setParam(id, value)
+    showParamControls(paramControls, params, paramValues, (param, value) => {
+      paramValues.set(param.name, value)
+      engine?.setParam(param.id, toNumber(param, value))
     })
   }
 

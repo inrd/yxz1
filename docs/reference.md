@@ -530,22 +530,25 @@ Names that start with `create` stand for what happens once, when the patch start
 
 ### `createParam`
 
-`createParam(minimum, maximum, default, { mid, step })`
+`createParam(minimum, maximum, default, { mid, step })` or `createParam({ choices, default })`
 
-Creates a [param](guide.md#params), a number that can be changed from outside while the patch plays.
+Creates a [param](guide.md#params), a value that can be changed from outside while the patch plays.
 
 ```c
 const gain = createParam(0, 1, 0.5);
 out[0] = in[0] * gain;
 ```
 
-- The param takes the name of the variable, and reads as a number.
+- The param takes the name of the variable. It reads as a number, unless it has `choices`.
 - It has to be created outside of [functions](guide.md#what-a-function-can-use), which can read it.
 - It starts at the default and never leaves its range: a value below the minimum becomes the minimum, and one above the maximum becomes the maximum.
 - All values have to be finite [constant expressions](guide.md#constant-expressions). The minimum has to be less than the maximum, and the default has to lie within the range.
-- What is in braces are [options](guide.md#options), which can be left out:
+- What is in braces after the numbers are [options](guide.md#options), which can be left out:
   - `mid` is the value in the [middle of the knob's travel](guide.md#the-travel-of-a-knob). It has to lie between the minimum and the maximum, and be neither of them. Without it, the knob is linear.
   - `step` is the distance between the values that the param can have, counted from the minimum: with a minimum of 1 and a step of 2 they are 1, 3, 5 and so on. Any other value becomes [the nearest of them](guide.md#steps). It has to be above 0, and the maximum and the default have to fall on a step.
+- Without the numbers, the braces contain the names that the param [chooses from](guide.md#choices):
+  - `choices` is a list of at least two different [symbols](guide.md#symbols) in square brackets, separated by commas, such as `['sine', 'saw']`. Lists cannot be used for anything else.
+  - `default` is the one that it starts with. Without it, that is the first one.
 
 ### `createZbuf`
 

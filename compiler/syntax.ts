@@ -106,6 +106,7 @@ export type Expression =
   | Call
   | MethodCall
   | ObjectExpression
+  | ListExpression
   | MemberExpression
   | NegateExpression
   | NotExpression
@@ -164,6 +165,13 @@ export interface Member {
   name: string
   nameSpan: Span
   value: Expression
+}
+
+/** `[value, ...]` */
+export interface ListExpression {
+  kind: 'list'
+  items: Expression[]
+  span: Span
 }
 
 /** A name after a dot that is not called, as in `receiver.name`. */

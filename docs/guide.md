@@ -206,7 +206,7 @@ A variable has to be declared before the statements that use it, and only once. 
 
 ## Params
 
-A param is a number that can be changed from outside while the patch plays. [`createParam`](reference.md#createparam) takes its minimum, its maximum and its default:
+A param is a value that can be changed from outside while the patch plays. Most are numbers, and some [choose between names](#choices). For a number, [`createParam`](reference.md#createparam) takes the minimum, the maximum and the default:
 
 ```c
 const gain = createParam(0, 1, 0.5);
@@ -225,7 +225,7 @@ out[0] = mono + side;
 out[1] = mono - side;
 ```
 
-The page shows a knob and a number field for each param. Drag the knob up or down to turn it, with Shift held for small changes. A number typed into the field applies with Enter or when leaving the field. Outside the range, it becomes the nearest end of it.
+The page shows a knob and a number field for each of these params. Drag the knob up or down to turn it, with Shift held for small changes. A number typed into the field applies with Enter or when leaving the field. Outside the range, it becomes the nearest end of it.
 
 When the patch is compiled again, a param keeps its value if there was one with the same name before. The value is limited to the new range. A new default therefore only shows with the Reset button, which sets all params to their defaults.
 
@@ -257,6 +257,27 @@ out[0] = floor(in[0] * levels + 0.5) / levels;
 The knob then goes from step to step, and the arrow keys move it by one. A value that is typed goes to the nearest step, and so does one that the param keeps from the previous patch. The patch can therefore rely on it: with steps of 1 from 1, `levels` is always a whole number, and `levels == 4` holds when the field shows 4.
 
 `step` and `mid` can be used together, as in `{ mid: 640, step: 10 }`.
+
+### Choices
+
+Some params choose between a few things that have names, such as the shapes of a wave. With `choices`, `createParam` takes these names instead of a range:
+
+```c
+const wave = createParam({ choices: ['sine', 'saw', 'square'], default: 'saw' });
+const phase = createZbuf();
+phase.write(fract(phase.read() + hzToPhase(220)));
+
+const sine = sin(2 * pi * phase.read());
+const saw = phase.read() * 2 - 1;
+const square = phase.read() < 0.5 ? 1 : -1;
+out[0] = (wave == 'saw' ? saw : wave == 'square' ? square : sine) * 0.2;
+```
+
+The page shows a menu with the names. In the patch, they are [symbols](#symbols), and all that can be done with such a param is to compare it with one of them, using `==` or `!=`. A name that is not among the choices is an error there, so a misspelled one cannot go unnoticed.
+
+When the patch is compiled again, the param keeps its choice, even if others were added or the order is different. If that name is gone, it goes back to the default.
+
+A param with choices can also be passed to a function that compares its argument with symbols, such as the [filter](#symbols) below. Every name that the function compares it with then has to be among the choices.
 
 ## Times
 
@@ -716,7 +737,7 @@ out[1] = in[1] * 0.5 + echo(in[1], { feedback: 0.8, ms: 200 }) * 0.4;
 
 ## Symbols
 
-A symbol is a name in quotes, such as `'lowpass'`. It stands for nothing but itself, and is there to be compared. As an [option](#options), it can tell a function in words what to do:
+A symbol is a name in quotes, such as `'lowpass'`. It stands for nothing but itself, and is there to be compared. It names the [choices](#choices) of a param, and as an [option](#options), it can tell a function in words what to do:
 
 ```c
 fn filter(x, { type = 'lowpass', cutoff }) {
@@ -732,6 +753,7 @@ out[1] = filter(in[1], { type: 'highpass', cutoff: 800 });
 
 `==` gives 1 if two symbols are the same and 0 if not, and `!=` the opposite. Nothing else can be done with them: a symbol is not a number, and cannot be changed or put together from others.
 
+- A [param with choices](#choices) can take the place of a symbol in a comparison. Its choice can change while the patch plays, so the result is not constant then, and two such params cannot be compared with each other.
 - A symbol can be held by a `const`, be a member of an [object](#objects), and be passed to a function and returned by one. It never changes, so a variable declared with `let` or a [zbuf](#zbufs) cannot hold one.
 - Symbols only exist while the patch is compiled. A comparison of two is a [constant expression](#constant-expressions), and costs nothing while the patch plays.
 - If the condition before `?` consists of nothing but such comparisons, only the side that is chosen gets into the patch. So a function can have many types, and each call only takes the time for its own. This does not apply to what is computed in a variable before, like `low` here.

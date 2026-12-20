@@ -8,8 +8,8 @@ import { describeDiagnostics } from './test-utils'
 
 function checkSource(source: string) {
   const found: Diagnostic[] = []
-  const { ir } = check(parse(tokenize(source, found), found), found)
-  return { ir, diagnostics: describeDiagnostics(source, found) }
+  const { ir, params } = check(parse(tokenize(source, found), found), found)
+  return { ir, params, diagnostics: describeDiagnostics(source, found) }
 }
 
 test('translates an assignment to the IR', () => {
@@ -151,11 +151,11 @@ test('translates pi to a constant and samplerate to the sample rate', () => {
 })
 
 test.each(['let', 'const'])('turns a param declared with %s into metadata and a param in the IR', (keyword) => {
-  const { ir, diagnostics } = checkSource(
+  const { ir, params, diagnostics } = checkSource(
     `const LOW = -2; ${keyword} a = createParam(LOW, 2 * pi, 1 / 2); const b = createParam(0, 1, 0); out[0] = b - a;`,
   )
   expect(diagnostics).toEqual([])
-  expect(ir.params).toEqual([
+  expect(params).toEqual([
     { id: 0, name: 'a', min: -2, max: 2 * Math.PI, default: 0.5 },
     { id: 1, name: 'b', min: 0, max: 1, default: 0 },
   ])
@@ -344,10 +344,10 @@ test('treats a call of fract, wrap or lerp with constant values as a constant ex
 })
 
 test('treats a call of sin or cos with a constant value as a constant expression', () => {
-  const { ir, diagnostics } = checkSource('out[sin(pi / 2)] = in[cos(0) * 2]; const a = createParam(cos(pi), 1, sin(0)); out[0] = a;')
+  const { ir, params, diagnostics } = checkSource('out[sin(pi / 2)] = in[cos(0) * 2]; const a = createParam(cos(pi), 1, sin(0)); out[0] = a;')
   expect(diagnostics).toEqual([])
   expect(ir.channels).toEqual({ inputs: 3, outputs: 2 })
-  expect(ir.params).toEqual([{ id: 0, name: 'a', min: -1, max: 1, default: 0 }])
+  expect(params).toEqual([{ id: 0, name: 'a', min: -1, max: 1, default: 0 }])
   expect(ir.locals).toEqual([])
 })
 
@@ -357,21 +357,21 @@ test.each([
   ['log(1)', 0],
   ['pow(2, 3)', 8],
 ])('treats %s as a constant expression', (expression, value) => {
-  const { ir, diagnostics } = checkSource(`const a = createParam(-1, 10, ${expression}); out[0] = a;`)
+  const { ir, params, diagnostics } = checkSource(`const a = createParam(-1, 10, ${expression}); out[0] = a;`)
   expect(diagnostics).toEqual([])
-  expect(ir.params).toEqual([{ id: 0, name: 'a', min: -1, max: 10, default: value }])
+  expect(params).toEqual([{ id: 0, name: 'a', min: -1, max: 10, default: value }])
   expect(ir.locals).toEqual([])
 })
 
 test('treats a call with constant values as a constant expression', () => {
-  const { ir, diagnostics } = checkSource(`
+  const { ir, params, diagnostics } = checkSource(`
     const two = floor(abs(-2.5));
     const a = createParam(-two, max(sqrt(9), two), abs(-1));
     const z = createZbuf(sqrt(two * 2));
     z.write(a);
     out[min(floor(1.5), 7)] = in[clamp(9, 0, abs(-two))] + z.read();`)
   expect(diagnostics).toEqual([])
-  expect(ir.params).toEqual([{ id: 0, name: 'a', min: -2, max: 3, default: 1 }])
+  expect(params).toEqual([{ id: 0, name: 'a', min: -2, max: 3, default: 1 }])
   expect(ir.states).toEqual([{ type: 'sample', initial: 2 }])
   expect(ir.channels).toEqual({ inputs: 3, outputs: 2 })
 })

@@ -1,4 +1,4 @@
-import { maxDelaySamples, type ParamInfo } from '../runtime/abi'
+import { maxDelaySamples, type ParamInfo, type RangeParam } from '../runtime/abi'
 import { countSteps, getStepValue, isOnStep } from '../runtime/params'
 import { evaluateConstant, isFixed } from './constants'
 import { createError, createWarning, hasErrors, type Diagnostic, type Span } from './diagnostics'
@@ -9,6 +9,7 @@ import {
   createUnary,
   type IrBinaryOperation,
   type IrExpression,
+  type IrParam,
   type IrPatch,
   type Share,
 } from './ir'
@@ -33,6 +34,7 @@ import type {
   DeclaredName,
   Expression,
   FunctionDeclaration,
+  ListExpression,
   MemberDeclaration,
   MemberExpression,
   MethodCall,
@@ -183,11 +185,28 @@ interface SymbolValue {
   name: string
 }
 
+/** A param with choices, which takes the place of one of its symbols. */
+interface ChoiceValue {
+  kind: 'choice'
+  /** That of the param. */
+  name: string
+  choices: readonly string[]
+  /** Gives the number of the current choice, counted from 0. */
+  number: SimpleExpression
+}
+
+/** The choices of a param, before it is created. */
+interface ListValue {
+  kind: 'list'
+  /** Null for one that has an error. In a function that is checked by itself, they can be unknown. */
+  items: (SymbolValue | IrExpression | null)[]
+}
+
 /** What an expression can give, and a function can take and return. */
-type Value = IrExpression | ObjectValue | SymbolValue
+type Value = IrExpression | ObjectValue | SymbolValue | ChoiceValue | ListValue
 
 /** The kinds of values that cannot take the place of each other. */
-type ValueKind = 'number' | 'object' | 'symbol'
+type ValueKind = 'number' | 'object' | 'symbol' | 'list'
 
 /** What stands for an argument of a function that is checked by itself. Each call decides which kind of value it is. */
 interface UnknownValue {
@@ -230,10 +249,18 @@ interface OptionInfo {
 }
 
 /** What `createParam` can take in braces after its other values. */
-const paramOptions: OptionInfo[] = [
+const rangeOptions: OptionInfo[] = [
   { name: 'mid', isRequired: false, example: '1' },
   { name: 'step', isRequired: false, example: '1' },
 ]
+
+/** What `createParam` can take in braces instead of its other values. */
+const choiceOptions: OptionInfo[] = [
+  { name: 'choices', isRequired: true, example: "['sine', 'saw']" },
+  { name: 'default', isRequired: false, example: "'saw'" },
+]
+
+const choiceExample = "const wave = createParam({ choices: ['sine', 'saw'] });"
 
 /** The value of an option that has to be a constant number. */
 interface OptionValue {
@@ -248,6 +275,8 @@ const undecided = Symbol('undecided')
 
 interface CheckedPatch {
   ir: IrPatch
+  /** The id of each is its index in the IR. */
+  params: ParamInfo[]
   /** In the order of the delays in the IR. */
   delayNames: string[]
 }
@@ -373,7 +402,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
       report(`"${name}" is a ${kind} outside of the function, which cannot use it. Create a ${kind} inside, or pass in a value that "${name}" reads`, span)
       return null
     }
-    if (isOutside && role === 'let' && content && content.kind !== 'param') {
+    if (isOutside && role === 'let' && content && !isParam(content)) {
       const problem = isAssigned ? 'change it. Return the new value instead' : 'read it. Pass it in as an argument instead'
       report(`"${name}" is declared with let outside of the function, which cannot ${problem}`, span)
       return null
@@ -392,7 +421,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
       report(`"${target.name}" is an argument, so it cannot be assigned. Declare a variable for the new value, as in "let next = ${target.name};"`, target.span)
       return null
     }
-    if (variable?.content?.kind === 'param') {
+    if (isParam(variable?.content)) {
       report(`"${target.name}" is a param, so it cannot be assigned`, target.span)
       return null
     }
@@ -521,7 +550,8 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
     // Neither can change, so the variable is only another name for it.
     if (keyword === 'const' && value && (!isNumber(value) || unknowns.has(value))) return value
     if (value && !isNumber(value)) {
-      reportMismatch(`"${name}" is declared with let, so it cannot be ${valueNames[value.kind]}, which never changes. Use const instead`, expression.span)
+      const reason = value.kind === 'choice' ? '' : ', which never changes'
+      reportMismatch(`"${name}" is declared with let, so it cannot be ${valueNames[value.kind]}${reason}. Use const instead`, expression.span)
       return null
     }
     const number = requireNumber(value, expression)
@@ -592,18 +622,38 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
   }
 
   /** Null if there was an error. */
-  function checkParam(name: string, { args, span }: Call): SimpleExpression | null {
-    const [min, max, initial, options] = args
-    if (!min || !max || !initial || args.length > 4) {
-      const hint = args.length > 4 ? '. Options can follow in braces, as in "{ mid: 0.1 }"' : ''
-      report(`"createParam" takes the minimum, the maximum and the default, as in "${creators.get('createParam')}"${hint}`, span)
-      args.forEach(checkValue)
+  function checkParam(name: string, { args, span }: Call): SimpleExpression | ChoiceValue | null {
+    const values = args.map(checkValue)
+    const hasChoices = values.map((value) => value?.kind === 'object' && value.members.has('choices'))
+    if (values[0]?.kind === 'object' && args.length === 1) {
+      if (hasChoices[0]) return checkChoiceParam(name, values[0], args[0]!)
+      report(`"createParam" takes either a range of numbers, as in "${creators.get('createParam')}", or choices, as in "${choiceExample}"`, span)
       return null
     }
-    const values = [min, max, initial].map((value) => checkCreatorValue('createParam', name, value))
-    const optionValues = options ? checkParamOptions(name, options) : noOptions
-    if (!values.every((value) => typeof value === 'number')) return null
-    const [minValue, maxValue, defaultValue] = values as [number, number, number]
+    if (hasChoices.includes(true)) {
+      report(`A param has either a range of numbers or choices. With choices, the braces are all that "createParam" takes, as in "${choiceExample}"`, span)
+      return null
+    }
+    return checkRangeParam(name, args, values, span)
+  }
+
+  /** Null if there was an error. */
+  function checkRangeParam(name: string, args: Expression[], values: (Value | null)[], span: Span): SimpleExpression | null {
+    const [min, max, initial, options] = args
+    if (!min || !max || !initial || args.length > 4) {
+      // That has its own message.
+      if (args.some(({ kind }) => kind === 'list')) return null
+      const hint = args.length > 4 ? '. Options can follow in braces, as in "{ mid: 0.1 }"' : ''
+      report(`"createParam" takes the minimum, the maximum and the default, as in "${creators.get('createParam')}"${hint}`, span)
+      return null
+    }
+    const numbers = [min, max, initial].map((expression, i) => {
+      const number = requireNumber(values[i]!, expression)
+      return number && evaluateCreatorValue('createParam', name, number, expression.span)
+    })
+    const optionValues = options ? checkRangeOptions(name, values[3]!, options) : noOptions
+    if (!numbers.every((value) => typeof value === 'number')) return null
+    const [minValue, maxValue, defaultValue] = numbers as [number, number, number]
     if (minValue >= maxValue) {
       report(
         `The minimum of a param has to be less than its maximum, but ${minValue} is not less than ${maxValue}`,
@@ -617,7 +667,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
     }
     if (!optionValues) return null
     const id = params.length
-    const param: ParamInfo = { id, name, min: minValue, max: maxValue, default: defaultValue }
+    const param: RangeParam = { id, name, min: minValue, max: maxValue, default: defaultValue }
     const mid = optionValues.get('mid')
     const midProblem = mid && findMidProblem(param, mid.value)
     if (midProblem) report(midProblem, mid.span)
@@ -631,10 +681,51 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
     return { kind: 'param', type: 'sample', param: id }
   }
 
+  /** Null if there was an error. */
+  function checkChoiceParam(name: string, options: ObjectValue, expression: Expression): ChoiceValue | null {
+    const misplaced = rangeOptions.find(({ name }) => options.members.has(name))
+    if (misplaced) {
+      report(`"${misplaced.name}" is only for params with a range of numbers, not for choices`, findMemberExpression(expression, misplaced.name).span)
+      return null
+    }
+    if (!checkOptions('createParam', choiceOptions, options, expression) || !options.isComplete) return null
+    const list = options.members.get('choices')!
+    const listExpression = findMemberExpression(expression, 'choices')
+    if (list.kind !== 'list') {
+      report('The choices of a param have to be a list of symbols, as in "[\'sine\', \'saw\']"', listExpression.span)
+      return null
+    }
+    const choices: string[] = []
+    for (const [i, item] of list.items.entries()) {
+      // Every other item has been reported with the list.
+      if (item?.kind !== 'symbol') return null
+      const { span } = (listExpression.kind === 'list' && listExpression.items[i]) || listExpression
+      if (choices.includes(item.name)) {
+        report(`There already is a choice '${item.name}'`, span)
+        return null
+      }
+      choices.push(item.name)
+    }
+    if (choices.length < 2) {
+      report('A param needs at least two choices', listExpression.span)
+      return null
+    }
+    const initial = options.members.get('default') ?? { kind: 'symbol', name: choices[0]! }
+    const number = initial.kind === 'symbol' ? choices.indexOf(initial.name) : -1
+    if (number < 0) {
+      const { span } = findMemberExpression(expression, 'default')
+      const actual = initial.kind === 'symbol' ? `'${initial.name}'` : describeKind(initial)
+      report(`The default of a param with choices has to be one of them, not ${actual}. ${describeChoices(choices)}`, span)
+      return null
+    }
+    const id = params.length
+    params.push({ id, name, choices, default: number })
+    return { kind: 'choice', name, choices, number: { kind: 'param', type: 'sample', param: id } }
+  }
+
   /** The values of the options of a param that are given, and where. Null if there was an error. */
-  function checkParamOptions(name: string, expression: Expression): ReadonlyMap<string, OptionValue> | null {
-    const options = checkValue(expression)
-    if (!options || !checkOptions('createParam', paramOptions, options, expression) || options.kind !== 'object') return null
+  function checkRangeOptions(name: string, options: Value | null, expression: Expression): ReadonlyMap<string, OptionValue> | null {
+    if (!options || !checkOptions('createParam', rangeOptions, options, expression) || options.kind !== 'object') return null
     const values = new Map<string, OptionValue>()
     for (const [option, member] of options.members) {
       const memberExpression = findMemberExpression(expression, option)
@@ -781,7 +872,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
     return requireNumber(checkValue(expression), expression)
   }
 
-  /** Like `checkExpression`, but the value can also be an object or a symbol. */
+  /** Like `checkExpression`, but the value can also be something else than a number. */
   function checkValue(expression: Expression): Value | null {
     if (callSpan) insertedExpressions++
     deepest = Math.max(deepest, ++depth)
@@ -804,6 +895,10 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
         return checkMethodCall(expression)
       case 'object':
         return checkObject(expression)
+      case 'list':
+        report(`A list can only give the "choices" of a param, as in "${choiceExample}"`, expression.span)
+        expression.items.forEach(checkValue)
+        return null
       case 'member':
         return checkMember(expression)
       case 'negate': {
@@ -827,11 +922,15 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
   }
 
   /** `==` or `!=`, which can also compare symbols. Null if there was an error. */
-  function checkEquality({ operator, left, right }: BinaryExpression): IrExpression | null {
+  function checkEquality(expression: BinaryExpression): IrExpression | null {
+    const { operator, left, right } = expression
     const [a, b] = [checkValue(left), checkValue(right)]
     if (!a || !b) return null
     const kinds = [findKind(a), findKind(b)]
-    if (kinds.includes('symbol')) return compareSymbols(operator, requireSymbol(a, left), requireSymbol(b, right))
+    if (kinds.includes('symbol')) {
+      const [first, second] = [requireSymbol(a, left, b, right), requireSymbol(b, right, a, left)]
+      return first && second && compareSymbols(expression, first, second)
+    }
     // Two unknown ones can still be symbols in a call.
     const areUnknown = kinds[0] === null && kinds[1] === null
     const first = areUnknown && isNumber(a) ? a : requireNumber(a, left)
@@ -839,8 +938,14 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
     return first && second && combine(operations[operator], first, second)
   }
 
-  function compareSymbols(operator: BinaryOperator, a: SymbolValue | IrExpression | null, b: SymbolValue | IrExpression | null): IrExpression | null {
-    if (!a || !b) return null
+  /** Null if there was an error. */
+  function compareSymbols({ operator, left, right, span }: BinaryExpression, a: Comparable, b: Comparable): IrExpression | null {
+    if (a.kind === 'choice' && b.kind === 'choice') {
+      reportMismatch(`Two params with choices cannot be compared with each other, only with a symbol, as in "${describePath(left) ?? a.name} == '${a.choices[0]}'"`, span)
+      return null
+    }
+    if (a.kind === 'choice' && b.kind === 'symbol') return compareChoice(operator, a, left, b, right)
+    if (a.kind === 'symbol' && b.kind === 'choice') return compareChoice(operator, b, right, a, left)
     if (a.kind === 'symbol' && b.kind === 'symbol') {
       const result = createConstant(Number((a.name === b.name) === (operator === '==')))
       symbolConditions.add(result)
@@ -850,14 +955,24 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
     return combine(operations[operator], isNumber(a) ? a : createConstant(0), isNumber(b) ? b : createConstant(0))
   }
 
-  /** Reports what cannot be compared with a symbol. Gives a symbol, or a number that stands for an unknown one. */
-  function requireSymbol(value: Value, expression: Expression): SymbolValue | IrExpression | null {
-    if (value.kind === 'symbol') return value
+  /** Null if the symbol is none of the choices, which is an error, because it is most likely misspelled. */
+  function compareChoice(operator: BinaryOperator, { name, choices, number }: ChoiceValue, param: Expression, symbol: SymbolValue, expression: Expression): IrExpression | null {
+    const index = choices.indexOf(symbol.name)
+    if (index >= 0) return combine(operations[operator], number, createConstant(index))
+    reportMismatch(`"${describePath(param) ?? name}" has no choice '${symbol.name}'. ${describeChoices(choices)}`, expression.span)
+    return null
+  }
+
+  /** Reports what cannot be compared with another value, which is a symbol or can be one. Null if there was an error. */
+  function requireSymbol(value: Value, expression: Expression, other: Value, otherExpression: Expression): Comparable | null {
+    if (value.kind === 'symbol' || value.kind === 'choice') return value
     const unknown = findUnknown(value)
     if (unknown) unknown.use ??= 'symbol'
     if (unknown?.use === 'symbol' && isNumber(value)) return value
-    const kind = unknown?.use ?? (isNumber(value) ? 'number' : value.kind)
-    reportMismatch(`${describeSubject(expression)} is ${unknown ? 'also used as ' : ''}${valueNames[kind]}, so it cannot be compared with a symbol`, expression.span)
+    const path = describePath(otherExpression)
+    const otherName =
+      other.kind === 'choice' ? `"${path ?? other.name}", only a symbol can, as in "${path ?? other.name} == '${other.choices[0]}'"` : 'a symbol'
+    reportMismatch(`${describeSubject(expression)} is ${unknown ? `also used as ${valueNames[unknown.use!]}` : describeKind(value)}, so it cannot be compared with ${otherName}`, expression.span)
     return null
   }
 
@@ -901,7 +1016,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
 
   /** Null if it is not known yet. */
   function findKind(value: Value): ValueKind | null {
-    if (!isNumber(value)) return value.kind
+    if (!isNumber(value)) return value.kind === 'choice' ? 'symbol' : value.kind
     const unknown = unknowns.get(value)
     return unknown ? unknown.use : 'number'
   }
@@ -924,10 +1039,25 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
     const values = new Map<string, Value | null>()
     for (const { name, nameSpan, value } of members) {
       if (values.has(name)) report(`The object already has a member "${name}"`, nameSpan)
-      const checkedValue = checkValue(value)
+      const checkedValue = name === 'choices' && value.kind === 'list' ? checkList(value) : checkValue(value)
       values.set(name, checkedValue && settleValue(checkedValue))
     }
     return { kind: 'object', members: values, isComplete: [...values.values()].every(isComplete) }
+  }
+
+  function checkList({ items }: ListExpression): ListValue {
+    return {
+      kind: 'list',
+      items: items.map((item) => {
+        const value = checkValue(item)
+        if (!value || value.kind === 'symbol') return value
+        const unknown = findUnknown(value)
+        if (unknown) unknown.use ??= 'symbol'
+        if (isNumber(value) && unknown?.use === 'symbol') return value
+        reportMismatch(`A choice has to be a symbol, which is a name in quotes, not ${describeKind(value)}`, item.span)
+        return null
+      }),
+    }
   }
 
   /** Null if there was an error. */
@@ -947,7 +1077,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
     const unknown = findUnknown(owner)
     const kind = findKind(owner)
     if (unknown && (kind === null || kind === 'object')) return useMember(unknown, name)
-    reportMismatch(`${subject} is ${unknown ? 'also used as ' : ''}${valueNames[kind!]}, so it has no member "${name}"`, span)
+    reportMismatch(`${subject} is ${unknown ? `also used as ${valueNames[kind!]}` : describeKind(owner)}, so it has no member "${name}"`, span)
     return null
   }
 
@@ -1319,7 +1449,13 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
     if (local !== undefined) builder.body.push({ kind: 'setOutput', channel, value: { kind: 'local', type: 'sample', local } })
     else if (!assignedOutputs.has(channel)) builder.body.push({ kind: 'setOutput', channel, value: silence })
   }
-  return { ir: builder.build(channels, params), delayNames: builder.delayNames }
+  return { ir: builder.build(channels, params.map(translateParam)), params, delayNames: builder.delayNames }
+}
+
+function translateParam(param: ParamInfo): IrParam {
+  return param.choices
+    ? { min: 0, max: param.choices.length - 1, default: param.default }
+    : { min: param.min, max: param.max, default: param.default }
 }
 
 function findDeclaredNames(statements: Statement[]): Set<string> {
@@ -1379,19 +1515,29 @@ function getCallExample(declaration: FunctionDeclaration): string {
 }
 
 /** How messages name the kinds of values. */
-const valueNames: Record<ValueKind, string> = {
+const valueNames: Record<ValueKind | 'choice', string> = {
   number: 'a number',
   object: 'an object',
   symbol: 'a symbol',
+  choice: 'a param with choices',
+  list: 'a list',
+}
+
+/** What can be on a side of a comparison of symbols. A number stands for an unknown symbol. */
+type Comparable = SymbolValue | ChoiceValue | IrExpression
+
+function describeKind(value: Value): string {
+  return valueNames[isNumber(value) ? 'number' : value.kind]
 }
 
 /** Whether a value is in the IR. That includes what stands for an unknown value, which can turn out to be something else. */
 function isNumber(value: Value): value is IrExpression {
-  return value.kind !== 'object' && value.kind !== 'symbol'
+  return value.kind !== 'object' && value.kind !== 'symbol' && value.kind !== 'choice' && value.kind !== 'list'
 }
 
 /** Whether a value has no error anywhere in it. */
 function isComplete(value: Value | null): value is Value {
+  if (value?.kind === 'list') return !value.items.includes(null)
   return value !== null && (value.kind !== 'object' || value.isComplete)
 }
 
@@ -1419,21 +1565,22 @@ function describeSubject(expression: Expression): string {
 }
 
 /** How to get to a number from something else, for the end of a message. */
-function getNumberHint(value: ObjectValue | SymbolValue, expression: Expression): string {
+function getNumberHint(value: Exclude<Value, IrExpression>, expression: Expression): string {
   const path = describePath(expression)
   if (value.kind === 'symbol') return `. It can only be compared, as in "${path ?? 'mode'} == '${value.name}'"`
-  const example = path && findNumberPath(value)
+  if (value.kind === 'choice') return `. It can only be compared, as in "${path ?? value.name} == '${value.choices[0]}'"`
+  const example = path && value.kind === 'object' && findNumberPath(value)
   return example ? `. Use one of its members, as in "${path}${example}"` : ''
 }
 
 /** What is wrong with the `mid` of a param. Null if it is right. */
-function findMidProblem({ min, max }: ParamInfo, mid: number): string | null {
+function findMidProblem({ min, max }: RangeParam, mid: number): string | null {
   if (mid > min && mid < max) return null
   return `The mid of a param has to be between its minimum and its maximum, so above ${min} and below ${max}, not ${mid}`
 }
 
 /** What is wrong with the `step` of a param. Null if it is right. */
-function findStepProblem({ min, max, default: initial }: ParamInfo, step: number): string | null {
+function findStepProblem({ min, max, default: initial }: RangeParam, step: number): string | null {
   const range = max - min
   // Both can have rounding errors.
   if (!(step > 0 && step <= range * (1 + 1e-9))) {
@@ -1461,7 +1608,7 @@ function findNumberPath(object: ObjectValue): string | null {
   let value: Value | null = object
   while (value?.kind === 'object') {
     const members: [string, Value | null][] = [...value.members]
-    const member = members.find(([, value]) => value && isNumber(value)) ?? members.find(([, value]) => value?.kind !== 'symbol')
+    const member = members.find(([, value]) => value && isNumber(value)) ?? members.find(([, value]) => !value || value.kind === 'object')
     if (!member) return null
     path += `.${member[0]}`
     value = member[1]
@@ -1470,10 +1617,21 @@ function findNumberPath(object: ObjectValue): string | null {
 }
 
 function describeMembers(names: Iterable<string>): string {
-  const quoted = Array.from(names, (name) => `"${name}"`)
+  return describeNames(Array.from(names, (name) => `"${name}"`))
+}
+
+function describeChoices(choices: readonly string[]): string {
+  return describeNames(choices.map((name) => `'${name}'`))
+}
+
+function describeNames(quoted: string[]): string {
   const last = quoted.pop()
   if (last === undefined) return 'It has none'
   return `It has ${quoted.length > 0 ? `${quoted.join(', ')} and ` : ''}${last}`
+}
+
+function isParam(content: Variable['content'] | undefined): boolean {
+  return content?.kind === 'param' || content?.kind === 'choice'
 }
 
 function isStore(content: Variable['content'] | undefined): content is Store {

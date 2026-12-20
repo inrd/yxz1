@@ -1,14 +1,14 @@
 /**
  * How a control, such as a knob, maps its travel to the values of a param, and which values it can
- * have, for every host that sets one. None of this runs in a patch, so it can use the `Math` of JS.
+ * have, for every host that sets one. Params with choices need none of this. None of this runs in a patch, so it can use the `Math` of JS.
  */
-import type { ParamInfo } from './abi'
+import type { RangeParam } from './abi'
 
 /**
  * How strongly the travel is bent. 0 is a straight line, and above 0 the low values get more room.
  * Limited to what `expm1` can take, which only moves a `mid` closer than 1e-150 of the range to an end.
  */
-function getBend({ min, max, mid }: ParamInfo): number {
+function getBend({ min, max, mid }: RangeParam): number {
   if (mid === undefined) return 0
   const unit = getUnit(min, max)
   const bend = 2 * Math.log((max / unit - mid / unit) / (mid / unit - min / unit))
@@ -24,7 +24,7 @@ function getUnit(min: number, max: number): number {
  * The value at a position from 0 to 1, on the exponential curve through the minimum, `mid` at 0.5
  * and the maximum. This is a logarithmic scale if `mid` is the geometric mean of the ends.
  */
-export function getValueAt(param: ParamInfo, position: number): number {
+export function getValueAt(param: RangeParam, position: number): number {
   const { min, max } = param
   if (position <= 0) return min
   if (position >= 1) return max
@@ -34,7 +34,7 @@ export function getValueAt(param: ParamInfo, position: number): number {
 }
 
 /** The position from 0 to 1 of a value, which is the other way round. */
-export function getPosition(param: ParamInfo, value: number): number {
+export function getPosition(param: RangeParam, value: number): number {
   const { min, max } = param
   if (value <= min) return 0
   if (value >= max) return 1
@@ -46,7 +46,7 @@ export function getPosition(param: ParamInfo, value: number): number {
 }
 
 /** How fast the value changes at that place: by how much over the whole travel, if it went on like that. */
-export function getSlope(param: ParamInfo, value: number): number {
+export function getSlope(param: RangeParam, value: number): number {
   const { min, max } = param
   const bend = getBend(param)
   return bend === 0 ? max - min : bend * (value - min + (max - min) / Math.expm1(bend))
@@ -57,7 +57,7 @@ export function getSlope(param: ParamInfo, value: number): number {
  * step if it has steps. The ends and the default stay as the code has them, even if they only fall
  * on a step apart from a rounding error.
  */
-export function limitValue(param: ParamInfo, value: number): number {
+export function limitValue(param: RangeParam, value: number): number {
   const { min, max, step } = param
   if (step === undefined || value <= min || value >= max) return limitToRange(param, value)
   const index = Math.round(countSteps(min, step, value))
@@ -67,7 +67,7 @@ export function limitValue(param: ParamInfo, value: number): number {
 }
 
 /** The value that is some steps away, or the end of the range if that comes first. Only for a param with steps. */
-export function moveBySteps(param: ParamInfo, value: number, count: number): number {
+export function moveBySteps(param: RangeParam, value: number, count: number): number {
   const { min, step } = param
   return limitValue(param, getStepValue(min, step!, Math.round(countSteps(min, step!, value)) + count))
 }
@@ -101,6 +101,6 @@ function countDecimals(value: number): number {
   return Math.max(0, length - Number(exponent ?? 0))
 }
 
-export function limitToRange({ min, max }: ParamInfo, value: number): number {
+export function limitToRange({ min, max }: RangeParam, value: number): number {
   return Math.min(Math.max(value, min), max)
 }

@@ -1,4 +1,4 @@
-import type { ChannelCounts, ParamInfo } from '../runtime/abi'
+import type { ChannelCounts } from '../runtime/abi'
 
 /**
  * The intermediate representation: all that a backend gets to see of a patch.
@@ -14,7 +14,7 @@ export interface IrPatch {
    * The id of each is its index. `init` sets them to their defaults. `setParam`
    * limits values to the range, and ignores NaN and unknown ids.
    */
-  params: ParamInfo[]
+  params: IrParam[]
   /**
    * What depends on nothing but the sample rate, so that `init` can compute it once, in order.
    * Consists of constants, the sample rate, fixed values before it and operations on them.
@@ -27,6 +27,13 @@ export interface IrPatch {
   /** The values that are kept between samples. */
   states: IrState[]
   delays: IrDelay[]
+}
+
+/** All finite, with `min` below `max` and `default` within them. A param with choices is the number of one. */
+export interface IrParam {
+  min: number
+  max: number
+  default: number
 }
 
 export interface IrState {

@@ -27,19 +27,8 @@ export function isSamePatch(a: CompiledPatch, b: CompiledPatch): boolean {
     a.channels.outputs === b.channels.outputs &&
     a.bytes.length === b.bytes.length &&
     a.bytes.every((byte, i) => byte === b.bytes[i]) &&
-    a.params.length === b.params.length &&
-    a.params.every((param, i) => {
-      const other = b.params[i]!
-      return (
-        param.id === other.id &&
-        param.name === other.name &&
-        param.min === other.min &&
-        param.max === other.max &&
-        param.default === other.default &&
-        param.mid === other.mid &&
-        param.step === other.step
-      )
-    })
+    // Plain data, always with the same order of keys.
+    JSON.stringify(a.params) === JSON.stringify(b.params)
   )
 }
 
@@ -51,7 +40,7 @@ export function compile(source: string): CompileResult {
   if (hasErrors(diagnostics)) return { patch: null, diagnostics }
   const program = parse(tokens, diagnostics)
   if (hasErrors(diagnostics)) return { patch: null, diagnostics }
-  const { ir, delayNames } = check(program, diagnostics)
+  const { ir, params, delayNames } = check(program, diagnostics)
   if (hasErrors(diagnostics)) return { patch: null, diagnostics }
-  return { patch: { bytes: generateWasm(ir), channels: ir.channels, params: ir.params, delayNames }, diagnostics }
+  return { patch: { bytes: generateWasm(ir), channels: ir.channels, params, delayNames }, diagnostics }
 }

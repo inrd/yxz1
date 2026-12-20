@@ -477,6 +477,7 @@ input[type='checkbox'] {
   grid-column: 1 / -1;
   /* It adds some of its own. */
   padding: 0 4px 0 2px;
+  text-overflow: ellipsis;
 }
 
 .knob {

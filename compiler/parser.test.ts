@@ -26,6 +26,8 @@ function show(expression: Expression): string {
       return `${show(expression.receiver)}.${expression.method}(${expression.args.map(show).join(', ')})`
     case 'object':
       return `{${expression.members.map(({ name, value }) => `${name}: ${show(value)}`).join(', ')}}`
+    case 'list':
+      return `[${expression.items.map(show).join(', ')}]`
     case 'member':
       return `${show(expression.receiver)}.${expression.name}`
     case 'negate':
@@ -634,6 +636,14 @@ describe('errors', () => {
     ['a.f()--;', 'error 1:1 [a.f()] A call cannot be assigned'],
     ['let i++;', 'error 1:6 [++] Expected "=", found "++"'],
     ['5++;', 'error 1:1 [5] Expected a statement, found "5"'],
+    ['a = [1, 2;', 'error 1:5 [[] This "[" has no "]"'],
+    ['a = [1, 2);', 'error 1:5 [[] This "[" has no "]"'],
+    ['a = [', 'error 1:5 [[] This "[" has no "]"'],
+    ['a = [1 2];', 'error 1:8 [2] Expected "," or "]", found "2"'],
+    ['a = [, 1];', 'error 1:6 [,] Expected a value, found ","'],
+    ['a = [1,, 2];', 'error 1:8 [,] Expected a value, found ","'],
+    ['a = [b = 1];', 'error 1:8 [=] "=" can only assign at the start of a statement. To compare, write "=="'],
+    ['[1] = a;', 'error 1:1 [[] Expected a statement, found "["'],
     ["'a';", "error 1:1 ['a'] Expected a statement, found 'a'"],
     ["a 'b';", "error 1:3 ['b'] Expected \"=\", found 'b'"],
     ["a = b 'c';", 'error 1:6 [] Expected ";" at the end of the statement'],
@@ -697,6 +707,7 @@ describe('errors', () => {
     ['exclamation marks', '!', 1005, '!'],
     ['both, after operators', '1+1*-(', 1506, '+'],
     ['brackets', 'in[', 3007, '['],
+    ['lists', '[', 1005, '['],
     ['calls', 'f(', 2006, '('],
     ['method calls', 'a.f(', 4008, '('],
     ['conditionals before the colon', '1?', 2006, '?'],

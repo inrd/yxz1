@@ -17,7 +17,7 @@ export interface PatchExports {
    */
   init(sampleRate: number): number
   process(inPtr: number, outPtr: number, n: number): void
-  /** Unknown ids are ignored. Compiled patches also ignore NaN and limit the value to the param's range. */
+  /** Unknown ids are ignored. Compiled patches also ignore NaN and limit the value to the param's range, or the numbers of its choices. */
   setParam(id: number, value: number): void
   /** Clears the signal state and keeps the params. */
   reset(): void
@@ -32,16 +32,33 @@ export interface ChannelCounts {
   outputs: number
 }
 
-/**
- * A value that can be set from outside while the patch runs. All numbers are
- * finite, `min` is below `max` and `default` within them. Travels next to the
- * module too. `params.ts` computes what `mid` and `step` stand for.
- */
-export interface ParamInfo {
+/** A value that can be set from outside while the patch runs. Travels next to the module too. */
+export type ParamInfo = RangeParam | ChoiceParam
+
+interface ParamBase {
   /** What `setParam` takes. Counted from 0 in the order of the source, so another patch may use it for another param. */
   id: number
   /** Unique within the patch. */
   name: string
+}
+
+/** One of a few names. The patch only knows their numbers, which count from 0 in this order. */
+export interface ChoiceParam extends ParamBase {
+  /** At least two, all different and not empty. Another version of the patch may have them in another order. */
+  choices: readonly string[]
+  /**
+   * The number of a choice, as `setParam` takes it. That does not check whether it is a whole number,
+   * and with any other, the patch acts as if none of the choices were set.
+   */
+  default: number
+}
+
+/**
+ * A number. All of these are finite, `min` is below `max` and `default` within them. `params.ts`
+ * computes what `mid` and `step` stand for.
+ */
+export interface RangeParam extends ParamBase {
+  choices?: undefined
   min: number
   max: number
   default: number

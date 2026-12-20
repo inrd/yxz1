@@ -276,7 +276,7 @@ test('keeps many params apart', () => {
   const ids = Array.from({ length: 200 }, (_, id) => id)
   const patch: IrPatch = {
     channels: { inputs: 0, outputs: ids.length },
-    params: ids.map((id) => ({ id, name: `p${id}`, min: 0, max: 1000, default: id })),
+    params: ids.map((id) => ({ min: 0, max: 1000, default: id })),
     fixedValues: [],
     locals: [],
     states: [],
@@ -297,7 +297,7 @@ test('keeps many states between samples, apart from each other and from the para
   const param: IrExpression = { kind: 'param', type: 'sample', param: 0 }
   const patch: IrPatch = {
     channels: { inputs: 0, outputs: ids.length },
-    params: [{ id: 0, name: 'p', min: 0, max: 1, default: 1 }],
+    params: [{ min: 0, max: 1, default: 1 }],
     fixedValues: [],
     locals: [],
     states: ids.map((id) => ({ type: 'sample', initial: -id })),
@@ -323,7 +323,7 @@ test('computes fixed values from the sample rate and from each other', () => {
   const sampleRate: IrExpression = { kind: 'sampleRate', type: 'sample' }
   const patch: IrPatch = {
     channels: { inputs: 0, outputs: 3 },
-    params: [{ id: 0, name: 'p', min: 0, max: 1, default: 1 }],
+    params: [{ min: 0, max: 1, default: 1 }],
     fixedValues: [
       operation('divide', sampleRate, constant(1000)),
       operation('multiply', fixed(0), fixed(0)),

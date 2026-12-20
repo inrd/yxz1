@@ -1,9 +1,9 @@
 import { describe, expect, test } from 'bun:test'
-import type { ParamInfo } from '../runtime/abi'
+import type { ChoiceParam, ParamInfo, RangeParam } from '../runtime/abi'
 import { getPosition } from '../runtime/params'
-import { carryOver, moveByKey, parseEntry, roundValue, turnTo } from './param-values'
+import { carryOver, moveByKey, toNumber, parseEntry, roundValue, turnTo } from './param-values'
 
-const param = (name: string, min: number, max: number, initial: number, id = 0): ParamInfo => ({
+const param = (name: string, min: number, max: number, initial: number, id = 0): RangeParam => ({
   id,
   name,
   min,
@@ -11,8 +11,10 @@ const param = (name: string, min: number, max: number, initial: number, id = 0):
   default: initial,
 })
 
+const choice = (choices: string[], initial = 0): ChoiceParam => ({ id: 0, name: 'a', choices, default: initial })
+
 describe('carryOver', () => {
-  const entries = (params: ParamInfo[], previous: Array<[string, number]>) => [
+  const entries = (params: ParamInfo[], previous: Array<[string, number | string]>) => [
     ...carryOver(params, new Map(previous)),
   ]
 
@@ -30,7 +32,7 @@ describe('carryOver', () => {
   })
 
   test('moves values to the nearest step of the new range', () => {
-    const carry = (param: ParamInfo, value: number) => entries([param], [['a', value]])[0]![1]
+    const carry = (param: RangeParam, value: number) => entries([param], [['a', value]])[0]![1]
     const voices = { ...param('a', 1, 8, 4), step: 1 }
     expect([0, 1, 2.4, 2.6, 7.7, 9].map((value) => carry(voices, value))).toEqual([1, 1, 2, 3, 8, 8])
     expect(carry({ ...param('a', -0.3, 0.6, 0), step: 0.1 }, 0.1234)).toBe(0.1)
@@ -46,10 +48,26 @@ describe('carryOver', () => {
     expect(entries([{ ...param('a', 20, 20000, 800), mid: 640 }], [['a', 1234.5678]])).toEqual([['a', 1234.5678]])
   })
 
+  test('keeps a choice by its name, wherever it is, or else gives the default', () => {
+    const carry = (param: ParamInfo, value: number | string) => entries([param], [['a', value]])[0]![1]
+    expect(entries([choice(['x', 'y'], 1)], [])).toEqual([['a', 'y']])
+    expect(carry(choice(['x', 'y', 'z']), 'y')).toBe('y')
+    expect(carry(choice(['z', 'new', 'y', 'x']), 'y')).toBe('y')
+    expect(carry(choice(['x', 'z'], 1), 'y')).toBe('z')
+    // Between a number and a choice, nothing can be kept.
+    expect(carry(choice(['x', '1'], 0), 1)).toBe('x')
+    expect(carry(param('a', 0, 4, 3), '1')).toBe(3)
+  })
+
   test('drops what the patch no longer has', () => {
     expect(entries([param('a', 0, 1, 0.5)], [['b', 1]])).toEqual([['a', 0.5]])
     expect(entries([], [['b', 1]])).toEqual([])
   })
+})
+
+test('gives a patch the number of a choice', () => {
+  expect(['x', 'y', 'z'].map((value) => toNumber(choice(['z', 'x', 'y']), value))).toEqual([1, 2, 0])
+  expect(toNumber(param('a', 0, 1, 0), 0.25)).toBe(0.25)
 })
 
 test.each([

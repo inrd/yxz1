@@ -1,17 +1,18 @@
-import type { ParamInfo } from '../runtime/abi'
+import type { ChoiceParam, ParamInfo, RangeParam } from '../runtime/abi'
 import { getPosition } from '../runtime/params'
 import { setUpKnob } from './knob'
-import { moveByKey, parseEntry, turnTo, type ParamValuesByName } from './param-values'
+import { moveByKey, parseEntry, turnTo, type ParamValue, type ParamValuesByName } from './param-values'
 
 /**
- * Fills the container with a knob and a number field for each param, in place
- * of what it held, or with a note if there are none. `onChange` gets every value the user sets, always within the range and on a step.
+ * Fills the container with a control for each param, in place of what it held, or with a note if
+ * there are none: a menu for one with choices, otherwise a knob and a number field. `onChange` gets
+ * every value the user sets, always one of the choices, or within the range and on a step.
  */
 export function showParamControls(
   container: HTMLElement,
   params: readonly ParamInfo[],
   values: ParamValuesByName,
-  onChange: (param: ParamInfo, value: number) => void,
+  onChange: (param: ParamInfo, value: ParamValue) => void,
 ): void {
   if (params.length === 0) {
     const note = document.createElement('p')
@@ -21,13 +22,30 @@ export function showParamControls(
     return
   }
   container.replaceChildren(
-    ...params.map((param) =>
-      createParamControl(param, values.get(param.name) ?? param.default, (value) => onChange(param, value)),
-    ),
+    ...params.map((param) => {
+      const value = values.get(param.name)!
+      return param.choices
+        ? createMenu(param, String(value), (value) => onChange(param, value))
+        : createKnob(param, Number(value), (value) => onChange(param, value))
+    }),
   )
 }
 
-function createParamControl(param: ParamInfo, initial: number, onChange: (value: number) => void): HTMLElement {
+function createMenu(param: ChoiceParam, initial: string, onChange: (value: string) => void): HTMLElement {
+  const menu = document.createElement('select')
+  menu.id = `param-menu-${param.id}`
+  menu.append(...param.choices.map((name) => new Option(name, name)))
+  menu.value = initial
+  const showTitle = () => (menu.title = menu.value)
+  menu.addEventListener('input', () => {
+    showTitle()
+    onChange(menu.value)
+  })
+  showTitle()
+  return createControl(createLabel(param, menu), menu)
+}
+
+function createKnob(param: RangeParam, initial: number, onChange: (value: number) => void): HTMLElement {
   // Holds the position on the travel of the knob, not the value.
   const slider = createInput('range', 0, 1)
   slider.id = `param-slider-${param.id}`
@@ -83,14 +101,22 @@ function createParamControl(param: ParamInfo, initial: number, onChange: (value:
   }
 
   show()
+  return createControl(knob, createLabel(param, slider), field)
+}
+
+function createLabel({ name }: ParamInfo, input: HTMLElement): HTMLElement {
   const label = document.createElement('label')
-  label.htmlFor = slider.id
-  label.textContent = param.name
-  // For a name that is cut off.
-  label.title = param.name
+  label.htmlFor = input.id
+  label.textContent = name
+  // For a name that is cut off, as with that of a choice.
+  label.title = name
+  return label
+}
+
+function createControl(...parts: HTMLElement[]): HTMLElement {
   const control = document.createElement('div')
   control.className = 'control'
-  control.append(knob, label, field)
+  control.append(...parts)
   return control
 }
 

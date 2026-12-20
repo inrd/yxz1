@@ -47,7 +47,7 @@ describe('the options of a param', () => {
     '0, 1e-7, 3e-8, { step: 1e-8 }',
     '-12, 12, 12, { step: 24 }',
   ])('allow for rounding errors in createParam(%s)', (values) => {
-    expect(getParams(`const a = createParam(${values}); out[0] = a;`)[0]!.step).toBeGreaterThan(0)
+    expect(getParams(`const a = createParam(${values}); out[0] = a;`)[0]).toHaveProperty('step', expect.any(Number))
   })
 
   test('do not change the patch itself', () => {

@@ -144,9 +144,9 @@ export function generateWasm(patch: IrPatch): Uint8Array<ArrayBuffer> {
 
 function generateInit(patch: IrPatch, globals: Globals): number[] {
   const code: number[] = [opcode.localGet, 0, opcode.globalSet, ...encodeUnsigned(globals.sampleRate)]
-  for (const param of patch.params) {
+  for (const [id, param] of patch.params.entries()) {
     code.push(...types.sample.encodeConstant(param.default))
-    code.push(opcode.globalSet, ...encodeUnsigned(globals.firstOfParams + param.id))
+    code.push(opcode.globalSet, ...encodeUnsigned(globals.firstOfParams + id))
   }
   for (const [index, value] of patch.fixedValues.entries()) {
     generateExpression(value, globals, code)
@@ -227,12 +227,12 @@ function generateSetParam({ params }: IrPatch, globals: Globals): number[] {
   // Only NaN differs from itself.
   const code: number[] = [opcode.localGet, value, opcode.localGet, value, notEqual]
   code.push(opcode.if, emptyBlock, opcode.return, opcode.end)
-  for (const param of params) {
-    code.push(opcode.localGet, id, opcode.i32Const, ...encodeSigned(param.id), opcode.i32Eq)
+  for (const [index, param] of params.entries()) {
+    code.push(opcode.localGet, id, opcode.i32Const, ...encodeSigned(index), opcode.i32Eq)
     code.push(opcode.if, emptyBlock)
     code.push(opcode.localGet, value)
     code.push(...encodeConstant(param.min), max, ...encodeConstant(param.max), min)
-    code.push(opcode.globalSet, ...encodeUnsigned(globals.firstOfParams + param.id), opcode.end)
+    code.push(opcode.globalSet, ...encodeUnsigned(globals.firstOfParams + index), opcode.end)
   }
   return code
 }
