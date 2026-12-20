@@ -16,7 +16,7 @@ const findGreatest = (values: number[]) => values.reduce((greatest, value) => Ma
 /**
  * The greatest relative error, compared with `Math`. That has an error of its own, of up to about 2e-16.
  */
-function findError(name: 'exp' | 'log' | 'pow', ...args: number[][]): number {
+function findError(name: 'exp' | 'log' | 'pow' | 'tanh', ...args: number[][]): number {
   const reference: (...values: number[]) => number = Math[name]
   const results = computeCalls(name, ...args)
   const errors = results.map((result, i) => {
@@ -68,6 +68,43 @@ describe('exp', () => {
 
   test('gives constants the same bits as on every sample', () => {
     for (const value of specialValues) expectSameForConstant('exp', [value])
+  })
+})
+
+describe('tanh', () => {
+  test.each([
+    [-1e-5, 1e-5],
+    [-0.2, 0.2],
+    [-1, 1],
+    [-25, 25],
+  ])('has a tiny relative error from %d to %d', (start, end) => {
+    expect(findError('tanh', spread(start, end))).toBeLessThan(6e-16)
+  })
+
+  test('keeps its precision for the quietest signals', () => {
+    expect(findError('tanh', spreadSizes(-300, -1))).toBeLessThan(6e-16)
+    const tiny = [1e-12, 1e-20, 1e-300, 1e-310, 5e-324]
+    expect(computeCalls('tanh', tiny)).toEqual(tiny)
+  })
+
+  test('gives these exact bits, as every backend has to', () => {
+    expect(computeCalls('tanh', [0.001, 0.1, 0.5, 1, -2, 7.5])).toEqual([0.0009999996666668002, 0.09966799462495583, 0.46211715726000974, 0.7615941559557649, -0.9640275800758169, 0.9999993881955461])
+  })
+
+  test('stays from -1 to 1, with the same shape on both sides', () => {
+    const values = [...spread(0, 40), ...spreadSizes(-300, 300)]
+    const results = computeCalls('tanh', values)
+    expect(findGreatest(results)).toBe(1)
+    // Adding 0 turns -0 into 0, because tanh gives 0 for both.
+    expect(computeCalls('tanh', values.map((value) => -value))).toEqual(results.map((result) => -result + 0))
+  })
+
+  test('follows C for 0, infinities and NaN', () => {
+    expect(computeCalls('tanh', [0, Infinity, -Infinity, 1e300, NaN])).toEqual([0, 1, -1, 1, NaN])
+  })
+
+  test('gives constants the same bits as on every sample', () => {
+    for (const value of specialValues) expectSameForConstant('tanh', [value])
   })
 })
 
@@ -159,5 +196,19 @@ describe('pow', () => {
     for (const base of specialValues) {
       for (const exponent of specialValues) expectSameForConstant('pow', [base, exponent])
     }
+  })
+})
+
+test('a saturated oscillator in decibels and note numbers gives what a direct computation does', () => {
+  const [output] = play(`
+    const driveDb = createParam(0, 40, 12);
+    const note = createParam(24, 96, 45);
+    const phase = createZbuf();
+    phase.write(fract(phase.read() + hzToPhase(440 * pow(2, (note - 69) / 12))));
+    out[0] = tanh(sin(2 * pi * phase.read()) * pow(10, driveDb / 20)) * 0.2;`, 1000)
+  output!.forEach((sample, i) => {
+    // Note 45 is two octaves below 440 Hz.
+    const sine = Math.sin((2 * Math.PI * 110 * i) / 48000)
+    expect(sample).toBeCloseTo(Math.tanh(sine * 10 ** (12 / 20)) * 0.2, 12)
   })
 })

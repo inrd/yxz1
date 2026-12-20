@@ -1,5 +1,5 @@
 import { maxDelaySamples, type ParamInfo } from '../runtime/abi'
-import { translateExp } from '../runtime/exponential'
+import { translateExp, translateTanh } from '../runtime/exponential'
 import { translateLog } from '../runtime/logarithm'
 import { translatePow } from '../runtime/power'
 import { translateCos, translateSin } from '../runtime/sine'
@@ -102,6 +102,7 @@ const languageFunctions = new Map<string, LanguageFunction>([
   ['exp', { count: 1, example: 'exp(in[0])', translate: ([x], share) => translateExp(x!, share) }],
   ['log', { count: 1, example: 'log(in[0])', translate: ([x], share) => translateLog(x!, share) }],
   ['pow', { count: 2, example: 'pow(in[0], 2)', translate: ([x, y], share) => translatePow(x!, y!, share) }],
+  ['tanh', { count: 1, example: 'tanh(in[0])', translate: ([x], share) => translateTanh(x!, share) }],
   ['msToSamples', createConversion('msToSamples(5)', (ms, rate) => combine('divide', combine('multiply', ms, rate), createConstant(1000)))],
   ['secToSamples', createConversion('secToSamples(2)', (sec, rate) => combine('multiply', sec, rate))],
   ['samplesToMs', createConversion('samplesToMs(100)', (samples, rate) => combine('divide', combine('multiply', samples, createConstant(1000)), rate))],

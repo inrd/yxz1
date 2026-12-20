@@ -344,6 +344,23 @@ out[0] = in[0] * pow(min(timer.read() / secToSamples(2), 1), bend);
 - The result is off by less than `5e-15` of its size if that is from `1e-6` to `1e6`, or from -120 to 120 dB. Beyond, the error grows along with the number of digits before or after the decimal point, up to `2e-13` for the largest and the smallest results.
 - If `x` or `y` is NaN, so is the result, unless `y` is 0.
 
+### `tanh`
+
+`tanh(x)`
+
+The hyperbolic tangent of `x`, a curve in the shape of an S. Around 0 the result is almost `x` itself, and further out it gets closer and closer to -1 or 1. This makes it a soft limit for [saturation](guide.md#saturation).
+
+```c
+// Rounds off the peaks of the input.
+const drive = createParam(1, 20, 4);
+out[0] = tanh(in[0] * drive) * 0.5;
+```
+
+- The result is never beyond -1 or 1. It is exactly 1 from about 19.1 on, also for an infinity.
+- `tanh(0)` is exactly 0, and `tanh(-x)` is the same as `-tanh(x)`.
+- The result is off by less than `5e-16` of its size, even for the quietest signals.
+- If `x` is NaN, so is the result, which [mutes the sound](guide.md#loud-output) if it reaches an output.
+
 ## Conversions
 
 [Functions](guide.md#functions) that convert between [times](guide.md#times), [frequencies](guide.md#frequencies) and samples, at the [`samplerate`](#samplerate) of the patch. They do not round: 1 ms at 44100 Hz is 44.1 samples. Like `samplerate`, they are not [constant expressions](guide.md#constant-expressions).

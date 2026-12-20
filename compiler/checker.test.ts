@@ -327,6 +327,7 @@ test.each([
   ['cos(in[0])', 5],
   ['sin(2.5)', 0],
   ['exp(2.5)', 0],
+  ['tanh(2.5)', 0],
   ['log(2.5)', 0],
   ['pow(2.5, 2)', 0],
 ])('computes what %s uses more than once ahead of the statement', (expression, count) => {
@@ -352,6 +353,7 @@ test('treats a call of sin or cos with a constant value as a constant expression
 
 test.each([
   ['exp(0)', 1],
+  ['tanh(-100) + 1', 0],
   ['log(1)', 0],
   ['pow(2, 3)', 8],
 ])('treats %s as a constant expression', (expression, value) => {
@@ -507,6 +509,11 @@ describe('errors', () => {
     ['exp(1);', 'error 1:1 [exp(1)] "exp" has no effect as a statement, only as a value, as in "out[0] = exp(in[0]);"'],
     ['let exp = 1;', 'error 1:5 [exp] "exp" is part of the language, so it cannot be declared'],
     ['const z = createZbuf(exp(1000));', 'error 1:22 [exp(1000)] A value for "createZbuf" has to be finite, not Infinity'],
+    ['out[0] = tanh(1, 2);', 'error 1:10 [tanh(1, 2)] "tanh" takes one value, as in "tanh(in[0])"'],
+    ['out[0] = tanh;', 'error 1:10 [tanh] "tanh" has to be called, as in "tanh(in[0])"'],
+    ['tanh(1);', 'error 1:1 [tanh(1)] "tanh" has no effect as a statement, only as a value, as in "out[0] = tanh(in[0]);"'],
+    ['let tanh = 1;', 'error 1:5 [tanh] "tanh" is part of the language, so it cannot be declared'],
+    ['const z = createZbuf(tanh(0 / 0));', 'error 1:22 [tanh(0 / 0)] A value for "createZbuf" has to be finite, not NaN'],
     ['out[0] = log(1, 2);', 'error 1:10 [log(1, 2)] "log" takes one value, as in "log(in[0])"'],
     ['out[0] = log;', 'error 1:10 [log] "log" has to be called, as in "log(in[0])"'],
     ['log(1);', 'error 1:1 [log(1)] "log" has no effect as a statement, only as a value, as in "out[0] = log(in[0]);"'],

@@ -136,7 +136,7 @@ out[0] = in[0] * (amount == 0 ? 1 : sin(amount) / amount);
 
 ## Functions
 
-A function computes a value from those in its parentheses. [`abs`](reference.md#abs), [`sqrt`](reference.md#sqrt), [`floor`](reference.md#floor), [`fract`](reference.md#fract), [`sin`](reference.md#sin), [`cos`](reference.md#cos), [`exp`](reference.md#exp), [`log`](reference.md#log) and the [conversions](reference.md#conversions) take one value, [`min`](reference.md#min), [`max`](reference.md#max) and [`pow`](reference.md#pow) two and [`clamp`](reference.md#clamp), [`wrap`](reference.md#wrap) and [`lerp`](reference.md#lerp) three, separated by commas. [`segments`](reference.md#segments) takes as many as its shape needs. A call is a value itself, so it can be a part of an expression, or stand inside another call:
+A function computes a value from those in its parentheses. [`abs`](reference.md#abs), [`sqrt`](reference.md#sqrt), [`floor`](reference.md#floor), [`fract`](reference.md#fract), [`sin`](reference.md#sin), [`cos`](reference.md#cos), [`exp`](reference.md#exp), [`log`](reference.md#log), [`tanh`](reference.md#tanh) and the [conversions](reference.md#conversions) take one value, [`min`](reference.md#min), [`max`](reference.md#max) and [`pow`](reference.md#pow) two and [`clamp`](reference.md#clamp), [`wrap`](reference.md#wrap) and [`lerp`](reference.md#lerp) three, separated by commas. [`segments`](reference.md#segments) takes as many as its shape needs. A call is a value itself, so it can be a part of an expression, or stand inside another call:
 
 ```c
 // The root of the input without its sign on the left, and the input rounded to steps of 0.1 on the right.
@@ -267,6 +267,20 @@ out[0] = sin(2 * pi * phase.read()) * pow(10, db / 20);
 ```
 
 The other way round, `20 * log(x) / log(10)` gives the decibels of a factor, with the natural logarithm [`log`](reference.md#log).
+
+## Saturation
+
+A signal that gets too loud for an amplifier or a tape is not cut off at once. Its peaks are pressed together, more so the louder they are. This adds overtones, which make the sound warmer or, with more of them, distorted. [`tanh`](reference.md#tanh) has the right shape for this:
+
+```c
+const driveDb = createParam(0, 40, 12);
+const drive = pow(10, driveDb / 20);
+out[0] = tanh(in[0] * drive) * 0.5;
+```
+
+With little drive, the signal stays on the middle part of the curve, which is almost straight, so it hardly changes. With more, its peaks reach the flat ends, and a sine wave gets closer and closer to a square wave. The level can never get above that of the factor at the end, here 0.5.
+
+[`clamp`](reference.md#clamp) limits a signal too, but with a sharp corner where it starts to. This sounds harsher.
 
 ## Zbufs
 

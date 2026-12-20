@@ -1,4 +1,4 @@
-import { combine, createConstant, createUnary, type IrExpression, type Share } from '../compiler/ir'
+import { choose, combine, createConstant, createUnary, type IrExpression, type Share } from '../compiler/ir'
 
 // The exponential function and what is made of it. Like `sine.ts`, this consists only of IR
 // operations that are exact or correctly rounded, so every backend gives the same bits.
@@ -35,6 +35,28 @@ export function translateExp(x: IrExpression, share: Share): IrExpression {
   const { count, rest } = removeOctaves(limited, share)
   const power = combine('add', createConstant(1), translateExpMinusOne(rest, share))
   return scale(power, count, share)
+}
+
+/**
+ * The hyperbolic tangent of `x`, never beyond -1 to 1. The relative error is below 5e-16, also for
+ * the tiniest `x`. NaN gives NaN.
+ */
+export function translateTanh(x: IrExpression, share: Share): IrExpression {
+  const signed = share(x)
+  // With p = e^(2 |x|) - 1, the result is p / (p + 2). It is 1 long before the limit.
+  const limited = combine('min', createUnary('absolute', signed), createConstant(22))
+  const { count, rest } = removeOctaves(share(combine('multiply', limited, createConstant(2))), share)
+  const factor = share(createUnary('powerOfTwo', count))
+  // For a small x, the factor is 1, so nothing is added to p and it keeps its precision.
+  const p = share(
+    combine(
+      'add',
+      combine('multiply', factor, translateExpMinusOne(rest, share)),
+      combine('subtract', factor, createConstant(1)),
+    ),
+  )
+  const result = share(combine('divide', p, combine('add', p, createConstant(2))))
+  return choose(combine('lessThan', signed, createConstant(0)), createUnary('negate', result), result)
 }
 
 /** Splits `x`, which has to be shared, into `count * ln(2) + rest`, with the nearest whole number as the count. */
