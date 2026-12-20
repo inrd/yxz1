@@ -24,6 +24,8 @@ function show(expression: Expression): string {
       return `${expression.name}(${expression.args.map(show).join(', ')})`
     case 'methodCall':
       return `${show(expression.receiver)}.${expression.method}(${expression.args.map(show).join(', ')})`
+    case 'resultCall':
+      return `${show(expression.callee)}(${expression.args.map(show).join(', ')})`
     case 'object':
       return `{${expression.members.map(({ name, value }) => `${name}: ${show(value)}`).join(', ')}}`
     case 'list':
@@ -161,6 +163,8 @@ test.each([
   ['in[0].f().g() - f(1).g()', '(in[0].f().g() - f(1).g())'],
   ['(1 + b).f()', '(1 + b).f()'],
   ['b . f ()', 'b.f()'],
+  ['-f(1)(2) (3) * 2', '((-f(1)(2)(3)) * 2)'],
+  ['b.f()(1).c(2)(3).d', 'b.f()(1).c(2)(3).d'],
   ['-in[(1)] * b[in[-c]]', '((-in[1]) * b[in[(-c)]])'],
   ['1 + b < c * 2', '((1 + b) < (c * 2))'],
   ['b * c >= -d - 1', '((b * c) >= ((-d) - 1))'],
@@ -547,7 +551,6 @@ describe('errors', () => {
     ['a = f(,1);', 'error 1:7 [,] Expected a value, found ","'],
     ['a = 1, 2;', 'error 1:6 [] Expected ";" at the end of the statement'],
     ['a = (1, 2);', 'error 1:7 [,] Expected ")", found ","'],
-    ['a = f(1)(2);', 'error 1:9 [] Expected ";" at the end of the statement'],
     ['f(1) = 2;', 'error 1:1 [f(1)] A call cannot be assigned'],
     ['a.f() = 2;', 'error 1:1 [a.f()] A call cannot be assigned'],
     ['a.f()', 'error 1:6 [] Expected ";" at the end of the statement'],
@@ -709,6 +712,7 @@ describe('errors', () => {
     ['brackets', 'in[', 3007, '['],
     ['lists', '[', 1005, '['],
     ['calls', 'f(', 2006, '('],
+    ['calls of results', 'f()(', 2006, '('],
     ['method calls', 'a.f(', 4008, '('],
     ['conditionals before the colon', '1?', 2006, '?'],
     ['conditionals after the colon', '1?1:', 4006, '?'],

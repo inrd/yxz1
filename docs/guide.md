@@ -638,7 +638,7 @@ The arguments and variables of a function exist only inside of it. They can have
 
 ### Functions that call others
 
-A function can call those declared above it, but never itself, not even through others.
+A function can call those declared above it, but never itself, not even through others or through a function that it is given.
 
 Functions that call others several times can make a patch very large with a few lines of code: if each of ten functions calls the one before it twice, the last one contains the first 512 times. From a certain size on, long after such a patch has become too heavy to play, the compiler reports an error.
 
@@ -663,7 +663,7 @@ out[1] = bands.high;
 
 The braces enclose the members of the object, separated by commas. `high: x - low` gives the member `high` a value, and `low` on its own is short for `low: low`. A dot reads a member, as in `bands.low`. What is not needed can be left unread.
 
-A member can be any number, whether it is constant or different for every sample, a [symbol](#symbols) or another object:
+A member can be any number, whether it is constant or different for every sample, a [symbol](#symbols), a [function](#functions-as-values) or another object:
 
 ```c
 const LEVELS = {
@@ -712,7 +712,7 @@ out[0] = mix(LEVELS, in[0], tanh(in[0] * drive));
 out[1] = mix(LEVELS, in[1], tanh(in[1] * drive));
 ```
 
-How the function uses an argument decides whether a call has to pass in a number, an object or a [symbol](#symbols), and which members an object needs. It can have others too.
+How the function uses an argument decides whether a call has to pass in a number, an object, a [symbol](#symbols) or a [function](#functions-as-values), and which members an object needs. It can have others too.
 
 ### Options
 
@@ -733,7 +733,7 @@ out[1] = in[1] * 0.5 + echo(in[1], { feedback: 0.8, ms: 200 }) * 0.4;
 - The call passes in an object, so the order does not matter, and a variable that holds an object works too. Inside of the function, each option is an argument of its own.
 - `ms` has no default, so every call has to give it. If all options have one, the whole object can be left out at the end of a call.
 - An option that the function does not have is an error, so a misspelled name cannot go unnoticed.
-- A default can be anything that could stand at the start of the function: a number, an object, a [symbol](#symbols), or an expression with the arguments before it, as in `{ ms, maxMs = ms * 2 }`. It is only computed for the calls that leave the option out.
+- A default can be anything that could stand at the start of the function: a number, an object, a [symbol](#symbols), a [function](#functions-as-values), or an expression with the arguments before it, as in `{ ms, maxMs = ms * 2 }`. It is only computed for the calls that leave the option out.
 
 ## Symbols
 
@@ -759,6 +759,82 @@ out[1] = filter(in[1], { type: 'highpass', cutoff: 800 });
 - If the condition before `?` consists of nothing but such comparisons, only the side that is chosen gets into the patch. So a function can have many types, and each call only takes the time for its own. This does not apply to what is computed in a variable before, like `low` here.
 - A function does not know which symbols it is meant for, so a misspelled one is not an error. Here, everything but `'lowpass'` gives the high frequencies.
 - Single and double quotes mean the same. Between them can be any characters except for quotes, backslashes and tabs, also spaces if they are not at the start or the end: `'band pass'`. Upper and lower case differ.
+
+## Functions as values
+
+Some functions are the same except for one step in the middle. That step can be an argument too, because a function can be passed to another one like a number. Its name without parentheses stands for the function itself:
+
+```c
+fn drive(x) {
+  return tanh(x * 4);
+}
+
+// Mixes a signal with what an effect makes of it.
+fn wetDry(x, effect, mix) {
+  return lerp(x, effect(x), mix);
+}
+
+const mix = createParam(0, 1, 0.5);
+out[0] = wetDry(in[0], drive, mix);
+out[1] = wetDry(in[1], sin, mix);
+```
+
+Inside of `wetDry`, `effect` is another name for the function that the call passes in. That can be one of the patch, like `drive`, or a built-in one, like [`sin`](reference.md#sin). `wetDry` works with any function that takes one value.
+
+A function can also get another name with `const`, be an [option](#options) or its default, and be a member of an [object](#objects), which keeps those together that belong together:
+
+```c
+fn fold(x) {
+  return sin(x * 5);
+}
+
+fn distort(x, { gain = 1, shape = tanh }) {
+  return shape(x * gain) * 0.5;
+}
+
+const shapes = { soft: tanh, fold };
+const favorite = shapes.fold;
+
+out[0] = distort(in[0], { gain: 4 }) + shapes.soft(in[1]) * 0.2;
+out[1] = distort(in[1], { shape: favorite });
+```
+
+The result is the same, down to the last digit, as with the body of the function in the place of the call, and costs nothing extra.
+
+Passing a function does not share its [memory](#memory-of-a-function). As always, each call in the code has its own, also where the function goes by another name:
+
+```c
+fn smooth(x) {
+  const last = createZbuf();
+  const y = lerp(last.read(), x, 0.1);
+  last.write(y);
+  return y;
+}
+
+// Two filters, one after the other, and not one that runs twice as fast.
+fn twice(f, x) {
+  return f(f(x));
+}
+
+out[0] = twice(smooth, in[0]);
+out[1] = twice(tanh, in[1]);
+```
+
+### Choosing between functions
+
+The compiler has to know which function each call means, because it puts its body there. So the choice cannot change while the patch plays: a variable declared with `let` or a [zbuf](#zbufs) cannot hold a function, and `?` and `:` can only choose between two if the condition is a [constant expression](#constant-expressions), such as a comparison of [symbols](#symbols). To switch with a param, choose between the results:
+
+```c
+fn hard(x) {
+  return clamp(x, -1, 1);
+}
+
+const shape = createParam({ choices: ['soft', 'hard'] });
+const loud = in[0] * 4;
+out[0] = (shape == 'soft' ? tanh(loud) : hard(loud)) * 0.5;
+```
+
+Functions cannot be compared with each other either.
 
 ## Envelopes
 
@@ -927,13 +1003,13 @@ The browser remembers this setting when you close or reload the page.
 
 The editor marks errors and warnings in the code while you type. Point at one to read it, or press F8 to go to the next one. Ctrl+Shift+M (Cmd+Shift+M on a Mac) lists them all.
 
-An error inside of a function is marked there, once, however often the function is called. Some things depend on what a call passes in, such as whether the maximum of a delay is [fixed](#fixed-values), or whether an [object](#objects-as-arguments) has the members that the function reads. If that is wrong, the call is marked, and the message names the function and what does not work in it. If functions call each other, the mark is at the outermost call that could be the reason.
+An error inside of a function is marked there, once, however often the function is called. Some things depend on what a call passes in, such as whether the maximum of a delay is [fixed](#fixed-values), whether an [object](#objects-as-arguments) has the members that the function reads, or whether a [function](#functions-as-values) takes as many values as it is called with. If that is wrong, the call is marked, and the message names the function and what does not work in it. If functions call each other, the mark is at the outermost call that could be the reason.
 
 Compiling also lists them below the code, with their line and column. If a patch has errors, its previous version keeps playing. After [opening](#saved-patches) a patch with errors, there is none, so nothing plays until they are fixed. More can appear once the first ones are fixed.
 
 A patch without errors can still be unable to start, if its [delays](#delays) are too long for the sample rate or for the memory of the device. This is shown in the same place, and what plays then is the same as with errors. It is only known while DSP is on, or once it is switched on.
 
-Warnings point out what is probably a mistake: a variable or an argument that is never read, a function that is never called, a zbuf or delay that is never read or never written, or a timer that is never read or never restarted. They are shown once there are no errors, and the patch plays all the same.
+Warnings point out what is probably a mistake: a variable or an argument that is never read, a function that is never called, a zbuf or delay that is never read or never written, or a timer that is never read or never restarted. An argument is fine without being read if its function is used [as a value](#functions-as-values), because what calls it decides what it is given. They are shown once there are no errors, and the patch plays all the same.
 
 ## Saved patches
 

@@ -95,7 +95,7 @@ export interface Assignment {
 /** A call on its own, without using a value it may give. */
 export interface CallStatement {
   kind: 'callStatement'
-  call: Call | MethodCall
+  call: Call | MethodCall | ResultCall
   span: Span
 }
 
@@ -105,6 +105,7 @@ export type Expression =
   | Reference
   | Call
   | MethodCall
+  | ResultCall
   | ObjectExpression
   | ListExpression
   | MemberExpression
@@ -149,6 +150,14 @@ export interface MethodCall {
   receiver: Expression
   method: string
   methodSpan: Span
+  args: Expression[]
+  span: Span
+}
+
+/** A call of what another call gives, as in `create(1)(args)`. */
+export interface ResultCall {
+  kind: 'resultCall'
+  callee: Expression
   args: Expression[]
   span: Span
 }

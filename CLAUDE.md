@@ -66,7 +66,7 @@ Each patch has its own number of input and output channels, either of which can 
 
 - Backends consume the IR only, never the syntax tree.
 - The IR has no objects and no symbols. The checker takes objects apart, so that each member is a value of its own, and turns comparisons of symbols into numbers.
-- The IR has no functions. The checker inserts the body of a function at every call, with its own zbufs, delays and timers. It also checks each body once by itself, so that errors are reported there and not per call.
+- The IR has no functions. The checker inserts the body of a function at every call, with its own zbufs, delays and timers. Functions are values too, but only in the checker, which always knows which one a call means. It also checks each body once by itself, so that errors are reported there and not per call.
 - The editor shows the compiler's own diagnostics. Do not add a second parser for linting.
 - A change to the language updates `docs/` in the same commit.
 

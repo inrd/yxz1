@@ -24,6 +24,7 @@ import type {
   OptionsArgument,
   Program,
   Reference,
+  ResultCall,
   ReturnStatement,
   Statement,
   SymbolLiteral,
@@ -380,10 +381,19 @@ class Parser {
     return this.failExpected('a value')
   }
 
-  /** The method calls and members that follow an operand, if any. The operand starts at `start`, with its parentheses. */
-  private parseDots<Operand extends Expression>(operand: Operand, start: Span): Operand | MethodCall | MemberExpression {
-    let receiver: Operand | MethodCall | MemberExpression = operand
-    while (this.isPunctuator('.')) {
+  /**
+   * The method calls, the members and the calls of a result that follow an operand, if any.
+   * The operand starts at `start`, with its parentheses.
+   */
+  private parseDots<Operand extends Expression>(operand: Operand, start: Span): Operand | MethodCall | MemberExpression | ResultCall {
+    let receiver: Operand | MethodCall | MemberExpression | ResultCall = operand
+    while (true) {
+      if (this.isPunctuator('(') && isCall(receiver)) {
+        const args = this.parseArguments()
+        receiver = { kind: 'resultCall', callee: receiver, args, span: this.spanFrom(start) }
+        continue
+      }
+      if (!this.isPunctuator('.')) return receiver
       this.advance()
       if (this.current.kind !== 'name') this.failExpected('a name')
       const { text: name, span: nameSpan } = this.advance()
@@ -395,7 +405,6 @@ class Parser {
         receiver = { kind: 'member', receiver, name, nameSpan, span: this.spanFrom(start) }
       }
     }
-    return receiver
   }
 
   private parseObject(): ObjectExpression {
@@ -648,6 +657,10 @@ function matchBraces(tokens: readonly Token[]): Map<number, number> {
 function isBeforeObject(token: Token | undefined): boolean {
   if (token?.kind === 'keyword') return token.text !== 'fn'
   return token?.kind === 'punctuator' && !')]};'.includes(token.text)
+}
+
+function isCall(expression: Expression): expression is Call | MethodCall | ResultCall {
+  return expression.kind === 'call' || expression.kind === 'methodCall' || expression.kind === 'resultCall'
 }
 
 function isBinaryOperator(text: string): text is BinaryOperator {

@@ -32,6 +32,8 @@ test.each([
   ['fn| f(x) { return x; }', 'fn'],
   ['fn f(x) { ret|urn x; }', 'return'],
   ['fn f|(x) { return x; }', null],
+  ['const o = { a: tan|h };', 'tanh'],
+  ['const o = { tanh| };', 'tanh'],
   ['const d = createDelay(9); d.pe|ek();', null],
   ['let re|ad = 1;', null],
   ['a = b.mi|n;', null],

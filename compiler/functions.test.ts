@@ -216,7 +216,7 @@ describe('errors', () => {
     ['fn f(x) { return f(x - 1); } out[0] = f(1);', ['error 1:18 [f(x - 1)] "f" cannot call itself']],
     ['fn f(x) { return g(x); } fn g(x) { return 1 + f(x); } out[0] = f(1);', ['error 1:18 [g(x)] "f" cannot call "g", because "g" calls "f", and a function cannot call itself, not even through others']],
     ['fn f(x) { return g(x); } fn h(x) { return f(x); } fn g(x) { return h(x); }', ['error 1:18 [g(x)] "f" cannot call "g", because "g" calls "f", and a function cannot call itself, not even through others']],
-    ['fn f(f) { return f(1); } out[0] = f(1);', ['error 1:18 [f(1)] "f" is not a function']],
+    ['fn f(f) { return f(1); } out[0] = f(1);', ['error 1:35 [f(1)] This call does not fit "f". "f" is a number, so it cannot be called']],
     // Once, however often the function is called, and also if it is not.
     ['fn f(x) { return a; } out[0] = f(1) + f(2); out[1] = f(b);', ['error 1:18 [a] Unknown name "a"', 'error 1:56 [b] Unknown name "b"']],
     ['fn f(x) { return a; }', ['error 1:18 [a] Unknown name "a"']],
