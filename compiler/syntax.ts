@@ -19,9 +19,11 @@ export interface Declaration {
   span: Span
 }
 
+/** `target = value`, or with an operator `target operator= value`, which applies it to the old value and this one. */
 export interface Assignment {
   kind: 'assignment'
   target: Reference
+  operator: ArithmeticOperator | null
   value: Expression
   span: Span
 }
@@ -88,7 +90,9 @@ export interface NotExpression {
   span: Span
 }
 
-export type BinaryOperator = '+' | '-' | '*' | '/' | ComparisonOperator | '&&' | '||'
+export type BinaryOperator = ArithmeticOperator | ComparisonOperator | '&&' | '||'
+
+export type ArithmeticOperator = '+' | '-' | '*' | '/'
 
 export type ComparisonOperator = '<' | '<=' | '>' | '>=' | '==' | '!='
 

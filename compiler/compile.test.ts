@@ -364,6 +364,15 @@ describe('a compiled patch', () => {
     expect(run('let a = 0; a = a + 1; out[0] = a;')).toEqual([constant(1)])
   })
 
+  test('changes variables in place, with the whole value after the operator', () => {
+    expect(run('let a = in[0]; a += 2; a *= in[1] + 1; a -= 0.5; a /= a + 3; out[0] = a;')).toEqual([
+      Array.from(left, (sample, i) => {
+        const a = (sample + 2) * (right[i]! + 1) - 0.5
+        return a / (a + 3)
+      }),
+    ])
+  })
+
   test('recomputes a const on every sample too', () => {
     expect(run('const a = in[0] * 0.5;\nlet b = a;\nb = b + a;\nconst c = b - 1;\nout[0] = c;')).toEqual([
       Array.from(left, (sample) => sample * 0.5 + sample * 0.5 - 1),
@@ -849,6 +858,16 @@ test('a sine oscillator gives a sine', () => {
     out[0] = sin(2 * pi * phase.read()) * 0.3;`
   const [output] = run(source)
   output!.forEach((sample, i) => expect(sample).toBeCloseTo(Math.sin((2 * Math.PI * 220 * i) / 48000) * 0.3, 13))
+})
+
+test.each([
+  ['a += b;', 'a = a + b;'],
+  ['a -= b - 1;', 'a = a - (b - 1);'],
+  ['a *= b + 1;', 'a = a * (b + 1);'],
+  ['a /= fract(b) * sin(a);', 'a = a / (fract(b) * sin(a));'],
+])('%j compiles to the same bytes as %j', (short, long) => {
+  const [a, b] = [short, long].map((statement) => compile(`let a = in[0]; let b = in[1]; ${statement} out[0] = a;`).patch!)
+  expect(a!.bytes).toEqual(b!.bytes)
 })
 
 test('a warning does not keep a patch from compiling', () => {

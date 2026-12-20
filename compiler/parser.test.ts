@@ -52,6 +52,7 @@ test('builds a tree with the position of every node', () => {
           index: { kind: 'number', value: 0, span: { start: 4, end: 5 } },
           span: { start: 0, end: 6 },
         },
+        operator: null,
         value: {
           kind: 'binary',
           operator: '*',
@@ -68,6 +69,27 @@ test('builds a tree with the position of every node', () => {
       },
     ],
   })
+})
+
+test.each(['+', '-', '*', '/'] as const)('reads an assignment with %s', (operator) => {
+  const source = `a ${operator}= 2;`
+  const { program, errors } = parseSource(source)
+  expect(errors).toEqual([])
+  expect(program.statements).toEqual([
+    {
+      kind: 'assignment',
+      target: { kind: 'reference', name: 'a', index: null, span: { start: 0, end: 1 } },
+      operator,
+      value: { kind: 'number', value: 2, span: { start: 5, end: 6 } },
+      span: { start: 0, end: 7 },
+    },
+  ])
+})
+
+test('takes everything after the operator of an assignment as its value', () => {
+  const { program, errors } = parseSource('a[1] *= b + 1; a -=-1; a =-1; a /= b < c ? 1 : 2;')
+  expect(errors).toEqual([])
+  expect(program.statements.map((statement) => show(valueOf(statement)))).toEqual(['(b + 1)', '(-1)', '(-1)', '((b < c) ? 1 : 2)'])
 })
 
 test.each(['let', 'const'] as const)('reads a declaration with %s', (keyword) => {
@@ -317,6 +339,25 @@ describe('errors', () => {
     ['a = b = > c;', 'error 1:7 [=] "=" can only assign at the start of a statement. To compare, write "=="'],
     ['a = b => c;', 'error 1:7 [=>] Unknown operator "=>". Write ">=" instead'],
     ['a = (b =<c);', 'error 1:8 [=<] Unknown operator "=<". Write "<=" instead'],
+    ['a += ;', 'error 1:6 [;] Expected a value, found ";"'],
+    ['a += 1', 'error 1:7 [] Expected ";" at the end of the statement'],
+    ['a + = 1;', 'error 1:3 [+] Expected "=", found "+"'],
+    ['a + 1;', 'error 1:3 [+] Expected "=", found "+"'],
+    ['a *== 1;', 'error 1:5 [=] Expected a value, found "="'],
+    ['*= 1;', 'error 1:1 [*=] Expected a statement, found "*="'],
+    ['let a += 1;', 'error 1:7 [+=] Expected "=", found "+="'],
+    ['f(1) += 2;', 'error 1:1 [f(1)] A call cannot be assigned'],
+    ['a.f() /= 2;', 'error 1:1 [a.f()] A call cannot be assigned'],
+    ['a = b += c;', 'error 1:7 [+=] "+=" can only assign at the start of a statement'],
+    ['a += b -= c;', 'error 1:8 [-=] "-=" can only assign at the start of a statement'],
+    ['a = (b *= c) + 1;', 'error 1:8 [*=] "*=" can only assign at the start of a statement'],
+    ['a.f(b /= c);', 'error 1:7 [/=] "/=" can only assign at the start of a statement'],
+    ['a = b ? c : d += 1;', 'error 1:15 [+=] "+=" can only assign at the start of a statement'],
+    ['a =+ 1;', 'error 1:3 [=+] Unknown operator "=+". Write "+=" instead'],
+    ['a =*b;', 'error 1:3 [=*] Unknown operator "=*". Write "*=" instead'],
+    ['out[0] =/ 2;', 'error 1:8 [=/] Unknown operator "=/". Write "/=" instead'],
+    ['a = + 1;', 'error 1:5 [+] Expected a value, found "+"'],
+    ['let a =+ 1;', 'error 1:8 [+] Expected a value, found "+"'],
     ['a = b < c < d;', 'error 1:11 [<] Comparisons cannot be chained, because each gives 1 or 0. To check both, write "a < b && b < c"'],
     ['a = 0 <= b + 1 < c;', 'error 1:16 [<] Comparisons cannot be chained, because each gives 1 or 0. To check both, write "a <= b && b < c"'],
     ['a = b == c == d;', 'error 1:12 [==] Comparisons cannot be chained, because each gives 1 or 0. To check both, write "a == b && b == c"'],
@@ -341,6 +382,11 @@ describe('errors', () => {
     expect(parseSource(longest + longest).errors).toEqual([])
     expect(parseSource(`a = 1${'*1'.repeat(100000)};`).errors).toEqual([
       'error 1:2006 [*] Statement has more than 1000 operators, parentheses and brackets',
+    ])
+    // An operator in front of the equals sign counts too, as it would in the long form.
+    expect(parseSource(`a += 1${'*1'.repeat(999)};`).errors).toEqual([])
+    expect(parseSource(`a += 1${'*1'.repeat(1000)};`).errors).toEqual([
+      'error 1:2005 [*] Statement has more than 1000 operators, parentheses and brackets',
     ])
     // The brackets of the target count, and so does what they contain.
     expect(parseSource(`a[1${'+1'.repeat(499)}] = 1${'*1'.repeat(501)};`).errors).toEqual([

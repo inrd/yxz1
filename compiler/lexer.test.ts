@@ -47,8 +47,17 @@ test('reads operators as one token each, without spaces around them too', () => 
   expect(lex('= = < = => =< ===').tokens.map(({ text }) => text)).toEqual(['=', '=', '<', '=', '=', '>', '=', '<', '==', '=', ''])
 })
 
+test('reads assignments with an operator as one token, and leaves comments alone', () => {
+  const { tokens, errors } = lex('a+=b-=c*=d/=e //= f\n+ = /2')
+  expect(tokens.map(({ text }) => text)).toEqual([...'a += b -= c *= d /= e + = / 2'.split(' '), ''])
+  expect(errors).toEqual([])
+  expect(lex('a*=-1').tokens[1]).toEqual({ kind: 'symbol', text: '*=', span: { start: 1, end: 3 } })
+  expect(lex('a=-1 a/==b').tokens.map(({ text }) => text)).toEqual(['a', '=', '-', '1', 'a', '/=', '=', 'b', ''])
+})
+
 test('suggests wrap for a percent sign', () => {
   expect(lex('a % b').errors).toEqual(['error 1:3 [%] There is no "%". Write "wrap(a, 0, b)" instead'])
+  expect(lex('a %= b').errors).toEqual(['error 1:3 [%=] There is no "%=". Write "a = wrap(a, 0, b)" instead'])
 })
 
 test('does not know a single ampersand or bar', () => {

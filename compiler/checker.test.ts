@@ -275,6 +275,13 @@ test('translates a minus sign to the IR', () => {
   })
 })
 
+test.each(['+', '-', '*', '/'])('translates an assignment with %s like its long form', (operator) => {
+  const translate = (assignment: string) => checkSource(`let b = 3; let a = b; ${assignment} out[0] = a;`)
+  const { ir, diagnostics } = translate(`a ${operator}= fract(b) - 1;`)
+  expect(diagnostics).toEqual([])
+  expect(ir).toEqual(translate(`a = a ${operator} (fract(b) - 1);`).ir)
+})
+
 test.each([
   ['abs', 'absolute'],
   ['sqrt', 'squareRoot'],
@@ -490,6 +497,18 @@ describe('errors', () => {
     ['const z = createZbuf(); out[0] = z.read() + z[0];', 'error 1:45 [z[0]] "z" is a variable, so it has no channels'],
     ['const z = createZbuf(); out[0] = z[0].read();', 'error 1:34 [z[0]] "z" is a variable, so it has no channels'],
     ['const z = createZbuf(); out[0] = z(1);', 'error 1:34 [z(1)] "z" is not a function'],
+    ['in[0] += 1;', 'error 1:1 [in[0]] Inputs cannot be assigned'],
+    ['out[0] += 1;', 'error 1:1 [out[0]] Outputs cannot be read'],
+    ['gain += 1;', 'error 1:1 [gain] Unknown name "gain"'],
+    ['a *= 2;\nlet a = 1;', 'error 1:1 [a] "a" is used before its declaration'],
+    ['let a = 1; a[0] += 1;', 'error 1:12 [a[0]] "a" is a variable, so it has no channels'],
+    ['let a = 1; a += b;', 'error 1:17 [b] Unknown name "b"'],
+    ['const a = 1;\na += 1;', 'error 2:1 [a] "a" is declared with const, so it cannot be assigned again'],
+    ['pi *= 2;', 'error 1:1 [pi] "pi" is part of the language, so it cannot be assigned'],
+    ['abs -= 2;', 'error 1:1 [abs] "abs" is part of the language, so it cannot be assigned'],
+    ['let a = createParam(0, 1, 0); a /= 2;', 'error 1:31 [a] "a" is a param, so it cannot be assigned'],
+    ['const z = createZbuf();\nz -= 1;', 'error 2:1 [z] "z" is a zbuf, so it cannot be assigned, only written, as in "z.write(z.read() - 1);"'],
+    ['const d = createDelay(9);\nd += 1;', 'error 2:1 [d] "d" is a delay, so it cannot be assigned, only written, as in "d.write(1);"'],
     ['const z = createZbuf();\nz = 1;', 'error 2:1 [z] "z" is a zbuf, so it cannot be assigned, only written, as in "z.write(1);"'],
     ['let z = createZbuf();\nz = 1;', 'error 2:1 [z] "z" is a zbuf, so it cannot be assigned, only written, as in "z.write(1);"'],
     ['const z = createZbuf(); out[0] = z.peek();', 'error 1:36 [peek] Unknown method "peek". A zbuf has "read" and "write"'],
@@ -683,6 +702,9 @@ describe('warnings', () => {
   test.each([
     ['let a = 1;', ['warning 1:5 [a] "a" is never read']],
     ['let a = 1;\na = 2;', ['warning 1:5 [a] "a" is never read']],
+    // As in the long form, which reads the old value.
+    ['let a = 1;\na += 2;', []],
+    ['let a = 1;\na = a + 2;', []],
     ['let a = 1;\nlet b = a;\nlet c = b;', ['warning 3:5 [c] "c" is never read']],
     ['let a = 1; let b = 2; out[0] = 0;', ['warning 1:5 [a] "a" is never read', 'warning 1:16 [b] "b" is never read']],
     ['const a = 1;', ['warning 1:7 [a] "a" is never read']],

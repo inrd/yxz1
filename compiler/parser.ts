@@ -1,6 +1,7 @@
 import { createError, type Diagnostic, type Span } from './diagnostics'
 import type { Token } from './lexer'
 import type {
+  ArithmeticOperator,
   Assignment,
   BinaryOperator,
   Call,
@@ -39,8 +40,23 @@ const precedences: Record<BinaryOperator, number> = {
 
 const comparisonOperators: ReadonlySet<string> = new Set<ComparisonOperator>(['<', '<=', '>', '>=', '==', '!='])
 
-/** Likely ways to write an operator wrong, and the right one. The lexer splits each into two symbols. */
-const misspelledOperators = new Map<string, ComparisonOperator>([
+/** The assignments that also compute something, with the operator that each applies. */
+const compoundAssignments = new Map<string, ArithmeticOperator>([
+  ['+=', '+'],
+  ['-=', '-'],
+  ['*=', '*'],
+  ['/=', '/'],
+])
+
+/** Likely ways to write an assignment wrong, and the right one. `=-` is not one, because `a =-1` is valid. */
+const misspelledAssignments = new Map([
+  ['=+', '+='],
+  ['=*', '*='],
+  ['=/', '/='],
+])
+
+/** Likely ways to write a comparison wrong, and the right one. The lexer splits each into two symbols. */
+const misspelledComparisons = new Map<string, ComparisonOperator>([
   ['=<', '<='],
   ['=>', '>='],
 ])
@@ -91,6 +107,7 @@ class Parser {
     const start = this.advance().span
     if (this.current.kind !== 'name') this.failExpected('a name')
     const { text: name, span: nameSpan } = this.advance()
+    this.expectSymbol('=')
     const value = this.parseValue()
     return { kind: 'declaration', keyword, name, nameSpan, value, span: this.spanFrom(start) }
   }
@@ -98,18 +115,21 @@ class Parser {
   private parseAssignmentOrCall(): Assignment | CallStatement {
     const start = this.current.span
     const target = this.parseMethodCalls(this.parseReferenceOrCall(), start)
+    const operator = compoundAssignments.get(this.current.text) ?? null
     if (target.kind === 'reference') {
+      this.rejectMisspelling(misspelledAssignments)
+      if (operator) this.advanceOperator()
+      else this.expectSymbol('=')
       const value = this.parseValue()
-      return { kind: 'assignment', target, value, span: this.spanFrom(start) }
+      return { kind: 'assignment', target, operator, value, span: this.spanFrom(start) }
     }
-    if (this.isSymbol('=')) this.fail('A call cannot be assigned', target.span)
+    if (operator || this.isSymbol('=')) this.fail('A call cannot be assigned', target.span)
     this.expectStatementEnd()
     return { kind: 'callStatement', call: target, span: this.spanFrom(start) }
   }
 
-  /** The rest of a statement, from the equals sign to the semicolon. */
+  /** The rest of a statement, from after the equals sign to the semicolon. */
   private parseValue(): Expression {
-    this.expectSymbol('=')
     const value = this.parseExpression()
     this.expectStatementEnd()
     return value
@@ -124,7 +144,7 @@ class Parser {
 
   private parseExpression(): Expression {
     const expression = this.parseConditional()
-    this.rejectEqualsSign()
+    this.rejectAssignment()
     return expression
   }
 
@@ -168,17 +188,23 @@ class Parser {
     )
   }
 
-  /** Explains an equals sign right after an expression, where one cannot be. */
-  private rejectEqualsSign(): void {
+  /** Explains an assignment right after an expression, where none can be. */
+  private rejectAssignment(): void {
+    const { text, span } = this.current
+    if (compoundAssignments.has(text)) this.fail(`"${text}" can only assign at the start of a statement`, span)
     if (!this.isSymbol('=')) return
-    const { span } = this.current
-    const next = this.tokens[this.position + 1]!
-    const written = `=${next.text}`
-    const meant = misspelledOperators.get(written)
-    if (meant && next.span.start === span.end) {
-      this.fail(`Unknown operator "${written}". Write "${meant}" instead`, { start: span.start, end: next.span.end })
-    }
+    this.rejectMisspelling(misspelledComparisons)
     this.fail('"=" can only assign at the start of a statement. To compare, write "=="', span)
+  }
+
+  /** Reports the current symbol and the one right after it if they are a likely mistake. */
+  private rejectMisspelling(misspellings: ReadonlyMap<string, string>): void {
+    const { text, span } = this.current
+    const next = this.tokens[this.position + 1]
+    if (!next || next.span.start !== span.end) return
+    const written = text + next.text
+    const meant = misspellings.get(written)
+    if (meant) this.fail(`Unknown operator "${written}". Write "${meant}" instead`, { start: span.start, end: next.span.end })
   }
 
   private parseOperand(): Expression {

@@ -218,7 +218,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
   }
 
   /** The variable that an assignment changes. Null if there was an error. */
-  function checkAssignedVariable(target: Reference): Variable | null {
+  function checkAssignedVariable({ target, operator }: Assignment): Variable | null {
     if (languageNames.has(target.name)) {
       report(`"${target.name}" is part of the language, so it cannot be assigned`, target.span)
       return null
@@ -229,7 +229,9 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
       return null
     }
     if (isStore(variable?.content)) {
-      report(`"${target.name}" is a ${variable.content.kind}, so it cannot be assigned, only written, as in "${target.name}.write(1);"`, target.span)
+      const { kind, name } = variable.content
+      const example = operator && kind === 'zbuf' ? `${name}.read() ${operator} 1` : '1'
+      report(`"${name}" is a ${kind}, so it cannot be assigned, only written, as in "${name}.write(${example});"`, target.span)
       return null
     }
     if (variable?.keyword === 'const') {
@@ -392,13 +394,15 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
     return { kind: 'local', type: 'sample', local }
   }
 
-  function checkAssignment({ target, value }: Assignment): void {
+  function checkAssignment(assignment: Assignment): void {
+    const { target, operator, value } = assignment
     switch (target.name) {
       case 'in':
         report('Inputs cannot be assigned', target.span)
         checkExpression(value)
         break
       case 'out': {
+        if (operator) report('Outputs cannot be read', target.span)
         const channel = checkChannel(target)
         const checkedValue = checkExpression(value)
         if (channel === null || !checkedValue) break
@@ -408,10 +412,13 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
         break
       }
       default: {
-        const variable = checkAssignedVariable(target)
+        const variable = checkAssignedVariable(assignment)
+        if (operator) readNames.add(target.name)
         const checkedValue = checkExpression(value)
         if (checkedValue && variable?.content?.kind === 'local') {
-          body.push({ kind: 'setLocal', local: variable.content.local, value: checkedValue })
+          const { content } = variable
+          const newValue = operator ? combine(operations[operator], content, checkedValue) : checkedValue
+          body.push({ kind: 'setLocal', local: content.local, value: newValue })
         }
       }
     }

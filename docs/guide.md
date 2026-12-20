@@ -18,7 +18,7 @@ out[0] = in[0];
 out[1] = 0.25;
 ```
 
-`=` takes effect immediately, so a later statement can replace what an earlier one assigned. This patch plays the right channel only:
+`=` takes effect immediately, so a later statement can replace what an earlier one assigned, or [change](#changing-a-value) it. This patch plays the right channel only:
 
 ```c
 out[0] = in[0];
@@ -153,7 +153,7 @@ A variable holds a value under a name. [`let`](reference.md#let) declares one th
 ```c
 let mono = (in[0] + in[1]) * 0.5;
 let side = in[0] - mono;
-side = side * 2;
+side *= 2;
 
 // Twice the stereo width.
 out[0] = mono + side;
@@ -171,6 +171,12 @@ out[0] = quiet;
 Only the name is fixed, not the value: `quiet` is different for every sample. Use `const` for everything that is assigned once, so that a later statement cannot change it by mistake, and `let` for what is computed in several steps.
 
 Variables are computed anew for every sample and keep nothing from one sample to the next. To keep a value, write it to a [zbuf](#zbufs) or a [delay](#delays).
+
+### Changing a value
+
+`+=`, `-=`, `*=` and `/=` compute the new value of a `let` variable from its old one: `side *= 2;` is short for `side = side * 2;`. Everything after the operator is computed first, so `a *= b + 1;` means `a = a * (b + 1);`.
+
+### Names
 
 A variable has to be declared before the statements that use it, and only once. Names consist of letters, digits and underscores, and cannot start with a digit. Upper and lower case differ. The names in the [reference](reference.md) are taken by the language. A patch can have up to 10000 variables, whichever way they are declared.
 

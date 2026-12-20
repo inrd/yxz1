@@ -49,7 +49,7 @@ Declares a [variable](guide.md#variables) that can be assigned again.
 
 ```c
 let level = in[0] * 0.5;
-level = level + in[1] * 0.5;
+level += in[1] * 0.5;
 out[0] = level;
 ```
 
