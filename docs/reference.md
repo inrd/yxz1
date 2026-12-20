@@ -235,6 +235,26 @@ out[0] = lerp(in[0], distorted, mix);
 - It is the same as `a * (1 - t) + b * t`, which is exact at both ends.
 - `t` is not limited. Below 0 or above 1, the result goes on past `a` or `b` along the same line.
 
+### `segments`
+
+`segments(t, level, length, level, ...)`
+
+The value at the time `t` of a shape made of straight lines, such as an [envelope](guide.md#envelopes). The shape starts at the first level. After that come pairs of a length and a level: how many samples the next segment takes, and where it leads.
+
+```c
+// Opens quickly and closes slowly, a single time.
+const timer = createTimer();
+timer.restart(1);
+out[0] = in[0] * segments(timer.read(), 0, msToSamples(10), 1, secToSamples(2), 0);
+```
+
+- There has to be at least one pair. More can follow.
+- Below 0, `t` gives the first level. After the last segment, the result stays at the last level, also if `t` is an infinity.
+- `t` and the lengths can be fractions. Each level is reached exactly at the end of its segment, when `t` is the sum of the lengths up to there.
+- A length of 0 jumps to the next level at once. A negative length counts as 0.
+- The levels and the lengths can be different for every sample. Nothing is kept from one sample to the next, so the result always lies on the shape that they give at that moment.
+- If `t` is NaN, so is the result, which [mutes the sound](guide.md#loud-output) if it reaches an output.
+
 ### `sin`
 
 `sin(x)`

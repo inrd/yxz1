@@ -58,11 +58,18 @@ const languageValues = new Map<string, IrExpression>([
 
 /** What computes a value from others. */
 interface LanguageFunction {
-  /** How many values it takes. */
-  count: 1 | 2 | 3
+  /** How many values it takes, or what checks that if it can take different numbers of them. */
+  count: 1 | 2 | 3 | CountCheck
   example: string
-  /** Translates a call with that many values. One that the result uses more than once has to go through `share`. */
+  /** Translates a call with the right number of values. One that the result uses more than once has to go through `share`. */
   translate: (values: IrExpression[], share: Share) => IrExpression
+}
+
+interface CountCheck {
+  /** How messages tell what the function takes. */
+  description: string
+  /** What is missing from a number of values. Null if nothing is. */
+  findMissing: (count: number) => string | null
 }
 
 /** Gives an expression for the same value that can be used any number of times, so that it is computed once. */
@@ -81,6 +88,14 @@ const languageFunctions = new Map<string, LanguageFunction>([
   ['fract', { count: 1, example: 'fract(in[0])', translate: translateFract }],
   ['wrap', { count: 3, example: 'wrap(in[0], -0.5, 0.5)', translate: translateWrap }],
   ['lerp', { count: 3, example: 'lerp(in[0], in[1], 0.5)', translate: translateLerp }],
+  ['segments', {
+    count: {
+      description: 'a time, the first level, and a length and a level for each segment',
+      findMissing: findMissingOfSegments,
+    },
+    example: 'segments(timer.read(), 0, 100, 1, 2000, 0)',
+    translate: translateSegments,
+  }],
   ['sin', { count: 1, example: 'sin(in[0])', translate: ([x], share) => translateSin(x!, share) }],
   ['cos', { count: 1, example: 'cos(in[0])', translate: ([x], share) => translateCos(x!, share) }],
   ['msToSamples', createConversion('msToSamples(5)', (ms, rate) => combine('divide', combine('multiply', ms, rate), createConstant(1000)))],
@@ -532,10 +547,10 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
 
   /** Null if there was an error. */
   function checkFunctionCall({ name, args, span }: Call, { count, example, translate }: LanguageFunction): IrExpression | null {
-    const hasRightCount = args.length === count
-    if (!hasRightCount) report(`"${name}" takes ${countNames[count]}, as in "${example}"`, span)
+    const problem = findCountProblem(count, args.length)
+    if (problem) report(`"${name}" takes ${problem.expected}, as in "${example}"${problem.hint}`, span)
     const values = args.map(checkExpression)
-    return hasRightCount && values.every((value) => value !== null) ? translate(values, shareValue) : null
+    return !problem && values.every((value) => value !== null) ? translate(values, shareValue) : null
   }
 
   /** Reports a call of something that is not a function. */
@@ -789,6 +804,13 @@ function createConversion(example: string, convert: (value: IrExpression, sample
   return { count: 1, example, translate: ([value]) => convert(value!, { kind: 'sampleRate', type: 'sample' }) }
 }
 
+/** What a message has to tell if a function is called with the wrong number of values, otherwise null. */
+function findCountProblem(count: LanguageFunction['count'], actual: number): { expected: string; hint: string } | null {
+  if (typeof count === 'number') return actual === count ? null : { expected: countNames[count], hint: '' }
+  const missing = count.findMissing(actual)
+  return missing === null ? null : { expected: count.description, hint: `. Here, ${missing} is missing` }
+}
+
 /** With limits in the wrong order, the maximum wins. */
 function translateClamp([value, minimum, maximum]: IrExpression[]): IrExpression {
   return combine('min', combine('max', value!, minimum!), maximum!)
@@ -814,6 +836,42 @@ function translateLerp([a, b, t]: IrExpression[], share: Share): IrExpression {
   const position = share(t!)
   const rest = combine('subtract', createConstant(1), position)
   return combine('add', combine('multiply', a!, rest), combine('multiply', b!, position))
+}
+
+function findMissingOfSegments(count: number): string | null {
+  if (count === 0) return 'the time'
+  if (count === 1) return 'the first level'
+  if (count === 2) return 'the first segment'
+  return count % 2 === 0 ? null : 'the level after the last length'
+}
+
+/**
+ * Computes every segment, and chooses the last one that has started. One without a length is never
+ * chosen, because the next one starts at the same time, so its division by zero does not matter.
+ * No comparison holds for NaN, so that a time of NaN reaches the first segment and gives NaN.
+ */
+function translateSegments([t, first, ...rest]: IrExpression[], share: Share): IrExpression {
+  const time = share(t!)
+  let level = share(first!)
+  let start = createConstant(0)
+  let result: IrExpression | null = null
+  for (let i = 0; i < rest.length; i += 2) {
+    const end = share(combine('add', start, combine('max', rest[i]!, createConstant(0))))
+    const nextLevel = share(rest[i + 1]!)
+    // Relative to the rounded end, so that it stays below 1 until then.
+    const position = combine('divide', combine('subtract', time, start), combine('subtract', end, start))
+    // Exact at the start, and everywhere if both levels are the same. The end belongs to what comes next.
+    const value = combine('add', level, combine('multiply', combine('subtract', nextLevel, level), position))
+    // Shared, so that many segments do not become a deeply nested expression.
+    result = share(
+      result
+        ? choose(combine('greaterOrEqual', time, start), value, result)
+        : choose(combine('lessThan', time, start), level, value),
+    )
+    start = end
+    level = nextLevel
+  }
+  return choose(combine('greaterOrEqual', time, start), level, result!)
 }
 
 const silence: IrExpression = { kind: 'constant', type: 'sample', value: 0 }

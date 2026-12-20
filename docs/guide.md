@@ -136,7 +136,7 @@ out[0] = in[0] * (amount == 0 ? 1 : sin(amount) / amount);
 
 ## Functions
 
-A function computes a value from those in its parentheses. [`abs`](reference.md#abs), [`sqrt`](reference.md#sqrt), [`floor`](reference.md#floor), [`fract`](reference.md#fract), [`sin`](reference.md#sin), [`cos`](reference.md#cos) and the [conversions](reference.md#conversions) take one value, [`min`](reference.md#min) and [`max`](reference.md#max) two and [`clamp`](reference.md#clamp), [`wrap`](reference.md#wrap) and [`lerp`](reference.md#lerp) three, separated by commas. A call is a value itself, so it can be a part of an expression, or stand inside another call:
+A function computes a value from those in its parentheses. [`abs`](reference.md#abs), [`sqrt`](reference.md#sqrt), [`floor`](reference.md#floor), [`fract`](reference.md#fract), [`sin`](reference.md#sin), [`cos`](reference.md#cos) and the [conversions](reference.md#conversions) take one value, [`min`](reference.md#min) and [`max`](reference.md#max) two and [`clamp`](reference.md#clamp), [`wrap`](reference.md#wrap) and [`lerp`](reference.md#lerp) three, separated by commas. [`segments`](reference.md#segments) takes as many as its shape needs. A call is a value itself, so it can be a part of an expression, or stand inside another call:
 
 ```c
 // The root of the input without its sign on the left, and the input rounded to steps of 0.1 on the right.
@@ -469,6 +469,86 @@ const value = timer.read() == 0 ? in[0] : held.read();
 held.write(value);
 out[0] = value;
 ```
+
+## Envelopes
+
+An envelope is a shape that a sound follows after each [trigger](#triggers), most often in its level. [`segments`](reference.md#segments) makes one out of straight lines, from the time since the trigger and a list of levels with the lengths between them:
+
+```c
+// Turns the input into a series of plucked sounds.
+const rate = createParam(0.5, 8, 2);
+const attackMs = createParam(0, 100, 5);
+const decayMs = createParam(10, 1000, 300);
+
+const clock = createZbuf();
+clock.write(fract(clock.read() + hzToPhase(rate)));
+const timer = createTimer();
+timer.restart(clock.read() < 0.5);
+
+const env = segments(timer.read(), 0,
+  msToSamples(attackMs), 1,
+  msToSamples(decayMs), 0);
+out[0] = in[0] * env * env;
+```
+
+- The envelope starts at 0, takes `attackMs` to get to 1 and then `decayMs` to get back to 0. There it stays until the next trigger. More segments make longer shapes.
+- It is 0 before the first trigger too, because `segments` gives the last level for the [infinite time](reference.md#createtimer) that the timer reads until then.
+- `env * env` bends the lines: the sound falls quickly at first and then more and more slowly, which is closer to how plucked strings and drums fade.
+
+### Gates
+
+Some envelopes also depend on when something ends, like a sound that lasts as long as a key is held. The condition for that is called a gate. One timer tells how long ago it opened, and a second one how long ago it closed:
+
+```c
+// Rises and falls to a steady level while the gate is open, and fades out once it closes.
+const rate = createParam(0.5, 8, 1);
+const width = createParam(0.05, 0.95, 0.5);
+const sustain = createParam(0, 1, 0.4);
+
+const clock = createZbuf();
+clock.write(fract(clock.read() + hzToPhase(rate)));
+const gate = clock.read() < width;
+
+const opened = createTimer();
+opened.restart(gate);
+const closed = createTimer();
+closed.restart(!gate);
+
+const isOpen = opened.read() < closed.read();
+const held = createZbuf();
+const env = isOpen
+  ? segments(opened.read(), 0, msToSamples(10), 1, msToSamples(150), sustain)
+  : segments(closed.read(), held.read(), msToSamples(300), 0);
+held.write(isOpen ? env : held.read());
+out[0] = in[0] * env;
+```
+
+- While the gate is open, the envelope stays at `sustain` after the last segment, however long that takes.
+- `isOpen` compares the timers instead of using `gate`, because they restart one sample after the gate changes. For that one sample, `gate` would choose a timer that still has its old time.
+- `held` keeps the last level from before the gate closed, so the fade starts there, even if the gate closes before `sustain` is reached. It starts at 0, so nothing is heard if the gate is closed at first.
+
+### Starting from the current level
+
+If a trigger comes while an envelope is still above 0, a shape that starts at 0 jumps down, which can be heard as a click. The gate above does this at a high `rate`. Here, the shape starts from the level reached so far instead:
+
+```c
+// The decay is longer than the time between two triggers.
+const clock = createZbuf();
+clock.write(fract(clock.read() + hzToPhase(4)));
+const timer = createTimer();
+timer.restart(clock.read() < 0.5);
+
+const last = createZbuf();
+const start = createZbuf();
+const from = timer.read() == 0 ? last.read() : start.read();
+start.write(from);
+
+const env = segments(timer.read(), from, msToSamples(20), 1, msToSamples(600), 0);
+last.write(env);
+out[0] = in[0] * env;
+```
+
+`last` holds the envelope of the previous sample. Right after a trigger, `from` takes that level, and `start` keeps it until the next trigger.
 
 ## Constant expressions
 
