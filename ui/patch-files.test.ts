@@ -1,0 +1,104 @@
+import { describe, expect, test } from 'bun:test'
+import { compile } from '../compiler/compile'
+import { initialCode } from './initial-code'
+import { exportAll, exportPatch, formatPatchText, importFile, parsePatchText } from './patch-files'
+import type { SavedPatch } from './patch-library'
+
+const create = (name: string, code: string, params: Array<[string, number | string]> = []): SavedPatch => ({
+  id: name,
+  name,
+  code,
+  params: new Map(params),
+})
+
+const knobs: Array<[string, number | string]> = [['cutoff', 1200.5], ['tiny', 1e-7], ['low', -3], ['mode', 'band pass = 2']]
+
+describe('the file of a patch', () => {
+  test('is the code with the positions in comments', () => {
+    expect(formatPatchText(create('a', 'out[0] = 0;\n', [['cutoff', 1200], ['mode', 'low']]))).toBe(
+      "out[0] = 0;\n\n// Param values:\n// cutoff = 1200\n// mode = 'low'\n",
+    )
+    expect(formatPatchText(create('a', 'out[0] = 0;'))).toBe('out[0] = 0;')
+  })
+
+  test('still compiles', () => {
+    expect(compile(formatPatchText(create('a', initialCode, knobs))).patch).not.toBeNull()
+  })
+
+  const header = '// Param values:'
+  test.each([
+    '',
+    'a',
+    'a\n',
+    'a\n\n\n',
+    '\n',
+    '// cutoff = 3\n',
+    `a\n${header}\n// x = 1\n`,
+    `a\n${header}`,
+    `${header}\n// x = 1\n\nb\n`,
+    `a\n\n${header}\n// not understood`,
+  ])('gives back the code %j and the positions', (code) => {
+    for (const params of [[], knobs]) {
+      let patch = { code, params: new Map(params) }
+      for (let round = 0; round < 3; round++) {
+        const text = formatPatchText(patch)
+        patch = parsePatchText(text) as typeof patch
+        expect(patch).toEqual({ code, params: new Map(params) })
+        expect(formatPatchText(patch)).toBe(text)
+      }
+    }
+  })
+
+  test('can be edited', () => {
+    const text = [
+      'a;',
+      '//param values',
+      '//cutoff=5;',
+      '',
+      '  //  q : .5  ',
+      '// mode = "low"',
+      '// What is this?',
+      '// broken = ',
+      '// word = low',
+      '// huge = 1e999',
+      '// cutoff = 6',
+      '',
+      '',
+    ].join('\r\n')
+    expect(parsePatchText(text)).toEqual({ code: 'a;', params: new Map<string, number | string>([['cutoff', 6], ['q', 0.5], ['mode', 'low']]) })
+  })
+
+  test('keeps code that was added below the positions', () => {
+    const text = 'a;\n// Param values:\n// x = 1\n// More:\nb;\n// y = 2\n'
+    expect(parsePatchText(text)).toEqual({ code: text, params: new Map([['x', 1]]) })
+  })
+
+  test('has the name of the patch, also with characters that files cannot have', () => {
+    const patch = create('drums/kick: "8*8"?', 'a')
+    const file = exportPatch(patch)
+    expect(file.name).not.toMatch(/[/\\:*?"<>|]/)
+    expect(importFile(file).patches).toEqual([{ name: patch.name, code: 'a', params: new Map() }])
+    expect(exportPatch(create('Bass v1.2', '')).name).toBe('Bass v1.2.txt')
+  })
+})
+
+describe('the file of all patches', () => {
+  const patches = [create('A', `a\n\n// Param values:\n// x = 1\n`, knobs), create('drums/kick', '"\\ü\u2028', [['__proto__', 1]]), create('C', '')]
+
+  test('gives back every patch', () => {
+    const file = exportAll(patches, new Date(2026, 0, 5))
+    expect(file.name).toBe('yxz1 patches 2026-01-05.json')
+    expect(importFile(file)).toEqual({ patches: patches.map(({ name, code, params }) => ({ name, code, params })), skipped: 0 })
+  })
+
+  test('is read as far as it makes sense', () => {
+    const text = JSON.stringify({ format: 'yxz1 patches', patches: [null, { name: 'A', code: 'a' }, { name: 'B' }] })
+    expect(importFile({ name: 'backup.txt', text })).toEqual({ patches: [{ name: 'A', code: 'a', params: new Map() }], skipped: 2 })
+  })
+})
+
+test('refuses other files', () => {
+  expect(() => importFile({ name: 'a.json', text: '{"a": 1}' })).toThrow('"a.json" is not a file with patches')
+  expect(() => importFile({ name: 'a.json', text: '{"format": "yxz1 pat' })).toThrow('damaged')
+  expect(() => importFile({ name: 'a.wav', text: 'RIFF\0\0' })).toThrow('"a.wav" is not a text file')
+})

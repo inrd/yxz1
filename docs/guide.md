@@ -941,7 +941,7 @@ The browser keeps every patch under a name, with its code and the values of its 
 
 - Click a patch to open it. It is compiled at once, even if "Compile while typing" is off, and its params take the values that were saved with it, or else their defaults.
 - New adds a patch with a short example, and opens it.
-- The menu next to each name renames, duplicates or deletes the patch. After deleting one, Undo brings it back as long as the button is shown.
+- The menu next to each name renames, duplicates, exports or deletes the patch. After deleting one, Undo brings it back as long as the button is shown.
 - No two patches can have the same name, even if upper and lower case differ. What gets a taken name, such as a copy, gets a number after it.
 
 In the list, the up and down arrow keys go from patch to patch, and Tab reaches the menu of each.
@@ -949,3 +949,24 @@ In the list, the up and down arrow keys go from patch to patch, and Tab reaches 
 The undo history of the editor belongs to a patch too. It is kept until the page is closed.
 
 If several tabs are open, the list is the same in all of them. If two show the same patch, each follows what is typed and turned in the other, and the last change counts.
+
+### Files
+
+The patches are only in this browser, on this device, and are lost if its data for this page is deleted. Export them to keep them elsewhere:
+
+- Export in the menu of a patch saves it as a text file. The values of its params follow the code as comments, so the file is a valid patch as it is:
+
+  ```c
+  const gain = createParam(0, 1, 0.5);
+  const wave = createParam({ choices: ['soft', 'hard'] });
+  const loud = in[0] * gain * 4;
+  out[0] = (wave == 'soft' ? tanh(loud) : clamp(loud, -1, 1)) * 0.5;
+
+  // Param values:
+  // gain = 0.25
+  // wave = 'hard'
+  ```
+
+- Export all saves every patch in a single file, as a backup.
+
+Import takes both kinds, also several files at once, and adds what they contain. It never replaces a patch. The comments with the values can be edited, and lines among them that make no sense are ignored. They have to be the last lines of the file to be taken out of the code again.

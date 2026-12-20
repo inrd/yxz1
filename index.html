@@ -48,6 +48,9 @@
           <section id="patches" aria-label="Patches" hidden>
             <div id="patch-tools">
               <button id="new-patch">New</button>
+              <button id="import-patches">Import</button>
+              <input id="import-files" type="file" accept=".txt,.json" multiple hidden />
+              <button id="export-all" title="Export all patches into one file">Export all</button>
             </div>
             <ul id="patch-list"></ul>
             <div id="undo-notice" class="panel-notice">
@@ -61,6 +64,7 @@
         <div id="patch-menu" role="menu" aria-label="Actions" popover>
           <button role="menuitem" data-action="rename" autofocus>Rename</button>
           <button role="menuitem" data-action="duplicate">Duplicate</button>
+          <button role="menuitem" data-action="export">Export</button>
           <button role="menuitem" data-action="delete">Delete</button>
         </div>
         <pre id="messages" role="status"></pre>

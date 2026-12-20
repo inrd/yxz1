@@ -1,5 +1,6 @@
 import { initialCode } from './initial-code'
 import { setUpNotice } from './notice'
+import { exportAll, exportPatch, importFile, type PatchFile } from './patch-files'
 import { defaultName, type PatchLibrary, type SavedPatch } from './patch-library'
 import { load, save } from './storage'
 
@@ -28,6 +29,9 @@ export function setUpPatchPanel(
   const toggle = module.querySelector<HTMLButtonElement>('#patches-toggle')!
   const panel = module.querySelector<HTMLElement>('#patches')!
   const newButton = panel.querySelector<HTMLButtonElement>('#new-patch')!
+  const importButton = panel.querySelector<HTMLButtonElement>('#import-patches')!
+  const importInput = panel.querySelector<HTMLInputElement>('#import-files')!
+  const exportAllButton = panel.querySelector<HTMLButtonElement>('#export-all')!
   const list = panel.querySelector<HTMLElement>('#patch-list')!
   const undoButton = panel.querySelector<HTMLButtonElement>('#undo-delete')!
   const menu = module.querySelector<HTMLElement>('#patch-menu')!
@@ -231,9 +235,31 @@ export function setUpPatchPanel(
 
   const createPatch = () => library.create(defaultName, { code: initialCode, params: new Map() })
 
+  async function importFiles(files: readonly File[]): Promise<void> {
+    const imported: SavedPatch[] = []
+    const problems: string[] = []
+    for (const file of files) {
+      try {
+        const { patches, skipped } = importFile({ name: file.name, text: await file.text() })
+        for (const patch of patches) imported.push(library.create(patch.name, patch))
+        if (skipped > 0) problems.push(`${skipped} of the patches in "${file.name}" could not be read`)
+      } catch (error) {
+        problems.push(error instanceof Error ? error.message : String(error))
+      }
+    }
+    // Only a single one is surely meant to be played.
+    const [first] = imported
+    if (first && imported.length === 1) onOpen(first.id)
+    else onChange()
+    if (first) findRow(first.id)?.scrollIntoView({ block: 'nearest' })
+    const summary = imported.length === 1 ? `Imported "${first!.name}"` : `Imported ${imported.length} patches`
+    message.show([...(first || problems.length === 0 ? [summary] : []), ...problems].join('. '))
+  }
+
   const actions: Record<string, (id: string) => void> = {
     rename: startRenaming,
     duplicate,
+    export: (id) => downloadFile(exportPatch(library.get(id)!), 'text/plain'),
     delete: deletePatch,
   }
 
@@ -242,6 +268,14 @@ export function setUpPatchPanel(
     onOpen(createPatch().id)
     closeOverlay()
   })
+  importButton.addEventListener('click', () => importInput.click())
+  importInput.addEventListener('change', () => {
+    const files = Array.from(importInput.files ?? [])
+    // So that the same file can be chosen again.
+    importInput.value = ''
+    if (files.length > 0) importFiles(files).catch((error) => message.show(String(error)))
+  })
+  exportAllButton.addEventListener('click', () => downloadFile(exportAll(library.list(), new Date()), 'application/json'))
   undoButton.addEventListener('click', undoDeletions)
 
   list.addEventListener('keydown', (event) => {
@@ -294,4 +328,12 @@ function findNext(items: readonly HTMLElement[], current: HTMLElement, key: stri
     default:
       return undefined
   }
+}
+
+function downloadFile({ name, text }: PatchFile, type: string): void {
+  const link = document.createElement('a')
+  link.href = URL.createObjectURL(new Blob([text], { type }))
+  link.download = name
+  link.click()
+  URL.revokeObjectURL(link.href)
 }

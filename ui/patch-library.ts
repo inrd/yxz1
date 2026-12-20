@@ -129,8 +129,8 @@ export class PatchLibrary {
   /** What the user should know about the storage. Null if all is well. */
   get problem(): string | null {
     const problems: string[] = []
-    if (!this.storage) problems.push('Not saved: the browser does not allow this page to store anything.')
-    else if (this.hasUnsaved) problems.push('Not saved: the storage of the browser is full. Delete some patches.')
+    if (!this.storage) problems.push('Not saved: the browser does not allow this page to store anything. Export what you want to keep.')
+    else if (this.hasUnsaved) problems.push('Not saved: the storage of the browser is full. Export patches, then delete some.')
     if (this.unreadable.size > 0) {
       const keys = Array.from(this.unreadable, (id) => prefix + id).join(', ')
       problems.push(`Some saved patches cannot be read. They are left as they are in the storage, as ${keys}.`)
