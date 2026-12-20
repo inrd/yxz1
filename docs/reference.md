@@ -217,6 +217,22 @@ out[0] = wrap(in[0] * drive, -0.5, 0.5);
 - `wrap(x, 0, 1)` is the same as [`fract(x)`](#fract).
 - The limits can be different for every sample. If they are equal, the result is NaN, which [mutes the sound](guide.md#loud-output) if it reaches an output.
 
+### `lerp`
+
+`lerp(a, b, t)`
+
+Linear interpolation: the value that lies between `a` and `b` at the position `t`. It is `a` if `t` is 0, `b` if `t` is 1, and their average if `t` is 0.5.
+
+```c
+// Fades between the input and a distorted version of it.
+const mix = createParam(0, 1, 0.5);
+const distorted = clamp(in[0] * 4, -0.5, 0.5);
+out[0] = lerp(in[0], distorted, mix);
+```
+
+- It is the same as `a * (1 - t) + b * t`, which is exact at both ends.
+- `t` is not limited. Below 0 or above 1, the result goes on past `a` or `b` along the same line.
+
 ## Creators
 
 Names that start with `create` stand for what happens once, when the patch starts, and not on every sample. They can only be the whole value of a `const` or `let`, not a part of an expression. What they create cannot be assigned again, not even if it is declared with `let`.

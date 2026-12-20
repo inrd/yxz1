@@ -43,6 +43,7 @@ const languageFunctions = new Map<string, LanguageFunction>([
   ['clamp', { count: 3, example: 'clamp(in[0], -0.5, 0.5)', translate: translateClamp }],
   ['fract', { count: 1, example: 'fract(in[0])', translate: translateFract }],
   ['wrap', { count: 3, example: 'wrap(in[0], -0.5, 0.5)', translate: translateWrap }],
+  ['lerp', { count: 3, example: 'lerp(in[0], in[1], 0.5)', translate: translateLerp }],
 ])
 
 /** What creates something when the patch starts, with an example of each. */
@@ -516,6 +517,13 @@ function translateWrap([value, minimum, maximum]: IrExpression[], share: Share):
   const range = share(combine('subtract', maximum!, start))
   const position = combine('divide', combine('subtract', shared, start), range)
   return combine('subtract', shared, combine('multiply', range, { kind: 'floor', type: 'sample', operand: position }))
+}
+
+/** Unlike `a + (b - a) * t`, this gives exactly `b` at the end. */
+function translateLerp([a, b, t]: IrExpression[], share: Share): IrExpression {
+  const position = share(t!)
+  const rest = combine('subtract', { kind: 'constant', type: 'sample', value: 1 }, position)
+  return combine('add', combine('multiply', a!, rest), combine('multiply', b!, position))
 }
 
 function combine(kind: IrBinaryOperation, left: IrExpression, right: IrExpression): IrExpression {

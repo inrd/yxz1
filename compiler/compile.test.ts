@@ -147,10 +147,27 @@ describe('a compiled patch', () => {
     ])
   })
 
+  test('computes lerp, exactly at both ends and on beyond them', () => {
+    expect(run('out[0] = lerp(in[0], in[1], 0); out[1] = lerp(in[0], in[1], 1); out[2] = lerp(in[0], 2, in[1] * 0.3);')).toEqual([
+      Array.from(left),
+      Array.from(right),
+      Array.from(left, (sample, i) => sample * (1 - right[i]! * 0.3) + 2 * (right[i]! * 0.3)),
+    ])
+    expect(run('out[0] = lerp(2, 4, 0.25); out[1] = lerp(2, 4, 1.5); out[2] = lerp(2, 4, -1); out[3] = lerp(0 / 0, 4, 1);')).toEqual([
+      constant(2.5),
+      constant(5),
+      constant(0),
+      constant(NaN),
+    ])
+  })
+
   test('computes a call from the variables as they are at that point', () => {
-    expect(run('let a = in[0]; a = fract(a + 1.5); out[0] = a; a = wrap(a, 0, a + 1); out[1] = a;')).toEqual([
+    expect(run('let a = in[0]; a = fract(a + 1.5); out[0] = a; a = wrap(a, 0, a + 1); a = lerp(a, 0, a); out[1] = a;')).toEqual([
       Array.from(left, (sample) => sample + 1.5 - Math.floor(sample + 1.5)),
-      Array.from(left, (sample) => sample + 1.5 - Math.floor(sample + 1.5)),
+      Array.from(left, (sample) => {
+        const a = sample + 1.5 - Math.floor(sample + 1.5)
+        return a * (1 - a) + 0 * a
+      }),
     ])
   })
 
@@ -179,6 +196,7 @@ describe('a compiled patch', () => {
     for (const values of ['3, 1, 2', '0, 1, 2', '0, 2, 1', '-0, 0, 1', '0 / 0, 1, 2', '1, 0, 0 / 0']) expressions.push(`clamp(${values})`)
     for (const value of ['2.75', '-0.25', '-0', '1 / 0', '0 / 0']) expressions.push(`fract(${value})`)
     for (const values of ['5, 1, 4', '-0, 0, 1', '5, 4, 1', '1, 2, 2', '0.1, -pi, pi']) expressions.push(`wrap(${values})`)
+    for (const values of ['2, 4, 0.1', '2, 4, 1', '-0, -0, 0', '1 / 0, 1, 1']) expressions.push(`lerp(${values})`)
     for (const expression of expressions) {
       const computed = run(`out[0] = ${expression};`)
       expect(run(`const a = ${expression}; out[0] = a;`)).toEqual(computed)
@@ -627,7 +645,7 @@ describe('errors', () => {
   })
 
   test('never throw, whatever the source', () => {
-    const pieces = ['out', 'in', '[', ']', '0', '31', '1e999', '=', '*', '+', '-', '/', '(', ')', ',', 'let', 'const', 'a', 'pi', 'samplerate', 'createParam', 'createParam(0, 1, 0)', 'createZbuf', 'createZbuf()', 'createZbuf(1)', 'abs', 'abs(', 'floor(1.5)', 'min(', 'max(1, 2)', 'clamp(', 'clamp(1, 2, 3)', 'fract(', 'wrap(', '.', 'a.read()', 'a.write(', ';', '\n', '//', '\ud800', '🎵', ' ']
+    const pieces = ['out', 'in', '[', ']', '0', '31', '1e999', '=', '*', '+', '-', '/', '(', ')', ',', 'let', 'const', 'a', 'pi', 'samplerate', 'createParam', 'createParam(0, 1, 0)', 'createZbuf', 'createZbuf()', 'createZbuf(1)', 'abs', 'abs(', 'floor(1.5)', 'min(', 'max(1, 2)', 'clamp(', 'clamp(1, 2, 3)', 'fract(', 'wrap(', 'lerp(', '.', 'a.read()', 'a.write(', ';', '\n', '//', '\ud800', '🎵', ' ']
     let seed = 1
     for (let i = 0; i < 20000; i++) {
       let source = ''
