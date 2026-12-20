@@ -289,6 +289,23 @@ describe('a compiled patch', () => {
     expect(compare('2', '-1 / 0')).toEqual([0, 0, 1, 1, 0, 1])
   })
 
+  test('combines conditions, giving 1 or 0', () => {
+    expect(run('out[0] = -0.5 < in[0] && in[0] < 0.5; out[1] = in[0] > 0.5 || in[1] > 0.5 && in[0] < 0; out[2] = (in[0] > 0 || in[1] > 0 ? 1 : 2) * 3;')).toEqual([
+      Array.from(left, (sample) => (-0.5 < sample && sample < 0.5 ? 1 : 0)),
+      Array.from(left, (sample, i) => (sample > 0.5 || (right[i]! > 0.5 && sample < 0) ? 1 : 0)),
+      Array.from(left, (sample, i) => (sample > 0 || right[i]! > 0 ? 3 : 6)),
+    ])
+    const values = [['0', false], ['-0', false], ['2', true], ['4', true], ['0 / 0', true]] as const
+    for (const [a, isATrue] of values) {
+      for (const [b, isBTrue] of values) {
+        const [and, or, constantAnd, constantOr] = run(`let a = ${a}; let b = ${b}; out[0] = a && b; out[1] = a || b; const c = ${a} && ${b}; const d = ${a} || ${b}; out[2] = c; out[3] = d;`)
+        expect(and).toEqual(constant(isATrue && isBTrue ? 1 : 0))
+        expect(or).toEqual(constant(isATrue || isBTrue ? 1 : 0))
+        expect([constantAnd, constantOr]).toEqual([and, or])
+      }
+    }
+  })
+
   test('chooses between two values', () => {
     expect(run('out[0] = in[0] < in[1] ? in[0] : in[1] * 2; out[1] = in[0] > 0.5 ? 1 : in[0] < -0.5 ? -1 : 0; out[2] = (in[0] > 0 ? 1 : 2) * 3;')).toEqual([
       Array.from(left, (sample, i) => (sample < right[i]! ? sample : right[i]! * 2)),
@@ -838,7 +855,7 @@ describe('errors', () => {
   })
 
   test('never throw, whatever the source', () => {
-    const pieces = ['out', 'in', '[', ']', '0', '31', '1e999', '=', '*', '+', '-', '/', '<', '<=', '==', '!=', '?', ':', '(', ')', ',', 'let', 'const', 'a', 'pi', 'samplerate', 'createParam', 'createParam(0, 1, 0)', 'createZbuf', 'createZbuf()', 'createZbuf(1)', 'abs', 'abs(', 'floor(1.5)', 'min(', 'max(1, 2)', 'clamp(', 'clamp(1, 2, 3)', 'fract(', 'wrap(', 'lerp(', 'sin(', 'cos(2)', '.', 'a.read()', 'a.write(', ';', '\n', '//', '\ud800', '🎵', ' ']
+    const pieces = ['out', 'in', '[', ']', '0', '31', '1e999', '=', '*', '+', '-', '/', '<', '<=', '==', '!=', '&&', '||', '?', ':', '(', ')', ',', 'let', 'const', 'a', 'pi', 'samplerate', 'createParam', 'createParam(0, 1, 0)', 'createZbuf', 'createZbuf()', 'createZbuf(1)', 'abs', 'abs(', 'floor(1.5)', 'min(', 'max(1, 2)', 'clamp(', 'clamp(1, 2, 3)', 'fract(', 'wrap(', 'lerp(', 'sin(', 'cos(2)', '.', 'a.read()', 'a.write(', ';', '\n', '//', '\ud800', '🎵', ' ']
     let seed = 1
     for (let i = 0; i < 20000; i++) {
       let source = ''

@@ -34,14 +34,14 @@ const types = {
     divide: opcode.f64Div,
     min: opcode.f64Min,
     max: opcode.f64Max,
-    // Comparisons give an i32, which is 1 or 0.
+    // Comparisons give a condition: an i32 that is 1 or 0.
     equal: opcode.f64Eq,
     notEqual: opcode.f64Ne,
     lessThan: opcode.f64Lt,
     lessOrEqual: opcode.f64Le,
     greaterThan: opcode.f64Gt,
     greaterOrEqual: opcode.f64Ge,
-    convertComparison: opcode.f64ConvertI32U,
+    convertCondition: opcode.f64ConvertI32U,
   },
 } satisfies Record<IrType, object>
 
@@ -222,8 +222,10 @@ function generateExpression(expression: IrExpression, globals: Globals, code: nu
     case 'lessOrEqual':
     case 'greaterThan':
     case 'greaterOrEqual':
+    case 'and':
+    case 'or':
       generateCondition(expression, globals, code)
-      code.push(type.convertComparison)
+      code.push(type.convertCondition)
       break
     case 'select':
       generateExpression(expression.whenTrue, globals, code)
@@ -234,7 +236,7 @@ function generateExpression(expression: IrExpression, globals: Globals, code: nu
   }
 }
 
-/** Gives an i32 that is not 0 if the expression is not 0. For a comparison, it is 1 or 0. */
+/** Gives an i32: 0 if the expression is 0 or -0, otherwise 1. */
 function generateCondition(expression: IrExpression, globals: Globals, code: number[]): void {
   switch (expression.kind) {
     case 'equal':
@@ -246,6 +248,12 @@ function generateCondition(expression: IrExpression, globals: Globals, code: num
       generateExpression(expression.left, globals, code)
       generateExpression(expression.right, globals, code)
       code.push(types[expression.left.type][expression.kind])
+      break
+    case 'and':
+    case 'or':
+      generateCondition(expression.left, globals, code)
+      generateCondition(expression.right, globals, code)
+      code.push(expression.kind === 'and' ? opcode.i32And : opcode.i32Or)
       break
     default: {
       const type = types[expression.type]

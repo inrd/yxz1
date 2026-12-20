@@ -87,6 +87,12 @@ export type IrBinaryOperation =
   | 'min'
   | 'max'
   | IrComparison
+  /**
+   * Give 1 if both operands, or at least one, are something else than 0 and -0,
+   * otherwise 0. NaN counts as something else.
+   */
+  | 'and'
+  | 'or'
 
 /**
  * Gives 1 if it holds, otherwise 0. As in IEEE, -0 equals 0, and NaN differs from

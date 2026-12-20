@@ -80,7 +80,7 @@ export interface NegateExpression {
   span: Span
 }
 
-export type BinaryOperator = '+' | '-' | '*' | '/' | ComparisonOperator
+export type BinaryOperator = '+' | '-' | '*' | '/' | ComparisonOperator | '&&' | '||'
 
 export type ComparisonOperator = '<' | '<=' | '>' | '>=' | '==' | '!='
 

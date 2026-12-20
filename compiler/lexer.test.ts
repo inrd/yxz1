@@ -40,11 +40,18 @@ test('keeps operators apart from numbers and comments', () => {
 })
 
 test('reads operators as one token each, without spaces around them too', () => {
-  const { tokens, errors } = lex('a<b<=c>d>=e==f!=g=h?i:j')
-  expect(tokens.map(({ text }) => text)).toEqual([...'a < b <= c > d >= e == f != g = h ? i : j'.split(' '), ''])
+  const { tokens, errors } = lex('a<b<=c>d>=e==f!=g=h?i:j&&k||l')
+  expect(tokens.map(({ text }) => text)).toEqual([...'a < b <= c > d >= e == f != g = h ? i : j && k || l'.split(' '), ''])
   expect(errors).toEqual([])
   expect(lex('a<=-1').tokens[1]).toEqual({ kind: 'symbol', text: '<=', span: { start: 1, end: 3 } })
   expect(lex('= = < = => =< ===').tokens.map(({ text }) => text)).toEqual(['=', '=', '<', '=', '=', '>', '=', '<', '==', '=', ''])
+})
+
+test('does not know a single ampersand or bar', () => {
+  expect(lex('a & b | c').errors).toEqual([
+    'error 1:3 [&] Unexpected character "&"',
+    'error 1:7 [|] Unexpected character "|"',
+  ])
 })
 
 test('does not know an exclamation mark on its own', () => {

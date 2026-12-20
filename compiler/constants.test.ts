@@ -56,6 +56,13 @@ test.each([
   ['greaterOrEqual', -0, 0, 1],
   ['greaterOrEqual', 1, 2, 0],
   ['greaterOrEqual', NaN, NaN, 0],
+  ['and', 2, -0.5, 1],
+  ['and', 2, -0, 0],
+  ['and', 0, NaN, 0],
+  ['and', NaN, 1, 1],
+  ['or', 0, -0, 0],
+  ['or', 0, 0.5, 1],
+  ['or', NaN, 0, 1],
 ] as const)('evaluates %s of %d and %d', (kind, left, right, result) => {
   expect(evaluateConstant(operation(kind, constant(left), constant(right)))).toBe(result)
 })

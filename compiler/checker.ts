@@ -44,6 +44,8 @@ const operations: Record<BinaryOperator, IrBinaryOperation> = {
   '<=': 'lessOrEqual',
   '>': 'greaterThan',
   '>=': 'greaterOrEqual',
+  '&&': 'and',
+  '||': 'or',
 }
 
 /** The names that read as a number without being declared. */

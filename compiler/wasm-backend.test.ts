@@ -77,6 +77,16 @@ const patches = {
   lessOrEqual: createBinaryPatch('lessOrEqual'),
   greaterThan: createBinaryPatch('greaterThan'),
   greaterOrEqual: createBinaryPatch('greaterOrEqual'),
+  and: createBinaryPatch('and'),
+  or: createBinaryPatch('or'),
+  selectByCombination: createPatch(2, [
+    select(
+      operation('and', operation('lessThan', input(0), input(1)), operation('or', input(0), constant(0))),
+      constant(1),
+      constant(2),
+    ),
+    select(operation('and', constant(2), constant(4)), constant(1), constant(2)),
+  ]),
   selectByNumber: createPatch(2, [
     ...[input(0), ...specialValues.map(constant)].map((condition) => select(condition, input(1), constant(3))),
     select(input(0), constant(NaN), constant(-0)),
@@ -141,6 +151,7 @@ describe.each(Object.entries(patches))('%s patch', (_, patch) => {
     const inputs = Array.from({ length: 32 }, (_, channel) =>
       Float32Array.from({ length: blockSize }, (_, i) => Math.sin(i + 1000 * channel)),
     )
+    const isTrue = (value: number) => Number.isNaN(value) || Math.abs(value) > 0
     const evaluate = (expression: IrExpression, i: number): number => {
       switch (expression.kind) {
         case 'constant':
@@ -189,11 +200,12 @@ describe.each(Object.entries(patches))('%s patch', (_, patch) => {
           return evaluate(expression.left, i) > evaluate(expression.right, i) ? 1 : 0
         case 'greaterOrEqual':
           return evaluate(expression.left, i) >= evaluate(expression.right, i) ? 1 : 0
-        case 'select': {
-          const condition = evaluate(expression.condition, i)
-          const isTrue = Number.isNaN(condition) || Math.abs(condition) > 0
-          return evaluate(isTrue ? expression.whenTrue : expression.whenFalse, i)
-        }
+        case 'and':
+          return isTrue(evaluate(expression.left, i)) && isTrue(evaluate(expression.right, i)) ? 1 : 0
+        case 'or':
+          return isTrue(evaluate(expression.left, i)) || isTrue(evaluate(expression.right, i)) ? 1 : 0
+        case 'select':
+          return evaluate(isTrue(evaluate(expression.condition, i)) ? expression.whenTrue : expression.whenFalse, i)
       }
     }
     const instance = new WasmPatch(

@@ -23,16 +23,18 @@ const maxOperators = 1000
 
 /** Operators with a higher precedence bind tighter. */
 const precedences: Record<BinaryOperator, number> = {
-  '==': 1,
-  '!=': 1,
-  '<': 2,
-  '<=': 2,
-  '>': 2,
-  '>=': 2,
-  '+': 3,
-  '-': 3,
-  '*': 4,
-  '/': 4,
+  '||': 1,
+  '&&': 2,
+  '==': 3,
+  '!=': 3,
+  '<': 4,
+  '<=': 4,
+  '>': 4,
+  '>=': 4,
+  '+': 5,
+  '-': 5,
+  '*': 6,
+  '/': 6,
 }
 
 const comparisonOperators: ReadonlySet<string> = new Set<ComparisonOperator>(['<', '<=', '>', '>=', '==', '!='])
@@ -161,7 +163,7 @@ class Parser {
   private rejectChain(first: BinaryOperator, second: BinaryOperator): void {
     if (!comparisonOperators.has(second)) return
     this.fail(
-      `Comparisons cannot be chained, because each gives 1 or 0. To check both, write "(a ${first} b) * (b ${second} c)"`,
+      `Comparisons cannot be chained, because each gives 1 or 0. To check both, write "a ${first} b && b ${second} c"`,
       this.current.span,
     )
   }

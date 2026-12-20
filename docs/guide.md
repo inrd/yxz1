@@ -80,17 +80,25 @@ out[0] = in[0] * (abs(in[0]) > threshold);
 
 The parentheses are necessary, because comparisons come after `+` and `-`, with `==` and `!=` after the other four.
 
-Comparisons cannot be chained. `0 < x < 1` would not check whether `x` lies between 0 and 1: it would compare the result of `0 < x`, which is 1 or 0, with 1. Multiply two comparisons to check both, or add them to check whether at least one holds:
+`==` holds for exactly equal values only, and computed ones are often off by a tiny amount: `0.1 + 0.2 == 0.3` gives 0. NaN is not equal to anything, not even to itself, so every comparison with it gives 0, except for `!=`, which gives 1. `-0` and `0` are equal.
+
+Comparisons cannot be chained. `0 < x < 1` would not check whether `x` lies between 0 and 1: it would compare the result of `0 < x`, which is 1 or 0, with 1. Write `0 < x && x < 1` instead.
+
+### Combining conditions
+
+`&&` gives 1 if both of its sides hold, and `||` if at least one does. Otherwise they give 0:
 
 ```c
 // 1 where the input is positive, but not above 0.5.
-out[0] = (in[0] > 0) * (in[0] <= 0.5);
+out[0] = in[0] > 0 && in[0] <= 0.5;
 
-// More than 0 where either channel is loud.
-out[1] = (abs(in[0]) > 0.5) + (abs(in[1]) > 0.5);
+// 1 where either channel is loud.
+out[1] = abs(in[0]) > 0.5 || abs(in[1]) > 0.5;
 ```
 
-`==` holds for exactly equal values only, and computed ones are often off by a tiny amount: `0.1 + 0.2 == 0.3` gives 0. NaN is not equal to anything, not even to itself, so every comparison with it gives 0, except for `!=`, which gives 1. `-0` and `0` are equal.
+They come after the comparisons, with `&&` before `||`, so `a || b && c` means `a || (b && c)`.
+
+Any value can be a condition, not just a comparison. 0 and `-0` do not hold, and everything else does, even NaN.
 
 ### Choosing between two values
 
@@ -111,8 +119,6 @@ out[0] = (phase.read() < width ? 1 : -1) * 0.2;
 // Only three levels are left of the input.
 out[0] = in[0] > 0.3 ? 0.5 : in[0] < -0.3 ? -0.5 : 0;
 ```
-
-The condition can be any value, not just a comparison. 0 and `-0` mean that it does not hold, and everything else, even NaN, that it does.
 
 Both values are always computed, so choosing the simpler one saves no time. The other one has no effect on the result, even if it is an infinity or NaN. This makes it safe to exclude a division by zero:
 
