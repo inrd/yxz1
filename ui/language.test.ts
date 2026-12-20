@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import { EditorState } from '@codemirror/state'
 import { getIndentation } from '@codemirror/language'
 import { highlightTree, tagHighlighter, tags } from '@lezer/highlight'
-import { languageNames } from '../compiler/checker'
+import { languageNames } from '../compiler/language-names'
 import { keywords } from '../compiler/lexer'
 import { language } from './language'
 

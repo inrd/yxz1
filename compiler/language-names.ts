@@ -1,0 +1,26 @@
+import type { IrExpression } from './ir'
+import { curveName, languageFunctions } from './language-functions'
+
+/** What creates something when the patch starts, with an example of each. */
+export const creators = new Map([
+  ['createParam', 'const gain = createParam(0, 1, 0.5);'],
+  ['createZbuf', 'const z = createZbuf();'],
+  ['createDelay', 'const echo = createDelay(secToSamples(1));'],
+  ['createTimer', 'const timer = createTimer();'],
+])
+
+/** The names that read as a number without being declared. */
+export const languageValues = new Map<string, IrExpression>([
+  ['pi', { kind: 'constant', type: 'sample', value: Math.PI }],
+  ['samplerate', { kind: 'sampleRate', type: 'sample' }],
+])
+
+/** The names that a patch cannot declare. */
+export const languageNames: ReadonlySet<string> = new Set([
+  'in',
+  'out',
+  ...creators.keys(),
+  ...languageValues.keys(),
+  ...languageFunctions.keys(),
+  curveName,
+])

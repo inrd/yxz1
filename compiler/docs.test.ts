@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import { join } from 'node:path'
-import { languageNames } from './checker'
 import { compile } from './compile'
+import { languageNames } from './language-names'
 import { keywords } from './lexer'
 import { describeDiagnostics } from './test-utils'
 

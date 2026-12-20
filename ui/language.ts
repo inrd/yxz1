@@ -1,6 +1,6 @@
 import { HighlightStyle, StreamLanguage } from '@codemirror/language'
 import { tags } from '@lezer/highlight'
-import { languageNames } from '../compiler/checker'
+import { languageNames } from '../compiler/language-names'
 import { keywords, tokenPattern } from '../compiler/lexer'
 import { isMemberName } from './member-names'
 

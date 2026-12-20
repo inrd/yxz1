@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { join } from 'node:path'
-import { languageNames } from '../compiler/checker'
+import { languageNames } from '../compiler/language-names'
 import { keywords } from '../compiler/lexer'
 import { renderMarkdown } from '../scripts/markdown'
 import { findDocumentedName, getEntryId } from './doc-lookup'

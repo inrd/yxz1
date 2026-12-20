@@ -1,5 +1,5 @@
-import { languageNames } from '../compiler/checker'
 import type { Span } from '../compiler/diagnostics'
+import { languageNames } from '../compiler/language-names'
 import { keywords, tokenize, type Token } from '../compiler/lexer'
 import { isMemberName } from './member-names'
 

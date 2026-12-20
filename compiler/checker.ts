@@ -23,6 +23,7 @@ import {
   translateLerp,
   type LanguageFunction,
 } from './language-functions'
+import { creators, languageNames, languageValues } from './language-names'
 import { PatchBuilder, type SimpleExpression } from './patch-builder'
 import type {
   Assignment,
@@ -83,30 +84,6 @@ const operations: Record<BinaryOperator, IrBinaryOperation> = {
   '&&': 'and',
   '||': 'or',
 }
-
-/** The names that read as a number without being declared. */
-const languageValues = new Map<string, IrExpression>([
-  ['pi', { kind: 'constant', type: 'sample', value: Math.PI }],
-  ['samplerate', { kind: 'sampleRate', type: 'sample' }],
-])
-
-/** What creates something when the patch starts, with an example of each. */
-const creators = new Map([
-  ['createParam', 'const gain = createParam(0, 1, 0.5);'],
-  ['createZbuf', 'const z = createZbuf();'],
-  ['createDelay', 'const echo = createDelay(secToSamples(1));'],
-  ['createTimer', 'const timer = createTimer();'],
-])
-
-/** The names that a patch cannot declare. */
-export const languageNames: ReadonlySet<string> = new Set([
-  'in',
-  'out',
-  ...creators.keys(),
-  ...languageValues.keys(),
-  ...languageFunctions.keys(),
-  curveName,
-])
 
 /** A one-sample delay. */
 interface Zbuf {
