@@ -75,6 +75,7 @@ test.each([
   ['const a = {\n  b: 1,\n};\n|', 0],
   ['fn f(x) {\n  return {\n|', 4],
   ['fn f(x) {\n  return {\n    x,\n  };\n|}', 0],
+  ['const {\n  a,\n|} = b;', 0],
   ['fn f(x, {\n|', 2],
   ['fn f(x, {\n  a = 1,\n|}) {', 0],
   ['fn f(x, {\n  a = 1,\n}) {\n|', 2],

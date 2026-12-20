@@ -44,7 +44,7 @@ out[1] = in[0] * 0.5;
 
 ### `let`
 
-`let name = value;`
+`let name = value;` or `let { member, ... } = object;`
 
 Declares a [variable](guide.md#variables) that can be assigned again.
 
@@ -55,11 +55,12 @@ out[0] = level;
 ```
 
 - The value is required.
+- Names in braces stand for [members of an object](guide.md#objects).
 - It is never a [constant expression](guide.md#constant-expressions), not even if it is assigned only once.
 
 ### `const`
 
-`const name = value;`
+`const name = value;` or `const { member, ... } = object;`
 
 Declares a [variable](guide.md#variables) that cannot be assigned again.
 
@@ -69,7 +70,7 @@ out[0] = in[0] * gain;
 ```
 
 - The value is required. It can be different for every sample, as in `const quiet = in[0] * 0.5;`.
-- Unlike with `let`, the value can be an [object](guide.md#objects) too.
+- Unlike with `let`, the value can be an [object](guide.md#objects) too. Names in braces stand for its members.
 - It is a [constant expression](guide.md#constant-expressions) if its value is one.
 
 ### `fn`

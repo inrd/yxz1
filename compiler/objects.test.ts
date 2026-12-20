@@ -77,6 +77,20 @@ describe('an object', () => {
     ).toEqual([320, 6])
   })
 
+  test('can be taken apart into variables', () => {
+    const rest = 'const z = createZbuf(left); z.write(size); out[right] = z.read(); out[left] = live;'
+    expect(compile(`const { left, right, size, live } = { left: 0, right: 1, size: samplerate, live: in[0] * 2, other: 1 }; ${rest}`).patch!.bytes).toEqual(
+      compile(`const left = 0; const right = 1; const size = samplerate; const live = in[0] * 2; ${rest}`).patch!.bytes,
+    )
+    expect(compute('let a = 1; const { o, x } = { o: { a }, x: 2 }; let { y } = { y: a }; a = 3; y += 4; out[0] = o.a; out[1] = x; out[2] = y;')).toEqual([1, 2, 5])
+    // The function is only called once.
+    const count = 'fn count() { const z = createZbuf(); z.write(z.read() + 1); return { a: z.read(), b: z.read() * 2 }; }'
+    expect(compile(`${count} const { a, b } = count(); out[0] = a + b;`).patch!.bytes).toEqual(
+      compile(`${count} const o = count(); out[0] = o.a + o.b;`).patch!.bytes,
+    )
+    expect(compute('fn f(o) { const { a, b } = o; let { c } = b; c *= 2; return a + c; } out[0] = f({ a: 1, b: { c: 3 } });')).toEqual([7])
+  })
+
   test('can hold constant, fixed and changing members side by side', () => {
     const { channels, play } = start(`fn size(s) { const d = createDelay(s.max); d.write(s.x); return { max: s.max, late: d.read(s.max) }; }
       const o = { left: 0, right: 1, time: msToSamples(1), live: in[0] };
@@ -140,6 +154,17 @@ describe('errors', () => {
     ['const o = { a: o };', ['error 1:16 [o] "o" is used before its declaration']],
     ['let o = { a: 1 }; out[0] = o.a;', ['error 1:9 [{ a: 1 }] "o" is declared with let, so it cannot be an object, which never changes. Use const instead']],
     ['const o = { a: 1 }; o = 2;', ['error 1:21 [o] "o" is declared with const, so it cannot be assigned again']],
+    // Taking it apart.
+    ['const { a, b } = { a: 1 }; out[0] = a + b;', ['error 1:12 [b] This has no member "b". It has "a"']],
+    ['const o = { a: 1 }; const { b } = o; out[0] = b;', ['error 1:29 [b] "o" has no member "b". It has "a"']],
+    ['const { a } = in[0]; out[0] = a;', ['error 1:9 [a] This is a number, so it has no member "a"']],
+    ['const { a, b } = foo; out[0] = a + b;', ['error 1:18 [foo] Unknown name "foo"']],
+    ['const { a, a } = { a: 1 }; out[0] = a;', ['error 1:12 [a] "a" is already declared']],
+    ['const { min } = { min: 1 }; out[0] = 1;', ['error 1:9 [min] "min" is part of the language, so it cannot be declared']],
+    ['const { a } = { a: 1 }; a = 2;', ['error 1:25 [a] "a" is declared with const, so it cannot be assigned again']],
+    ['let { a } = { a: { b: 1 } }; out[0] = a.b;', ['error 1:7 [a] "a" is declared with let, so it cannot be an object, which never changes. Use const instead']],
+    ['out[0] = a; const { a } = { a: 1 };', ['error 1:10 [a] "a" is used before its declaration']],
+    ['fn f(o) { const { a } = o; return o + a; } out[0] = f(1);', ['error 1:35 [o] "o" is also used as an object, so it cannot be a number']],
     // Within a function, where an argument can be anything.
     ['fn f(o) { return o.a + o; } out[0] = f(1);', ['error 1:24 [o] "o" is also used as an object, so it cannot be a number']],
     ['fn f(o) { return o * o.a; } out[0] = f(1);', ['error 1:24 [a] "o" is also used as a number, so it has no member "a"']],
@@ -182,6 +207,7 @@ describe('warnings', () => {
     ['const o = { a: 1, b: 2 }; out[0] = o.b;', []],
     ['const o = { a: 1 }; out[0] = 1;', ['warning 1:7 [o] "o" is never read']],
     ['const a = 1; const o = { a }; out[0] = o.a;', []],
+    ['const { a, b } = { a: 1, b: 2, c: 3 }; out[0] = a;', ['warning 1:12 [b] "b" is never read']],
     ['fn f(o) { return 1; } out[0] = f({ a: 1 });', ['warning 1:6 [o] "o" is never read']],
   ])('%j', (source, warnings) => {
     expect(check(source)).toEqual(warnings)

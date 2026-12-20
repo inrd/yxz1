@@ -8,7 +8,7 @@ export interface Program {
   statements: Statement[]
 }
 
-export type Statement = Declaration | FunctionDeclaration | ReturnStatement | Assignment | CallStatement
+export type Statement = Declaration | MemberDeclaration | FunctionDeclaration | ReturnStatement | Assignment | CallStatement
 
 export interface Declaration {
   kind: 'declaration'
@@ -17,6 +17,20 @@ export interface Declaration {
   nameSpan: Span
   value: Expression
   span: Span
+}
+
+/** `const { name, ... } = value;`, which declares a variable for each of these members of an object. */
+export interface MemberDeclaration {
+  kind: 'memberDeclaration'
+  keyword: Declaration['keyword']
+  names: DeclaredName[]
+  value: Expression
+  span: Span
+}
+
+export interface DeclaredName {
+  name: string
+  nameSpan: Span
 }
 
 /** `fn name(args) { body }` */

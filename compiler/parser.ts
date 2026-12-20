@@ -10,9 +10,11 @@ import type {
   CallStatement,
   ComparisonOperator,
   Declaration,
+  DeclaredName,
   Expression,
   FunctionDeclaration,
   Member,
+  MemberDeclaration,
   MemberExpression,
   MethodCall,
   NumberLiteral,
@@ -140,13 +142,29 @@ class Parser {
     return this.failExpected('a statement')
   }
 
-  private parseDeclaration(keyword: Declaration['keyword']): Declaration {
+  private parseDeclaration(keyword: Declaration['keyword']): Declaration | MemberDeclaration {
     const start = this.advance().span
+    if (this.isSymbol('{')) return this.parseMemberDeclaration(keyword, start)
     if (this.current.kind !== 'name') this.failExpected('a name')
     const { text: name, span: nameSpan } = this.advance()
     this.expectSymbol('=')
     const value = this.parseValue()
     return { kind: 'declaration', keyword, name, nameSpan, value, span: this.spanFrom(start) }
+  }
+
+  private parseMemberDeclaration(keyword: Declaration['keyword'], start: Span): MemberDeclaration {
+    const opening = this.current.span
+    const names = this.parseBraces((): DeclaredName => {
+      const { text: name, span: nameSpan } = this.advance()
+      return { name, nameSpan }
+    }, {
+      ':': `A member keeps its name here. For another one, write "${keyword} name = object.member;"`,
+      '=': 'A member that is read here has to exist, so it cannot have a default',
+    })
+    if (names.length === 0) this.fail('The braces have to name the members to read, as in "const { low, high } = bands;"', this.spanFrom(opening))
+    this.expectSymbol('=')
+    const value = this.parseValue()
+    return { kind: 'memberDeclaration', keyword, names, value, span: this.spanFrom(start) }
   }
 
   private parseFunction(): FunctionDeclaration {
@@ -595,7 +613,8 @@ function matchBraces(tokens: readonly Token[]): Map<number, number> {
 
 /** Whether an opening brace after a token starts an object, as far as that can be told. */
 function isBeforeObject(token: Token | undefined): boolean {
-  return token?.text === 'return' || (token?.kind === 'symbol' && !')]};'.includes(token.text))
+  if (token?.kind === 'keyword') return token.text !== 'fn'
+  return token?.kind === 'symbol' && !')]};'.includes(token.text)
 }
 
 function isBinaryOperator(text: string): text is BinaryOperator {

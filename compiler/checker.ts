@@ -27,8 +27,10 @@ import type {
   BinaryOperator,
   Call,
   Declaration,
+  DeclaredName,
   Expression,
   FunctionDeclaration,
+  MemberDeclaration,
   MemberExpression,
   MethodCall,
   ObjectExpression,
@@ -396,6 +398,19 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
     scope.variables.set(name, { role: keyword, content, isUsed: false })
   }
 
+  /** Declares a variable for each of the members, and computes the object only once. */
+  function checkMemberDeclaration({ keyword, names, value }: MemberDeclaration): void {
+    const owner = checkValue(value)
+    for (const { name, nameSpan } of names) {
+      checkNewName(name, nameSpan)
+      const member = owner && findMember(owner, value, name, nameSpan)
+      const expression: MemberExpression = { kind: 'member', receiver: value, name, nameSpan, span: nameSpan }
+      // A member cannot change either, so a const is only another name for it.
+      const content = keyword === 'const' ? member : createVariableContent(keyword, name, member, expression)
+      scope.variables.set(name, { role: keyword, content, isUsed: false })
+    }
+  }
+
   /**
    * Checks a function by itself, whether it is called or not. This finds all errors that do not
    * depend on a call. Whatever could be fixed in some call counts as `undecided` here.
@@ -465,14 +480,18 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
     if (value.kind === 'call' && value.name === 'createZbuf') return checkZbuf(name, value)
     if (value.kind === 'call' && value.name === 'createDelay') return checkDelay(name, value)
     if (value.kind === 'call' && value.name === 'createTimer') return checkTimer(name, value)
-    const checkedValue = checkValue(value)
+    return createVariableContent(keyword, name, checkValue(value), value)
+  }
+
+  /** What a variable holds that is declared with the value of an expression. Null if there was an error. */
+  function createVariableContent(keyword: Declaration['keyword'], name: string, value: Value | null, expression: Expression): Value | null {
     // Neither can change, so the variable is only another name for it.
-    if (keyword === 'const' && checkedValue && (checkedValue.kind === 'object' || unknowns.has(checkedValue))) return checkedValue
-    if (checkedValue?.kind === 'object') {
-      reportMismatch(`"${name}" is declared with let, so it cannot be an object, which never changes. Use const instead`, value.span)
+    if (keyword === 'const' && value && (value.kind === 'object' || unknowns.has(value))) return value
+    if (value?.kind === 'object') {
+      reportMismatch(`"${name}" is declared with let, so it cannot be an object, which never changes. Use const instead`, expression.span)
       return null
     }
-    const number = requireNumber(checkedValue, value)
+    const number = requireNumber(value, expression)
     return number && createContent(keyword, number)
   }
 
@@ -1058,12 +1077,12 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
 
   function warnAboutUnusedVariables(statements: Statement[], { variables }: Scope): void {
     for (const statement of statements) {
-      if (statement.kind !== 'declaration' && statement.kind !== 'function') continue
-      const variable = variables.get(statement.name)!
-      warnIfUnused(statement.name, statement.nameSpan, variable)
-      if (statement.kind === 'declaration' || variable.content?.kind !== 'function') continue
+      for (const { name, nameSpan } of getDeclarations(statement)) warnIfUnused(name, nameSpan, variables.get(name)!)
+      if (statement.kind !== 'function') continue
+      const { content } = variables.get(statement.name)!
+      if (content?.kind !== 'function') continue
       // Those of a call are not looked at, so that each warning comes once.
-      const { scope } = variable.content
+      const { scope } = content
       for (const { name, span } of findArgumentNames(statement)) warnIfUnused(name, span, scope.variables.get(name)!)
       warnAboutUnusedVariables(statement.body.statements, scope)
     }
@@ -1134,6 +1153,8 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
     switch (statement.kind) {
       case 'declaration':
         return checkDeclaration(statement)
+      case 'memberDeclaration':
+        return checkMemberDeclaration(statement)
       case 'function':
         return checkFunction(statement)
       case 'return':
@@ -1157,9 +1178,20 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
 }
 
 function findDeclaredNames(statements: Statement[]): Set<string> {
-  return new Set(
-    statements.flatMap((statement) => (statement.kind === 'declaration' || statement.kind === 'function' ? statement.name : [])),
-  )
+  return new Set(statements.flatMap(getDeclarations).map(({ name }) => name))
+}
+
+/** The names that a statement declares. */
+function getDeclarations(statement: Statement): DeclaredName[] {
+  switch (statement.kind) {
+    case 'declaration':
+    case 'function':
+      return [statement]
+    case 'memberDeclaration':
+      return statement.names
+    default:
+      return []
+  }
 }
 
 /** The names of the arguments and the options of a function. */

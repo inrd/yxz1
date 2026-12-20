@@ -331,6 +331,22 @@ test.each([
   expect(show(valueOf(program.statements[0]))).toBe(expected)
 })
 
+test('reads a declaration of several members with the position of its parts', () => {
+  const source = 'const { a, b, } = c; let { d } = { d: 1 };'
+  const { program, errors } = parseSource(source)
+  expect(errors).toEqual([])
+  expect(program.statements).toMatchObject([
+    {
+      kind: 'memberDeclaration',
+      keyword: 'const',
+      names: [{ name: 'a', nameSpan: { start: 8, end: 9 } }, { name: 'b', nameSpan: { start: 11, end: 12 } }],
+      value: { kind: 'reference', name: 'c' },
+      span: { start: 0, end: 20 },
+    },
+    { kind: 'memberDeclaration', keyword: 'let', names: [{ name: 'd' }], value: { kind: 'object' } },
+  ])
+})
+
 describe('errors in objects', () => {
   const rest = '\n\nfn g(x) {\n  const a = x;\n  return a;\n}\nout[0] = g(in[0]);\n'
   const unclosed = 'error 1:11 [{] This "{" has no "}"'
@@ -361,6 +377,15 @@ describe('errors in objects', () => {
     ['const o = { return: 2 };', 'error 1:13 [return] Expected a name or "}", found "return"'],
     ['const o = { a: };', 'error 1:16 [}] Expected a value, found "}"'],
     ['const o = { a: { b: 1 c: 2 }, d: 3 };', 'error 1:23 [c] Expected "," or "}", found "c"'],
+    ['const {', 'error 1:7 [{] This "{" has no "}"'],
+    ['const { a, b', 'error 1:7 [{] This "{" has no "}"'],
+    ['let { a, b\nout[1] = a;', 'error 1:5 [{] This "{" has no "}"'],
+    ['const { a }', 'error 3:1 [fn] Expected "=", found "fn"'],
+    ['const { a } = ;', 'error 1:15 [;] Expected a value, found ";"'],
+    ['const { a b } = o;', 'error 1:11 [b] Expected "," or "}", found "b"'],
+    ['const { a: c } = o;', 'error 1:10 [:] A member keeps its name here. For another one, write "const name = object.member;"'],
+    ['const { a = 1 } = o;', 'error 1:11 [=] A member that is read here has to exist, so it cannot have a default'],
+    ['const {} = o;', 'error 1:7 [{}] The braces have to name the members to read, as in "const { low, high } = bands;"'],
     ['a = o.;', 'error 1:7 [;] Expected a name, found ";"'],
     ['a = o.return;', 'error 1:7 [return] Expected a name, found "return"'],
     ['o.a;', 'error 1:4 [;] Expected "(", found ";"'],

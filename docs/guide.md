@@ -631,6 +631,22 @@ out[1] = in[0] * LEVELS.right.low + in[1] * LEVELS.right.high;
 - A [zbuf](#zbufs), a [delay](#delays) or a [timer](#timers) cannot be a member, only a value that it reads.
 - Objects cost nothing while a patch plays. The compiler takes them apart, and the result is the same, down to the last digit, as with a variable for each member.
 
+Names in braces declare a variable for each member that is needed:
+
+```c
+fn rotate(x, y, angle) {
+  return { x: x * cos(angle) - y * sin(angle), y: x * sin(angle) + y * cos(angle) };
+}
+
+// Turns the stereo image.
+const angle = createParam(-1, 1, 0);
+const { x, y } = rotate(in[0], in[1], angle);
+out[0] = x * 0.7;
+out[1] = y * 0.7;
+```
+
+This is the same as `const x = result.x;` and `const y = result.y;` for a single `result` of the call. It works with `let` too, if the members are numbers.
+
 ### Objects as arguments
 
 A function can also take an object, and read its members:
