@@ -11,6 +11,8 @@ out[0] = in[0] * 0.5;
 
 ## Statements
 
+<!-- search: semicolon, ;, = -->
+
 A statement gives a value to an output channel, to a [variable](#variables), to a [zbuf](#zbufs) or to a [delay](#delays), or a condition to a [timer](#timers). It ends with a semicolon, which is required. A [loop](#loops) repeats other statements. Here are two statements:
 
 ```c
@@ -29,6 +31,8 @@ An empty patch is valid, and silent.
 
 ## Channels
 
+<!-- search: stereo, mono, left, right, input, output -->
+
 [`in`](reference.md#in) and [`out`](reference.md#out) stand for the channels of the input and the output, with their number in brackets. 0 is the left one and 1 the right one. This patch swaps them:
 
 ```c
@@ -45,6 +49,8 @@ out[1] = in[0];
 Instead of a number, a [constant expression](#constant-expressions) can select the channel, for example to give the channels names.
 
 ## Values
+
+<!-- search: numbers, arithmetic, float, double, infinity, NaN, +, -, *, /, divide -->
 
 Every value is a 64-bit floating-point number. Numbers are decimal, with an optional fraction and exponent: `2`, `0.5`, `.5` and `1e-3`.
 
@@ -70,6 +76,8 @@ A statement can have up to 1000 operators, counting minus signs and pairs of par
 
 ### Comparisons
 
+<!-- search: <, <=, >, >=, ==, !=, equal, greater, less, gate, boolean -->
+
 `<`, `<=`, `>` and `>=` compare two values by size. `==` tells whether they are equal, and `!=` whether they differ. A comparison gives a number like any other operator: 1 if it holds, and 0 if not. Multiplying by it therefore switches a signal on and off:
 
 ```c
@@ -85,6 +93,8 @@ The parentheses are necessary, because comparisons come after `+` and `-`, with 
 Comparisons cannot be chained. `0 < x < 1` would not check whether `x` lies between 0 and 1: it would compare the result of `0 < x`, which is 1 or 0, with 1. Write `0 < x && x < 1` instead.
 
 ### Combining conditions
+
+<!-- search: &&, ||, !, and, or, not, boolean, logic -->
 
 `&&` gives 1 if both of its sides hold, and `||` if at least one does. Otherwise they give 0:
 
@@ -108,6 +118,8 @@ out[0] = in[0] * !(in[0] > 0 && in[1] > 0);
 Any value can be a condition, not just a comparison. 0 and `-0` do not hold, and everything else does, even NaN.
 
 ### Choosing between two values
+
+<!-- search: ?, :, if, else, ternary, conditional, switch, branch, square wave -->
 
 `condition ? a : b` gives `a` if the condition holds, and `b` if not:
 
@@ -138,6 +150,8 @@ The two values are numbers. If the condition is a [constant expression](#constan
 
 ## Functions
 
+<!-- search: call, math -->
+
 A function computes a value from those in its parentheses. [`abs`](reference.md#abs), [`sqrt`](reference.md#sqrt), [`floor`](reference.md#floor), [`fract`](reference.md#fract), [`sin`](reference.md#sin), [`cos`](reference.md#cos), [`exp`](reference.md#exp), [`log`](reference.md#log), [`tanh`](reference.md#tanh) and the [conversions](reference.md#conversions) take one value, [`min`](reference.md#min), [`max`](reference.md#max) and [`pow`](reference.md#pow) two and [`clamp`](reference.md#clamp), [`wrap`](reference.md#wrap) and [`lerp`](reference.md#lerp) three, separated by commas. [`segments`](reference.md#segments) takes as many as its shape needs, and [`curve`](reference.md#curve) is only for use in there. A call is a value itself, so it can be a part of an expression, or stand inside another call:
 
 ```c
@@ -151,6 +165,8 @@ A call on its own, such as `abs(in[0]);`, would have no effect, and is an error.
 A patch can also declare [functions of its own](#your-own-functions).
 
 ## Variables
+
+<!-- search: let, const, var -->
 
 A variable holds a value under a name. [`let`](reference.md#let) declares one that further statements can assign again:
 
@@ -178,6 +194,8 @@ Variables are computed anew for every sample and keep nothing from one sample to
 
 ### Changing a value
 
+<!-- search: +=, -=, *=, /=, ++, increment, decrement, harmonics -->
+
 `+=`, `-=`, `*=` and `/=` compute the new value of a `let` variable from its old one: `side *= 2;` is short for `side = side * 2;`. Everything after the operator is computed first, so `a *= b + 1;` means `a = a * (b + 1);`.
 
 `i++;` and `i--;` are short for `i += 1;` and `i -= 1;`. They give no value, so they can only be statements of their own: `x = i++ * 2;` is an error. To subtract a negative value, put a space between the signs, as in `a - -b`.
@@ -202,9 +220,13 @@ out[0] *= 0.3;
 
 ### Names
 
+<!-- search: identifiers, reserved -->
+
 A variable has to be declared before the statements that use it, and only once. Names consist of letters, digits and underscores, and cannot start with a digit. Upper and lower case differ. The names in the [reference](reference.md) are taken by the language. A patch can have up to 10000 variables, whichever way they are declared.
 
 ## Params
+
+<!-- search: parameters, knobs, sliders, controls -->
 
 A param is a value that can be changed from outside while the patch plays. Most are numbers, and some [choose between names](#choices). For a number, [`createParam`](reference.md#createparam) takes the minimum, the maximum and the default:
 
@@ -233,6 +255,8 @@ A change applies at once, without smoothing. Such a jump can be heard: changing 
 
 ### The travel of a knob
 
+<!-- search: mid, logarithmic, scale, skew, slider -->
+
 Halfway along its travel, a knob stands at the center of its range. From 1 to 100 that is 50.5, and the way from 1 to 2, which doubles a level, only takes a hundredth of the travel. The [option](#options) `mid` puts another value in the middle, so that the low values get more room:
 
 ```c
@@ -245,6 +269,8 @@ The knob follows a smooth curve from the minimum over `mid` to the maximum. If t
 The curve only changes how the knob turns. The patch always reads the value that the field shows.
 
 ### Steps
+
+<!-- search: integer, quantize, bit crusher -->
 
 Some values only make sense in steps, like a number of semitones or of repeats. The option `step` sets the distance between them:
 
@@ -259,6 +285,8 @@ The knob then goes from step to step, and the arrow keys move it by one. A value
 `step` and `mid` can be used together, as in `{ mid: 640, step: 10 }`.
 
 ### Choices
+
+<!-- search: options, menu, dropdown, enum -->
 
 Some params choose between a few things that have names, such as the shapes of a wave. With `choices`, `createParam` takes these names instead of a range:
 
@@ -281,6 +309,8 @@ A param with choices can also be passed to a function that compares its argument
 
 ## Times
 
+<!-- search: milliseconds, seconds, sample rate, fade -->
+
 A patch runs once per sample, so it measures time in samples. How long a sample takes depends on the [sample rate](reference.md#samplerate), which is not the same on every device. [Conversions](reference.md#conversions) such as [`msToSamples`](reference.md#mstosamples) let a patch use milliseconds or seconds instead, which last equally long at any sample rate:
 
 ```c
@@ -295,6 +325,8 @@ The fade takes `msToSamples(ms)` samples, so each of them adds that fraction of 
 
 ## Frequencies
 
+<!-- search: Hz, pitch, phase, radians, sample rate -->
+
 Oscillators and filters need to know how far a wave gets from one sample to the next. That is its frequency divided by the sample rate: at 48000 Hz, a 480 Hz wave gets through a hundredth of its period with every sample. There are two ways to measure it:
 
 - In periods, with [`hzToPhase`](reference.md#hztophase). This suits a phase that runs from 0 to 1, as in the [oscillators](#a-triangle-oscillator) below.
@@ -303,6 +335,8 @@ Oscillators and filters need to know how far a wave gets from one sample to the 
 [`hzToSamples`](reference.md#hztosamples) looks at it the other way round, and tells how many samples a whole period takes.
 
 ## Decibels and notes
+
+<!-- search: dB, gain, volume, level, loudness, MIDI, pitch, semitones, octaves, log10 -->
 
 Loudness and pitch are heard in ratios: twice the level is always the same step up, whether it starts from a quiet sound or a loud one. Decibels and note numbers count such steps, and [`pow`](reference.md#pow) turns them into the factors and frequencies that a patch computes with:
 
@@ -322,6 +356,8 @@ The other way round, `20 * log(x) / log(10)` gives the decibels of a factor, wit
 
 ## Saturation
 
+<!-- search: distortion, overdrive, drive, soft clip, waveshaper, tube, tape -->
+
 A signal that gets too loud for an amplifier or a tape is not cut off at once. Its peaks are pressed together, more so the louder they are. This adds overtones, which make the sound warmer or, with more of them, distorted. [`tanh`](reference.md#tanh) has the right shape for this:
 
 ```c
@@ -335,6 +371,8 @@ With little drive, the signal stays on the middle part of the curve, which is al
 [`clamp`](reference.md#clamp) limits a signal too, but with a sharp corner where it starts to. This sounds harsher.
 
 ## Zbufs
+
+<!-- search: unit delay, z-1, state, history, memory, high-pass, highpass -->
 
 A zbuf keeps one value from each sample to the next. This makes it a delay of one sample, the building block of filters. [`createZbuf`](reference.md#createzbuf) creates one:
 
@@ -358,6 +396,8 @@ This is why a zbuf is not a variable. `=` takes effect immediately, so the order
 
 ### The initial value
 
+<!-- search: default, start -->
+
 On the first sample there is no previous one, so `read` gives an initial value. That is 0, unless `createZbuf` is given another one. Some patches only work with that:
 
 ```c
@@ -370,6 +410,8 @@ level.write(level.read() * 0.9999);
 Started at 0, `level` would stay there, because 0 times anything is 0.
 
 ### Feedback
+
+<!-- search: recursion, IIR, smoothing -->
 
 A value that is computed from `z.read()` and written back to `z` goes round in a loop, so each output depends on all the input before it. This patch smooths the input, more so with more feedback:
 
@@ -390,9 +432,13 @@ Feedback is powerful, and easy to get wrong:
 
 ### Tiny values
 
+<!-- search: denormals, subnormals -->
+
 After the input falls silent, feedback goes on with smaller and smaller values. Processors compute very slowly with the tiniest of them, called denormals, which can cause dropouts. [`write`](reference.md#createzbuf) therefore stores 0 in their place.
 
 ### A one-pole lowpass
+
+<!-- search: low-pass, filter, LPF, cutoff, smoothing, RC -->
 
 This filter lets low frequencies pass and turns down those above the cutoff:
 
@@ -418,6 +464,8 @@ At the cutoff, the output is about 3 dB quieter than the input, and above it the
 
 ### A triangle oscillator
 
+<!-- search: triangle wave, saw, synth, phasor, waveform -->
+
 This patch makes a sound of its own, a triangle wave with clipped peaks, without using the input:
 
 ```c
@@ -438,6 +486,8 @@ out[0] = clamp(triangle, -0.5, 0.5) * 0.3;
 
 ### A sine oscillator
 
+<!-- search: sine wave, synth, tone, waveform -->
+
 With a phase that runs from 0 to 1 in the same way, [`sin`](reference.md#sin) makes the purest tone, which has no overtones:
 
 ```c
@@ -450,6 +500,8 @@ out[0] = sin(2 * pi * phase.read()) * 0.3;
 `sin` takes an angle in radians, so `2 * pi` turns one period of the phase into a full turn.
 
 ## Delays
+
+<!-- search: echo, delay line, buffer, ping-pong, tap -->
 
 A delay keeps the values of many samples, so a patch can read what was written a while ago. [`createDelay`](reference.md#createdelay) creates one. It takes the longest time that can be read, in samples. Here, that is one second:
 
@@ -482,6 +534,8 @@ out[1] = in[0] * 0.5 + tap.read(step * 2) * 0.3 + tap.read(step * 4) * 0.1;
 
 ### Changing times
 
+<!-- search: chorus, flanger, vibrato, LFO, modulation, interpolation -->
+
 A time that changes gradually also changes the pitch, because it plays what the delay holds faster or slower than it was written. A chorus uses this. It mixes the input with a copy whose delay swings back and forth, so that the two are always slightly out of tune:
 
 ```c
@@ -502,6 +556,8 @@ A time that jumps, such as that of the echo above when its knob is turned, can b
 
 ## Timers
 
+<!-- search: clock, counter -->
+
 A timer tells how long ago something happened, in samples. [`createTimer`](reference.md#createtimer) creates one:
 
 ```c
@@ -518,6 +574,8 @@ out[0] = in[0] * (timer.read() < msToSamples(50));
 `timer.restart(condition);` starts the timer again, and `timer.read()` gives the time since then. As with a [zbuf](#zbufs), the order of the two makes no difference.
 
 ### Triggers
+
+<!-- search: events, edge, clock, envelope follower, sample and hold, sequencer -->
 
 What restarts a timer is a trigger: the moment when a [condition](#combining-conditions) that did not hold begins to hold. There is nothing special to create for it, because any condition can be one. How long it goes on to hold does not matter. It has to stop holding before it can trigger again.
 
@@ -558,6 +616,8 @@ out[0] = value;
 
 ## Your own functions
 
+<!-- search: fn, define, subroutine, macro -->
+
 Often the same few statements are needed more than once, such as a filter for each channel. A function gives them a name, so that they are written only once. [`fn`](reference.md#fn) declares one:
 
 ```c
@@ -578,6 +638,8 @@ out[1] = lowpass(in[1], cutoff * 2);
 The result is the same as if the statements stood in the place of each call, down to the last digit. A function therefore makes a patch shorter, but not faster: two calls take twice as long to compute as one.
 
 ### Memory of a function
+
+<!-- search: state, instances, static -->
 
 Each call in the code has its own [zbufs](#zbufs), [delays](#delays) and [timers](#timers), and keeps them from one sample to the next. The two calls above are two filters that know nothing of each other. The same goes for calls within functions, so this one contains two filters, and the patch four:
 
@@ -618,6 +680,8 @@ out[1] = in[1] * 0.5 + echo(in[1], ms * 2, 1000) * 0.4;
 
 ### What a function can use
 
+<!-- search: scope, globals -->
+
 Besides its arguments, a function can read the [params](#params) and the variables declared with `const` that stand above it:
 
 ```c
@@ -638,11 +702,15 @@ The arguments and variables of a function exist only inside of it. They can have
 
 ### Functions that call others
 
+<!-- search: nesting, recursion, limits, size -->
+
 A function can call those declared above it, but never itself, not even through others or through a function that it is given.
 
 Functions that call others several times can make a patch very large with a few lines of code: if each of ten functions calls the one before it twice, the last one contains the first 512 times. From a certain size on, long after such a patch has become too heavy to play, the compiler reports an error. [Loops](#loops) with many passes can get there too.
 
 ## Objects
+
+<!-- search: struct, record, members, fields, braces -->
 
 An object holds several values, each under a name of its own. A function returns one value, so an object lets it return several at once:
 
@@ -716,6 +784,8 @@ How the function uses an argument decides whether a call has to pass in a number
 
 ### Options
 
+<!-- search: named arguments, optional, default -->
+
 In a call like `echo(in[0], 300, 0.5)`, nothing tells what the numbers are for. With braces around some of the arguments, a call gives their names along with the values, and those with a default can be left out:
 
 ```c
@@ -736,6 +806,8 @@ out[1] = in[1] * 0.5 + echo(in[1], { feedback: 0.8, ms: 200 }) * 0.4;
 - A default can be anything that could stand at the start of the function: a number, an object, a [symbol](#symbols), a [function](#functions-as-values), a [list](#lists), or an expression with the arguments before it, as in `{ ms, maxMs = ms * 2 }`. It is only computed for the calls that leave the option out.
 
 ## Symbols
+
+<!-- search: strings, enum, quotes, text, filter types -->
 
 A symbol is a name in quotes, such as `'lowpass'`. It stands for nothing but itself, and is there to be compared. It names the [choices](#choices) of a param, and as an [option](#options), it can tell a function in words what to do:
 
@@ -761,6 +833,8 @@ out[1] = filter(in[1], { type: 'highpass', cutoff: 800 });
 - Single and double quotes mean the same. Between them can be any characters except for quotes, backslashes and tabs, also spaces if they are not at the start or the end: `'band pass'`. Upper and lower case differ.
 
 ## Functions as values
+
+<!-- search: higher-order, callback, first-class -->
 
 Some functions are the same except for one step in the middle. That step can be an argument too, because a function can be passed to another one like a number. Its name without parentheses stands for the function itself:
 
@@ -822,6 +896,8 @@ out[1] = twice(tanh, in[1]);
 
 ### Functions without a name
 
+<!-- search: anonymous, lambda, closure -->
+
 A function that is only needed in one place can be written right there, without a name. If it only returns a value, `=>` makes it short:
 
 ```c
@@ -842,6 +918,8 @@ out[1] = wetDry(in[1], fn(x) {
 The first one reads the param `limit`. Such a function can use [the same as any other](#what-a-function-can-use), and within another function also the arguments and the `const` variables of that. This gives it values that the function which calls it knows nothing about: `wetDry` only passes in `x`.
 
 ### Functions that make functions
+
+<!-- search: closure, currying, factory -->
 
 A function can return another one, which keeps the arguments that it reads. This way, a function can be prepared in one place and used in others:
 
@@ -874,6 +952,8 @@ Functions cannot be compared with each other either.
 
 ## Lists
 
+<!-- search: arrays, items, length, index, [] -->
+
 A list holds several values in a fixed order. Square brackets enclose its items, separated by commas, and an index in brackets reads one of them. The first item has the index 0:
 
 ```c
@@ -901,6 +981,8 @@ out[0] = sum / ratios.length * 0.3;
 - To do something with every item, go through the list with a [loop](#loops).
 
 ## Loops
+
+<!-- search: for, while, repeat, iterate, break, continue -->
 
 A loop repeats statements. [`for`](reference.md#for) goes through the items of a [list](#lists), one after the other:
 
@@ -946,6 +1028,8 @@ The compiler writes the body out, once for every pass. The result is the same as
 
 ### Memory of a pass
 
+<!-- search: state, filter bank -->
+
 Each pass has its own [zbufs](#zbufs), [delays](#delays) and [timers](#timers), and keeps them from one sample to the next. They belong to the pass, whether they are created in the body or in a [function that it calls](#memory-of-a-function). That makes the four resonators above separate filters, side by side.
 
 When each pass goes on with the result of the one before it, the filters are in series instead:
@@ -971,6 +1055,8 @@ What is declared in the body exists only there, and anew in each pass. To carry 
 
 ### The counter
 
+<!-- search: index, iterator -->
+
 The counter of a loop, such as `i`, is a [constant expression](#constant-expressions). It can select a channel or an item, and set the length of a delay:
 
 ```c
@@ -995,6 +1081,8 @@ out[0] = in[0] * difference;
 ```
 
 ### The number of passes
+
+<!-- search: count, limits -->
 
 How often a loop repeats has to be known while compiling. Where it starts and ends, and the list that it goes through, therefore cannot depend on a [param](#params) or a signal. To let a param decide how much is heard, repeat up to the maximum, and choose within the body:
 
@@ -1034,6 +1122,8 @@ Loops can stand inside each other, and the numbers of their passes multiply. The
 
 ## Envelopes
 
+<!-- search: ADSR, attack, decay, AD, pluck -->
+
 An envelope is a shape that a sound follows after each [trigger](#triggers), most often in its level. [`segments`](reference.md#segments) makes one from the time since the trigger and a list of levels with the lengths between them:
 
 ```c
@@ -1059,6 +1149,8 @@ out[0] = in[0] * env;
 
 ### Exponential decays
 
+<!-- search: exp, ring out, RT60, release -->
+
 Many sounds fade by losing the same part of their level again and again, so that they fall quickly at first and never quite end. A `curve` has the same shape, but ends after a given time. [`exp`](reference.md#exp) gives the endless one, directly from the time since the trigger:
 
 ```c
@@ -1077,6 +1169,8 @@ out[0] = in[0] * exp(-timer.read() / msToSamples(decayMs));
 After `decayMs`, about a third of the level is left, and after seven times as long a thousandth, which is -60 dB. Before the first trigger, the infinite time gives a level of 0. The sound starts with a jump to the full level, which can click. Multiplying by a short attack made with `segments` avoids that.
 
 ### Gates
+
+<!-- search: ADSR, sustain, release, note on, note off, key -->
 
 Some envelopes also depend on when something ends, like a sound that lasts as long as a key is held. The condition for that is called a gate. One timer tells how long ago it opened, and a second one how long ago it closed:
 
@@ -1110,6 +1204,8 @@ out[0] = in[0] * env;
 
 ### Starting from the current level
 
+<!-- search: retrigger, click, legato -->
+
 If a trigger comes while an envelope is still above 0, a shape that starts at 0 jumps down, which can be heard as a click. The gate above does this at a high `rate`. This [function](#your-own-functions) starts the shape from the level reached so far instead:
 
 ```c
@@ -1138,6 +1234,8 @@ out[0] = in[0] * envelope(clock.read() < 0.5, 20, 600);
 
 ## Constant expressions
 
+<!-- search: compile time -->
+
 A constant expression consists only of numbers, `pi`, comparisons of [symbols](#symbols), operators, parentheses, calls of [functions](#functions), [counters of loops](#the-counter) and names declared with `const` whose own value is a constant expression. A member of an [object](#objects) and an item of a [list](#lists) count by their own value, whatever the others are, and the length of a list is always constant. What a function is called with has to be constant too. [Your own functions](#your-own-functions) count as well, under [a few conditions](reference.md#fn). The compiler computes it once, with the same result as if the patch did.
 
 One is required where a value has to be known before the patch starts: for channels, for the values that [`createParam`](reference.md#createparam) takes and for the initial value of a zbuf. Here, they give the channels names:
@@ -1161,6 +1259,8 @@ The compiler does not know the sample rate, so it cannot tell whether such a max
 
 ## Loud output
 
+<!-- search: clipping, mute, unmute, limiter, protection, NaN -->
+
 Full scale is the range from `-1` to `1`. Up to there, what you hear is exactly what the patch computes. Beyond it, the output is protected, because a small typo can make a patch dangerously loud:
 
 - Up to 12 dB above full scale, which is a factor of about 4, the output is clipped to full scale and the page says so.
@@ -1174,11 +1274,15 @@ The main volume comes after this protection. It never raises the level, and chan
 
 ## Dropouts
 
+<!-- search: CPU, performance, crackle, glitch, speed -->
+
 The sound is computed in short blocks, and each one has to be ready when it is due. A patch that takes longer than that leaves gaps, which are heard as crackling or as a broken, stuttering sound. The page says so from the first gap until a few seconds after the last one, if the browser reports them.
 
 What helps is a patch with less to compute for each sample. Functions such as [`sin`](reference.md#sin), [`exp`](reference.md#exp), [`pow`](reference.md#pow) and [`tanh`](reference.md#tanh) take much longer than `+` and `*`, so look for results that can be computed once and used several times. If a light patch drops out too, another program may be keeping the computer busy.
 
 ## Comments
+
+<!-- search: //, /* -->
 
 Everything from `//` to the end of the line is ignored:
 
@@ -1189,6 +1293,8 @@ out[0] = in[0]; // or after a statement.
 
 ## Compiling
 
+<!-- search: run, build, shortcut, Ctrl+Enter, Cmd+Enter -->
+
 The code is compiled when you pause while typing, and the new patch takes over from the old one with a short crossfade. A pause in the middle of a number can therefore be heard: on the way to `0.25`, `0.2` is a patch too. Turn off "Compile while typing" to decide yourself when to compile, with the button or Ctrl+Enter (Cmd+Enter on a Mac). These compile at once in either case.
 
 If a change makes no difference to the patch, such as one in a comment or in the name of a variable, the patch keeps playing as it is. Its [zbufs](#zbufs), [delays](#delays) and [timers](#timers) start over only when a different patch takes over.
@@ -1196,6 +1302,8 @@ If a change makes no difference to the patch, such as one in a comment or in the
 The browser remembers this setting when you close or reload the page.
 
 ## Errors and warnings
+
+<!-- search: diagnostics, problems, F8 -->
 
 The editor marks errors and warnings in the code while you type. Point at one to read it, or press F8 to go to the next one. Ctrl+Shift+M (Cmd+Shift+M on a Mac) lists them all.
 
@@ -1211,6 +1319,8 @@ Warnings point out what is probably a mistake: a variable or an argument that is
 
 ## Saved patches
 
+<!-- search: save, open, rename, delete, undo, presets -->
+
 The browser keeps every patch under a name, with its code and the values of its [params](#params). It saves each change at once, so there is no button for it. The name of the current patch stands above the code, and the Patches button next to it shows or hides the list of all of them.
 
 - Click a patch to open it. It is compiled at once, even if "Compile while typing" is off, and its params take the values that were saved with it, or else their defaults.
@@ -1225,6 +1335,8 @@ The undo history of the editor belongs to a patch too. It is kept until the page
 If several tabs are open, the list is the same in all of them. If two show the same patch, each follows what is typed and turned in the other, and the last change counts.
 
 ### Files
+
+<!-- search: import, export, backup, download -->
 
 The patches are only in this browser, on this device, and are lost if its data for this page is deleted. Export them to keep them elsewhere:
 

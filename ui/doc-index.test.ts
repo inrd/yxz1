@@ -1,0 +1,118 @@
+import { expect, test } from 'bun:test'
+import { join } from 'node:path'
+import { languageNames } from '../compiler/language-names'
+import { keywords } from '../compiler/lexer'
+import { renderMarkdown } from '../scripts/markdown'
+import { createDocIndex, searchDocs } from './doc-index'
+import { getEntryId } from './doc-lookup'
+
+async function readHeadings(page: string) {
+  return renderMarkdown(await Bun.file(join(import.meta.dir, `../docs/${page}.md`)).text(), page).headings
+}
+
+const index = createDocIndex(await readHeadings('reference'), await readHeadings('guide'))
+
+function search(text: string) {
+  const { names, topics } = searchDocs(index, text)
+  return { names: names.map(({ name }) => name), topics: topics.map(({ title }) => title) }
+}
+
+test('the index has every name of the language once', () => {
+  expect(index.names.map(({ name }) => name).sort()).toEqual([...keywords, ...languageNames].sort())
+})
+
+test('each name has an entry, a group and a few words', () => {
+  for (const { id, name, group, description } of index.names) {
+    expect(id).toBe(getEntryId(name))
+    expect(group).not.toBe('')
+    expect(description).not.toBe('')
+    // For one line of the side pane. Longer ones are better split into two sentences in the reference.
+    expect(description.length).toBeLessThanOrEqual(50)
+  }
+})
+
+test('the usages of a name contain it', () => {
+  for (const { name, usages } of index.names) for (const usage of usages) expect(usage).toStartWith(name)
+  expect(index.names.filter(({ usages }) => usages.length === 0).map(({ name }) => name)).toEqual(['pi', 'samplerate'])
+})
+
+test('describes a name', () => {
+  expect(index.names.find(({ name }) => name === 'createZbuf')).toMatchObject({
+    id: 'doc-reference-createzbuf',
+    kind: 'creator',
+    group: 'Creators',
+    usages: ['createZbuf()', 'createZbuf(initial)'],
+    description: 'Creates a zbuf, one sample of memory',
+  })
+})
+
+test.each([
+  ['for', 'keyword'],
+  ['in', 'channel'],
+  ['pi', 'value'],
+  ['curve', 'function'],
+  ['createTimer', 'creator'],
+] as const)('knows that "%s" is a %s', (name, kind) => {
+  expect(index.names.find((other) => other.name === name)?.kind).toBe(kind)
+})
+
+test('a part of a section of the guide tells which one it is in', () => {
+  expect(index.topics.find(({ title }) => title === 'Feedback')?.section).toBe('Zbufs')
+  expect(index.topics.find(({ title }) => title === 'Zbufs')?.section).toBeNull()
+  expect(index.topics.some(({ title }) => title === 'Guide')).toBe(false)
+})
+
+test('without a text, everything is found in its order', () => {
+  expect(searchDocs(index, ' ')).toEqual(index)
+})
+
+test('what starts with the text comes before what contains it, and before other matches', () => {
+  const { names } = search('min')
+  expect(names[0]).toBe('min')
+  const { names: samples } = search('sample')
+  expect(samples.slice(0, 4)).toEqual(['samplerate', 'samplesToMs', 'samplesToSec', 'msToSamples'])
+  expect(samples.indexOf('hzToSamples')).toBeLessThan(samples.indexOf('in'))
+})
+
+test('a name that is the text comes first', () => {
+  expect(search('in').names[0]).toBe('in')
+  expect(search('EXP').names[0]).toBe('exp')
+})
+
+test('every title and every search word finds what it belongs to', () => {
+  for (const { name, searchWords } of index.names) {
+    for (const text of [name, ...searchWords]) expect(search(text).names).toContain(name)
+  }
+  for (const { title, searchWords } of index.topics) {
+    for (const text of [title, ...searchWords]) expect(search(text).topics).toContain(title)
+  }
+})
+
+test.each([
+  ['mod', 'wrap'],
+  ['%', 'wrap'],
+  ['mix', 'lerp'],
+  ['zbuf', 'createZbuf'],
+  ['echo', 'createDelay'],
+  ['while', 'for'],
+  ['square root', 'sqrt'],
+])('"%s" finds %s first', (text, name) => {
+  expect(search(text).names[0]).toBe(name)
+})
+
+test.each([
+  ['filter', 'A one-pole lowpass'],
+  ['low-pass', 'A one-pole lowpass'],
+  ['low-', 'A one-pole lowpass'],
+  ['dB', 'Decibels and notes'],
+  ['if', 'Choosing between two values'],
+  ['oscillator sine', 'A sine oscillator'],
+  ['chorus', 'Changing times'],
+  ['-', 'Values'],
+])('"%s" finds the part of the guide called "%s" first', (text, title) => {
+  expect(search(text).topics[0]).toBe(title)
+})
+
+test('finds nothing if one of the words does not match', () => {
+  expect(search('sine xyz')).toEqual({ names: [], topics: [] })
+})

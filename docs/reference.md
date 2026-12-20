@@ -8,6 +8,8 @@ To open the entry of a name from the editor, press F1 with the cursor on it, or 
 
 ### `in`
 
+<!-- search: input, channel, left, right, stereo -->
+
 `in[channel]`
 
 The current sample of an input channel. `in[0]` is the left channel and `in[1]` the right one.
@@ -22,6 +24,8 @@ out[0] = (in[0] + in[1]) * 0.5;
 - Channels from `in[2]` on are silent, because the input is stereo. The built-in test source plays the same signal on `in[0]` and `in[1]`.
 
 ### `out`
+
+<!-- search: output, channel, left, right, stereo -->
 
 `out[channel] = value;`
 
@@ -44,6 +48,8 @@ out[1] = in[0] * 0.5;
 
 ### `let`
 
+<!-- search: var, variable, int, float, double -->
+
 `let name = value;` or `let { member, ... } = object;`
 
 Declares a [variable](guide.md#variables) that can be assigned again.
@@ -60,6 +66,8 @@ out[0] = level;
 
 ### `const`
 
+<!-- search: variable, constant, final, define -->
+
 `const name = value;` or `const { member, ... } = object;`
 
 Declares a [variable](guide.md#variables) that cannot be assigned again.
@@ -75,13 +83,15 @@ out[0] = in[0] * gain;
 
 ### `fn`
 
+<!-- search: function, def, func, method, lambda, arrow, =>, procedure -->
+
 `fn name(argument, ...) { statements }` or `fn name(argument, ..., { option, option = default, ... }) { statements }`
 
 `fn name(argument, ...) => value;`
 
 `fn(argument, ...) { statements }` or `fn(argument, ...) => value`, as a value
 
-Declares a [function](guide.md#your-own-functions), which computes a value from its arguments.
+Declares a [function](guide.md#your-own-functions). It computes a value from its arguments.
 
 ```c
 // Rounds off the peaks of both channels, the right one more.
@@ -106,7 +116,7 @@ out[1] = saturate(in[1], 8);
 
 `return value;`
 
-Gives the value of a [function](#fn) to where it was called.
+Ends a [function](#fn) with its value. The value goes to where the function was called.
 
 ```c
 fn middle(a, b) {
@@ -123,11 +133,13 @@ out[0] = middle(in[0], in[1]);
 
 ### `for`
 
+<!-- search: loop, while, repeat, foreach, iterate, of, break, continue -->
+
 `for (let name = start; name < end; name++) { statements }`
 
 `for (const name of list) { statements }`
 
-Repeats statements in a [loop](guide.md#loops), either counting or once for every item of a [list](guide.md#lists).
+Repeats statements in a [loop](guide.md#loops). It either counts, or goes through the items of a [list](guide.md#lists).
 
 ```c
 // The average of both channels, and then a few harmonics of their peaks.
@@ -150,6 +162,8 @@ for (let i = 1; i <= 5; i += 2) out[0] += sin(mono * i * pi) * 0.3 / i;
 
 ### `pi`
 
+<!-- search: π, tau, 3.14 -->
+
 The number π, about 3.14159.
 
 ```c
@@ -161,7 +175,9 @@ out[0] = in[0] / pi;
 
 ### `samplerate`
 
-The number of samples per second, in Hz, at which the patch runs.
+<!-- search: sample rate, sr, fs, Hz, 44100, 48000 -->
+
+The number of samples per second, in Hz. The patch runs once for each of them.
 
 ```c
 // Fades out at practically the same speed, whatever the sample rate.
@@ -180,9 +196,11 @@ level.write(level.read() * (1 - 5 / samplerate));
 
 ### `abs`
 
+<!-- search: absolute, fabs, rectify, rectifier, magnitude -->
+
 `abs(x)`
 
-The absolute value of `x`, which is `x` without its sign.
+The absolute value of `x`. This is `x` without its sign.
 
 ```c
 // Folds the lower half of the wave up.
@@ -190,6 +208,8 @@ out[0] = abs(in[0]);
 ```
 
 ### `sqrt`
+
+<!-- search: root -->
 
 `sqrt(x)`
 
@@ -206,9 +226,11 @@ out[1] = in[0] * sqrt(position);
 
 ### `floor`
 
+<!-- search: round, int, truncate, ceil, whole, quantize -->
+
 `floor(x)`
 
-The greatest whole number that is not above `x`.
+Rounds `x` down to a whole number. This is the greatest one that is not above `x`.
 
 ```c
 // Rounds the input down to steps of 0.1.
@@ -219,6 +241,8 @@ out[0] = floor(in[0] * 10) / 10;
 - What is left above it is [`fract(x)`](#fract).
 
 ### `fract`
+
+<!-- search: fraction, frac, modulo, phase, decimal -->
 
 `fract(x)`
 
@@ -236,6 +260,8 @@ out[0] = (phase.read() - 0.5) * 0.3;
 
 ### `min`
 
+<!-- search: minimum, smaller, lower, limit -->
+
 `min(a, b)`
 
 The lesser of `a` and `b`. As an upper limit, it keeps a value from getting greater.
@@ -248,6 +274,8 @@ out[0] = min(in[0], 0.5);
 - If `a` or `b` is NaN, so is the result. A limit therefore does not hide a mistake, which still [mutes the sound](guide.md#loud-output).
 
 ### `max`
+
+<!-- search: maximum, larger, higher, limit -->
 
 `max(a, b)`
 
@@ -262,9 +290,11 @@ out[0] = max(in[0], -0.5);
 
 ### `clamp`
 
+<!-- search: clip, limit, constrain, saturate -->
+
 `clamp(x, minimum, maximum)`
 
-The value `x`, limited to the range from `minimum` to `maximum`. It is the same as `min(max(x, minimum), maximum)`.
+Limits `x` to the range from `minimum` to `maximum`. It is the same as `min(max(x, minimum), maximum)`.
 
 ```c
 // Cuts off the peaks of the input on both sides.
@@ -278,9 +308,11 @@ out[0] = clamp(in[0], -limit, limit);
 
 ### `wrap`
 
+<!-- search: mod, modulo, %, fmod, remainder -->
+
 `wrap(x, minimum, maximum)`
 
-The value `x`, brought into the range from `minimum` up to `maximum` by adding or subtracting the length of the range as often as needed. What leaves the range at one end comes back in at the other.
+Wraps `x` around at the ends of a range. What leaves the range from `minimum` up to `maximum` at one end comes back in at the other, because its length is added or subtracted as often as needed.
 
 ```c
 // Peaks that go beyond the range continue from its other end.
@@ -296,9 +328,11 @@ out[0] = wrap(in[0] * drive, -0.5, 0.5);
 
 ### `lerp`
 
+<!-- search: mix, interpolate, crossfade, blend -->
+
 `lerp(a, b, t)`
 
-Linear interpolation: the value that lies between `a` and `b` at the position `t`. It is `a` if `t` is 0, `b` if `t` is 1, and their average if `t` is 0.5.
+Linear interpolation between `a` and `b`. The result is the value at the position `t`. It is `a` if `t` is 0, `b` if `t` is 1, and their average if `t` is 0.5.
 
 ```c
 // Fades between the input and a distorted version of it.
@@ -312,9 +346,11 @@ out[0] = lerp(in[0], distorted, mix);
 
 ### `segments`
 
+<!-- search: envelope, adsr, attack, decay, release, breakpoints, line, ramp, fade -->
+
 `segments(t, level, length, level, ...)`
 
-The value at the time `t` of a shape made of straight lines and [curves](#curve), such as an [envelope](guide.md#envelopes). The shape starts at the first level. After that come pairs of a length and a level: how many samples the next segment takes, and where it leads.
+The value of an [envelope](guide.md#envelopes) at the time `t`. The shape can be any that is made of straight lines and [curves](#curve). It starts at the first level. After that come pairs of a length and a level: how many samples the next segment takes, and where it leads.
 
 ```c
 // Opens quickly and closes slowly, a single time.
@@ -332,9 +368,11 @@ out[0] = in[0] * segments(timer.read(), 0, msToSamples(10), 1, secToSamples(2), 
 
 ### `curve`
 
+<!-- search: bend, exponential, shape, envelope -->
+
 `curve(level, amount)`
 
-Takes the place of a level in [`segments`](#segments), and bends the segment that leads to it. The greater the amount, the stronger the bend.
+Bends one of the [`segments`](#segments). It takes the place of the level that the segment leads to. The greater the amount, the stronger the bend.
 
 ```c
 // Fades the input out a single time, along a curve that the param bends both ways.
@@ -353,6 +391,8 @@ out[0] = in[0] * segments(timer.read(), 1, secToSamples(2), curve(0, amount));
 
 ### `sin`
 
+<!-- search: sine, oscillator, wave -->
+
 `sin(x)`
 
 The sine of `x`, an angle in radians. It goes from -1 to 1 and back once every `2 * pi`, and starts at 0.
@@ -370,6 +410,8 @@ out[0] = sin(in[0] * drive) * 0.5;
 
 ### `cos`
 
+<!-- search: cosine, oscillator, wave -->
+
 `cos(x)`
 
 The cosine of `x`, an angle in radians. It is the same wave as [`sin`](#sin), a quarter of a period ahead, so it starts at its peak.
@@ -386,9 +428,11 @@ out[0] = in[0] * (0.5 + 0.5 * cos(2 * pi * phase.read()));
 
 ### `exp`
 
+<!-- search: e, decay -->
+
 `exp(x)`
 
-The exponential function: the number e, about 2.71828, to the power of `x`.
+The exponential function, e to the power of `x`. The number e is about 2.71828.
 
 ```c
 // Fades the input out, always losing the same part of what is left.
@@ -404,9 +448,11 @@ out[0] = in[0] * exp(-timer.read() / secToSamples(1));
 
 ### `log`
 
+<!-- search: ln, log10, log2, decibels, dB -->
+
 `log(x)`
 
-The natural logarithm of `x`, which is the inverse of [`exp`](#exp): `log(exp(x))` is `x`, except for rounding.
+The natural logarithm of `x`. It is the inverse of [`exp`](#exp): `log(exp(x))` is `x`, except for rounding.
 
 ```c
 // Evens out the level: quiet parts are raised more than loud ones.
@@ -422,9 +468,11 @@ out[0] = (in[0] < 0 ? -level : level) * 0.3;
 
 ### `pow`
 
+<!-- search: ^, **, exponent, square, dB, decibels, semitones, MIDI -->
+
 `pow(x, y)`
 
-`x` to the power of `y`, for which there is no `^` or `**`. The guide shows how to convert [decibels and notes](guide.md#decibels-and-notes) with it.
+`x` to the power of `y`. There is no `^` or `**` for this. The guide shows how to convert [decibels and notes](guide.md#decibels-and-notes) with it.
 
 ```c
 // A fade whose curve can be bent.
@@ -442,9 +490,11 @@ out[0] = in[0] * pow(min(timer.read() / secToSamples(2), 1), bend);
 
 ### `tanh`
 
+<!-- search: saturation, saturate, distortion, overdrive, soft clip, waveshaper -->
+
 `tanh(x)`
 
-The hyperbolic tangent of `x`, a curve in the shape of an S. Around 0 the result is almost `x` itself, and further out it gets closer and closer to -1 or 1. This makes it a soft limit for [saturation](guide.md#saturation).
+The hyperbolic tangent of `x`, a soft limit. It is a curve in the shape of an S: around 0 the result is almost `x` itself, and further out it gets closer and closer to -1 or 1. This suits [saturation](guide.md#saturation).
 
 ```c
 // Rounds off the peaks of the input.
@@ -463,6 +513,8 @@ out[0] = tanh(in[0] * drive) * 0.5;
 
 ### `msToSamples`
 
+<!-- search: convert, conversion, time, milliseconds -->
+
 `msToSamples(ms)`
 
 How many samples a time in milliseconds takes. It is the same as `ms * samplerate / 1000`.
@@ -475,6 +527,8 @@ out[0] = in[0] * (count.read() >= msToSamples(500));
 ```
 
 ### `secToSamples`
+
+<!-- search: convert, conversion, time, seconds -->
 
 `secToSamples(sec)`
 
@@ -489,6 +543,8 @@ out[0] = in[0] * level.read();
 
 ### `samplesToMs`
 
+<!-- search: convert, conversion, time, milliseconds -->
+
 `samplesToMs(samples)`
 
 How many milliseconds a number of samples takes. It is the same as `samples * 1000 / samplerate`.
@@ -502,6 +558,8 @@ out[0] = in[0] * (wrap(samplesToMs(count.read()), 0, 500) < 250);
 
 ### `samplesToSec`
 
+<!-- search: convert, conversion, time, seconds -->
+
 `samplesToSec(samples)`
 
 How many seconds a number of samples takes. It is the same as `samples / samplerate`.
@@ -514,6 +572,8 @@ out[0] = in[0] / (1 + samplesToSec(count.read()));
 ```
 
 ### `hzToSamples`
+
+<!-- search: convert, conversion, frequency, period, wavelength -->
 
 `hzToSamples(hz)`
 
@@ -530,9 +590,11 @@ out[0] = (count.read() < 20) * 0.2;
 
 ### `hzToPhase`
 
+<!-- search: convert, conversion, frequency, increment, phasor, oscillator -->
+
 `hzToPhase(hz)`
 
-How far a phase from 0 to 1 moves with each sample at a frequency. It is the same as `hz / samplerate`.
+How far a phase moves per sample at a frequency. The phase goes from 0 to 1. It is the same as `hz / samplerate`.
 
 ```c
 // A square wave.
@@ -543,9 +605,11 @@ out[0] = phase.read() < 0.5 ? 0.1 : -0.1;
 
 ### `hzToRadians`
 
+<!-- search: convert, conversion, frequency, omega, cutoff -->
+
 `hzToRadians(hz)`
 
-How far an angle in radians moves with each sample at a frequency. It is the same as `2 * pi * hz / samplerate`.
+How far an angle moves per sample at a frequency. The angle is in radians. It is the same as `2 * pi * hz / samplerate`.
 
 ```c
 // Turns down the frequencies below 200 Hz.
@@ -562,9 +626,11 @@ Names that start with `create` stand for what happens once, when the patch start
 
 ### `createParam`
 
+<!-- search: parameter, slider, control, dropdown, choices, options, mid, step -->
+
 `createParam(minimum, maximum, default, { mid, step })` or `createParam({ choices, default })`
 
-Creates a [param](guide.md#params), a value that can be changed from outside while the patch plays.
+Creates a [param](guide.md#params), a value with a knob or a menu. It can be changed from outside while the patch plays.
 
 ```c
 const gain = createParam(0, 1, 0.5);
@@ -584,9 +650,11 @@ out[0] = in[0] * gain;
 
 ### `createZbuf`
 
+<!-- search: read, write, unit delay, z-1, history, state, feedback, static -->
+
 `createZbuf()` or `createZbuf(initial)`
 
-Creates a [zbuf](guide.md#zbufs), which keeps one value from each sample to the next.
+Creates a [zbuf](guide.md#zbufs), one sample of memory. It keeps a value from each sample to the next.
 
 ```c
 // Delays the input by one sample.
@@ -605,9 +673,11 @@ z.write(in[0]);
 
 ### `createDelay`
 
+<!-- search: read, write, delay line, buffer, echo, ring buffer, tap -->
+
 `createDelay(maximum)`
 
-Creates a [delay](guide.md#delays), which keeps the values of the latest samples.
+Creates a [delay](guide.md#delays), a memory of many samples. It keeps the latest values.
 
 ```c
 // Plays the input on the left, and 500 samples later on the right.
@@ -627,9 +697,11 @@ out[1] = late.read(500);
 
 ### `createTimer`
 
+<!-- search: read, restart, trigger, clock, counter, time -->
+
 `createTimer()`
 
-Creates a [timer](guide.md#timers), which counts the samples since a [trigger](guide.md#triggers).
+Creates a [timer](guide.md#timers), the time since a trigger. It counts the samples since its last [trigger](guide.md#triggers).
 
 ```c
 // Lets the input through for 100 ms, once per second.

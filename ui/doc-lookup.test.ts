@@ -67,6 +67,6 @@ test('tells where the name is', () => {
 })
 
 test('every name leads to its entry', async () => {
-  const html = renderMarkdown(await Bun.file(join(import.meta.dir, '../docs/reference.md')).text(), 'reference')
+  const { html } = renderMarkdown(await Bun.file(join(import.meta.dir, '../docs/reference.md')).text(), 'reference')
   for (const name of [...keywords, ...languageNames]) expect(html).toContain(`<h3 id="${getEntryId(name)}">`)
 })

@@ -1,28 +1,84 @@
 import { basename } from 'node:path'
-import { Marked } from 'marked'
+import { Marked, type Token, type Tokens } from 'marked'
 import type { Plugin } from 'vite'
+import type { DocHeading } from '../ui/doc-heading.ts'
+
+/** Can stand between a heading and its text. Pages that only show the markdown hide it. */
+const searchComment = /^<!-- search: (.*\S) -->$/
+
+/** The first sentence of a text, without the period or colon at its end. */
+const firstSentence = /^.*?(?=[.:](?:\s|$))/s
+
+export interface RenderedMarkdown {
+  html: string
+  headings: DocHeading[]
+}
 
 /**
- * Renders trusted markdown to HTML. Links to headings and to other markdown files
- * work as they do on GitHub, if all the pages are shown in the same document.
+ * Renders trusted markdown to HTML, and describes its headings. Links to headings and to other
+ * markdown files work as they do on GitHub, if all the pages are shown in the same document.
  * `page` is the name of the file without its extension.
  */
-export function renderMarkdown(source: string, page: string): string {
+export function renderMarkdown(source: string, page: string): RenderedMarkdown {
   const marked = new Marked({
     renderer: {
       heading({ tokens, depth, text }) {
-        // The title stands for the whole page.
-        const id = createId(page, depth === 1 ? '' : createAnchor(text))
-        return `<h${depth} id="${id}">${this.parser.parseInline(tokens)}</h${depth}>\n`
+        return `<h${depth} id="${createHeadingId(page, depth, text)}">${this.parser.parseInline(tokens)}</h${depth}>\n`
       },
     },
-    walkTokens(token) {
-      if (token.type !== 'link') return
-      const match = /^(?:([\w-]+)\.md)?(?:#(.*))?$/.exec(token.href)
-      if (match) token.href = `#${createId(match[1] ?? page, match[2] ?? '')}`
-    },
   })
-  return marked.parse(source, { async: false })
+  const tokens = marked.lexer(source)
+  marked.walkTokens(tokens, (token) => {
+    if (token.type !== 'link') return
+    const match = /^(?:([\w-]+)\.md)?(?:#(.*))?$/.exec(token.href)
+    if (match) token.href = `#${createId(match[1] ?? page, match[2] ?? '')}`
+  })
+  const headings = describeHeadings(tokens, page)
+  return { html: marked.parser(tokens.filter(({ type }) => type !== 'html')), headings }
+}
+
+function describeHeadings(tokens: readonly Token[], page: string): DocHeading[] {
+  const headings: DocHeading[] = []
+  let previous = ''
+  for (const token of tokens) {
+    if (token.type === 'space') continue
+    const heading = headings.at(-1)
+    if (token.type === 'heading') {
+      const { depth, text, tokens: title } = token as Tokens.Heading
+      headings.push({
+        id: createHeadingId(page, depth, text),
+        depth,
+        title: getText(title),
+        searchWords: [],
+        usages: [],
+        summary: '',
+      })
+    } else if (token.type === 'html') {
+      const words = searchComment.exec(token.raw.trim())?.[1]
+      if (!heading || previous !== 'heading' || words === undefined) {
+        throw new Error(`${page}.md: expected "<!-- search: ... -->" right after a heading, not ${token.raw.trim()}`)
+      }
+      heading.searchWords = words.split(', ')
+    } else if (token.type === 'paragraph' && heading?.summary === '') {
+      const parts = (token as Tokens.Paragraph).tokens
+      const text = getText(parts)
+      // Only how a name is written comes before the first sentence, in paragraphs that do not end like one.
+      if (/[.:]$/.test(text)) heading.summary = firstSentence.exec(text)![0]
+      else heading.usages.push(...parts.filter(({ type }) => type === 'codespan').map((part) => getText([part])))
+    }
+    previous = token.type
+  }
+  return headings
+}
+
+/** The text without any formatting. */
+function getText(tokens: readonly Token[]): string {
+  return tokens.map((token) => ('tokens' in token && token.tokens ? getText(token.tokens) : 'text' in token ? token.text : '')).join('')
+}
+
+/** The title stands for the whole page. */
+function createHeadingId(page: string, depth: number, text: string): string {
+  return createId(page, depth === 1 ? '' : createAnchor(text))
 }
 
 /** The id of a heading, kept apart from those of other pages and of the app. */
@@ -38,13 +94,17 @@ function createAnchor(heading: string): string {
     .replaceAll(' ', '-')
 }
 
-/** Makes importing a markdown file give its HTML. Rendering at build time keeps the renderer out of the app. */
+/** Makes importing a markdown file give its HTML and its headings. Rendering at build time keeps the renderer out of the app. */
 export function markdown(): Plugin {
   return {
     name: 'markdown',
     transform(source, id) {
       if (!id.endsWith('.md')) return
-      return { code: `export default ${JSON.stringify(renderMarkdown(source, basename(id, '.md')))}`, map: null }
+      const { html, headings } = renderMarkdown(source, basename(id, '.md'))
+      return {
+        code: `export default ${JSON.stringify(html)}\nexport const headings = ${JSON.stringify(headings)}`,
+        map: null,
+      }
     },
   }
 }
