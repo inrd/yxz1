@@ -197,8 +197,8 @@ describe('errors', () => {
     // Returning.
     ['fn f(x) { const y = x; } out[0] = f(1);', ['error 1:24 [}] "f" has to end with the value that it returns, as in "return 1;"']],
     ['fn f() {} out[0] = f();', ['error 1:9 [}] "f" has to end with the value that it returns, as in "return 1;"']],
-    ['fn f(x) { return x; let y = 1; return y; } out[0] = f(1);', ['error 1:11 [return x;] "return" can only be the last statement of a function, so nothing can follow it']],
-    ['return 1;', ['error 1:1 [return 1;] "return" can only be the last statement of a function']],
+    ['fn f(x) { return x; let y = 1; return y; } out[0] = f(1);', ['error 1:21 [let y = 1;] Nothing can follow "return", because the function ends there']],
+    ['return 1;', ['error 1:1 [return 1;] "return" can only stand in a function']],
     ['fn f(x) { const z = createZbuf(); z.write(x); return z; } out[0] = f(1);', ['error 1:54 [z] "z" is a zbuf, not a number. Its value is "z.read()"']],
     ['fn f(x) { return createZbuf(); } out[0] = f(1);', ['error 1:18 [createZbuf()] "createZbuf" has to be the whole value of a declaration, as in "const z = createZbuf();"']],
     // Calling.

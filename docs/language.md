@@ -560,6 +560,27 @@ out[0] = in[0] * 0.5 + echo(in[0], ms, 500) * 0.4;
 out[1] = in[1] * 0.5 + echo(in[1], ms * 2, 1000) * 0.4;
 ```
 
+### Returning early
+
+<!-- search: return, early exit, guard, if, else -->
+
+`return` can also stand in an [`if`](#running-only-one-side). If its condition holds, the function ends there:
+
+```c
+// Folds back what is beyond 1 and -1.
+fn fold(x) {
+  if (x > 1) return 2 - x;
+  if (x < -1) return -2 - x;
+  return x;
+}
+
+out[0] = fold(in[0] * 2) * 0.5;
+```
+
+What follows works like the `else` of that `if`. In the samples in which the function has ended before, it takes no time, and its [memory stands still](#memory-and-branches). A filter that should always go on therefore belongs above the first `return`.
+
+While the patch plays, only numbers can be chosen this way. If the condition is a [constant expression](#constant-expressions), such as one that asks for an [option](#options), each `return` can also give something else.
+
 ### What a function can use
 
 <!-- search: scope, globals -->

@@ -14,6 +14,7 @@ import { createObjectChecker } from './checker/objects'
 import { operations } from './checker/operations'
 import { createParamChecker, translateParam } from './checker/params'
 import { createReporter } from './checker/reporter'
+import { createReturnChecker } from './checker/returns'
 import { createStoreChecker } from './checker/stores'
 import { findUnusedNames } from './checker/unused-names'
 import { createValueTracker } from './checker/value-tracker'
@@ -70,6 +71,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
     callSpan: null,
     passes: [],
     branch: null,
+    returns: null,
     isLeftOut: false,
     builder: new PatchBuilder(),
     depth: 0,
@@ -88,9 +90,10 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
   const params = createParamChecker(reporter, tracker, objects, code)
   const stores = createStoreChecker(current, reporter, tracker, code)
   const growth = createGrowthChecker(diagnostics, current)
-  const functions = createFunctionChecker(program, diagnostics, current, reporter, tracker, names, growth, code)
+  const returns = createReturnChecker(current, reporter, tracker, code)
+  const branches = createBranchChecker(current, reporter, tracker, returns, code)
+  const functions = createFunctionChecker(program, diagnostics, current, tracker, names, growth, returns, branches, code)
   const loops = createLoopChecker(current, reporter, tracker, names, growth, code)
-  const branches = createBranchChecker(current, code)
   const calls = createCallChecker(current, reporter, tracker, names, objects, stores, functions, code)
   const { report, reportMismatch } = reporter
   const { findUnknown, requireNumber, createContent, combineConditions, combinePassConstants } = tracker
@@ -101,7 +104,8 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
   const { checkEquality, checkConditional } = conditions
   const { checkParam } = params
   const { checkZbuf, checkDelay, checkTimer, checkStoreRead } = stores
-  const { createFunction, checkMisplacedReturn } = functions
+  const { checkReturn } = returns
+  const { createFunction } = functions
   const { checkLoop } = loops
   const { checkIf } = branches
   const { checkCall, checkMemberCall, checkCallStatement, checkReceiver, checkValueCall, checkArguments } = calls
@@ -283,9 +287,11 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
       case 'function':
         return checkFunction(statement)
       case 'return':
-        return checkMisplacedReturn(statement)
+        checkReturn(statement)
+        break
       case 'if':
-        return checkIf(statement)
+        checkIf(statement)
+        break
       case 'loop':
         return checkLoop(statement)
       case 'assignment':

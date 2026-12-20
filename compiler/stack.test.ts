@@ -33,6 +33,9 @@ const sources: Record<string, (depth: number) => string> = {
     out[0] = f(f, 1);`,
   'branches in calls without end': (depth) => `const f = fn(self, x) { let y = 1; ${'if (x) '.repeat(depth)}y = self(self, x); return y; };
     out[0] = f(f, in[0]);`,
+  'early returns': (depth) => `fn f(x) { ${'if (x > 1) return 1; '.repeat(depth)}return x; } out[0] = f(in[0]);`,
+  'early returns in calls without end': (depth) => `const f = fn(self, x) { ${'if (x) return 1; '.repeat(depth)}return self(self, x); };
+    out[0] = f(f, in[0]);`,
   conditionals: (depth) => `out[0] = ${repeat('in[0] ? ', '1', ' : 1', depth)};`,
   functions: (depth) => `const a = ${repeat('fn() { const a = ', '1', '; return a; }', depth)};`,
   'short functions': (depth) => `const a = ${repeat('fn() => sin(', '1', ')', depth)};`,

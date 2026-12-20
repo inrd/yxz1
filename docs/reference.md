@@ -203,11 +203,11 @@ out[1] = saturate(in[1], 8);
 ```
 
 - It is called like a built-in function, with a value for every argument, and an object for [options](language.md#options) in braces. There can be any number of arguments, also none, as in `fn name() { ... }`.
-- The last statement in the braces has to be [`return`](#return).
+- The statements in the braces have to end with [`return`](#return), whatever the conditions in them are.
 - It has to be declared above the statements that call it, and only once. No variable of the patch can have the same name.
 - `=> value` is short for `{ return value; }`, for functions that need no other statements. Braces after the arrow are those of an [object](language.md#objects).
 - The arguments are numbers, [objects](language.md#objects-as-arguments), [symbols](language.md#symbols), [functions](language.md#functions-as-values) or [lists](language.md#lists). They can be used like variables declared with [`const`](#const), so they cannot be assigned. Each is computed once per sample, however often the function uses it.
-- A call with constant or [fixed](language.md#fixed-values) values is constant or fixed itself, unless the result depends on a `let` variable of the function or on what a zbuf, a delay or a timer reads.
+- A call with constant or [fixed](language.md#fixed-values) values is constant or fixed itself, unless the result depends on a `let` variable of the function or on what a zbuf, a delay or a timer reads. If it has a `return` in an [`if`](#if), this needs a condition that is constant.
 - Without a name, it is a value that can be [passed on](language.md#functions-without-a-name), and the statement that it is a part of ends with a semicolon as usual. Within a function, this is the only kind of `fn` there can be. To give it a name there, use `const`, as in `const double = fn(x) => x * 2;`.
 
 ### `return`
@@ -224,7 +224,10 @@ fn middle(a, b) {
 out[0] = middle(in[0], in[1]);
 ```
 
-- Every function has exactly one, as its last statement. To choose between two results, use [`?` and `:`](language.md#choosing-between-two-values) in the value.
+- Nothing can follow it in the same braces.
+- It can also stand in an [`if`](#if), and then [ends the function early](language.md#returning-early). Every way through the function has to end with one.
+- If the condition of that `if` is not a [constant expression](language.md#constant-expressions), each `return` of the function can only give a number.
+- A [loop](#for) cannot contain it.
 - The value is required. It is a number, an [object](language.md#objects) or a [list](language.md#lists) with several values, a [symbol](language.md#symbols) or a [function](language.md#functions-that-make-functions). A function cannot return a zbuf, a delay or a timer, only what it reads.
 
 ### `if`
@@ -244,7 +247,7 @@ if (isOn) out[0] = in[0];
 - A single statement needs no braces.
 - The condition is any number. 0 and `-0` do not hold, and everything else does.
 - While the condition does not hold, the statements take no time, and the memory that is created in them [stands still](language.md#memory-and-branches).
-- The statements can be any except for [`return`](#return) and the declaration of a named [`fn`](#fn). They also cannot create a [param](#createparam). The variables that they declare exist only there.
+- The statements can be any except for the declaration of a named [`fn`](#fn). They also cannot create a [param](#createparam). Within a function, they can end it with [`return`](#return). The variables that they declare exist only there.
 - If the condition is a [constant expression](language.md#constant-expressions), only the branch that runs gets into the patch. What the values make impossible in the other one is no error, such as an item that a list does not have.
 - It gives no value itself. To choose between two, use [`?` and `:`](language.md#choosing-between-two-values).
 - There is no `switch`. Write [`else if`](#else) for each further case.

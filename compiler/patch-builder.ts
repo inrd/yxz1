@@ -67,14 +67,18 @@ export class PatchBuilder {
     return this.delays.push({ type: 'sample', maximum }) - 1
   }
 
-  /** Makes a block for what `add` adds, and returns its statements. */
-  collect(add: () => void): IrStatement[] {
+  /** Starts a block for what is added from here on. Returns the one before, which `closeBlock` goes back to. */
+  openBlock(): Block {
     const outer = this.block
-    const block = createBlock()
-    this.block = block
-    add()
+    this.block = createBlock()
+    return outer
+  }
+
+  /** Returns the statements of the block. */
+  closeBlock(outer: Block): IrStatement[] {
+    const statements = finishBlock(this.block)
     this.block = outer
-    return finishBlock(block)
+    return statements
   }
 
   build(channels: IrPatch['channels'], params: IrPatch['params']): IrPatch {

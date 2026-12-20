@@ -71,7 +71,7 @@ function isEntryFor(place: Place, scope: Scope, { name, kind }: DocName): boolea
       if (place === 'header') return name === 'let' || name === 'const'
       if (place !== 'statement') return name === 'fn' && isValue(place)
       if (name === 'else') return canFollowElse(scope)
-      if (name === 'return') return scope.body === 'function'
+      if (name === 'return') return canReturn(scope)
       return name !== 'fn' || scope.body === null
     case 'channel':
       return !isInFunction(scope) && (name === 'out' ? place === 'statement' : isValue(place))
@@ -80,6 +80,11 @@ function isEntryFor(place: Place, scope: Scope, { name, kind }: DocName): boolea
     default:
       return name === curveName ? place === 'level' : isValue(place)
   }
+}
+
+/** Whether only branches are between a place and the function around it. */
+function canReturn(scope: Scope): boolean {
+  return scope.body === 'function' || (scope.body === 'branch' && canReturn(scope.parent!))
 }
 
 function isValue(place: Place): boolean {

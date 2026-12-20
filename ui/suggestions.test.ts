@@ -82,6 +82,8 @@ test('a statement starts with a keyword, an output, or what it can change', () =
 test('only a function has "return", and only the patch itself declares functions', () => {
   expect(listNames('fn f(x) { |')).toEqual(['let', 'const', 'return', 'if', 'for'])
   expect(listNames('for (let i = 0; i < 4; i++) { |')).toEqual(['out', 'let', 'const', 'if', 'for'])
+  for (const start of ['if (x) { |', 'if (x) |', 'if (x) { } else { if (x) { |']) expect(listNames(`fn f(x) { ${start}`)).toContain('return')
+  for (const start of ['for (const y of x) { |', 'for (const y of x) { if (y) { |']) expect(listNames(`fn f(x) { ${start}`)).not.toContain('return')
   expect(listNames('for (|')).toEqual(['let', 'const'])
 })
 

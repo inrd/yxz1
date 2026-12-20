@@ -1,11 +1,12 @@
 import type { Diagnostic, Span } from '../diagnostics'
 import { PatchBuilder } from '../patch-builder'
-import type { FunctionDeclaration, FunctionNode, Option, Program, ReturnStatement } from '../syntax'
+import type { FunctionDeclaration, FunctionNode, Option, Program } from '../syntax'
+import type { BranchChecker } from './branches'
 import type { CodeChecker, Place } from './context'
 import { findArgumentNames, findCalledNames, findDeclaredNames } from './declarations'
 import type { GrowthChecker } from './growth'
 import type { NameChecker } from './names'
-import type { Reporter } from './reporter'
+import { containsReturn, type ReturnChecker } from './returns'
 import type { ValueTracker } from './value-tracker'
 import {
   isNumber,
@@ -30,10 +31,11 @@ export function createFunctionChecker(
   program: Program,
   diagnostics: Diagnostic[],
   current: Place,
-  { report }: Reporter,
   { createUnknown, findUnknown, useMember, findKind, shareValue, settleValue }: ValueTracker,
   { checkNewName, findFunctionsAround }: NameChecker,
   { isTooLarge, reportDepth, reportCallGrowth }: GrowthChecker,
+  { createReturns, getResult, checkEnd }: ReturnChecker,
+  { checkStatements }: BranchChecker,
   { checkValue, checkStatement }: CodeChecker,
 ) {
   const functionDeclarations = new Map(
@@ -41,6 +43,7 @@ export function createFunctionChecker(
   )
   /** Every function, once it was checked by itself. */
   const checkedFunctions = new Map<FunctionNode, CheckedFunction>()
+  const earlyReturns = new Map<FunctionNode, boolean>()
   /** The functions whose bodies are being inserted, each called by the one before. */
   const insertions: PatchFunction[] = []
 
@@ -104,21 +107,32 @@ export function createFunctionChecker(
   }
 
   /** The value that the function returns. Null if there was an error. */
-  function checkBody({ name, body }: FunctionNode): Value | null {
-    const last = body.statements.at(-1)
-    for (const statement of body.statements) if (statement !== last) checkStatement(statement)
-    if (last?.kind === 'return') return checkValue(last.value)
-    if (last) checkStatement(last)
-    report(`${name === null ? 'A function' : `"${name}"`} has to end with the value that it returns, as in "return 1;"`, body.endSpan)
-    return null
+  function checkBody(declaration: FunctionNode): Value | null {
+    const { statements } = declaration.body
+    const last = statements.at(-1)
+    const { returns } = current
+    current.returns = createReturns()
+    let result: Value | null
+    if (last?.kind === 'return' && !hasEarlyReturn(declaration)) {
+      // Needs less of the stack, which matters for functions that call each other.
+      for (const statement of statements) if (statement !== last) checkStatement(statement)
+      result = checkValue(last.value)
+    } else {
+      checkStatements(statements)
+      checkEnd(declaration)
+      result = getResult(current.returns)
+    }
+    current.returns = returns
+    return result
   }
 
-  /** For a `return` anywhere else than at the end of a function. */
-  function checkMisplacedReturn({ value, span }: ReturnStatement): void {
-    if (current.scope.block === 'loop') report('A loop cannot contain "return", which can only be the last statement of a function', span)
-    else if (current.scope.block) report('An "if" cannot contain "return", which can only be the last statement of a function', span)
-    else report(`"return" can only be the last statement of a function${current.scope.declaration ? ', so nothing can follow it' : ''}`, span)
-    checkValue(value)
+  /** Whether a function has a `return` before its last statement. */
+  function hasEarlyReturn(declaration: FunctionNode): boolean {
+    const known = earlyReturns.get(declaration)
+    if (known !== undefined) return known
+    const result = declaration.body.statements.slice(0, -1).some(containsReturn)
+    earlyReturns.set(declaration, result)
+    return result
   }
 
   /** Translates the body of a function for one call, with the right values. Null if there was an error. */
@@ -197,5 +211,5 @@ export function createFunctionChecker(
     return false
   }
 
-  return { checkedFunctions, createFunction, checkMisplacedReturn, insertBody, findCaller }
+  return { checkedFunctions, createFunction, insertBody, findCaller }
 }

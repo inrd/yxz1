@@ -2,6 +2,7 @@ import type { Span } from '../diagnostics'
 import type { IrExpression } from '../ir'
 import { PatchBuilder } from '../patch-builder'
 import type { Expression, Loop, Statement } from '../syntax'
+import type { Returns } from './returns'
 import type { Scope, Value } from './values'
 
 /** One time that the body of a loop is written out. */
@@ -22,6 +23,10 @@ export interface Branch {
   parent: Branch | null
   /** What both sides of an `if` have in common, each time that it is translated. */
   choice: symbol
+  /** Whether the condition is known in each call, although it is not while a function is checked by itself. */
+  isUndecided: boolean
+  /** The branches with a `return` without which this one runs. Null if it has nothing to do with one. */
+  returned: ReadonlySet<Branch> | null
 }
 
 /**
@@ -39,6 +44,8 @@ export interface Place {
   passes: Pass[]
   /** The innermost branch that contains the current code. Null if it runs in every sample. */
   branch: Branch | null
+  /** Those of the innermost function. Null in the code of the patch. */
+  returns: Returns | null
   /**
    * Whether the code never runs, because the condition of an `if`, or that of a conditional in the
    * current pass, is known while compiling. What only its values make wrong is not reported.

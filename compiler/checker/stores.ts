@@ -4,7 +4,7 @@ import { choose, combine, createConstant, createUnary, type IrExpression, type S
 import { translateLerp } from '../language-functions'
 import { creators } from '../language-names'
 import type { Call, Expression, MethodCall } from '../syntax'
-import { excludeEachOther } from './branches'
+import { canFollow } from './branches'
 import type { CodeChecker, Place } from './context'
 import { getReadExample, writers } from './messages'
 import type { Reporter } from './reporter'
@@ -185,11 +185,11 @@ export function createStoreChecker(
 }
 
 /** Whether two statements that change the same store can run in the same sample. */
-function canBothHappen(a: StoreWrite, b: StoreWrite): boolean {
-  if (excludeEachOther(a.branch, b.branch)) return false
-  if (a.builder === b.builder) return true
+function canBothHappen(write: StoreWrite, next: StoreWrite): boolean {
+  if (!canFollow(write.branch, next.branch)) return false
+  if (write.builder === next.builder) return true
   // The same statement is only translated anew in another pass, or was in none so far.
-  return a.call !== b.call && !a.isLeftOut && !b.isLeftOut
+  return write.call !== next.call && !write.isLeftOut && !next.isLeftOut
 }
 
 /** What a store is given if no branch writes it: a zbuf keeps its value, a delay gets silence, and the condition of a timer does not hold. */
