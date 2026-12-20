@@ -47,6 +47,10 @@ test('reads operators as one token each, without spaces around them too', () => 
   expect(lex('= = < = => =< ===').tokens.map(({ text }) => text)).toEqual(['=', '=', '<', '=', '=', '>', '=', '<', '==', '=', ''])
 })
 
+test('suggests wrap for a percent sign', () => {
+  expect(lex('a % b').errors).toEqual(['error 1:3 [%] There is no "%". Write "wrap(a, 0, b)" instead'])
+})
+
 test('does not know a single ampersand or bar', () => {
   expect(lex('a & b | c').errors).toEqual([
     'error 1:3 [&] Unexpected character "&"',
@@ -89,11 +93,11 @@ test('rejects numbers that f64 cannot hold', () => {
 })
 
 test('reports every unexpected character and goes on', () => {
-  const { tokens, errors } = lex('a #\n 🎵 % b')
+  const { tokens, errors } = lex('a #\n 🎵 @ b')
   expect(errors).toEqual([
     'error 1:3 [#] Unexpected character "#"',
     'error 2:2 [🎵] Unexpected character "🎵"',
-    'error 2:5 [%] Unexpected character "%"',
+    'error 2:5 [@] Unexpected character "@"',
   ])
   expect(tokens.map(({ text }) => text)).toEqual(['a', 'b', ''])
 })

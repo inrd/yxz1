@@ -215,6 +215,7 @@ out[0] = wrap(in[0] * drive, -0.5, 0.5);
 - `maximum` itself becomes `minimum`: `wrap(4, 1, 4)` is `1`.
 - A value within the range stays as it is. One that is moved can end up past an end of the range by a rounding error.
 - `wrap(x, 0, 1)` is the same as [`fract(x)`](#fract).
+- `wrap(x, 0, n)` is the modulo, for which there is no `%`. Unlike `%` in C, it also brings negative values into the range: `wrap(-1, 0, 4)` is `3`.
 - The limits can be different for every sample. If they are equal, the result is NaN, which [mutes the sound](guide.md#loud-output) if it reaches an output.
 
 ### `lerp`

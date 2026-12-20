@@ -45,7 +45,8 @@ export function tokenize(source: string, diagnostics: Diagnostic[]): Token[] {
     } else if (invalidNumber !== undefined) {
       diagnostics.push(createError(`Invalid number "${text}"`, span))
     } else if (unexpected !== undefined) {
-      diagnostics.push(createError(`Unexpected character "${text}"`, span))
+      const message = text === '%' ? 'There is no "%". Write "wrap(a, 0, b)" instead' : `Unexpected character "${text}"`
+      diagnostics.push(createError(message, span))
     }
   }
   // Right after the last token, where something is missing if the source ends too early.
