@@ -43,7 +43,7 @@ test('describes a name', () => {
   expect(index.names.find(({ name }) => name === 'createZbuf')).toMatchObject({
     id: 'doc-reference-createzbuf',
     kind: 'creator',
-    group: 'Params and memory',
+    group: 'Creators',
     usages: ['createZbuf()', 'createZbuf(initial)'],
     description: 'Creates a zbuf, one sample of memory',
   })

@@ -44,7 +44,9 @@ out[1] = in[0] * 0.5;
 - An output that is never assigned is silent if the patch uses a higher one.
 - Full scale is the range from `-1` to `1`. Beyond it, the output is [protected](app.md#loud-output).
 
-## Params and memory
+## Creators
+
+<!-- search: params and memory -->
 
 Names that start with `create` stand for what happens once, when the patch starts, and not on every sample. They can only be the whole value of a `const` or `let`, not a part of an expression. What they create cannot be assigned again, not even if it is declared with `let`.
 
@@ -350,9 +352,11 @@ for (let i = 1; i <= 5; i += 2) out[0] += sin(mono * i * pi) * 0.3 / i;
 - `of` is not taken by the language and can still be the name of a variable.
 - A loop always goes through all of its passes. There is no `break` or `continue`, and no `while`.
 
-## Times and frequencies
+## Time
 
-The names with `To` are conversions, which are [functions](language.md#built-in-functions) that convert between [times](language.md#times), [frequencies](language.md#frequencies) and samples, at the [`samplerate`](#samplerate) of the patch. They do not round: 1 ms at 44100 Hz is 44.1 samples. Like `samplerate`, they are not [constant expressions](language.md#constant-expressions).
+<!-- search: times and frequencies, conversions, units -->
+
+The names with `To` are conversions, which are [functions](language.md#built-in-functions) that convert [times](language.md#times) and [frequencies](language.md#frequencies) to samples and back, at the [`samplerate`](#samplerate) of the patch. They do not round: 1 ms at 44100 Hz is 44.1 samples. Like `samplerate`, they are not [constant expressions](language.md#constant-expressions).
 
 ### `samplerate`
 
@@ -430,6 +434,10 @@ const count = createZbuf();
 count.write(count.read() + 1);
 out[0] = in[0] / (1 + samplesToSec(count.read()));
 ```
+
+## Frequency
+
+<!-- search: times and frequencies, conversions, pitch -->
 
 ### `hzToSamples`
 
@@ -532,7 +540,9 @@ out[0] = in[0] / pi;
 
 - It is a [constant expression](language.md#constant-expressions).
 
-## Mixing and envelopes
+## Transitions
+
+<!-- search: mixing and envelopes -->
 
 ### `lerp`
 
@@ -686,7 +696,22 @@ out[0] = wrap(in[0] * drive, -0.5, 0.5);
 - `wrap(x, 0, n)` is the modulo, for which there is no `%`. Unlike `%` in C, it also brings negative values into the range: `wrap(-1, 0, 4)` is `3`.
 - The limits can be different for every sample. If they are equal, the result is NaN, which [mutes the sound](app.md#loud-output) if it reaches an output.
 
-## Rounding and signs
+### `abs`
+
+<!-- search: absolute, fabs, rectify, rectifier, magnitude -->
+
+`abs(x)`
+
+The absolute value of `x`. This is `x` without its sign.
+
+```c
+// Folds the lower half of the wave up.
+out[0] = abs(in[0]);
+```
+
+## Rounding
+
+<!-- search: rounding and signs -->
 
 ### `floor`
 
@@ -722,20 +747,9 @@ out[0] = (phase.read() - 0.5) * 0.3;
 - It counts up from the next lower whole number, also for negative numbers: `fract(-0.25)` is `0.75`. The phase of an [oscillator](recipes.md#sine) therefore stays in its range even with a negative frequency.
 - The result is below 1, except that rounding makes it exactly 1 if `x` is negative and extremely close to 0.
 
-### `abs`
+## Powers
 
-<!-- search: absolute, fabs, rectify, rectifier, magnitude -->
-
-`abs(x)`
-
-The absolute value of `x`. This is `x` without its sign.
-
-```c
-// Folds the lower half of the wave up.
-out[0] = abs(in[0]);
-```
-
-## Powers and logarithms
+<!-- search: powers and logarithms -->
 
 ### `pow`
 

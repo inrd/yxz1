@@ -818,8 +818,8 @@ input[type='checkbox'] {
 /* Docs */
 
 #docs:has(.toggle[aria-expanded='true']) {
-  /* Enough for the whole index in a window of 1280x800. The rest is what the plots need at least. */
-  height: min(60%, 100% - 200px - var(--gap));
+  /* Enough for the whole index in a window of 1280x800, and almost two more rows. The rest is what the plots need at least. */
+  height: min(64%, 100% - 200px - var(--gap));
   min-height: 240px;
 }
 
@@ -923,7 +923,7 @@ input[type='checkbox'] {
 
 .doc-index h3 {
   margin: 0;
-  padding: 0 0 0 8px;
+  padding: 0 4px 0 8px;
   color: var(--text-dim);
   font-size: 12px;
   font-weight: normal;

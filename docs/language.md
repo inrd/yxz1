@@ -151,7 +151,7 @@ out[0] = sqrt(abs(in[0])) * 0.5;
 out[1] = floor(in[1] * 10 + 0.5) / 10;
 ```
 
-[`abs`](reference.md#abs) and [`sqrt`](reference.md#sqrt) take one value. Others take more, such as [`min`](reference.md#min) with two and [`clamp`](reference.md#clamp) with three. The reference describes all of them, sorted by what they are for: [times and frequencies](reference.md#times-and-frequencies), [waves](reference.md#waves), [mixing and envelopes](reference.md#mixing-and-envelopes), [limits](reference.md#limits), [rounding and signs](reference.md#rounding-and-signs), and [powers and logarithms](reference.md#powers-and-logarithms).
+[`abs`](reference.md#abs) and [`sqrt`](reference.md#sqrt) take one value. Others take more, such as [`min`](reference.md#min) with two and [`clamp`](reference.md#clamp) with three. The reference describes all of them, sorted by what they are for: [time](reference.md#time), [frequency](reference.md#frequency), [waves](reference.md#waves), [transitions](reference.md#transitions), [limits](reference.md#limits), [rounding](reference.md#rounding) and [powers](reference.md#powers).
 
 A call on its own, such as `abs(in[0]);`, would have no effect, and is an error.
 
@@ -418,7 +418,7 @@ As always, what is written arrives on the next sample. Only [one statement](refe
 
 <!-- search: milliseconds, seconds, sample rate, fade -->
 
-A patch runs once per sample, so it measures time in samples. How long a sample takes depends on the [sample rate](reference.md#samplerate), which is not the same on every device. [Conversions](reference.md#times-and-frequencies) such as [`msToSamples`](reference.md#mstosamples) let a patch use milliseconds or seconds instead, which last equally long at any sample rate:
+A patch runs once per sample, so it measures time in samples. How long a sample takes depends on the [sample rate](reference.md#samplerate), which is not the same on every device. [Conversions](reference.md#time) such as [`msToSamples`](reference.md#mstosamples) let a patch use milliseconds or seconds instead, which last equally long at any sample rate:
 
 ```c
 // Fades the input in.
@@ -1053,10 +1053,10 @@ out[LEFT] = in[RIGHT];
 out[LEFT + 1] = in[RIGHT];
 ```
 
-Not constant are inputs, variables declared with `let`, [params](#params), what a [zbuf](#zbufs), a [delay](#delays) or a [timer](#timers) reads, [`samplerate`](reference.md#samplerate) and the [conversions](reference.md#times-and-frequencies), which use it. Neither is a `const` that depends on an input, a param, a zbuf, a delay, a timer, `samplerate` or on a `let` variable, like `quiet` [above](#variables).
+Not constant are inputs, variables declared with `let`, [params](#params), what a [zbuf](#zbufs), a [delay](#delays) or a [timer](#timers) reads, [`samplerate`](reference.md#samplerate) and the [conversions](reference.md#time), which use it. Neither is a `const` that depends on an input, a param, a zbuf, a delay, a timer, `samplerate` or on a `let` variable, like `quiet` [above](#variables).
 
 ### Fixed values
 
-The maximum of a [delay](#delays) does not have to be constant, only fixed once the patch starts. So it can also depend on [`samplerate`](reference.md#samplerate) and the [conversions](reference.md#times-and-frequencies), directly or through a `const` that is computed from nothing else, like `step` in the [ping-pong echo](recipes.md#ping-pong-echo). Everything else that is not constant is not fixed either.
+The maximum of a [delay](#delays) does not have to be constant, only fixed once the patch starts. So it can also depend on [`samplerate`](reference.md#samplerate) and the [conversions](reference.md#time), directly or through a `const` that is computed from nothing else, like `step` in the [ping-pong echo](recipes.md#ping-pong-echo). Everything else that is not constant is not fixed either.
 
 The compiler does not know the sample rate, so it cannot tell whether such a maximum is too long. That shows when the patch [starts](app.md#errors-and-warnings).
