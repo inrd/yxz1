@@ -53,9 +53,19 @@ export type IrExpression =
    * infinities and NaN included. Keeps feedback from decaying into denormals, which are slow.
    */
   | { kind: 'flush'; type: IrType; operand: IrExpression }
+  | { kind: IrUnaryOperation; type: IrType; operand: IrExpression }
+  | { kind: IrBinaryOperation; type: IrType; left: IrExpression; right: IrExpression }
+
+/** All exact or correctly rounded, so that every backend gives the same result. NaN gives NaN. */
+export type IrUnaryOperation =
   /** Flips the sign, even of zero, unlike a subtraction from zero. */
-  | { kind: 'negate'; type: IrType; operand: IrExpression }
-  | { kind: IrOperation; type: IrType; left: IrExpression; right: IrExpression }
+  | 'negate'
+  /** Clears the sign, even of zero. */
+  | 'absolute'
+  /** NaN below zero. -0 stays as it is. */
+  | 'squareRoot'
+  /** Rounds down, towards negative infinity. Infinities and -0 stay as they are. */
+  | 'floor'
 
 /** IEEE arithmetic: dividing by zero gives an infinity or NaN. */
-export type IrOperation = 'add' | 'subtract' | 'multiply' | 'divide'
+export type IrBinaryOperation = 'add' | 'subtract' | 'multiply' | 'divide'

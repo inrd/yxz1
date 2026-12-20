@@ -65,6 +65,22 @@ describe('a compiled patch', () => {
     ])
   })
 
+  test('computes abs, sqrt and floor', () => {
+    expect(run('out[0] = abs(in[0]); out[1] = sqrt(in[0]); out[2] = floor(in[0] * 3); out[3] = -sqrt(abs(in[1])) * 2;')).toEqual([
+      Array.from(left, (sample) => Math.abs(sample)),
+      Array.from(left, (sample) => Math.sqrt(sample)),
+      Array.from(left, (sample) => Math.floor(sample * 3)),
+      Array.from(right, (sample) => -Math.sqrt(Math.abs(sample)) * 2),
+    ])
+    expect(run('out[0] = abs(-0); out[1] = sqrt(-0); out[2] = floor(-0.0); out[3] = sqrt(-1); out[4] = floor(-1 / 0);')).toEqual([
+      constant(0),
+      constant(-0),
+      constant(-0),
+      constant(NaN),
+      constant(-Infinity),
+    ])
+  })
+
   test('recomputes variables on every sample', () => {
     expect(run('let a = in[0] * 2;\nlet b = a + 1;\na = a * b;\nout[0] = a;\na = 0;\nout[1] = b - a;')).toEqual([
       Array.from(left, (sample) => sample * 2 * (sample * 2 + 1)),
@@ -81,6 +97,9 @@ describe('a compiled patch', () => {
 
   test('gives constants the value they would have when computed on every sample', () => {
     const expressions = ['-0', '1 / -0', '0 / 0', '0.1 + 0.2', '1 / 3 * 3 - 1', '-1 * 0', '1e308 * 10', '5e-324 / 2']
+    for (const name of ['abs', 'sqrt', 'floor']) {
+      for (const value of ['2.5', '-2.5', '-0', '1 / 0', '-1 / 0', '0 / 0']) expressions.push(`${name}(${value})`)
+    }
     for (const expression of expressions) {
       const computed = run(`out[0] = ${expression};`)
       expect(run(`const a = ${expression}; out[0] = a;`)).toEqual(computed)
@@ -509,7 +528,7 @@ describe('errors', () => {
   })
 
   test('never throw, whatever the source', () => {
-    const pieces = ['out', 'in', '[', ']', '0', '31', '1e999', '=', '*', '+', '-', '/', '(', ')', ',', 'let', 'const', 'a', 'pi', 'samplerate', 'createParam', 'createParam(0, 1, 0)', 'createZbuf', 'createZbuf()', 'createZbuf(1)', '.', 'a.read()', 'a.write(', ';', '\n', '//', '\ud800', '🎵', ' ']
+    const pieces = ['out', 'in', '[', ']', '0', '31', '1e999', '=', '*', '+', '-', '/', '(', ')', ',', 'let', 'const', 'a', 'pi', 'samplerate', 'createParam', 'createParam(0, 1, 0)', 'createZbuf', 'createZbuf()', 'createZbuf(1)', 'abs', 'abs(', 'floor(1.5)', '.', 'a.read()', 'a.write(', ';', '\n', '//', '\ud800', '🎵', ' ']
     let seed = 1
     for (let i = 0; i < 20000; i++) {
       let source = ''

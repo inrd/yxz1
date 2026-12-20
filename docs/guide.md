@@ -68,6 +68,18 @@ Division always keeps the fraction, so `1 / 2` is `0.5`. Dividing by zero is not
 
 A statement can have up to 1000 operators, counting minus signs and pairs of parentheses or brackets.
 
+## Functions
+
+A function computes a value from the one in its parentheses. [`abs`](reference.md#abs), [`sqrt`](reference.md#sqrt) and [`floor`](reference.md#floor) are available. A call is a value itself, so it can be a part of an expression, or stand inside another call:
+
+```c
+// The root of the input without its sign on the left, and the input rounded to steps of 0.1 on the right.
+out[0] = sqrt(abs(in[0])) * 0.5;
+out[1] = floor(in[1] * 10 + 0.5) / 10;
+```
+
+A call on its own, such as `abs(in[0]);`, would have no effect, and is an error.
+
 ## Variables
 
 A variable holds a value under a name. [`let`](reference.md#let) declares one that further statements can assign again:
@@ -213,9 +225,28 @@ out[0] = y;
 
 At the cutoff, the output is about 3 dB quieter than the input, and above it the level falls by about 6 dB per octave. Close to half the sample rate the curve deviates from this: with the cutoff at 20000 and a sample rate of 48000, the output is 4.7 dB quieter there, and higher frequencies fall off less.
 
+### A triangle oscillator
+
+This patch makes a sound of its own, without using the input:
+
+```c
+const frequency = createParam(20, 2000, 220);
+const phase = createZbuf();
+
+const next = phase.read() + frequency / samplerate;
+phase.write(next - floor(next));
+
+const triangle = 1 - 4 * abs(phase.read() - 0.5);
+out[0] = triangle * 0.3;
+```
+
+- `phase` tells how much of the current period is over, from 0 to 1. Each sample, it moves on by `frequency / samplerate`, the part of a period that a sample takes.
+- `next - floor(next)` is what `next` has after the decimal point. It takes `phase` back to the start when a period is complete.
+- `abs(phase.read() - 0.5)` is the distance to the middle of the period, which falls from 0.5 to 0 and rises again. The rest of the line stretches it to the range from -1 to 1.
+
 ## Constant expressions
 
-A constant expression consists only of numbers, `pi`, operators, parentheses and names declared with `const` whose own value is a constant expression. The compiler computes it once, with the same result as if the patch did.
+A constant expression consists only of numbers, `pi`, operators, parentheses, calls of [functions](#functions) and names declared with `const` whose own value is a constant expression. What a function is called with has to be constant too. The compiler computes it once, with the same result as if the patch did.
 
 One is required where a value has to be known before the patch starts: for channels, for the values that [`createParam`](reference.md#createparam) takes and for the initial value of a zbuf. Here, they give the channels names:
 

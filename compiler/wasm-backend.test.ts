@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { WasmPatch } from '../engine/patch'
 import type { PatchExports } from '../runtime/abi'
-import type { IrExpression, IrOperation, IrPatch } from './ir'
+import type { IrBinaryOperation, IrExpression, IrPatch, IrUnaryOperation } from './ir'
 import { generateWasm } from './wasm-backend'
 import { encodeSigned, encodeUnsigned } from './wasm-format'
 
@@ -9,14 +9,19 @@ const blockSize = 128
 
 const constant = (value: number): IrExpression => ({ kind: 'constant', type: 'sample', value })
 const input = (channel: number): IrExpression => ({ kind: 'input', type: 'sample', channel })
-const operation = (kind: IrOperation, left: IrExpression, right: IrExpression): IrExpression => ({
+const operation = (kind: IrBinaryOperation, left: IrExpression, right: IrExpression): IrExpression => ({
   kind,
   type: 'sample',
   left,
   right,
 })
 
+const unary = (kind: IrUnaryOperation, operand: IrExpression): IrExpression => ({ kind, type: 'sample', operand })
+
 const flush = (operand: IrExpression): IrExpression => ({ kind: 'flush', type: 'sample', operand })
+
+/** Where operations are easy to get wrong. */
+const specialValues = [0, -0, 0.5, -0.5, 1.5, -1.5, 2, 5e-324, -5e-324, 1e300, Infinity, -Infinity, NaN]
 
 /** A patch that sets its outputs to these values, in order. */
 function createPatch(inputs: number, values: IrExpression[]): IrPatch {
@@ -29,6 +34,10 @@ function createPatch(inputs: number, values: IrExpression[]): IrPatch {
   }
 }
 
+function createUnaryPatch(kind: IrUnaryOperation): IrPatch {
+  return createPatch(1, [input(0), ...specialValues.map(constant)].map((operand) => unary(kind, operand)))
+}
+
 const patches = {
   empty: createPatch(0, []),
   stereo: createPatch(2, [operation('multiply', input(0), constant(-0.3)), operation('multiply', input(1), input(0))]),
@@ -39,10 +48,10 @@ const patches = {
     operation('divide', input(0), constant(0)),
     operation('divide', constant(0), constant(0)),
   ]),
-  negation: createPatch(1, [
-    { kind: 'negate', type: 'sample', operand: input(0) },
-    { kind: 'negate', type: 'sample', operand: constant(0) },
-  ]),
+  negate: createUnaryPatch('negate'),
+  absolute: createUnaryPatch('absolute'),
+  squareRoot: createUnaryPatch('squareRoot'),
+  floor: createUnaryPatch('floor'),
   flush: createPatch(1, [
     flush(input(0)),
     ...[1e-31, -1e-31, -0, 5e-324, 1e-30, -1e-30, 9.99e-31, Infinity, -Infinity, NaN].map((value) => flush(constant(value))),
@@ -109,6 +118,12 @@ describe.each(Object.entries(patches))('%s patch', (_, patch) => {
         }
         case 'negate':
           return -evaluate(expression.operand, i)
+        case 'absolute':
+          return Math.abs(evaluate(expression.operand, i))
+        case 'squareRoot':
+          return Math.sqrt(evaluate(expression.operand, i))
+        case 'floor':
+          return Math.floor(evaluate(expression.operand, i))
         case 'add':
           return evaluate(expression.left, i) + evaluate(expression.right, i)
         case 'subtract':

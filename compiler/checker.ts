@@ -1,7 +1,7 @@
 import type { ParamInfo } from '../runtime/abi'
 import { evaluateConstant } from './constants'
 import { createError, createWarning, hasErrors, type Diagnostic, type Span } from './diagnostics'
-import type { IrExpression, IrPatch, IrState, IrStatement, IrType } from './ir'
+import type { IrExpression, IrPatch, IrState, IrStatement, IrType, IrUnaryOperation } from './ir'
 import type { Assignment, Call, Declaration, Expression, MethodCall, Program, Reference, Statement } from './syntax'
 
 /** As many as Web Audio guarantees for a connection. */
@@ -19,6 +19,21 @@ const languageValues = new Map<string, IrExpression>([
   ['samplerate', { kind: 'sampleRate', type: 'sample' }],
 ])
 
+/** What computes a value from others. */
+interface LanguageFunction {
+  /** How many values it takes. */
+  count: 1
+  example: string
+  /** Translates a call with that many values. */
+  translate: (values: IrExpression[]) => IrExpression
+}
+
+const languageFunctions = new Map<string, LanguageFunction>([
+  ['abs', createUnaryFunction('absolute', 'abs(in[0])')],
+  ['sqrt', createUnaryFunction('squareRoot', 'sqrt(in[0])')],
+  ['floor', createUnaryFunction('floor', 'floor(in[0])')],
+])
+
 /** What creates something when the patch starts, with an example of each. */
 const creators = new Map([
   ['createParam', 'const gain = createParam(0, 1, 0.5);'],
@@ -26,7 +41,13 @@ const creators = new Map([
 ])
 
 /** The names that a patch cannot declare. */
-export const languageNames: ReadonlySet<string> = new Set(['in', 'out', ...creators.keys(), ...languageValues.keys()])
+export const languageNames: ReadonlySet<string> = new Set([
+  'in',
+  'out',
+  ...creators.keys(),
+  ...languageValues.keys(),
+  ...languageFunctions.keys(),
+])
 
 type NumberContent = Extract<IrExpression, { kind: 'constant' | 'param' | 'local' }>
 
@@ -281,7 +302,25 @@ export function check(program: Program, diagnostics: Diagnostic[]): IrPatch {
     }
   }
 
-  function checkCall({ name, args, span }: Call): null {
+  /** A call that is used as a value. Null if there was an error. */
+  function checkCall(call: Call): IrExpression | null {
+    const languageFunction = languageFunctions.get(call.name)
+    if (languageFunction) return checkFunctionCall(call, languageFunction)
+    reportCall(call)
+    call.args.forEach(checkExpression)
+    return null
+  }
+
+  /** Null if there was an error. */
+  function checkFunctionCall({ name, args, span }: Call, { count, example, translate }: LanguageFunction): IrExpression | null {
+    const hasRightCount = args.length === count
+    if (!hasRightCount) report(`"${name}" takes one value, as in "${example}"`, span)
+    const values = args.map(checkExpression)
+    return hasRightCount && values.every((value) => value !== null) ? translate(values) : null
+  }
+
+  /** Reports a call of something that is not a function. */
+  function reportCall({ name, span }: Call): void {
     const example = creators.get(name)
     if (example) {
       report(`"${name}" has to be the whole value of a declaration, as in "${example}"`, span)
@@ -289,8 +328,6 @@ export function check(program: Program, diagnostics: Diagnostic[]): IrPatch {
       const known = languageNames.has(name) || declaredNames.has(name)
       report(known ? `"${name}" is not a function` : `Unknown function "${name}"`, span)
     }
-    args.forEach(checkExpression)
-    return null
   }
 
   /** A method call that is used as a value. Null if there was an error. */
@@ -311,7 +348,13 @@ export function check(program: Program, diagnostics: Diagnostic[]): IrPatch {
 
   function checkCallStatement(call: Call | MethodCall): void {
     if (call.kind === 'call') {
-      checkCall(call)
+      const languageFunction = languageFunctions.get(call.name)
+      if (languageFunction) {
+        report(`"${call.name}" has no effect as a statement, only as a value, as in "out[0] = ${languageFunction.example};"`, call.span)
+      } else {
+        reportCall(call)
+      }
+      call.args.forEach(checkExpression)
       return
     }
     const { method, args, span } = call
@@ -374,7 +417,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): IrPatch {
 
   function checkRead(reference: Reference): IrExpression | null {
     readNames.add(reference.name)
-    const example = creators.get(reference.name)
+    const example = creators.get(reference.name) ?? languageFunctions.get(reference.name)?.example
     if (example) {
       report(`"${reference.name}" has to be called, as in "${example}"`, reference.span)
       return null
@@ -426,6 +469,10 @@ export function check(program: Program, diagnostics: Diagnostic[]): IrPatch {
   }
   body.push(...stateUpdates)
   return { channels, params, body, locals, states }
+}
+
+function createUnaryFunction(kind: IrUnaryOperation, example: string): LanguageFunction {
+  return { count: 1, example, translate: ([operand]) => ({ kind, type: 'sample', operand: operand! }) }
 }
 
 const silence: IrExpression = { kind: 'constant', type: 'sample', value: 0 }

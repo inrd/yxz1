@@ -98,6 +98,50 @@ level.write(level.read() * (1 - 5 / samplerate));
 - It is often 44100 or 48000, depending on the audio device, and never changes while a patch runs.
 - It is not a [constant expression](guide.md#constant-expressions), because it is only known when the patch starts.
 
+## Functions
+
+[Functions](guide.md#functions) compute a value from others.
+
+### `abs`
+
+`abs(x)`
+
+The absolute value of `x`, which is `x` without its sign.
+
+```c
+// Folds the lower half of the wave up.
+out[0] = abs(in[0]);
+```
+
+### `sqrt`
+
+`sqrt(x)`
+
+The square root of `x`.
+
+```c
+// Moves the input between left and right, with the same total power everywhere.
+const position = createParam(0, 1, 0.5);
+out[0] = in[0] * sqrt(1 - position);
+out[1] = in[0] * sqrt(position);
+```
+
+- If `x` is less than 0, the result is NaN, which [mutes the sound](guide.md#loud-output) if it reaches an output.
+
+### `floor`
+
+`floor(x)`
+
+The greatest whole number that is not above `x`.
+
+```c
+// Rounds the input down to steps of 0.1.
+out[0] = floor(in[0] * 10) / 10;
+```
+
+- Negative numbers are rounded down as well, away from 0: `floor(-1.5)` is `-2`.
+- If `x` is not negative, `x - floor(x)` is its fraction, at least 0 and below 1. This keeps the phase of an [oscillator](guide.md#a-triangle-oscillator) in its range.
+
 ## Creators
 
 Names that start with `create` stand for what happens once, when the patch starts, and not on every sample. They can only be the whole value of a `const` or `let`, not a part of an expression. What they create cannot be assigned again, not even if it is declared with `let`.

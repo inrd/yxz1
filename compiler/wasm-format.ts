@@ -33,6 +33,8 @@ export const opcode = {
   i32Mul: 0x6c,
   f64Abs: 0x99,
   f64Neg: 0x9a,
+  f64Floor: 0x9c,
+  f64Sqrt: 0x9f,
   f64Add: 0xa0,
   f64Sub: 0xa1,
   f64Mul: 0xa2,

@@ -26,6 +26,8 @@ const types = {
     store: opcode.f64Store,
     negate: opcode.f64Neg,
     absolute: opcode.f64Abs,
+    squareRoot: opcode.f64Sqrt,
+    floor: opcode.f64Floor,
     add: opcode.f64Add,
     subtract: opcode.f64Sub,
     multiply: opcode.f64Mul,
@@ -192,8 +194,11 @@ function generateExpression(expression: IrExpression, globals: Globals, code: nu
       code.push(...type.encodeConstant(flushThreshold), type.lessThan, opcode.select)
       break
     case 'negate':
+    case 'absolute':
+    case 'squareRoot':
+    case 'floor':
       generateExpression(expression.operand, globals, code)
-      code.push(type.negate)
+      code.push(type[expression.kind])
       break
     case 'add':
     case 'subtract':

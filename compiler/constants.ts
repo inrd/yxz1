@@ -1,4 +1,4 @@
-import { flushThreshold, type IrExpression, type IrOperation } from './ir'
+import { flushThreshold, type IrBinaryOperation, type IrExpression, type IrUnaryOperation } from './ir'
 
 /**
  * The value of a constant expression, or null if the expression is not constant.
@@ -14,9 +14,12 @@ export function evaluateConstant(expression: IrExpression): number | null {
     case 'local':
     case 'state':
       return null
-    case 'negate': {
+    case 'negate':
+    case 'absolute':
+    case 'squareRoot':
+    case 'floor': {
       const operand = evaluateConstant(expression.operand)
-      return operand === null ? null : -operand
+      return operand === null ? null : unaryOperations[expression.kind](operand)
     }
     case 'flush': {
       const operand = evaluateConstant(expression.operand)
@@ -29,12 +32,19 @@ export function evaluateConstant(expression: IrExpression): number | null {
       const left = evaluateConstant(expression.left)
       const right = evaluateConstant(expression.right)
       if (left === null || right === null) return null
-      return operations[expression.kind](left, right)
+      return binaryOperations[expression.kind](left, right)
     }
   }
 }
 
-const operations: Record<IrOperation, (left: number, right: number) => number> = {
+const unaryOperations: Record<IrUnaryOperation, (operand: number) => number> = {
+  negate: (operand) => -operand,
+  absolute: Math.abs,
+  squareRoot: Math.sqrt,
+  floor: Math.floor,
+}
+
+const binaryOperations: Record<IrBinaryOperation, (left: number, right: number) => number> = {
   add: (left, right) => left + right,
   subtract: (left, right) => left - right,
   multiply: (left, right) => left * right,

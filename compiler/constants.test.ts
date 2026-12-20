@@ -1,10 +1,11 @@
 import { expect, test } from 'bun:test'
 import { evaluateConstant } from './constants'
-import type { IrExpression, IrOperation } from './ir'
+import type { IrBinaryOperation, IrExpression, IrUnaryOperation } from './ir'
 
 const constant = (value: number): IrExpression => ({ kind: 'constant', type: 'sample', value })
-const negate = (operand: IrExpression): IrExpression => ({ kind: 'negate', type: 'sample', operand })
-const operation = (kind: IrOperation, left: IrExpression, right: IrExpression): IrExpression => ({
+const unary = (kind: IrUnaryOperation, operand: IrExpression): IrExpression => ({ kind, type: 'sample', operand })
+const negate = (operand: IrExpression) => unary('negate', operand)
+const operation = (kind: IrBinaryOperation, left: IrExpression, right: IrExpression): IrExpression => ({
   kind,
   type: 'sample',
   left,
@@ -24,9 +25,24 @@ test.each([
   expect(evaluateConstant(operation(kind, constant(left), constant(right)))).toBe(result)
 })
 
-test('negates, zero included', () => {
-  expect(evaluateConstant(negate(constant(2)))).toBe(-2)
-  expect(evaluateConstant(negate(constant(0)))).toBe(-0)
+test.each([
+  ['negate', 2, -2],
+  ['negate', 0, -0],
+  ['absolute', -2, 2],
+  ['absolute', -0, 0],
+  ['absolute', -Infinity, Infinity],
+  ['absolute', NaN, NaN],
+  ['squareRoot', 2, Math.SQRT2],
+  ['squareRoot', -0, -0],
+  ['squareRoot', Infinity, Infinity],
+  ['squareRoot', -1, NaN],
+  ['floor', 1.5, 1],
+  ['floor', -1.5, -2],
+  ['floor', -0, -0],
+  ['floor', -Infinity, -Infinity],
+  ['floor', NaN, NaN],
+] as const)('evaluates %s of %d', (kind, operand, result) => {
+  expect(evaluateConstant(unary(kind, constant(operand)))).toBe(result)
 })
 
 test('flushes tiny values only', () => {
@@ -48,6 +64,7 @@ test.each<IrExpression>([
 ])('finds nothing constant that reads this: $kind', (expression) => {
   expect(evaluateConstant(expression)).toBeNull()
   expect(evaluateConstant(negate(expression))).toBeNull()
+  expect(evaluateConstant(unary('floor', expression))).toBeNull()
   expect(evaluateConstant(operation('multiply', constant(0), expression))).toBeNull()
   expect(evaluateConstant(operation('add', expression, constant(0)))).toBeNull()
 })

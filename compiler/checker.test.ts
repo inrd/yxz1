@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { check } from './checker'
 import type { Diagnostic } from './diagnostics'
+import type { IrExpression } from './ir'
 import { tokenize } from './lexer'
 import { parse } from './parser'
 import { describeDiagnostics } from './test-utils'
@@ -190,6 +191,29 @@ test('translates a minus sign to the IR', () => {
 })
 
 test.each([
+  ['abs', 'absolute'],
+  ['sqrt', 'squareRoot'],
+  ['floor', 'floor'],
+])('translates a call of %s to the IR', (name, kind) => {
+  const { ir, diagnostics } = checkSource(`out[0] = ${name}(in[0]);`)
+  expect(diagnostics).toEqual([])
+  expect(ir.body[0]!.value).toEqual({ kind, type: 'sample', operand: { kind: 'input', type: 'sample', channel: 0 } } as IrExpression)
+})
+
+test('treats a call with constant values as a constant expression', () => {
+  const { ir, diagnostics } = checkSource(`
+    const two = floor(abs(-2.5));
+    const a = createParam(-two, sqrt(9), abs(-1));
+    const z = createZbuf(sqrt(two * 2));
+    z.write(a);
+    out[floor(1.5)] = in[abs(-two)] + z.read();`)
+  expect(diagnostics).toEqual([])
+  expect(ir.params).toEqual([{ id: 0, name: 'a', min: -2, max: 3, default: 1 }])
+  expect(ir.states).toEqual([{ type: 'sample', initial: 2 }])
+  expect(ir.channels).toEqual({ inputs: 3, outputs: 2 })
+})
+
+test.each([
   ['', 0, 0],
   ['out[0] = 1;', 0, 1],
   ['out[0] = in[1];', 2, 1],
@@ -255,6 +279,22 @@ describe('errors', () => {
     ['out[0] = 2 * pi(1);', 'error 1:14 [pi(1)] "pi" is not a function'],
     ['let a = 1; out[0] = a(2);', 'error 1:21 [a(2)] "a" is not a function'],
     ['f(1);', 'error 1:1 [f(1)] Unknown function "f"'],
+    ['out[0] = abs();', 'error 1:10 [abs()] "abs" takes one value, as in "abs(in[0])"'],
+    ['out[0] = 1 + sqrt(1, 2);', 'error 1:14 [sqrt(1, 2)] "sqrt" takes one value, as in "sqrt(in[0])"'],
+    ['const a = floor(1, 2); out[a] = a;', 'error 1:11 [floor(1, 2)] "floor" takes one value, as in "floor(in[0])"'],
+    ['out[0] = abs;', 'error 1:10 [abs] "abs" has to be called, as in "abs(in[0])"'],
+    ['out[0] = 2 * abs[0];', 'error 1:14 [abs[0]] "abs" has to be called, as in "abs(in[0])"'],
+    ['abs(1);', 'error 1:1 [abs(1)] "abs" has no effect as a statement, only as a value, as in "out[0] = abs(in[0]);"'],
+    ['floor();', 'error 1:1 [floor()] "floor" has no effect as a statement, only as a value, as in "out[0] = floor(in[0]);"'],
+    ['let abs = 1;', 'error 1:5 [abs] "abs" is part of the language, so it cannot be declared'],
+    ['const floor = createZbuf();', 'error 1:7 [floor] "floor" is part of the language, so it cannot be declared'],
+    ['sqrt = 1;', 'error 1:1 [sqrt] "sqrt" is part of the language, so it cannot be assigned'],
+    ['out[0] = abs.read();', 'error 1:10 [abs] "abs" is not a zbuf, so it has no methods'],
+    ['out[0] = abs(1).read();', 'error 1:10 [abs(1)] Only a zbuf has methods'],
+    ['const z = createZbuf(); out[0] = abs(z);', 'error 1:38 [z] "z" is a zbuf, not a number. Its value is "z.read()"'],
+    ['const a = abs(createParam(0, 1, 0));', 'error 1:15 [createParam(0, 1, 0)] "createParam" has to be the whole value of a declaration, as in "const gain = createParam(0, 1, 0.5);"'],
+    ['const z = createZbuf(sqrt(-1));', 'error 1:22 [sqrt(-1)] A value for "createZbuf" has to be finite, not NaN'],
+    ['out[floor(in[0])] = 1;', 'error 1:5 [floor(in[0])] A channel has to be constant, so it cannot depend on inputs, params, zbufs, "samplerate" or "let" variables'],
     ['let a = 1; out[0] = 2 * a.read();', 'error 1:25 [a] "a" is not a zbuf, so it has no methods'],
     ['let a = 1; out[0] = a; a.read();', 'error 1:24 [a] "a" is not a zbuf, so it has no methods'],
     ['out[0] = in[0].read();', 'error 1:10 [in[0]] "in" is not a zbuf, so it has no methods'],
@@ -400,6 +440,14 @@ describe('errors', () => {
       'error 1:12 [a] Unknown name "a"',
       'error 1:15 [out[0]] Outputs cannot be read',
     ])
+    expect(checkSource('out[0] = abs(a, out[0]);\nabs(b);\nconst c = sqrt(d);\nout[c] = 1;').diagnostics).toEqual([
+      'error 1:10 [abs(a, out[0])] "abs" takes one value, as in "abs(in[0])"',
+      'error 1:14 [a] Unknown name "a"',
+      'error 1:17 [out[0]] Outputs cannot be read',
+      'error 2:1 [abs(b)] "abs" has no effect as a statement, only as a value, as in "out[0] = abs(in[0]);"',
+      'error 2:5 [b] Unknown name "b"',
+      'error 3:16 [d] Unknown name "d"',
+    ])
   })
 
   test('are all reported, in the order of the source', () => {
@@ -425,6 +473,7 @@ describe('warnings', () => {
     ['const a = createParam(0, 1, 0);', ['warning 1:7 [a] "a" is never read']],
     ['let a = 1; out[0] = -(2 * a);', []],
     ['let a = 1; a = a + 1;', []],
+    ['let a = 1; out[0] = abs(a);', []],
     ['const z = createZbuf();', ['warning 1:7 [z] "z" is never read or written']],
     ['const z = createZbuf();\nlet y = createZbuf();\nz.write(1); out[0] = y.read();', [
       'warning 1:7 [z] "z" is never read',
