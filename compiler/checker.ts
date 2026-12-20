@@ -81,6 +81,10 @@ const languageFunctions = new Map<string, LanguageFunction>([
   ['lerp', { count: 3, example: 'lerp(in[0], in[1], 0.5)', translate: translateLerp }],
   ['sin', { count: 1, example: 'sin(in[0])', translate: ([x], share) => translateSin(x!, share) }],
   ['cos', { count: 1, example: 'cos(in[0])', translate: ([x], share) => translateCos(x!, share) }],
+  ['msToSamples', createConversion('msToSamples(5)', (ms, rate) => combine('divide', combine('multiply', ms, rate), createConstant(1000)))],
+  ['secToSamples', createConversion('secToSamples(2)', (sec, rate) => combine('multiply', sec, rate))],
+  ['samplesToMs', createConversion('samplesToMs(100)', (samples, rate) => combine('divide', combine('multiply', samples, createConstant(1000)), rate))],
+  ['samplesToSec', createConversion('samplesToSec(100)', (samples, rate) => combine('divide', samples, rate))],
 ])
 
 /** What creates something when the patch starts, with an example of each. */
@@ -157,7 +161,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): IrPatch {
     if (!checkedIndex) return null
     const channel = evaluateConstant(checkedIndex)
     if (channel === null) {
-      report('A channel has to be constant, so it cannot depend on inputs, params, zbufs, "samplerate" or "let" variables', index.span)
+      report('A channel has to be constant, so it cannot depend on inputs, params, zbufs, the sample rate or "let" variables', index.span)
       return null
     }
     if (!Number.isInteger(channel) || channel < 0 || channel >= maxChannels) {
@@ -278,7 +282,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): IrPatch {
     const value = evaluateConstant(checked)
     if (value === null) {
       report(
-        `A value for "${creator}" has to be constant, so it cannot depend on inputs, params, zbufs, "samplerate" or "let" variables`,
+        `A value for "${creator}" has to be constant, so it cannot depend on inputs, params, zbufs, the sample rate or "let" variables`,
         expression.span,
       )
       return null
@@ -545,6 +549,11 @@ function createUnaryFunction(kind: IrUnaryOperation, example: string): LanguageF
 
 function createBinaryFunction(kind: IrBinaryOperation, example: string): LanguageFunction {
   return { count: 2, example, translate: ([left, right]) => combine(kind, left!, right!) }
+}
+
+/** The order of the operations is that of the formula in the docs, so that writing it by hand gives the same bits. */
+function createConversion(example: string, convert: (value: IrExpression, sampleRate: IrExpression) => IrExpression): LanguageFunction {
+  return { count: 1, example, translate: ([value]) => convert(value!, { kind: 'sampleRate', type: 'sample' }) }
 }
 
 /** With limits in the wrong order, the maximum wins. */

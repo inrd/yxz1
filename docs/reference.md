@@ -97,6 +97,7 @@ level.write(level.read() * (1 - 5 / samplerate));
 
 - It is often 44100 or 48000, depending on the audio device, and never changes while a patch runs.
 - It is not a [constant expression](guide.md#constant-expressions), because it is only known when the patch starts.
+- The [conversions](#conversions) use it to turn times into samples and back.
 
 ## Functions
 
@@ -266,6 +267,62 @@ out[0] = in[0] * (0.5 + 0.5 * cos(2 * pi * phase.read()));
 
 - `cos(0)` is exactly 1, and `cos(-x)` is the same as `cos(x)`.
 - The range of the result, its accuracy and what infinities and NaN give are as for [`sin`](#sin).
+
+## Conversions
+
+[Functions](guide.md#functions) that convert between [times](guide.md#times) and samples, at the [`samplerate`](#samplerate) of the patch. They do not round: 1 ms at 44100 Hz is 44.1 samples. Like `samplerate`, they are not [constant expressions](guide.md#constant-expressions).
+
+### `msToSamples`
+
+`msToSamples(ms)`
+
+How many samples a time in milliseconds takes. It is the same as `ms * samplerate / 1000`.
+
+```c
+// Keeps the input silent for the first 500 ms.
+const count = createZbuf();
+count.write(count.read() + 1);
+out[0] = in[0] * (count.read() >= msToSamples(500));
+```
+
+### `secToSamples`
+
+`secToSamples(sec)`
+
+How many samples a time in seconds takes. It is the same as `sec * samplerate`.
+
+```c
+// Fades the input out within 3 seconds.
+const level = createZbuf(1);
+level.write(max(level.read() - 1 / secToSamples(3), 0));
+out[0] = in[0] * level.read();
+```
+
+### `samplesToMs`
+
+`samplesToMs(samples)`
+
+How many milliseconds a number of samples takes. It is the same as `samples * 1000 / samplerate`.
+
+```c
+// Switches the input on and off every 250 ms.
+const count = createZbuf();
+count.write(count.read() + 1);
+out[0] = in[0] * (wrap(samplesToMs(count.read()), 0, 500) < 250);
+```
+
+### `samplesToSec`
+
+`samplesToSec(samples)`
+
+How many seconds a number of samples takes. It is the same as `samples / samplerate`.
+
+```c
+// Gets quieter the longer it plays, with half the level after 1 second.
+const count = createZbuf();
+count.write(count.read() + 1);
+out[0] = in[0] / (1 + samplesToSec(count.read()));
+```
 
 ## Creators
 

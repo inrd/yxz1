@@ -409,6 +409,28 @@ describe('a compiled patch', () => {
     }
   })
 
+  test.each([44100, 48000])('converts times from and to samples at %d Hz, without rounding', (rate) => {
+    expect(run('out[0] = msToSamples(1); out[1] = secToSamples(0.25); out[2] = samplesToMs(441); out[3] = samplesToSec(12000);', rate)).toEqual([
+      constant(rate === 44100 ? 44.1 : 48),
+      constant(rate === 44100 ? 11025 : 12000),
+      constant(rate === 44100 ? 10 : 9.1875),
+      constant(rate === 44100 ? 12000 / 44100 : 0.25),
+    ])
+  })
+
+  test.each([
+    ['msToSamples', (x: string) => `${x} * samplerate / 1000`],
+    ['secToSamples', (x: string) => `${x} * samplerate`],
+    ['samplesToMs', (x: string) => `${x} * 1000 / samplerate`],
+    ['samplesToSec', (x: string) => `${x} / samplerate`],
+  ])('computes %s exactly as its formula', (name, formula) => {
+    for (const rate of [44100, 48000]) {
+      for (const value of ['in[0]', '(in[0] * 1234.5)', '0.1', '0', '(-1 / 0)', '(0 / 0)']) {
+        expect(run(`out[0] = ${name}(${value});`, rate)).toEqual(run(`out[0] = ${formula(value)};`, rate))
+      }
+    }
+  })
+
   test('can have many variables', () => {
     const declarations = Array.from({ length: 9999 }, (_, i) => `let a${i + 1} = a${i} + 1;\n`)
     expect(run(`let a0 = 1;\n${declarations.join('')}out[0] = a9999;`)).toEqual([constant(10000)])
@@ -864,13 +886,13 @@ describe('errors', () => {
   test('never throw, however deep the nesting of brackets', () => {
     const nested = (depth: number) => `out[0] = ${'in['.repeat(depth)}0${']'.repeat(depth)};`
     const tooDeep = 'Statement has more than 1000 operators, parentheses and brackets'
-    const notConstant = 'A channel has to be constant, so it cannot depend on inputs, params, zbufs, "samplerate" or "let" variables'
+    const notConstant = 'A channel has to be constant, so it cannot depend on inputs, params, zbufs, the sample rate or "let" variables'
     expect(compile(nested(999)).diagnostics.map(({ message }) => message)).toEqual([notConstant])
     expect(compile(nested(100000)).diagnostics.map(({ message }) => message)).toEqual([tooDeep])
   })
 
   test('never throw, whatever the source', () => {
-    const pieces = ['out', 'in', '[', ']', '0', '31', '1e999', '=', '*', '+', '-', '/', '<', '<=', '==', '!=', '&&', '||', '!', '?', ':', '(', ')', ',', 'let', 'const', 'a', 'pi', 'samplerate', 'createParam', 'createParam(0, 1, 0)', 'createZbuf', 'createZbuf()', 'createZbuf(1)', 'abs', 'abs(', 'floor(1.5)', 'min(', 'max(1, 2)', 'clamp(', 'clamp(1, 2, 3)', 'fract(', 'wrap(', 'lerp(', 'sin(', 'cos(2)', '.', 'a.read()', 'a.write(', ';', '\n', '//', '\ud800', '🎵', ' ']
+    const pieces = ['out', 'in', '[', ']', '0', '31', '1e999', '=', '*', '+', '-', '/', '<', '<=', '==', '!=', '&&', '||', '!', '?', ':', '(', ')', ',', 'let', 'const', 'a', 'pi', 'samplerate', 'createParam', 'createParam(0, 1, 0)', 'createZbuf', 'createZbuf()', 'createZbuf(1)', 'abs', 'abs(', 'floor(1.5)', 'min(', 'max(1, 2)', 'clamp(', 'clamp(1, 2, 3)', 'fract(', 'wrap(', 'lerp(', 'sin(', 'cos(2)', 'msToSamples(', 'samplesToSec(1)', '.', 'a.read()', 'a.write(', ';', '\n', '//', '\ud800', '🎵', ' ']
     let seed = 1
     for (let i = 0; i < 20000; i++) {
       let source = ''

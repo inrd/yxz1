@@ -136,7 +136,7 @@ out[0] = in[0] * (amount == 0 ? 1 : sin(amount) / amount);
 
 ## Functions
 
-A function computes a value from those in its parentheses. [`abs`](reference.md#abs), [`sqrt`](reference.md#sqrt), [`floor`](reference.md#floor), [`fract`](reference.md#fract), [`sin`](reference.md#sin) and [`cos`](reference.md#cos) take one value, [`min`](reference.md#min) and [`max`](reference.md#max) two and [`clamp`](reference.md#clamp), [`wrap`](reference.md#wrap) and [`lerp`](reference.md#lerp) three, separated by commas. A call is a value itself, so it can be a part of an expression, or stand inside another call:
+A function computes a value from those in its parentheses. [`abs`](reference.md#abs), [`sqrt`](reference.md#sqrt), [`floor`](reference.md#floor), [`fract`](reference.md#fract), [`sin`](reference.md#sin), [`cos`](reference.md#cos) and the [conversions](reference.md#conversions) take one value, [`min`](reference.md#min) and [`max`](reference.md#max) two and [`clamp`](reference.md#clamp), [`wrap`](reference.md#wrap) and [`lerp`](reference.md#lerp) three, separated by commas. A call is a value itself, so it can be a part of an expression, or stand inside another call:
 
 ```c
 // The root of the input without its sign on the left, and the input rounded to steps of 0.1 on the right.
@@ -200,6 +200,20 @@ The page shows a knob and a number field for each param. Drag the knob up or dow
 When the patch is compiled again, a param keeps its value if there was one with the same name before. The value is limited to the new range. A new default therefore only shows with the Reset button, which sets all params to their defaults.
 
 A change applies at once, without smoothing. Such a jump can be heard: changing a gain while a sound plays may crackle.
+
+## Times
+
+A patch runs once per sample, so it measures time in samples. How long a sample takes depends on the [sample rate](reference.md#samplerate), which is not the same on every device. [Conversions](reference.md#conversions) such as [`msToSamples`](reference.md#mstosamples) let a patch use milliseconds or seconds instead, which last equally long at any sample rate:
+
+```c
+// Fades the input in.
+const ms = createParam(1, 5000, 2000);
+const level = createZbuf();
+level.write(min(level.read() + 1 / msToSamples(ms), 1));
+out[0] = in[0] * level.read();
+```
+
+The fade takes `msToSamples(ms)` samples, so each of them adds that fraction of the full level. `level` is a [zbuf](#zbufs), which keeps it from one sample to the next.
 
 ## Frequencies
 
@@ -339,7 +353,7 @@ out[LEFT] = in[RIGHT];
 out[LEFT + 1] = in[RIGHT];
 ```
 
-Not constant are inputs, variables declared with `let`, [params](#params), what a [zbuf](#zbufs) reads and [`samplerate`](reference.md#samplerate). Neither is a `const` that depends on an input, a param, a zbuf, `samplerate` or on a `let` variable, like `quiet` [above](#variables).
+Not constant are inputs, variables declared with `let`, [params](#params), what a [zbuf](#zbufs) reads, [`samplerate`](reference.md#samplerate) and the [conversions](reference.md#conversions), which use it. Neither is a `const` that depends on an input, a param, a zbuf, `samplerate` or on a `let` variable, like `quiet` [above](#variables).
 
 ## Loud output
 
