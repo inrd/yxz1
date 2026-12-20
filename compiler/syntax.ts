@@ -43,6 +43,18 @@ export interface FunctionDeclaration {
   span: Span
 }
 
+/** `fn(args) { body }`, which is a value itself. */
+export interface FunctionExpression {
+  kind: 'functionExpression'
+  /** For messages, the name of the variable, member or option that it is given to. Null if there is none. */
+  name: string | null
+  args: Argument[]
+  body: Block
+  span: Span
+}
+
+export type FunctionNode = FunctionDeclaration | FunctionExpression
+
 /** What stands for a value that a function is called with: a name for it, or names for the members of an object. */
 export type Argument = NamedArgument | OptionsArgument
 
@@ -106,6 +118,7 @@ export type Expression =
   | Call
   | MethodCall
   | ResultCall
+  | FunctionExpression
   | ObjectExpression
   | ListExpression
   | MemberExpression

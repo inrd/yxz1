@@ -34,6 +34,7 @@ import type {
   DeclaredName,
   Expression,
   FunctionDeclaration,
+  FunctionNode,
   ListExpression,
   MemberDeclaration,
   MemberExpression,
@@ -154,16 +155,29 @@ const writers = {
   timer: { method: 'restart', done: 'restarted', expected: 'one value, the condition', example: 'in[0] > 0.5' },
 } as const
 
-/** A function that the patch declares. Every call inserts its body anew, with memory of its own. */
+/** A function that the patch contains. Every call inserts its body anew, with memory of its own. */
 interface PatchFunction {
   kind: 'function'
-  name: string
-  declaration: FunctionDeclaration
-  /** The scope in which its body was checked by itself, for any arguments. */
+  /**
+   * How messages name it. If it is written without a name, that is the one of the variable, member or
+   * argument that holds it. Null if there is none.
+   */
+  name: string | null
+  declaration: FunctionNode
+  /** Where the names are looked up that its body does not declare. */
+  parent: Scope
+  checked: CheckedFunction
+}
+
+/** What is known about a function from checking it once by itself, for any arguments. */
+interface CheckedFunction {
+  /** The scope of its body. */
   scope: Scope
   /** How deeply its expressions are nested, those of the functions that it calls included. */
   depth: number
   hasErrors: boolean
+  /** Whether it contains functions that can read its arguments. */
+  hasFunctions: boolean
   /** Whether it is used as a value somewhere, so that what it is called with is not up to itself. */
   isPassed: boolean
 }
@@ -249,7 +263,9 @@ interface Scope {
   /** Where names are looked up that are not declared here. Null for the patch. */
   parent: Scope | null
   /** Null for the patch. */
-  declaration: FunctionDeclaration | null
+  declaration: FunctionNode | null
+  /** How messages name the function. Null for the patch, and if there is no name for it. */
+  name: string | null
   /** Those declared so far, by name. */
   variables: Map<string, Variable>
   /** Every name that a statement declares, to tell one that comes too early from an unknown one. */
@@ -312,6 +328,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
   const patchScope: Scope = {
     parent: null,
     declaration: null,
+    name: null,
     variables: new Map(),
     declaredNames: findDeclaredNames(program.statements),
   }
@@ -335,6 +352,8 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
   const functionDeclarations = new Map(
     program.statements.flatMap((statement) => (statement.kind === 'function' ? [[statement.name, statement]] : [])),
   )
+  /** Every function, once it was checked by itself. */
+  const checkedFunctions = new Map<FunctionNode, CheckedFunction>()
   /** The functions whose bodies are being inserted, each called by the one before. */
   const insertions: PatchFunction[] = []
   let insertedExpressions = 0
@@ -368,9 +387,14 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
   function reportInCall(problem: string, message: string, span: Span): void {
     if (!callSpan) return report(message, span)
     const { start, end } = callSpan
-    const callMessage = `This call ${problem} "${scope.declaration!.name}". ${message}`
+    const callMessage = `This call ${problem} ${describeScope()}. ${message}`
     const isKnown = diagnostics.some(({ message, span }) => message === callMessage && span.start === start && span.end === end)
     if (!isKnown) diagnostics.push(createError(callMessage, callSpan))
+  }
+
+  /** How messages name the current function. */
+  function describeScope(): string {
+    return scope.name === null ? 'the function' : `"${scope.name}"`
   }
 
   /** The channel that a reference to `in` or `out` selects. Null if there was an error. */
@@ -403,11 +427,16 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
     return { variable: null, isDeclared: false, isOutside: false }
   }
 
+  /** Whether a name is that of a function around this point, which does not exist before its end. */
+  function isFunctionAround(name: string): boolean {
+    return findFunctionsAround().includes(name)
+  }
+
   /** The variable that a reference stands for. Null if there was an error. */
   function checkVariable({ name, index, span }: Reference, isAssigned = false): Variable | null {
     const { variable, isDeclared, isOutside } = findVariable(name)
     if (!variable) {
-      const problem = name === scope.declaration?.name ? `"${name}" cannot use itself` : `"${name}" is used before its declaration`
+      const problem = isFunctionAround(name) ? `"${name}" cannot use itself` : `"${name}" is used before its declaration`
       report(isDeclared ? problem : `Unknown name "${name}"`, span)
       return null
     }
@@ -492,40 +521,51 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
     }
   }
 
+  function checkFunction(declaration: FunctionDeclaration): void {
+    checkNewName(declaration.name, declaration.nameSpan)
+    scope.variables.set(declaration.name, { role: 'function', content: createFunction(declaration), isUsed: false })
+  }
+
+  /** Null if there was an error. */
+  function createFunction(declaration: FunctionNode): PatchFunction | null {
+    // A body that is inserted only contains functions that were checked together with it.
+    const checked = checkedFunctions.get(declaration) ?? (callSpan ? null : checkAlone(declaration))
+    return checked && { kind: 'function', name: declaration.name, declaration, parent: scope, checked }
+  }
+
   /**
    * Checks a function by itself, whether it is called or not. This finds all errors that do not
    * depend on a call. Whatever could be fixed in some call counts as `undecided` here.
    */
-  function checkFunction(declaration: FunctionDeclaration): void {
-    const { name, nameSpan, args, body } = declaration
-    const errors = diagnostics.length
-    const [patchBuilder, outerScope] = [builder, scope]
-    checkNewName(name, nameSpan)
+  function checkAlone(declaration: FunctionNode): CheckedFunction {
+    const { name, args, body } = declaration
+    const [errorCount, functionCount] = [diagnostics.length, checkedFunctions.size]
+    const outer = { builder, scope, depth, deepest }
     builder = new PatchBuilder()
     scope = {
-      parent: outerScope,
+      parent: outer.scope,
       declaration,
+      name,
       variables: new Map(),
       declaredNames: new Set([...findArgumentNames(declaration).map(({ name }) => name), ...findDeclaredNames(body.statements)]),
     }
+    depth = 0
     deepest = 0
     for (const argument of args) {
       if (argument.kind === 'options') argument.options.forEach(checkOption)
       else declareArgument(argument.name, argument.span)
     }
     checkBody(declaration)
-    const content: PatchFunction = {
-      kind: 'function',
-      name,
-      declaration,
+    const checked: CheckedFunction = {
       scope,
       depth: deepest,
-      hasErrors: diagnostics.length > errors,
+      hasErrors: diagnostics.length > errorCount,
+      hasFunctions: checkedFunctions.size > functionCount,
       isPassed: false,
     }
-    builder = patchBuilder
-    scope = outerScope
-    scope.variables.set(name, { role: 'function', content, isUsed: false })
+    checkedFunctions.set(declaration, checked)
+    ;({ builder, scope, depth, deepest } = outer)
+    return checked
   }
 
   /** Declares what stands for an argument while the function is checked by itself. */
@@ -545,12 +585,12 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
   }
 
   /** The value that the function returns. Null if there was an error. */
-  function checkBody({ name, body }: FunctionDeclaration): Value | null {
+  function checkBody({ name, body }: FunctionNode): Value | null {
     const last = body.statements.at(-1)
     for (const statement of body.statements) if (statement !== last) checkStatement(statement)
     if (last?.kind === 'return') return checkValue(last.value)
     if (last) checkStatement(last)
-    report(`"${name}" has to end with the value that it returns, as in "return 1;"`, body.endSpan)
+    report(`${name === null ? 'A function' : `"${name}"`} has to end with the value that it returns, as in "return 1;"`, body.endSpan)
     return null
   }
 
@@ -569,13 +609,16 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
     if (value.kind === 'call' && value.name === 'createZbuf') return checkZbuf(name, value)
     if (value.kind === 'call' && value.name === 'createDelay') return checkDelay(name, value)
     if (value.kind === 'call' && value.name === 'createTimer') return checkTimer(name, value)
-    return createVariableContent(keyword, name, checkValue(value), value)
+    const content = createVariableContent(keyword, name, checkValue(value), value)
+    // Only another way to declare a function.
+    if (value.kind === 'functionExpression' && content?.kind === 'function' && !callSpan) content.checked.isPassed = false
+    return content
   }
 
   /** What a variable holds that is declared with the value of an expression. Null if there was an error. */
   function createVariableContent(keyword: Declaration['keyword'], name: string, value: Value | null, expression: Expression): Value | null {
     // Neither can change, so the variable is only another name for it.
-    if (keyword === 'const' && value && (!isNumber(value) || unknowns.has(value))) return value
+    if (keyword === 'const' && value && (!isNumber(value) || unknowns.has(value))) return nameValue(value, name)
     if (value && !isNumber(value)) {
       const reason = value.kind === 'choice' ? '' : ', which never changes'
       reportMismatch(`"${name}" is declared with let, so it cannot be ${valueNames[value.kind]}${reason}. Use const instead`, expression.span)
@@ -631,7 +674,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
       reportCreation(name, `The delays of a patch can be up to ${maxDelaySamples} samples long together, and with this one they are longer`, argument.span)
       return null
     }
-    const delay = builder.addDelay(scope.declaration ? `${name} in ${scope.declaration.name}` : name, maximum)
+    const delay = builder.addDelay(scope.name === null ? name : `${name} in ${scope.name}`, maximum)
     return { kind: 'delay', name, delay, maximum, isRead: false, isWritten: false }
   }
 
@@ -865,8 +908,8 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
         break
       case 'out': {
         if (scope.declaration) {
-          const { name } = scope.declaration
-          report(`A function cannot use "out". Return the value instead, and assign it where "${name}" is called, as in "out[0] = ${name}(...);"`, target.span)
+          const example = scope.name === null ? '' : `, as in "out[0] = ${scope.name}(...);"`
+          report(`A function cannot use "out". Return the value instead, and assign it where ${describeScope()} is called${example}`, target.span)
           checkExpression(value)
           break
         }
@@ -923,6 +966,11 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
       case 'resultCall': {
         const callee = checkValue(expression.callee)
         return callee ? checkValueCall(callee, expression) : checkArguments(expression)
+      }
+      case 'functionExpression': {
+        const value = createFunction(expression)
+        if (value && !callSpan) value.checked.isPassed = true
+        return value
       }
       case 'object':
         return checkObject(expression)
@@ -1070,7 +1118,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
     if (!value) return null
     if (isFunction(value)) {
       const path = describePath(expression)
-      const hint = path ? `, as in "${getCallExample(value, path)}"` : '. Give it a name first, as in "const f = tanh;"'
+      const hint = path ? `, as in "${getCallExample(value, path)}"` : '. Give it a name first, as in "const double = fn(x) { return x * 2; };"'
       reportMismatch(`${describeSubject(expression)} is a function, so it has to be called${hint}`, expression.span)
       return null
     }
@@ -1185,7 +1233,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
     const path = describeCallee(call)
     const subject = path === null ? 'This function' : `"${path}"`
     if (!callSpan) return report(`${subject} takes ${expected}, as in "${getCallExample(callee, path)}"${hint}`, call.span)
-    const name = callee.name === path ? 'the function' : `"${callee.name}"`
+    const name = callee.name === null || callee.name === path ? 'the function' : `"${callee.name}"`
     reportMismatch(`${subject} is called with ${describeCount(call.args.length)}, but ${name} takes ${expected}, as in "${getCallExample(callee, callee.name)}"${hint}`, call.span)
   }
 
@@ -1217,7 +1265,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
 
   /** Null if there was an error. */
   function checkPatchFunctionCall(callee: PatchFunction, call: AnyCall): Value | null {
-    const { declaration, hasErrors } = callee
+    const { declaration, checked } = callee
     const { args, span } = call
     const isCountRight = args.length >= countRequired(declaration) && args.length <= declaration.args.length
     if (!isCountRight) reportCount(callee, call, describeArgumentCount(declaration))
@@ -1230,7 +1278,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
       if (argument.kind === 'name' || !value) return true
       return checkOptions(path ?? 'the function', argument.options.map(getOptionInfo), value, arg)
     })
-    if (hasErrors || !values.every(isComplete) || areOptionsRight.includes(false)) return null
+    if (checked.hasErrors || !values.every(isComplete) || areOptionsRight.includes(false)) return null
     return insertBody(callee, values, span)
   }
 
@@ -1261,8 +1309,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
   /** The value of an option in a call. Null if there was an error. The options can be left out if all of them have a default. */
   function findOption({ name, fallback }: Option, options: Value | undefined): Value | null {
     if (options && options.kind !== 'object') return useMember(findUnknown(options)!, name)
-    const value = options?.members.get(name) ?? (fallback && checkValue(fallback))
-    return value && shareArgument(value)
+    return options?.members.get(name) ?? (fallback && checkValue(fallback))
   }
 
   /** Nothing in the body of a function can change a variable outside, so what is shared stays valid until its end. */
@@ -1272,9 +1319,8 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
 
   /** Translates the body of a function for one call, with the right values. Null if there was an error. */
   function insertBody(patchFunction: PatchFunction, values: Value[], span: Span): Value | null {
-    const { declaration } = patchFunction
-    const { parent, declaredNames } = patchFunction.scope
-    const isTooDeep = depth + patchFunction.depth > maxDepth
+    const { name, declaration, parent, checked } = patchFunction
+    const isTooDeep = depth + checked.depth > maxDepth
     if (insertedExpressions > maxInsertedExpressions || builder.locals.length > maxInsertedLocals || isTooDeep) {
       if (!isTooLarge) {
         const message =
@@ -1288,17 +1334,20 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
     const [outerScope, outerCallSpan] = [scope, callSpan]
     const variables = new Map<string, Variable>()
     // The defaults of options belong to the function too.
-    scope = { parent, declaration, variables, declaredNames }
+    scope = { parent, declaration, name, variables, declaredNames: checked.scope.declaredNames }
     callSpan ??= span
     insertions.push(patchFunction)
+    const declareArgument = (name: string, value: Value | null) => {
+      // A function can be called once the variable that an argument stands for has changed.
+      const content = value && (checked.hasFunctions ? settleValue(value) : shareArgument(value))
+      variables.set(name, { role: 'argument', content: content && nameValue(content, name), isUsed: false })
+    }
     for (const [i, argument] of declaration.args.entries()) {
       if (argument.kind === 'name') {
-        variables.set(argument.name, { role: 'argument', content: shareArgument(values[i]!), isUsed: false })
+        declareArgument(argument.name, values[i]!)
         continue
       }
-      for (const option of argument.options) {
-        variables.set(option.name, { role: 'argument', content: findOption(option, values[i]), isUsed: false })
-      }
+      for (const option of argument.options) declareArgument(option.name, findOption(option, values[i]))
     }
     const result = checkBody(declaration)
     insertions.pop()
@@ -1310,9 +1359,10 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
 
   /** What to report if the bodies being inserted would go on without end. Null if they are only nested too deeply. */
   function findRecursionProblem(next: PatchFunction): string | null {
-    const start = insertions.findLastIndex(({ declaration }) => declaration === next.declaration)
+    const isNext = ({ declaration, parent }: PatchFunction) => declaration === next.declaration && parent === next.parent
+    const start = insertions.findLastIndex(isNext)
     if (start < 0) return null
-    const names = [...insertions.slice(start), next].map(({ name }) => `"${name}"`)
+    const names = [...insertions.slice(start), next].map(({ name }) => (name === null ? 'a function without a name' : `"${name}"`))
     const chain = names.length === 2 ? `${names[0]} calls itself` : names.slice(1).map((name, i) => `${names[i]} calls ${name}`).join(', and ')
     return `This call would go on without end, because ${chain}. A function cannot call itself, not even through one that it is given`
   }
@@ -1322,23 +1372,31 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
     const example = creators.get(name)
     const { variable, isDeclared } = findVariable(name)
     const declaration = variable ? undefined : functionDeclarations.get(name)
-    const caller = scope.declaration
+    const isInFunction = scope.declaration !== null
+    const caller = declaration && findFunctionsAround().find((caller) => callsFunction(declaration, caller))
     if (name === curveName) {
       report(`"${name}" bends a segment, so it can only be a level of "segments", as in "${curveExample}"`, span)
-    } else if (name === 'createParam' && caller) {
-      report(`A function cannot create a param. Create it above "${caller.name}", which can then read it, or pass it in as an argument`, span)
+    } else if (name === 'createParam' && isInFunction) {
+      report(`A function cannot create a param. Create it above ${describeScope()}, which can then read it, or pass it in as an argument`, span)
     } else if (example) {
       report(`"${name}" has to be the whole value of a declaration, as in "${example}"`, span)
-    } else if (caller && name === caller.name && declaration) {
+    } else if (isDeclared && !variable && isFunctionAround(name)) {
       report(`"${name}" cannot call itself`, span)
-    } else if (caller && declaration && callsFunction(declaration, caller.name)) {
-      report(`"${caller.name}" cannot call "${name}", because "${name}" calls "${caller.name}", and a function cannot call itself, not even through others`, span)
+    } else if (caller) {
+      report(`"${caller}" cannot call "${name}", because "${name}" calls "${caller}", and a function cannot call itself, not even through others`, span)
     } else if (isDeclared && !variable) {
       report(`"${name}" is called before its declaration. Declare it further up`, span)
     } else {
       const known = languageNames.has(name) || isDeclared
       report(known ? `"${name}" is not a function` : `Unknown function "${name}"`, span)
     }
+  }
+
+  /** The names of the functions that contain this point. */
+  function findFunctionsAround(): string[] {
+    const names: string[] = []
+    for (let current: Scope | null = scope; current; current = current.parent) if (current.name !== null) names.push(current.name)
+    return names
   }
 
   /** Whether a function calls another one, directly or through others. */
@@ -1450,25 +1508,22 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
     return null
   }
 
-  function warnAboutUnusedVariables(statements: Statement[], { variables }: Scope): void {
-    for (const statement of statements) {
-      for (const { name, nameSpan } of getDeclarations(statement)) warnIfUnused(name, nameSpan, variables.get(name)!)
-      if (statement.kind !== 'function') continue
-      const { content } = variables.get(statement.name)!
-      if (content?.kind !== 'function') continue
-      // Those of a call are not looked at, so that each warning comes once.
-      const { scope, isPassed } = content
-      for (const { name, span } of findArgumentNames(statement)) {
-        // What is passed around has to take what it is called with, whether it needs that or not.
-        if (!isPassed) warnIfUnused(name, span, scope.variables.get(name)!)
+  function warnAboutUnusedNames(): void {
+    const warnings: Diagnostic[] = []
+    const warnAbout = (names: DeclaredName[], { variables }: Scope) => {
+      for (const { name, nameSpan } of names) {
+        const problem = findMissingUse(variables.get(name)!)
+        if (problem) warnings.push(createWarning(`"${name}" is ${problem}`, nameSpan))
       }
-      warnAboutUnusedVariables(statement.body.statements, scope)
     }
-  }
-
-  function warnIfUnused(name: string, span: Span, variable: Variable): void {
-    const problem = findMissingUse(variable)
-    if (problem) diagnostics.push(createWarning(`"${name}" is ${problem}`, span))
+    warnAbout(program.statements.flatMap(getDeclarations), patchScope)
+    // Those of a call are not looked at, so that each warning comes once.
+    for (const [declaration, { scope, isPassed }] of checkedFunctions) {
+      // What is passed around has to take what it is called with, whether it needs that or not.
+      if (!isPassed) warnAbout(findArgumentNames(declaration), scope)
+      warnAbout(declaration.body.statements.flatMap(getDeclarations), scope)
+    }
+    diagnostics.push(...warnings.sort((a, b) => a.span.start - b.span.start))
   }
 
   function findMissingUse({ content, isUsed }: Variable): string | null {
@@ -1490,7 +1545,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
         return null
       case 'in': {
         if (scope.declaration) {
-          report(`A function cannot use "in". Give it an argument for the input, and pass "in[0]" in where "${scope.declaration.name}" is called`, reference.span)
+          report(`A function cannot use "in". Give it an argument for the input, and pass "in[0]" in where ${describeScope()} is called`, reference.span)
           return null
         }
         const channel = checkChannel(reference)
@@ -1514,7 +1569,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
     if (!variable) return null
     variable.isUsed = true
     const { content } = variable
-    if (content?.kind === 'function' && !callSpan) content.isPassed = true
+    if (content?.kind === 'function' && !callSpan) content.checked.isPassed = true
     if (!isStore(content)) return content
     const { name, kind } = content
     report(`"${name}" is a ${kind}, not a number. ${readHints[kind]} "${getReadExample(content)}"`, reference.span)
@@ -1540,7 +1595,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
 
   program.statements.forEach(checkStatement)
   // Only without errors, because a variable can look unused just because of one.
-  if (!hasErrors(diagnostics)) warnAboutUnusedVariables(program.statements, patchScope)
+  if (!hasErrors(diagnostics)) warnAboutUnusedNames()
   for (let channel = 0; channel < channels.outputs; channel++) {
     const local = outputLocals.get(channel)
     if (local !== undefined) builder.body.push({ kind: 'setOutput', channel, value: { kind: 'local', type: 'sample', local } })
@@ -1573,14 +1628,12 @@ function getDeclarations(statement: Statement): DeclaredName[] {
 }
 
 /** The names of the arguments and the options of a function. */
-function findArgumentNames({ args }: FunctionDeclaration): { name: string; span: Span }[] {
-  return args.flatMap((argument) =>
-    argument.kind === 'options' ? argument.options.map(({ name, nameSpan }) => ({ name, span: nameSpan })) : [argument],
-  )
+function findArgumentNames({ args }: FunctionNode): DeclaredName[] {
+  return args.flatMap((argument) => (argument.kind === 'options' ? argument.options : [{ name: argument.name, nameSpan: argument.span }]))
 }
 
 /** How many values a call needs at least. Options at the end can be left out if all of them have a default. */
-function countRequired({ args }: FunctionDeclaration): number {
+function countRequired({ args }: FunctionNode): number {
   return args.findLastIndex((argument) => argument.kind === 'name' || argument.options.some(({ fallback }) => !fallback)) + 1
 }
 
@@ -1591,10 +1644,11 @@ function getOptionInfo({ name, fallback }: Option): OptionInfo {
 /** A value that fits an option, going by its default. */
 function getOptionExample(fallback: Expression | null): string {
   if (fallback?.kind === 'symbol') return `'${fallback.name}'`
+  if (fallback?.kind === 'functionExpression') return 'tanh'
   return fallback?.kind === 'reference' && languageFunctions.has(fallback.name) ? fallback.name : '1'
 }
 
-function describeArgumentCount(declaration: FunctionDeclaration): string {
+function describeArgumentCount(declaration: FunctionNode): string {
   const required = countRequired(declaration)
   const { length } = declaration.args
   return describeCount(required) + (required < length ? `, or ${describeCount(length)} with options` : '')
@@ -1644,6 +1698,11 @@ function getNoCallHint(kind: ValueKind | null, argumentCount: number, path: stri
 function findLanguageFunction(name: string): LanguageFunctionValue | null {
   const languageFunction = languageFunctions.get(name)
   return languageFunction ? { kind: 'languageFunction', name, languageFunction } : null
+}
+
+/** Lets messages about a function without a name use that of what holds it. */
+function nameValue(value: Value, name: string): Value {
+  return value.kind === 'function' && value.name === null ? { ...value, name } : value
 }
 
 /** How messages name the kinds of values. */

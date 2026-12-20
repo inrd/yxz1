@@ -35,6 +35,7 @@ test.each([
   ['a++;b--;in[0]--.5', ['language in', 'number 0', 'number .5']],
   ['a/=.5//=pi\nb *=-pi;', ['number .5', 'comment //=pi', 'language pi']],
   ['fn f(x) { return x * pi; }', ['keyword fn', 'keyword return', 'language pi']],
+  ['a = { min: fn(x) { return tanh(x); }, in: f(tanh) };', ['keyword fn', 'keyword return', 'language tanh', 'language tanh']],
   // Names of members are free to be those of the language.
   ['a = { min: 0, max : pi, in };', ['number 0', 'language pi', 'language in']],
   ['a = b.min + b.filter.in * c.read();', []],
@@ -87,6 +88,16 @@ test.each([
   ['fn f(x, {\n|', 2],
   ['fn f(x, {\n  a = 1,\n|}) {', 0],
   ['fn f(x, {\n  a = 1,\n}) {\n|', 2],
+  // Functions without a name.
+  ['const f = fn(x) {\n|', 2],
+  ['const f = fn(x) {\n  return x;\n|}', 0],
+  ['const f = fn(x) {\n  return x;\n};\n|', 0],
+  ['out[0] = f(in[0], fn(x) {\n|', 2],
+  ['out[0] = f(in[0], fn(x) {\n  return x;\n|}, 0.5);', 0],
+  ['out[0] = f(in[0], fn(x) {\n  return x;\n}, 0.5);\n|', 0],
+  ['const o = {\n  a: fn(x) {\n|', 4],
+  ['const o = {\n  a: fn(x) {\n    return x;\n|}', 2],
+  ['const o = {\n  a: fn(x) {\n    return x;\n  },\n|', 2],
   // Goes on as the line before.
   ['const a = b\n|? 1 : 2;', null],
   ['const a = b\n  ? 1\n|: 2;', null],

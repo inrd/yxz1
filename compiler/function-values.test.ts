@@ -259,3 +259,156 @@ describe('warnings about a function as a value', () => {
     expect(check(source)).toEqual(warnings)
   })
 })
+
+describe('a function without a name', () => {
+  test('can be passed, named, a member and an option, with the same bits as one with a name', () => {
+    const square = 'fn square(x) { return x * abs(x); }'
+    expectSame(`${wetDry} out[0] = wetDry(in[0], fn(x) { return x * abs(x); }, 0.5);`, `${square}${wetDry} out[0] = wetDry(in[0], square, 0.5);`)
+    expectSame('const square = fn(x) { return x * abs(x); }; out[0] = square(in[0]);', `${square} out[0] = square(in[0]);`)
+    expectSame('const o = { square: fn(x) { return x * abs(x); }, a: 1 }; out[0] = o.square(in[0]);', `${square} out[0] = square(in[0]);`)
+    expectSame(
+      `fn shaper(x, { gain, shape = fn(x) { return x * gain; } }) { return shape(x); }
+        out[0] = shaper(in[0], { gain: 3 }); out[1] = shaper(in[1], { gain: 3, shape: fn(x) { return x * abs(x); } });`,
+      `${square} out[0] = in[0] * 3; out[1] = square(in[1]);`,
+    )
+  })
+
+  test('can have statements, options and memory of its own for each call', () => {
+    const step = `const step = fn(x, { by = 1 }) {
+        const z = createZbuf();
+        const next = z.read() + by;
+        z.write(next);
+        return next * x;
+      };`
+    expect(play(`${step} out[0] = step(1) + step(1, { by: 10 }); out[1] = step(2);`).map((output) => output.slice(0, 3))).toEqual([
+      [11, 22, 33],
+      [2, 4, 6],
+    ])
+    expect(play(`fn both(f) { return f() + f() * 10; } out[0] = both(fn() { const z = createZbuf(); z.write(z.read() + 1); return z.read(); });`)[0]!.slice(0, 3)).toEqual([0, 11, 22])
+  })
+
+  test('can read the constants, params and arguments around it', () => {
+    expectSame(
+      `const gain = createParam(0, 4, 2); const HALF = 0.5; const side = in[1] * 3;
+        fn run(f, x) { return f(x); }
+        out[0] = run(fn(x) { return x * gain + HALF * side; }, in[0]);`,
+      'const gain = createParam(0, 4, 2); const side = in[1] * 3; out[0] = in[0] * gain + 0.5 * side;',
+    )
+    // Also those of the functions around the one that it is in, and not those of where it is called.
+    expect(
+      compute(`const a = 1;
+        fn run(f) { const a = 1000; const b = 2000; return f(a + b); }
+        fn outer(b) {
+          const c = 100 + 0 * b;
+          return run(fn(x) { const d = b * 10; return run(fn(y) { return a + b + c + d + (x == y); }); });
+        }
+        out[0] = outer(2);`),
+    ).toEqual([124])
+  })
+
+  test('can be returned, and then keeps what it reads', () => {
+    expectSame('fn makeDrive(amount) { return fn(x) { return tanh(x * amount); }; } const soft = makeDrive(2); out[0] = soft(in[0]) + makeDrive(8)(in[1]);', 'out[0] = tanh(in[0] * 2) + tanh(in[1] * 8);')
+    // The value of a variable at the time of the call that returned it.
+    expect(
+      compute(`fn hold(x, { y = 0 }) { return { get: fn() { return x * 10 + y; } }; }
+        let a = 1; let b = 2;
+        const held = hold(a, { y: b });
+        const inner = hold(a + 1);
+        fn outer(x) { let c = x; const h = hold(c); c = 9; return h.get() + c; }
+        a = 5; b = 6;
+        out[0] = held.get(); out[1] = inner.get(); out[2] = outer(a); out[3] = a;`),
+    ).toEqual([12, 20, 59, 5])
+  })
+
+  test('can be put together from others', () => {
+    expectSame(
+      `fn compose(f, g) { return fn(x) { return f(g(x)); }; } out[0] = compose(compose(tanh, sin), fn(x) { return x * 3; })(in[0]);`,
+      'out[0] = tanh(sin(in[0] * 3));',
+    )
+    // Reentrant, but not without end.
+    expect(compute('fn twice(f, x) { return f(f(x)); } out[0] = twice(fn(x) { return twice(fn(y) { return y * 2; }, x) + 1; }, 1);')).toEqual([21])
+  })
+
+  test('can be chosen by a symbol, which leaves out the others', () => {
+    const { patch } = compile(
+      `fn filter(x, type) { const f = type == 'echo' ? fn(x) { const d = createDelay(99); d.write(x); return d.read(9); } : fn(x) { return x * 2; }; return f(x); }
+        out[0] = filter(in[0], 'none');`,
+    )
+    expect(patch!.delayNames).toEqual([])
+  })
+
+  test('names itself by what holds it if a delay is too long', () => {
+    const { patch } = compile(`const echo = fn(x) { const line = createDelay(samplerate); line.write(x); return line.read(1); };
+      fn run(f) { return f(1); }
+      out[0] = echo(1) + run(fn(x) { const late = createDelay(samplerate); late.write(x); return late.read(1); });`)
+    expect(patch!.delayNames).toEqual(['line in echo', 'late in f'])
+  })
+})
+
+describe('errors in a function without a name', () => {
+  const run = 'fn run(f) { return f(1); }\n'
+
+  test.each([
+    // Once, at their place, whether it is called or not.
+    ['out[0] = run(fn(x) { return foo; }) + run(fn(x) { return x; });', ['error 2:29 [foo] Unknown name "foo"']],
+    ['const f = fn(x) { return foo; }; out[0] = f(1) + f(2) + run(f);', ['error 2:26 [foo] Unknown name "foo"']],
+    ['const o = { f: fn(x) { return x * foo; } };', ['error 2:35 [foo] Unknown name "foo"']],
+    ['fn a(x) { return run(fn(y) { return foo; }) * x; } out[0] = a(1) + a(2);', ['error 2:37 [foo] Unknown name "foo"']],
+    // What it cannot use.
+    ['let a = 1; out[0] = run(fn(x) { return x * a; });', ['error 2:44 [a] "a" is declared with let outside of the function, which cannot read it. Pass it in as an argument instead']],
+    ['fn a(x) { let b = x; return run(fn(y) { b += y; return y; }) + b; } out[0] = a(1);', ['error 2:41 [b] "b" is declared with let outside of the function, which cannot change it. Return the new value instead']],
+    ['fn a(x) { return run(fn(y) { x = y; return y; }); } out[0] = a(1);', ['error 2:30 [x] "x" is an argument, so it cannot be assigned. Declare a variable for the new value, as in "let next = x;"']],
+    ['const z = createZbuf(); z.write(1); out[0] = run(fn(x) { return x * z.read(); });', ['error 2:69 [z] "z" is a zbuf outside of the function, which cannot use it. Create a zbuf inside, or pass in a value that "z" reads']],
+    ['fn a(x) { const d = createDelay(9); d.write(x); return run(fn(y) { return d.read(y); }); } out[0] = a(1);', ['error 2:75 [d] "d" is a delay outside of the function, which cannot use it. Create a delay inside, or pass in a value that "d" reads']],
+    ['out[0] = run(fn(x) { return x * in[0]; });', ['error 2:33 [in[0]] A function cannot use "in". Give it an argument for the input, and pass "in[0]" in where the function is called']],
+    ['const f = fn(x) { return x * in[0]; }; out[0] = f(1);', ['error 2:30 [in[0]] A function cannot use "in". Give it an argument for the input, and pass "in[0]" in where "f" is called']],
+    ['out[0] = run(fn(x) { out[1] = x; return x; });', ['error 2:22 [out[1]] A function cannot use "out". Return the value instead, and assign it where the function is called']],
+    ['out[0] = run(fn(x) { const p = createParam(0, 1, 0); return p; });', ['error 2:32 [createParam(0, 1, 0)] A function cannot create a param. Create it above the function, which can then read it, or pass it in as an argument']],
+    // Its own names.
+    ['out[0] = run(fn(x) { const x = 1; return x; });', ['error 2:28 [x] "x" is already declared']],
+    ['out[0] = run(fn(pi) { return 1; });', ['error 2:17 [pi] "pi" is part of the language, so it cannot be declared']],
+    // Returning.
+    ['out[0] = run(fn(x) { const y = x; });', ['error 2:35 [}] A function has to end with the value that it returns, as in "return 1;"']],
+    ['const o = { f: fn(x) {} };', ['error 2:23 [}] "f" has to end with the value that it returns, as in "return 1;"']],
+    // Instead of a number.
+    ['out[0] = fn(x) { return x; };', ['error 2:10 [fn(x) { return x; }] This is a function, so it has to be called. Give it a name first, as in "const double = fn(x) { return x * 2; };"']],
+    ['const f = in[0] ? fn(x) { return x; } : fn(x) { return 1; };', [`error 2:11 [in[0]] ${compileTimeHint} "... ? a(x) : b(x)"`]],
+    ['let f = fn(x) { return x; };', ['error 2:9 [fn(x) { return x; }] "f" is declared with let, so it cannot be a function, which never changes. Use const instead']],
+    // Calling itself.
+    ['const f = fn(x) { return f(x); }; out[0] = f(1);', ['error 2:26 [f(x)] "f" cannot call itself']],
+    ['const f = fn(x) { return run(f) * x; }; out[0] = f(1);', ['error 2:30 [f] "f" cannot use itself']],
+    ['fn a(x) { return run(fn(y) { return a(y); }) * x; } out[0] = a(1);', ['error 2:37 [a(y)] "a" cannot call itself']],
+    ['fn a(x) { return run(fn(y) { return b(y); }) * x; } fn b(x) { return a(x); } out[0] = a(1);', [
+      'error 2:37 [b(y)] "a" cannot call "b", because "b" calls "a", and a function cannot call itself, not even through others',
+    ]],
+    ['out[0] = run(fn(x) { return run(fn(x) { return x; }, 1); });', ['error 2:29 [run(fn(x) { return x; }, 1)] "run" takes one value, as in "run(f)"']],
+    ['const o = { f: fn(f) { return f(f); } }; out[0] = o.f(o.f);', [`error 2:51 [o.f(o.f)] ${endless('"f" calls itself')}`]],
+    // In a call that does not fit, with the name of the argument.
+    ['out[0] = run(fn() { return 1; });', ['error 2:10 [run(fn() { return 1; })] This call does not fit "run". "f" is called with one value, but the function takes no values, as in "f()"']],
+    ['out[0] = run(fn(x) { return x.a; });', ['error 2:10 [run(fn(x) { return x.a; })] This call does not fit "f". "x" is a number, so it has no member "a"']],
+    ['const g = fn(x) { return x.a; }; out[0] = run(g);', ['error 2:43 [run(g)] This call does not fit "g". "x" is a number, so it has no member "a"']],
+  ])('%j', (source, errors) => {
+    expect(check(run + source).filter((message) => message.startsWith('error'))).toEqual(errors)
+  })
+
+  test('never overflow the stack, however deeply the functions are nested', () => {
+    const nested = (depth: number) => `const a = ${'fn() { const a = '.repeat(depth)}1${'; return a; }'.repeat(depth)}; const b = a();`
+    expect(check(nested(100))).toEqual([expect.stringContaining('"b" is never called')])
+    for (const depth of [500, 20000]) expect(check(nested(depth))[0]).toEndWith('Statement has more than 1000 operators, parentheses and brackets')
+  })
+})
+
+describe('warnings in a function without a name', () => {
+  test.each([
+    ['fn run(f) { return f(1, 2); } out[0] = run(fn(x, y) { const a = 1; return x; });', ['warning 1:61 [a] "a" is never read']],
+    ['const f = fn(x, y) { const g = fn() { return 1; }; return x; }; out[0] = f(1, 2) + f(3, 4);', [
+      'warning 1:17 [y] "y" is never read',
+      'warning 1:28 [g] "g" is never called',
+    ]],
+    ['const o = { f: fn(x) { const z = createZbuf(); return z.read(); } }; out[0] = o.f(1);', ['warning 1:30 [z] "z" is never written, so reading it always gives 0']],
+    ['const a = 1; fn run(f) { return f(1); } out[0] = run(fn(x) { return a; });', []],
+    ['fn make(a) { return fn(x) { return x * a; }; } out[0] = make(1)(2);', []],
+  ])('%j', (source, warnings) => {
+    expect(check(source)).toEqual(warnings)
+  })
+})

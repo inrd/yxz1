@@ -820,16 +820,52 @@ out[0] = twice(smooth, in[0]);
 out[1] = twice(tanh, in[1]);
 ```
 
+### Functions without a name
+
+A function that is only needed in one place can be written right there, without a name:
+
+```c
+fn wetDry(x, effect, mix) {
+  return lerp(x, effect(x), mix);
+}
+
+const limit = createParam(0.1, 1, 0.4);
+
+out[0] = wetDry(in[0], fn(x) { return clamp(x * 4, -limit, limit); }, 0.5);
+out[1] = wetDry(in[1], fn(x) {
+  const last = createZbuf();
+  last.write(x);
+  return x - last.read();
+}, 0.5);
+```
+
+The first one reads the param `limit`. Such a function can use [the same as any other](#what-a-function-can-use), and within another function also the arguments and the `const` variables of that. This gives it values that the function which calls it knows nothing about: `wetDry` only passes in `x`.
+
+### Functions that make functions
+
+A function can return another one, which keeps the arguments that it reads. This way, a function can be prepared in one place and used in others:
+
+```c
+fn makeDrive(amount) {
+  return fn(x) { return tanh(x * amount) / tanh(amount); };
+}
+
+const warm = makeDrive(2);
+const harsh = makeDrive(20);
+
+out[0] = warm(in[0]) * 0.5;
+out[1] = harsh(in[1]) * 0.2;
+```
+
+`makeDrive(2)(in[0])` does the same without a variable.
+
 ### Choosing between functions
 
 The compiler has to know which function each call means, because it puts its body there. So the choice cannot change while the patch plays: a variable declared with `let` or a [zbuf](#zbufs) cannot hold a function, and `?` and `:` can only choose between two if the condition is a [constant expression](#constant-expressions), such as a comparison of [symbols](#symbols). To switch with a param, choose between the results:
 
 ```c
-fn hard(x) {
-  return clamp(x, -1, 1);
-}
-
 const shape = createParam({ choices: ['soft', 'hard'] });
+const hard = fn(x) { return clamp(x, -1, 1); };
 const loud = in[0] * 4;
 out[0] = (shape == 'soft' ? tanh(loud) : hard(loud)) * 0.5;
 ```

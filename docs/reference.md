@@ -77,6 +77,8 @@ out[0] = in[0] * gain;
 
 `fn name(argument, ...) { statements }` or `fn name(argument, ..., { option, option = default, ... }) { statements }`
 
+`fn(argument, ...) { statements }`, as a value
+
 Declares a [function](guide.md#your-own-functions), which computes a value from its arguments.
 
 ```c
@@ -95,7 +97,7 @@ out[1] = saturate(in[1], 8);
 - It has to be declared above the statements that call it, and only once. No variable of the patch can have the same name.
 - The arguments are numbers, [objects](guide.md#objects-as-arguments), [symbols](guide.md#symbols) or [functions](guide.md#functions-as-values). They can be used like variables declared with [`const`](#const), so they cannot be assigned. Each is computed once per sample, however often the function uses it.
 - A call with constant or [fixed](guide.md#fixed-values) values is constant or fixed itself, unless the result depends on a `let` variable of the function or on what a zbuf, a delay or a timer reads.
-- A function cannot contain another `fn`.
+- Without a name, it is a value that can be [passed on](guide.md#functions-without-a-name), and the statement that it is a part of ends with a semicolon as usual. Within a function, this is the only kind of `fn` there can be. To give it a name there, use `const`, as in `const double = fn(x) { return x * 2; };`.
 
 ### `return`
 
@@ -112,7 +114,7 @@ out[0] = middle(in[0], in[1]);
 ```
 
 - Every function has exactly one, as its last statement. To choose between two results, use [`?` and `:`](guide.md#choosing-between-two-values) in the value.
-- The value is required. It is a number, an [object](guide.md#objects) with several values, a [symbol](guide.md#symbols) or a [function](guide.md#functions-as-values). A function cannot return a zbuf, a delay or a timer, only what it reads.
+- The value is required. It is a number, an [object](guide.md#objects) with several values, a [symbol](guide.md#symbols) or a [function](guide.md#functions-that-make-functions). A function cannot return a zbuf, a delay or a timer, only what it reads.
 
 ## Built-in values
 

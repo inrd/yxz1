@@ -26,6 +26,10 @@ function show(expression: Expression): string {
       return `${show(expression.receiver)}.${expression.method}(${expression.args.map(show).join(', ')})`
     case 'resultCall':
       return `${show(expression.callee)}(${expression.args.map(show).join(', ')})`
+    case 'functionExpression': {
+      const body = expression.body.statements.map((statement) => show(valueOf(statement)))
+      return `(fn(${expression.args.map((argument) => (argument.kind === 'name' ? argument.name : '{}')).join(', ')}) ${body.join('; ')})`
+    }
     case 'object':
       return `{${expression.members.map(({ name, value }) => `${name}: ${show(value)}`).join(', ')}}`
     case 'list':
@@ -196,6 +200,9 @@ test.each([
   ['b < (c < d)', '(b < (c < d))'],
   ['(b == c) == (d != e)', '((b == c) == (d != e))'],
   ['f(b < c, d == e) > in[b > c]', '(f((b < c), (d == e)) > in[(b > c)])'],
+  ['f(fn(b, c) { return b + c; }, 2) * 3', '(f((fn(b, c) (b + c)), 2) * 3)'],
+  ['{ b: fn() { c = 1; return c; }, d: fn({ e = 2 }) { return e; } }', '{b: (fn() 1; c), d: (fn({}) e)}'],
+  ['b ? fn() { return 1; } : c', '(b ? (fn() 1) : c)'],
 ])('groups %s as %s', (source, grouped) => {
   const { program, errors } = parseSource(`a = ${source};`)
   expect(errors).toEqual([])
@@ -297,6 +304,28 @@ test('reads a function without arguments or statements', () => {
   const { program, errors } = parseSource('fn f() {}')
   expect(errors).toEqual([])
   expect(program.statements).toMatchObject([{ kind: 'function', args: [], body: { statements: [] } }])
+})
+
+test('reads a function without a name with the position of its parts, and the name of what holds it', () => {
+  const source = 'const c = fn (a) { return a; };'
+  const { program, errors } = parseSource(source)
+  expect(errors).toEqual([])
+  expect(valueOf(program.statements[0])).toEqual({
+    kind: 'functionExpression',
+    name: 'c',
+    args: [{ kind: 'name', name: 'a', span: { start: 14, end: 15 } }],
+    body: {
+      statements: [{ kind: 'return', value: { kind: 'reference', name: 'a', index: null, span: { start: 26, end: 27 } }, span: { start: 19, end: 28 } }],
+      endSpan: { start: 29, end: 30 },
+    },
+    span: { start: 10, end: 30 },
+  })
+  const { program: others } = parseSource('a = { b: fn() { return 1; } }; a = f(fn() { return 1; }); fn f({ c = fn() { return 1; } }) { return c; }')
+  expect(others.statements).toMatchObject([
+    { value: { members: [{ value: { name: 'b' } }] } },
+    { value: { args: [{ name: null }] } },
+    { args: [{ options: [{ fallback: { name: 'c' } }] }] },
+  ])
 })
 
 test('reads objects and their members with the position of their parts', () => {
@@ -484,11 +513,10 @@ describe('errors in functions', () => {
     ['fn f(x) { return x; }}', ['error 1:22 [}] This "}" closes nothing']],
     ['}', ['error 1:1 [}] This "}" closes nothing']],
     ['{', ['error 1:1 [{] Expected a statement, found "{"']],
-    ['a = fn(x) { return x; };', ['error 1:5 [fn] Expected a value, found "fn"']],
-    ['a = f(fn(x) { return x; }, 2);', ['error 1:7 [fn] Expected a value, found "fn"']],
+    ['fn f(x) = x;', ['error 1:9 [=] Expected "{", found "="']],
     ['if (a) { b = 1; }', ['error 1:7 [] Expected ";" at the end of the statement']],
     ['out[0] = 1', ['error 1:11 [] Expected ";" at the end of the statement']],
-    ['fn f(x) { fn h(y) { return y; } return h(x); }', ['error 1:11 [fn] A function cannot be declared inside another one']],
+    ['fn f(x) { fn h(y) { return y; } return h(x); }', ['error 1:11 [fn] A function inside another one has to be a value, as in "const h = fn(x) { return x * 2; };"']],
     ['fn f(x) { const a = *; return -; }', ['error 1:21 [*] Expected a value, found "*"', 'error 1:32 [;] Expected a value, found ";"']],
   ])('%j', (source, expected) => {
     const { program, errors } = parseSource(source + rest)
@@ -500,8 +528,75 @@ describe('errors in functions', () => {
   test('are found however deeply the braces are nested', () => {
     for (const end of ['', '}']) {
       const errors = parseSource('fn f() {'.repeat(100000) + end.repeat(100000)).errors
-      expect(errors[0]).toEndWith(end ? 'A function cannot be declared inside another one' : 'The body of "f" has no "}" at its end')
+      expect(errors[0]).toEndWith(end ? 'A function inside another one has to be a value, as in "const f = fn(x) { return x * 2; };"' : 'The body of "f" has no "}" at its end')
     }
+  })
+})
+
+describe('errors in functions without a name', () => {
+  const rest = '\n\nfn g(x) {\n  const a = x;\n  return a;\n}\nout[0] = g(in[0]);\n'
+  const unclosed = 'This function has no "}" at its end'
+
+  // Each is typed in front of other statements, also in a function.
+  test.each([
+    ['const f = fn', '3:1 [fn] Expected "(", found "fn"'],
+    ['const f = fn(', '3:1 [fn] Expected a name, found "fn"'],
+    ['const f = fn(x', '3:1 [fn] Expected ")", found "fn"'],
+    ['const f = fn(x)', '3:1 [fn] Expected "{", found "fn"'],
+    ['const f = fn(x) { return x;', `1:28 [] ${unclosed}`],
+    ['const f = fn(x) { return x; }', '1:30 [] Expected ";" at the end of the statement'],
+    ['const f = fn(x) { const p = { a: 1; return p; };', '1:35 [;] Expected "," or "}", found ";"'],
+    ['const f = fn(x) { const p = { a: 1\nreturn p; };', '1:29 [{] This "{" has no "}"'],
+    ['const f = fn(x) { b = * 2; return x; };', '1:23 [*] Expected a value, found "*"'],
+    ['const f = fn(x) { fn h(y) { return y; } return h(x); };', '1:19 [fn] A function inside another one has to be a value, as in "const h = fn(x) { return x * 2; };"'],
+    ['const f = fn(x, { a = 1 ) { return x; };', '1:17 [{] This "{" has no "}"'],
+    ['const f = fn(x, { a = fn(y) { return y; ) { return x; };', `1:40 [] ${unclosed}`],
+    ['out[1] = h(in[0], fn', '3:1 [fn] Expected "(", found "fn"'],
+    ['out[1] = h(in[0], fn(x) { return x;', `1:36 [] ${unclosed}`],
+    ['out[1] = h(in[0], fn(x) { return x; }', '3:1 [fn] Expected ")", found "fn"'],
+    ['out[1] = h(in[0], fn(x) { return x; }, ', '3:1 [fn] Expected a value, found "fn"'],
+    ['out[1] = h(in[0], fn(x) { return x; , 3);', `1:36 [] ${unclosed}`],
+    ['out[1] = h(*, fn(x) { return x; }, 3);', '1:12 [*] Expected a value, found "*"'],
+    ['const o = { a: fn', '3:1 [fn] Expected "(", found "fn"'],
+    ['const o = { a: fn(x) { return x;', `1:33 [] ${unclosed}`],
+    ['const o = { a: fn(x) { return x; }', '1:11 [{] This "{" has no "}"'],
+    ['const o = { a: fn(x) { return x; },', '1:11 [{] This "{" has no "}"'],
+    ['const o = { a: fn(x) { return x; , b: 2 };', `1:33 [] ${unclosed}`],
+    ['const o = { a: fn(x) { return { b: x; }, c: 1 };', '1:37 [;] Expected "," or "}", found ";"'],
+    ['const l = [fn(x) { return x; }', '1:11 [[] This "[" has no "]"'],
+  ])('%j', (source, error) => {
+    const { program, errors } = parseSource(source + rest)
+    expect(errors).toEqual([`error ${error}`])
+    expect(program.statements.slice(-2)).toMatchObject([{ kind: 'function', name: 'g' }, { kind: 'assignment' }])
+    // The end of the function around it must not be taken for its own.
+    const inFunction = parseSource(`fn f(x) { ${source}\nreturn 1;\n}${rest}`)
+    expect(inFunction.errors).toHaveLength(1)
+    const [f, ...others] = inFunction.program.statements
+    expect((f as FunctionDeclaration).body.statements.at(-1)?.kind).toBe('return')
+    expect(others).toMatchObject([{ name: 'g' }, { kind: 'assignment' }])
+  })
+
+  // Without a "return", nothing tells where the function should end.
+  test.each([
+    ['const f = fn(x) {', [`1:17 [{] ${unclosed}`]],
+    ['const f = fn(x) {\n  const y = x;', [`1:17 [{] ${unclosed}`]],
+    ['const f = fn(x) { return x', ['1:27 [] Expected ";" at the end of the statement', `1:17 [{] ${unclosed}`]],
+    ['out[1] = h(in[0], fn(x) {', [`1:25 [{] ${unclosed}`]],
+    ['const o = { a: fn(x) {', [`1:22 [{] ${unclosed}`]],
+    ['const f = fn(x) {\n  return x;\nout[1] = 1;\nlet b = 2;', [`2:12 [] ${unclosed}`]],
+  ])('do not spill over into the next function: %j', (source, errors) => {
+    const { program, errors: actual } = parseSource(source + rest)
+    expect(actual).toEqual(errors.map((error) => `error ${error}`))
+    expect(program.statements.slice(-2)).toMatchObject([{ kind: 'function', name: 'g' }, { kind: 'assignment' }])
+  })
+
+  test('limit how deeply functions are nested', () => {
+    const nest = (depth: number) => `a = ${'fn() { a = '.repeat(depth)}1${'; return 1; }'.repeat(depth)};`
+    expect(parseSource(nest(167)).errors).toEqual([])
+    expect(parseSource(nest(168)).errors).toEqual(['error 1:1842 [fn] Statement has more than 1000 operators, parentheses and brackets'])
+    expect(parseSource(nest(20000)).errors).toHaveLength(1)
+    // Those next to each other do not add up.
+    expect(parseSource(`a = [${'fn() { a = 1 + 1 + 1 + 1; return 1; }, '.repeat(900)}];`).errors).toEqual([])
   })
 })
 

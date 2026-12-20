@@ -13,6 +13,7 @@ import type {
   DeclaredName,
   Expression,
   FunctionDeclaration,
+  FunctionExpression,
   ListExpression,
   Member,
   MemberDeclaration,
@@ -35,6 +36,9 @@ import type {
  * Opening parentheses, brackets and braces and the dots of members count as operators, because they nest too.
  */
 const maxOperators = 1000
+
+/** As how many operators a function in braces counts for what it contains, because it nests about as deeply. */
+const operatorsPerBody = 5
 
 /** Operators with a higher precedence bind tighter. */
 const precedences: Record<BinaryOperator, number> = {
@@ -88,13 +92,19 @@ export function parse(tokens: readonly Token[], diagnostics: Diagnostic[]): Prog
 
 /** Thrown to abandon a statement, and caught by `parseStatements`. */
 class SyntaxFailure {
-  constructor(readonly diagnostic: Diagnostic) {}
+  constructor(
+    readonly diagnostic: Diagnostic,
+    /** Whether the next token most likely starts another statement, so that nothing has to be skipped. */
+    readonly isStatementOver = false,
+  ) {}
 }
 
 class Parser {
   private position = 0
-  /** How many operators the current statement has so far. */
+  /** How many operators the current statement has so far. Within a function that is a part of it, also those before that. */
   private operators = 0
+  /** How many operators the statements in the current body start with. */
+  private outerOperators = 0
   private isInBody = false
   /** The position of the outermost brace in the current statement that is not closed yet, apart from that of a body. */
   private outerBrace: number | null = null
@@ -123,7 +133,7 @@ class Parser {
     } catch (failure) {
       if (!(failure instanceof SyntaxFailure)) throw failure
       this.diagnostics.push(failure.diagnostic)
-      this.skipStatement()
+      this.skipStatement(failure.isStatementOver)
     }
   }
 
@@ -134,7 +144,7 @@ class Parser {
   }
 
   private parseStatement(): Statement {
-    this.operators = 0
+    this.operators = this.outerOperators
     this.outerBrace = null
     const { kind, text } = this.current
     if (kind === 'keyword' && (text === 'let' || text === 'const')) return this.parseDeclaration(text)
@@ -151,7 +161,7 @@ class Parser {
     if (this.current.kind !== 'name') this.failExpected('a name')
     const { text: name, span: nameSpan } = this.advance()
     this.expectPunctuator('=')
-    const value = this.parseValue()
+    const value = nameFunction(this.parseValue(), name)
     return { kind: 'declaration', keyword, name, nameSpan, value, span: this.spanFrom(start) }
   }
 
@@ -172,12 +182,20 @@ class Parser {
 
   private parseFunction(): FunctionDeclaration {
     const start = this.advance().span
-    if (this.isInBody) this.fail('A function cannot be declared inside another one', start)
     if (this.current.kind !== 'name') this.failExpected('a name')
     const { text: name, span: nameSpan } = this.advance()
+    if (this.isInBody) this.fail(`A function inside another one has to be a value, as in "const ${name} = fn(x) { return x * 2; };"`, start)
     const args = this.parseArgumentList()
     const body = this.parseBody(name)
     return { kind: 'function', name, nameSpan, args, body, span: this.spanFrom(start) }
+  }
+
+  private parseFunctionExpression(): FunctionExpression {
+    const start = this.current.span
+    this.advanceOperator()
+    const args = this.parseArgumentList()
+    const body = this.parseBody(null)
+    return { kind: 'functionExpression', name: null, args, body, span: this.spanFrom(start) }
   }
 
   private parseArgumentList(): Argument[] {
@@ -215,26 +233,32 @@ class Parser {
     const { text: name, span: nameSpan } = this.advance()
     if (!this.isPunctuator('=')) return { name, nameSpan, fallback: null }
     this.advance()
-    return { name, nameSpan, fallback: this.parseValueInBraces(isClosed) }
+    return { name, nameSpan, fallback: nameFunction(this.parseValueInBraces(isClosed), name) }
   }
 
   /**
    * The body of a function. Without its closing brace, it ends where the function most likely should:
    * after a `return`, or before the next function. What follows can then be read as usual.
    */
-  private parseBody(name: string): Block {
+  private parseBody(name: string | null): Block {
     const isClosed = this.closingBraces.has(this.position)
     const { span: opening } = this.expectPunctuator('{')
+    const { operators, outerOperators, isInBody, outerBrace } = this
+    this.outerOperators = operators + operatorsPerBody
     this.isInBody = true
     const statements: Statement[] = []
     while (this.current.kind !== 'end' && !this.isPunctuator('}')) {
       if (!isClosed && (this.current.text === 'fn' || statements.at(-1)?.kind === 'return')) break
       this.parseStatementInto(statements)
     }
-    this.isInBody = false
+    Object.assign(this, { operators, outerOperators, isInBody, outerBrace })
     if (isClosed) return { statements, endSpan: this.advance().span }
     const end = this.previousEnd
     const endSpan = statements.at(-1)?.kind === 'return' ? { start: end, end } : opening
+    if (name === null) {
+      // The rest of the statement that the function is a part of is missing too, unless a punctuator goes on with it.
+      throw new SyntaxFailure(createError('This function has no "}" at its end', endSpan), this.current.kind !== 'punctuator')
+    }
     this.diagnostics.push(createError(`The body of "${name}" has no "}" at its end`, endSpan))
     return { statements, endSpan }
   }
@@ -378,6 +402,7 @@ class Parser {
     if (this.isPunctuator('(')) return this.parseGroup()
     if (this.isPunctuator('{')) return this.parseObject()
     if (this.isPunctuator('[')) return this.parseList()
+    if (this.isFunctionExpression()) return this.parseFunctionExpression()
     return this.failExpected('a value')
   }
 
@@ -419,7 +444,7 @@ class Parser {
     const { text: name, span: nameSpan } = this.advance()
     if (!this.isPunctuator(':')) return { name, nameSpan, value: { kind: 'reference', name, index: null, span: nameSpan } }
     this.advance()
-    return { name, nameSpan, value: this.parseValueInBraces(isClosed) }
+    return { name, nameSpan, value: nameFunction(this.parseValueInBraces(isClosed), name) }
   }
 
   /** Without a closing brace, an equals sign after the value rather belongs to the next statement. */
@@ -476,6 +501,7 @@ class Parser {
   /** Reports that the closing bracket is missing if what comes instead cannot be a part of the list. */
   private rejectOpenList(opening: Span): void {
     const { kind, text } = this.current
+    if (this.isFunctionExpression()) return
     if (kind === 'end' || kind === 'keyword' || [';', ')', '}'].includes(text)) this.fail('This "[" has no "]"', opening)
   }
 
@@ -540,6 +566,13 @@ class Parser {
     return { kind: 'reference', name, index, span: this.spanFrom(span) }
   }
 
+  /** Whether a function without a name starts here, and not the declaration of one, in front of which something is missing. */
+  private isFunctionExpression(): boolean {
+    if (this.current.text !== 'fn') return false
+    const [next, afterNext] = [this.tokens[this.position + 1], this.tokens[this.position + 2]]
+    return next?.kind !== 'name' || afterNext?.text !== '('
+  }
+
   private get current(): Token {
     return this.tokens[this.position]!
   }
@@ -593,11 +626,13 @@ class Parser {
   /**
    * Skips to after the next semicolon, or after the next block in braces if a statement can follow
    * there. Stops in front of the closing brace of a body and of a statement that starts with a keyword, which the caller goes on with.
+   * With `isOver`, only skips what is left in braces.
    */
-  private skipStatement(): void {
+  private skipStatement(isOver: boolean): void {
     // What is left in braces belongs to the statement, so it must not be taken for the next one.
     const closingOuterBrace = this.outerBrace === null ? undefined : this.closingBraces.get(this.outerBrace)
     if (closingOuterBrace !== undefined) this.position = closingOuterBrace + 1
+    else if (isOver) return
     while (this.current.kind !== 'end' && !this.isPunctuator('}') && !this.isStatementStart()) {
       const closingBrace = this.closingBraces.get(this.position)
       if (closingBrace !== undefined) this.position = closingBrace
@@ -618,35 +653,59 @@ interface OpenBrace {
   position: number
   /** Whether it starts the body of a function, and not a part of a statement. */
   isBody: boolean
+  /** Whether the function has no name, so that the statement goes on after its body. */
+  isInStatement: boolean
+  /** Whether the current statement of the body is a `return`. */
+  isInReturn: boolean
 }
 
 /**
  * Finds the closing brace of each opening one. While an object is being typed, its closing brace is
  * missing, and must not be taken from the body around it. So an object ends at the latest where the
- * next statement starts.
+ * next statement starts. The same goes for a function without a name, which ends after its `return`.
  */
 function matchBraces(tokens: readonly Token[]): Map<number, number> {
   const closingBraces = new Map<number, number>()
   const open: OpenBrace[] = []
-  let isInReturn = false
+  const openBodies: OpenBrace[] = []
+  /** Whether the last function that started has no name. */
+  let isUnnamed = false
+  const close = () => {
+    const brace = open.pop()
+    if (brace?.isBody) openBodies.pop()
+    return brace
+  }
   const dropObjects = () => {
     while (open.at(-1)?.isBody === false) open.pop()
   }
   for (const [position, { kind, text }] of tokens.entries()) {
     const next = tokens[position + 1]
     const afterNext = tokens[position + 2]
-    if (text === '{') open.push({ position, isBody: !isBeforeObject(tokens[position - 1]) })
+    if (text === 'fn') isUnnamed = next?.text === '('
+    if (text === '{') {
+      const isBody = !isBeforeObject(tokens[position - 1])
+      const brace = { position, isBody, isInStatement: isBody && isUnnamed, isInReturn: false }
+      open.push(brace)
+      if (isBody) openBodies.push(brace)
+    }
     // Before another member or the end of the object, a semicolon only stands in the place of a comma.
     const isInObject =
-      text === ';' ? afterNext?.text === ':' || (next?.text === '}' && afterNext?.text === ';') : next?.text === ':'
-    if ((kind === 'keyword' || text === ';') && !isInObject) {
+      open.at(-1)?.isBody === false &&
+      (text === ';' ? afterNext?.text === ':' || (next?.text === '}' && afterNext?.text === ';') : next?.text === ':')
+    const isStatementStart = kind === 'keyword' && !(text === 'fn' && isUnnamed)
+    if ((isStatementStart || text === ';') && !isInObject) {
       dropObjects()
-      isInReturn = text === 'return'
+      const body = open.at(-1)
+      // Nothing but the end of the body can follow a "return", so if something else does, that end is missing.
+      const isEndMissing = body?.isInReturn && body.isInStatement && open.length > 1 && next?.text !== '}'
+      if (isEndMissing) close()
+      const statementBody = isEndMissing && text === ';' ? undefined : open.at(-1)
+      if (statementBody?.isBody) statementBody.isInReturn = text === 'return'
     }
     if (text === '}') {
-      // Only the end of the body can follow a "return", so if something else does, this is that end.
-      if (isInReturn && next?.kind !== 'punctuator' && open.some(({ isBody }) => isBody)) dropObjects()
-      const opening = open.pop()
+      // For the same reason, this is the end of the body if no object can end here.
+      if (openBodies.at(-1)?.isInReturn && next?.kind !== 'punctuator') dropObjects()
+      const opening = close()
       if (opening) closingBraces.set(opening.position, position)
     }
   }
@@ -657,6 +716,12 @@ function matchBraces(tokens: readonly Token[]): Map<number, number> {
 function isBeforeObject(token: Token | undefined): boolean {
   if (token?.kind === 'keyword') return token.text !== 'fn'
   return token?.kind === 'punctuator' && !')]};'.includes(token.text)
+}
+
+/** Lets messages about a function without a name use that of what holds it. */
+function nameFunction(value: Expression, name: string): Expression {
+  if (value.kind === 'functionExpression') value.name ??= name
+  return value
 }
 
 function isCall(expression: Expression): expression is Call | MethodCall | ResultCall {
