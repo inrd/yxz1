@@ -98,6 +98,9 @@ export function completeTokens(tokens: readonly Token[], offset: number): Token[
   const closing = findOpened(tokens).opened.reverse().flatMap(({ enclosure, position }) => {
     if (enclosure === 'choice') return [punctuate(':'), name]
     const { text } = tokens[position]!
+    // A statement like "out[0]" lacks what it assigns.
+    const isTarget = enclosure === 'brackets' && tokens[position - 1]?.kind === 'name' && findPlace(tokens.slice(0, position - 1)) === 'statement'
+    if (isTarget) return [punctuate(']'), punctuate('='), name]
     if (enclosure === 'block') return [punctuate(';'), punctuate('}')]
     // A function needs a body.
     if (enclosure === 'arguments') return [')', '{', '}'].map(punctuate)

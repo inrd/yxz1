@@ -235,6 +235,9 @@ test.each([
   ['const a = ; const abc = 1; b = * 2; out[0] = |', 'abc'],
   ['fn f(abc) { const y = (1 + ; return |', 'abc'],
   ['const abc = 1; } ) out[0] = ; out[1] = |', 'abc'],
+  // Nothing is assigned yet.
+  ['for (let abc = 0; abc < 2; abc++) out[|', 'abc'],
+  ['if (1) for (let abc = 0; abc < 2; abc++) out[1 + |', 'abc'],
 ])('finds in %j the name "%s"', (marked, name) => {
   expect(listNames(marked)).toContain(name)
 })
