@@ -213,27 +213,87 @@ out[0] = (phase.read() < width ? 1 : -1) * 0.2;
 
 `phase` is the same as for the [sine](#sine). The wave is at 1 until `phase` reaches `width`, and at -1 for the rest of the period. `phase.read() * 2 - 1` in the place of the parentheses makes a saw, which rises from -1 to 1.
 
+## Noise
+
+### Pink noise
+
+<!-- search: coloured noise, colored noise, 1/f, white noise, hiss, rain, surf, filter bank -->
+
+[`noise`](reference.md#noise) is white noise: each octave has twice the frequencies of the one below, and is twice as loud, so it sounds bright. Pink noise is equally loud in every octave, which sounds even, like rain or surf:
+
+```c
+const level = createParam(-60, 0, -24);
+
+let pink = 0;
+for (let i = 0; i < 10; i++) {
+  const hz = 20000 / pow(2, i);
+  const z = createZbuf();
+  const band = lerp(z.read(), noise(), 1 - exp(-hzToRadians(hz)));
+  z.write(band);
+  pink += band * sqrt(samplerate / hz);
+}
+out[0] = pink * 0.3 * dbToGain(level);
+```
+
+- Each pass filters a noise of its own with a [lowpass](#lowpass), one octave lower each time, from 20000 Hz down to 39 Hz. Lower ones let through less, and the factor makes up for that, so each adds as much as the others to the octaves below its cutoff.
+- Together, the octaves from 63 Hz to 16 kHz are equally loud within 1 dB. Below 39 Hz the noise stays white, which is too low to matter.
+- `samplerate` in the factor keeps the level the same at any sample rate, where white noise spreads the same power over more frequencies. The RMS level is that of `level`, in dB, and the peaks are about 13 dB louder.
+- Fewer passes, or a factor that grows faster with the octave, make a darker noise.
+
+### Hi-hat
+
+<!-- search: drum, cymbal, percussion, noise burst, snare, shaker -->
+
+Noise between about 6 and 12 kHz, in short bursts:
+
+```c
+fn lowpass(x, hz) {
+  const z = createZbuf();
+  const y = lerp(z.read(), x, 1 - exp(-hzToRadians(hz)));
+  z.write(y);
+  return y;
+}
+
+const rate = createParam(1, 16, 8);
+const decayMs = createParam(10, 300, 40, { mid: 60 });
+
+const clock = createZbuf();
+clock.write(fract(clock.read() + hzToPhase(rate)));
+const timer = createTimer();
+timer.restart(clock.read() < 0.5);
+
+const hiss = noise();
+const metal = lowpass(hiss - lowpass(hiss, 6000), 12000);
+out[0] = metal * exp(-timer.read() / msToSamples(decayMs)) * 0.5;
+```
+
+- What is left after taking away a [lowpass](#lowpass) at 6000 Hz is a [highpass](#highpass). The second lowpass takes away some of the very high frequencies. Each call of `lowpass` is a filter of [its own](language.md#memory-of-a-function).
+- The [clock](#clock) triggers `rate` times per second, and the level then [decays](#exponential-decay) quickly. A `decayMs` of 200 or more sounds like an open hi-hat.
+- With lower cutoffs, such as 1000 and 4000 Hz, and a longer decay, it gets closer to a snare without its body.
+
 ## Level and pitch
 
 ### Decibels and notes
 
 <!-- search: dB, gain, volume, level, loudness, MIDI, pitch, semitones, octaves, log10 -->
 
-Loudness and pitch are heard in ratios: twice the level is always the same step up, whether it starts from a quiet sound or a loud one. Decibels and note numbers count such steps, and [`pow`](reference.md#pow) turns them into the factors and frequencies that a patch computes with:
+Loudness and pitch are heard in ratios: twice the level is always the same step up, whether it starts from a quiet sound or a loud one. Decibels and note numbers count such steps, and [`dbToGain`](reference.md#dbtogain) and [`noteToHz`](reference.md#notetohz) turn them into the factors and frequencies that a patch computes with:
 
 ```c
 // A sine wave with its pitch in semitones and its level in decibels.
 const note = createParam(24, 96, 57, { step: 1 });
 const db = createParam(-60, 0, -12);
+
+const gain = smooth(dbToGain(db), msToSamples(20));
 const phase = createZbuf();
-phase.write(fract(phase.read() + hzToPhase(440 * pow(2, (note - 69) / 12))));
-out[0] = sin(2 * pi * phase.read()) * pow(10, db / 20);
+phase.write(fract(phase.read() + hzToPhase(noteToHz(note))));
+out[0] = sin(2 * pi * phase.read()) * gain;
 ```
 
-- `pow(10, db / 20)` is the factor for a number of decibels. 0 dB is 1, and every 20 dB are a factor of 10. About 6 dB double the level, and -6 dB halve it.
-- `440 * pow(2, (note - 69) / 12)` is the frequency of a note as MIDI numbers them. Note 69 is the A at 440 Hz, a step of 1 is a semitone, and 12 of them are an octave, which doubles the frequency.
-
-The other way round, `20 * log(x) / log(10)` gives the decibels of a factor, with the natural logarithm [`log`](reference.md#log).
+- About 6 dB double the level, and -6 dB halve it. A knob in dB turns the level up and down evenly over its whole travel, which a factor from 0 to 1 does not.
+- The note numbers are those of MIDI, so 57 is the A below the middle C. Steps of 1 are semitones. Without `{ step: 1 }`, the knob glides between them.
+- [`smooth`](reference.md#smooth) lets the level follow the knob within 20 ms, so that it does not crackle. The pitch can jump, because the phase goes on without a jump.
+- [`gainToDb`](reference.md#gaintodb) gives the decibels of a factor, for example to compare a level with a threshold in dB.
 
 ### Tremolo
 
@@ -261,8 +321,7 @@ A signal that gets too loud for an amplifier or a tape is not cut off at once. I
 
 ```c
 const driveDb = createParam(0, 40, 12);
-const drive = pow(10, driveDb / 20);
-out[0] = tanh(in[0] * drive) * 0.5;
+out[0] = tanh(in[0] * dbToGain(driveDb)) * 0.5;
 ```
 
 With little drive, the signal stays on the middle part of the curve, which is almost straight, so it hardly changes. With more, its peaks reach the flat ends, and a sine wave gets closer and closer to a square wave. The level can never get above that of the factor at the end, here 0.5.
@@ -348,7 +407,7 @@ for (let i = 0; i < lines.length; i++) {
   const own = lines[i].read(lines[i].length);
   out[side] += own * mix;
 
-  const gain = pow(0.001, lines[i].length / secToSamples(decay));
+  const gain = dbToGain(-60 * lines[i].length / secToSamples(decay));
   const last = createZbuf();
   const soft = lerp(own - sum * 2 / lines.length, last.read(), 0.3);
   last.write(soft);
