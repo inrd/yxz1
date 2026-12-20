@@ -10,11 +10,13 @@ import { createEditor } from './editor'
 import { initialCode } from './initial-code'
 import { setUpKnob } from './knob'
 import { createLevelStrip } from './level-strip'
+import { createOscilloscope } from './oscilloscope'
 import { showParamControls } from './param-controls'
 import { carryOver } from './param-values'
 import { setUpSection } from './section'
 import { createSpectrum } from './spectrum'
 import { load, save } from './storage'
+import { setUpTabs } from './tabs'
 import { createVisualizer } from './visualizer'
 
 /** The pause in typing after which the code is compiled, in milliseconds. */
@@ -36,7 +38,11 @@ const codeContainer = document.querySelector<HTMLElement>('#code')!
 const compileButton = document.querySelector<HTMLButtonElement>('#compile')!
 const compileWhileTypingBox = document.querySelector<HTMLInputElement>('#compile-while-typing')!
 const outputSection = document.querySelector<HTMLElement>('#output')!
+const outputTabs = document.querySelector<HTMLElement>('#output-tabs')!
+const spectrumTab = document.querySelector<HTMLElement>('#spectrum-tab')!
 const spectrumPlot = document.querySelector<HTMLElement>('#spectrum')!
+const oscilloscopeTab = document.querySelector<HTMLElement>('#oscilloscope-tab')!
+const oscilloscopePlot = document.querySelector<HTMLElement>('#oscilloscope')!
 const paramsSection = document.querySelector<HTMLElement>('#params')!
 const paramControls = document.querySelector<HTMLElement>('#param-controls')!
 const resetParamsButton = document.querySelector<HTMLButtonElement>('#reset-params')!
@@ -71,6 +77,10 @@ function showOutputStatus(status: OutputStatus): void {
 async function main(): Promise<void> {
   const docs = setUpDocPanel(docsSection)
   for (const section of [outputSection, paramsSection]) setUpSection(section)
+  setUpTabs(outputTabs, [
+    { tab: spectrumTab, content: spectrumPlot },
+    { tab: oscilloscopeTab, content: oscilloscopePlot },
+  ])
   const editor = createEditor(codeContainer, {
     code: load('code') ?? initialCode,
     labelId: 'code-label',
@@ -81,6 +91,7 @@ async function main(): Promise<void> {
   const visualizer = createVisualizer([
     createLevelStrip(levelStripCanvas),
     createSpectrum(spectrumPlot.querySelector('canvas')!),
+    createOscilloscope(oscilloscopePlot.querySelector('canvas')!),
   ])
   let engine: Engine | undefined
   let playing = false

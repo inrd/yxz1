@@ -39,3 +39,12 @@ export function findTrigger(samples: Float32Array, length: number): number {
   }
   return trigger
 }
+
+/** The edge of a scale that is easy to read: the first of 1, 2, 5, 10 and so on, times a power of 10, that holds a level. */
+export function roundUpLevel(level: number): number {
+  // A bit less, because the division is not exact.
+  const power = 10 ** Math.floor(Math.log10(level) + 1e-9)
+  const step = [1, 2, 5].find((step) => step * power >= level * (1 - 1e-9)) ?? 10
+  // Not times the power, which is not exact either below 1.
+  return power < 1 ? step / Math.round(1 / power) : step * power
+}

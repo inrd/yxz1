@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { findTrigger, peakLevel } from './signal-analysis'
+import { findTrigger, peakLevel, roundUpLevel } from './signal-analysis'
 
 describe('peakLevel', () => {
   test('is the highest absolute value', () => {
@@ -50,5 +50,21 @@ describe('findTrigger', () => {
     signal[20] = NaN
     signal[30] = -Infinity
     expect(findTrigger(signal, 200)).toBe(200)
+  })
+})
+
+describe('roundUpLevel', () => {
+  test.each([
+    [0.01, 0.01],
+    [0.011, 0.02],
+    [0.126, 0.2],
+    [0.3, 0.5],
+    [0.51, 1],
+    [1, 1],
+    [1.01, 2],
+    [2.5, 5],
+    [7, 10],
+  ])('rounds %p up to %p', (level, rounded) => {
+    expect(roundUpLevel(level)).toBe(rounded)
   })
 })

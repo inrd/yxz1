@@ -81,10 +81,17 @@
         <section id="output" class="module">
           <div class="module-header">
             <h2><button class="toggle" aria-expanded="true" aria-controls="output-plots">Output</button></h2>
+            <div id="output-tabs" role="tablist" aria-label="Plots">
+              <button id="spectrum-tab" role="tab" aria-controls="spectrum">Spectrum</button>
+              <button id="oscilloscope-tab" role="tab" aria-controls="oscilloscope">Oscilloscope</button>
+            </div>
           </div>
           <div id="output-plots">
-            <div id="spectrum" class="plot">
+            <div id="spectrum" class="plot" role="tabpanel" aria-labelledby="spectrum-tab">
               <canvas role="img" aria-label="Spectrum of the output"></canvas>
+            </div>
+            <div id="oscilloscope" class="plot" role="tabpanel" aria-labelledby="oscilloscope-tab">
+              <canvas role="img" aria-label="Waveform of the output"></canvas>
             </div>
           </div>
         </section>
