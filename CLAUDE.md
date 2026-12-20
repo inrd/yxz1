@@ -24,7 +24,7 @@ Chromium is the primary target.
 
 ## Layout
 
-- `compiler/`: lexer, parser, checker, IR and backends. No DOM or Web Audio, so it can be tested headlessly.
+- `compiler/`: lexer, parser, checker, IR and backends. No DOM or Web Audio, so it can be tested headlessly. `checker.ts` goes through the statements and expressions, and leaves the rest to its parts in `checker/`. The parameters of each part say what it uses of the others, and `Place` is the state that all of them share.
 - `runtime/`: math approximations, shared ABI definitions, and how controls map to the values of params.
 - `engine/`: AudioWorklet processor, module host, routing, ring buffers. The hand-written patches in `engine/patches/` are for tests only.
 - `ui/`: editor, scopes, sample library, patch manager.

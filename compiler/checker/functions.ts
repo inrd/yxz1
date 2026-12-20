@@ -1,0 +1,210 @@
+import { createError, type Diagnostic, type Span } from '../diagnostics'
+import { PatchBuilder } from '../patch-builder'
+import type { FunctionDeclaration, FunctionNode, Option, Program, ReturnStatement } from '../syntax'
+import type { CodeChecker, Place } from './context'
+import { findArgumentNames, findCalledNames, findDeclaredNames } from './declarations'
+import type { NameChecker } from './names'
+import type { Reporter } from './reporter'
+import type { ValueTracker } from './value-tracker'
+import {
+  isNumber,
+  nameValue,
+  type CheckedFunction,
+  type PatchFunction,
+  type UnknownValue,
+  type Value,
+  type Variable,
+} from './values'
+
+/**
+ * How much the calls of functions can insert together: how many expressions are translated for them,
+ * also to check a function by itself, and how many locals a patch can have then. Calls inside of
+ * functions can multiply without end, so this keeps compiling fast, and the patch within what browsers accept.
+ */
+const maxInsertedExpressions = 100_000
+const maxInsertedLocals = 40_000
+
+/**
+ * How deeply expressions can be nested across the functions that call each other, which keeps the
+ * stack from overflowing.
+ */
+const maxDepth = 500
+
+export type FunctionChecker = ReturnType<typeof createFunctionChecker>
+
+/** Creates what checks the functions of the patch by themselves, and inserts their bodies where they are called. */
+export function createFunctionChecker(
+  program: Program,
+  diagnostics: Diagnostic[],
+  current: Place,
+  { report }: Reporter,
+  { createUnknown, findUnknown, useMember, findKind, shareValue, settleValue }: ValueTracker,
+  { checkNewName, findFunctionsAround }: NameChecker,
+  { checkValue, checkStatement }: CodeChecker,
+) {
+  const functionDeclarations = new Map(
+    program.statements.flatMap((statement) => (statement.kind === 'function' ? [[statement.name, statement]] : [])),
+  )
+  /** Every function, once it was checked by itself. */
+  const checkedFunctions = new Map<FunctionNode, CheckedFunction>()
+  /** The functions whose bodies are being inserted, each called by the one before. */
+  const insertions: PatchFunction[] = []
+  let isTooLarge = false
+
+  /** Null if there was an error. */
+  function createFunction(declaration: FunctionNode): PatchFunction | null {
+    // A body that is inserted only contains functions that were checked together with it.
+    const checked = checkedFunctions.get(declaration) ?? (current.callSpan ? null : checkAlone(declaration))
+    return checked && { kind: 'function', name: declaration.name, declaration, parent: current.scope, checked }
+  }
+
+  /**
+   * Checks a function by itself, whether it is called or not. This finds all errors that do not
+   * depend on a call. Whatever could be fixed in some call counts as `undecided` here.
+   */
+  function checkAlone(declaration: FunctionNode): CheckedFunction {
+    const { name, args, body } = declaration
+    const [errorCount, functionCount] = [diagnostics.length, checkedFunctions.size]
+    const outer = { builder: current.builder, scope: current.scope, depth: current.depth, deepest: current.deepest }
+    current.builder = new PatchBuilder()
+    current.scope = {
+      parent: outer.scope,
+      declaration,
+      name,
+      variables: new Map(),
+      declaredNames: new Set([...findArgumentNames(declaration).map(({ name }) => name), ...findDeclaredNames(body.statements)]),
+    }
+    current.depth = 0
+    current.deepest = 0
+    for (const argument of args) {
+      if (argument.kind === 'options') argument.options.forEach(checkOption)
+      else declareArgument(argument.name, argument.span)
+    }
+    checkBody(declaration)
+    const checked: CheckedFunction = {
+      scope: current.scope,
+      depth: current.deepest,
+      hasErrors: diagnostics.length > errorCount,
+      hasFunctions: checkedFunctions.size > functionCount,
+      isPassed: false,
+    }
+    checkedFunctions.set(declaration, checked)
+    Object.assign(current, outer)
+    return checked
+  }
+
+  /** Declares what stands for an argument while the function is checked by itself. */
+  function declareArgument(name: string, span: Span): UnknownValue {
+    checkNewName(name, span)
+    const content = createUnknown()
+    current.scope.variables.set(name, { role: 'argument', content, isUsed: false })
+    return findUnknown(content)!
+  }
+
+  function checkOption({ name, nameSpan, fallback }: Option): void {
+    // Before the variable exists, because the default cannot use it.
+    const value = fallback && checkValue(fallback)
+    const option = declareArgument(name, nameSpan)
+    // What the function does with it has to work for the default too.
+    if (value) option.use = findKind(value)
+  }
+
+  /** The value that the function returns. Null if there was an error. */
+  function checkBody({ name, body }: FunctionNode): Value | null {
+    const last = body.statements.at(-1)
+    for (const statement of body.statements) if (statement !== last) checkStatement(statement)
+    if (last?.kind === 'return') return checkValue(last.value)
+    if (last) checkStatement(last)
+    report(`${name === null ? 'A function' : `"${name}"`} has to end with the value that it returns, as in "return 1;"`, body.endSpan)
+    return null
+  }
+
+  /** For a `return` anywhere else than at the end of a function. */
+  function checkMisplacedReturn({ value, span }: ReturnStatement): void {
+    report(`"return" can only be the last statement of a function${current.scope.declaration ? ', so nothing can follow it' : ''}`, span)
+    checkValue(value)
+  }
+
+  /** Translates the body of a function for one call, with the right values. Null if there was an error. */
+  function insertBody(patchFunction: PatchFunction, values: Value[], span: Span): Value | null {
+    const { name, declaration, parent, checked } = patchFunction
+    const isTooDeep = current.depth + checked.depth > maxDepth
+    if (current.insertedExpressions > maxInsertedExpressions || current.builder.locals.length > maxInsertedLocals || isTooDeep) {
+      if (!isTooLarge) {
+        const message =
+          (isTooDeep && findRecursionProblem(patchFunction)) ||
+          'The patch gets too large with this call. Each call inserts the whole body of the function, and of all functions that it calls in turn'
+        diagnostics.push(createError(message, current.callSpan ?? span))
+      }
+      isTooLarge = true
+      return null
+    }
+    const [outerScope, outerCallSpan] = [current.scope, current.callSpan]
+    const variables = new Map<string, Variable>()
+    // The defaults of options belong to the function too.
+    current.scope = { parent, declaration, name, variables, declaredNames: checked.scope.declaredNames }
+    current.callSpan ??= span
+    insertions.push(patchFunction)
+    const declareArgument = (name: string, value: Value | null) => {
+      // A function can be called once the variable that an argument stands for has changed.
+      const content = value && (checked.hasFunctions ? settleValue(value) : shareArgument(value))
+      variables.set(name, { role: 'argument', content: content && nameValue(content, name), isUsed: false })
+    }
+    for (const [i, argument] of declaration.args.entries()) {
+      if (argument.kind === 'name') {
+        declareArgument(argument.name, values[i]!)
+        continue
+      }
+      for (const option of argument.options) declareArgument(option.name, findOption(option, values[i]))
+    }
+    const result = checkBody(declaration)
+    insertions.pop()
+    current.scope = outerScope
+    current.callSpan = outerCallSpan
+    // Shared, so that functions that call others do not become a deeply nested expression.
+    return result && shareArgument(result)
+  }
+
+  /** The value of an option in a call. Null if there was an error. The options can be left out if all of them have a default. */
+  function findOption({ name, fallback }: Option, options: Value | undefined): Value | null {
+    if (options && options.kind !== 'object') return useMember(findUnknown(options)!, name)
+    return options?.members.get(name) ?? (fallback && checkValue(fallback))
+  }
+
+  /** Nothing in the body of a function can change a variable outside, so what is shared stays valid until its end. */
+  function shareArgument(value: Value): Value {
+    return isNumber(value) ? shareValue(value) : value
+  }
+
+  /** What to report if the bodies being inserted would go on without end. Null if they are only nested too deeply. */
+  function findRecursionProblem(next: PatchFunction): string | null {
+    const isNext = ({ declaration, parent }: PatchFunction) => declaration === next.declaration && parent === next.parent
+    const start = insertions.findLastIndex(isNext)
+    if (start < 0) return null
+    const names = [...insertions.slice(start), next].map(({ name }) => (name === null ? 'a function without a name' : `"${name}"`))
+    const chain = names.length === 2 ? `${names[0]} calls itself` : names.slice(1).map((name, i) => `${names[i]} calls ${name}`).join(', and ')
+    return `This call would go on without end, because ${chain}. A function cannot call itself, not even through one that it is given`
+  }
+
+  /** The function around this point that the one with this name calls, directly or through others. */
+  function findCaller(name: string): string | undefined {
+    const declaration = functionDeclarations.get(name)
+    return declaration && findFunctionsAround().find((caller) => callsFunction(declaration, caller))
+  }
+
+  /** Whether a function calls another one, directly or through others. */
+  function callsFunction(declaration: FunctionDeclaration, name: string): boolean {
+    const reached = new Set([declaration])
+    // Goes on with the declarations that are added on the way.
+    for (const next of reached) {
+      for (const called of findCalledNames(next)) {
+        if (called === name) return true
+        const calledDeclaration = functionDeclarations.get(called)
+        if (calledDeclaration) reached.add(calledDeclaration)
+      }
+    }
+    return false
+  }
+
+  return { checkedFunctions, createFunction, checkMisplacedReturn, insertBody, findCaller }
+}

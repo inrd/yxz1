@@ -1,7 +1,7 @@
 import type { Span } from '../diagnostics'
 import type { IrExpression } from '../ir'
 import { PatchBuilder } from '../patch-builder'
-import type { Expression } from '../syntax'
+import type { Expression, Statement } from '../syntax'
 import type { Scope, Value } from './values'
 
 /**
@@ -27,11 +27,12 @@ export interface Place {
 
 /**
  * Checks any code. This is what the parts need from the checker itself, because what they check
- * contains expressions, and those can contain everything again.
+ * contains expressions or statements, and those can contain everything again.
  */
 export interface CodeChecker {
   /** Null if there was an error. */
   checkValue: (expression: Expression) => Value | null
   /** Like `checkValue`, but reports anything else than a number. */
   checkExpression: (expression: Expression) => IrExpression | null
+  checkStatement: (statement: Statement) => void
 }
