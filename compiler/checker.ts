@@ -15,6 +15,7 @@ import {
   type IrStatement,
   type IrType,
   type IrUnaryOperation,
+  type Share,
 } from './ir'
 import type {
   Assignment,
@@ -71,9 +72,6 @@ interface CountCheck {
   /** What is missing from a number of values. Null if nothing is. */
   findMissing: (count: number) => string | null
 }
-
-/** Gives an expression for the same value that can be used any number of times, so that it is computed once. */
-type Share = (value: IrExpression) => IrExpression
 
 /** How messages tell the number of values. */
 const countNames = { 1: 'one value', 2: 'two values', 3: 'three values' } as const

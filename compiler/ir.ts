@@ -102,7 +102,6 @@ export type IrUnaryOperation =
   | 'squareRoot'
   /** Rounds down, towards negative infinity. Infinities and -0 stay as they are. */
   | 'floor'
-
 export type IrBinaryOperation =
   /** IEEE arithmetic: dividing by zero gives an infinity or NaN. */
   | 'add'
@@ -130,6 +129,9 @@ export type IrBinaryOperation =
  * everything, itself included: with it, only `notEqual` holds.
  */
 export type IrComparison = 'equal' | 'notEqual' | 'lessThan' | 'lessOrEqual' | 'greaterThan' | 'greaterOrEqual'
+
+/** Gives an expression for the same value that can be used any number of times, so that it is computed once. */
+export type Share = (value: IrExpression) => IrExpression
 
 export function createConstant(value: number): IrExpression {
   return { kind: 'constant', type: 'sample', value }

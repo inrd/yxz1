@@ -1,13 +1,10 @@
-import { combine, createConstant, createUnary, type IrExpression } from '../compiler/ir'
+import { combine, createConstant, createUnary, type IrExpression, type Share } from '../compiler/ir'
 
 // Sine and cosine, made only of IR operations. These are exact or correctly rounded, so every
 // backend and the evaluation of constants give the same bits without a definition of their own.
 //
 // The error is below 2.5e-16 for a magnitude of x up to 1e8. Beyond that it grows with the
 // distance between neighboring f64 values, and stays below that distance at x.
-
-/** Gives an expression for the same value that can be used any number of times. */
-type Share = (value: IrExpression) => IrExpression
 
 /**
  * π in three parts. The first two have 27 bits, so that their products with up to 2^26 half
