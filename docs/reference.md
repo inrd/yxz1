@@ -4,7 +4,9 @@ Every name that is part of the language. None of them can be declared as a varia
 
 To open the entry of a name from the editor, press F1 with the cursor on it, or click it with Ctrl held (Cmd on a Mac). Shift+F1 leads to the index of all names, and to the field that filters them.
 
-## Inputs and outputs
+All of the [functions](guide.md#functions) except for [`curve`](#curve) can also be [passed to other functions](guide.md#functions-as-values), by their name without parentheses.
+
+## Channels
 
 ### `in`
 
@@ -44,7 +46,105 @@ out[1] = in[0] * 0.5;
 - An output that is never assigned is silent if the patch uses a higher one.
 - Full scale is the range from `-1` to `1`. Beyond it, the output is [protected](guide.md#loud-output).
 
-## Declarations
+## Params and memory
+
+Names that start with `create` stand for what happens once, when the patch starts, and not on every sample. They can only be the whole value of a `const` or `let`, not a part of an expression. What they create cannot be assigned again, not even if it is declared with `let`.
+
+### `createParam`
+
+<!-- search: parameter, slider, control, dropdown, choices, options, mid, step -->
+
+`createParam(minimum, maximum, default, { mid, step })` or `createParam({ choices, default })`
+
+Creates a [param](guide.md#params), a value with a knob or a menu. It can be changed from outside while the patch plays.
+
+```c
+const gain = createParam(0, 1, 0.5);
+out[0] = in[0] * gain;
+```
+
+- The param takes the name of the variable. It reads as a number, unless it has `choices`.
+- It has to be created outside of [functions](guide.md#what-a-function-can-use) and [loops](guide.md#loops), which can read it.
+- It starts at the default and never leaves its range: a value below the minimum becomes the minimum, and one above the maximum becomes the maximum.
+- All values have to be finite [constant expressions](guide.md#constant-expressions). The minimum has to be less than the maximum, and the default has to lie within the range.
+- What is in braces after the numbers are [options](guide.md#options), which can be left out:
+  - `mid` is the value in the [middle of the knob's travel](guide.md#the-travel-of-a-knob). It has to lie between the minimum and the maximum, and be neither of them. Without it, the knob is linear.
+  - `step` is the distance between the values that the param can have, counted from the minimum: with a minimum of 1 and a step of 2 they are 1, 3, 5 and so on. Any other value becomes [the nearest of them](guide.md#steps). It has to be above 0, and the maximum and the default have to fall on a step.
+- Without the numbers, the braces contain the names that the param [chooses from](guide.md#choices):
+  - `choices` is a [list](guide.md#lists) of at least two different [symbols](guide.md#symbols), such as `['sine', 'saw']`.
+  - `default` is the one that it starts with. Without it, that is the first one.
+
+### `createZbuf`
+
+<!-- search: read, write, unit delay, z-1, history, state, feedback, static -->
+
+`createZbuf()` or `createZbuf(initial)`
+
+Creates a [zbuf](guide.md#zbufs), one sample of memory. It keeps a value from each sample to the next.
+
+```c
+// Delays the input by one sample.
+const z = createZbuf();
+out[0] = z.read();
+z.write(in[0]);
+```
+
+- `z.read()` is a value. It gives what was written on the previous sample, even after a `write`. It can be used as often as needed.
+- `z.write(value);` is a statement. It stores a value for the next sample. Each zbuf can be written by one statement only, and not in [several passes](guide.md#memory-of-a-pass) of a loop.
+- The initial value is what `read` gives until the first written one arrives. It is 0 if left out, and has to be a finite [constant expression](guide.md#constant-expressions).
+- The zbuf goes back to its initial value when a [changed patch](guide.md#compiling) is compiled, and when the [sound comes back](guide.md#loud-output) with the Unmute button.
+- It is not a number itself, so `z` without `.read()` is an error.
+- `read` and `write` are not taken by the language and can still be names of variables.
+- Any value between `-1e-30` and `1e-30` is stored as 0, which also goes for the initial value. That is far too quiet to hear, but [matters for speed](guide.md#tiny-values). Infinities and NaN are stored as they are.
+
+### `createDelay`
+
+<!-- search: read, write, delay line, buffer, echo, ring buffer, tap -->
+
+`createDelay(maximum)`
+
+Creates a [delay](guide.md#delays), a memory of many samples. It keeps the latest values.
+
+```c
+// Plays the input on the left, and 500 samples later on the right.
+const late = createDelay(500);
+late.write(in[0]);
+out[0] = in[0];
+out[1] = late.read(500);
+```
+
+- `late.read(time)` is a value. It gives what was written `time` samples ago, or 0 if that was before the patch started. It can be used as often as needed, with the same or with different times.
+- The time can be different for every sample. It is limited to the range from 1 to the maximum. If it is NaN, so is the result.
+- A time between two samples gives a value between theirs, on a straight line as with [`lerp`](#lerp): `late.read(1.5)` is the average of `late.read(1)` and `late.read(2)`. At a whole number, the result is exactly what was written.
+- `late.write(value);` is a statement. It stores the value of the current sample, which no `read` gives before the next sample. Each delay can be written by one statement only, as a [zbuf](#createzbuf).
+- The maximum has to be [fixed](guide.md#fixed-values) once the patch starts. It can be a fraction, and goes from 1 to 10000000, which is about 3.5 minutes at 48000 Hz. That is also the limit for all delays of a patch together.
+- The delay is emptied whenever a [zbuf](#createzbuf) goes back to its initial value. What is said there about names and about tiny values, infinities and NaN goes for delays as well.
+- It is not a number itself, so `late` without `.read(time)` is an error.
+
+### `createTimer`
+
+<!-- search: read, restart, trigger, clock, counter, time -->
+
+`createTimer()`
+
+Creates a [timer](guide.md#timers), the time since a trigger. It counts the samples since its last [trigger](guide.md#triggers).
+
+```c
+// Lets the input through for 100 ms, once per second.
+const timer = createTimer();
+timer.restart(timer.read() >= secToSamples(1) - 1);
+out[0] = in[0] * (timer.read() < msToSamples(100));
+```
+
+- `timer.read()` is a value. It gives 0 on the sample after a trigger, 1 on the next one, and so on. It can be used as often as needed.
+- Before the first trigger, it gives an infinity, which stands for "never". `timer.read() < 100` therefore does not hold yet, while `timer.read() >= 100` does.
+- `timer.restart(condition);` is a statement. It triggers on a sample where the condition holds, if it did not hold on the one before. Each timer can have one such statement only, as the `write` of a [zbuf](#createzbuf).
+- Before the first sample, the condition counts as not holding. One that holds from the start triggers at once.
+- The condition is computed where the statement stands, but `read` gives the same value before and after it.
+- The timer waits for its first trigger again whenever a [zbuf](#createzbuf) goes back to its initial value.
+- It is not a number itself, so `timer` without `.read()` is an error. `restart` is not taken by the language either, like [`read` and `write`](#createzbuf).
+
+## Keywords
 
 ### `let`
 
@@ -129,8 +229,6 @@ out[0] = middle(in[0], in[1]);
 - Every function has exactly one, as its last statement. To choose between two results, use [`?` and `:`](guide.md#choosing-between-two-values) in the value.
 - The value is required. It is a number, an [object](guide.md#objects) or a [list](guide.md#lists) with several values, a [symbol](guide.md#symbols) or a [function](guide.md#functions-that-make-functions). A function cannot return a zbuf, a delay or a timer, only what it reads.
 
-## Loops
-
 ### `for`
 
 <!-- search: loop, while, repeat, foreach, iterate, of, break, continue -->
@@ -158,20 +256,9 @@ for (let i = 1; i <= 5; i += 2) out[0] += sin(mono * i * pi) * 0.3 / i;
 - `of` is not taken by the language and can still be the name of a variable.
 - A loop always goes through all of its passes. There is no `break` or `continue`, and no `while`.
 
-## Built-in values
+## Times and frequencies
 
-### `pi`
-
-<!-- search: π, tau, 3.14 -->
-
-The number π, about 3.14159.
-
-```c
-// The input at about a third of its level.
-out[0] = in[0] / pi;
-```
-
-- It is a [constant expression](guide.md#constant-expressions).
+The names with `To` are conversions, which are [functions](guide.md#functions) that convert between [times](guide.md#times), [frequencies](guide.md#frequencies) and samples, at the [`samplerate`](#samplerate) of the patch. They do not round: 1 ms at 44100 Hz is 44.1 samples. Like `samplerate`, they are not [constant expressions](guide.md#constant-expressions).
 
 ### `samplerate`
 
@@ -188,328 +275,7 @@ level.write(level.read() * (1 - 5 / samplerate));
 
 - It is often 44100 or 48000, depending on the audio device, and never changes while a patch runs.
 - It is not a [constant expression](guide.md#constant-expressions), because it is only known when the patch starts. From then on it is [fixed](guide.md#fixed-values), which is enough for the maximum of a delay.
-- The [conversions](#conversions) use it to convert times and frequencies.
-
-## Functions
-
-[Functions](guide.md#functions) compute a value from others. All of them except for [`curve`](#curve) can also be [passed to other functions](guide.md#functions-as-values), by their name without parentheses. So can the [conversions](#conversions).
-
-### `abs`
-
-<!-- search: absolute, fabs, rectify, rectifier, magnitude -->
-
-`abs(x)`
-
-The absolute value of `x`. This is `x` without its sign.
-
-```c
-// Folds the lower half of the wave up.
-out[0] = abs(in[0]);
-```
-
-### `sqrt`
-
-<!-- search: root -->
-
-`sqrt(x)`
-
-The square root of `x`.
-
-```c
-// Moves the input between left and right, with the same total power everywhere.
-const position = createParam(0, 1, 0.5);
-out[0] = in[0] * sqrt(1 - position);
-out[1] = in[0] * sqrt(position);
-```
-
-- If `x` is less than 0, the result is NaN, which [mutes the sound](guide.md#loud-output) if it reaches an output.
-
-### `floor`
-
-<!-- search: round, int, truncate, ceil, whole, quantize -->
-
-`floor(x)`
-
-Rounds `x` down to a whole number. This is the greatest one that is not above `x`.
-
-```c
-// Rounds the input down to steps of 0.1.
-out[0] = floor(in[0] * 10) / 10;
-```
-
-- Negative numbers are rounded down as well, away from 0: `floor(-1.5)` is `-2`.
-- What is left above it is [`fract(x)`](#fract).
-
-### `fract`
-
-<!-- search: fraction, frac, modulo, phase, decimal -->
-
-`fract(x)`
-
-The fraction of `x`, from 0 up to 1. It is the same as `x - floor(x)`.
-
-```c
-// A sawtooth wave.
-const phase = createZbuf();
-phase.write(fract(phase.read() + hzToPhase(220)));
-out[0] = (phase.read() - 0.5) * 0.3;
-```
-
-- It counts up from the next lower whole number, also for negative numbers: `fract(-0.25)` is `0.75`. The phase of an [oscillator](guide.md#a-triangle-oscillator) therefore stays in its range even with a negative frequency.
-- The result is below 1, except that rounding makes it exactly 1 if `x` is negative and extremely close to 0.
-
-### `min`
-
-<!-- search: minimum, smaller, lower, limit -->
-
-`min(a, b)`
-
-The lesser of `a` and `b`. As an upper limit, it keeps a value from getting greater.
-
-```c
-// Cuts off the upper peaks of the input.
-out[0] = min(in[0], 0.5);
-```
-
-- If `a` or `b` is NaN, so is the result. A limit therefore does not hide a mistake, which still [mutes the sound](guide.md#loud-output).
-
-### `max`
-
-<!-- search: maximum, larger, higher, limit -->
-
-`max(a, b)`
-
-The greater of `a` and `b`. As a lower limit, it keeps a value from getting less.
-
-```c
-// Cuts off the lower peaks of the input.
-out[0] = max(in[0], -0.5);
-```
-
-- NaN is passed on as by [`min`](#min).
-
-### `clamp`
-
-<!-- search: clip, limit, constrain, saturate -->
-
-`clamp(x, minimum, maximum)`
-
-Limits `x` to the range from `minimum` to `maximum`. It is the same as `min(max(x, minimum), maximum)`.
-
-```c
-// Cuts off the peaks of the input on both sides.
-const limit = createParam(0, 1, 0.5);
-out[0] = clamp(in[0], -limit, limit);
-```
-
-- The limits can be different for every sample.
-- If `minimum` is above `maximum`, the result is `maximum`.
-- NaN is passed on as by [`min`](#min), also from the limits.
-
-### `wrap`
-
-<!-- search: mod, modulo, %, fmod, remainder -->
-
-`wrap(x, minimum, maximum)`
-
-Wraps `x` around at the ends of a range. What leaves the range from `minimum` up to `maximum` at one end comes back in at the other, because its length is added or subtracted as often as needed.
-
-```c
-// Peaks that go beyond the range continue from its other end.
-const drive = createParam(1, 10, 2);
-out[0] = wrap(in[0] * drive, -0.5, 0.5);
-```
-
-- `maximum` itself becomes `minimum`: `wrap(4, 1, 4)` is `1`.
-- A value within the range stays as it is. One that is moved can end up past an end of the range by a rounding error.
-- `wrap(x, 0, 1)` is the same as [`fract(x)`](#fract).
-- `wrap(x, 0, n)` is the modulo, for which there is no `%`. Unlike `%` in C, it also brings negative values into the range: `wrap(-1, 0, 4)` is `3`.
-- The limits can be different for every sample. If they are equal, the result is NaN, which [mutes the sound](guide.md#loud-output) if it reaches an output.
-
-### `lerp`
-
-<!-- search: mix, interpolate, crossfade, blend -->
-
-`lerp(a, b, t)`
-
-Linear interpolation between `a` and `b`. The result is the value at the position `t`. It is `a` if `t` is 0, `b` if `t` is 1, and their average if `t` is 0.5.
-
-```c
-// Fades between the input and a distorted version of it.
-const mix = createParam(0, 1, 0.5);
-const distorted = clamp(in[0] * 4, -0.5, 0.5);
-out[0] = lerp(in[0], distorted, mix);
-```
-
-- It is the same as `a * (1 - t) + b * t`, which is exact at both ends.
-- `t` is not limited. Below 0 or above 1, the result goes on past `a` or `b` along the same line.
-
-### `segments`
-
-<!-- search: envelope, adsr, attack, decay, release, breakpoints, line, ramp, fade -->
-
-`segments(t, level, length, level, ...)`
-
-The value of an [envelope](guide.md#envelopes) at the time `t`. The shape can be any that is made of straight lines and [curves](#curve). It starts at the first level. After that come pairs of a length and a level: how many samples the next segment takes, and where it leads.
-
-```c
-// Opens quickly and closes slowly, a single time.
-const timer = createTimer();
-timer.restart(1);
-out[0] = in[0] * segments(timer.read(), 0, msToSamples(10), 1, secToSamples(2), 0);
-```
-
-- There has to be at least one pair. More can follow.
-- Below 0, `t` gives the first level. After the last segment, the result stays at the last level, also if `t` is an infinity.
-- `t` and the lengths can be fractions. Each level is reached exactly at the end of its segment, when `t` is the sum of the lengths up to there.
-- A length of 0 jumps to the next level at once. A negative length counts as 0.
-- The levels and the lengths can be different for every sample. Nothing is kept from one sample to the next, so the result always lies on the shape that they give at that moment.
-- If `t` is NaN, so is the result, which [mutes the sound](guide.md#loud-output) if it reaches an output.
-
-### `curve`
-
-<!-- search: bend, exponential, shape, envelope -->
-
-`curve(level, amount)`
-
-Bends one of the [`segments`](#segments). It takes the place of the level that the segment leads to. The greater the amount, the stronger the bend.
-
-```c
-// Fades the input out a single time, along a curve that the param bends both ways.
-const amount = createParam(-10, 10, 5);
-const timer = createTimer();
-timer.restart(1);
-out[0] = in[0] * segments(timer.read(), 1, secToSamples(2), curve(0, amount));
-```
-
-- With a positive amount, the segment is fast at first and then slows down, whether it rises or falls. With a negative amount, it is slow at first. An amount of 0 gives a straight line, the same as without `curve`.
-- The curve is a part of an exponential one. At the position `x` of the segment, from 0 to 1, it has covered `(1 - exp(-amount * x)) / (1 - exp(-amount))` of the way. With an amount of 5, that is 92% in the first half.
-- The level is still reached exactly at the end of the segment, and on the way there the result stays between the two levels, apart from rounding in the last digits.
-- The amount can be different for every sample, and passes smoothly through 0.
-- Beyond 700 or -700, the amount counts as that, also if it is an infinity. This is almost a jump, at the start of the segment or at its end. If the amount is NaN, so is the result during the segment.
-- It is not a value, so it cannot stand anywhere else, not even as the first level, which no segment leads to.
-
-### `sin`
-
-<!-- search: sine, oscillator, wave -->
-
-`sin(x)`
-
-The sine of `x`, an angle in radians. It goes from -1 to 1 and back once every `2 * pi`, and starts at 0.
-
-```c
-// Folds the peaks of the input back, more often with more drive.
-const drive = createParam(1, 10, 2);
-out[0] = sin(in[0] * drive) * 0.5;
-```
-
-- A phase from 0 to 1 becomes an angle with `2 * pi * phase`, as in a [sine oscillator](guide.md#a-sine-oscillator).
-- The result is never beyond -1 or 1. It is exact at 0, and `sin(-x)` is the same as `-sin(x)`, except that the last digits can differ for an extremely large `x`.
-- The error is below `2.5e-16`, about as small as 64-bit numbers allow, as long as `x` is between `-1e8` and `1e8`. That is about 16 million periods. Further out the error grows along with the distance between neighboring numbers, which is about `1e-7` at `1e9`. From about `1e16` on, the result is arbitrary.
-- If `x` is an infinity or NaN, the result is NaN, which [mutes the sound](guide.md#loud-output) if it reaches an output.
-
-### `cos`
-
-<!-- search: cosine, oscillator, wave -->
-
-`cos(x)`
-
-The cosine of `x`, an angle in radians. It is the same wave as [`sin`](#sin), a quarter of a period ahead, so it starts at its peak.
-
-```c
-// A tremolo that starts at full level.
-const phase = createZbuf();
-phase.write(fract(phase.read() + hzToPhase(4)));
-out[0] = in[0] * (0.5 + 0.5 * cos(2 * pi * phase.read()));
-```
-
-- `cos(0)` is exactly 1, and `cos(-x)` is the same as `cos(x)`.
-- The range of the result, its accuracy and what infinities and NaN give are as for [`sin`](#sin).
-
-### `exp`
-
-<!-- search: e, decay -->
-
-`exp(x)`
-
-The exponential function, e to the power of `x`. The number e is about 2.71828.
-
-```c
-// Fades the input out, always losing the same part of what is left.
-const timer = createTimer();
-timer.restart(1);
-out[0] = in[0] * exp(-timer.read() / secToSamples(1));
-```
-
-- With `-t / length`, it falls from 1 at the time 0 to about 0.37 after the `length`, 0.14 after twice that and 0.05 after three times. An [envelope](guide.md#exponential-decays) can use this.
-- `exp(0)` is exactly 1, and the result is never negative. Above about 709.78, `x` gives an infinity, and below about -745.13 it gives 0.
-- The result is off by less than `2e-16` of its size, about as little as 64-bit numbers allow. Only results below about `1e-308`, which have fewer digits, can be off by more.
-- If `x` is NaN, so is the result, which [mutes the sound](guide.md#loud-output) if it reaches an output.
-
-### `log`
-
-<!-- search: ln, log10, log2, decibels, dB -->
-
-`log(x)`
-
-The natural logarithm of `x`. It is the inverse of [`exp`](#exp): `log(exp(x))` is `x`, except for rounding.
-
-```c
-// Evens out the level: quiet parts are raised more than loud ones.
-const amount = createParam(1, 100, 20);
-const level = log(1 + amount * abs(in[0])) / log(1 + amount);
-out[0] = (in[0] < 0 ? -level : level) * 0.3;
-```
-
-- For another base, divide by its logarithm: `log(x) / log(2)` tells how many octaves `x` is above 1.
-- `log(1)` is exactly 0, and values below 1 give negative results. 0 gives a negative infinity.
-- The result is off by less than `2e-16` of its size, even close to 1, where it is tiny.
-- If `x` is less than 0 or NaN, the result is NaN, which [mutes the sound](guide.md#loud-output) if it reaches an output.
-
-### `pow`
-
-<!-- search: ^, **, exponent, square, dB, decibels, semitones, MIDI -->
-
-`pow(x, y)`
-
-`x` to the power of `y`. There is no `^` or `**` for this. The guide shows how to convert [decibels and notes](guide.md#decibels-and-notes) with it.
-
-```c
-// A fade whose curve can be bent.
-const bend = createParam(0.2, 5, 2);
-const timer = createTimer();
-timer.restart(1);
-out[0] = in[0] * pow(min(timer.read() / secToSamples(2), 1), bend);
-```
-
-- `pow(x, 0)` is exactly 1 and `pow(x, 1)` exactly `x`, whatever `x` is. Whole powers of 2 are exact too, so `pow(2, 3)` is `8`. Others can be off in the last digit, even if they are whole numbers. To square a value, `x * x` is more precise, and faster.
-- A negative `x` needs a whole `y`: `pow(-2, 3)` is `-8`, while `pow(-2, 0.5)` is NaN, which [mutes the sound](guide.md#loud-output) if it reaches an output.
-- If `x` is 0, the result is 0 for a positive `y` and an infinity for a negative one. A result that is too large is an infinity as well.
-- The result is off by less than `5e-15` of its size if that is from `1e-6` to `1e6`, or from -120 to 120 dB. Beyond, the error grows along with the number of digits before or after the decimal point, up to `2e-13` for the largest and the smallest results.
-- If `x` or `y` is NaN, so is the result, unless `y` is 0.
-
-### `tanh`
-
-<!-- search: saturation, saturate, distortion, overdrive, soft clip, waveshaper -->
-
-`tanh(x)`
-
-The hyperbolic tangent of `x`, a soft limit. It is a curve in the shape of an S: around 0 the result is almost `x` itself, and further out it gets closer and closer to -1 or 1. This suits [saturation](guide.md#saturation).
-
-```c
-// Rounds off the peaks of the input.
-const drive = createParam(1, 20, 4);
-out[0] = tanh(in[0] * drive) * 0.5;
-```
-
-- The result is never beyond -1 or 1. It is exactly 1 from about 19.1 on, also for an infinity.
-- `tanh(0)` is exactly 0, and `tanh(-x)` is the same as `-tanh(x)`.
-- The result is off by less than `5e-16` of its size, even for the quietest signals.
-- If `x` is NaN, so is the result, which [mutes the sound](guide.md#loud-output) if it reaches an output.
-
-## Conversions
-
-[Functions](guide.md#functions) that convert between [times](guide.md#times), [frequencies](guide.md#frequencies) and samples, at the [`samplerate`](#samplerate) of the patch. They do not round: 1 ms at 44100 Hz is 44.1 samples. Like `samplerate`, they are not [constant expressions](guide.md#constant-expressions).
+- The conversions below use it to convert times and frequencies.
 
 ### `msToSamples`
 
@@ -620,100 +386,338 @@ z.write(low);
 out[0] = in[0] - low;
 ```
 
-## Creators
+## Waves
 
-Names that start with `create` stand for what happens once, when the patch starts, and not on every sample. They can only be the whole value of a `const` or `let`, not a part of an expression. What they create cannot be assigned again, not even if it is declared with `let`.
+### `sin`
 
-### `createParam`
+<!-- search: sine, oscillator, wave -->
 
-<!-- search: parameter, slider, control, dropdown, choices, options, mid, step -->
+`sin(x)`
 
-`createParam(minimum, maximum, default, { mid, step })` or `createParam({ choices, default })`
-
-Creates a [param](guide.md#params), a value with a knob or a menu. It can be changed from outside while the patch plays.
+The sine of `x`, an angle in radians. It goes from -1 to 1 and back once every `2 * pi`, and starts at 0.
 
 ```c
-const gain = createParam(0, 1, 0.5);
-out[0] = in[0] * gain;
+// Folds the peaks of the input back, more often with more drive.
+const drive = createParam(1, 10, 2);
+out[0] = sin(in[0] * drive) * 0.5;
 ```
 
-- The param takes the name of the variable. It reads as a number, unless it has `choices`.
-- It has to be created outside of [functions](guide.md#what-a-function-can-use) and [loops](guide.md#loops), which can read it.
-- It starts at the default and never leaves its range: a value below the minimum becomes the minimum, and one above the maximum becomes the maximum.
-- All values have to be finite [constant expressions](guide.md#constant-expressions). The minimum has to be less than the maximum, and the default has to lie within the range.
-- What is in braces after the numbers are [options](guide.md#options), which can be left out:
-  - `mid` is the value in the [middle of the knob's travel](guide.md#the-travel-of-a-knob). It has to lie between the minimum and the maximum, and be neither of them. Without it, the knob is linear.
-  - `step` is the distance between the values that the param can have, counted from the minimum: with a minimum of 1 and a step of 2 they are 1, 3, 5 and so on. Any other value becomes [the nearest of them](guide.md#steps). It has to be above 0, and the maximum and the default have to fall on a step.
-- Without the numbers, the braces contain the names that the param [chooses from](guide.md#choices):
-  - `choices` is a [list](guide.md#lists) of at least two different [symbols](guide.md#symbols), such as `['sine', 'saw']`.
-  - `default` is the one that it starts with. Without it, that is the first one.
+- A phase from 0 to 1 becomes an angle with `2 * pi * phase`, as in a [sine oscillator](guide.md#a-sine-oscillator).
+- The result is never beyond -1 or 1. It is exact at 0, and `sin(-x)` is the same as `-sin(x)`, except that the last digits can differ for an extremely large `x`.
+- The error is below `2.5e-16`, about as small as 64-bit numbers allow, as long as `x` is between `-1e8` and `1e8`. That is about 16 million periods. Further out the error grows along with the distance between neighboring numbers, which is about `1e-7` at `1e9`. From about `1e16` on, the result is arbitrary.
+- If `x` is an infinity or NaN, the result is NaN, which [mutes the sound](guide.md#loud-output) if it reaches an output.
 
-### `createZbuf`
+### `cos`
 
-<!-- search: read, write, unit delay, z-1, history, state, feedback, static -->
+<!-- search: cosine, oscillator, wave -->
 
-`createZbuf()` or `createZbuf(initial)`
+`cos(x)`
 
-Creates a [zbuf](guide.md#zbufs), one sample of memory. It keeps a value from each sample to the next.
+The cosine of `x`, an angle in radians. It is the same wave as [`sin`](#sin), a quarter of a period ahead, so it starts at its peak.
 
 ```c
-// Delays the input by one sample.
-const z = createZbuf();
-out[0] = z.read();
-z.write(in[0]);
+// A tremolo that starts at full level.
+const phase = createZbuf();
+phase.write(fract(phase.read() + hzToPhase(4)));
+out[0] = in[0] * (0.5 + 0.5 * cos(2 * pi * phase.read()));
 ```
 
-- `z.read()` is a value. It gives what was written on the previous sample, even after a `write`. It can be used as often as needed.
-- `z.write(value);` is a statement. It stores a value for the next sample. Each zbuf can be written by one statement only, and not in [several passes](guide.md#memory-of-a-pass) of a loop.
-- The initial value is what `read` gives until the first written one arrives. It is 0 if left out, and has to be a finite [constant expression](guide.md#constant-expressions).
-- The zbuf goes back to its initial value when a [changed patch](guide.md#compiling) is compiled, and when the [sound comes back](guide.md#loud-output) with the Unmute button.
-- It is not a number itself, so `z` without `.read()` is an error.
-- `read` and `write` are not taken by the language and can still be names of variables.
-- Any value between `-1e-30` and `1e-30` is stored as 0, which also goes for the initial value. That is far too quiet to hear, but [matters for speed](guide.md#tiny-values). Infinities and NaN are stored as they are.
+- `cos(0)` is exactly 1, and `cos(-x)` is the same as `cos(x)`.
+- The range of the result, its accuracy and what infinities and NaN give are as for [`sin`](#sin).
 
-### `createDelay`
+### `pi`
 
-<!-- search: read, write, delay line, buffer, echo, ring buffer, tap -->
+<!-- search: π, tau, 3.14 -->
 
-`createDelay(maximum)`
-
-Creates a [delay](guide.md#delays), a memory of many samples. It keeps the latest values.
+The number π, about 3.14159.
 
 ```c
-// Plays the input on the left, and 500 samples later on the right.
-const late = createDelay(500);
-late.write(in[0]);
-out[0] = in[0];
-out[1] = late.read(500);
+// The input at about a third of its level.
+out[0] = in[0] / pi;
 ```
 
-- `late.read(time)` is a value. It gives what was written `time` samples ago, or 0 if that was before the patch started. It can be used as often as needed, with the same or with different times.
-- The time can be different for every sample. It is limited to the range from 1 to the maximum. If it is NaN, so is the result.
-- A time between two samples gives a value between theirs, on a straight line as with [`lerp`](#lerp): `late.read(1.5)` is the average of `late.read(1)` and `late.read(2)`. At a whole number, the result is exactly what was written.
-- `late.write(value);` is a statement. It stores the value of the current sample, which no `read` gives before the next sample. Each delay can be written by one statement only, as a [zbuf](#createzbuf).
-- The maximum has to be [fixed](guide.md#fixed-values) once the patch starts. It can be a fraction, and goes from 1 to 10000000, which is about 3.5 minutes at 48000 Hz. That is also the limit for all delays of a patch together.
-- The delay is emptied whenever a [zbuf](#createzbuf) goes back to its initial value. What is said there about names and about tiny values, infinities and NaN goes for delays as well.
-- It is not a number itself, so `late` without `.read(time)` is an error.
+- It is a [constant expression](guide.md#constant-expressions).
 
-### `createTimer`
+## Mixing and envelopes
 
-<!-- search: read, restart, trigger, clock, counter, time -->
+### `lerp`
 
-`createTimer()`
+<!-- search: mix, interpolate, crossfade, blend -->
 
-Creates a [timer](guide.md#timers), the time since a trigger. It counts the samples since its last [trigger](guide.md#triggers).
+`lerp(a, b, t)`
+
+Linear interpolation between `a` and `b`. The result is the value at the position `t`. It is `a` if `t` is 0, `b` if `t` is 1, and their average if `t` is 0.5.
 
 ```c
-// Lets the input through for 100 ms, once per second.
+// Fades between the input and a distorted version of it.
+const mix = createParam(0, 1, 0.5);
+const distorted = clamp(in[0] * 4, -0.5, 0.5);
+out[0] = lerp(in[0], distorted, mix);
+```
+
+- It is the same as `a * (1 - t) + b * t`, which is exact at both ends.
+- `t` is not limited. Below 0 or above 1, the result goes on past `a` or `b` along the same line.
+
+### `segments`
+
+<!-- search: envelope, adsr, attack, decay, release, breakpoints, line, ramp, fade -->
+
+`segments(t, level, length, level, ...)`
+
+The value of an [envelope](guide.md#envelopes) at the time `t`. The shape can be any that is made of straight lines and [curves](#curve). It starts at the first level. After that come pairs of a length and a level: how many samples the next segment takes, and where it leads.
+
+```c
+// Opens quickly and closes slowly, a single time.
 const timer = createTimer();
-timer.restart(timer.read() >= secToSamples(1) - 1);
-out[0] = in[0] * (timer.read() < msToSamples(100));
+timer.restart(1);
+out[0] = in[0] * segments(timer.read(), 0, msToSamples(10), 1, secToSamples(2), 0);
 ```
 
-- `timer.read()` is a value. It gives 0 on the sample after a trigger, 1 on the next one, and so on. It can be used as often as needed.
-- Before the first trigger, it gives an infinity, which stands for "never". `timer.read() < 100` therefore does not hold yet, while `timer.read() >= 100` does.
-- `timer.restart(condition);` is a statement. It triggers on a sample where the condition holds, if it did not hold on the one before. Each timer can have one such statement only, as the `write` of a [zbuf](#createzbuf).
-- Before the first sample, the condition counts as not holding. One that holds from the start triggers at once.
-- The condition is computed where the statement stands, but `read` gives the same value before and after it.
-- The timer waits for its first trigger again whenever a [zbuf](#createzbuf) goes back to its initial value.
-- It is not a number itself, so `timer` without `.read()` is an error. `restart` is not taken by the language either, like [`read` and `write`](#createzbuf).
+- There has to be at least one pair. More can follow.
+- Below 0, `t` gives the first level. After the last segment, the result stays at the last level, also if `t` is an infinity.
+- `t` and the lengths can be fractions. Each level is reached exactly at the end of its segment, when `t` is the sum of the lengths up to there.
+- A length of 0 jumps to the next level at once. A negative length counts as 0.
+- The levels and the lengths can be different for every sample. Nothing is kept from one sample to the next, so the result always lies on the shape that they give at that moment.
+- If `t` is NaN, so is the result, which [mutes the sound](guide.md#loud-output) if it reaches an output.
+
+### `curve`
+
+<!-- search: bend, exponential, shape, envelope -->
+
+`curve(level, amount)`
+
+Bends one of the [`segments`](#segments). It takes the place of the level that the segment leads to. The greater the amount, the stronger the bend.
+
+```c
+// Fades the input out a single time, along a curve that the param bends both ways.
+const amount = createParam(-10, 10, 5);
+const timer = createTimer();
+timer.restart(1);
+out[0] = in[0] * segments(timer.read(), 1, secToSamples(2), curve(0, amount));
+```
+
+- With a positive amount, the segment is fast at first and then slows down, whether it rises or falls. With a negative amount, it is slow at first. An amount of 0 gives a straight line, the same as without `curve`.
+- The curve is a part of an exponential one. At the position `x` of the segment, from 0 to 1, it has covered `(1 - exp(-amount * x)) / (1 - exp(-amount))` of the way. With an amount of 5, that is 92% in the first half.
+- The level is still reached exactly at the end of the segment, and on the way there the result stays between the two levels, apart from rounding in the last digits.
+- The amount can be different for every sample, and passes smoothly through 0.
+- Beyond 700 or -700, the amount counts as that, also if it is an infinity. This is almost a jump, at the start of the segment or at its end. If the amount is NaN, so is the result during the segment.
+- It is not a value, so it cannot stand anywhere else, not even as the first level, which no segment leads to.
+
+## Limits
+
+### `min`
+
+<!-- search: minimum, smaller, lower, limit -->
+
+`min(a, b)`
+
+The lesser of `a` and `b`. As an upper limit, it keeps a value from getting greater.
+
+```c
+// Cuts off the upper peaks of the input.
+out[0] = min(in[0], 0.5);
+```
+
+- If `a` or `b` is NaN, so is the result. A limit therefore does not hide a mistake, which still [mutes the sound](guide.md#loud-output).
+
+### `max`
+
+<!-- search: maximum, larger, higher, limit -->
+
+`max(a, b)`
+
+The greater of `a` and `b`. As a lower limit, it keeps a value from getting less.
+
+```c
+// Cuts off the lower peaks of the input.
+out[0] = max(in[0], -0.5);
+```
+
+- NaN is passed on as by [`min`](#min).
+
+### `clamp`
+
+<!-- search: clip, limit, constrain, saturate -->
+
+`clamp(x, minimum, maximum)`
+
+Limits `x` to the range from `minimum` to `maximum`. It is the same as `min(max(x, minimum), maximum)`.
+
+```c
+// Cuts off the peaks of the input on both sides.
+const limit = createParam(0, 1, 0.5);
+out[0] = clamp(in[0], -limit, limit);
+```
+
+- The limits can be different for every sample.
+- If `minimum` is above `maximum`, the result is `maximum`.
+- NaN is passed on as by [`min`](#min), also from the limits.
+
+### `tanh`
+
+<!-- search: saturation, saturate, distortion, overdrive, soft clip, waveshaper -->
+
+`tanh(x)`
+
+The hyperbolic tangent of `x`, a soft limit. It is a curve in the shape of an S: around 0 the result is almost `x` itself, and further out it gets closer and closer to -1 or 1. This suits [saturation](guide.md#saturation).
+
+```c
+// Rounds off the peaks of the input.
+const drive = createParam(1, 20, 4);
+out[0] = tanh(in[0] * drive) * 0.5;
+```
+
+- The result is never beyond -1 or 1. It is exactly 1 from about 19.1 on, also for an infinity.
+- `tanh(0)` is exactly 0, and `tanh(-x)` is the same as `-tanh(x)`.
+- The result is off by less than `5e-16` of its size, even for the quietest signals.
+- If `x` is NaN, so is the result, which [mutes the sound](guide.md#loud-output) if it reaches an output.
+
+### `wrap`
+
+<!-- search: mod, modulo, %, fmod, remainder -->
+
+`wrap(x, minimum, maximum)`
+
+Wraps `x` around at the ends of a range. What leaves the range from `minimum` up to `maximum` at one end comes back in at the other, because its length is added or subtracted as often as needed.
+
+```c
+// Peaks that go beyond the range continue from its other end.
+const drive = createParam(1, 10, 2);
+out[0] = wrap(in[0] * drive, -0.5, 0.5);
+```
+
+- `maximum` itself becomes `minimum`: `wrap(4, 1, 4)` is `1`.
+- A value within the range stays as it is. One that is moved can end up past an end of the range by a rounding error.
+- `wrap(x, 0, 1)` is the same as [`fract(x)`](#fract).
+- `wrap(x, 0, n)` is the modulo, for which there is no `%`. Unlike `%` in C, it also brings negative values into the range: `wrap(-1, 0, 4)` is `3`.
+- The limits can be different for every sample. If they are equal, the result is NaN, which [mutes the sound](guide.md#loud-output) if it reaches an output.
+
+## Rounding and signs
+
+### `floor`
+
+<!-- search: round, int, truncate, ceil, whole, quantize -->
+
+`floor(x)`
+
+Rounds `x` down to a whole number. This is the greatest one that is not above `x`.
+
+```c
+// Rounds the input down to steps of 0.1.
+out[0] = floor(in[0] * 10) / 10;
+```
+
+- Negative numbers are rounded down as well, away from 0: `floor(-1.5)` is `-2`.
+- What is left above it is [`fract(x)`](#fract).
+
+### `fract`
+
+<!-- search: fraction, frac, modulo, phase, decimal -->
+
+`fract(x)`
+
+The fraction of `x`, from 0 up to 1. It is the same as `x - floor(x)`.
+
+```c
+// A sawtooth wave.
+const phase = createZbuf();
+phase.write(fract(phase.read() + hzToPhase(220)));
+out[0] = (phase.read() - 0.5) * 0.3;
+```
+
+- It counts up from the next lower whole number, also for negative numbers: `fract(-0.25)` is `0.75`. The phase of an [oscillator](guide.md#a-triangle-oscillator) therefore stays in its range even with a negative frequency.
+- The result is below 1, except that rounding makes it exactly 1 if `x` is negative and extremely close to 0.
+
+### `abs`
+
+<!-- search: absolute, fabs, rectify, rectifier, magnitude -->
+
+`abs(x)`
+
+The absolute value of `x`. This is `x` without its sign.
+
+```c
+// Folds the lower half of the wave up.
+out[0] = abs(in[0]);
+```
+
+## Powers and logarithms
+
+### `pow`
+
+<!-- search: ^, **, exponent, square, dB, decibels, semitones, MIDI -->
+
+`pow(x, y)`
+
+`x` to the power of `y`. There is no `^` or `**` for this. The guide shows how to convert [decibels and notes](guide.md#decibels-and-notes) with it.
+
+```c
+// A fade whose curve can be bent.
+const bend = createParam(0.2, 5, 2);
+const timer = createTimer();
+timer.restart(1);
+out[0] = in[0] * pow(min(timer.read() / secToSamples(2), 1), bend);
+```
+
+- `pow(x, 0)` is exactly 1 and `pow(x, 1)` exactly `x`, whatever `x` is. Whole powers of 2 are exact too, so `pow(2, 3)` is `8`. Others can be off in the last digit, even if they are whole numbers. To square a value, `x * x` is more precise, and faster.
+- A negative `x` needs a whole `y`: `pow(-2, 3)` is `-8`, while `pow(-2, 0.5)` is NaN, which [mutes the sound](guide.md#loud-output) if it reaches an output.
+- If `x` is 0, the result is 0 for a positive `y` and an infinity for a negative one. A result that is too large is an infinity as well.
+- The result is off by less than `5e-15` of its size if that is from `1e-6` to `1e6`, or from -120 to 120 dB. Beyond, the error grows along with the number of digits before or after the decimal point, up to `2e-13` for the largest and the smallest results.
+- If `x` or `y` is NaN, so is the result, unless `y` is 0.
+
+### `sqrt`
+
+<!-- search: root -->
+
+`sqrt(x)`
+
+The square root of `x`.
+
+```c
+// Moves the input between left and right, with the same total power everywhere.
+const position = createParam(0, 1, 0.5);
+out[0] = in[0] * sqrt(1 - position);
+out[1] = in[0] * sqrt(position);
+```
+
+- If `x` is less than 0, the result is NaN, which [mutes the sound](guide.md#loud-output) if it reaches an output.
+
+### `exp`
+
+<!-- search: e, decay -->
+
+`exp(x)`
+
+The exponential function, e to the power of `x`. The number e is about 2.71828.
+
+```c
+// Fades the input out, always losing the same part of what is left.
+const timer = createTimer();
+timer.restart(1);
+out[0] = in[0] * exp(-timer.read() / secToSamples(1));
+```
+
+- With `-t / length`, it falls from 1 at the time 0 to about 0.37 after the `length`, 0.14 after twice that and 0.05 after three times. An [envelope](guide.md#exponential-decays) can use this.
+- `exp(0)` is exactly 1, and the result is never negative. Above about 709.78, `x` gives an infinity, and below about -745.13 it gives 0.
+- The result is off by less than `2e-16` of its size, about as little as 64-bit numbers allow. Only results below about `1e-308`, which have fewer digits, can be off by more.
+- If `x` is NaN, so is the result, which [mutes the sound](guide.md#loud-output) if it reaches an output.
+
+### `log`
+
+<!-- search: ln, log10, log2, decibels, dB -->
+
+`log(x)`
+
+The natural logarithm of `x`. It is the inverse of [`exp`](#exp): `log(exp(x))` is `x`, except for rounding.
+
+```c
+// Evens out the level: quiet parts are raised more than loud ones.
+const amount = createParam(1, 100, 20);
+const level = log(1 + amount * abs(in[0])) / log(1 + amount);
+out[0] = (in[0] < 0 ? -level : level) * 0.3;
+```
+
+- For another base, divide by its logarithm: `log(x) / log(2)` tells how many octaves `x` is above 1.
+- `log(1)` is exactly 0, and values below 1 give negative results. 0 gives a negative infinity.
+- The result is off by less than `2e-16` of its size, even close to 1, where it is tiny.
+- If `x` is less than 0 or NaN, the result is NaN, which [mutes the sound](guide.md#loud-output) if it reaches an output.

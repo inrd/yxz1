@@ -152,7 +152,7 @@ The two values are numbers. If the condition is a [constant expression](#constan
 
 <!-- search: call, math -->
 
-A function computes a value from those in its parentheses. [`abs`](reference.md#abs), [`sqrt`](reference.md#sqrt), [`floor`](reference.md#floor), [`fract`](reference.md#fract), [`sin`](reference.md#sin), [`cos`](reference.md#cos), [`exp`](reference.md#exp), [`log`](reference.md#log), [`tanh`](reference.md#tanh) and the [conversions](reference.md#conversions) take one value, [`min`](reference.md#min), [`max`](reference.md#max) and [`pow`](reference.md#pow) two and [`clamp`](reference.md#clamp), [`wrap`](reference.md#wrap) and [`lerp`](reference.md#lerp) three, separated by commas. [`segments`](reference.md#segments) takes as many as its shape needs, and [`curve`](reference.md#curve) is only for use in there. A call is a value itself, so it can be a part of an expression, or stand inside another call:
+A function computes a value from those in its parentheses. [`abs`](reference.md#abs), [`sqrt`](reference.md#sqrt), [`floor`](reference.md#floor), [`fract`](reference.md#fract), [`sin`](reference.md#sin), [`cos`](reference.md#cos), [`exp`](reference.md#exp), [`log`](reference.md#log), [`tanh`](reference.md#tanh) and the [conversions](reference.md#times-and-frequencies) take one value, [`min`](reference.md#min), [`max`](reference.md#max) and [`pow`](reference.md#pow) two and [`clamp`](reference.md#clamp), [`wrap`](reference.md#wrap) and [`lerp`](reference.md#lerp) three, separated by commas. [`segments`](reference.md#segments) takes as many as its shape needs, and [`curve`](reference.md#curve) is only for use in there. A call is a value itself, so it can be a part of an expression, or stand inside another call:
 
 ```c
 // The root of the input without its sign on the left, and the input rounded to steps of 0.1 on the right.
@@ -311,7 +311,7 @@ A param with choices can also be passed to a function that compares its argument
 
 <!-- search: milliseconds, seconds, sample rate, fade -->
 
-A patch runs once per sample, so it measures time in samples. How long a sample takes depends on the [sample rate](reference.md#samplerate), which is not the same on every device. [Conversions](reference.md#conversions) such as [`msToSamples`](reference.md#mstosamples) let a patch use milliseconds or seconds instead, which last equally long at any sample rate:
+A patch runs once per sample, so it measures time in samples. How long a sample takes depends on the [sample rate](reference.md#samplerate), which is not the same on every device. [Conversions](reference.md#times-and-frequencies) such as [`msToSamples`](reference.md#mstosamples) let a patch use milliseconds or seconds instead, which last equally long at any sample rate:
 
 ```c
 // Fades the input in.
@@ -1249,11 +1249,11 @@ out[LEFT] = in[RIGHT];
 out[LEFT + 1] = in[RIGHT];
 ```
 
-Not constant are inputs, variables declared with `let`, [params](#params), what a [zbuf](#zbufs), a [delay](#delays) or a [timer](#timers) reads, [`samplerate`](reference.md#samplerate) and the [conversions](reference.md#conversions), which use it. Neither is a `const` that depends on an input, a param, a zbuf, a delay, a timer, `samplerate` or on a `let` variable, like `quiet` [above](#variables).
+Not constant are inputs, variables declared with `let`, [params](#params), what a [zbuf](#zbufs), a [delay](#delays) or a [timer](#timers) reads, [`samplerate`](reference.md#samplerate) and the [conversions](reference.md#times-and-frequencies), which use it. Neither is a `const` that depends on an input, a param, a zbuf, a delay, a timer, `samplerate` or on a `let` variable, like `quiet` [above](#variables).
 
 ### Fixed values
 
-The maximum of a [delay](#delays) does not have to be constant, only fixed once the patch starts. So it can also depend on [`samplerate`](reference.md#samplerate) and the [conversions](reference.md#conversions), directly or through a `const` that is computed from nothing else, like `step` in the example with four repeats. Everything else that is not constant is not fixed either.
+The maximum of a [delay](#delays) does not have to be constant, only fixed once the patch starts. So it can also depend on [`samplerate`](reference.md#samplerate) and the [conversions](reference.md#times-and-frequencies), directly or through a `const` that is computed from nothing else, like `step` in the example with four repeats. Everything else that is not constant is not fixed either.
 
 The compiler does not know the sample rate, so it cannot tell whether such a maximum is too long. That shows when the patch [starts](#errors-and-warnings).
 

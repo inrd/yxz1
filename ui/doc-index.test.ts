@@ -33,14 +33,14 @@ test('each name has an entry, a group and a few words', () => {
 
 test('the usages of a name contain it', () => {
   for (const { name, usages } of index.names) for (const usage of usages) expect(usage).toStartWith(name)
-  expect(index.names.filter(({ usages }) => usages.length === 0).map(({ name }) => name)).toEqual(['pi', 'samplerate'])
+  expect(index.names.filter(({ usages }) => usages.length === 0).map(({ name }) => name)).toEqual(['samplerate', 'pi'])
 })
 
 test('describes a name', () => {
   expect(index.names.find(({ name }) => name === 'createZbuf')).toMatchObject({
     id: 'doc-reference-createzbuf',
     kind: 'creator',
-    group: 'Creators',
+    group: 'Params and memory',
     usages: ['createZbuf()', 'createZbuf(initial)'],
     description: 'Creates a zbuf, one sample of memory',
   })
