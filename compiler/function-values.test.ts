@@ -412,3 +412,38 @@ describe('warnings in a function without a name', () => {
     expect(check(source)).toEqual(warnings)
   })
 })
+
+describe('the short form', () => {
+  test('gives the same as a body that only returns the value', () => {
+    expectSame('const f = fn(x) => x * 2 + 1; out[0] = f(in[0]);', 'const f = fn(x) { return x * 2 + 1; }; out[0] = f(in[0]);')
+    expectSame('fn drive(x) => tanh(x * 4);\nout[0] = drive(in[0]);', `${drive} out[0] = drive(in[0]);`)
+    expectSame('const mul = fn(a) => fn(b) => a * b; out[0] = mul(2)(in[0]);', 'out[0] = 2 * in[0];')
+    expect(compute('fn split(x) => { low: x, high: x * 2 }; const s = split(3); out[0] = s.low + s.high; const pick = fn(x) => x > 0 ? 1 : 2; out[1] = pick(0);')).toEqual([9, 2])
+  })
+
+  test('works for everything together', () => {
+    const outputs = play(`fn drive(x) {
+        return tanh(x * 4);
+      }
+
+      fn wetDry(x, effect, mix) {
+        return lerp(x, effect(x), mix);
+      }
+
+      const shape = drive;
+      const effects = { soft: tanh, hard: fn(x) => clamp(x * 4, -1, 1) };
+
+      out[0] = wetDry(in[0], shape, 0.5);
+      out[1] = wetDry(in[1], effects.hard, 0.5) + wetDry(in[1], fn(x) { return x * abs(x); }, 0.5) + effects.soft(in[0]);`)
+    expect(outputs).toEqual(
+      play(`out[0] = lerp(in[0], tanh(in[0] * 4), 0.5);
+        out[1] = lerp(in[1], clamp(in[1] * 4, -1, 1), 0.5) + lerp(in[1], in[1] * abs(in[1]), 0.5) + tanh(in[0]);`),
+    )
+  })
+
+  test('reports errors and warnings like the long one', () => {
+    expect(check('const f = fn(x) => foo; out[0] = f(1);')).toEqual(['error 1:20 [foo] Unknown name "foo"'])
+    expect(check('fn f(x) => f(x);')).toEqual(['error 1:12 [f(x)] "f" cannot call itself'])
+    expect(check('fn f(x) => 1; out[0] = f(1);')).toEqual(['warning 1:6 [x] "x" is never read'])
+  })
+})

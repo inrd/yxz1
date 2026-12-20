@@ -33,7 +33,7 @@ export interface DeclaredName {
   nameSpan: Span
 }
 
-/** `fn name(args) { body }` */
+/** `fn name(args) { body }`, or `fn name(args) => value;` */
 export interface FunctionDeclaration {
   kind: 'function'
   name: string
@@ -43,7 +43,7 @@ export interface FunctionDeclaration {
   span: Span
 }
 
-/** `fn(args) { body }`, which is a value itself. */
+/** `fn(args) { body }` or `fn(args) => value`, which is a value itself. */
 export interface FunctionExpression {
   kind: 'functionExpression'
   /** For messages, the name of the variable, member or option that it is given to. Null if there is none. */
@@ -78,10 +78,10 @@ export interface Option {
   fallback: Expression | null
 }
 
-/** Statements in braces. */
+/** The statements of a function. In the short form, that is a single `return` with the value after the arrow. */
 export interface Block {
   statements: Statement[]
-  /** The closing brace. */
+  /** The closing brace, or the value after the arrow. */
   endSpan: Span
 }
 

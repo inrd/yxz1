@@ -44,7 +44,7 @@ test('reads operators as one token each, without spaces around them too', () => 
   expect(tokens.map(({ text }) => text)).toEqual([...'a < b <= c > d >= e == f != g = h ? i : j && k || l'.split(' '), ''])
   expect(errors).toEqual([])
   expect(lex('a<=-1').tokens[1]).toEqual({ kind: 'punctuator', text: '<=', span: { start: 1, end: 3 } })
-  expect(lex('= = < = => =< ===').tokens.map(({ text }) => text)).toEqual(['=', '=', '<', '=', '=', '>', '=', '<', '==', '=', ''])
+  expect(lex('= = < = => =< ===').tokens.map(({ text }) => text)).toEqual(['=', '=', '<', '=', '=>', '=', '<', '==', '=', ''])
 })
 
 test('reads assignments with an operator as one token, and leaves comments alone', () => {
@@ -59,6 +59,10 @@ test('reads two plus or minus signs as one token, unless a space is between them
   const { tokens, errors } = lex('a++;b--c - -d+ +---=')
   expect(tokens.map(({ text }) => text)).toEqual([...'a ++ ; b -- c - - d + + -- -='.split(' '), ''])
   expect(errors).toEqual([])
+})
+
+test('reads an arrow as one token', () => {
+  expect(lex('fn(x)=>x>=1 = > 2 ==>').tokens.map(({ text }) => text)).toEqual(['fn', '(', 'x', ')', '=>', 'x', '>=', '1', '=', '>', '2', '==', '>', ''])
 })
 
 test('reads the parts of a function', () => {

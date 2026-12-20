@@ -79,11 +79,8 @@ const misspelledAssignments = new Map([
   ['=/', '/='],
 ])
 
-/** Likely ways to write a comparison wrong, and the right one. The lexer splits each into two punctuators. */
-const misspelledComparisons = new Map<string, ComparisonOperator>([
-  ['=<', '<='],
-  ['=>', '>='],
-])
+/** A likely way to write a comparison wrong, and the right one. The lexer splits it into two punctuators. */
+const misspelledComparisons = new Map<string, ComparisonOperator>([['=<', '<=']])
 
 /** Builds the syntax tree. Reports at most one error per statement. */
 export function parse(tokens: readonly Token[], diagnostics: Diagnostic[]): Program {
@@ -186,7 +183,9 @@ class Parser {
     const { text: name, span: nameSpan } = this.advance()
     if (this.isInBody) this.fail(`A function inside another one has to be a value, as in "const ${name} = fn(x) { return x * 2; };"`, start)
     const args = this.parseArgumentList()
+    const isShort = this.isPunctuator('=>')
     const body = this.parseBody(name)
+    if (isShort) this.expectStatementEnd()
     return { kind: 'function', name, nameSpan, args, body, span: this.spanFrom(start) }
   }
 
@@ -236,11 +235,29 @@ class Parser {
     return { name, nameSpan, fallback: nameFunction(this.parseValueInBraces(isClosed), name) }
   }
 
-  /**
-   * The body of a function. Without its closing brace, it ends where the function most likely should:
-   * after a `return`, or before the next function. What follows can then be read as usual.
-   */
   private parseBody(name: string | null): Block {
+    if (this.isPunctuator('=>')) return this.parseShortBody()
+    if (!this.isPunctuator('{')) this.failExpected('"{" or "=>"')
+    return this.parseBlock(name)
+  }
+
+  /** A single value after an arrow, which stands for a body that only returns it. */
+  private parseShortBody(): Block {
+    const arrow = this.current.span
+    this.advanceOperator()
+    if (startsBlock(this.tokens, this.position)) {
+      this.fail('"=>" is only for a single value. In front of statements in braces, leave it out, as in "fn(x) { return x * 2; }"', arrow)
+    }
+    // Not a whole expression, because what encloses the function can better tell what an equals sign means.
+    const value = this.parseConditional()
+    return { statements: [{ kind: 'return', value, span: value.span }], endSpan: value.span }
+  }
+
+  /**
+   * The statements of a function in braces. Without the closing one, they end where the function most
+   * likely should: after a `return`, or before the next function. What follows can then be read as usual.
+   */
+  private parseBlock(name: string | null): Block {
     const isClosed = this.closingBraces.has(this.position)
     const { span: opening } = this.expectPunctuator('{')
     const { operators, outerOperators, isInBody, outerBrace } = this
@@ -359,6 +376,7 @@ class Parser {
   /** Explains an assignment right after an expression, where none can be. */
   private rejectAssignment(): void {
     const { text, span } = this.current
+    if (text === '=>') this.fail('"=>" can only follow the arguments of a function, as in "fn(x) => x * 2". To compare, write ">="', span)
     if (compoundAssignments.has(text)) this.fail(`"${text}" can only assign at the start of a statement`, span)
     if (!this.isPunctuator('=')) return
     this.rejectMisspelling(misspelledComparisons)
@@ -683,7 +701,7 @@ function matchBraces(tokens: readonly Token[]): Map<number, number> {
     const afterNext = tokens[position + 2]
     if (text === 'fn') isUnnamed = next?.text === '('
     if (text === '{') {
-      const isBody = !isBeforeObject(tokens[position - 1])
+      const isBody = !isBeforeObject(tokens[position - 1]) || (tokens[position - 1]?.text === '=>' && startsBlock(tokens, position))
       const brace = { position, isBody, isInStatement: isBody && isUnnamed, isInReturn: false }
       open.push(brace)
       if (isBody) openBodies.push(brace)
@@ -716,6 +734,11 @@ function matchBraces(tokens: readonly Token[]): Map<number, number> {
 function isBeforeObject(token: Token | undefined): boolean {
   if (token?.kind === 'keyword') return token.text !== 'fn'
   return token?.kind === 'punctuator' && !')]};'.includes(token.text)
+}
+
+/** Whether an opening brace encloses statements although it stands in the place of a value. */
+function startsBlock(tokens: readonly Token[], position: number): boolean {
+  return tokens[position]?.text === '{' && tokens[position + 1]?.kind === 'keyword' && tokens[position + 2]?.text !== ':'
 }
 
 /** Lets messages about a function without a name use that of what holds it. */

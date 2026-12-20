@@ -822,7 +822,7 @@ out[1] = twice(tanh, in[1]);
 
 ### Functions without a name
 
-A function that is only needed in one place can be written right there, without a name:
+A function that is only needed in one place can be written right there, without a name. If it only returns a value, `=>` makes it short:
 
 ```c
 fn wetDry(x, effect, mix) {
@@ -831,7 +831,7 @@ fn wetDry(x, effect, mix) {
 
 const limit = createParam(0.1, 1, 0.4);
 
-out[0] = wetDry(in[0], fn(x) { return clamp(x * 4, -limit, limit); }, 0.5);
+out[0] = wetDry(in[0], fn(x) => clamp(x * 4, -limit, limit), 0.5);
 out[1] = wetDry(in[1], fn(x) {
   const last = createZbuf();
   last.write(x);
@@ -847,7 +847,7 @@ A function can return another one, which keeps the arguments that it reads. This
 
 ```c
 fn makeDrive(amount) {
-  return fn(x) { return tanh(x * amount) / tanh(amount); };
+  return fn(x) => tanh(x * amount) / tanh(amount);
 }
 
 const warm = makeDrive(2);
@@ -865,7 +865,7 @@ The compiler has to know which function each call means, because it puts its bod
 
 ```c
 const shape = createParam({ choices: ['soft', 'hard'] });
-const hard = fn(x) { return clamp(x, -1, 1); };
+const hard = fn(x) => clamp(x, -1, 1);
 const loud = in[0] * 4;
 out[0] = (shape == 'soft' ? tanh(loud) : hard(loud)) * 0.5;
 ```

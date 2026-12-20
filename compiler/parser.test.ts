@@ -203,6 +203,11 @@ test.each([
   ['f(fn(b, c) { return b + c; }, 2) * 3', '(f((fn(b, c) (b + c)), 2) * 3)'],
   ['{ b: fn() { c = 1; return c; }, d: fn({ e = 2 }) { return e; } }', '{b: (fn() 1; c), d: (fn({}) e)}'],
   ['b ? fn() { return 1; } : c', '(b ? (fn() 1) : c)'],
+  ['fn(b) => b + 1', '(fn(b) (b + 1))'],
+  ['f(fn(b) => b ? 1 : 2, 3)', 'f((fn(b) (b ? 1 : 2)), 3)'],
+  ['b ? fn(c) => c : fn(c) => -c', '(b ? (fn(c) c) : (fn(c) (-c)))'],
+  ['fn(b) => fn(c) => b * c', '(fn(b) (fn(c) (b * c)))'],
+  ['fn(b) => { low: b, b }', '(fn(b) {low: b, b: b})'],
 ])('groups %s as %s', (source, grouped) => {
   const { program, errors } = parseSource(`a = ${source};`)
   expect(errors).toEqual([])
@@ -326,6 +331,20 @@ test('reads a function without a name with the position of its parts, and the na
     { value: { args: [{ name: null }] } },
     { args: [{ options: [{ fallback: { name: 'c' } }] }] },
   ])
+})
+
+test('reads the short form as a body that returns the value', () => {
+  const source = 'const c = fn(a) => -a; fn d(a) => a;'
+  const { program, errors } = parseSource(source)
+  expect(errors).toEqual([])
+  const [c, d] = program.statements
+  expect(valueOf(c)).toMatchObject({
+    kind: 'functionExpression',
+    name: 'c',
+    body: { statements: [{ kind: 'return', value: { kind: 'negate' }, span: { start: 19, end: 21 } }], endSpan: { start: 19, end: 21 } },
+    span: { start: 10, end: 21 },
+  })
+  expect(d).toMatchObject({ kind: 'function', name: 'd', body: { statements: [{ kind: 'return' }] }, span: { start: 23, end: 36 } })
 })
 
 test('reads objects and their members with the position of their parts', () => {
@@ -486,15 +505,15 @@ describe('errors in functions', () => {
     ['fn f', ['error 3:1 [fn] Expected "(", found "fn"']],
     ['fn f(', ['error 3:1 [fn] Expected a name, found "fn"']],
     ['fn f(x', ['error 3:1 [fn] Expected ")", found "fn"']],
-    ['fn f(x)', ['error 3:1 [fn] Expected "{", found "fn"']],
+    ['fn f(x)', ['error 3:1 [fn] Expected "{" or "=>", found "fn"']],
     ['fn f(x) {', ['error 1:9 [{] The body of "f" has no "}" at its end']],
     ['fn f(x) {\n  const y = x;', ['error 1:9 [{] The body of "f" has no "}" at its end']],
     ['fn f(x) {\n  return x;', ['error 2:12 [] The body of "f" has no "}" at its end']],
     ['fn f(x) {\n  return x;\n\nout[1] = f(1);\nlet b = 1;', ['error 2:12 [] The body of "f" has no "}" at its end']],
     ['fn f(x) {\n  const y', ['error 4:1 [fn] Expected "=", found "fn"', 'error 1:9 [{] The body of "f" has no "}" at its end']],
     ['fn f(x) {\n  return x\n}', ['error 2:11 [] Expected ";" at the end of the statement']],
-    ['fn f(x)\n  const y = x;\n  return y;\n}', ['error 2:3 [const] Expected "{", found "const"']],
-    ['fn f(x) }', ['error 1:9 [}] Expected "{", found "}"']],
+    ['fn f(x)\n  const y = x;\n  return y;\n}', ['error 2:3 [const] Expected "{" or "=>", found "const"']],
+    ['fn f(x) }', ['error 1:9 [}] Expected "{" or "=>", found "}"']],
     ['fn f(x {\n  return x;\n}', ['error 1:8 [{] Expected ")", found "{"']],
     ['fn f(x, ) { return x; }', ['error 1:9 [)] Expected a name, found ")"']],
     ['fn f(x = 1) { return x; }', ['error 1:8 [=] Expected ")", found "="']],
@@ -513,7 +532,10 @@ describe('errors in functions', () => {
     ['fn f(x) { return x; }}', ['error 1:22 [}] This "}" closes nothing']],
     ['}', ['error 1:1 [}] This "}" closes nothing']],
     ['{', ['error 1:1 [{] Expected a statement, found "{"']],
-    ['fn f(x) = x;', ['error 1:9 [=] Expected "{", found "="']],
+    ['fn f(x) =>', ['error 3:1 [fn] Expected a value, found "fn"']],
+    ['fn f(x) => x', ['error 1:13 [] Expected ";" at the end of the statement']],
+    ['fn f(x) => { return x; }', ['error 1:9 [=>] "=>" is only for a single value. In front of statements in braces, leave it out, as in "fn(x) { return x * 2; }"']],
+    ['fn f(x) = x;', ['error 1:9 [=] Expected "{" or "=>", found "="']],
     ['if (a) { b = 1; }', ['error 1:7 [] Expected ";" at the end of the statement']],
     ['out[0] = 1', ['error 1:11 [] Expected ";" at the end of the statement']],
     ['fn f(x) { fn h(y) { return y; } return h(x); }', ['error 1:11 [fn] A function inside another one has to be a value, as in "const h = fn(x) { return x * 2; };"']],
@@ -542,7 +564,7 @@ describe('errors in functions without a name', () => {
     ['const f = fn', '3:1 [fn] Expected "(", found "fn"'],
     ['const f = fn(', '3:1 [fn] Expected a name, found "fn"'],
     ['const f = fn(x', '3:1 [fn] Expected ")", found "fn"'],
-    ['const f = fn(x)', '3:1 [fn] Expected "{", found "fn"'],
+    ['const f = fn(x)', '3:1 [fn] Expected "{" or "=>", found "fn"'],
     ['const f = fn(x) { return x;', `1:28 [] ${unclosed}`],
     ['const f = fn(x) { return x; }', '1:30 [] Expected ";" at the end of the statement'],
     ['const f = fn(x) { const p = { a: 1; return p; };', '1:35 [;] Expected "," or "}", found ";"'],
@@ -564,6 +586,16 @@ describe('errors in functions without a name', () => {
     ['const o = { a: fn(x) { return x; , b: 2 };', `1:33 [] ${unclosed}`],
     ['const o = { a: fn(x) { return { b: x; }, c: 1 };', '1:37 [;] Expected "," or "}", found ";"'],
     ['const l = [fn(x) { return x; }', '1:11 [[] This "[" has no "]"'],
+    ['const f = fn(x) =>', '3:1 [fn] Expected a value, found "fn"'],
+    ['const f = fn(x) => x', '1:21 [] Expected ";" at the end of the statement'],
+    ['const f = fn(x) => { return x;', '1:17 [=>] "=>" is only for a single value. In front of statements in braces, leave it out, as in "fn(x) { return x * 2; }"'],
+    ['const f = fn(x) => { return x; };', '1:17 [=>] "=>" is only for a single value. In front of statements in braces, leave it out, as in "fn(x) { return x * 2; }"'],
+    ['const f = fn(x) => { a: x', '1:20 [{] This "{" has no "}"'],
+    ['const f = fn(x) => x = 2;', '1:22 [=] "=" can only assign at the start of a statement. To compare, write "=="'],
+    ['out[1] = h(in[0], fn(x) => x', '3:1 [fn] Expected ")", found "fn"'],
+    ['out[1] = h(in[0], fn(x) => , 3);', '1:28 [,] Expected a value, found ","'],
+    ['const o = { a: fn(x) => x', '1:11 [{] This "{" has no "}"'],
+    ['const o = { a: fn(x) =>\nout[1] = 1;', '1:11 [{] This "{" has no "}"'],
   ])('%j', (source, error) => {
     const { program, errors } = parseSource(source + rest)
     expect(errors).toEqual([`error ${error}`])
@@ -673,7 +705,8 @@ describe('errors', () => {
     ['a = b = c ? 1 : 2;', 'error 1:7 [=] "=" can only assign at the start of a statement. To compare, write "=="'],
     ['a = b ? c = 1 : 2;', 'error 1:11 [=] "=" can only assign at the start of a statement. To compare, write "=="'],
     ['a = b ? 1 : c = 2;', 'error 1:15 [=] "=" can only assign at the start of a statement. To compare, write "=="'],
-    ['a = b => c ? 1 : 2;', 'error 1:7 [=>] Unknown operator "=>". Write ">=" instead'],
+    ['a = b => c ? 1 : 2;', 'error 1:7 [=>] "=>" can only follow the arguments of a function, as in "fn(x) => x * 2". To compare, write ">="'],
+    ['a = (b) => b * 2;', 'error 1:9 [=>] "=>" can only follow the arguments of a function, as in "fn(x) => x * 2". To compare, write ">="'],
     ['out[b ? 0 : 1 = 1;', 'error 1:15 [=] Expected "]", found "="'],
     ['a = b && = c;', 'error 1:10 [=] Expected a value, found "="'],
     ['a = || b;', 'error 1:5 [||] Expected a value, found "||"'],
@@ -693,7 +726,7 @@ describe('errors', () => {
     ['a = f(1, b = c);', 'error 1:12 [=] "=" can only assign at the start of a statement. To compare, write "=="'],
     ['a.f(b = c);', 'error 1:7 [=] "=" can only assign at the start of a statement. To compare, write "=="'],
     ['a = b = > c;', 'error 1:7 [=] "=" can only assign at the start of a statement. To compare, write "=="'],
-    ['a = b => c;', 'error 1:7 [=>] Unknown operator "=>". Write ">=" instead'],
+    ['a = b => c;', 'error 1:7 [=>] "=>" can only follow the arguments of a function, as in "fn(x) => x * 2". To compare, write ">="'],
     ['a = (b =<c);', 'error 1:8 [=<] Unknown operator "=<". Write "<=" instead'],
     ['a += ;', 'error 1:6 [;] Expected a value, found ";"'],
     ['a += 1', 'error 1:7 [] Expected ";" at the end of the statement'],
@@ -808,6 +841,7 @@ describe('errors', () => {
     ['lists', '[', 1005, '['],
     ['calls', 'f(', 2006, '('],
     ['calls of results', 'f()(', 2006, '('],
+    ['functions', 'fn() => ', 4005, 'fn'],
     ['method calls', 'a.f(', 4008, '('],
     ['conditionals before the colon', '1?', 2006, '?'],
     ['conditionals after the colon', '1?1:', 4006, '?'],

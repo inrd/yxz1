@@ -77,7 +77,9 @@ out[0] = in[0] * gain;
 
 `fn name(argument, ...) { statements }` or `fn name(argument, ..., { option, option = default, ... }) { statements }`
 
-`fn(argument, ...) { statements }`, as a value
+`fn name(argument, ...) => value;`
+
+`fn(argument, ...) { statements }` or `fn(argument, ...) => value`, as a value
 
 Declares a [function](guide.md#your-own-functions), which computes a value from its arguments.
 
@@ -95,9 +97,10 @@ out[1] = saturate(in[1], 8);
 - It is called like a built-in function, with a value for every argument, and an object for [options](guide.md#options) in braces. There can be any number of arguments, also none, as in `fn name() { ... }`.
 - The last statement in the braces has to be [`return`](#return).
 - It has to be declared above the statements that call it, and only once. No variable of the patch can have the same name.
+- `=> value` is short for `{ return value; }`, for functions that need no other statements. Braces after the arrow are those of an [object](guide.md#objects).
 - The arguments are numbers, [objects](guide.md#objects-as-arguments), [symbols](guide.md#symbols) or [functions](guide.md#functions-as-values). They can be used like variables declared with [`const`](#const), so they cannot be assigned. Each is computed once per sample, however often the function uses it.
 - A call with constant or [fixed](guide.md#fixed-values) values is constant or fixed itself, unless the result depends on a `let` variable of the function or on what a zbuf, a delay or a timer reads.
-- Without a name, it is a value that can be [passed on](guide.md#functions-without-a-name), and the statement that it is a part of ends with a semicolon as usual. Within a function, this is the only kind of `fn` there can be. To give it a name there, use `const`, as in `const double = fn(x) { return x * 2; };`.
+- Without a name, it is a value that can be [passed on](guide.md#functions-without-a-name), and the statement that it is a part of ends with a semicolon as usual. Within a function, this is the only kind of `fn` there can be. To give it a name there, use `const`, as in `const double = fn(x) => x * 2;`.
 
 ### `return`
 
