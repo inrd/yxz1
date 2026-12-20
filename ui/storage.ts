@@ -1,5 +1,5 @@
 /** What the browser remembers between visits. */
-type Key = 'code' | 'compileWhileTyping'
+type Key = 'code' | 'compileWhileTyping' | `open.${string}`
 
 const prefix = 'yxz1.'
 

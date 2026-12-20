@@ -17,7 +17,7 @@ try {
     check()
   })`)
   // The docs fill the space that the short patch leaves.
-  await view.click('#toggle-docs')
+  await view.click('#docs .toggle')
   await view.evaluate(`document.fonts.ready.then(() => new Promise((resolve) =>
     requestAnimationFrame(() => requestAnimationFrame(() => resolve(null)))))`)
   await Bun.write(file, await view.screenshot())

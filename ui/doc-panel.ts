@@ -3,9 +3,10 @@ import guide from '../docs/guide.md'
 import reference from '../docs/reference.md'
 import { getEntryId } from './doc-lookup'
 import { highlightStyle, language } from './language'
+import { setUpSection } from './section'
 
 export interface DocPanel {
-  /** Shows the panel, at the entry of a name of the language if there is one. */
+  /** Opens the section, at the entry of a name of the language if there is one. */
   open: (name: string | null) => void
 }
 
@@ -14,14 +15,10 @@ interface Page {
   content: HTMLElement
 }
 
-/** Fills the panel with a tab for each page of the docs, and makes the button show and hide it. */
-export function setUpDocPanel(panel: HTMLElement, button: HTMLButtonElement): DocPanel {
+/** Fills the section with the pages of the docs and a tab for each, and makes it open and close. */
+export function setUpDocPanel(element: HTMLElement): DocPanel {
   const pages = [createPage('Guide', guide), createPage('Reference', reference)]
-
-  function setVisible(isVisible: boolean): void {
-    panel.hidden = !isVisible
-    button.ariaExpanded = String(isVisible)
-  }
+  const section = setUpSection(element)
 
   function select(selected: Page): void {
     for (const page of pages) {
@@ -39,9 +36,12 @@ export function setUpDocPanel(panel: HTMLElement, button: HTMLButtonElement): Do
     if (page) select(page)
   }
 
-  const tabs = document.createElement('div')
-  tabs.role = 'tablist'
-  tabs.ariaLabel = 'Pages'
+  /** Scrolling to a heading also moves the side pane, which may hide the top of the section. */
+  function showTop(): void {
+    element.scrollIntoView({ block: 'nearest' })
+  }
+
+  const tabs = element.querySelector<HTMLElement>('#docs-tabs')!
   tabs.append(...pages.map(({ tab }) => tab))
   tabs.addEventListener('keydown', ({ key }) => {
     const step = key === 'ArrowRight' ? 1 : key === 'ArrowLeft' ? -1 : 0
@@ -52,25 +52,28 @@ export function setUpDocPanel(panel: HTMLElement, button: HTMLButtonElement): Do
     next.tab.focus()
   })
   for (const page of pages) page.tab.addEventListener('click', () => select(page))
-  panel.addEventListener('click', ({ target }) => {
+  section.content.addEventListener('click', ({ target }) => {
     const link = target instanceof Element ? target.closest('a') : null
+    if (!link) return
     // The browser scrolls to it afterwards.
-    if (link) selectPageOf(document.getElementById(link.hash.slice(1)))
+    selectPageOf(document.getElementById(link.hash.slice(1)))
+    requestAnimationFrame(showTop)
   })
   // For the back and forward buttons.
   addEventListener('hashchange', () => selectPageOf(document.getElementById(location.hash.slice(1))))
-  button.addEventListener('click', () => setVisible(panel.hidden !== false))
 
   select(pages[0]!)
-  panel.replaceChildren(tabs, ...pages.map(({ content }) => content))
+  section.content.append(...pages.map(({ content }) => content))
 
   return {
     open(name) {
-      setVisible(true)
-      if (name === null) return
-      const entry = document.getElementById(getEntryId(name))
-      selectPageOf(entry)
-      entry?.scrollIntoView()
+      section.open()
+      if (name !== null) {
+        const entry = document.getElementById(getEntryId(name))
+        selectPageOf(entry)
+        entry?.scrollIntoView()
+      }
+      showTop()
     },
   }
 }

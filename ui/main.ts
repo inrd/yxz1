@@ -11,6 +11,7 @@ import { initialCode } from './initial-code'
 import { setUpKnob } from './knob'
 import { showParamControls } from './param-controls'
 import { carryOver } from './param-values'
+import { setUpSection } from './section'
 import { load, save } from './storage'
 import { createVisualizer } from './visualizer'
 
@@ -20,8 +21,7 @@ const compileDelay = 400
 const dspButton = document.querySelector<HTMLButtonElement>('#dsp')!
 const volumeSlider = document.querySelector<HTMLInputElement>('#volume')!
 const volumeValue = document.querySelector<HTMLOutputElement>('#volume-value')!
-const docsButton = document.querySelector<HTMLButtonElement>('#toggle-docs')!
-const docsPanel = document.querySelector<HTMLElement>('#docs')!
+const docsSection = document.querySelector<HTMLElement>('#docs')!
 const visualizerCanvas = document.querySelector<HTMLCanvasElement>('#visualizer')!
 const outputStatus = document.querySelector<HTMLElement>('#output-status')!
 const unmuteButton = document.querySelector<HTMLButtonElement>('#unmute')!
@@ -33,6 +33,7 @@ const levelValue = document.querySelector<HTMLOutputElement>('#level-value')!
 const codeContainer = document.querySelector<HTMLElement>('#code')!
 const compileButton = document.querySelector<HTMLButtonElement>('#compile')!
 const compileWhileTypingBox = document.querySelector<HTMLInputElement>('#compile-while-typing')!
+const paramsSection = document.querySelector<HTMLElement>('#params')!
 const paramControls = document.querySelector<HTMLElement>('#param-controls')!
 const resetParamsButton = document.querySelector<HTMLButtonElement>('#reset-params')!
 const messages = document.querySelector<HTMLElement>('#messages')!
@@ -64,7 +65,8 @@ function showOutputStatus(status: OutputStatus): void {
 }
 
 async function main(): Promise<void> {
-  const docs = setUpDocPanel(docsPanel, docsButton)
+  const docs = setUpDocPanel(docsSection)
+  setUpSection(paramsSection)
   const editor = createEditor(codeContainer, {
     code: load('code') ?? initialCode,
     labelId: 'code-label',

@@ -54,11 +54,11 @@
   color: #fff;
 }
 
-/* Page: a bar above the modules, with the docs next to them. Each part scrolls on its own. */
+/* Page: a bar above the code and the side pane. Each part scrolls on its own. */
 
 body {
   display: grid;
-  grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
+  grid-template: auto minmax(0, 1fr) / minmax(0, 2fr) minmax(308px, 1fr);
   gap: var(--gap);
   height: 100dvh;
   margin: 0;
@@ -69,10 +69,6 @@ body {
   /* In code, every character should look like what was typed. */
   font-variant-ligatures: none;
   scrollbar-color: #77716a transparent;
-}
-
-body:has(#docs:not([hidden])) {
-  grid-template-columns: minmax(0, 11fr) minmax(0, 9fr);
 }
 
 header {
@@ -89,14 +85,33 @@ header {
 
 main {
   display: grid;
-  grid-template: minmax(200px, 1fr) auto / auto minmax(0, 1fr);
+  grid-template: minmax(200px, 1fr) auto / minmax(0, 1fr);
   gap: var(--gap);
   overflow: auto;
-  container-type: inline-size;
 }
 
-#patch {
-  grid-column: 1 / -1;
+/* The params stay at the bottom, and the other sections scroll above them. */
+aside {
+  display: grid;
+  grid-template: minmax(0, 1fr) fit-content(50%) / minmax(0, 1fr);
+  gap: var(--gap);
+}
+
+#side-scroller {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+  overflow: auto;
+}
+
+#side-scroller > .module {
+  flex: none;
+}
+
+#param-controls {
+  overflow: auto;
+  scrollbar-color: #8d8674 transparent;
 }
 
 h1,
@@ -142,13 +157,9 @@ button:hover:enabled {
 }
 
 button:active:enabled,
-button:enabled:is([aria-expanded='true'], [aria-pressed='true']) {
+button[aria-pressed='true']:enabled {
   background: #35312d;
   box-shadow: inset 0 1px 3px #000a;
-}
-
-button[aria-expanded='true'] {
-  color: var(--accent);
 }
 
 button:disabled {
@@ -333,6 +344,64 @@ input[type='checkbox'] {
   gap: 6px;
 }
 
+/* The title of a section, which opens and closes it. */
+.toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 0;
+  border: none;
+  font-weight: bold;
+  text-align: left;
+  text-shadow: inherit;
+}
+
+.toggle,
+.toggle:is(:hover, :active):enabled {
+  background: none;
+  box-shadow: none;
+}
+
+.toggle::before {
+  content: '';
+  border: 4px solid transparent;
+  border-left: 6px solid var(--text-dim);
+  border-right: none;
+}
+
+.toggle[aria-expanded='true']::before {
+  rotate: 90deg;
+}
+
+.toggle:hover::before {
+  border-left-color: var(--accent);
+}
+
+.module-header:has(.toggle) h2 {
+  flex: 1;
+}
+
+/* A closed section is only its title. */
+.module-header:has(.toggle[aria-expanded='false']) {
+  border-bottom: none;
+
+  > :not(h2) {
+    display: none;
+  }
+}
+
+.module-header > [role='tablist'] {
+  display: flex;
+  gap: 4px;
+}
+
+[role='tab'][aria-selected='true'] {
+  background: linear-gradient(#ffd070, #dc9a1c);
+  color: #241a05;
+  text-shadow: none;
+}
+
 #code {
   flex: 1;
   min-height: 0;
@@ -371,12 +440,9 @@ input[type='checkbox'] {
   grid-template-columns: repeat(auto-fill, 132px);
   align-content: start;
   gap: var(--inset) 16px;
-  max-height: 35dvh;
   padding: var(--inset);
-  overflow: auto;
   background: linear-gradient(var(--plate-light), var(--plate-dark));
   color: var(--text-on-plate);
-  scrollbar-color: #8d8674 transparent;
 }
 
 #test-source .controls {
@@ -483,34 +549,22 @@ input[type='checkbox'] {
 
 /* Docs */
 
-#docs {
+#docs:has(.toggle[aria-expanded='true']) {
+  height: 50%;
+  min-height: 240px;
+}
+
+#docs-pages {
+  flex: 1;
   display: flex;
-  flex-direction: column;
-  min-width: 0;
-  overflow: hidden;
+  min-height: 0;
   background: var(--chassis-dark);
-  border: 1px solid var(--edge);
-  border-radius: 4px;
-}
-
-#docs [role='tablist'] {
-  flex: none;
-  display: flex;
-  gap: 4px;
-  padding: 4px;
-  background: linear-gradient(var(--strip-light), var(--strip-dark));
-  border-bottom: 1px solid var(--edge);
-  box-shadow: inset 0 1px #ffffff2e;
-}
-
-#docs [role='tab'][aria-selected='true'] {
-  background: linear-gradient(#ffd070, #dc9a1c);
-  color: #241a05;
-  text-shadow: none;
 }
 
 /* Each page scrolls on its own, so that it keeps its place while the other one is shown. */
-#docs [role='tabpanel'] {
+#docs-pages [role='tabpanel'] {
+  flex: 1;
+  min-width: 0;
   padding: 16px;
   overflow: auto;
   font-size: 13px;
@@ -518,24 +572,24 @@ input[type='checkbox'] {
   overflow-wrap: break-word;
 }
 
-#docs :is(h1, h2, h3, p, ul, ol, pre) {
+#docs-pages :is(h1, h2, h3, p, ul, ol, pre) {
   margin: 0 0 12px;
 }
 
-#docs :is(ul, ol) {
+#docs-pages :is(ul, ol) {
   padding-left: 20px;
 }
 
-#docs :is(h1, h2, h3) {
+#docs-pages :is(h1, h2, h3) {
   scroll-margin-top: 12px;
 }
 
-#docs h1 {
+#docs-pages h1 {
   font-size: 20px;
   line-height: 28px;
 }
 
-#docs h2 {
+#docs-pages h2 {
   margin-top: 28px;
   padding-bottom: 4px;
   border-bottom: 1px solid #58524c;
@@ -544,29 +598,29 @@ input[type='checkbox'] {
   line-height: 24px;
 }
 
-#docs h3 {
+#docs-pages h3 {
   margin-top: 20px;
   font-size: 14px;
 }
 
-#docs a {
+#docs-pages a {
   color: #9cc7ee;
 }
 
-#docs code {
+#docs-pages code {
   font-family: var(--code-font);
   font-size: 12px;
   line-height: 18px;
 }
 
-#docs :not(pre) > code {
+#docs-pages :not(pre) > code {
   padding: 1px 4px;
   background: var(--screen);
   border-radius: 3px;
 }
 
 /* The names that the reference describes. */
-#docs h3 > code {
+#docs-pages h3 > code {
   display: inline-block;
   padding: 2px 8px;
   border: 1px solid var(--edge);
@@ -576,7 +630,7 @@ input[type='checkbox'] {
   line-height: 22px;
 }
 
-#docs pre {
+#docs-pages pre {
   padding: 8px var(--inset);
   overflow-x: auto;
   background: var(--screen);
@@ -586,21 +640,23 @@ input[type='checkbox'] {
 
 /* Less room */
 
-/* The two lower modules on top of each other. */
-@container (width < 600px) {
-  #test-source,
-  #params {
-    grid-column: 1 / -1;
-  }
-
-  .controls {
-    max-height: 25dvh;
-  }
-}
-
+/* Everything below each other, and the page scrolls as a whole. */
 @media (width < 800px) {
-  body:has(#docs:not([hidden])) {
-    grid-template: auto minmax(0, 1fr) minmax(0, 1fr) / minmax(0, 1fr);
+  body {
+    grid-template: none / minmax(0, 1fr);
+    height: auto;
+  }
+
+  main {
+    grid-template-rows: 60dvh auto;
+  }
+
+  aside {
+    grid-template-rows: auto;
+  }
+
+  #docs:has(.toggle[aria-expanded='true']) {
+    height: 50dvh;
   }
 }
 

@@ -25,7 +25,6 @@
         <label for="volume">Main volume</label>
         <output id="volume-value" for="volume"></output>
       </div>
-      <button id="toggle-docs" aria-expanded="false" aria-controls="docs">Docs</button>
     </header>
     <main>
       <section id="patch" class="module" aria-labelledby="code-label">
@@ -69,15 +68,25 @@
           </div>
         </div>
       </section>
-      <section id="params" class="module" aria-labelledby="params-label">
+    </main>
+    <aside aria-label="Tools">
+      <div id="side-scroller">
+        <section id="docs" class="module">
+          <div class="module-header">
+            <h2><button class="toggle" aria-expanded="false" aria-controls="docs-pages">Docs</button></h2>
+            <div id="docs-tabs" role="tablist" aria-label="Pages"></div>
+          </div>
+          <div id="docs-pages" hidden></div>
+        </section>
+      </div>
+      <section id="params" class="module">
         <div class="module-header">
-          <h2 id="params-label">Params</h2>
+          <h2><button class="toggle" aria-expanded="true" aria-controls="param-controls">Params</button></h2>
           <button id="reset-params" disabled>Reset</button>
         </div>
         <div id="param-controls" class="controls"></div>
       </section>
-    </main>
-    <aside id="docs" aria-label="Docs" hidden></aside>
+    </aside>
     <script type="module" src="/ui/main.ts"></script>
   </body>
 </html>
