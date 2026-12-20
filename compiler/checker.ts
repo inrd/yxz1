@@ -608,12 +608,26 @@ function getReadExample({ kind, name }: Store): string {
   return kind === 'zbuf' ? `${name}.read()` : `${name}.read(100)`
 }
 
-/** The time is limited to what the delay holds, and its fraction dropped. NaN as the time gives NaN. */
+/**
+ * Limits the time to what the delay holds, and interpolates between two samples. Without a fraction
+ * the result is the value itself, whatever the next one is. NaN as the time has a NaN as its
+ * fraction, and so gives NaN.
+ */
 function translateDelayRead({ delay, maximum }: Delay, time: IrExpression, share: Share): IrExpression {
+  const readAt = (time: IrExpression): IrExpression => ({ kind: 'readDelay', type: 'sample', delay, time })
   const limited = share(combine('min', combine('max', time, createConstant(1)), maximum))
-  const value: IrExpression = { kind: 'readDelay', type: 'sample', delay, time: createUnary('floor', limited) }
-  // Only NaN differs from itself.
-  return { kind: 'select', type: 'sample', condition: combine('equal', limited, limited), whenTrue: value, whenFalse: limited }
+  const whole = share(createUnary('floor', limited))
+  const fraction = share(combine('subtract', limited, whole))
+  if (evaluateConstant(fraction) === 0) return readAt(whole)
+  const value = share(readAt(whole))
+  const next = readAt(combine('add', whole, createConstant(1)))
+  return {
+    kind: 'select',
+    type: 'sample',
+    condition: combine('equal', fraction, createConstant(0)),
+    whenTrue: value,
+    whenFalse: translateLerp([value, next, fraction], share),
+  }
 }
 
 function createUnaryFunction(kind: IrUnaryOperation, example: string): LanguageFunction {

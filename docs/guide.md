@@ -367,6 +367,26 @@ out[0] = in[0] * 0.5 + tap.read(10000) * 0.4 + tap.read(30000) * 0.2;
 out[1] = in[0] * 0.5 + tap.read(20000) * 0.3 + tap.read(40000) * 0.1;
 ```
 
+### Changing times
+
+A time that changes gradually also changes the pitch, because it plays what the delay holds faster or slower than it was written. A chorus uses this. It mixes the input with a copy whose delay swings back and forth, so that the two are always slightly out of tune:
+
+```c
+const rate = createParam(0.1, 5, 0.8);
+const depth = createParam(0, 10, 2);
+const voice = createDelay(5000);
+voice.write(in[0]);
+
+const phase = createZbuf();
+phase.write(fract(phase.read() + hzToPhase(rate)));
+const ms = 15 + depth * sin(2 * pi * phase.read());
+out[0] = (in[0] + voice.read(msToSamples(ms))) * 0.5;
+```
+
+Such times are rarely whole numbers of samples. [`read`](reference.md#createdelay) interpolates between the two nearest ones, so the copy glides. With whole numbers only, it would jump from one sample to the next, which is heard as noise. Interpolation has a side effect: it makes the highest frequencies quieter, most of all halfway between two samples.
+
+A time that jumps, such as that of the echo above when its knob is turned, can be heard as a crackle, like any other [param](#params).
+
 ## Constant expressions
 
 A constant expression consists only of numbers, `pi`, operators, parentheses, calls of [functions](#functions) and names declared with `const` whose own value is a constant expression. What a function is called with has to be constant too. The compiler computes it once, with the same result as if the patch did.

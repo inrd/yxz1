@@ -421,7 +421,8 @@ out[1] = late.read(500);
 ```
 
 - `late.read(time)` is a value. It gives what was written `time` samples ago, or 0 if that was before the patch started. It can be used as often as needed, with the same or with different times.
-- The time can be different for every sample. It is limited to the range from 1 to the maximum. A fraction is dropped, so that `1.9` is the same as 1. If it is NaN, so is the result.
+- The time can be different for every sample. It is limited to the range from 1 to the maximum. If it is NaN, so is the result.
+- A time between two samples gives a value between theirs, on a straight line as with [`lerp`](#lerp): `late.read(1.5)` is the average of `late.read(1)` and `late.read(2)`. At a whole number, the result is exactly what was written.
 - `late.write(value);` is a statement. It stores the value of the current sample, which no `read` gives before the next sample. Each delay can be written by one statement only.
 - The maximum has to be a [constant expression](guide.md#constant-expressions) from 1 to 10000000, which is about 3.5 minutes at 48000 Hz. That is also the limit for all delays of a patch together.
 - The delay is emptied whenever a [zbuf](#createzbuf) goes back to its initial value. What is said there about names and about tiny values, infinities and NaN goes for delays as well.

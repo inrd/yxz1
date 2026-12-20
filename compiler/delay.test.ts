@@ -36,6 +36,13 @@ const signal = createSignal(8)
 const shift = (written: ArrayLike<number>, time: number) =>
   Array.from(written, (_, i) => (i >= time ? written[i - time]! : 0))
 
+/** The same for any time, with a straight line between two samples. */
+function readAt(written: ArrayLike<number>, position: number, time: number): number {
+  const whole = Math.floor(time)
+  const [value, next] = [written[position - whole] ?? 0, written[position - whole - 1] ?? 0]
+  return time === whole ? value : value * (1 - (time - whole)) + next * (time - whole)
+}
+
 describe('a delay', () => {
   test.each([1, 2, 3, 127, 128, 129, 500])('gives what was written %d samples ago', (time) => {
     expect(start(`const d = createDelay(500); d.write(in[0]); out[0] = d.read(${time});`).play(signal)).toEqual([
@@ -73,7 +80,7 @@ describe('a delay', () => {
   test('limits the time to the range from 1 to the maximum', () => {
     const read = (time: string) => start(`const d = createDelay(50); d.write(in[0]); out[0] = d.read(${time});`).play(signal)[0]
     for (const time of ['0.999', '0', '-0', '-1', '-1e300', '-1 / 0']) expect(read(time)).toEqual(shift(signal, 1))
-    for (const time of ['50', '50.5', '51', '64', '65', '4294967297', '1e300', '1 / 0']) expect(read(time)).toEqual(shift(signal, 50))
+    for (const time of ['50', '50.0001', '51', '64', '65', '4294967297', '1e300', '1 / 0']) expect(read(time)).toEqual(shift(signal, 50))
   })
 
   test('limits times that change too, and gives NaN for NaN without any trace', () => {
@@ -89,6 +96,33 @@ describe('a delay', () => {
   test('gives NaN for a constant NaN as the time', () => {
     const [output] = start('const d = createDelay(9); d.write(in[0]); out[0] = d.read(0 / 0);').play(signal)
     expect(output!.every(Number.isNaN)).toBe(true)
+  })
+
+  test.each([1.5, 1.001, 2.75, 63.5, 99.9, 127.5, 128.25])('interpolates at %d samples', (time) => {
+    const expected = Array.from(signal, (_, i) => readAt(signal, i, time))
+    const source = `const d = createDelay(200); d.write(in[0]); out[0] = d.read(${time}); out[1] = d.read(in[1]);`
+    // Rounded to f32, like every input.
+    const changing = signal.map(() => time)
+    expect(start(source).play(signal, changing)).toEqual([expected, Array.from(signal, (_, i) => readAt(signal, i, changing[i]!))])
+  })
+
+  test('interpolates at a time that changes on every sample', () => {
+    const times = Float32Array.from(signal, (_, i) => 150 + 149 * Math.sin(i / 50))
+    const expected = Array.from(signal, (_, i) => readAt(signal, i, times[i]!))
+    expect(start('const d = createDelay(300); d.write(in[0]); out[0] = d.read(in[1]);').play(signal, times)).toEqual([expected])
+  })
+
+  test.each([1.5, 3.25, 4.001, 8.5, 44.1, 128.5])('reaches back to its maximum of %d, a fraction', (maximum) => {
+    const expected = Array.from(signal, (_, i) => readAt(signal, i, maximum))
+    const source = `const d = createDelay(${maximum}); d.write(in[0]); out[0] = d.read(${maximum}); out[1] = d.read(1e9);`
+    expect(start(source).play(signal)).toEqual([expected, expected])
+  })
+
+  test('gives exactly what was written at whole times, constant or not, whatever comes next', () => {
+    const values = Float32Array.from(signal, (_, i) => [Infinity, 1, NaN, -2, -Infinity, 3][i % 6]!)
+    const twos = signal.map(() => 2)
+    const source = 'const d = createDelay(9); d.write(in[0]); out[0] = d.read(2); out[1] = d.read(in[1]);'
+    expect(start(source).play(values, twos)).toEqual([shift(values, 2), shift(values, 2)])
   })
 
   test('feeds itself', () => {
