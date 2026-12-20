@@ -19,7 +19,10 @@ export function evaluateConstant(expression: IrExpression): number | null {
     case 'negate':
     case 'absolute':
     case 'squareRoot':
-    case 'floor': {
+    case 'floor':
+    case 'powerOfTwo':
+    case 'exponent':
+    case 'fraction': {
       const operand = evaluateConstant(expression.operand)
       return operand === null ? null : unaryOperations[expression.kind](operand)
     }
@@ -78,11 +81,29 @@ export function isFixed(expression: IrExpression): boolean {
   }
 }
 
+const view = new DataView(new ArrayBuffer(8))
+
+/** The 64 bits of an f64 as an integer. */
+function toBits(value: number): bigint {
+  view.setFloat64(0, value)
+  return view.getBigUint64(0)
+}
+
+/** Ignores everything above the lowest 64 bits. */
+function fromBits(bits: bigint): number {
+  view.setBigUint64(0, BigInt.asUintN(64, bits))
+  return view.getFloat64(0)
+}
+
 const unaryOperations: Record<IrUnaryOperation, (operand: number) => number> = {
   negate: (operand) => -operand,
   absolute: Math.abs,
   squareRoot: Math.sqrt,
   floor: Math.floor,
+  // JS does not promise that `2 ** n` is exact. From 2^52 to 2^53, the lowest bits of an f64 are those of a whole number.
+  powerOfTwo: (operand) => fromBits(toBits(operand + (2 ** 52 + 1023)) << 52n),
+  exponent: (operand) => Number((toBits(operand) >> 52n) & 0x7ffn) - 1023,
+  fraction: (operand) => fromBits((toBits(operand) & 0x800fffffffffffffn) | 0x3ff0000000000000n),
 }
 
 const binaryOperations: Record<IrBinaryOperation, (left: number, right: number) => number> = {

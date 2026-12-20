@@ -83,6 +83,30 @@ test.each([
   ['floor', -0, -0],
   ['floor', -Infinity, -Infinity],
   ['floor', NaN, NaN],
+  ['powerOfTwo', 0, 1],
+  ['powerOfTwo', -0, 1],
+  ['powerOfTwo', 10, 1024],
+  ['powerOfTwo', -1, 0.5],
+  ['powerOfTwo', 1023, 2 ** 1023],
+  ['powerOfTwo', -1022, 2 ** -1022],
+  ['exponent', 1, 0],
+  ['exponent', -1.999, 0],
+  ['exponent', 0.999, -1],
+  ['exponent', -10, 3],
+  ['exponent', Number.MAX_VALUE, 1023],
+  ['exponent', 2 ** -1022, -1022],
+  ['exponent', 5e-324, -1023],
+  ['exponent', -0, -1023],
+  ['exponent', -Infinity, 1024],
+  ['exponent', NaN, 1024],
+  ['fraction', 1, 1],
+  ['fraction', -10, -1.25],
+  ['fraction', 0.75, 1.5],
+  ['fraction', Number.MAX_VALUE, 2 - 2 ** -52],
+  ['fraction', 0, 1],
+  ['fraction', -0, -1],
+  ['fraction', Infinity, 1],
+  ['fraction', -Infinity, -1],
 ] as const)('evaluates %s of %d', (kind, operand, result) => {
   expect(evaluateConstant(unary(kind, constant(operand)))).toBe(result)
 })
@@ -102,6 +126,16 @@ test.each([
 test('flushes tiny values only', () => {
   const flush = (value: number) => evaluateConstant({ kind: 'flush', type: 'sample', operand: constant(value) })
   expect([1e-31, -1e-31, 1e-30, -1e-30, 2, Infinity, NaN].map(flush)).toEqual([0, 0, 1e-30, -1e-30, 2, Infinity, NaN])
+})
+
+test('takes numbers apart and puts them together again', () => {
+  const evaluate = (kind: IrUnaryOperation, value: number) => evaluateConstant(unary(kind, constant(value)))!
+  for (let exponent = -1022; exponent <= 1023; exponent++) {
+    expect(evaluate('powerOfTwo', exponent)).toBe(2 ** exponent)
+    const value = -1.1 * 2 ** exponent
+    expect(evaluate('exponent', value)).toBe(exponent)
+    expect(evaluate('fraction', value)).toBe(-1.1)
+  }
 })
 
 test('evaluates nested operations', () => {

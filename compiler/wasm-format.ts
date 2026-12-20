@@ -24,6 +24,7 @@ export const opcode = {
   f64Load: 0x2b,
   f64Store: 0x39,
   i32Const: 0x41,
+  i64Const: 0x42,
   f64Const: 0x44,
   i32Eqz: 0x45,
   i32Eq: 0x46,
@@ -42,6 +43,10 @@ export const opcode = {
   i32Or: 0x72,
   i32Shl: 0x74,
   i32ShrU: 0x76,
+  i64And: 0x83,
+  i64Or: 0x84,
+  i64Shl: 0x86,
+  i64ShrU: 0x88,
   f64Abs: 0x99,
   f64Neg: 0x9a,
   f64Ceil: 0x9b,
@@ -53,7 +58,10 @@ export const opcode = {
   f64Div: 0xa3,
   f64Min: 0xa4,
   f64Max: 0xa5,
+  i32WrapI64: 0xa7,
   f64ConvertI32U: 0xb8,
+  i64ReinterpretF64: 0xbd,
+  f64ReinterpretI64: 0xbf,
 } as const
 
 /** Instructions of more than one byte. */
@@ -88,6 +96,18 @@ export function encodeSigned(value: number): number[] {
     value >>= 7
   }
   bytes.push(value & 0x7f)
+  return bytes
+}
+
+/** Signed LEB128 of 64 bits, for `i64.const`. */
+export function encodeSigned64(bits: bigint): number[] {
+  const bytes: number[] = []
+  let value = BigInt.asIntN(64, bits)
+  while (value < -0x40n || value > 0x3fn) {
+    bytes.push(Number(value & 0x7fn) | 0x80)
+    value >>= 7n
+  }
+  bytes.push(Number(value & 0x7fn))
   return bytes
 }
 

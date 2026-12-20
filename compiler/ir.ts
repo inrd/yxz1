@@ -92,7 +92,7 @@ export type IrExpression =
    */
   | { kind: 'select'; type: IrType; condition: IrExpression; whenTrue: IrExpression; whenFalse: IrExpression }
 
-/** All exact or correctly rounded, so that every backend gives the same result. NaN gives NaN. */
+/** All exact or correctly rounded, so that every backend gives the same result. NaN gives NaN, except for `IrBitOperation`. */
 export type IrUnaryOperation =
   /** Flips the sign, even of zero, unlike a subtraction from zero. */
   | 'negate'
@@ -102,6 +102,31 @@ export type IrUnaryOperation =
   | 'squareRoot'
   /** Rounds down, towards negative infinity. Infinities and -0 stay as they are. */
   | 'floor'
+  | IrBitOperation
+
+/**
+ * These take a number apart into `fraction * 2^exponent` and put it together again, for the
+ * functions in `runtime/`. They work on the bits of an f64: the sign, 11 bits for the exponent plus
+ * 1023, and 52 bits for the fraction. Copying the bits to an integer and back does the same in C.
+ */
+export type IrBitOperation =
+  /**
+   * 2 to the power of a whole number from -1022 to 1023, exactly. With anything else, NaN included,
+   * the result can be any value, so what uses it has to limit the operand, and bring in a NaN in
+   * another way.
+   */
+  | 'powerOfTwo'
+  /**
+   * The whole number from -1022 to 1023 for which the magnitude of `operand / 2^exponent` is from 1
+   * up to 2. For zeros and denormals it is always -1023, and for infinities and NaN 1024.
+   */
+  | 'exponent'
+  /**
+   * `operand / 2^exponent`, with the sign of the operand. For zeros and infinities it is 1 or -1. For
+   * denormals and NaN, it can be any value with a magnitude from 1 up to 2.
+   */
+  | 'fraction'
+
 export type IrBinaryOperation =
   /** IEEE arithmetic: dividing by zero gives an infinity or NaN. */
   | 'add'

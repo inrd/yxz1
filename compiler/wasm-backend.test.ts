@@ -3,7 +3,7 @@ import { WasmPatch } from '../engine/patch'
 import type { PatchExports } from '../runtime/abi'
 import type { IrBinaryOperation, IrExpression, IrPatch, IrUnaryOperation } from './ir'
 import { generateWasm } from './wasm-backend'
-import { encodeSigned, encodeUnsigned } from './wasm-format'
+import { encodeSigned, encodeSigned64, encodeUnsigned } from './wasm-format'
 
 const blockSize = 128
 
@@ -46,8 +46,8 @@ function createPatch(inputs: number, values: IrExpression[]): IrPatch {
   }
 }
 
-function createUnaryPatch(kind: IrUnaryOperation): IrPatch {
-  return createPatch(1, [input(0), ...specialValues.map(constant)].map((operand) => unary(kind, operand)))
+function createUnaryPatch(kind: IrUnaryOperation, values = specialValues): IrPatch {
+  return createPatch(1, [input(0), ...values.map(constant)].map((operand) => unary(kind, operand)))
 }
 
 /** The input with a constant, then every pair of these special values. */
@@ -71,6 +71,13 @@ const patches = {
   absolute: createUnaryPatch('absolute'),
   squareRoot: createUnaryPatch('squareRoot'),
   floor: createUnaryPatch('floor'),
+  exponent: createUnaryPatch('exponent', [...specialValues, 1, 2 ** -1022, Number.MAX_VALUE]),
+  // Without those for which any result is right.
+  fraction: createUnaryPatch('fraction', [0, -0, 0.5, -1.5, 3, 2 ** -1022, Number.MAX_VALUE, Infinity, -Infinity]),
+  powerOfTwo: createPatch(1, [
+    unary('powerOfTwo', unary('floor', operation('multiply', input(0), constant(1022)))),
+    ...[-1022, -53, -1, -0, 0, 1, 52, 1023].map((value) => unary('powerOfTwo', constant(value))),
+  ]),
   min: createBinaryPatch('min'),
   max: createBinaryPatch('max'),
   equal: createBinaryPatch('equal'),
@@ -150,6 +157,13 @@ describe.each(Object.entries(patches))('%s patch', (_, patch) => {
   })
 
   test('computes every sample of every output', () => {
+    const getExponent = (value: number) => {
+      const magnitude = Math.abs(value)
+      if (magnitude < 2 ** -1022) return -1023
+      let exponent = -1022
+      while (exponent < 1024 && magnitude / 2 ** exponent >= 2) exponent++
+      return Number.isFinite(value) ? exponent : 1024
+    }
     const inputs = Array.from({ length: 32 }, (_, channel) =>
       Float32Array.from({ length: blockSize }, (_, i) => Math.sin(i + 1000 * channel)),
     )
@@ -180,6 +194,15 @@ describe.each(Object.entries(patches))('%s patch', (_, patch) => {
           return Math.sqrt(evaluate(expression.operand, i))
         case 'floor':
           return Math.floor(evaluate(expression.operand, i))
+        case 'powerOfTwo':
+          return 2 ** evaluate(expression.operand, i)
+        case 'exponent':
+          return getExponent(evaluate(expression.operand, i))
+        case 'fraction': {
+          const operand = evaluate(expression.operand, i)
+          if (operand === 0 || !Number.isFinite(operand)) return Object.is(operand, -0) || operand < 0 ? -1 : 1
+          return operand / 2 ** getExponent(operand)
+        }
         case 'add':
           return evaluate(expression.left, i) + evaluate(expression.right, i)
         case 'subtract':
@@ -329,4 +352,8 @@ test('encodes integers as LEB128', () => {
   expect(encodeSigned(64)).toEqual([0xc0, 0x00])
   expect(encodeSigned(-1)).toEqual([0x7f])
   expect(encodeSigned(-123456)).toEqual([0xc0, 0xbb, 0x78])
+  expect(encodeSigned64(64n)).toEqual([0xc0, 0x00])
+  expect(encodeSigned64(0x3ff0000000000000n)).toEqual([0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0xf8, 0x3f])
+  // The highest bit is the sign.
+  expect(encodeSigned64(0xffffffffffffffffn)).toEqual([0x7f])
 })

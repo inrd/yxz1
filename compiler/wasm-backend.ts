@@ -10,6 +10,7 @@ import {
   encodeName,
   encodeSection,
   encodeSigned,
+  encodeSigned64,
   encodeUnsigned,
   exportKind,
   longOpcode,
@@ -45,6 +46,22 @@ const types = {
     greaterOrEqual: opcode.f64Ge,
     convertCondition: opcode.f64ConvertI32U,
     toInteger: longOpcode.i32TruncSatF64S,
+    // From 2^52 to 2^53, the lowest bits of an f64 are those of a whole number. Adding 2^52 + 1023
+    // therefore puts the exponent there, and the shift moves it to its place and everything else out.
+    powerOfTwo: [
+      opcode.f64Const, ...encodeF64(2 ** 52 + 1023), opcode.f64Add,
+      opcode.i64ReinterpretF64, opcode.i64Const, 52, opcode.i64Shl, opcode.f64ReinterpretI64,
+    ],
+    exponent: [
+      opcode.i64ReinterpretF64, opcode.i64Const, 52, opcode.i64ShrU, opcode.i32WrapI64,
+      opcode.i32Const, ...encodeSigned(0x7ff), opcode.i32And, opcode.f64ConvertI32U,
+      opcode.f64Const, ...encodeF64(1023), opcode.f64Sub,
+    ],
+    // Keeps the sign and the bits of the fraction, and sets the exponent to 0.
+    fraction: [
+      opcode.i64ReinterpretF64, opcode.i64Const, ...encodeSigned64(0x800fffffffffffffn), opcode.i64And,
+      opcode.i64Const, ...encodeSigned64(0x3ff0000000000000n), opcode.i64Or, opcode.f64ReinterpretI64,
+    ],
   },
 } satisfies Record<IrType, object>
 
@@ -322,6 +339,12 @@ function generateExpression(expression: IrExpression, globals: Globals, code: nu
     case 'floor':
       generateExpression(expression.operand, globals, code)
       code.push(type[expression.kind])
+      break
+    case 'powerOfTwo':
+    case 'exponent':
+    case 'fraction':
+      generateExpression(expression.operand, globals, code)
+      code.push(...type[expression.kind])
       break
     case 'add':
     case 'subtract':
