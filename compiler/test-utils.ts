@@ -1,3 +1,5 @@
+import { expect } from 'bun:test'
+import { WasmPatch } from '../engine/patch'
 import type { PatchExports } from '../runtime/abi'
 import { compile } from './compile'
 import { positionAt, type Diagnostic } from './diagnostics'
@@ -26,3 +28,33 @@ export function computeCalls(name: string, ...args: number[][]): number[] {
   process(0, args.length * length * 8, length)
   return Array.from(signals.subarray(args.length * length, (args.length + 1) * length))
 }
+
+/** How many samples a started patch computes at a time. */
+export const blockSize = 128
+
+/** Samples that are different on every input, so that a mix-up shows. */
+const signal = (seed: number) => Float32Array.from({ length: blockSize }, (_, i) => Math.sin(i * i * 0.01 + seed) * 0.7)
+
+/** Starts a patch that compiles without any warning. */
+export function start(source: string) {
+  const { patch, diagnostics } = compile(source)
+  expect(describeDiagnostics(source, diagnostics)).toEqual([])
+  const { bytes, channels, delayNames } = patch!
+  const instance = new WasmPatch({ module: new WebAssembly.Module(bytes), channels, delayNames }, 48000, blockSize)
+  /** The outputs of several blocks, one array per channel. */
+  const play = (blocks = 4) => {
+    const outputs = Array.from({ length: channels.outputs }, () => [] as number[])
+    for (let i = 0; i < blocks; i++) {
+      const block = instance.process(Array.from({ length: channels.inputs }, (_, channel) => signal(channel + i * 10)))
+      outputs.forEach((output, channel) => output.push(...block[channel]!))
+    }
+    return outputs
+  }
+  return { instance, play, channels }
+}
+
+/** The outputs of a patch that compiles without any warning. */
+export const play = (source: string) => start(source).play()
+
+/** The errors and warnings for a patch. */
+export const check = (source: string) => describeDiagnostics(source, compile(source).diagnostics)

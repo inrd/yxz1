@@ -73,6 +73,8 @@ export type Expression =
   | Reference
   | Call
   | MethodCall
+  | ObjectExpression
+  | MemberExpression
   | NegateExpression
   | NotExpression
   | BinaryExpression
@@ -107,6 +109,29 @@ export interface MethodCall {
   method: string
   methodSpan: Span
   args: Expression[]
+  span: Span
+}
+
+/** `{ name: value, ... }` */
+export interface ObjectExpression {
+  kind: 'object'
+  members: Member[]
+  span: Span
+}
+
+/** `name: value`, or only `name`, which has the variable of that name as its value. */
+export interface Member {
+  name: string
+  nameSpan: Span
+  value: Expression
+}
+
+/** A name after a dot that is not called, as in `receiver.name`. */
+export interface MemberExpression {
+  kind: 'member'
+  receiver: Expression
+  name: string
+  nameSpan: Span
   span: Span
 }
 

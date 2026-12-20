@@ -592,6 +592,62 @@ A function can call those declared above it, but never itself, not even through 
 
 Functions that call others several times can make a patch very large with a few lines of code: if each of ten functions calls the one before it twice, the last one contains the first 512 times. From a certain size on, long after such a patch has become too heavy to play, the compiler reports an error.
 
+## Objects
+
+An object holds several values, each under a name of its own. A function returns one value, so an object lets it return several at once:
+
+```c
+// Splits a signal into what is below and what is above a frequency.
+fn split(x, cutoff) {
+  const last = createZbuf();
+  const low = lerp(last.read(), x, 1 - exp(-hzToRadians(cutoff)));
+  last.write(low);
+  return { low, high: x - low };
+}
+
+const cutoff = createParam(50, 5000, 800);
+const bands = split(in[0], cutoff);
+out[0] = bands.low;
+out[1] = bands.high;
+```
+
+The braces enclose the members of the object, separated by commas. `high: x - low` gives the member `high` a value, and `low` on its own is short for `low: low`. A dot reads a member, as in `bands.low`. What is not needed can be left unread.
+
+A member can be any number, whether it is constant or different for every sample, or another object:
+
+```c
+const LEVELS = {
+  left: { low: 1, high: 0.2 },
+  right: { low: 0.2, high: 1 },
+};
+
+out[0] = in[0] * LEVELS.left.low + in[1] * LEVELS.left.high;
+out[1] = in[0] * LEVELS.right.low + in[1] * LEVELS.right.high;
+```
+
+- An object never changes. Its members keep the values that they had when it was created, and none can be added or assigned later. So it can only be declared with `const`, not with `let`.
+- It is not a number itself. To compute something or to assign an output, use its members.
+- A member can have any name except for `let`, `const`, `fn` and `return`, also one that is otherwise taken by the language, such as `min`.
+- A [zbuf](#zbufs), a [delay](#delays) or a [timer](#timers) cannot be a member, only a value that it reads.
+- Objects cost nothing while a patch plays. The compiler takes them apart, and the result is the same, down to the last digit, as with a variable for each member.
+
+### Objects as arguments
+
+A function can also take an object, and read its members:
+
+```c
+fn mix(levels, a, b) {
+  return a * levels.dry + b * levels.wet;
+}
+
+const drive = createParam(1, 20, 8);
+const LEVELS = { dry: 0.6, wet: 0.2 };
+out[0] = mix(LEVELS, in[0], tanh(in[0] * drive));
+out[1] = mix(LEVELS, in[1], tanh(in[1] * drive));
+```
+
+How the function uses an argument decides whether a call has to pass in a number or an object, and which members that needs. It can have others too.
+
 ## Envelopes
 
 An envelope is a shape that a sound follows after each [trigger](#triggers), most often in its level. [`segments`](reference.md#segments) makes one from the time since the trigger and a list of levels with the lengths between them:
@@ -698,7 +754,7 @@ out[0] = in[0] * envelope(clock.read() < 0.5, 20, 600);
 
 ## Constant expressions
 
-A constant expression consists only of numbers, `pi`, operators, parentheses, calls of [functions](#functions) and names declared with `const` whose own value is a constant expression. What a function is called with has to be constant too. [Your own functions](#your-own-functions) count as well, under [a few conditions](reference.md#fn). The compiler computes it once, with the same result as if the patch did.
+A constant expression consists only of numbers, `pi`, operators, parentheses, calls of [functions](#functions) and names declared with `const` whose own value is a constant expression. A member of an [object](#objects) counts by its own value, whatever the others are. What a function is called with has to be constant too. [Your own functions](#your-own-functions) count as well, under [a few conditions](reference.md#fn). The compiler computes it once, with the same result as if the patch did.
 
 One is required where a value has to be known before the patch starts: for channels, for the values that [`createParam`](reference.md#createparam) takes and for the initial value of a zbuf. Here, they give the channels names:
 
@@ -759,7 +815,7 @@ The browser remembers the code and this setting when you close or reload the pag
 
 The editor marks errors and warnings in the code while you type. Point at one to read it, or press F8 to go to the next one. Ctrl+Shift+M (Cmd+Shift+M on a Mac) lists them all.
 
-An error inside of a function is marked there, once, however often the function is called. Some things depend on what a call passes in, such as whether the maximum of a delay is [fixed](#fixed-values). If that is wrong, the call is marked, and the message names the function and what it could not create. If functions call each other, the mark is at the outermost call that could be the reason.
+An error inside of a function is marked there, once, however often the function is called. Some things depend on what a call passes in, such as whether the maximum of a delay is [fixed](#fixed-values), or whether an [object](#objects-as-arguments) has the members that the function reads. If that is wrong, the call is marked, and the message names the function and what does not work in it. If functions call each other, the mark is at the outermost call that could be the reason.
 
 Compiling also lists them below the code, with their line and column. If a patch has errors, the previous patch keeps playing. More can appear once the first ones are fixed.
 

@@ -29,7 +29,9 @@ import type {
   Declaration,
   Expression,
   FunctionDeclaration,
+  MemberExpression,
   MethodCall,
+  ObjectExpression,
   Program,
   Reference,
   ReturnStatement,
@@ -154,6 +156,32 @@ interface PatchFunction {
   hasErrors: boolean
 }
 
+/**
+ * A fixed set of values with names. It only exists while compiling: what uses a member uses its value
+ * directly, so nothing of the object gets into the IR.
+ */
+interface ObjectValue {
+  kind: 'object'
+  /**
+   * Never change once the object exists, so any number of variables can stand for the same object.
+   * Null for one that has an error.
+   */
+  members: ReadonlyMap<string, Value | null>
+  /** Whether no member has an error, those of the objects in it included. */
+  isComplete: boolean
+}
+
+/** What an expression can give, and a function can take and return. */
+type Value = IrExpression | ObjectValue
+
+/** What stands for an argument of a function that is checked by itself. Each call decides whether it is a number or an object. */
+interface UnknownValue {
+  /** What the function uses it as so far. Null if it does not matter yet. */
+  use: 'number' | 'object' | null
+  /** What stands for the members that the function uses. */
+  members: Map<string, IrExpression>
+}
+
 interface Variable {
   role: Declaration['keyword'] | 'argument' | 'function'
   /**
@@ -161,8 +189,8 @@ interface Variable {
    * otherwise its fixed value, param or local, or for an argument also an input or state.
    * Null if the value has an error.
    */
-  content: IrExpression | Store | PatchFunction | null
-  /** Whether its number is read, or its function is called. */
+  content: Value | Store | PatchFunction | null
+  /** Whether its value is read, or its function is called. */
   isUsed: boolean
 }
 
@@ -213,6 +241,10 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
   let callSpan: Span | null = null
   /** What stands for the arguments of functions that are checked by themselves, and the variables that depend on nothing else that can change. */
   const assumedFixed = new Set<IrExpression>()
+  /** Those of the `assumedFixed` that can be anything in a call. */
+  const unknowns = new Map<IrExpression, UnknownValue>()
+  /** What reads the variables that can be assigned again. */
+  const changing = new Set<IrExpression>()
   const functionDeclarations = new Map(
     program.statements.flatMap((statement) => (statement.kind === 'function' ? [[statement.name, statement]] : [])),
   )
@@ -223,16 +255,31 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
   let deepest = 0
   let isTooLarge = false
 
-  /** A body that is inserted has been checked before, so only `reportCreation` finds anything new there. */
+  /** A body that is inserted has been checked before, so only `reportInCall` finds anything new there. */
   function report(message: string, span: Span): void {
     if (!callSpan) diagnostics.push(createError(message, span))
   }
 
-  /** Reports why a zbuf, delay or timer cannot be created. If that depends on a call, the error belongs there. */
+  /** Reports why a zbuf, delay or timer cannot be created. */
   function reportCreation(name: string, message: string, span: Span): void {
+    reportInCall(`cannot create "${name}" in`, message, span)
+  }
+
+  /**
+   * Reports that something is not the number or the object that it has to be. Only once per call,
+   * because a single wrong value can be used in many places of a function.
+   */
+  function reportMismatch(message: string, span: Span): void {
+    const problem = 'does not fit'
+    const isKnown = diagnostics.some(({ message, span }) => span.start === callSpan?.start && message.startsWith(`This call ${problem}`))
+    if (!isKnown) reportInCall(problem, message, span)
+  }
+
+  /** Reports what can depend on a call. If it does, the error belongs there, and `problem` relates the call to the function. */
+  function reportInCall(problem: string, message: string, span: Span): void {
     if (!callSpan) return report(message, span)
     const { start, end } = callSpan
-    const callMessage = `This call cannot create "${name}" in "${scope.declaration!.name}". ${message}`
+    const callMessage = `This call ${problem} "${scope.declaration!.name}". ${message}`
     const isKnown = diagnostics.some(({ message, span }) => message === callMessage && span.start === start && span.end === end)
     if (!isKnown) diagnostics.push(createError(callMessage, callSpan))
   }
@@ -360,9 +407,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
     }
     for (const { name, span } of args) {
       checkNewName(name, span)
-      const content: IrExpression = { kind: 'local', type: 'sample', local: builder.addLocal() }
-      assumedFixed.add(content)
-      scope.variables.set(name, { role: 'argument', content, isUsed: false })
+      scope.variables.set(name, { role: 'argument', content: createUnknown(), isUsed: false })
     }
     deepest = 0
     checkBody(declaration)
@@ -373,10 +418,10 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
   }
 
   /** The value that the function returns. Null if there was an error. */
-  function checkBody({ name, body }: FunctionDeclaration): IrExpression | null {
+  function checkBody({ name, body }: FunctionDeclaration): Value | null {
     const last = body.statements.at(-1)
     for (const statement of body.statements) if (statement !== last) checkStatement(statement)
-    if (last?.kind === 'return') return checkExpression(last.value)
+    if (last?.kind === 'return') return checkValue(last.value)
     if (last) checkStatement(last)
     report(`"${name}" has to end with the value that it returns, as in "return 1;"`, body.endSpan)
     return null
@@ -385,7 +430,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
   /** For a `return` anywhere else than at the end of a function. */
   function checkMisplacedReturn({ value, span }: ReturnStatement): void {
     report(`"return" can only be the last statement of a function${scope.declaration ? ', so nothing can follow it' : ''}`, span)
-    checkExpression(value)
+    checkValue(value)
   }
 
   function checkDeclaredValue(
@@ -397,8 +442,15 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
     if (value.kind === 'call' && value.name === 'createZbuf') return checkZbuf(name, value)
     if (value.kind === 'call' && value.name === 'createDelay') return checkDelay(name, value)
     if (value.kind === 'call' && value.name === 'createTimer') return checkTimer(name, value)
-    const checkedValue = checkExpression(value)
-    return checkedValue && createContent(keyword, checkedValue)
+    const checkedValue = checkValue(value)
+    // Neither can change, so the variable is only another name for it.
+    if (keyword === 'const' && checkedValue && (checkedValue.kind === 'object' || unknowns.has(checkedValue))) return checkedValue
+    if (checkedValue?.kind === 'object') {
+      reportMismatch(`"${name}" is declared with let, so it cannot be an object, which never changes. Use const instead`, value.span)
+      return null
+    }
+    const number = requireNumber(checkedValue, value)
+    return number && createContent(keyword, number)
   }
 
   /** Null if there was an error. */
@@ -518,7 +570,11 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
   }
 
   function createContent(keyword: Declaration['keyword'], value: IrExpression): SimpleExpression {
-    if (keyword === 'let') return builder.createLocal(value)
+    if (keyword === 'let') {
+      const content = builder.createLocal(value)
+      changing.add(content)
+      return content
+    }
     const content = builder.createFixed(value) ?? builder.createLocal(value)
     if (isUndecided(value)) assumedFixed.add(content)
     return content
@@ -528,6 +584,20 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
     const shared = builder.share(value)
     if (isUndecided(value)) assumedFixed.add(shared)
     return shared
+  }
+
+  /** A value that stays the same until the end of the sample, whatever is assigned until then. */
+  function settleValue(value: Value): Value {
+    if (value.kind === 'object') return value
+    return changing.has(value) ? builder.createLocal(value) : shareValue(value)
+  }
+
+  /** What stands for a value that each call of the function decides about. */
+  function createUnknown(): IrExpression {
+    const value: IrExpression = { kind: 'local', type: 'sample', local: builder.addLocal() }
+    assumedFixed.add(value)
+    unknowns.set(value, { use: null, members: new Map() })
+    return value
   }
 
   function assignOutput(channel: number, value: IrExpression): void {
@@ -577,9 +647,13 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
       }
       default: {
         const variable = checkAssignedVariable(assignment)
-        if (operator && variable) variable.isUsed = true
+        if (!variable) {
+          checkValue(value)
+          break
+        }
+        if (operator) variable.isUsed = true
         const checkedValue = checkExpression(value)
-        if (checkedValue && variable?.content?.kind === 'local') {
+        if (checkedValue && variable.content?.kind === 'local') {
           const { content } = variable
           const newValue = operator ? combine(operations[operator], content, checkedValue) : checkedValue
           builder.body.push({ kind: 'setLocal', local: content.local, value: newValue })
@@ -588,8 +662,13 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
     }
   }
 
-  /** Null if there was an error, so that what depends on the value does not cause more. */
+  /** The number that an expression gives. Null if there was an error, so that what depends on the value does not cause more. */
   function checkExpression(expression: Expression): IrExpression | null {
+    return requireNumber(checkValue(expression), expression)
+  }
+
+  /** Like `checkExpression`, but the value can also be an object. */
+  function checkValue(expression: Expression): Value | null {
     if (callSpan) insertedExpressions++
     deepest = Math.max(deepest, ++depth)
     const value = translateExpression(expression)
@@ -597,7 +676,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
     return value
   }
 
-  function translateExpression(expression: Expression): IrExpression | null {
+  function translateExpression(expression: Expression): Value | null {
     switch (expression.kind) {
       case 'number':
         return { kind: 'constant', type: 'sample', value: expression.value }
@@ -607,6 +686,10 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
         return checkCall(expression)
       case 'methodCall':
         return checkMethodCall(expression)
+      case 'object':
+        return checkObject(expression)
+      case 'member':
+        return checkMember(expression)
       case 'negate': {
         const operand = checkExpression(expression.operand)
         return operand && { kind: 'negate', type: 'sample', operand }
@@ -630,14 +713,68 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
     }
   }
 
+  /** Reports an object where only a number can be. */
+  function requireNumber(value: Value | null, expression: Expression): IrExpression | null {
+    if (!value) return null
+    const path = describePath(expression)
+    const subject = path ? `"${path}"` : 'This'
+    if (value.kind === 'object') {
+      const example = path && findNumberPath(value)
+      const hint = example ? `. Use one of its members, as in "${path}${example}"` : ''
+      reportMismatch(`${subject} is an object, not a number${hint}`, expression.span)
+      return null
+    }
+    const unknown = unknowns.get(value)
+    if (unknown) unknown.use ??= 'number'
+    if (unknown?.use !== 'object') return value
+    reportMismatch(`${subject} is also used as an object, so it cannot be a number`, expression.span)
+    return null
+  }
+
+  function checkObject({ members }: ObjectExpression): ObjectValue {
+    const values = new Map<string, Value | null>()
+    for (const { name, nameSpan, value } of members) {
+      if (values.has(name)) report(`The object already has a member "${name}"`, nameSpan)
+      const checkedValue = checkValue(value)
+      values.set(name, checkedValue && settleValue(checkedValue))
+    }
+    return { kind: 'object', members: values, isComplete: [...values.values()].every(isComplete) }
+  }
+
+  /** Null if there was an error. */
+  function checkMember({ receiver, name, nameSpan }: MemberExpression): Value | null {
+    const owner = checkValue(receiver)
+    return owner && findMember(owner, receiver, name, nameSpan)
+  }
+
+  /** The member of what an expression gives. Null if there was an error. */
+  function findMember(owner: Value, expression: Expression, name: string, span: Span): Value | null {
+    const path = describePath(expression)
+    const subject = path ? `"${path}"` : 'This'
+    if (owner.kind === 'object') {
+      const member = owner.members.get(name)
+      if (member === undefined) reportMismatch(`${subject} has no member "${name}". ${describeMembers(owner.members.keys())}`, span)
+      return member ?? null
+    }
+    const unknown = unknowns.get(owner)
+    if (!unknown || unknown.use === 'number') {
+      reportMismatch(`${subject} is ${unknown ? 'also used as ' : ''}a number, so it has no member "${name}"`, span)
+      return null
+    }
+    unknown.use = 'object'
+    const member = unknown.members.get(name) ?? createUnknown()
+    unknown.members.set(name, member)
+    return member
+  }
+
   /** A call that is used as a value. Null if there was an error. */
-  function checkCall(call: Call): IrExpression | null {
+  function checkCall(call: Call): Value | null {
     const languageFunction = languageFunctions.get(call.name)
     if (languageFunction) return checkFunctionCall(call, languageFunction)
     const patchFunction = findFunction(call.name)
     if (patchFunction) return checkPatchFunctionCall(call, patchFunction)
     reportCall(call)
-    call.args.forEach(checkExpression)
+    call.args.forEach(checkValue)
     return null
   }
 
@@ -674,17 +811,17 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
   }
 
   /** Null if there was an error. */
-  function checkPatchFunctionCall({ name, args, span }: Call, patchFunction: PatchFunction): IrExpression | null {
+  function checkPatchFunctionCall({ name, args, span }: Call, patchFunction: PatchFunction): Value | null {
     const { declaration, hasErrors } = patchFunction
     const isCountRight = args.length === declaration.args.length
     if (!isCountRight) report(`"${name}" takes ${describeCount(declaration.args.length)}, as in "${getCallExample(declaration)}"`, span)
-    const values = args.map(checkExpression)
-    if (!isCountRight || hasErrors || !values.every((value) => value !== null)) return null
+    const values = args.map(checkValue)
+    if (!isCountRight || hasErrors || !values.every(isComplete)) return null
     return insertBody(patchFunction, values, span)
   }
 
   /** Translates the body of a function for one call. Null if there was an error. */
-  function insertBody(patchFunction: PatchFunction, values: IrExpression[], span: Span): IrExpression | null {
+  function insertBody(patchFunction: PatchFunction, values: Value[], span: Span): Value | null {
     if (insertedExpressions > maxInsertedExpressions || builder.locals.length > maxInsertedLocals || depth + patchFunction.depth > maxDepth) {
       if (!isTooLarge) {
         diagnostics.push(createError('The patch gets too large with this call. Each call inserts the whole body of the function, and of all functions that it calls in turn', callSpan ?? span))
@@ -698,7 +835,8 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
     const variables = new Map<string, Variable>()
     for (const [i, { name }] of declaration.args.entries()) {
       // Nothing in the body can change a variable outside, so what is shared stays valid until the end.
-      variables.set(name, { role: 'argument', content: shareValue(values[i]!), isUsed: false })
+      const value = values[i]!
+      variables.set(name, { role: 'argument', content: value.kind === 'object' ? value : shareValue(value), isUsed: false })
     }
     scope = { parent, declaration, variables, declaredNames }
     callSpan ??= span
@@ -706,7 +844,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
     scope = outerScope
     callSpan = outerCallSpan
     // Shared, so that functions that call others do not become a deeply nested expression.
-    return result && shareValue(result)
+    return result && result.kind !== 'object' ? shareValue(result) : result
   }
 
   /** Reports a call of something that is not a function. */
@@ -777,7 +915,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
       } else {
         reportCall(call)
       }
-      call.args.forEach(checkExpression)
+      call.args.forEach(checkValue)
       return
     }
     const { method, args, span } = call
@@ -820,7 +958,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
   /** The zbuf, delay or timer whose method is called. Null if there was an error. */
   function checkReceiver({ receiver, method, methodSpan }: MethodCall): Store | null {
     const store = receiver.kind === 'reference' ? checkStoreReference(receiver) : null
-    if (receiver.kind !== 'reference' && checkExpression(receiver)) {
+    if (receiver.kind !== 'reference' && checkValue(receiver)) {
       report('Only a zbuf, a delay or a timer has methods', receiver.span)
     }
     if (!store) return null
@@ -838,7 +976,8 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
     const isLanguageName = languageNames.has(name)
     const content = isLanguageName ? null : checkVariable(reference)?.content
     if (isStore(content)) return content
-    if (isLanguageName || content) report(`"${name}" is not a zbuf, a delay or a timer, so it has no methods`, span)
+    if (content?.kind === 'object') report(`"${name}" is an object, so it has no methods. Its members are read without parentheses`, span)
+    else if (isLanguageName || content) report(`"${name}" is not a zbuf, a delay or a timer, so it has no methods`, span)
     return null
   }
 
@@ -867,7 +1006,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
     return content.isWritten ? null : `never ${done}, so reading it always gives ${getInitialValue(content)}`
   }
 
-  function checkRead(reference: Reference): IrExpression | null {
+  function checkRead(reference: Reference): Value | null {
     const example =
       reference.name === curveName
         ? curveExample
@@ -901,7 +1040,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
   }
 
   /** Null if there was an error. */
-  function checkVariableRead(reference: Reference): IrExpression | null {
+  function checkVariableRead(reference: Reference): Value | null {
     const variable = checkVariable(reference)
     if (!variable) return null
     variable.isUsed = true
@@ -958,6 +1097,48 @@ function findCalledNames(node: object, names = new Set<string>()): Set<string> {
 /** How a function is called, with the names of its arguments. */
 function getCallExample({ name, args }: FunctionDeclaration): string {
   return `${name}(${args.map(({ name }) => name).join(', ')})`
+}
+
+/** Whether a value has no error anywhere in it. */
+function isComplete(value: Value | null): value is Value {
+  return value !== null && (value.kind !== 'object' || value.isComplete)
+}
+
+/** How messages name what an expression gives. Null if it has no name. */
+function describePath(expression: Expression): string | null {
+  switch (expression.kind) {
+    case 'reference':
+      return expression.index ? null : expression.name
+    case 'call':
+      return `${expression.name}(...)`
+    case 'member': {
+      const owner = describePath(expression.receiver)
+      return owner && `${owner}.${expression.name}`
+    }
+    default:
+      return null
+  }
+}
+
+/** The members that lead to a number in an object, as in ".filter.cutoff". Null if there is none at the start. */
+function findNumberPath(object: ObjectValue): string | null {
+  let path = ''
+  let value: Value | null = object
+  while (value?.kind === 'object') {
+    const members: [string, Value | null][] = [...value.members]
+    const member = members.find(([, value]) => value && value.kind !== 'object') ?? members[0]
+    if (!member) return null
+    path += `.${member[0]}`
+    value = member[1]
+  }
+  return path
+}
+
+function describeMembers(names: Iterable<string>): string {
+  const quoted = Array.from(names, (name) => `"${name}"`)
+  const last = quoted.pop()
+  if (last === undefined) return 'It has none'
+  return `It has ${quoted.length > 0 ? `${quoted.join(', ')} and ` : ''}${last}`
 }
 
 function isStore(content: Variable['content'] | undefined): content is Store {

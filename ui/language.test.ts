@@ -34,6 +34,10 @@ test.each([
   ['a++;b--;in[0]--.5', ['language in', 'number 0', 'number .5']],
   ['a/=.5//=pi\nb *=-pi;', ['number .5', 'comment //=pi', 'language pi']],
   ['fn f(x) { return x * pi; }', ['keyword fn', 'keyword return', 'language pi']],
+  // Names of members are free to be those of the language.
+  ['a = { min: 0, max : pi, in };', ['number 0', 'language pi', 'language in']],
+  ['a = b.min + b.filter.in * c.read();', []],
+  ['a = b ? pi : min(c, pi) ? in : 1;', ['language pi', 'language min', 'language pi', 'language in', 'number 1']],
   // Not numbers to the compiler either.
   ['a = 1.2.3 + 4x;', []],
   ['a = ? 🎵 \ud800 1;', ['number 1']],
@@ -62,6 +66,15 @@ test.each([
   ['const a = min(\n  max(\n    1,\n    2\n|),', 2],
   ['const a = min(\n  max(\n    1,\n    2\n  ),\n|', 2],
   ['const a = min(\n  1, max(2, 3),\n|', 2],
+  ['const a = f(b, {\n|', 2],
+  ['const a = f(b, {\n  c: 1,\n|d: 2 });', 2],
+  ['const a = f(b, {\n  c: 1,\n|});', 0],
+  ['const a = {\n  b: {\n|', 4],
+  ['const a = {\n  b: {\n    c: 1,\n  },\n|', 2],
+  ['const a = {\n  b: 1,\n|};', 0],
+  ['const a = {\n  b: 1,\n};\n|', 0],
+  ['fn f(x) {\n  return {\n|', 4],
+  ['fn f(x) {\n  return {\n    x,\n  };\n|}', 0],
   // Goes on as the line before.
   ['const a = b\n|? 1 : 2;', null],
   ['const a = b\n  ? 1\n|: 2;', null],

@@ -12,8 +12,11 @@ import type {
   Declaration,
   Expression,
   FunctionDeclaration,
+  Member,
+  MemberExpression,
   MethodCall,
   NumberLiteral,
+  ObjectExpression,
   Program,
   Reference,
   ReturnStatement,
@@ -21,8 +24,8 @@ import type {
 } from './syntax'
 
 /**
- * Keeps statements shallow enough for the parser and the later stages to recurse
- * through them. Opening parentheses and brackets count as operators, because they nest too.
+ * Keeps statements shallow enough for the parser and the later stages to recurse through them.
+ * Opening parentheses, brackets and braces and the dots of members count as operators, because they nest too.
  */
 const maxOperators = 1000
 
@@ -86,6 +89,8 @@ class Parser {
   /** How many operators the current statement has so far. */
   private operators = 0
   private isInBody = false
+  /** The position of the outermost brace in the current statement that is not closed yet, apart from that of a body. */
+  private outerBrace: number | null = null
   /** The position of the closing brace for that of each opening one that has one. */
   private readonly closingBraces: ReadonlyMap<number, number>
 
@@ -123,6 +128,7 @@ class Parser {
 
   private parseStatement(): Statement {
     this.operators = 0
+    this.outerBrace = null
     const { kind, text } = this.current
     if (kind === 'keyword' && (text === 'let' || text === 'const')) return this.parseDeclaration(text)
     if (kind === 'keyword' && text === 'fn') return this.parseFunction()
@@ -200,7 +206,7 @@ class Parser {
 
   private parseAssignmentOrCall(): Assignment | CallStatement {
     const start = this.current.span
-    const target = this.parseMethodCalls(this.parseReferenceOrCall(), start)
+    const target = this.parseDots(this.parseReferenceOrCall(), start)
     const step = steps.get(this.current.text)
     const operator = step ?? compoundAssignments.get(this.current.text) ?? null
     if (target.kind === 'reference' && step) {
@@ -215,7 +221,12 @@ class Parser {
       const value = this.parseValue()
       return { kind: 'assignment', target, operator, value, span: this.spanFrom(start) }
     }
-    if (operator || this.isSymbol('=')) this.fail('A call cannot be assigned', target.span)
+    if (operator || this.isSymbol('=')) {
+      const problem = target.kind === 'member' ? 'A member cannot be assigned, because an object never changes' : 'A call cannot be assigned'
+      this.fail(problem, target.span)
+    }
+    // Most likely a method that is still being typed.
+    if (target.kind === 'member') this.failExpected('"("')
     this.expectStatementEnd()
     return { kind: 'callStatement', call: target, span: this.spanFrom(start) }
   }
@@ -301,11 +312,11 @@ class Parser {
 
   private parseOperand(): Expression {
     this.rejectStep(true)
-    // Outside the method calls, so that they bind tighter than the prefix.
+    // Outside the dots, so that they bind tighter than the prefix.
     if (this.isSymbol('-')) return this.parsePrefix('negate')
     if (this.isSymbol('!')) return this.parsePrefix('not')
     const start = this.current.span
-    const operand = this.parseMethodCalls(this.parseReceiver(), start)
+    const operand = this.parseDots(this.parseReceiver(), start)
     const next = this.tokens[this.position + 1]
     this.rejectStep(next?.kind === 'name' || next?.kind === 'number' || next?.text === '(' || next?.text === '!')
     return operand
@@ -323,20 +334,73 @@ class Parser {
     if (this.current.kind === 'number') return this.parseNumber()
     if (this.current.kind === 'name') return this.parseReferenceOrCall()
     if (this.isSymbol('(')) return this.parseGroup()
+    if (this.isSymbol('{')) return this.parseObject()
     return this.failExpected('a value')
   }
 
-  /** The method calls that follow an operand, if any. The operand starts at `start`, with its parentheses. */
-  private parseMethodCalls<Operand extends Expression>(operand: Operand, start: Span): Operand | MethodCall {
-    let receiver: Operand | MethodCall = operand
+  /** The method calls and members that follow an operand, if any. The operand starts at `start`, with its parentheses. */
+  private parseDots<Operand extends Expression>(operand: Operand, start: Span): Operand | MethodCall | MemberExpression {
+    let receiver: Operand | MethodCall | MemberExpression = operand
     while (this.isSymbol('.')) {
       this.advance()
       if (this.current.kind !== 'name') this.failExpected('a name')
-      const { text: method, span: methodSpan } = this.advance()
-      const args = this.parseArguments()
-      receiver = { kind: 'methodCall', receiver, method, methodSpan, args, span: this.spanFrom(start) }
+      const { text: name, span: nameSpan } = this.advance()
+      if (this.isSymbol('(')) {
+        const args = this.parseArguments()
+        receiver = { kind: 'methodCall', receiver, method: name, methodSpan: nameSpan, args, span: this.spanFrom(start) }
+      } else {
+        this.countOperator(nameSpan)
+        receiver = { kind: 'member', receiver, name, nameSpan, span: this.spanFrom(start) }
+      }
     }
     return receiver
+  }
+
+  private parseObject(): ObjectExpression {
+    const start = this.current.span
+    const members = this.parseBraces((isClosed) => this.parseMember(isClosed), {
+      '=': '"=" cannot give a member its value. Write ":" instead',
+    })
+    return { kind: 'object', members, span: this.spanFrom(start) }
+  }
+
+  private parseMember(isClosed: boolean): Member {
+    const { text: name, span: nameSpan } = this.advance()
+    if (!this.isSymbol(':')) return { name, nameSpan, value: { kind: 'reference', name, index: null, span: nameSpan } }
+    this.advance()
+    // Without a closing brace, an equals sign rather belongs to the next statement.
+    const value = isClosed ? this.parseExpression() : this.parseConditional()
+    return { name, nameSpan, value }
+  }
+
+  /**
+   * What braces enclose if they are not those of a body: names, with what may follow each of them,
+   * separated by commas. `misplaced` has messages for symbols that are a likely mistake after a name.
+   */
+  private parseBraces<Item>(parseItem: (isClosed: boolean) => Item, misplaced: Record<string, string>): Item[] {
+    const opening = this.position
+    const closing = this.closingBraces.get(opening)
+    const isClosed = closing !== undefined
+    // Without a closing brace, whatever comes instead of it is less helpful, unless the statement ends there.
+    const failExpected = (expected: string) => {
+      if (isClosed || this.isSymbol(';')) this.failExpected(expected)
+      this.fail('This "{" has no "}"', this.tokens[opening]!.span)
+    }
+    this.outerBrace ??= opening
+    this.advanceOperator()
+    const items: Item[] = []
+    while (this.position !== closing) {
+      if (this.current.kind !== 'name') failExpected(items.length > 0 ? 'a name' : 'a name or "}"')
+      items.push(parseItem(isClosed))
+      if (this.position === closing) break
+      const { text, span } = this.current
+      if (isClosed && Object.hasOwn(misplaced, text)) this.fail(misplaced[text]!, span)
+      if (text !== ',') failExpected('"," or "}"')
+      this.advance()
+    }
+    this.advance()
+    if (this.outerBrace === opening) this.outerBrace = null
+    return items
   }
 
   private parsePrefix(kind: 'negate' | 'not'): Expression {
@@ -420,7 +484,10 @@ class Parser {
   }
 
   private advanceOperator(): void {
-    const { span } = this.advance()
+    this.countOperator(this.advance().span)
+  }
+
+  private countOperator(span: Span): void {
     if (++this.operators > maxOperators) {
       this.fail(`Statement has more than ${maxOperators} operators, parentheses and brackets`, span)
     }
@@ -442,10 +509,13 @@ class Parser {
 
   /**
    * Skips to after the next semicolon, or after the next block in braces if a statement can follow
-   * there. Stops in front of a closing brace and of a function, which the caller goes on with.
+   * there. Stops in front of the closing brace of a body and of a statement that starts with a keyword, which the caller goes on with.
    */
   private skipStatement(): void {
-    while (this.current.kind !== 'end' && !this.isSymbol('}') && !this.isFunctionStart()) {
+    // What is left in braces belongs to the statement, so it must not be taken for the next one.
+    const closingOuterBrace = this.outerBrace === null ? undefined : this.closingBraces.get(this.outerBrace)
+    if (closingOuterBrace !== undefined) this.position = closingOuterBrace + 1
+    while (this.current.kind !== 'end' && !this.isSymbol('}') && !this.isStatementStart()) {
       const closingBrace = this.closingBraces.get(this.position)
       if (closingBrace !== undefined) this.position = closingBrace
       const { text } = this.advance()
@@ -453,19 +523,56 @@ class Parser {
     }
   }
 
-  private isFunctionStart(): boolean {
-    return this.current.text === 'fn' && this.tokens[this.position + 1]?.kind === 'name'
+  /** Whether a keyword followed by what belongs to it shows that the next statement starts here. */
+  private isStatementStart(): boolean {
+    const { text } = this.current
+    const next = this.tokens[this.position + 1]
+    return (text === 'return' && next?.text !== ';') || ((text === 'fn' || text === 'let' || text === 'const') && next?.kind === 'name')
   }
 }
 
+interface OpenBrace {
+  position: number
+  /** Whether it starts the body of a function, and not a part of a statement. */
+  isBody: boolean
+}
+
+/**
+ * Finds the closing brace of each opening one. While an object is being typed, its closing brace is
+ * missing, and must not be taken from the body around it. So an object ends at the latest where the
+ * next statement starts.
+ */
 function matchBraces(tokens: readonly Token[]): Map<number, number> {
   const closingBraces = new Map<number, number>()
-  const open: number[] = []
-  for (const [position, { text }] of tokens.entries()) {
-    if (text === '{') open.push(position)
-    if (text === '}' && open.length > 0) closingBraces.set(open.pop()!, position)
+  const open: OpenBrace[] = []
+  let isInReturn = false
+  const dropObjects = () => {
+    while (open.at(-1)?.isBody === false) open.pop()
+  }
+  for (const [position, { kind, text }] of tokens.entries()) {
+    const next = tokens[position + 1]
+    const afterNext = tokens[position + 2]
+    if (text === '{') open.push({ position, isBody: !isBeforeObject(tokens[position - 1]) })
+    // Before another member or the end of the object, a semicolon only stands in the place of a comma.
+    const isInObject =
+      text === ';' ? afterNext?.text === ':' || (next?.text === '}' && afterNext?.text === ';') : next?.text === ':'
+    if ((kind === 'keyword' || text === ';') && !isInObject) {
+      dropObjects()
+      isInReturn = text === 'return'
+    }
+    if (text === '}') {
+      // Only the end of the body can follow a "return", so if something else does, this is that end.
+      if (isInReturn && next?.kind !== 'symbol' && open.some(({ isBody }) => isBody)) dropObjects()
+      const opening = open.pop()
+      if (opening) closingBraces.set(opening.position, position)
+    }
   }
   return closingBraces
+}
+
+/** Whether an opening brace after a token starts an object, as far as that can be told. */
+function isBeforeObject(token: Token | undefined): boolean {
+  return token?.text === 'return' || (token?.kind === 'symbol' && !')]};'.includes(token.text))
 }
 
 function isBinaryOperator(text: string): text is BinaryOperator {

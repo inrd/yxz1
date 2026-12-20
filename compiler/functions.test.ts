@@ -1,34 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { WasmPatch } from '../engine/patch'
 import { compile } from './compile'
-import { describeDiagnostics } from './test-utils'
-
-const blockSize = 128
-
-/** Samples that are different on every input, so that a mix-up shows. */
-const signal = (seed: number) => Float32Array.from({ length: blockSize }, (_, i) => Math.sin(i * i * 0.01 + seed) * 0.7)
-
-/** Starts a patch that compiles without any warning. */
-function start(source: string) {
-  const { patch, diagnostics } = compile(source)
-  expect(describeDiagnostics(source, diagnostics)).toEqual([])
-  const { bytes, channels, delayNames } = patch!
-  const instance = new WasmPatch({ module: new WebAssembly.Module(bytes), channels, delayNames }, 48000, blockSize)
-  /** The outputs of several blocks, one array per channel. */
-  const play = (blocks = 4) => {
-    const outputs = Array.from({ length: channels.outputs }, () => [] as number[])
-    for (let i = 0; i < blocks; i++) {
-      const block = instance.process(Array.from({ length: channels.inputs }, (_, channel) => signal(channel + i * 10)))
-      outputs.forEach((output, channel) => output.push(...block[channel]!))
-    }
-    return outputs
-  }
-  return { instance, play, channels }
-}
-
-const play = (source: string) => start(source).play()
-
-const check = (source: string) => describeDiagnostics(source, compile(source).diagnostics)
+import { blockSize, check, play, start } from './test-utils'
 
 const lowpass = `fn lowpass(x, cutoff) {
   const last = createZbuf();

@@ -1,6 +1,7 @@
 import { languageNames } from '../compiler/checker'
 import type { Span } from '../compiler/diagnostics'
 import { keywords, tokenize, type Token } from '../compiler/lexer'
+import { isMemberName } from './member-names'
 
 const methods: ReadonlySet<string> = new Set(['read', 'write', 'restart'])
 
@@ -22,10 +23,11 @@ export function findDocumentedName(code: string, offset: number): DocumentedName
   )
   const token = tokens[index]
   if (!token) return null
-  // After a dot, a name is a method. Elsewhere, it can be a variable called "read".
-  const isMethod = tokens[index - 1]?.text === '.'
-  const isLanguageName = keywords.has(token.text) || languageNames.has(token.text)
-  const entry = isMethod ? findMethodEntry(tokens, index) : isLanguageName ? token.text : undefined
+  const previous = tokens[index - 1]?.text
+  const isMember = isMemberName(previous, code.slice(token.span.end))
+  const isLanguageName = !isMember && (keywords.has(token.text) || languageNames.has(token.text))
+  // After a dot, a name can be a method. Elsewhere, it can be a variable called "read".
+  const entry = previous === '.' ? findMethodEntry(tokens, index) : isLanguageName ? token.text : undefined
   return entry === undefined ? null : { entry, span: token.span }
 }
 
@@ -38,7 +40,10 @@ function findMethodEntry(tokens: readonly Token[], index: number): string | unde
     methodOwners.has(text) && tokens[i - 1]?.text === '=' && tokens[i - 2]?.text === receiver
   // The last one before the method, because functions can use the same name for different things.
   const creator = tokens.findLast((token, i) => i < index && isCreator(token, i)) ?? tokens.find(isCreator)
-  return creator?.text ?? (method === 'restart' ? 'createTimer' : 'createZbuf')
+  if (creator) return creator.text
+  // Without parentheses, it is rather the member of an object.
+  if (tokens[index + 1]?.text !== '(') return undefined
+  return method === 'restart' ? 'createTimer' : 'createZbuf'
 }
 
 /** The id that the entry has in the app, from the plugin in `scripts/markdown.ts`. */

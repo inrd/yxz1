@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import type { Diagnostic } from './diagnostics'
 import { tokenize } from './lexer'
 import { parse } from './parser'
-import type { Expression, Statement } from './syntax'
+import type { Expression, FunctionDeclaration, Statement } from './syntax'
 import { describeDiagnostics } from './test-utils'
 
 function parseSource(source: string) {
@@ -22,6 +22,10 @@ function show(expression: Expression): string {
       return `${expression.name}(${expression.args.map(show).join(', ')})`
     case 'methodCall':
       return `${show(expression.receiver)}.${expression.method}(${expression.args.map(show).join(', ')})`
+    case 'object':
+      return `{${expression.members.map(({ name, value }) => `${name}: ${show(value)}`).join(', ')}}`
+    case 'member':
+      return `${show(expression.receiver)}.${expression.name}`
     case 'negate':
       return `(-${show(expression.operand)})`
     case 'not':
@@ -287,6 +291,108 @@ test('reads a function without arguments or statements', () => {
   expect(program.statements).toMatchObject([{ kind: 'function', args: [], body: { statements: [] } }])
 })
 
+test('reads objects and their members with the position of their parts', () => {
+  const source = 'const o = { a, b: 1 + 2, }; c = (o) .b;'
+  const { program, errors } = parseSource(source)
+  expect(errors).toEqual([])
+  expect(program.statements).toMatchObject([
+    {
+      value: {
+        kind: 'object',
+        members: [
+          { name: 'a', nameSpan: { start: 12, end: 13 }, value: { kind: 'reference', name: 'a', index: null, span: { start: 12, end: 13 } } },
+          { name: 'b', nameSpan: { start: 15, end: 16 }, value: { kind: 'binary', span: { start: 18, end: 23 } } },
+        ],
+        span: { start: 10, end: 26 },
+      },
+    },
+    {
+      value: {
+        kind: 'member',
+        receiver: { kind: 'reference', name: 'o', span: { start: 33, end: 34 } },
+        name: 'b',
+        nameSpan: { start: 37, end: 38 },
+        span: { start: 32, end: 38 },
+      },
+    },
+  ])
+})
+
+test.each([
+  ['{}', '{}'],
+  ['{ a }', '{a: a}'],
+  ['{ a: { b: 1 }, min: 2, read }', '{a: {b: 1}, min: 2, read: read}'],
+  ['-a.b.c * d.e', '((-a.b.c) * d.e)'],
+  ['a.b(1).c.d()', 'a.b(1).c.d()'],
+  ['{ a: 1 }.a + f({ b: c ? 1 : 2 }).b', '({a: 1}.a + f({b: (c ? 1 : 2)}).b)'],
+])('reads %j', (source, expected) => {
+  const { program, errors } = parseSource(`x = ${source};`)
+  expect(errors).toEqual([])
+  expect(show(valueOf(program.statements[0]))).toBe(expected)
+})
+
+describe('errors in objects', () => {
+  const rest = '\n\nfn g(x) {\n  const a = x;\n  return a;\n}\nout[0] = g(in[0]);\n'
+  const unclosed = 'error 1:11 [{] This "{" has no "}"'
+
+  // Every object starts at the same place, and is typed in front of other statements.
+  test.each([
+    ['const o = {', unclosed],
+    ['const o = {;', 'error 1:12 [;] Expected a name or "}", found ";"'],
+    ['const o = { a', unclosed],
+    ['const o = { a:', 'error 3:1 [fn] Expected a value, found "fn"'],
+    ['const o = { a: 1', unclosed],
+    ['const o = { a: 1;', 'error 1:17 [;] Expected "," or "}", found ";"'],
+    ['const o = { a: 1,', unclosed],
+    ['const o = { a: { b: 1 }', unclosed],
+    ['const o = { a: { b: 1 };', 'error 1:24 [;] Expected "," or "}", found ";"'],
+    ['const o = { a: 1\nout[1] = o.a;\nlet c = 2;', unclosed],
+    ['const o = {\nout[1] = 1;\nlet c = 2;', unclosed],
+    ['const o = { a:\nout[1] = 1;\nlet c = 2;', unclosed],
+    ['const o = { a: 1\nconst p = { b: 1 };', unclosed],
+    ['const o = { a: 1 }', 'error 1:19 [] Expected ";" at the end of the statement'],
+    ['const o = { a: 1 b: 2 };', 'error 1:18 [b] Expected "," or "}", found "b"'],
+    ['const o = { a: 1; b: 2; };', 'error 1:17 [;] Expected "," or "}", found ";"'],
+    ['const o = { a = 1 };', 'error 1:15 [=] "=" cannot give a member its value. Write ":" instead'],
+    ['const o = { a: b = 1 };', 'error 1:18 [=] "=" can only assign at the start of a statement. To compare, write "=="'],
+    ['const o = { , };', 'error 1:13 [,] Expected a name or "}", found ","'],
+    ['const o = { a, , };', 'error 1:16 [,] Expected a name, found ","'],
+    ['const o = { 1: 2 };', 'error 1:13 [1] Expected a name or "}", found "1"'],
+    ['const o = { return: 2 };', 'error 1:13 [return] Expected a name or "}", found "return"'],
+    ['const o = { a: };', 'error 1:16 [}] Expected a value, found "}"'],
+    ['const o = { a: { b: 1 c: 2 }, d: 3 };', 'error 1:23 [c] Expected "," or "}", found "c"'],
+    ['a = o.;', 'error 1:7 [;] Expected a name, found ";"'],
+    ['a = o.return;', 'error 1:7 [return] Expected a name, found "return"'],
+    ['o.a;', 'error 1:4 [;] Expected "(", found ";"'],
+    ['o.a = 1;', 'error 1:1 [o.a] A member cannot be assigned, because an object never changes'],
+    ['f().a += 1;', 'error 1:1 [f().a] A member cannot be assigned, because an object never changes'],
+    ['o.a++;', 'error 1:1 [o.a] A member cannot be assigned, because an object never changes'],
+    ['{ a: 1 };', 'error 1:1 [{] Expected a statement, found "{"'],
+  ])('%j', (source, error) => {
+    const { program, errors } = parseSource(source + rest)
+    expect(errors).toEqual([error])
+    expect(program.statements.slice(-2)).toMatchObject([{ kind: 'function', name: 'g' }, { kind: 'assignment' }])
+    // The same within a function, whose end must not be taken for that of the object.
+    const inFunction = parseSource(`fn f(x) { ${source}\nreturn 1;\n}${rest}`)
+    expect(inFunction.errors).toHaveLength(1)
+    const [f, ...others] = inFunction.program.statements
+    expect((f as FunctionDeclaration).body.statements.at(-1)?.kind).toBe('return')
+    expect(others).toMatchObject([{ name: 'g' }, { kind: 'assignment' }])
+  })
+
+  test.each([
+    ['return { a', 'error 2:8 [{] This "{" has no "}"'],
+    ['return { a: 1,', 'error 2:8 [{] This "{" has no "}"'],
+    ['return { a: 1;', 'error 2:14 [;] Expected "," or "}", found ";"'],
+    ['return { a: { b: 1 }', 'error 2:8 [{] This "{" has no "}"'],
+    ['return { a }', 'error 2:13 [] Expected ";" at the end of the statement'],
+  ])('at the end of a function: %j', (source, error) => {
+    const { program, errors } = parseSource(`fn f(x) {\n${source}\n}${rest}`)
+    expect(errors).toEqual([error])
+    expect(program.statements).toMatchObject([{ name: 'f' }, { name: 'g' }, {}])
+  })
+})
+
 describe('errors in functions', () => {
   // What is being typed stands above code that is fine, and its error must not spill over there.
   const rest = '\n\nfn g(x) {\n  const a = x;\n  return a;\n}\nout[0] = g(in[0]);\n'
@@ -388,7 +494,7 @@ describe('errors', () => {
     ['a.f()', 'error 1:6 [] Expected ";" at the end of the statement'],
     ['a.f() + 1;', 'error 1:6 [] Expected ";" at the end of the statement'],
     ['a.f;', 'error 1:4 [;] Expected "(", found ";"'],
-    ['a.f = 1;', 'error 1:5 [=] Expected "(", found "="'],
+    ['a.f = 1;', 'error 1:1 [a.f] A member cannot be assigned, because an object never changes'],
     ['a.;', 'error 1:3 [;] Expected a name, found ";"'],
     ['a.let();', 'error 1:3 [let] Expected a name, found "let"'],
     ['a = b.1;', 'error 1:6 [] Expected ";" at the end of the statement'],
@@ -507,6 +613,13 @@ describe('errors', () => {
     expect(parseSource(`a[1${'+1'.repeat(499)}] = 1${'*1'.repeat(501)};`).errors).toEqual([
       'error 1:2007 [*] Statement has more than 1000 operators, parentheses and brackets',
     ])
+  })
+
+  test('limit how deeply objects and members are nested', () => {
+    expect(parseSource(`a = ${'{ a: '.repeat(1000)}1${' }'.repeat(1000)};`).errors).toEqual([])
+    expect(parseSource(`a = ${'{ a: '.repeat(1001)}1${' }'.repeat(1001)};`).errors[0]).toContain('has more than 1000 operators')
+    expect(parseSource(`a = b${'.a'.repeat(1000)};`).errors).toEqual([])
+    expect(parseSource(`a = b${'.a'.repeat(100000)};`).errors[0]).toContain('has more than 1000 operators')
   })
 
   test('limit the number of methods called in a row', () => {
