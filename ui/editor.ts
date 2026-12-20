@@ -8,6 +8,7 @@ import { docLinks } from './doc-links'
 import { findDocumentedName } from './doc-lookup'
 import { completion } from './editor-completion'
 import { findDiagnostics } from './editor-diagnostics'
+import { nameHover } from './editor-hover'
 import { highlightStyle, language } from './language'
 
 /** The pause in typing after which the code is checked, in milliseconds. */
@@ -55,6 +56,8 @@ const theme = EditorView.theme(
     '.keyword > .cm-completionLabel': { color: 'var(--accent)' },
     '.language > .cm-completionLabel': { color: '#8cc4f0' },
     '.cm-tooltip.cm-completionInfo': { padding: '0' },
+    '.cm-tooltip-hover': { maxWidth: 'min(480px, 100vw - 18px)' },
+    '.cm-tooltip-section:not(:first-child)': { borderTop: '1px solid var(--edge)' },
     '.cm-diagnostic': { fontFamily: 'var(--ui-font)', fontSize: '12px', lineHeight: '16px' },
     '.cm-lineNumbers .cm-gutterElement': { minWidth: '36px', padding: '0 8px' },
   },
@@ -131,6 +134,7 @@ export function createEditor(
     EditorView.contentAttributes.of({ 'aria-labelledby': labelId }),
     docLinks(onOpenDocs),
     completion(docIndex.names),
+    nameHover(docIndex.names),
     keymap.of([
       // First, because the default keymap uses Mod-Enter too.
       { key: 'Ctrl-Enter', run: compileCommand },

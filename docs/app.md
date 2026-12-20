@@ -116,6 +116,8 @@ Where a new name is declared, nothing is suggested. The members of an object are
 
 ## Looking up a name
 
-<!-- search: help, docs, index, F1, Shift+F1, shortcut -->
+<!-- search: help, docs, index, F1, Shift+F1, shortcut, hover, tooltip -->
+
+Point at a name of the language in the code, or tap it, to see how it is written and what it is.
 
 To open the entry of a name in the [reference](reference.md) from the editor, press F1 with the cursor on it, or click it with Ctrl held (Cmd on a Mac). Shift+F1 leads to the index of all names, and to the field that filters them.
