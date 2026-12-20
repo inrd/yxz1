@@ -16,7 +16,7 @@ type Comparable = SymbolValue | ChoiceValue | IrExpression
 export function createConditionChecker(
   current: Place,
   { reportMismatch }: Reporter,
-  { symbolConditions, createUnknown, findUnknown, findKind, requireNumber, isUndecided }: ValueTracker,
+  { symbolConditions, passConstants, createUnknown, findUnknown, findKind, requireNumber, isUndecided, combinePassConstants }: ValueTracker,
   { checkValue, checkExpression }: CodeChecker,
 ) {
   /** `==` or `!=`, which can also compare symbols. Null if there was an error. */
@@ -42,7 +42,7 @@ export function createConditionChecker(
     const areUnknown = kinds[0] === null && kinds[1] === null
     const first = areUnknown && isNumber(a) ? a : requireNumber(a, left)
     const second = areUnknown && isNumber(b) ? b : requireNumber(b, right)
-    return first && second && combine(operations[operator], first, second)
+    return first && second && combinePassConstants(combine(operations[operator], first, second), first, second)
   }
 
   /** Null if there was an error. */
@@ -87,9 +87,10 @@ export function createConditionChecker(
   function checkConditional({ condition, whenTrue, whenFalse }: ConditionalExpression): Value | null {
     const checkedCondition = checkExpression(condition)
     const known = checkedCondition && evaluateConstant(checkedCondition)
-    const isLeftOut = checkedCondition !== null && symbolConditions.has(checkedCondition)
-    const a = isLeftOut && known === 0 ? checkLeftOut(whenTrue) : checkValue(whenTrue)
-    const b = isLeftOut && known !== 0 ? checkLeftOut(whenFalse) : checkValue(whenFalse)
+    const dependsOnPass = checkedCondition !== null && passConstants.has(checkedCondition)
+    const isLeftOut = dependsOnPass || (checkedCondition !== null && symbolConditions.has(checkedCondition))
+    const a = isLeftOut && known === 0 ? checkLeftOut(whenTrue, dependsOnPass) : checkValue(whenTrue)
+    const b = isLeftOut && known !== 0 ? checkLeftOut(whenFalse, dependsOnPass) : checkValue(whenFalse)
     if (!checkedCondition || !a || !b) return null
     const kinds = [findKind(a), findKind(b)]
     if (!kinds.includes('number')) {
@@ -117,11 +118,13 @@ export function createConditionChecker(
   }
 
   /** Finds the errors in what a patch never uses, but leaves out all that computing it would take. */
-  function checkLeftOut(expression: Expression): Value | null {
-    const outerBuilder = current.builder
+  function checkLeftOut(expression: Expression, dependsOnPass: boolean): Value | null {
+    const { builder, isLeftOut } = current
     current.builder = new PatchBuilder()
-    const value = checkValue(expression)
-    current.builder = outerBuilder
+    current.isLeftOut ||= dependsOnPass
+    // Without a value, there can be an error that is not reported, so something has to stand for it.
+    const value = checkValue(expression) ?? (current.isLeftOut ? createUnknown() : null)
+    Object.assign(current, { builder, isLeftOut })
     return value
   }
 

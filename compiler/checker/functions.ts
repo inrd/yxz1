@@ -1,8 +1,9 @@
-import { createError, type Diagnostic, type Span } from '../diagnostics'
+import type { Diagnostic, Span } from '../diagnostics'
 import { PatchBuilder } from '../patch-builder'
 import type { FunctionDeclaration, FunctionNode, Option, Program, ReturnStatement } from '../syntax'
 import type { CodeChecker, Place } from './context'
 import { findArgumentNames, findCalledNames, findDeclaredNames } from './declarations'
+import type { GrowthChecker } from './growth'
 import type { NameChecker } from './names'
 import type { Reporter } from './reporter'
 import type { ValueTracker } from './value-tracker'
@@ -15,14 +16,6 @@ import {
   type Value,
   type Variable,
 } from './values'
-
-/**
- * How much the calls of functions can insert together: how many expressions are translated for them,
- * also to check a function by itself, and how many locals a patch can have then. Calls inside of
- * functions can multiply without end, so this keeps compiling fast, and the patch within what browsers accept.
- */
-const maxInsertedExpressions = 100_000
-const maxInsertedLocals = 40_000
 
 /**
  * How deeply expressions can be nested across the functions that call each other, which keeps the
@@ -40,6 +33,7 @@ export function createFunctionChecker(
   { report }: Reporter,
   { createUnknown, findUnknown, useMember, findKind, shareValue, settleValue }: ValueTracker,
   { checkNewName, findFunctionsAround }: NameChecker,
+  { isTooLarge, reportDepth, reportCallGrowth }: GrowthChecker,
   { checkValue, checkStatement }: CodeChecker,
 ) {
   const functionDeclarations = new Map(
@@ -49,7 +43,6 @@ export function createFunctionChecker(
   const checkedFunctions = new Map<FunctionNode, CheckedFunction>()
   /** The functions whose bodies are being inserted, each called by the one before. */
   const insertions: PatchFunction[] = []
-  let isTooLarge = false
 
   /** Null if there was an error. */
   function createFunction(declaration: FunctionNode): PatchFunction | null {
@@ -69,6 +62,7 @@ export function createFunctionChecker(
     current.builder = new PatchBuilder()
     current.scope = {
       parent: outer.scope,
+      isLoop: false,
       declaration,
       name,
       variables: new Map(),
@@ -121,7 +115,8 @@ export function createFunctionChecker(
 
   /** For a `return` anywhere else than at the end of a function. */
   function checkMisplacedReturn({ value, span }: ReturnStatement): void {
-    report(`"return" can only be the last statement of a function${current.scope.declaration ? ', so nothing can follow it' : ''}`, span)
+    if (current.scope.isLoop) report('A loop cannot contain "return", which can only be the last statement of a function', span)
+    else report(`"return" can only be the last statement of a function${current.scope.declaration ? ', so nothing can follow it' : ''}`, span)
     checkValue(value)
   }
 
@@ -129,20 +124,15 @@ export function createFunctionChecker(
   function insertBody(patchFunction: PatchFunction, values: Value[], span: Span): Value | null {
     const { name, declaration, parent, checked } = patchFunction
     const isTooDeep = current.depth + checked.depth > maxDepth
-    if (current.insertedExpressions > maxInsertedExpressions || current.builder.locals.length > maxInsertedLocals || isTooDeep) {
-      if (!isTooLarge) {
-        const message =
-          (isTooDeep && findRecursionProblem(patchFunction)) ||
-          'The patch gets too large with this call. Each call inserts the whole body of the function, and of all functions that it calls in turn'
-        diagnostics.push(createError(message, current.callSpan ?? span))
-      }
-      isTooLarge = true
+    if (isTooDeep || isTooLarge()) {
+      if (isTooDeep) reportDepth(span, findRecursionProblem(patchFunction))
+      else reportCallGrowth(span)
       return null
     }
     const [outerScope, outerCallSpan] = [current.scope, current.callSpan]
     const variables = new Map<string, Variable>()
     // The defaults of options belong to the function too.
-    current.scope = { parent, declaration, name, variables, declaredNames: checked.scope.declaredNames }
+    current.scope = { parent, isLoop: false, declaration, name, variables, declaredNames: checked.scope.declaredNames }
     current.callSpan ??= span
     insertions.push(patchFunction)
     const declareArgument = (name: string, value: Value | null) => {

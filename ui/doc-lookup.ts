@@ -27,8 +27,20 @@ export function findDocumentedName(code: string, offset: number): DocumentedName
   const isMember = isMemberName(previous, code.slice(token.span.end))
   const isLanguageName = !isMember && (keywords.has(token.text) || languageNames.has(token.text))
   // After a dot, a name can be a method. Elsewhere, it can be a variable called "read".
-  const entry = previous === '.' ? findMethodEntry(tokens, index) : isLanguageName ? token.text : undefined
+  const entry =
+    previous === '.'
+      ? findMethodEntry(tokens, index)
+      : isLanguageName
+        ? token.text
+        : isLoopOf(tokens, index)
+          ? 'for'
+          : undefined
   return entry === undefined ? null : { entry, span: token.span }
+}
+
+/** Whether a token is the "of" in "for (const x of list)". Elsewhere, it is free to be a name. */
+function isLoopOf(tokens: readonly Token[], index: number): boolean {
+  return tokens[index]!.text === 'of' && tokens[index - 3]?.text === '(' && tokens[index - 4]?.text === 'for'
 }
 
 /** What created the variable that a method belongs to. The tokens are enough to tell, even if there are errors. */

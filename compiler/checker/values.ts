@@ -1,7 +1,7 @@
 import type { IrExpression } from '../ir'
 import { languageFunctions, type LanguageFunction } from '../language-functions'
-import type { SimpleExpression } from '../patch-builder'
-import type { Declaration, FunctionNode } from '../syntax'
+import type { PatchBuilder, SimpleExpression } from '../patch-builder'
+import type { Declaration, FunctionNode, MethodCall } from '../syntax'
 
 /** A one-sample delay. */
 export interface Zbuf {
@@ -12,7 +12,7 @@ export interface Zbuf {
   /** What it holds until then. Null if that depends on the call of the function that it is in. */
   initial: number | null
   isRead: boolean
-  isWritten: boolean
+  write: StoreWrite | null
 }
 
 /** Keeps more than one value, so it can be read at different times. */
@@ -24,7 +24,7 @@ export interface Delay {
   /** The longest time, in samples. */
   maximum: IrExpression
   isRead: boolean
-  isWritten: boolean
+  write: StoreWrite | null
 }
 
 /** Counts the samples since a condition last started to hold. */
@@ -36,8 +36,15 @@ export interface Timer {
   /** Holds the condition of the previous sample. */
   previous: number
   isRead: boolean
-  /** Whether it has a `restart`. */
-  isWritten: boolean
+  /** Its `restart`. */
+  write: StoreWrite | null
+}
+
+/** The statement that changes a store. There can only be one, and only once per sample. */
+export interface StoreWrite {
+  call: MethodCall
+  /** What it was translated into. */
+  builder: PatchBuilder
 }
 
 /** What keeps values from one sample to the next, and is used through its methods. */
@@ -139,7 +146,7 @@ export interface UnknownValue {
 }
 
 export interface Variable {
-  role: Declaration['keyword'] | 'argument' | 'function'
+  role: Declaration['keyword'] | 'argument' | 'function' | 'counter'
   /**
    * For a number, what reading it gives: its value if that is constant,
    * otherwise its fixed value, param or local, or for an argument also an input or state.
@@ -150,10 +157,12 @@ export interface Variable {
   isUsed: boolean
 }
 
-/** The variables of the patch, or those of one call of a function. */
+/** The variables of the patch, or those of one call of a function or of one pass of a loop. */
 export interface Scope {
   /** Where names are looked up that are not declared here. Null for the patch. */
   parent: Scope | null
+  /** Whether it belongs to a loop, which can use all that the code around it can. The next two are the same as there. */
+  isLoop: boolean
   /** Null for the patch. */
   declaration: FunctionNode | null
   /** How messages name the function. Null for the patch, and if there is no name for it. */

@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import type { Diagnostic } from './diagnostics'
 import { tokenize } from './lexer'
 import { parse } from './parser'
-import type { Expression, FunctionDeclaration, Statement } from './syntax'
+import type { Expression, FunctionDeclaration, Loop, Statement } from './syntax'
 import { describeDiagnostics } from './test-utils'
 
 function parseSource(source: string) {
@@ -631,6 +631,120 @@ describe('errors in functions without a name', () => {
     expect(parseSource(nest(20000)).errors).toHaveLength(1)
     // Those next to each other do not add up.
     expect(parseSource(`a = [${'fn() { a = 1 + 1 + 1 + 1; return 1; }, '.repeat(900)}];`).errors).toEqual([])
+  })
+})
+
+describe('loops', () => {
+  test('are read with their header and their body', () => {
+    const source = 'for (let i = 8; i >= a + 1; i -= 2) { b = i; c(i); } for (const x of [1, { d: 2 }]) b = x;'
+    const { program, errors } = parseSource(source)
+    expect(errors).toEqual([])
+    const [count, list] = program.statements as Loop[]
+    expect(count).toMatchObject({
+      kind: 'loop',
+      header: { kind: 'count', name: 'i', start: { value: 8 }, comparison: '>=', end: { kind: 'binary' }, direction: '-', step: { value: 2 } },
+      body: [{ kind: 'assignment' }, { kind: 'callStatement' }],
+    })
+    expect(source.slice(count!.headerSpan.start, count!.headerSpan.end)).toBe('for (let i = 8; i >= a + 1; i -= 2)')
+    expect(source.slice(count!.span.start, count!.span.end)).toEndWith('c(i); }')
+    expect(list).toMatchObject({ header: { kind: 'list', name: 'x', list: { kind: 'list' } }, body: [{ kind: 'assignment' }] })
+  })
+
+  test('leave "of" free as a name', () => {
+    expect(parseSource('const of = [1]; for (const of of of) a = of;').errors).toEqual([])
+  })
+
+  const rest = '\nfn g(y) { return y; }\nout[0] = 1;'
+  const nothing = 'This loop has nothing to repeat. A statement or a block in braces has to follow'
+  const condition = 'The condition has to compare "i" with its end, using "<", "<=", ">" or ">=", as in "i < 4"'
+  const step = 'After the condition, "i" has to change by a fixed step, as in "i++", "i--", "i += 2" or "i -= 2"'
+  const either = 'Expected "let" or "const", as in "for (let i = 0; i < 4; i++)" or "for (const x of list)"'
+
+  // Each is typed in front of other statements, also in a function.
+  test.each([
+    ['for', '2:1 [fn] Expected "(" after "for", as in "for (let i = 0; i < 4; i++)", found "fn"'],
+    ['for (', `2:1 [fn] ${either}, found "fn"`],
+    ['for (let', '2:1 [fn] Expected a name, found "fn"'],
+    ['for (let i', '2:1 [fn] Expected "=", found "fn"'],
+    ['for (let i =', '2:1 [fn] Expected a value, found "fn"'],
+    ['for (let i = 0', '2:1 [fn] Expected ";", found "fn"'],
+    ['for (let i = 0;', `2:1 [fn] ${condition}`],
+    ['for (let i = 0; i <', '2:1 [fn] Expected a value, found "fn"'],
+    ['for (let i = 0; i < 4;', `2:1 [fn] ${step}`],
+    ['for (let i = 0; i < 4; i', `2:1 [fn] ${step}`],
+    ['for (let i = 0; i < 4; i++', '2:1 [fn] Expected ")", found "fn"'],
+    ['for (let i = 0; i < 4; i++)', `1:28 [] ${nothing}`],
+    ['for (let i = 0; i < 4; i++);', `1:28 [;] ${nothing}`],
+    ['for (let i = 0; i < 4; i++) y +=', '2:1 [fn] Expected a value, found "fn"'],
+    ['for (let i = 0; i < 4; i++) y += 1', '1:35 [] Expected ";" at the end of the statement'],
+    ['for (const x', '2:1 [fn] Expected "of", found "fn"'],
+    ['for (const x of', '2:1 [fn] Expected a value, found "fn"'],
+    ['for (const x of [1, 2', '1:17 [[] This "[" has no "]"'],
+    ['for (const x of l)', `1:19 [] ${nothing}`],
+    // Other ways to write it. The body is read all the same.
+    ['for (const x of [1, 2) { y = x; }', '1:17 [[] This "[" has no "]"'],
+    ['for (const x in l) { y = x; }', '1:14 [in] To go through a list, write "of", as in "for (const x of list)"'],
+    ['for (let x of l) { y = x; }', '1:6 [let] The items of a list cannot be changed, so "const" has to declare them, as in "for (const x of list)"'],
+    ['for (const i = 0; i < 4; i++) { y = i; }', '1:6 [const] A loop that counts needs "let", as in "for (let i = 0; i < 4; i++)"'],
+    ['for (i = 0; i < 4; i++) { y = i; }', `1:6 [i] ${either}, found "i"`],
+    ['for (let 5 = 0; i < 4; i++) { y = i; }', '1:10 [5] Expected a name, found "5"'],
+    ['for (let 5 = 0; i < 4; i++', '1:10 [5] Expected a name, found "5"'],
+    ['for (let i = 0; i != 4; i++) { y = i; }', `1:19 [!=] ${condition}`],
+    ['for (let i = 0; 4 > i; i++) { y = i; }', `1:17 [4] ${condition}`],
+    ['for (let i = 0; i < 4 && a; i++) { y = i; }', `1:23 [&&] ${condition}. Nothing else can follow`],
+    ['for (let i = 0; i < 4; i *= 2) { y = i; }', `1:26 [*=] ${step}`],
+    ['for (let i = 0; i < 4; ++i) { y = i; }', `1:24 [++] ${step}`],
+    ['for (let i = 0; i < 4; i = i + 1) { y = i; }', `1:26 [=] ${step}`],
+    ['for (;;) { y = 1; }', `1:6 [;] ${either}, found ";"`],
+    ['for let i = 0; i < 4; i++ { y = i; }', '1:5 [let] Expected "(" after "for", as in "for (let i = 0; i < 4; i++)", found "let"'],
+    // In the body.
+    ['for (let i = 0; i < 4; i++) { y = * i; y = i; }', '1:35 [*] Expected a value, found "*"'],
+    ['for (let i = 0; i < 4; i++) { const f = fn(x) { return x; y = f(1); }', '1:58 [] This function has no "}" at its end'],
+    ['for (let i = 0; i < 4; i++) { const o = { a: 1; y = f(1); }', '1:47 [;] Expected "," or "}", found ";"'],
+    ['for (let i = 0; i < 4; i++) { fn h(x) { return x; } }', '1:31 [fn] A function inside a loop has to be a value, as in "const h = fn(x) { return x * 2; };"'],
+    ['for (let i = 0; i < 4; i++) { break; }', '1:31 [break] There is no "break". A loop always goes through all of its passes'],
+    ['for (let i = 0; i < 4; i++) { continue; }', '1:31 [continue] There is no "continue". To leave something out in a pass, choose between two values, as in "i == 2 ? 0 : x"'],
+    ['for (let i = 0; i < 4; i++) { y = 1; return y;', '1:38 [return] A loop cannot contain "return". If the loop is meant to end before, its "}" is missing'],
+  ])('%j', (source, error) => {
+    const { program, errors } = parseSource(source + rest)
+    expect(errors).toEqual([`error ${error}`])
+    expect(program.statements.slice(-2)).toMatchObject([{ kind: 'function', name: 'g' }, { kind: 'assignment' }])
+    // The end of the function around it must not be taken for that of the loop.
+    const inFunction = parseSource(`fn f(x) { ${source}\nreturn 1;\n}${rest}`)
+    expect(inFunction.errors).toHaveLength(1)
+    expect(inFunction.program.statements.slice(-2)).toMatchObject([{ name: 'g' }, { kind: 'assignment' }])
+  })
+
+  test.each([
+    ['for (let i = 0; i < 4; i++) {', ['error 1:29 [{] This loop has no "}" at its end']],
+    ['for (let i = 0; i < 4; i++) {\n  y += 1;', ['error 1:29 [{] This loop has no "}" at its end']],
+    ['for (let i = 0; i < 4; i++) { for (const x of l) { y = x; }', ['error 1:29 [{] This loop has no "}" at its end']],
+  ])('do not spill over into the next function: %j', (source, errors) => {
+    const { program, errors: actual } = parseSource(source + rest)
+    expect(actual).toEqual(errors)
+    expect(program.statements.slice(-2)).toMatchObject([{ kind: 'function', name: 'g' }, { kind: 'assignment' }])
+    const inFunction = parseSource(`fn f(x) { ${source}\nreturn 1;\n}${rest}`)
+    expect(inFunction.errors).toEqual(['error ' + `${source.split('\n').length + 1}:1 [return] A loop cannot contain "return". If the loop is meant to end before, its "}" is missing`])
+    expect(inFunction.program.statements).toMatchObject([{ name: 'f' }, { name: 'g' }, { kind: 'assignment' }])
+  })
+
+  test('end before the "return" of a function without a name too', () => {
+    const header = 'for (let i = 0; i < 4; i++) {'
+    expect(parseSource(`const h = fn(x) { ${header} y = 1; } return x; };${rest}`).errors).toEqual([])
+    const { program, errors } = parseSource(`const h = fn(x) { ${header} y = 1; return x; };${rest}`)
+    expect(errors).toHaveLength(1)
+    expect(program.statements).toMatchObject([{ name: 'h' }, { name: 'g' }, { kind: 'assignment' }])
+  })
+
+  test('limit how deeply they are nested', () => {
+    const nest = (depth: number) => `${'for (const x of a) '.repeat(depth)}b = x;`
+    expect(parseSource(nest(199)).errors).toEqual([])
+    for (const depth of [201, 20000]) {
+      const { errors } = parseSource(nest(depth))
+      expect(errors).toEqual(['error 1:3801 [for] Statement has more than 1000 operators, parentheses and brackets'])
+    }
+    // The statements of a body do not add up.
+    expect(parseSource(`for (const x of a) { ${`b = 1${' * 1'.repeat(990)};`.repeat(3)} }`).errors).toEqual([])
   })
 })
 

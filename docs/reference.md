@@ -119,6 +119,33 @@ out[0] = middle(in[0], in[1]);
 - Every function has exactly one, as its last statement. To choose between two results, use [`?` and `:`](guide.md#choosing-between-two-values) in the value.
 - The value is required. It is a number, an [object](guide.md#objects) or a [list](guide.md#lists) with several values, a [symbol](guide.md#symbols) or a [function](guide.md#functions-that-make-functions). A function cannot return a zbuf, a delay or a timer, only what it reads.
 
+## Loops
+
+### `for`
+
+`for (let name = start; name < end; name++) { statements }`
+
+`for (const name of list) { statements }`
+
+Repeats statements in a [loop](guide.md#loops), either counting or once for every item of a [list](guide.md#lists).
+
+```c
+// The average of both channels, and then a few harmonics of their peaks.
+let mono = 0;
+for (const x of [in[0], in[1]]) mono += x / 2;
+for (let i = 1; i <= 5; i += 2) out[0] += sin(mono * i * pi) * 0.3 / i;
+```
+
+- A single statement needs no braces.
+- The counter starts at `start`. Before each pass, it is compared with `end`, and if that does not hold, the loop is over. After each pass, it changes by the step.
+- The comparison is `<` or `<=` when counting up with `name++` or `name += step`, and `>` or `>=` when counting down with `name--` or `name -= step`. The counter stands on its left.
+- `start` and `step` are whole numbers, and the step is not 0. `end` can have a fraction. All three are [constant expressions](guide.md#constant-expressions).
+- In the second form, the items can be of any kind, also different for every sample, but the list has to be one whose [length is known](guide.md#the-number-of-passes).
+- The counter and the name of the item exist only inside of the loop, and cannot be assigned there, not even the counter with its `let`. The counter is a [constant expression](guide.md#the-counter), and an item is one if its value is.
+- The statements can be any except for `return` and the declaration of a named [`fn`](#fn). They also cannot create a [param](#createparam). A function without a name can be the value of a `const`.
+- `of` is not taken by the language and can still be the name of a variable.
+- A loop always goes through all of its passes. There is no `break` or `continue`, and no `while`.
+
 ## Built-in values
 
 ### `pi`
@@ -545,7 +572,7 @@ out[0] = in[0] * gain;
 ```
 
 - The param takes the name of the variable. It reads as a number, unless it has `choices`.
-- It has to be created outside of [functions](guide.md#what-a-function-can-use), which can read it.
+- It has to be created outside of [functions](guide.md#what-a-function-can-use) and [loops](guide.md#loops), which can read it.
 - It starts at the default and never leaves its range: a value below the minimum becomes the minimum, and one above the maximum becomes the maximum.
 - All values have to be finite [constant expressions](guide.md#constant-expressions). The minimum has to be less than the maximum, and the default has to lie within the range.
 - What is in braces after the numbers are [options](guide.md#options), which can be left out:
@@ -569,7 +596,7 @@ z.write(in[0]);
 ```
 
 - `z.read()` is a value. It gives what was written on the previous sample, even after a `write`. It can be used as often as needed.
-- `z.write(value);` is a statement. It stores a value for the next sample. Each zbuf can be written by one statement only.
+- `z.write(value);` is a statement. It stores a value for the next sample. Each zbuf can be written by one statement only, and not in [several passes](guide.md#memory-of-a-pass) of a loop.
 - The initial value is what `read` gives until the first written one arrives. It is 0 if left out, and has to be a finite [constant expression](guide.md#constant-expressions).
 - The zbuf goes back to its initial value when a [changed patch](guide.md#compiling) is compiled, and when the [sound comes back](guide.md#loud-output) with the Unmute button.
 - It is not a number itself, so `z` without `.read()` is an error.
@@ -593,7 +620,7 @@ out[1] = late.read(500);
 - `late.read(time)` is a value. It gives what was written `time` samples ago, or 0 if that was before the patch started. It can be used as often as needed, with the same or with different times.
 - The time can be different for every sample. It is limited to the range from 1 to the maximum. If it is NaN, so is the result.
 - A time between two samples gives a value between theirs, on a straight line as with [`lerp`](#lerp): `late.read(1.5)` is the average of `late.read(1)` and `late.read(2)`. At a whole number, the result is exactly what was written.
-- `late.write(value);` is a statement. It stores the value of the current sample, which no `read` gives before the next sample. Each delay can be written by one statement only.
+- `late.write(value);` is a statement. It stores the value of the current sample, which no `read` gives before the next sample. Each delay can be written by one statement only, as a [zbuf](#createzbuf).
 - The maximum has to be [fixed](guide.md#fixed-values) once the patch starts. It can be a fraction, and goes from 1 to 10000000, which is about 3.5 minutes at 48000 Hz. That is also the limit for all delays of a patch together.
 - The delay is emptied whenever a [zbuf](#createzbuf) goes back to its initial value. What is said there about names and about tiny values, infinities and NaN goes for delays as well.
 - It is not a number itself, so `late` without `.read(time)` is an error.
@@ -613,7 +640,7 @@ out[0] = in[0] * (timer.read() < msToSamples(100));
 
 - `timer.read()` is a value. It gives 0 on the sample after a trigger, 1 on the next one, and so on. It can be used as often as needed.
 - Before the first trigger, it gives an infinity, which stands for "never". `timer.read() < 100` therefore does not hold yet, while `timer.read() >= 100` does.
-- `timer.restart(condition);` is a statement. It triggers on a sample where the condition holds, if it did not hold on the one before. Each timer can have one such statement only.
+- `timer.restart(condition);` is a statement. It triggers on a sample where the condition holds, if it did not hold on the one before. Each timer can have one such statement only, as the `write` of a [zbuf](#createzbuf).
 - Before the first sample, the condition counts as not holding. One that holds from the start triggers at once.
 - The condition is computed where the statement stands, but `read` gives the same value before and after it.
 - The timer waits for its first trigger again whenever a [zbuf](#createzbuf) goes back to its initial value.

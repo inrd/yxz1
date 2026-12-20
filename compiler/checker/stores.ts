@@ -15,7 +15,7 @@ export type StoreChecker = ReturnType<typeof createStoreChecker>
 /** Creates what checks zbufs, delays and timers: how they are created, read and changed. */
 export function createStoreChecker(
   current: Place,
-  { report, reportCreation }: Reporter,
+  { report, reportCreation, reportRepetition }: Reporter,
   { isUndecided, evaluateCreatorValue, shareValue }: ValueTracker,
   { checkExpression }: CodeChecker,
 ) {
@@ -28,11 +28,11 @@ export function createStoreChecker(
     }
     const value = args[0] ? checkCreatorValue('createZbuf', name, args[0]) : 0
     if (value === null) return null
-    if (value === undecided) return { kind: 'zbuf', name, state: current.builder.addState(0), initial: null, isRead: false, isWritten: false }
+    if (value === undecided) return { kind: 'zbuf', name, state: current.builder.addState(0), initial: null, isRead: false, write: null }
     // Flushed like what is written, so that a zbuf never holds a tiny value.
     const initial = evaluateConstant(flush({ kind: 'constant', type: 'sample', value }))!
     const state = current.builder.addState(initial)
-    return { kind: 'zbuf', name, state, initial, isRead: false, isWritten: false }
+    return { kind: 'zbuf', name, state, initial, isRead: false, write: null }
   }
 
   /** Null if there was an error. */
@@ -66,7 +66,7 @@ export function createStoreChecker(
       return null
     }
     const delay = current.builder.addDelay(current.scope.name === null ? name : `${name} in ${current.scope.name}`, maximum)
-    return { kind: 'delay', name, delay, maximum, isRead: false, isWritten: false }
+    return { kind: 'delay', name, delay, maximum, isRead: false, write: null }
   }
 
   /** Null if there was an error. */
@@ -79,7 +79,7 @@ export function createStoreChecker(
     // Infinity stands for "never", and stays the same when samples are added.
     const time = current.builder.addState(Infinity)
     const previous = current.builder.addState(0)
-    return { kind: 'timer', name, time, previous, isRead: false, isWritten: false }
+    return { kind: 'timer', name, time, previous, isRead: false, write: null }
   }
 
   /** A value that a creator takes, which has to be known before the patch starts. Null if there was an error. */
@@ -108,13 +108,21 @@ export function createStoreChecker(
   }
 
   /** A call of a method as a statement, which can only be the one that changes the zbuf, delay or timer. */
-  function checkStoreStatement(store: Store, { method, args, span }: MethodCall): void {
+  function checkStoreStatement(store: Store, call: MethodCall): void {
+    const { method, args, span } = call
     if (method === 'read') {
       report(`"${store.name}.read" has no effect as a statement, only as a value, as in "out[0] = ${getReadExample(store)};"`, span)
     } else if (args.length !== 1) {
       const { expected, example } = writers[store.kind]
       report(`"${store.name}.${method}" takes ${expected}, as in "${store.name}.${method}(${example});"`, span)
-    } else if (store.isWritten) {
+    } else if (store.write?.call === call) {
+      // In another pass of a loop, or in none so far.
+      if (store.write.builder === current.builder) {
+        const limit = store.kind === 'timer' ? 'a timer can only have one "restart"' : `a ${store.kind} can only be written once`
+        const advice = `Create it inside of the loop, so that every pass has a ${store.kind} of its own`
+        reportRepetition(`"${store.name}" is ${writers[store.kind].done} in every pass of the loop, but ${limit}. ${advice}`, span)
+      }
+    } else if (store.write) {
       // A timer restarts again and again, so "only once" would be wrong there.
       const problem =
         store.kind === 'timer'
@@ -123,7 +131,7 @@ export function createStoreChecker(
       report(`"${store.name}" ${problem}`, span)
     }
     const [value] = args.map(checkExpression)
-    store.isWritten = true
+    store.write = { call, builder: current.builder }
     if (!value) return
     // Computed here, because the variables in it can change later, but not stored until the end of the sample.
     // A condition is not flushed, because tiny values hold as well.

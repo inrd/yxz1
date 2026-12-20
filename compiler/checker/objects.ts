@@ -1,6 +1,5 @@
 import type { Span } from '../diagnostics'
 import { languageFunctions } from '../language-functions'
-import { createConstant } from '../ir'
 import type { Expression, MemberExpression, ObjectExpression, Option } from '../syntax'
 import type { CodeChecker } from './context'
 import { describeKind, describeMembers, describeSubject } from './messages'
@@ -21,7 +20,7 @@ export type ObjectChecker = ReturnType<typeof createObjectChecker>
 /** Creates what checks objects, their members, and the options that functions take. */
 export function createObjectChecker(
   { report, reportMismatch }: Reporter,
-  { findUnknown, findKind, useMember, useLength, settleValue }: ValueTracker,
+  { findUnknown, findKind, useMember, useLength, settleValue, createPassConstant }: ValueTracker,
   { checkValue }: CodeChecker,
 ) {
   function checkObject({ members }: ObjectExpression): ObjectValue {
@@ -49,7 +48,7 @@ export function createObjectChecker(
       return member ?? null
     }
     if (owner.kind === 'list') {
-      if (name === 'length') return createConstant(owner.items.length)
+      if (name === 'length') return createPassConstant(owner.items.length)
       reportMismatch(`${subject} is a list, so it has no member "${name}", only "length"`, span)
       return null
     }

@@ -15,9 +15,12 @@ export type NameChecker = ReturnType<typeof createNameChecker>
 export function createNameChecker(current: Place, { report }: Reporter) {
   /** The variable that a name stands for at this point, and whether the name is declared at all. */
   function findVariable(name: string): { variable: Variable | null; isDeclared: boolean; isOutside: boolean } {
+    let isOutside = false
     for (let scope: Scope | null = current.scope; scope; scope = scope.parent) {
       const variable = scope.variables.get(name) ?? null
-      if (variable || scope.declaredNames.has(name)) return { variable, isDeclared: true, isOutside: scope !== current.scope }
+      if (variable || scope.declaredNames.has(name)) return { variable, isDeclared: true, isOutside }
+      // A loop is no border, only a function is.
+      if (!scope.isLoop) isOutside = true
     }
     return { variable: null, isDeclared: false, isOutside: false }
   }
@@ -95,6 +98,10 @@ export function createNameChecker(current: Place, { report }: Reporter) {
     const variable = checkVariable(target, true)
     if (variable?.role === 'argument') {
       report(`"${target.name}" is an argument, so it cannot be assigned. Declare a variable for the new value, as in "let next = ${target.name};"`, target.span)
+      return null
+    }
+    if (variable?.role === 'counter') {
+      report(`"${target.name}" counts the passes of the loop, so it cannot be changed inside of it. Declare a variable for another value, as in "let next = ${target.name};"`, target.span)
       return null
     }
     if (isParam(variable?.content)) {

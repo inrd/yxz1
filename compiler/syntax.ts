@@ -8,7 +8,7 @@ export interface Program {
   statements: Statement[]
 }
 
-export type Statement = Declaration | MemberDeclaration | FunctionDeclaration | ReturnStatement | Assignment | CallStatement
+export type Statement = Declaration | MemberDeclaration | FunctionDeclaration | ReturnStatement | Loop | Assignment | CallStatement
 
 export interface Declaration {
   kind: 'declaration'
@@ -90,6 +90,39 @@ export interface ReturnStatement {
   kind: 'return'
   value: Expression
   span: Span
+}
+
+/** `for (header) { body }`, or with a single statement as the body. */
+export interface Loop {
+  kind: 'loop'
+  header: CountHeader | ListHeader
+  body: Statement[]
+  /** Up to the closing parenthesis of the header. */
+  headerSpan: Span
+  span: Span
+}
+
+/** `let name = start; name < end; name += step`. `name++` and `name--` have the step 1, as in an `Assignment`. */
+export interface CountHeader {
+  kind: 'count'
+  name: string
+  nameSpan: Span
+  start: Expression
+  /** What has to hold between the counter and the end for another pass. */
+  comparison: OrderOperator
+  comparisonSpan: Span
+  end: Expression
+  /** Whether the step is added or subtracted. */
+  direction: '+' | '-'
+  step: Expression
+}
+
+/** `const name of list` */
+export interface ListHeader {
+  kind: 'list'
+  name: string
+  nameSpan: Span
+  list: Expression
 }
 
 /**
@@ -233,7 +266,10 @@ export type BinaryOperator = ArithmeticOperator | ComparisonOperator | '&&' | '|
 
 export type ArithmeticOperator = '+' | '-' | '*' | '/'
 
-export type ComparisonOperator = '<' | '<=' | '>' | '>=' | '==' | '!='
+export type ComparisonOperator = OrderOperator | '==' | '!='
+
+/** The operators that compare by size. */
+export type OrderOperator = '<' | '<=' | '>' | '>='
 
 export interface BinaryExpression {
   kind: 'binary'

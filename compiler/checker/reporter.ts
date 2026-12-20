@@ -1,14 +1,32 @@
 import { createError, type Diagnostic, type Span } from '../diagnostics'
-import type { Place } from './context'
+import type { Pass, Place } from './context'
 import { describeScope } from './messages'
 
 export type Reporter = ReturnType<typeof createReporter>
 
 /** Creates what reports the errors, where the checker is at the moment. */
 export function createReporter(diagnostics: Diagnostic[], current: Place) {
+  let problemCount = 0
+
+  /** How many errors were found so far, also those that were known already. */
+  function countProblems(): number {
+    return problemCount
+  }
+
   /** A body that is inserted has been checked before, so only `reportInCall` finds anything new there. */
   function report(message: string, span: Span): void {
-    if (!current.callSpan) diagnostics.push(createError(message, span))
+    if (!current.callSpan) add(message + describePasses(current.passes), span)
+  }
+
+  /** Reports what only a pass of a loop makes wrong, so that it does not matter where the pass leaves it out. */
+  function reportInPass(message: string, span: Span): void {
+    if (!current.isLeftOut) reportMismatch(message, span)
+  }
+
+  /** Reports what cannot be done in more than one pass of a loop, whichever it is. */
+  function reportRepetition(message: string, span: Span): void {
+    if (current.callSpan) addOnce(`This call does not fit ${describeScope(current.scope)}. ${message}`, current.callSpan)
+    else add(message, span)
   }
 
   /** Reports why a zbuf, delay or timer cannot be created. */
@@ -23,17 +41,31 @@ export function createReporter(diagnostics: Diagnostic[], current: Place) {
   function reportMismatch(message: string, span: Span): void {
     const problem = 'does not fit'
     const isKnown = diagnostics.some(({ message, span }) => span.start === current.callSpan?.start && message.startsWith(`This call ${problem}`))
-    if (!isKnown) reportInCall(problem, message, span)
+    if (isKnown) problemCount++
+    else reportInCall(problem, message, span)
   }
 
   /** Reports what can depend on a call. If it does, the error belongs there, and `problem` relates the call to the function. */
   function reportInCall(problem: string, message: string, span: Span): void {
     if (!current.callSpan) return report(message, span)
-    const { start, end } = current.callSpan
-    const callMessage = `This call ${problem} ${describeScope(current.scope)}. ${message}`
-    const isKnown = diagnostics.some(({ message, span }) => message === callMessage && span.start === start && span.end === end)
-    if (!isKnown) diagnostics.push(createError(callMessage, current.callSpan))
+    if (!current.isLeftOut) addOnce(`This call ${problem} ${describeScope(current.scope)}. ${message}${describePasses(current.passes)}`, current.callSpan)
   }
 
-  return { report, reportCreation, reportMismatch }
+  function addOnce(message: string, span: Span): void {
+    const isKnown = diagnostics.some((known) => known.message === message && known.span.start === span.start && known.span.end === span.end)
+    if (isKnown) problemCount++
+    else add(message, span)
+  }
+
+  function add(message: string, span: Span): void {
+    problemCount++
+    diagnostics.push(createError(message, span))
+  }
+
+  return { countProblems, report, reportInPass, reportRepetition, reportCreation, reportMismatch }
+}
+
+/** In which passes of loops an error is, for the end of a message. Empty in the first ones, where it rather does not depend on the pass. */
+function describePasses(passes: readonly Pass[]): string {
+  return passes.some(({ index }) => index > 0) ? `. This happens at ${passes.map(({ label }) => label).join(' and ')}` : ''
 }

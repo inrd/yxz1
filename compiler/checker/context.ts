@@ -1,8 +1,20 @@
 import type { Span } from '../diagnostics'
 import type { IrExpression } from '../ir'
 import { PatchBuilder } from '../patch-builder'
-import type { Expression, Statement } from '../syntax'
+import type { Expression, Loop, Statement } from '../syntax'
 import type { Scope, Value } from './values'
+
+/** One time that the body of a loop is written out. */
+export interface Pass {
+  loop: Loop
+  /** Counted from 0. */
+  index: number
+  /** How messages tell it from the others, as in "i = 2". */
+  label: string
+  /** The `scope` and the `callSpan` of the code around the loop. */
+  scope: Scope
+  callSpan: Span | null
+}
 
 /**
  * Where the checker is at the moment. All of its parts share this one object. Whatever changes the
@@ -15,13 +27,20 @@ export interface Place {
    * outermost one. Null in the code of the patch, and while a function is checked by itself.
    */
   callSpan: Span | null
+  /** The passes that contain the current code, from the outermost one on, those of the calls that led to it included. */
+  passes: Pass[]
+  /**
+   * Whether the code is the side of a conditional that the current pass leaves out. Others can choose
+   * it, so what depends on the pass is not reported.
+   */
+  isLeftOut: boolean
   /** Replaced while a function is checked by itself, because what that gives is not needed. */
   builder: PatchBuilder
   /** How many expressions the current one is nested in, those around the calls that led to it included. */
   depth: number
   /** The greatest `depth` in the current function. */
   deepest: number
-  /** How many expressions were translated for calls so far, in the whole patch. */
+  /** How many expressions were translated for calls and passes so far, in the whole patch. */
   insertedExpressions: number
 }
 

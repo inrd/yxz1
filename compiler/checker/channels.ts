@@ -6,6 +6,7 @@ import type { CodeChecker, Place } from './context'
 import { describeScope } from './messages'
 import { operations } from './operations'
 import type { Reporter } from './reporter'
+import type { ValueTracker } from './value-tracker'
 
 /** As many as Web Audio guarantees for a connection. */
 const maxChannels = 32
@@ -13,7 +14,9 @@ const maxChannels = 32
 const silence: IrExpression = { kind: 'constant', type: 'sample', value: 0 }
 
 /** Creates what checks the uses of `in` and `out`. */
-export function createChannelChecker(current: Place, { report }: Reporter, { checkExpression }: CodeChecker) {
+export function createChannelChecker(current: Place, { report, reportInPass }: Reporter, { isUndecided }: ValueTracker, { checkExpression }: CodeChecker) {
+  /** Only what goes into this one counts. The others are for code that is checked, but left out of the patch. */
+  const patchBuilder = current.builder
   /** As many as the patch uses. */
   const counts: ChannelCounts = { inputs: 0, outputs: 0 }
   const assignedOutputs = new Set<number>()
@@ -28,13 +31,15 @@ export function createChannelChecker(current: Place, { report }: Reporter, { che
     }
     const checkedIndex = checkExpression(index)
     if (!checkedIndex) return null
+    // Only in a loop without any passes, where it does not matter.
+    if (isUndecided(checkedIndex)) return null
     const channel = evaluateConstant(checkedIndex)
     if (channel === null) {
       report('A channel has to be constant, so it cannot depend on inputs, params, zbufs, delays, timers, the sample rate or "let" variables', index.span)
       return null
     }
     if (!Number.isInteger(channel) || channel < 0 || channel >= maxChannels) {
-      report(`A channel has to be a whole number from 0 to ${maxChannels - 1}, not ${channel}`, index.span)
+      reportInPass(`A channel has to be a whole number from 0 to ${maxChannels - 1}, not ${channel}`, index.span)
       return null
     }
     // Turns -0 into 0.
@@ -63,7 +68,7 @@ export function createChannelChecker(current: Place, { report }: Reporter, { che
     }
     const channel = checkChannel(target)
     const checkedValue = checkExpression(value)
-    if (channel === null || !checkedValue) return
+    if (channel === null || !checkedValue || current.builder !== patchBuilder) return
     counts.outputs = Math.max(counts.outputs, channel + 1)
     assignOutput(channel, operator ? combine(operations[operator], keepOutput(channel), checkedValue) : checkedValue)
   }

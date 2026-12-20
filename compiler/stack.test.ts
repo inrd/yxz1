@@ -23,6 +23,11 @@ const sources: Record<string, (depth: number) => string> = {
   items: (depth) => `const a = ${repeat('[', '1', ']', 999)}; out[0] = a${'[0]'.repeat(depth)};`,
   'items of functions': (depth) => `const f = fn(a) => a${'[0]'.repeat(depth)}; const a = ${repeat('[', '1', ']', 999)}; out[0] = f(a);`,
   sums: (depth) => `out[0] = in[0]${' + in[0]'.repeat(depth)};`,
+  loops: (depth) => `${'for (let i = 0; i < 1; i++) '.repeat(depth)}out[0] += sin(1);`,
+  'blocks of loops': (depth) => repeat('for (const x of [1]) { ', 'out[0] += x;', ' }', depth),
+  'loops in functions': (depth) => `const a = ${repeat('fn() { let a = 0; for (let i = 0; i < 1; i++) a = ', '1', '; return a; }', depth)};`,
+  'loops in calls without end': (depth) => `const f = fn(self, x) { let y = 1; ${'for (let i = 0; i < 1; i++) '.repeat(depth)}y = self(self, x); return y; };
+    out[0] = f(f, 1);`,
   conditionals: (depth) => `out[0] = ${repeat('in[0] ? ', '1', ' : 1', depth)};`,
   functions: (depth) => `const a = ${repeat('fn() { const a = ', '1', '; return a; }', depth)};`,
   'short functions': (depth) => `const a = ${repeat('fn() => sin(', '1', ')', depth)};`,
@@ -31,7 +36,7 @@ const sources: Record<string, (depth: number) => string> = {
 }
 
 /** Beyond the limit for everything at first, then close to the limit of each source. */
-const depths = [2000, 998, 499, 332, 249, 166, 142, 1]
+const depths = [2000, 998, 499, 332, 249, 199, 166, 142, 99, 1]
 
 // In a process each, because functions that V8 has optimized need less of the stack.
 test.skipIf(!Bun.which('node')).concurrent.each(Object.entries(sources))('the stack of a browser is large enough for nested %s', async (_, createSource) => {

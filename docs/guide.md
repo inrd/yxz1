@@ -11,7 +11,7 @@ out[0] = in[0] * 0.5;
 
 ## Statements
 
-A statement gives a value to an output channel, to a [variable](#variables), to a [zbuf](#zbufs) or to a [delay](#delays), or a condition to a [timer](#timers). It ends with a semicolon, which is required:
+A statement gives a value to an output channel, to a [variable](#variables), to a [zbuf](#zbufs) or to a [delay](#delays), or a condition to a [timer](#timers). It ends with a semicolon, which is required. A [loop](#loops) repeats other statements. Here are two statements:
 
 ```c
 out[0] = in[0];
@@ -134,7 +134,7 @@ const amount = createParam(0, 10, 1);
 out[0] = in[0] * (amount == 0 ? 1 : sin(amount) / amount);
 ```
 
-The two values are numbers. If the condition is a [constant expression](#constant-expressions), they can also be two [symbols](#symbols), two [objects](#objects) or two [lists](#lists). If it only compares symbols, the value that is not chosen is [left out](#symbols) of the patch.
+The two values are numbers. If the condition is a [constant expression](#constant-expressions), they can also be two [symbols](#symbols), two [objects](#objects) or two [lists](#lists). If it only compares symbols, or comes from the [counter of a loop](#the-counter), the value that is not chosen is [left out](#symbols) of the patch.
 
 ## Functions
 
@@ -599,7 +599,7 @@ out[0] = steep(in[0], cutoff);
 out[1] = steep(in[1], cutoff);
 ```
 
-Every call runs on every sample, also on the side of [`?` and `:`](#choosing-between-two-values) that is not chosen, and after `&&` and `||`. A filter or an envelope there goes on in the background, and is up to date once its side is chosen. A side that can never be chosen, because of the [symbols](#symbols) that the condition compares, is left out.
+Every call runs on every sample, also on the side of [`?` and `:`](#choosing-between-two-values) that is not chosen, and after `&&` and `||`. A filter or an envelope there goes on in the background, and is up to date once its side is chosen. A side that can never be chosen, because of the [symbols](#symbols) that the condition compares or the [pass of a loop](#the-counter) that it stands in, is left out.
 
 The maximum of a delay can come from an argument, as long as it is [fixed](#fixed-values) in each call:
 
@@ -640,7 +640,7 @@ The arguments and variables of a function exist only inside of it. They can have
 
 A function can call those declared above it, but never itself, not even through others or through a function that it is given.
 
-Functions that call others several times can make a patch very large with a few lines of code: if each of ten functions calls the one before it twice, the last one contains the first 512 times. From a certain size on, long after such a patch has become too heavy to play, the compiler reports an error.
+Functions that call others several times can make a patch very large with a few lines of code: if each of ten functions calls the one before it twice, the last one contains the first 512 times. From a certain size on, long after such a patch has become too heavy to play, the compiler reports an error. [Loops](#loops) with many passes can get there too.
 
 ## Objects
 
@@ -677,7 +677,7 @@ out[1] = in[0] * LEVELS.right.low + in[1] * LEVELS.right.high;
 
 - An object never changes. Its members keep the values that they had when it was created, and none can be added or assigned later. So it can only be declared with `const`, not with `let`.
 - It is not a number itself. To compute something or to assign an output, use its members.
-- A member can have any name except for `let`, `const`, `fn` and `return`, also one that is otherwise taken by the language, such as `min`.
+- A member can have any name except for `let`, `const`, `fn`, `return` and `for`, also one that is otherwise taken by the language, such as `min`.
 - A [zbuf](#zbufs), a [delay](#delays) or a [timer](#timers) cannot be a member, only a value that it reads.
 - Objects cost nothing while a patch plays. The compiler takes them apart, and the result is the same, down to the last digit, as with a variable for each member.
 
@@ -898,6 +898,139 @@ out[0] = sum / ratios.length * 0.3;
 - The index has to be a [constant expression](#constant-expressions). It cannot come from a param or a signal, so a list is not a table to play from. An index that the list does not have is an error.
 - Like an object, a list never changes: its items keep the values that they had when it was created, and none can be added, removed or assigned. It can only be declared with `const`, and costs nothing while a patch plays.
 - A list can be passed to a function and returned by one, and be an [option](#options) or a member of an object.
+- To do something with every item, go through the list with a [loop](#loops).
+
+## Loops
+
+A loop repeats statements. [`for`](reference.md#for) goes through the items of a [list](#lists), one after the other:
+
+```c
+// Four resonators, which ring at frequencies of their own.
+fn resonator(x, hz) {
+  const last = createZbuf();
+  const before = createZbuf();
+  const ring = 0.999;
+  const w = hzToRadians(hz);
+  const y = x * (1 - ring) * sin(w) + 2 * ring * cos(w) * last.read() - ring * ring * before.read();
+  before.write(last.read());
+  last.write(y);
+  return y;
+}
+
+const freqs = [220, 410, 660, 930];
+let sum = 0;
+for (const hz of freqs) {
+  sum += resonator(in[0], hz);
+}
+out[0] = sum / freqs.length;
+```
+
+The statements in the braces are the body of the loop. Each time they are repeated is a pass. In the first one, `hz` is 220, in the second one 410, and so on. All passes happen within the same sample, so after the loop, `sum` is complete.
+
+The other form counts, here through the index of each item:
+
+```c
+const freqs = [220, 410, 660, 930];
+const time = createZbuf();
+time.write(time.read() + 1);
+
+// Sine waves, each quieter than the one before.
+for (let i = 0; i < freqs.length; i++) {
+  out[0] += sin(hzToRadians(freqs[i]) * time.read()) * 0.2 / (i + 1);
+}
+```
+
+The header reads: start with `i` at 0, go on as long as `i` is less than the length, and add 1 after each pass. Loops can also count [down or in larger steps](reference.md#for).
+
+The compiler writes the body out, once for every pass. The result is the same as if you had done so yourself, down to the last digit. A loop therefore makes a patch shorter, but not faster: four passes take four times as long to compute as one.
+
+### Memory of a pass
+
+Each pass has its own [zbufs](#zbufs), [delays](#delays) and [timers](#timers), and keeps them from one sample to the next. They belong to the pass, whether they are created in the body or in a [function that it calls](#memory-of-a-function). That makes the four resonators above separate filters, side by side.
+
+When each pass goes on with the result of the one before it, the filters are in series instead:
+
+```c
+fn lowpass(x, cutoff) {
+  const last = createZbuf();
+  const y = lerp(last.read(), x, 1 - exp(-hzToRadians(cutoff)));
+  last.write(y);
+  return y;
+}
+
+// Four filters in a row, which turn down what is above the cutoff four times as steeply.
+const cutoff = createParam(50, 5000, 800, { mid: 500 });
+let y = in[0];
+for (let i = 0; i < 4; i++) y = lowpass(y, cutoff);
+out[0] = y;
+```
+
+A body that is a single statement needs no braces.
+
+What is declared in the body exists only there, and anew in each pass. To carry a value from one pass to the next, declare it with `let` above the loop, like `y` here. A zbuf cannot do this, because what is written to it arrives on the next sample. One that stands above the loop can be read in every pass, but not written, because only [one statement](reference.md#createzbuf) can do that, and several passes count as several statements.
+
+### The counter
+
+The counter of a loop, such as `i`, is a [constant expression](#constant-expressions). It can select a channel or an item, and set the length of a delay:
+
+```c
+// Echoes that alternate between left and right, each quieter than the one before.
+for (let i = 0; i < 4; i++) {
+  const line = createDelay(secToSamples(0.2 * (i + 1)));
+  line.write(in[0]);
+  out[wrap(i, 0, 2)] += line.read(secToSamples(0.2 * (i + 1))) * 0.5 / (i + 1);
+}
+```
+
+If a condition before `?` is known because of the counter, or of the length of a list, only the side that is chosen gets into the patch. What the other one could not do in this pass is no error. So the first pass can be an exception:
+
+```c
+const levels = [0.5, 0.3, 0.1];
+let difference = 0;
+for (let i = 0; i < levels.length; i++) {
+  // There is no item before the first one.
+  difference += i == 0 ? 0 : levels[i - 1] - levels[i];
+}
+out[0] = in[0] * difference;
+```
+
+### The number of passes
+
+How often a loop repeats has to be known while compiling. Where it starts and ends, and the list that it goes through, therefore cannot depend on a [param](#params) or a signal. To let a param decide how much is heard, repeat up to the maximum, and choose within the body:
+
+```c
+// Adds up to eight harmonics.
+const count = createParam(1, 8, 4, { step: 1 });
+const phase = createZbuf();
+phase.write(fract(phase.read() + hzToPhase(110)));
+for (let i = 1; i <= 8; i++) {
+  out[0] += i <= count ? sin(2 * pi * phase.read() * i) * 0.2 / i : 0;
+}
+```
+
+In a function, the number can come from an argument, if it is constant in each call:
+
+```c
+fn lowpass(x, cutoff) {
+  const last = createZbuf();
+  const y = lerp(last.read(), x, 1 - exp(-hzToRadians(cutoff)));
+  last.write(y);
+  return y;
+}
+
+fn steep(x, cutoff, count) {
+  let y = x;
+  for (let i = 0; i < count; i++) y = lowpass(y, cutoff);
+  return y;
+}
+
+out[0] = steep(in[0], 800, 2);
+out[1] = steep(in[1], 800, 6);
+```
+
+A loop can also have no passes at all, for example if a list is empty, and does nothing then.
+
+Loops can stand inside each other, and the numbers of their passes multiply. They count towards the [size of a patch](#functions-that-call-others), so an extremely long loop is an error.
 
 ## Envelopes
 
@@ -1005,7 +1138,7 @@ out[0] = in[0] * envelope(clock.read() < 0.5, 20, 600);
 
 ## Constant expressions
 
-A constant expression consists only of numbers, `pi`, comparisons of [symbols](#symbols), operators, parentheses, calls of [functions](#functions) and names declared with `const` whose own value is a constant expression. A member of an [object](#objects) and an item of a [list](#lists) count by their own value, whatever the others are, and the length of a list is always constant. What a function is called with has to be constant too. [Your own functions](#your-own-functions) count as well, under [a few conditions](reference.md#fn). The compiler computes it once, with the same result as if the patch did.
+A constant expression consists only of numbers, `pi`, comparisons of [symbols](#symbols), operators, parentheses, calls of [functions](#functions), [counters of loops](#the-counter) and names declared with `const` whose own value is a constant expression. A member of an [object](#objects) and an item of a [list](#lists) count by their own value, whatever the others are, and the length of a list is always constant. What a function is called with has to be constant too. [Your own functions](#your-own-functions) count as well, under [a few conditions](reference.md#fn). The compiler computes it once, with the same result as if the patch did.
 
 One is required where a value has to be known before the patch starts: for channels, for the values that [`createParam`](reference.md#createparam) takes and for the initial value of a zbuf. Here, they give the channels names:
 
@@ -1067,6 +1200,8 @@ The browser remembers this setting when you close or reload the page.
 The editor marks errors and warnings in the code while you type. Point at one to read it, or press F8 to go to the next one. Ctrl+Shift+M (Cmd+Shift+M on a Mac) lists them all.
 
 An error inside of a function is marked there, once, however often the function is called. Some things depend on what a call passes in, such as whether the maximum of a delay is [fixed](#fixed-values), whether an [object](#objects-as-arguments) has the members that the function reads, or whether a [function](#functions-as-values) takes as many values as it is called with. If that is wrong, the call is marked, and the message names the function and what does not work in it. If functions call each other, the mark is at the outermost call that could be the reason.
+
+An error inside of a [loop](#loops) is marked there as well, once for all passes. If it does not happen in the first pass, the message tells in which one, as in "This happens at i = 3".
 
 Compiling also lists them below the code, with their line and column. If a patch has errors, its previous version keeps playing. After [opening](#saved-patches) a patch with errors, there is none, so nothing plays until they are fixed. More can appear once the first ones are fixed.
 

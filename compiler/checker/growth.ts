@@ -1,0 +1,55 @@
+import { createError, type Diagnostic, type Span } from '../diagnostics'
+import type { Loop } from '../syntax'
+import type { Place } from './context'
+import { describeScope } from './messages'
+
+/**
+ * How much the calls of functions and the passes of loops can insert together: how many expressions
+ * are translated for them, also to check a function by itself, and how many locals a patch can have
+ * then. Both can multiply without end, so this keeps compiling fast, and the patch within what
+ * browsers accept.
+ */
+const maxInsertedExpressions = 100_000
+const maxInsertedLocals = 40_000
+
+const callReason = 'Each call inserts the whole body of the function, and of all functions that it calls in turn'
+const loopReason = 'Each pass inserts the whole body of the loop, and of all functions that it calls'
+
+export type GrowthChecker = ReturnType<typeof createGrowthChecker>
+
+/** Creates what keeps functions and loops from making a patch too large. Only the first problem is reported. */
+export function createGrowthChecker(diagnostics: Diagnostic[], current: Place) {
+  let isOver = false
+
+  /** Whether nothing more can be inserted. */
+  function isTooLarge(): boolean {
+    return isOver || current.insertedExpressions > maxInsertedExpressions || current.builder.locals.length > maxInsertedLocals
+  }
+
+  function report(message: string, span: Span): void {
+    if (!isOver) diagnostics.push(createError(message, span))
+    isOver = true
+  }
+
+  /** For a call that is nested too deeply. `recursionProblem` explains it if it would go on without end. */
+  function reportDepth(span: Span, recursionProblem: string | null): void {
+    report(recursionProblem ?? `The patch gets too large with this call. ${callReason}`, current.callSpan ?? span)
+  }
+
+  /** For a call that there is no space left for. */
+  function reportCallGrowth(span: Span): void {
+    // With passes done already, it is rather their number that is too large.
+    if (current.passes.some(({ index }) => index > 0)) return reportLoopGrowth()
+    report(`The patch gets too large with this call. ${callReason}`, current.callSpan ?? span)
+  }
+
+  /** For a loop that there is no space left for. The outermost one that has repeated anything is the most likely reason. */
+  function reportLoopGrowth(next?: Loop): void {
+    const pass = current.passes.find(({ index }) => index > 0)
+    const { scope, callSpan } = pass ?? current
+    if (callSpan) report(`The patch gets too large with this call, because of a loop in ${describeScope(scope)}. ${loopReason}`, callSpan)
+    else report(`The patch gets too large with this loop. ${loopReason}`, (pass?.loop ?? next!).headerSpan)
+  }
+
+  return { isTooLarge, reportDepth, reportCallGrowth, reportLoopGrowth }
+}

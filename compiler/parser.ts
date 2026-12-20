@@ -9,6 +9,7 @@ import type {
   Call,
   CallStatement,
   ComparisonOperator,
+  CountHeader,
   Declaration,
   DeclaredName,
   Expression,
@@ -16,6 +17,8 @@ import type {
   FunctionExpression,
   ItemExpression,
   ListExpression,
+  ListHeader,
+  Loop,
   Member,
   MemberDeclaration,
   MemberExpression,
@@ -24,6 +27,7 @@ import type {
   ObjectExpression,
   Option,
   OptionsArgument,
+  OrderOperator,
   Program,
   Reference,
   ResultCall,
@@ -37,8 +41,9 @@ import type {
  * Opening parentheses, brackets and braces and the dots of members count as operators, because they nest too.
  */
 const maxOperators = 1000
+const tooManyOperators = `Statement has more than ${maxOperators} operators, parentheses and brackets`
 
-/** As how many operators a function in braces counts for what it contains, because it nests about as deeply. */
+/** As how many operators a function in braces or a loop counts for what it contains, because it nests about as deeply. */
 const operatorsPerBody = 5
 
 /** As how many more operators the parentheses of a call, the braces of an object and the brackets of an index count for what they contain, for the same reason. */
@@ -61,6 +66,8 @@ const precedences: Record<BinaryOperator, number> = {
 }
 
 const comparisonOperators: ReadonlySet<string> = new Set<ComparisonOperator>(['<', '<=', '>', '>=', '==', '!='])
+
+const orderOperators: ReadonlySet<string> = new Set<OrderOperator>(['<', '<=', '>', '>='])
 
 /** The assignments that also compute something, with the operator that each applies. */
 const compoundAssignments = new Map<string, ArithmeticOperator>([
@@ -86,6 +93,15 @@ const misspelledAssignments = new Map([
 /** A likely way to write a comparison wrong, and the right one. The lexer splits it into two punctuators. */
 const misspelledComparisons = new Map<string, ComparisonOperator>([['=<', '<=']])
 
+const countExample = 'for (let i = 0; i < 4; i++)'
+const listExample = 'for (const x of list)'
+
+/** Statements of other languages that loops do not have, with what to say instead. */
+const loopHints = new Map([
+  ['break', 'There is no "break". A loop always goes through all of its passes'],
+  ['continue', 'There is no "continue". To leave something out in a pass, choose between two values, as in "i == 2 ? 0 : x"'],
+])
+
 /** Builds the syntax tree. Reports at most one error per statement. */
 export function parse(tokens: readonly Token[], diagnostics: Diagnostic[]): Program {
   return new Parser(tokens, diagnostics).parseProgram()
@@ -106,17 +122,21 @@ class Parser {
   private operators = 0
   /** How many operators the statements in the current body start with. */
   private outerOperators = 0
-  private isInBody = false
+  /** The innermost function or loop that the current statement is in. */
+  private body: 'function' | 'loop' | null = null
   /** The position of the outermost brace in the current statement that is not closed yet, apart from that of a body. */
   private outerBrace: number | null = null
   /** The position of the closing brace for that of each opening one that has one. */
   private readonly closingBraces: ReadonlyMap<number, number>
+  /** The position of the closing parenthesis of each loop that has one, by that of its keyword. */
+  private readonly headerEnds: ReadonlyMap<number, number>
 
   constructor(
     private readonly tokens: readonly Token[],
     private readonly diagnostics: Diagnostic[],
   ) {
-    this.closingBraces = matchBraces(tokens)
+    this.headerEnds = findHeaderEnds(tokens)
+    this.closingBraces = matchBraces(tokens, this.headerEnds)
   }
 
   parseProgram(): Program {
@@ -130,7 +150,8 @@ class Parser {
 
   private parseStatementInto(statements: Statement[]): void {
     try {
-      statements.push(this.parseStatement())
+      const statement = this.parseStatement()
+      if (statement) statements.push(statement)
     } catch (failure) {
       if (!(failure instanceof SyntaxFailure)) throw failure
       this.diagnostics.push(failure.diagnostic)
@@ -144,13 +165,17 @@ class Parser {
     if (this.diagnostics.length === 0) this.diagnostics.push(createError('This "}" closes nothing', span))
   }
 
-  private parseStatement(): Statement {
+  /** Null for a loop with an error in its header, which has been reported. */
+  private parseStatement(): Statement | null {
     this.operators = this.outerOperators
     this.outerBrace = null
     const { kind, text } = this.current
     if (kind === 'keyword' && (text === 'let' || text === 'const')) return this.parseDeclaration(text)
     if (kind === 'keyword' && text === 'fn') return this.parseFunction()
     if (kind === 'keyword' && text === 'return') return this.parseReturn()
+    if (kind === 'keyword' && text === 'for') return this.parseLoop()
+    const loopHint = loopHints.get(text)
+    if (loopHint && this.tokens[this.position + 1]?.text === ';') this.fail(loopHint, this.current.span)
     if (kind === 'name') return this.parseAssignmentOrCall()
     if (steps.has(text)) this.fail(`"${text}" has to come after what it changes, as in "i${text};"`, this.current.span)
     return this.failExpected('a statement')
@@ -185,7 +210,8 @@ class Parser {
     const start = this.advance().span
     if (this.current.kind !== 'name') this.failExpected('a name')
     const { text: name, span: nameSpan } = this.advance()
-    if (this.isInBody) this.fail(`A function inside another one has to be a value, as in "const ${name} = fn(x) { return x * 2; };"`, start)
+    const place = this.body === 'loop' ? 'a loop' : 'another one'
+    if (this.body) this.fail(`A function inside ${place} has to be a value, as in "const ${name} = fn(x) { return x * 2; };"`, start)
     const args = this.parseArgumentList()
     const isShort = this.isPunctuator('=>')
     const body = this.parseBody(name)
@@ -264,15 +290,15 @@ class Parser {
   private parseBlock(name: string | null): Block {
     const isClosed = this.closingBraces.has(this.position)
     const { span: opening } = this.expectPunctuator('{')
-    const { operators, outerOperators, isInBody, outerBrace } = this
+    const { operators, outerOperators, body, outerBrace } = this
     this.outerOperators = operators + operatorsPerBody
-    this.isInBody = true
+    this.body = 'function'
     const statements: Statement[] = []
     while (this.current.kind !== 'end' && !this.isPunctuator('}')) {
       if (!isClosed && (this.current.text === 'fn' || statements.at(-1)?.kind === 'return')) break
       this.parseStatementInto(statements)
     }
-    Object.assign(this, { operators, outerOperators, isInBody, outerBrace })
+    Object.assign(this, { operators, outerOperators, body, outerBrace })
     if (isClosed) return { statements, endSpan: this.advance().span }
     const end = this.previousEnd
     const endSpan = statements.at(-1)?.kind === 'return' ? { start: end, end } : opening
@@ -288,6 +314,134 @@ class Parser {
     const start = this.advance().span
     const value = this.parseValue()
     return { kind: 'return', value, span: this.spanFrom(start) }
+  }
+
+  /** Null if the header has an error. It has been reported then, and the body has been checked all the same. */
+  private parseLoop(): Loop | null {
+    const keyword = this.position
+    const { span: start } = this.advance()
+    if (this.outerOperators + operatorsPerBody > maxOperators) {
+      // So that the loops in this one are not taken for others after it.
+      for (let next = keyword; this.headerEnds.has(next); next = this.position) this.position = this.headerEnds.get(next)! + 1
+      this.fail(tooManyOperators, start)
+    }
+    const header = this.parseHeader(this.headerEnds.get(keyword))
+    const headerSpan = this.spanFrom(start)
+    const { outerOperators, body: outerBody } = this
+    this.outerOperators += operatorsPerBody
+    this.body = 'loop'
+    try {
+      const body = this.parseLoopBody()
+      return header && { kind: 'loop', header, body, headerSpan, span: this.spanFrom(start) }
+    } finally {
+      Object.assign(this, { outerOperators, body: outerBody })
+    }
+  }
+
+  /** What is in the parentheses of a loop, of which the closing one is at `end`. Without it, an error leaves the loop. */
+  private parseHeader(end: number | undefined): CountHeader | ListHeader | null {
+    try {
+      if (!this.isPunctuator('(')) this.failExpected(`"(" after "for", as in "${countExample}"`)
+      this.advanceOperator()
+      const header = this.parseHeaderParts()
+      this.expectPunctuator(')')
+      return header
+    } catch (failure) {
+      if (!(failure instanceof SyntaxFailure)) throw failure
+      if (end === undefined) {
+        this.skipHeader()
+        throw failure
+      }
+      this.diagnostics.push(failure.diagnostic)
+      this.position = end + 1
+      return null
+    }
+  }
+
+  private parseHeaderParts(): CountHeader | ListHeader {
+    const { text: keyword, span } = this.current
+    if (keyword !== 'let' && keyword !== 'const') this.failExpected(`"let" or "const", as in "${countExample}" or "${listExample}"`)
+    this.advance()
+    if (this.current.kind !== 'name') this.failExpected('a name')
+    const { text: name, span: nameSpan } = this.advance()
+    if (this.current.text === 'of') {
+      if (keyword === 'let') this.fail(`The items of a list cannot be changed, so "const" has to declare them, as in "for (const ${name} of list)"`, span)
+      this.advance()
+      return { kind: 'list', name, nameSpan, list: this.parseExpression() }
+    }
+    if (this.current.text === 'in') this.fail(`To go through a list, write "of", as in "for (const ${name} of list)"`, this.current.span)
+    if (!this.isPunctuator('=')) this.failExpected(keyword === 'let' ? '"="' : '"of"')
+    if (keyword === 'const') this.fail(`A loop that counts needs "let", as in "for (let ${name} = 0; ${name} < 4; ${name}++)"`, span)
+    this.advance()
+    const start = this.parseExpression()
+    this.expectPunctuator(';')
+    const { comparison, comparisonSpan, end } = this.parseCondition(name)
+    this.expectPunctuator(';')
+    return { kind: 'count', name, nameSpan, start, comparison, comparisonSpan, end, ...this.parseStep(name) }
+  }
+
+  /** The condition of a loop that counts, which can only compare the counter with its end. */
+  private parseCondition(name: string): Pick<CountHeader, 'comparison' | 'comparisonSpan' | 'end'> {
+    const problem = `The condition has to compare "${name}" with its end, using "<", "<=", ">" or ">=", as in "${name} < 4"`
+    if (this.current.text !== name) this.fail(problem, this.current.span)
+    this.advance()
+    const { text, span } = this.current
+    if (!isOrderOperator(text)) this.fail(problem, span)
+    this.advanceOperator()
+    const end = this.parseOperation(precedences[text] + 1)
+    if (isBinaryOperator(this.current.text) || this.isPunctuator('?')) this.fail(`${problem}. Nothing else can follow`, this.current.span)
+    return { comparison: text, comparisonSpan: span, end }
+  }
+
+  /** The last part of a loop that counts, which can only add a fixed step to the counter or subtract one. */
+  private parseStep(name: string): Pick<CountHeader, 'direction' | 'step'> {
+    const problem = `After the condition, "${name}" has to change by a fixed step, as in "${name}++", "${name}--", "${name} += 2" or "${name} -= 2"`
+    if (this.current.text !== name) this.fail(problem, this.current.span)
+    this.advance()
+    const { text, span } = this.current
+    const direction = steps.get(text) ?? compoundAssignments.get(text)
+    if (direction !== '+' && direction !== '-') this.fail(problem, span)
+    this.advanceOperator()
+    return { direction, step: steps.has(text) ? { kind: 'number', value: 1, span } : this.parseExpression() }
+  }
+
+  /**
+   * Skips what most likely belongs to a header without a closing parenthesis, so that its
+   * semicolons do not look like the ends of statements.
+   */
+  private skipHeader(): void {
+    for (let position = this.position; position < this.tokens.length; position++) {
+      const { kind, text } = this.tokens[position]!
+      // Without the opening parenthesis, the first one can still belong to the header.
+      if ((kind === 'keyword' && position > this.position) || text === '{' || text === '}') return
+      if (text !== ';') continue
+      const operator = this.tokens[position + 2]?.text ?? ''
+      if (this.tokens[position + 1]?.kind !== 'name' || (!orderOperators.has(operator) && !steps.has(operator))) return
+      this.position = position + 1
+    }
+  }
+
+  private parseLoopBody(): Statement[] {
+    if (!this.isPunctuator('{')) {
+      const problem = 'This loop has nothing to repeat. A statement or a block in braces has to follow'
+      if (this.isPunctuator(';')) this.fail(problem, this.current.span)
+      const end = this.previousEnd
+      // Most likely the statement after the loop, which is still being typed.
+      if (['', '}', 'fn', 'return'].includes(this.current.text)) throw new SyntaxFailure(createError(problem, { start: end, end }), true)
+      const statement = this.parseStatement()
+      return statement ? [statement] : []
+    }
+    const isClosed = this.closingBraces.has(this.position)
+    const { span: opening } = this.advance()
+    const statements: Statement[] = []
+    while (this.current.kind !== 'end' && !this.isPunctuator('}')) {
+      if (!isClosed && (this.current.text === 'fn' || this.current.text === 'return')) break
+      this.parseStatementInto(statements)
+    }
+    if (isClosed) this.advance()
+    else if (this.current.text === 'return') this.diagnostics.push(createError('A loop cannot contain "return". If the loop is meant to end before, its "}" is missing', this.current.span))
+    else this.diagnostics.push(createError('This loop has no "}" at its end', opening))
+    return statements
   }
 
   private parseAssignmentOrCall(): Assignment | CallStatement {
@@ -639,7 +793,7 @@ class Parser {
 
   private countOperator(span: Span): void {
     if (++this.operators > maxOperators) {
-      this.fail(`Statement has more than ${maxOperators} operators, parentheses and brackets`, span)
+      this.fail(tooManyOperators, span)
     }
   }
 
@@ -681,6 +835,7 @@ class Parser {
   private isStatementStart(): boolean {
     const { text } = this.current
     const next = this.tokens[this.position + 1]
+    if (text === 'for') return next?.text === '('
     return (text === 'return' && next?.text !== ';') || ((text === 'fn' || text === 'let' || text === 'const') && next?.kind === 'name')
   }
 }
@@ -690,8 +845,9 @@ type Dotted = MethodCall | MemberExpression | ItemExpression | ResultCall
 
 interface OpenBrace {
   position: number
-  /** Whether it starts the body of a function, and not a part of a statement. */
+  /** Whether it starts the body of a function or a loop, and not a part of a statement. */
   isBody: boolean
+  isLoop: boolean
   /** Whether the function has no name, so that the statement goes on after its body. */
   isInStatement: boolean
   /** Whether the current statement of the body is a `return`. */
@@ -701,9 +857,11 @@ interface OpenBrace {
 /**
  * Finds the closing brace of each opening one. While an object is being typed, its closing brace is
  * missing, and must not be taken from the body around it. So an object ends at the latest where the
- * next statement starts. The same goes for a function without a name, which ends after its `return`.
+ * next statement starts. The same goes for a function without a name, which ends after its `return`,
+ * and for a loop, which ends before one.
  */
-function matchBraces(tokens: readonly Token[]): Map<number, number> {
+function matchBraces(tokens: readonly Token[], headerEnds: ReadonlyMap<number, number>): Map<number, number> {
+  const bodiesOfLoops = new Set(Array.from(headerEnds.values(), (end) => end + 1))
   const closingBraces = new Map<number, number>()
   const open: OpenBrace[] = []
   const openBodies: OpenBrace[] = []
@@ -723,7 +881,8 @@ function matchBraces(tokens: readonly Token[]): Map<number, number> {
     if (text === 'fn') isUnnamed = next?.text === '('
     if (text === '{') {
       const isBody = !isBeforeObject(tokens[position - 1]) || (tokens[position - 1]?.text === '=>' && startsBlock(tokens, position))
-      const brace = { position, isBody, isInStatement: isBody && isUnnamed, isInReturn: false }
+      const isLoop = bodiesOfLoops.has(position)
+      const brace = { position, isBody, isLoop, isInStatement: isBody && !isLoop && isUnnamed, isInReturn: false }
       open.push(brace)
       if (isBody) openBodies.push(brace)
     }
@@ -734,6 +893,7 @@ function matchBraces(tokens: readonly Token[]): Map<number, number> {
     const isStatementStart = kind === 'keyword' && !(text === 'fn' && isUnnamed)
     if ((isStatementStart || text === ';') && !isInObject) {
       dropObjects()
+      if (text === 'return') while (open.at(-1)?.isLoop) close()
       const body = open.at(-1)
       // Nothing but the end of the body can follow a "return", so if something else does, that end is missing.
       const isEndMissing = body?.isInReturn && body.isInStatement && open.length > 1 && next?.text !== '}'
@@ -749,6 +909,20 @@ function matchBraces(tokens: readonly Token[]): Map<number, number> {
     }
   }
   return closingBraces
+}
+
+/** Finds the closing parenthesis of each loop, by the position of its keyword. */
+function findHeaderEnds(tokens: readonly Token[]): Map<number, number> {
+  const headerEnds = new Map<number, number>()
+  const open: number[] = []
+  for (const [position, { kind, text }] of tokens.entries()) {
+    if (kind !== 'punctuator') continue
+    if (text === '(') open.push(position)
+    if (text !== ')') continue
+    const keyword = (open.pop() ?? 0) - 1
+    if (tokens[keyword]?.text === 'for') headerEnds.set(keyword, position)
+  }
+  return headerEnds
 }
 
 /** Whether an opening brace after a token starts an object, as far as that can be told. */
@@ -786,6 +960,10 @@ function canHaveItems(expression: Expression): boolean {
 function getAssignmentProblem({ kind }: Dotted | Call): string {
   if (kind === 'member') return 'A member cannot be assigned, because an object never changes'
   return kind === 'item' ? 'An item of a list cannot be assigned, because a list never changes' : 'A call cannot be assigned'
+}
+
+function isOrderOperator(text: string): text is OrderOperator {
+  return orderOperators.has(text)
 }
 
 function isBinaryOperator(text: string): text is BinaryOperator {

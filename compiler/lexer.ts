@@ -8,7 +8,7 @@ export interface Token {
 }
 
 /** Names with a meaning in the syntax. */
-export const keywords: ReadonlySet<string> = new Set(['let', 'const', 'fn', 'return'])
+export const keywords: ReadonlySet<string> = new Set(['let', 'const', 'fn', 'return', 'for'])
 
 /**
  * Matches one token, or what is between two. No match goes past the end of a line,

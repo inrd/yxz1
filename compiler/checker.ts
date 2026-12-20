@@ -5,7 +5,9 @@ import { createConditionChecker } from './checker/conditions'
 import type { CodeChecker, Place } from './checker/context'
 import { findDeclaredNames } from './checker/declarations'
 import { createFunctionChecker } from './checker/functions'
+import { createGrowthChecker } from './checker/growth'
 import { createListChecker } from './checker/lists'
+import { createLoopChecker } from './checker/loops'
 import { createNameChecker } from './checker/names'
 import { createObjectChecker } from './checker/objects'
 import { operations } from './checker/operations'
@@ -25,7 +27,7 @@ import {
   type Variable,
 } from './checker/values'
 import { hasErrors, type Diagnostic } from './diagnostics'
-import { combine, createConstant, type IrExpression, type IrPatch } from './ir'
+import { combine, createConstant, createUnary, type IrExpression, type IrPatch } from './ir'
 import { curveExample, curveName } from './language-functions'
 import { creators, languageValues } from './language-names'
 import { PatchBuilder } from './patch-builder'
@@ -56,6 +58,7 @@ interface CheckedPatch {
 export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch {
   const patchScope: Scope = {
     parent: null,
+    isLoop: false,
     declaration: null,
     name: null,
     variables: new Map(),
@@ -64,6 +67,8 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
   const current: Place = {
     scope: patchScope,
     callSpan: null,
+    passes: [],
+    isLeftOut: false,
     builder: new PatchBuilder(),
     depth: 0,
     deepest: 0,
@@ -74,16 +79,18 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
   const tracker = createValueTracker(current, reporter)
   const names = createNameChecker(current, reporter)
   const code: CodeChecker = { checkValue, checkExpression, checkStatement }
-  const channels = createChannelChecker(current, reporter, code)
+  const channels = createChannelChecker(current, reporter, tracker, code)
   const objects = createObjectChecker(reporter, tracker, code)
   const lists = createListChecker(reporter, tracker, names, code)
   const conditions = createConditionChecker(current, reporter, tracker, code)
   const params = createParamChecker(reporter, tracker, objects, code)
   const stores = createStoreChecker(current, reporter, tracker, code)
-  const functions = createFunctionChecker(program, diagnostics, current, reporter, tracker, names, code)
+  const growth = createGrowthChecker(diagnostics, current)
+  const functions = createFunctionChecker(program, diagnostics, current, reporter, tracker, names, growth, code)
+  const loops = createLoopChecker(current, reporter, tracker, names, growth, code)
   const calls = createCallChecker(current, reporter, tracker, names, objects, stores, functions, code)
   const { report, reportMismatch } = reporter
-  const { findUnknown, requireNumber, createContent, combineConditions } = tracker
+  const { findUnknown, requireNumber, createContent, combineConditions, combinePassConstants } = tracker
   const { checkNewName, checkVariableRead, checkAssignedVariable } = names
   const { checkInputRead, checkOutputAssignment } = channels
   const { checkObject, checkMember, findMember } = objects
@@ -92,6 +99,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
   const { checkParam } = params
   const { checkZbuf, checkDelay, checkTimer, checkStoreRead } = stores
   const { createFunction, checkMisplacedReturn } = functions
+  const { checkLoop } = loops
   const { checkCall, checkMemberCall, checkCallStatement, checkReceiver, checkValueCall, checkArguments } = calls
 
   function checkDeclaration({ keyword, name, nameSpan, value }: Declaration): void {
@@ -124,7 +132,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
     name: string,
     value: Expression,
   ): Variable['content'] {
-    if (value.kind === 'call' && value.name === 'createParam' && !current.scope.declaration) return checkParam(name, value)
+    if (value.kind === 'call' && value.name === 'createParam' && !current.scope.declaration && !current.scope.isLoop) return checkParam(name, value)
     if (value.kind === 'call' && value.name === 'createZbuf') return checkZbuf(name, value)
     if (value.kind === 'call' && value.name === 'createDelay') return checkDelay(name, value)
     if (value.kind === 'call' && value.name === 'createTimer') return checkTimer(name, value)
@@ -181,7 +189,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
 
   /** Like `checkExpression`, but the value can also be something else than a number. */
   function checkValue(expression: Expression): Value | null {
-    if (current.callSpan) current.insertedExpressions++
+    if (current.callSpan || current.passes.length > 0) current.insertedExpressions++
     current.depth++
     if (current.depth > current.deepest) current.deepest = current.depth
     const value = translateExpression(expression)
@@ -224,7 +232,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
         return checkMember(expression)
       case 'negate': {
         const operand = checkExpression(expression.operand)
-        return operand && { kind: 'negate', type: 'sample', operand }
+        return operand && combinePassConstants(createUnary('negate', operand), operand)
       }
       case 'not': {
         const operand = checkExpression(expression.operand)
@@ -272,6 +280,8 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
         return checkFunction(statement)
       case 'return':
         return checkMisplacedReturn(statement)
+      case 'loop':
+        return checkLoop(statement)
       case 'assignment':
         return checkAssignment(statement)
       case 'callStatement':
@@ -281,7 +291,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
 
   program.statements.forEach(checkStatement)
   // Only without errors, because a variable can look unused just because of one.
-  if (!hasErrors(diagnostics)) diagnostics.push(...findUnusedNames(program, patchScope, functions.checkedFunctions))
+  if (!hasErrors(diagnostics)) diagnostics.push(...findUnusedNames(program, patchScope, functions.checkedFunctions, loops.checkedLoops))
   channels.finishOutputs()
   const { builder } = current
   return { ir: builder.build(channels.counts, params.infos.map(translateParam)), params: params.infos, delayNames: builder.delayNames }

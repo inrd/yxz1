@@ -1,6 +1,6 @@
 import { evaluateConstant, isFixed } from '../constants'
 import type { Span } from '../diagnostics'
-import type { IrExpression } from '../ir'
+import { createConstant, type IrExpression } from '../ir'
 import type { SimpleExpression } from '../patch-builder'
 import type { Declaration, Expression } from '../syntax'
 import type { Place } from './context'
@@ -24,6 +24,8 @@ export function createValueTracker(current: Place, { reportCreation, reportMisma
    * certain option. As a condition, they leave out the side that is not chosen.
    */
   const symbolConditions = new Set<IrExpression>()
+  /** Constants that differ between the passes of a loop, or come from the length of a list. As a condition, they leave out a side as well. */
+  const passConstants = new Set<IrExpression>()
   /** What reads the variables that can be assigned again. */
   const changing = new Set<IrExpression>()
 
@@ -139,16 +141,31 @@ export function createValueTracker(current: Place, { reportCreation, reportMisma
   function inherit<Expression extends IrExpression>(value: IrExpression, expression: Expression): Expression {
     if (isUndecided(value)) assumedFixed.add(expression)
     if (symbolConditions.has(value)) symbolConditions.add(expression)
+    if (passConstants.has(value)) passConstants.add(expression)
     return expression
   }
 
-  /** Marks what is computed from operands as a `symbolCondition` if all of them are. */
-  function combineConditions(result: IrExpression, ...operands: IrExpression[]): IrExpression {
-    if (operands.every((operand) => symbolConditions.has(operand))) symbolConditions.add(result)
+  /** The value of a counter, or the length of a list. */
+  function createPassConstant(value: number): IrExpression {
+    const constant = createConstant(value)
+    passConstants.add(constant)
+    return constant
+  }
+
+  /** Marks what is computed from operands as one of the `passConstants` if it is constant because of one. */
+  function combinePassConstants<Expression extends IrExpression>(result: Expression, ...operands: IrExpression[]): Expression {
+    if (operands.some((operand) => passConstants.has(operand)) && evaluateConstant(result) !== null) passConstants.add(result)
     return result
   }
 
+  /** Like `combinePassConstants`, and marks the result as a `symbolCondition` if all of the operands are. */
+  function combineConditions(result: IrExpression, ...operands: IrExpression[]): IrExpression {
+    if (operands.every((operand) => symbolConditions.has(operand))) symbolConditions.add(result)
+    return combinePassConstants(result, ...operands)
+  }
+
   return {
+    passConstants,
     symbolConditions,
     createUnknown,
     findUnknown,
@@ -162,6 +179,8 @@ export function createValueTracker(current: Place, { reportCreation, reportMisma
     createContent,
     shareValue,
     settleValue,
+    createPassConstant,
+    combinePassConstants,
     combineConditions,
   }
 }
