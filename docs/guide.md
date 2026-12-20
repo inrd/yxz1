@@ -229,6 +229,19 @@ When the patch is compiled again, a param keeps its value if there was one with 
 
 A change applies at once, without smoothing. Such a jump can be heard: changing a gain while a sound plays may crackle.
 
+### The travel of a knob
+
+Halfway along its travel, a knob stands at the center of its range. From 1 to 100 that is 50.5, and the way from 1 to 2, which doubles a level, only takes a hundredth of the travel. The [option](#options) `mid` puts another value in the middle, so that the low values get more room:
+
+```c
+const drive = createParam(1, 100, 10, { mid: 10 });
+out[0] = tanh(in[0] * drive) * 0.5;
+```
+
+The knob follows a smooth curve from the minimum over `mid` to the maximum. If the minimum is above 0, the square root of `minimum * maximum` in the middle, as here, makes equal turns multiply the value by equal factors. This suits frequencies and times as well. A `mid` above the center gives the high values more room instead.
+
+The curve only changes how the knob turns. The patch always reads the value that the field shows.
+
 ## Times
 
 A patch runs once per sample, so it measures time in samples. How long a sample takes depends on the [sample rate](reference.md#samplerate), which is not the same on every device. [Conversions](reference.md#conversions) such as [`msToSamples`](reference.md#mstosamples) let a patch use milliseconds or seconds instead, which last equally long at any sample rate:
@@ -347,7 +360,7 @@ After the input falls silent, feedback goes on with smaller and smaller values. 
 This filter lets low frequencies pass and turns down those above the cutoff:
 
 ```c
-const cutoff = createParam(20, 20000, 1000);
+const cutoff = createParam(20, 20000, 1000, { mid: 640 });
 const z = createZbuf();
 
 const w = hzToRadians(cutoff);
@@ -371,7 +384,7 @@ At the cutoff, the output is about 3 dB quieter than the input, and above it the
 This patch makes a sound of its own, a triangle wave with clipped peaks, without using the input:
 
 ```c
-const frequency = createParam(20, 2000, 220);
+const frequency = createParam(20, 2000, 220, { mid: 200 });
 const phase = createZbuf();
 
 const next = phase.read() + hzToPhase(frequency);
@@ -391,7 +404,7 @@ out[0] = clamp(triangle, -0.5, 0.5) * 0.3;
 With a phase that runs from 0 to 1 in the same way, [`sin`](reference.md#sin) makes the purest tone, which has no overtones:
 
 ```c
-const frequency = createParam(20, 2000, 220);
+const frequency = createParam(20, 2000, 220, { mid: 200 });
 const phase = createZbuf();
 phase.write(fract(phase.read() + hzToPhase(frequency)));
 out[0] = sin(2 * pi * phase.read()) * 0.3;
@@ -518,7 +531,7 @@ fn lowpass(x, cutoff) {
   return y;
 }
 
-const cutoff = createParam(50, 5000, 800);
+const cutoff = createParam(50, 5000, 800, { mid: 500 });
 out[0] = lowpass(in[0], cutoff);
 out[1] = lowpass(in[1], cutoff * 2);
 ```
@@ -544,7 +557,7 @@ fn steep(x, cutoff) {
   return lowpass(lowpass(x, cutoff), cutoff);
 }
 
-const cutoff = createParam(50, 5000, 800);
+const cutoff = createParam(50, 5000, 800, { mid: 500 });
 out[0] = steep(in[0], cutoff);
 out[1] = steep(in[1], cutoff);
 ```
@@ -605,7 +618,7 @@ fn split(x, cutoff) {
   return { low, high: x - low };
 }
 
-const cutoff = createParam(50, 5000, 800);
+const cutoff = createParam(50, 5000, 800, { mid: 500 });
 const bands = split(in[0], cutoff);
 out[0] = bands.low;
 out[1] = bands.high;
@@ -692,8 +705,8 @@ An envelope is a shape that a sound follows after each [trigger](#triggers), mos
 ```c
 // Turns the input into a series of plucked sounds.
 const rate = createParam(0.5, 8, 2);
-const attackMs = createParam(0, 100, 5);
-const decayMs = createParam(10, 1000, 300);
+const attackMs = createParam(0, 100, 5, { mid: 10 });
+const decayMs = createParam(10, 1000, 300, { mid: 100 });
 
 const clock = createZbuf();
 clock.write(fract(clock.read() + hzToPhase(rate)));
@@ -717,7 +730,7 @@ Many sounds fade by losing the same part of their level again and again, so that
 ```c
 // Turns the input into a series of sounds that ring out.
 const rate = createParam(0.5, 8, 2);
-const decayMs = createParam(10, 1000, 100);
+const decayMs = createParam(10, 1000, 100, { mid: 100 });
 
 const clock = createZbuf();
 clock.write(fract(clock.read() + hzToPhase(rate)));

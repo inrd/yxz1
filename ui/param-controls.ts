@@ -1,6 +1,7 @@
 import type { ParamInfo } from '../runtime/abi'
+import { getPosition } from '../runtime/params'
 import { setUpKnob } from './knob'
-import { parseEntry, roundPosition, type ParamValuesByName } from './param-values'
+import { parseEntry, turnTo, type ParamValuesByName } from './param-values'
 
 /**
  * Fills the container with a knob and a number field for each param, in place
@@ -27,26 +28,32 @@ export function showParamControls(
 }
 
 function createParamControl(param: ParamInfo, initial: number, onChange: (value: number) => void): HTMLElement {
-  const slider = createInput('range', param)
+  // Holds the position on the travel of the knob, not the value.
+  const slider = createInput('range', 0, 1)
   slider.id = `param-slider-${param.id}`
   const knob = document.createElement('span')
   knob.className = 'knob'
   knob.append(slider)
   const drawKnob = setUpKnob(slider)
-  const field = createInput('number', param)
+  const field = createInput('number', param.min, param.max)
   field.ariaLabel = `Value of ${param.name}`
   let value = initial
 
   function show(): void {
-    slider.value = String(value)
+    slider.value = String(getPosition(param, value))
     drawKnob()
+    showValue()
+  }
+
+  function showValue(): void {
     field.value = String(value)
+    slider.ariaValueText = field.value
   }
 
   slider.addEventListener('input', () => {
-    value = roundPosition(param, slider.valueAsNumber)
-    // Only the field, so that the knob stays where it is held.
-    field.value = String(value)
+    value = turnTo(param, slider.valueAsNumber)
+    // Not the knob, so that it stays where it is held.
+    showValue()
     onChange(value)
   })
   // Not on every key, because what is typed passes through other values on the way.
@@ -70,7 +77,7 @@ function createParamControl(param: ParamInfo, initial: number, onChange: (value:
   return control
 }
 
-function createInput(type: 'range' | 'number', { min, max }: ParamInfo): HTMLInputElement {
+function createInput(type: 'range' | 'number', min: number, max: number): HTMLInputElement {
   const input = document.createElement('input')
   input.type = type
   // Before the value, which a slider limits to its range.

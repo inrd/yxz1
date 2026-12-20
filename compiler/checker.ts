@@ -215,6 +215,17 @@ interface OptionInfo {
   isRequired: boolean
 }
 
+/** What `createParam` can take in braces after its other values. */
+const paramOptions: OptionInfo[] = [{ name: 'mid', isRequired: false }]
+
+/** The value of an option that has to be a constant number. */
+interface OptionValue {
+  value: number
+  span: Span
+}
+
+const noOptions: ReadonlyMap<string, OptionValue> = new Map()
+
 /** For a value that depends on the arguments of a function, when that is checked by itself. */
 const undecided = Symbol('undecided')
 
@@ -560,13 +571,15 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
 
   /** Null if there was an error. */
   function checkParam(name: string, { args, span }: Call): SimpleExpression | null {
-    const [min, max, initial] = args
-    if (!min || !max || !initial || args.length > 3) {
-      report(`"createParam" takes the minimum, the maximum and the default, as in "${creators.get('createParam')}"`, span)
-      args.forEach(checkExpression)
+    const [min, max, initial, options] = args
+    if (!min || !max || !initial || args.length > 4) {
+      const hint = args.length > 4 ? '. Options can follow in braces, as in "{ mid: 0.1 }"' : ''
+      report(`"createParam" takes the minimum, the maximum and the default, as in "${creators.get('createParam')}"${hint}`, span)
+      args.forEach(checkValue)
       return null
     }
-    const values = args.map((value) => checkCreatorValue('createParam', name, value))
+    const values = [min, max, initial].map((value) => checkCreatorValue('createParam', name, value))
+    const optionValues = options ? checkParamOptions(name, options) : noOptions
     if (!values.every((value) => typeof value === 'number')) return null
     const [minValue, maxValue, defaultValue] = values as [number, number, number]
     if (minValue >= maxValue) {
@@ -580,27 +593,54 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
       report(`The default of a param has to be from ${minValue} to ${maxValue}, not ${defaultValue}`, initial.span)
       return null
     }
+    if (!optionValues) return null
     const id = params.length
-    params.push({ id, name, min: minValue, max: maxValue, default: defaultValue })
+    const param: ParamInfo = { id, name, min: minValue, max: maxValue, default: defaultValue }
+    const mid = optionValues.get('mid')
+    if (mid) {
+      if (!(mid.value > minValue && mid.value < maxValue)) {
+        report(`The mid of a param has to be between its minimum and its maximum, so above ${minValue} and below ${maxValue}, not ${mid.value}`, mid.span)
+        return null
+      }
+      param.mid = mid.value
+    }
+    params.push(param)
     return { kind: 'param', type: 'sample', param: id }
+  }
+
+  /** The values of the options of a param that are given, and where. Null if there was an error. */
+  function checkParamOptions(name: string, expression: Expression): ReadonlyMap<string, OptionValue> | null {
+    const options = checkValue(expression)
+    if (!options || !checkOptions('createParam', paramOptions, options, expression) || options.kind !== 'object') return null
+    const values = new Map<string, OptionValue>()
+    for (const [option, member] of options.members) {
+      const memberExpression = findMemberExpression(expression, option)
+      const number = requireNumber(member, memberExpression)
+      const value = number && evaluateCreatorValue('createParam', name, number, memberExpression.span)
+      if (typeof value === 'number') values.set(option, { value, span: memberExpression.span })
+    }
+    return values.size === options.members.size ? values : null
   }
 
   /** A value that a creator takes, which has to be known before the patch starts. Null if there was an error. */
   function checkCreatorValue(creator: string, name: string, expression: Expression): number | typeof undecided | null {
     const checked = checkExpression(expression)
-    if (!checked) return null
+    return checked && evaluateCreatorValue(creator, name, checked, expression.span)
+  }
+
+  function evaluateCreatorValue(creator: string, name: string, checked: IrExpression, span: Span): number | typeof undecided | null {
     if (isUndecided(checked)) return undecided
     const value = evaluateConstant(checked)
     if (value === null) {
       reportCreation(
         name,
         `A value for "${creator}" has to be constant, so it cannot depend on inputs, params, zbufs, delays, timers, the sample rate or "let" variables`,
-        expression.span,
+        span,
       )
       return null
     }
     if (!Number.isFinite(value)) {
-      reportCreation(name, `A value for "${creator}" has to be finite, not ${value}`, expression.span)
+      reportCreation(name, `A value for "${creator}" has to be finite, not ${value}`, span)
       return null
     }
     return value
@@ -1248,6 +1288,12 @@ function describePath(expression: Expression): string | null {
     default:
       return null
   }
+}
+
+/** What gives a member of an object: its own expression if that is there in braces, otherwise one that reads it. */
+function findMemberExpression(object: Expression, name: string): Expression {
+  const member = object.kind === 'object' ? object.members.find((member) => member.name === name) : undefined
+  return member?.value ?? { kind: 'member', receiver: object, name, nameSpan: object.span, span: object.span }
 }
 
 /** The members that lead to a number in an object, as in ".filter.cutoff". Null if there is none at the start. */

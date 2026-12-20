@@ -35,7 +35,7 @@ export interface ChannelCounts {
 /**
  * A value that can be set from outside while the patch runs. All numbers are
  * finite, `min` is below `max` and `default` within them. Travels next to the
- * module too.
+ * module too. `params.ts` has the curve that `mid` stands for.
  */
 export interface ParamInfo {
   /** What `setParam` takes. Counted from 0 in the order of the source, so another patch may use it for another param. */
@@ -45,6 +45,11 @@ export interface ParamInfo {
   min: number
   max: number
   default: number
+  /**
+   * The value in the middle of the travel of a knob, between `min` and `max`. Without it, the knob is linear.
+   * Only for what shows the param: `setParam` always takes the value itself.
+   */
+  mid?: number
 }
 
 export const startStatus = {

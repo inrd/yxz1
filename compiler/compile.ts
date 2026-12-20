@@ -35,7 +35,8 @@ export function isSamePatch(a: CompiledPatch, b: CompiledPatch): boolean {
         param.name === other.name &&
         param.min === other.min &&
         param.max === other.max &&
-        param.default === other.default
+        param.default === other.default &&
+        param.mid === other.mid
       )
     })
   )

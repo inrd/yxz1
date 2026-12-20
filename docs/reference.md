@@ -530,7 +530,7 @@ Names that start with `create` stand for what happens once, when the patch start
 
 ### `createParam`
 
-`createParam(minimum, maximum, default)`
+`createParam(minimum, maximum, default, { mid })`
 
 Creates a [param](guide.md#params), a number that can be changed from outside while the patch plays.
 
@@ -542,7 +542,9 @@ out[0] = in[0] * gain;
 - The param takes the name of the variable, and reads as a number.
 - It has to be created outside of [functions](guide.md#what-a-function-can-use), which can read it.
 - It starts at the default and never leaves its range: a value below the minimum becomes the minimum, and one above the maximum becomes the maximum.
-- All three have to be finite [constant expressions](guide.md#constant-expressions). The minimum has to be less than the maximum, and the default has to lie within the range.
+- All values have to be finite [constant expressions](guide.md#constant-expressions). The minimum has to be less than the maximum, and the default has to lie within the range.
+- What is in braces are [options](guide.md#options), which can be left out:
+  - `mid` is the value in the [middle of the knob's travel](guide.md#the-travel-of-a-knob). It has to lie between the minimum and the maximum, and be neither of them. Without it, the knob is linear.
 
 ### `createZbuf`
 

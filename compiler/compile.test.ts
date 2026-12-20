@@ -928,6 +928,7 @@ describe('isSamePatch', () => {
     ['the name of a param', source.replaceAll('gain', 'level')],
     ['the range of a param', source.replace('0, 1,', '0, 2,')],
     ['the default of a param', source.replace('0.5', '0.25')],
+    ['the middle of a param', source.replace('0.5', '0.5, { mid: 0.1 }')],
     ['the number of params', `const other = createParam(0, 1, 0);\n${source}`],
   ])('is false if what changes is %s', (_, other) => {
     expect(compare(other)).toBe(false)

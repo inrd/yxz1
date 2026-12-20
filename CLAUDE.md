@@ -25,7 +25,7 @@ Chromium is the primary target.
 ## Layout
 
 - `compiler/`: lexer, parser, checker, IR and backends. No DOM or Web Audio, so it can be tested headlessly.
-- `runtime/`: math approximations and shared ABI definitions.
+- `runtime/`: math approximations, shared ABI definitions, and how controls map to the values of params.
 - `engine/`: AudioWorklet processor, module host, routing, ring buffers. The hand-written patches in `engine/patches/` are for tests only.
 - `ui/`: editor, scopes, sample library, patch manager.
 - `docs/`: the language documentation. `guide.md` explains ideas and `reference.md` has an entry for each name of the language. State each fact in one of them, and link to it from the other. The tests compile every code block and check that no entry is missing. The app shows both in a panel, rendered at build time by the plugin in `scripts/markdown.ts`.

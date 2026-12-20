@@ -700,7 +700,7 @@ describe('errors', () => {
     ['const a = createParam(createParam(0, 1, 0), 1, 0); out[0] = a;', 'error 1:23 [createParam(0, 1, 0)] "createParam" has to be the whole value of a declaration, as in "const gain = createParam(0, 1, 0.5);"'],
     ['const a = createParam(); out[0] = a;', 'error 1:11 [createParam()] "createParam" takes the minimum, the maximum and the default, as in "const gain = createParam(0, 1, 0.5);"'],
     ['const a = createParam(0, 1); out[0] = a;', 'error 1:11 [createParam(0, 1)] "createParam" takes the minimum, the maximum and the default, as in "const gain = createParam(0, 1, 0.5);"'],
-    ['const a = createParam(0, 1, 0, 1); out[0] = a;', 'error 1:11 [createParam(0, 1, 0, 1)] "createParam" takes the minimum, the maximum and the default, as in "const gain = createParam(0, 1, 0.5);"'],
+    ['const a = createParam(0, 1, 0, 1); out[0] = a;', 'error 1:32 [1] The options of "createParam" have to be in braces, as in "{ mid: 1 }"'],
     ['const a = createParam(0, 1, in[0]); out[0] = a;', 'error 1:29 [in[0]] A value for "createParam" has to be constant, so it cannot depend on inputs, params, zbufs, delays, timers, the sample rate or "let" variables'],
     ['let b = 1; const a = createParam(b, 2, 2); out[0] = a;', 'error 1:34 [b] A value for "createParam" has to be constant, so it cannot depend on inputs, params, zbufs, delays, timers, the sample rate or "let" variables'],
     ['const a = createParam(0, samplerate / 2, 0); out[0] = a;', 'error 1:26 [samplerate / 2] A value for "createParam" has to be constant, so it cannot depend on inputs, params, zbufs, delays, timers, the sample rate or "let" variables'],
