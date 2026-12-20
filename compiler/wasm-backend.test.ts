@@ -38,6 +38,13 @@ function createUnaryPatch(kind: IrUnaryOperation): IrPatch {
   return createPatch(1, [input(0), ...specialValues.map(constant)].map((operand) => unary(kind, operand)))
 }
 
+/** The input with a constant, then every pair of these special values. */
+function createBinaryPatch(kind: IrBinaryOperation): IrPatch {
+  const values = [0, -0, 1, Infinity, NaN].map(constant)
+  const pairs = values.flatMap((left) => values.map((right) => operation(kind, left, right)))
+  return createPatch(2, [operation(kind, input(0), input(1)), operation(kind, input(0), constant(0.5)), ...pairs])
+}
+
 const patches = {
   empty: createPatch(0, []),
   stereo: createPatch(2, [operation('multiply', input(0), constant(-0.3)), operation('multiply', input(1), input(0))]),
@@ -52,6 +59,8 @@ const patches = {
   absolute: createUnaryPatch('absolute'),
   squareRoot: createUnaryPatch('squareRoot'),
   floor: createUnaryPatch('floor'),
+  min: createBinaryPatch('min'),
+  max: createBinaryPatch('max'),
   flush: createPatch(1, [
     flush(input(0)),
     ...[1e-31, -1e-31, -0, 5e-324, 1e-30, -1e-30, 9.99e-31, Infinity, -Infinity, NaN].map((value) => flush(constant(value))),
@@ -132,6 +141,10 @@ describe.each(Object.entries(patches))('%s patch', (_, patch) => {
           return evaluate(expression.left, i) / evaluate(expression.right, i)
         case 'multiply':
           return evaluate(expression.left, i) * evaluate(expression.right, i)
+        case 'min':
+          return Math.min(evaluate(expression.left, i), evaluate(expression.right, i))
+        case 'max':
+          return Math.max(evaluate(expression.left, i), evaluate(expression.right, i))
       }
     }
     const instance = new WasmPatch(

@@ -21,6 +21,16 @@ test.each([
   ['divide', -1, 0, -Infinity],
   ['divide', 1, -0, -Infinity],
   ['divide', 0, 0, NaN],
+  ['min', 1, -2, -2],
+  ['min', 0, -0, -0],
+  ['min', -0, 0, -0],
+  ['min', NaN, 1, NaN],
+  ['min', -Infinity, NaN, NaN],
+  ['max', 1, -2, 1],
+  ['max', 0, -0, 0],
+  ['max', -0, 0, 0],
+  ['max', NaN, 1, NaN],
+  ['max', Infinity, NaN, NaN],
 ] as const)('evaluates %s of %d and %d', (kind, left, right, result) => {
   expect(evaluateConstant(operation(kind, constant(left), constant(right)))).toBe(result)
 })

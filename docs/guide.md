@@ -70,7 +70,7 @@ A statement can have up to 1000 operators, counting minus signs and pairs of par
 
 ## Functions
 
-A function computes a value from the one in its parentheses. [`abs`](reference.md#abs), [`sqrt`](reference.md#sqrt) and [`floor`](reference.md#floor) are available. A call is a value itself, so it can be a part of an expression, or stand inside another call:
+A function computes a value from those in its parentheses. [`abs`](reference.md#abs), [`sqrt`](reference.md#sqrt) and [`floor`](reference.md#floor) take one value, [`min`](reference.md#min) and [`max`](reference.md#max) two, separated by a comma. A call is a value itself, so it can be a part of an expression, or stand inside another call:
 
 ```c
 // The root of the input without its sign on the left, and the input rounded to steps of 0.1 on the right.
@@ -227,7 +227,7 @@ At the cutoff, the output is about 3 dB quieter than the input, and above it the
 
 ### A triangle oscillator
 
-This patch makes a sound of its own, without using the input:
+This patch makes a sound of its own, a triangle wave with clipped peaks, without using the input:
 
 ```c
 const frequency = createParam(20, 2000, 220);
@@ -237,12 +237,13 @@ const next = phase.read() + frequency / samplerate;
 phase.write(next - floor(next));
 
 const triangle = 1 - 4 * abs(phase.read() - 0.5);
-out[0] = triangle * 0.3;
+out[0] = max(-0.5, min(0.5, triangle)) * 0.3;
 ```
 
 - `phase` tells how much of the current period is over, from 0 to 1. Each sample, it moves on by `frequency / samplerate`, the part of a period that a sample takes.
 - `next - floor(next)` is what `next` has after the decimal point. It takes `phase` back to the start when a period is complete.
-- `abs(phase.read() - 0.5)` is the distance to the middle of the period, which falls from 0.5 to 0 and rises again. The rest of the line stretches it to the range from -1 to 1.
+- `abs(phase.read() - 0.5)` is the distance to the middle of the period, which falls from 0.5 to 0 and rises again. The rest of the line turns it into a wave from -1 to 1.
+- `max(-0.5, min(0.5, triangle))` cuts off what is above 0.5 or below -0.5.
 
 ## Constant expressions
 

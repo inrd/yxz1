@@ -200,13 +200,19 @@ test.each([
   expect(ir.body[0]!.value).toEqual({ kind, type: 'sample', operand: { kind: 'input', type: 'sample', channel: 0 } } as IrExpression)
 })
 
+test.each(['min', 'max'])('translates a call of %s to the IR', (name) => {
+  const { ir, diagnostics } = checkSource(`out[0] = ${name}(in[0], 2);`)
+  expect(diagnostics).toEqual([])
+  expect(ir.body[0]!.value).toMatchObject({ kind: name, type: 'sample', left: { kind: 'input', channel: 0 }, right: { value: 2 } })
+})
+
 test('treats a call with constant values as a constant expression', () => {
   const { ir, diagnostics } = checkSource(`
     const two = floor(abs(-2.5));
-    const a = createParam(-two, sqrt(9), abs(-1));
+    const a = createParam(-two, max(sqrt(9), two), abs(-1));
     const z = createZbuf(sqrt(two * 2));
     z.write(a);
-    out[floor(1.5)] = in[abs(-two)] + z.read();`)
+    out[min(floor(1.5), 7)] = in[abs(-two)] + z.read();`)
   expect(diagnostics).toEqual([])
   expect(ir.params).toEqual([{ id: 0, name: 'a', min: -2, max: 3, default: 1 }])
   expect(ir.states).toEqual([{ type: 'sample', initial: 2 }])
@@ -282,6 +288,17 @@ describe('errors', () => {
     ['out[0] = abs();', 'error 1:10 [abs()] "abs" takes one value, as in "abs(in[0])"'],
     ['out[0] = 1 + sqrt(1, 2);', 'error 1:14 [sqrt(1, 2)] "sqrt" takes one value, as in "sqrt(in[0])"'],
     ['const a = floor(1, 2); out[a] = a;', 'error 1:11 [floor(1, 2)] "floor" takes one value, as in "floor(in[0])"'],
+    ['out[0] = min(1);', 'error 1:10 [min(1)] "min" takes two values, as in "min(in[0], 0.5)"'],
+    ['out[0] = max();', 'error 1:10 [max()] "max" takes two values, as in "max(in[0], -0.5)"'],
+    ['out[0] = max(1, 2, 3);', 'error 1:10 [max(1, 2, 3)] "max" takes two values, as in "max(in[0], -0.5)"'],
+    ['out[0] = min;', 'error 1:10 [min] "min" has to be called, as in "min(in[0], 0.5)"'],
+    ['out[0] = max[0];', 'error 1:10 [max[0]] "max" has to be called, as in "max(in[0], -0.5)"'],
+    ['max(1, 2);', 'error 1:1 [max(1, 2)] "max" has no effect as a statement, only as a value, as in "out[0] = max(in[0], -0.5);"'],
+    ['const min = createParam(0, 1, 0);', 'error 1:7 [min] "min" is part of the language, so it cannot be declared'],
+    ['max = 1;', 'error 1:1 [max] "max" is part of the language, so it cannot be assigned'],
+    ['const a = createParam(0, min(1, 0 / 0), 0);', 'error 1:26 [min(1, 0 / 0)] A value for "createParam" has to be finite, not NaN'],
+    ['out[max(0, in[0])] = 1;', 'error 1:5 [max(0, in[0])] A channel has to be constant, so it cannot depend on inputs, params, zbufs, "samplerate" or "let" variables'],
+    ['out[0] = min(a, 1);', 'error 1:14 [a] Unknown name "a"'],
     ['out[0] = abs;', 'error 1:10 [abs] "abs" has to be called, as in "abs(in[0])"'],
     ['out[0] = 2 * abs[0];', 'error 1:14 [abs[0]] "abs" has to be called, as in "abs(in[0])"'],
     ['abs(1);', 'error 1:1 [abs(1)] "abs" has no effect as a statement, only as a value, as in "out[0] = abs(in[0]);"'],

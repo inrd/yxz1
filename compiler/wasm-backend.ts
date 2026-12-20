@@ -204,6 +204,8 @@ function generateExpression(expression: IrExpression, globals: Globals, code: nu
     case 'subtract':
     case 'multiply':
     case 'divide':
+    case 'min':
+    case 'max':
       generateExpression(expression.left, globals, code)
       generateExpression(expression.right, globals, code)
       code.push(type[expression.kind])

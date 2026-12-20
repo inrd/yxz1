@@ -142,6 +142,32 @@ out[0] = floor(in[0] * 10) / 10;
 - Negative numbers are rounded down as well, away from 0: `floor(-1.5)` is `-2`.
 - If `x` is not negative, `x - floor(x)` is its fraction, at least 0 and below 1. This keeps the phase of an [oscillator](guide.md#a-triangle-oscillator) in its range.
 
+### `min`
+
+`min(a, b)`
+
+The lesser of `a` and `b`. As an upper limit, it keeps a value from getting greater.
+
+```c
+// Cuts off the upper peaks of the input.
+out[0] = min(in[0], 0.5);
+```
+
+- If `a` or `b` is NaN, so is the result. A limit therefore does not hide a mistake, which still [mutes the sound](guide.md#loud-output).
+
+### `max`
+
+`max(a, b)`
+
+The greater of `a` and `b`. As a lower limit, it keeps a value from getting less.
+
+```c
+// Cuts off the peaks of the input on both sides.
+out[0] = max(-0.5, min(0.5, in[0]));
+```
+
+- NaN is passed on as by [`min`](#min).
+
 ## Creators
 
 Names that start with `create` stand for what happens once, when the patch starts, and not on every sample. They can only be the whole value of a `const` or `let`, not a part of an expression. What they create cannot be assigned again, not even if it is declared with `let`.

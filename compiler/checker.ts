@@ -1,7 +1,7 @@
 import type { ParamInfo } from '../runtime/abi'
 import { evaluateConstant } from './constants'
 import { createError, createWarning, hasErrors, type Diagnostic, type Span } from './diagnostics'
-import type { IrExpression, IrPatch, IrState, IrStatement, IrType, IrUnaryOperation } from './ir'
+import type { IrBinaryOperation, IrExpression, IrPatch, IrState, IrStatement, IrType, IrUnaryOperation } from './ir'
 import type { Assignment, Call, Declaration, Expression, MethodCall, Program, Reference, Statement } from './syntax'
 
 /** As many as Web Audio guarantees for a connection. */
@@ -22,7 +22,7 @@ const languageValues = new Map<string, IrExpression>([
 /** What computes a value from others. */
 interface LanguageFunction {
   /** How many values it takes. */
-  count: 1
+  count: 1 | 2
   example: string
   /** Translates a call with that many values. */
   translate: (values: IrExpression[]) => IrExpression
@@ -32,6 +32,8 @@ const languageFunctions = new Map<string, LanguageFunction>([
   ['abs', createUnaryFunction('absolute', 'abs(in[0])')],
   ['sqrt', createUnaryFunction('squareRoot', 'sqrt(in[0])')],
   ['floor', createUnaryFunction('floor', 'floor(in[0])')],
+  ['min', createBinaryFunction('min', 'min(in[0], 0.5)')],
+  ['max', createBinaryFunction('max', 'max(in[0], -0.5)')],
 ])
 
 /** What creates something when the patch starts, with an example of each. */
@@ -314,7 +316,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): IrPatch {
   /** Null if there was an error. */
   function checkFunctionCall({ name, args, span }: Call, { count, example, translate }: LanguageFunction): IrExpression | null {
     const hasRightCount = args.length === count
-    if (!hasRightCount) report(`"${name}" takes one value, as in "${example}"`, span)
+    if (!hasRightCount) report(`"${name}" takes ${count === 1 ? 'one value' : 'two values'}, as in "${example}"`, span)
     const values = args.map(checkExpression)
     return hasRightCount && values.every((value) => value !== null) ? translate(values) : null
   }
@@ -473,6 +475,10 @@ export function check(program: Program, diagnostics: Diagnostic[]): IrPatch {
 
 function createUnaryFunction(kind: IrUnaryOperation, example: string): LanguageFunction {
   return { count: 1, example, translate: ([operand]) => ({ kind, type: 'sample', operand: operand! }) }
+}
+
+function createBinaryFunction(kind: IrBinaryOperation, example: string): LanguageFunction {
+  return { count: 2, example, translate: ([left, right]) => ({ kind, type: 'sample', left: left!, right: right! }) }
 }
 
 const silence: IrExpression = { kind: 'constant', type: 'sample', value: 0 }

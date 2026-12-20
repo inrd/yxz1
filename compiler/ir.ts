@@ -67,5 +67,17 @@ export type IrUnaryOperation =
   /** Rounds down, towards negative infinity. Infinities and -0 stay as they are. */
   | 'floor'
 
-/** IEEE arithmetic: dividing by zero gives an infinity or NaN. */
-export type IrBinaryOperation = 'add' | 'subtract' | 'multiply' | 'divide'
+export type IrBinaryOperation =
+  /** IEEE arithmetic: dividing by zero gives an infinity or NaN. */
+  | 'add'
+  | 'subtract'
+  | 'multiply'
+  | 'divide'
+  /**
+   * The lesser and the greater operand. NaN if either of them is NaN, so that
+   * mistakes reach the output protection, and -0 is less than 0. `f64.min` and
+   * `f64.max` do this. `fmin` and `fmax` of C do not: they ignore a NaN next to
+   * a number, and can return either zero.
+   */
+  | 'min'
+  | 'max'

@@ -81,6 +81,24 @@ describe('a compiled patch', () => {
     ])
   })
 
+  test('computes min and max, passing NaN on', () => {
+    expect(run('out[0] = min(in[0], in[1]); out[1] = max(-0.5, min(0.5, in[0])) * 0.3;')).toEqual([
+      Array.from(left, (sample, i) => Math.min(sample, right[i]!)),
+      Array.from(left, (sample) => Math.max(-0.5, Math.min(0.5, sample)) * 0.3),
+    ])
+    expect(run('out[0] = min(0 / 0, in[0]); out[1] = max(in[0], 0 / 0); out[2] = max(-1, min(1, sqrt(-1)));')).toEqual([
+      constant(NaN),
+      constant(NaN),
+      constant(NaN),
+    ])
+    expect(run('out[0] = min(0, -0); out[1] = max(-0, 0); out[2] = min(1 / 0, 2); out[3] = max(1 / 0, 2);')).toEqual([
+      constant(-0),
+      constant(0),
+      constant(2),
+      constant(Infinity),
+    ])
+  })
+
   test('recomputes variables on every sample', () => {
     expect(run('let a = in[0] * 2;\nlet b = a + 1;\na = a * b;\nout[0] = a;\na = 0;\nout[1] = b - a;')).toEqual([
       Array.from(left, (sample) => sample * 2 * (sample * 2 + 1)),
@@ -99,6 +117,9 @@ describe('a compiled patch', () => {
     const expressions = ['-0', '1 / -0', '0 / 0', '0.1 + 0.2', '1 / 3 * 3 - 1', '-1 * 0', '1e308 * 10', '5e-324 / 2']
     for (const name of ['abs', 'sqrt', 'floor']) {
       for (const value of ['2.5', '-2.5', '-0', '1 / 0', '-1 / 0', '0 / 0']) expressions.push(`${name}(${value})`)
+    }
+    for (const name of ['min', 'max']) {
+      for (const values of ['1, 2', '0, -0', '-0, 0', '0 / 0, 1', '1, 0 / 0', '1 / 0, -1 / 0']) expressions.push(`${name}(${values})`)
     }
     for (const expression of expressions) {
       const computed = run(`out[0] = ${expression};`)
@@ -475,6 +496,26 @@ describe('a zbuf', () => {
   })
 })
 
+test('a triangle oscillator with clipped peaks gives what a direct computation does', () => {
+  const source = `
+    const frequency = createParam(20, 2000, 220);
+    const phase = createZbuf();
+
+    const next = phase.read() + frequency / samplerate;
+    phase.write(next - floor(next));
+
+    const triangle = 1 - 4 * abs(phase.read() - 0.5);
+    out[0] = max(-0.5, min(0.5, triangle)) * 0.3;`
+  let phase = 0
+  const expected = Array.from({ length: blockSize }, () => {
+    const triangle = 1 - 4 * Math.abs(phase - 0.5)
+    phase = (phase + 220 / 8000) % 1
+    return Math.max(-0.5, Math.min(0.5, triangle)) * 0.3
+  })
+  expect(run(source, 8000)).toEqual([expected])
+  expect([Math.min(...expected), Math.max(...expected)]).toEqual([-0.15, 0.15])
+})
+
 test('a warning does not keep a patch from compiling', () => {
   const source = 'let a = 1;\nout[0] = 1;'
   const { patch, diagnostics } = compile(source)
@@ -528,7 +569,7 @@ describe('errors', () => {
   })
 
   test('never throw, whatever the source', () => {
-    const pieces = ['out', 'in', '[', ']', '0', '31', '1e999', '=', '*', '+', '-', '/', '(', ')', ',', 'let', 'const', 'a', 'pi', 'samplerate', 'createParam', 'createParam(0, 1, 0)', 'createZbuf', 'createZbuf()', 'createZbuf(1)', 'abs', 'abs(', 'floor(1.5)', '.', 'a.read()', 'a.write(', ';', '\n', '//', '\ud800', '🎵', ' ']
+    const pieces = ['out', 'in', '[', ']', '0', '31', '1e999', '=', '*', '+', '-', '/', '(', ')', ',', 'let', 'const', 'a', 'pi', 'samplerate', 'createParam', 'createParam(0, 1, 0)', 'createZbuf', 'createZbuf()', 'createZbuf(1)', 'abs', 'abs(', 'floor(1.5)', 'min(', 'max(1, 2)', '.', 'a.read()', 'a.write(', ';', '\n', '//', '\ud800', '🎵', ' ']
     let seed = 1
     for (let i = 0; i < 20000; i++) {
       let source = ''
