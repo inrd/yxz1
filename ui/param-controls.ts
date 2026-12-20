@@ -1,11 +1,11 @@
 import type { ParamInfo } from '../runtime/abi'
 import { getPosition } from '../runtime/params'
 import { setUpKnob } from './knob'
-import { parseEntry, turnTo, type ParamValuesByName } from './param-values'
+import { moveByKey, parseEntry, turnTo, type ParamValuesByName } from './param-values'
 
 /**
  * Fills the container with a knob and a number field for each param, in place
- * of what it held, or with a note if there are none. `onChange` gets every value the user sets, always within the range.
+ * of what it held, or with a note if there are none. `onChange` gets every value the user sets, always within the range and on a step.
  */
 export function showParamControls(
   container: HTMLElement,
@@ -51,11 +51,14 @@ function createParamControl(param: ParamInfo, initial: number, onChange: (value:
   }
 
   slider.addEventListener('input', () => {
+    const previous = value
     value = turnTo(param, slider.valueAsNumber)
-    // Not the knob, so that it stays where it is held.
-    showValue()
-    onChange(value)
+    // Without steps not the knob, so that it stays where it is held.
+    if (param.step === undefined) showValue()
+    else show()
+    if (value !== previous) onChange(value)
   })
+  slider.addEventListener('keydown', (event) => handleKey(event, value))
   // Not on every key, because what is typed passes through other values on the way.
   field.addEventListener('change', () => {
     const entry = parseEntry(param, field.value)
@@ -64,6 +67,20 @@ function createParamControl(param: ParamInfo, initial: number, onChange: (value:
     show()
     if (entry !== null) onChange(value)
   })
+  field.addEventListener('keydown', (event) => {
+    // The others move the cursor.
+    if (event.key === 'ArrowUp' || event.key === 'ArrowDown') handleKey(event, parseEntry(param, field.value) ?? value)
+  })
+
+  function handleKey(event: KeyboardEvent, from: number): void {
+    const next = event.altKey || event.ctrlKey || event.metaKey ? null : moveByKey(param, from, event.key)
+    if (next === null) return
+    event.preventDefault()
+    const previous = value
+    value = next
+    show()
+    if (value !== previous) onChange(value)
+  }
 
   show()
   const label = document.createElement('label')

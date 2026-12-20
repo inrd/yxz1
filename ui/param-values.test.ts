@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import type { ParamInfo } from '../runtime/abi'
 import { getPosition } from '../runtime/params'
-import { carryOver, parseEntry, roundValue, turnTo } from './param-values'
+import { carryOver, moveByKey, parseEntry, roundValue, turnTo } from './param-values'
 
 const param = (name: string, min: number, max: number, initial: number, id = 0): ParamInfo => ({
   id,
@@ -29,6 +29,19 @@ describe('carryOver', () => {
     expect(entries([param('a', 0, 1, 0.5), param('b', 5, 6, 5.5, 1)], [['a', 4], ['b', 4]])).toEqual([['a', 1], ['b', 5]])
   })
 
+  test('moves values to the nearest step of the new range', () => {
+    const carry = (param: ParamInfo, value: number) => entries([param], [['a', value]])[0]![1]
+    const voices = { ...param('a', 1, 8, 4), step: 1 }
+    expect([0, 1, 2.4, 2.6, 7.7, 9].map((value) => carry(voices, value))).toEqual([1, 1, 2, 3, 8, 8])
+    expect(carry({ ...param('a', -0.3, 0.6, 0), step: 0.1 }, 0.1234)).toBe(0.1)
+    // From a minimum that moved, the steps are other ones too.
+    expect(carry({ ...param('a', 0.5, 8.5, 0.5), step: 1 }, 3)).toBe(3.5)
+  })
+
+  test('gives the default with a step as it is', () => {
+    expect(entries([{ ...param('a', 0, 1, 0.1 + 0.2), step: 0.1 }], [])).toEqual([['a', 0.1 + 0.2]])
+  })
+
   test('keeps values that only get another curve', () => {
     expect(entries([{ ...param('a', 20, 20000, 800), mid: 640 }], [['a', 1234.5678]])).toEqual([['a', 1234.5678]])
   })
@@ -50,6 +63,17 @@ test.each([
   ['-', null],
 ])('reads the entry %j as %p', (entry, value) => {
   expect(parseEntry(param('a', -1, 2, 0), entry)).toBe(value)
+})
+
+test.each([
+  ['3', 3],
+  ['3.4', 3],
+  ['3.5', 4],
+  ['-2', 1],
+  ['1e9', 8],
+  ['', null],
+])('reads the entry %j with a step of 1 as %p', (entry, value) => {
+  expect(parseEntry({ ...param('a', 1, 8, 4), step: 1 }, entry)).toBe(value)
 })
 
 test.each([
@@ -115,5 +139,44 @@ describe('turnTo', () => {
       expect(turnTo(curved, getPosition(curved, value))).toBe(value)
       previous = value
     }
+  })
+})
+
+describe('a knob with steps', () => {
+  const voices = { ...param('voices', 1, 8, 4), step: 1 }
+
+  test('goes to the nearest one', () => {
+    expect([0, 0.07, 0.08, 0.5, 0.64, 0.65, 1].map((position) => turnTo(voices, position))).toEqual([1, 1, 2, 5, 5, 6, 8])
+  })
+
+  test('finds its place on a curve first', () => {
+    const cutoff = { ...param('cutoff', 20, 20000, 800), mid: 640, step: 10 }
+    expect([0, 0.1, 0.25, 0.5, 0.75, 1].map((position) => turnTo(cutoff, position))).toEqual([20, 40, 110, 640, 3580, 20000])
+    for (let value = 20; value <= 20000; value += 10) expect(turnTo(cutoff, getPosition(cutoff, value))).toBe(value)
+  })
+
+  test.each([
+    ['ArrowUp', [2, 5, 8]],
+    ['ArrowRight', [2, 5, 8]],
+    ['ArrowDown', [1, 3, 7]],
+    ['ArrowLeft', [1, 3, 7]],
+    // A tenth of the travel is less than a step.
+    ['PageUp', [2, 5, 8]],
+    ['PageDown', [1, 3, 7]],
+    ['Home', [null, null, null]],
+    ['a', [null, null, null]],
+  ])('moves by a step with %s', (key, values) => {
+    expect([1, 4, 8].map((value) => moveByKey(voices, value, key))).toEqual(values)
+  })
+
+  test('moves along the travel with the page keys', () => {
+    const percent = { ...param('a', 0, 100, 50), step: 1 }
+    expect([moveByKey(percent, 50, 'PageUp'), moveByKey(percent, 50, 'PageDown'), moveByKey(percent, 95, 'PageUp')]).toEqual([60, 40, 100])
+    const curved = { ...percent, mid: 10 }
+    expect([moveByKey(curved, 10, 'PageUp'), moveByKey(curved, 10, 'PageDown')]).toEqual([16, 6])
+  })
+
+  test('leaves the keys to the slider without steps', () => {
+    expect(moveByKey(param('a', 0, 1, 0), 0.5, 'ArrowUp')).toBeNull()
   })
 })

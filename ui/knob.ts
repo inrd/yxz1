@@ -14,7 +14,7 @@ export function setUpKnob(input: HTMLInputElement): () => void {
   const knob = input.parentElement!
   const min = Number(input.min)
   const max = Number(input.max)
-  /** From 0 to 1. Kept during a drag, because the input rounds its value to its step. */
+  /** From 0 to 1. Kept during a drag, because the input can round its value, or be set to another by what listens to it. */
   let position = 0
   let lastY = 0
 

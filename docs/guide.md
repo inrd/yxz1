@@ -242,6 +242,20 @@ The knob follows a smooth curve from the minimum over `mid` to the maximum. If t
 
 The curve only changes how the knob turns. The patch always reads the value that the field shows.
 
+### Steps
+
+Some values only make sense in steps, like a number of semitones or of repeats. The option `step` sets the distance between them:
+
+```c
+// Reduces the resolution of the input to a few levels.
+const levels = createParam(1, 16, 4, { step: 1 });
+out[0] = floor(in[0] * levels + 0.5) / levels;
+```
+
+The knob then goes from step to step, and the arrow keys move it by one. A value that is typed goes to the nearest step, and so does one that the param keeps from the previous patch. The patch can therefore rely on it: with steps of 1 from 1, `levels` is always a whole number, and `levels == 4` holds when the field shows 4.
+
+`step` and `mid` can be used together, as in `{ mid: 640, step: 10 }`.
+
 ## Times
 
 A patch runs once per sample, so it measures time in samples. How long a sample takes depends on the [sample rate](reference.md#samplerate), which is not the same on every device. [Conversions](reference.md#conversions) such as [`msToSamples`](reference.md#mstosamples) let a patch use milliseconds or seconds instead, which last equally long at any sample rate:
@@ -274,7 +288,7 @@ Loudness and pitch are heard in ratios: twice the level is always the same step 
 
 ```c
 // A sine wave with its pitch in semitones and its level in decibels.
-const note = createParam(24, 96, 57);
+const note = createParam(24, 96, 57, { step: 1 });
 const db = createParam(-60, 0, -12);
 const phase = createZbuf();
 phase.write(fract(phase.read() + hzToPhase(440 * pow(2, (note - 69) / 12))));

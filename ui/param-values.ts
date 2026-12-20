@@ -1,26 +1,52 @@
 import type { ParamInfo } from '../runtime/abi'
-import { getSlope, getValueAt, limitToRange } from '../runtime/params'
+import { getPosition, getSlope, getValueAt, limitToRange, limitValue, moveBySteps } from '../runtime/params'
 
 /** The values of a patch's params, by name. */
 export type ParamValuesByName = ReadonlyMap<string, number>
 
 /**
  * The values that a new patch starts with. A param keeps the value that one with
- * the same name had before, limited to its range, or else has its default.
+ * the same name had before, limited to its range and its steps, or else has its default.
  */
 export function carryOver(params: readonly ParamInfo[], previous: ParamValuesByName): Map<string, number> {
-  return new Map(params.map((param) => [param.name, limitToRange(param, previous.get(param.name) ?? param.default)]))
+  return new Map(params.map((param) => [param.name, limitValue(param, previous.get(param.name) ?? param.default)]))
 }
 
 /** The value that an entry stands for. Null if it is not a number, as when the field is empty. */
 export function parseEntry(param: ParamInfo, entry: string): number | null {
   const value = Number(entry)
-  return entry.trim() === '' || Number.isNaN(value) ? null : limitToRange(param, value)
+  return entry.trim() === '' || Number.isNaN(value) ? null : limitValue(param, value)
 }
 
 /** The value for a position of the knob from 0 to 1. */
 export function turnTo(param: ParamInfo, position: number): number {
-  return roundValue(param, getValueAt(param, position))
+  const value = getValueAt(param, position)
+  return param.step === undefined ? roundValue(param, value) : limitValue(param, value)
+}
+
+/** What the keys of a slider do, as it moves by a small or a large amount. */
+const keyMoves: Partial<Record<string, { direction: 1 | -1; isLarge: boolean }>> = {
+  ArrowUp: { direction: 1, isLarge: false },
+  ArrowRight: { direction: 1, isLarge: false },
+  PageUp: { direction: 1, isLarge: true },
+  ArrowDown: { direction: -1, isLarge: false },
+  ArrowLeft: { direction: -1, isLarge: false },
+  PageDown: { direction: -1, isLarge: true },
+}
+
+/**
+ * The value that a key leads to: the next step, or for the large moves what is nearest to a tenth
+ * of the travel away, as with any slider. Null if the slider handles the key itself, which it does
+ * with all of them if the param has no steps.
+ */
+export function moveByKey(param: ParamInfo, value: number, key: string): number | null {
+  const move = keyMoves[key]
+  if (!move || param.step === undefined) return null
+  const { direction, isLarge } = move
+  const next = moveBySteps(param, value, direction)
+  if (!isLarge) return next
+  const far = turnTo(param, getPosition(param, value) + direction * 0.1)
+  return direction > 0 ? Math.max(next, far) : Math.min(next, far)
 }
 
 /**

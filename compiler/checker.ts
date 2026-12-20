@@ -1,4 +1,5 @@
 import { maxDelaySamples, type ParamInfo } from '../runtime/abi'
+import { countSteps, getStepValue, isOnStep } from '../runtime/params'
 import { evaluateConstant, isFixed } from './constants'
 import { createError, createWarning, hasErrors, type Diagnostic, type Span } from './diagnostics'
 import {
@@ -216,7 +217,10 @@ interface OptionInfo {
 }
 
 /** What `createParam` can take in braces after its other values. */
-const paramOptions: OptionInfo[] = [{ name: 'mid', isRequired: false }]
+const paramOptions: OptionInfo[] = [
+  { name: 'mid', isRequired: false },
+  { name: 'step', isRequired: false },
+]
 
 /** The value of an option that has to be a constant number. */
 interface OptionValue {
@@ -597,13 +601,14 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
     const id = params.length
     const param: ParamInfo = { id, name, min: minValue, max: maxValue, default: defaultValue }
     const mid = optionValues.get('mid')
-    if (mid) {
-      if (!(mid.value > minValue && mid.value < maxValue)) {
-        report(`The mid of a param has to be between its minimum and its maximum, so above ${minValue} and below ${maxValue}, not ${mid.value}`, mid.span)
-        return null
-      }
-      param.mid = mid.value
-    }
+    const midProblem = mid && findMidProblem(param, mid.value)
+    if (midProblem) report(midProblem, mid.span)
+    const step = optionValues.get('step')
+    const stepProblem = step && findStepProblem(param, step.value)
+    if (stepProblem) report(stepProblem, step.span)
+    if (midProblem || stepProblem) return null
+    if (mid) param.mid = mid.value
+    if (step) param.step = step.value
     params.push(param)
     return { kind: 'param', type: 'sample', param: id }
   }
@@ -1288,6 +1293,29 @@ function describePath(expression: Expression): string | null {
     default:
       return null
   }
+}
+
+/** What is wrong with the `mid` of a param. Null if it is right. */
+function findMidProblem({ min, max }: ParamInfo, mid: number): string | null {
+  if (mid > min && mid < max) return null
+  return `The mid of a param has to be between its minimum and its maximum, so above ${min} and below ${max}, not ${mid}`
+}
+
+/** What is wrong with the `step` of a param. Null if it is right. */
+function findStepProblem({ min, max, default: initial }: ParamInfo, step: number): string | null {
+  const range = max - min
+  // Both can have rounding errors.
+  if (!(step > 0 && step <= range * (1 + 1e-9))) {
+    return `The step of a param has to be above 0 and at most ${Number(range.toPrecision(12))}, the distance from its minimum to its maximum, not ${step}`
+  }
+  if (range / step > Number.MAX_SAFE_INTEGER) return `A step of ${step} is too small for a range from ${min} to ${max}`
+  for (const [name, value] of [['maximum', max], ['default', initial]] as const) {
+    if (isOnStep(min, max, step, value)) continue
+    const index = Math.floor(countSteps(min, step, value))
+    const [below, above] = [getStepValue(min, step, index), getStepValue(min, step, index + 1)]
+    return `With a step of ${step}, the ${name} of the param has to be ${below} or ${above}, not ${value}`
+  }
+  return null
 }
 
 /** What gives a member of an object: its own expression if that is there in braces, otherwise one that reads it. */

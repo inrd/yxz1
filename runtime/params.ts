@@ -1,6 +1,6 @@
 /**
- * How a control, such as a knob, maps its travel to the values of a param, for every host that
- * shows one. None of this runs in a patch, so it can use the `Math` of JS.
+ * How a control, such as a knob, maps its travel to the values of a param, and which values it can
+ * have, for every host that sets one. None of this runs in a patch, so it can use the `Math` of JS.
  */
 import type { ParamInfo } from './abi'
 
@@ -50,6 +50,55 @@ export function getSlope(param: ParamInfo, value: number): number {
   const { min, max } = param
   const bend = getBend(param)
   return bend === 0 ? max - min : bend * (value - min + (max - min) / Math.expm1(bend))
+}
+
+/**
+ * The value that a param takes when it is set to any other: within its range, and on the nearest
+ * step if it has steps. The ends and the default stay as the code has them, even if they only fall
+ * on a step apart from a rounding error.
+ */
+export function limitValue(param: ParamInfo, value: number): number {
+  const { min, max, step } = param
+  if (step === undefined || value <= min || value >= max) return limitToRange(param, value)
+  const index = Math.round(countSteps(min, step, value))
+  if (index === Math.round(countSteps(min, step, param.default))) return param.default
+  if (index >= Math.round(countSteps(min, step, max))) return max
+  return getStepValue(min, step, index)
+}
+
+/** The value that is some steps away, or the end of the range if that comes first. Only for a param with steps. */
+export function moveBySteps(param: ParamInfo, value: number, count: number): number {
+  const { min, step } = param
+  return limitValue(param, getStepValue(min, step!, Math.round(countSteps(min, step!, value)) + count))
+}
+
+/** How many steps a value is away from the minimum. Not a whole number if it lies between two. */
+export function countSteps(min: number, step: number, value: number): number {
+  return (value - min) / step
+}
+
+/**
+ * The value a whole number of steps above the minimum. Rounded to the decimals of the two, so that
+ * 3 steps of 0.1 give 0.3 and not 0.30000000000000004.
+ */
+export function getStepValue(min: number, step: number, index: number): number {
+  const decimals = Math.max(countDecimals(min), countDecimals(step))
+  // Turns -0 into 0.
+  return Number((min + index * step).toFixed(Math.min(decimals, 100))) + 0
+}
+
+/** Whether a value within a range falls on a step, apart from what numbers such as 0.1 are off in binary. */
+export function isOnStep(min: number, max: number, step: number, value: number): boolean {
+  const count = countSteps(min, step, value)
+  const tolerance = 1e-9 + (Number.EPSILON * (Math.abs(min) + Math.abs(max))) / step
+  return Math.abs(count - Math.round(count)) <= tolerance
+}
+
+/** How many decimals the shortest way to write a number has. */
+function countDecimals(value: number): number {
+  const [digits, exponent] = String(value).split('e')
+  const { length } = digits!.split('.')[1] ?? ''
+  return Math.max(0, length - Number(exponent ?? 0))
 }
 
 export function limitToRange({ min, max }: ParamInfo, value: number): number {
