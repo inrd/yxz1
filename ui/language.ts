@@ -7,15 +7,17 @@ import { keywords, tokenPattern } from '../compiler/lexer'
 const nextToken = new RegExp(tokenPattern.source, 'uy')
 
 interface State {
-  /** How many parentheses, brackets and braces are open. */
-  depth: number
+  /** For every open parenthesis, bracket and brace, how many levels what it encloses is indented. */
+  levels: number[]
+  /** How many levels the current line is indented. */
+  lineLevel: number
   isInStatement: boolean
 }
 
 /** Splits the code as the compiler does, to color and indent it. The style names are those of `tags`. */
 export const language = StreamLanguage.define<State>({
   name: 'yxz1',
-  startState: () => ({ depth: 0, isInStatement: false }),
+  startState: () => ({ levels: [], lineLevel: 0, isInStatement: false }),
   token(stream, state) {
     nextToken.lastIndex = stream.pos
     const match = nextToken.exec(stream.string)
@@ -23,28 +25,42 @@ export const language = StreamLanguage.define<State>({
       stream.next()
       return null
     }
+    const isFirst = stream.string.slice(0, stream.pos).trim() === ''
     stream.pos = nextToken.lastIndex
     const [text] = match
     const { skipped, number, name } = match.groups!
     if (skipped?.startsWith('//')) return 'lineComment'
-    if (skipped === undefined) updateState(state, text)
+    if (skipped === undefined) {
+      if (isFirst) state.lineLevel = findLevel(state, text)
+      updateState(state, text)
+    }
     if (number !== undefined) return 'number'
     if (name === undefined) return null
     if (keywords.has(text)) return 'keyword'
     return languageNames.has(text) ? 'variableName.standard' : null
   },
-  indent({ depth, isInStatement }, textAfter, { unit }) {
-    if (/^[)\]}]/.test(textAfter)) return Math.max(depth - 1, 0) * unit
+  indent(state, textAfter, { unit }) {
     // Null keeps the indentation of the line before, in case the statement was indented by hand.
-    return isInStatement ? null : depth * unit
+    return state.isInStatement && !startsWithClosing(textAfter) ? null : findLevel(state, textAfter) * unit
   },
   // Moves a closing brace back when it is typed at the start of a line.
   languageData: { commentTokens: { line: '//' }, indentOnInput: /^\s*\}$/ },
 })
 
+function startsWithClosing(text: string): boolean {
+  return /^[)\]}]/.test(text)
+}
+
+/** How many levels a line is indented that starts with the text. */
+function findLevel({ levels }: State, text: string): number {
+  const level = levels.at(-1) ?? 0
+  return startsWithClosing(text) ? Math.max(level - 1, 0) : level
+}
+
 function updateState(state: State, text: string): void {
-  if ('([{'.includes(text)) state.depth++
-  if (')]}'.includes(text)) state.depth = Math.max(state.depth - 1, 0)
+  // Relative to the line, so that several that are opened in the same one indent only once.
+  if ('([{'.includes(text)) state.levels.push(state.lineLevel + 1)
+  if (')]}'.includes(text)) state.levels.pop()
   // After an opening symbol or between two values, how many are open tells the indentation.
   state.isInStatement = !'([{},;'.includes(text)
 }

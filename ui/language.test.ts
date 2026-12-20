@@ -54,6 +54,14 @@ test.each([
   ['fn f(x) {\n  const y = segments(x, 0,\n|1, 2);', 4],
   ['const a = segments(\n|', 2],
   ['const a = segments(\n  1\n|);', 0],
+  // Once for a line, however many are opened in it.
+  ['const a = min(max(\n|', 2],
+  ['const a = min(max(\n  1,\n  2\n|), 3);', 0],
+  ['const a = min(max(\n  1,\n  2\n), 3);\n|', 0],
+  ['const a = min(\n  max(\n|', 4],
+  ['const a = min(\n  max(\n    1,\n    2\n|),', 2],
+  ['const a = min(\n  max(\n    1,\n    2\n  ),\n|', 2],
+  ['const a = min(\n  1, max(2, 3),\n|', 2],
   // Goes on as the line before.
   ['const a = b\n|? 1 : 2;', null],
   ['const a = b\n  ? 1\n|: 2;', null],
