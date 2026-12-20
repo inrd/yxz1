@@ -386,6 +386,26 @@ test('silences the outputs that are never assigned', () => {
   ])
 })
 
+test('keeps an output that is changed in a local, and sets it at the end', () => {
+  const { ir, diagnostics } = checkSource('out[2] = 5; out[0] = 1; out[0] *= 2; out[0] = 3; out[2] = 6; out[1] -= 4;')
+  const value = (value: number) => ({ kind: 'constant', type: 'sample', value }) as const
+  const local = (local: number) => ({ kind: 'local', type: 'sample', local }) as const
+  expect(diagnostics).toEqual([])
+  expect(ir.channels).toEqual({ inputs: 0, outputs: 3 })
+  expect(ir.locals).toEqual(['sample', 'sample'])
+  expect(ir.body).toEqual([
+    { kind: 'setOutput', channel: 2, value: value(5) },
+    { kind: 'setLocal', local: 0, value: value(1) },
+    { kind: 'setLocal', local: 0, value: { kind: 'multiply', type: 'sample', left: local(0), right: value(2) } },
+    { kind: 'setLocal', local: 0, value: value(3) },
+    { kind: 'setOutput', channel: 2, value: value(6) },
+    // Nothing is assigned to it before, so it starts from 0.
+    { kind: 'setLocal', local: 1, value: { kind: 'subtract', type: 'sample', left: value(0), right: value(4) } },
+    { kind: 'setOutput', channel: 0, value: local(0) },
+    { kind: 'setOutput', channel: 1, value: local(1) },
+  ])
+})
+
 describe('errors', () => {
   test.each([
     ['in[0] = 1;', 'error 1:1 [in[0]] Inputs cannot be assigned'],
@@ -498,7 +518,10 @@ describe('errors', () => {
     ['const z = createZbuf(); out[0] = z[0].read();', 'error 1:34 [z[0]] "z" is a variable, so it has no channels'],
     ['const z = createZbuf(); out[0] = z(1);', 'error 1:34 [z(1)] "z" is not a function'],
     ['in[0] += 1;', 'error 1:1 [in[0]] Inputs cannot be assigned'],
-    ['out[0] += 1;', 'error 1:1 [out[0]] Outputs cannot be read'],
+    ['out[0] += out[0];', 'error 1:11 [out[0]] Outputs cannot be read'],
+    ['out += 1;', 'error 1:1 [out] "out" needs a channel, as in "out[0]"'],
+    ['out[32] += 1;', 'error 1:5 [32] A channel has to be a whole number from 0 to 31, not 32'],
+    ['out[0] += gain;', 'error 1:11 [gain] Unknown name "gain"'],
     ['gain += 1;', 'error 1:1 [gain] Unknown name "gain"'],
     ['a *= 2;\nlet a = 1;', 'error 1:1 [a] "a" is used before its declaration'],
     ['let a = 1; a[0] += 1;', 'error 1:12 [a[0]] "a" is a variable, so it has no channels'],

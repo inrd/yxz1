@@ -158,6 +158,8 @@ interface CheckedPatch {
 export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch {
   const channels = { inputs: 0, outputs: 0 }
   const assignedOutputs = new Set<number>()
+  /** The locals of the outputs that a statement changes, by channel. The others are set directly. */
+  const outputLocals = new Map<number, number>()
   const params: ParamInfo[] = []
   const fixedValues: IrExpression[] = []
   const locals: IrType[] = []
@@ -394,6 +396,31 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
     return { kind: 'local', type: 'sample', local }
   }
 
+  function assignOutput(channel: number, value: IrExpression): void {
+    const local = outputLocals.get(channel)
+    body.push(local === undefined ? { kind: 'setOutput', channel, value } : { kind: 'setLocal', local, value })
+    assignedOutputs.add(channel)
+  }
+
+  /**
+   * What an output was assigned so far, or 0. To give that, the output is kept in a local, by the
+   * assignments before this one too, and only set at the end of the sample.
+   */
+  function keepOutput(channel: number): IrExpression {
+    let local = outputLocals.get(channel)
+    if (local === undefined) {
+      local = locals.length
+      locals.push('sample')
+      outputLocals.set(channel, local)
+      for (const [i, statement] of body.entries()) {
+        if (statement.kind === 'setOutput' && statement.channel === channel) {
+          body[i] = { kind: 'setLocal', local, value: statement.value }
+        }
+      }
+    }
+    return assignedOutputs.has(channel) ? { kind: 'local', type: 'sample', local } : silence
+  }
+
   function checkAssignment(assignment: Assignment): void {
     const { target, operator, value } = assignment
     switch (target.name) {
@@ -402,13 +429,11 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
         checkExpression(value)
         break
       case 'out': {
-        if (operator) report('Outputs cannot be read', target.span)
         const channel = checkChannel(target)
         const checkedValue = checkExpression(value)
         if (channel === null || !checkedValue) break
         channels.outputs = Math.max(channels.outputs, channel + 1)
-        assignedOutputs.add(channel)
-        body.push({ kind: 'setOutput', channel, value: checkedValue })
+        assignOutput(channel, operator ? combine(operations[operator], keepOutput(channel), checkedValue) : checkedValue)
         break
       }
       default: {
@@ -630,7 +655,9 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
   program.statements.forEach(checkStatement)
   warnAboutUnusedVariables()
   for (let channel = 0; channel < channels.outputs; channel++) {
-    if (!assignedOutputs.has(channel)) body.push({ kind: 'setOutput', channel, value: silence })
+    const local = outputLocals.get(channel)
+    if (local !== undefined) body.push({ kind: 'setOutput', channel, value: { kind: 'local', type: 'sample', local } })
+    else if (!assignedOutputs.has(channel)) body.push({ kind: 'setOutput', channel, value: silence })
   }
   body.push(...stateUpdates)
   return { ir: { channels, params, fixedValues, body, locals, states, delays }, delayNames }

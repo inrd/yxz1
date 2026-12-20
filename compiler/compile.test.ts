@@ -473,6 +473,29 @@ describe('a compiled patch', () => {
     expect(run('out[0] = in[0]; out[0] = 0.25;')).toEqual([constant(0.25)])
   })
 
+  test('changes an output from what it was assigned so far, starting from 0 on every sample', () => {
+    expect(run('out[0] = in[0]; out[0] += in[1]; out[0] *= 0.5; out[1] += in[0]; out[1] += 1; out[2] -= in[1]; out[4] /= 2;')).toEqual([
+      Array.from(left, (sample, i) => (sample + right[i]!) * 0.5),
+      Array.from(left, (sample) => sample + 1),
+      Array.from(right, (sample) => 0 - sample),
+      silence,
+      silence,
+    ])
+    expect(run('out[0] += 5; out[0] = in[0]; out[0] /= 2; const LEFT = 0; out[LEFT] -= in[1];')).toEqual([
+      Array.from(left, (sample, i) => sample / 2 - right[i]!),
+    ])
+  })
+
+  test('changes an output like a variable that is assigned to it at the end', () => {
+    const source = (target: string) => `
+      let gain = 0.5;
+      ${target} += sin(in[0]) * gain;
+      gain /= 2;
+      ${target} += fract(in[1]) * gain;
+      ${target} *= 0.3;`
+    expect(run(source('out[0]'))).toEqual(run(`let sum = 0; ${source('sum')} out[0] = sum;`))
+  })
+
   test('is silent where nothing is assigned', () => {
     expect(run('out[2] = 1;')).toEqual([silence, silence, constant(1)])
     expect(run('')).toEqual([])

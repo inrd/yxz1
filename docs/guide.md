@@ -176,6 +176,24 @@ Variables are computed anew for every sample and keep nothing from one sample to
 
 `+=`, `-=`, `*=` and `/=` compute the new value of a `let` variable from its old one: `side *= 2;` is short for `side = side * 2;`. Everything after the operator is computed first, so `a *= b + 1;` means `a = a * (b + 1);`.
 
+They also work on an output, although it cannot be read in any other way. `out[0] += x;` adds `x` to what the patch has assigned to `out[0]` so far in this sample, starting from 0. This way, a sound can be put together in several steps:
+
+```c
+// Three harmonics, each at half the level of the one before.
+const frequency = createParam(20, 500, 110);
+const phase = createZbuf();
+phase.write(fract(phase.read() + hzToPhase(frequency)));
+const angle = 2 * pi * phase.read();
+
+let gain = 0.5;
+out[0] += sin(angle) * gain;
+gain /= 2;
+out[0] += sin(angle * 2) * gain;
+gain /= 2;
+out[0] += sin(angle * 3) * gain;
+out[0] *= 0.3;
+```
+
 ### Names
 
 A variable has to be declared before the statements that use it, and only once. Names consist of letters, digits and underscores, and cannot start with a digit. Upper and lower case differ. The names in the [reference](reference.md) are taken by the language. A patch can have up to 10000 variables, whichever way they are declared.

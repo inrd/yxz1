@@ -34,7 +34,8 @@ out[1] = in[0] * 0.5;
 ```
 
 - The channel is a [constant expression](guide.md#constant-expressions) that gives a whole number from 0 to 31.
-- It can only be assigned, not read. If it is assigned more than once, the last value is the one you hear.
+- It can be assigned more than once, and the last value is the one you hear.
+- It cannot be read, only [changed](guide.md#changing-a-value) with `+=`, `-=`, `*=` and `/=`.
 - If `out[0]` is the only output, it plays on both sides. Otherwise `out[0]` plays on the left and `out[1]` on the right, and the others are not heard.
 - An output that is never assigned is silent if the patch uses a higher one.
 - Full scale is the range from `-1` to `1`. Beyond it, the output is [protected](guide.md#loud-output).
