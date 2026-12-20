@@ -9,6 +9,7 @@ import { setUpDocPanel } from './doc-panel'
 import { createEditor } from './editor'
 import { initialCode } from './initial-code'
 import { setUpKnob } from './knob'
+import { createLevelStrip } from './level-strip'
 import { showParamControls } from './param-controls'
 import { carryOver } from './param-values'
 import { setUpSection } from './section'
@@ -22,7 +23,7 @@ const dspButton = document.querySelector<HTMLButtonElement>('#dsp')!
 const volumeSlider = document.querySelector<HTMLInputElement>('#volume')!
 const volumeValue = document.querySelector<HTMLOutputElement>('#volume-value')!
 const docsSection = document.querySelector<HTMLElement>('#docs')!
-const visualizerCanvas = document.querySelector<HTMLCanvasElement>('#visualizer')!
+const levelStripCanvas = document.querySelector<HTMLCanvasElement>('#level-strip')!
 const outputStatus = document.querySelector<HTMLElement>('#output-status')!
 const unmuteButton = document.querySelector<HTMLButtonElement>('#unmute')!
 const sourceSelect = document.querySelector<HTMLSelectElement>('#source')!
@@ -74,7 +75,7 @@ async function main(): Promise<void> {
     onCompile: () => compileCode().catch(showError),
     onOpenDocs: docs.open,
   })
-  const visualizer = createVisualizer(visualizerCanvas)
+  const visualizer = createVisualizer([createLevelStrip(levelStripCanvas)])
   let engine: Engine | undefined
   let playing = false
   let compileTimer: ReturnType<typeof setTimeout> | undefined
