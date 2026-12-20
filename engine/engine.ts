@@ -9,6 +9,8 @@ import workletUrl from './worklet.ts?worker&url'
 /** Main-thread handle on the audio context and the worklet that runs patches. */
 export class Engine {
   private suspendTimer: ReturnType<typeof setTimeout> | undefined
+  /** How many patches were swapped in so far. */
+  private swaps = 0
 
   private constructor(
     private readonly context: AudioContext,
@@ -24,7 +26,7 @@ export class Engine {
   /** Call from a user gesture, or the browser keeps the context suspended. */
   static async create(
     onError: (message: string) => void,
-    /** A patch cannot start, so the one before it keeps playing. */
+    /** The latest patch cannot start. */
     onPatchError: (message: string) => void,
     onOutputStatus: (status: OutputStatus) => void,
   ): Promise<Engine> {
@@ -38,10 +40,6 @@ export class Engine {
       outputChannelCount: [hostChannels],
       processorOptions: { signal } satisfies HostOptions,
     })
-    host.port.onmessage = ({ data }: MessageEvent<HostReport>) => {
-      if (data.type === 'patchError') onPatchError(data.message)
-      else onOutputStatus(data.status)
-    }
     host.onprocessorerror = () => onError('The audio processor crashed')
     const testSource = new TestSource(context)
     testSource.connect(host)
@@ -49,7 +47,13 @@ export class Engine {
     const volume = new GainNode(context, { gain: 0 })
     const fade = new GainNode(context, { gain: 0 })
     host.connect(volume).connect(fade).connect(context.destination)
-    return new Engine(context, host, testSource, volume, fade, new SignalReader(signal))
+    const engine = new Engine(context, host, testSource, volume, fade, new SignalReader(signal))
+    host.port.onmessage = ({ data }: MessageEvent<HostReport>) => {
+      if (data.type === 'output') onOutputStatus(data.status)
+      // Another patch may have replaced it before the report arrived.
+      else if (data.number === engine.swaps) onPatchError(data.message)
+    }
+    return engine
   }
 
   get sampleRate(): number {
@@ -73,9 +77,18 @@ export class Engine {
     this.suspendTimer = setTimeout(() => this.context.suspend(), rampSeconds * 10 * 1000)
   }
 
-  /** Crossfades to a new instance of a patch, with these initial parameters. */
-  swap(patch: PatchModule, params: ParamValues = []): void {
-    this.post({ type: 'swap', patch, params })
+  /**
+   * Crossfades to a new instance of a patch, with these initial parameters. If it cannot start,
+   * the previous patch goes on, or there is silence.
+   */
+  swap(patch: PatchModule, params: ParamValues, otherwise: 'previous' | 'silence'): void {
+    this.post({ type: 'swap', number: ++this.swaps, patch, params, otherwise })
+  }
+
+  /** Fades out the patch. Nothing plays until the next one is swapped in. */
+  silence(): void {
+    this.swaps++
+    this.post({ type: 'silence' })
   }
 
   /** Sets a parameter of the patch most recently swapped in. Has no effect if that one cannot start. */

@@ -112,7 +112,7 @@ async function main(): Promise<void> {
   let dropoutTimer: ReturnType<typeof setInterval> | undefined
 
   function playPatch(): void {
-    if (patch) engine?.swap(patch, params.map((param) => [param.id, toNumber(param, paramValues.get(param.name)!)]))
+    if (patch) engine?.swap(patch, params.map((param) => [param.id, toNumber(param, paramValues.get(param.name)!)]), 'previous')
   }
 
   /** The patch compiled, but it cannot start at this sample rate, so the previous one keeps playing. */

@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { compile } from '../compiler/compile'
 import { fadeInGains } from './fade'
 import type { OutputStatus } from './guard'
-import { WasmPatch } from './patch'
+import { silentPatch, WasmPatch } from './patch'
 import { PatchPlayer } from './player'
 import { createSignalBuffer, SignalReader, SignalWriter } from './signal-ring'
 import { ConstantPatch } from './test-utils'
@@ -203,4 +203,18 @@ test('sends parameters to the latest patch while muted', () => {
   player.swap(patch)
   player.setParam(1, 2)
   expect(patch.params).toEqual([[1, 2]])
+})
+
+test('fades to silence and back', () => {
+  const { player, run } = create()
+  player.swap(constant(0.5))
+  run()
+  player.swap(silentPatch)
+  const out = run()
+  expectSmooth(out)
+  expect(out.at(-1)).toBe(0)
+  player.swap(constant(0.25))
+  const back = run()
+  expectSmooth(back)
+  expect(back.at(-1)).toBe(0.25)
 })

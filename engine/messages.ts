@@ -14,12 +14,18 @@ export interface HostOptions {
 
 /** Sent from the main thread to the worklet. */
 export type HostMessage =
-  | { type: 'swap'; patch: PatchModule; params: ParamValues }
+  /**
+   * The number counts the swaps, to tell which one a report is about. If the patch cannot start,
+   * the previous one goes on, or there is silence.
+   */
+  | { type: 'swap'; number: number; patch: PatchModule; params: ParamValues; otherwise: 'previous' | 'silence' }
+  /** Fades out the patch, until the next swap. */
+  | { type: 'silence' }
   | { type: 'setParam'; id: number; value: number }
   | { type: 'unmute' }
 
 /** Sent from the worklet to the main thread. */
 export type HostReport =
-  /** A patch cannot start, so the one before it keeps playing. */
-  | { type: 'patchError'; message: string }
+  /** A patch cannot start. */
+  | { type: 'patchError'; number: number; message: string }
   | { type: 'output'; status: OutputStatus }

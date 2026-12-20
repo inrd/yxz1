@@ -1,5 +1,5 @@
 import { fadeInGains } from './fade'
-import type { Patch } from './patch'
+import { silentPatch, type Patch } from './patch'
 
 /**
  * Plays one patch and replaces it on request, running the old and the new one
@@ -13,7 +13,7 @@ import type { Patch } from './patch'
  * and patch outputs without a host channel are dropped.
  */
 export class Crossfader {
-  private current: Patch
+  private current: Patch = silentPatch
   private incoming: Patch | null = null
   /** The latest patch requested during a fade. Fades in once that one ends. */
   private queued: Patch | null = null
@@ -27,8 +27,6 @@ export class Crossfader {
     private readonly fadeLength: number,
   ) {
     this.silence = new Float64Array(blockSize)
-    const noOutputs: Float64Array[] = []
-    this.current = { process: () => noOutputs, setParam: () => {}, reset: () => {} }
     this.gains = fadeInGains(fadeLength)
   }
 

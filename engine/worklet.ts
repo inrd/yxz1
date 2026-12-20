@@ -1,5 +1,5 @@
 import { hostChannels, processorName, type HostMessage, type HostOptions, type HostReport } from './messages'
-import { WasmPatch } from './patch'
+import { silentPatch, WasmPatch } from './patch'
 import { PatchPlayer } from './player'
 import { SignalWriter } from './signal-ring'
 
@@ -8,7 +8,7 @@ const blockSize = 128
 
 class PatchHost extends AudioWorkletProcessor {
   private readonly player: PatchPlayer
-  /** Whether the latest patch could start. If not, params are for it and not for the one that plays. */
+  /** Whether there is a latest patch and it could start. If not, params are not for the one that plays. */
   private hasStarted = false
 
   constructor({ processorOptions }: { processorOptions: HostOptions }) {
@@ -21,11 +21,7 @@ class PatchHost extends AudioWorkletProcessor {
       new SignalWriter(processorOptions.signal),
     )
     this.port.onmessage = ({ data }: MessageEvent<HostMessage>) => {
-      try {
-        this.handle(data)
-      } catch (error) {
-        this.report({ type: 'patchError', message: error instanceof Error ? error.message : String(error) })
-      }
+      this.handle(data)
     }
   }
 
@@ -37,9 +33,19 @@ class PatchHost extends AudioWorkletProcessor {
     switch (message.type) {
       case 'swap':
         this.hasStarted = false
-        // Instantiating here keeps the allocations out of process().
-        this.player.swap(new WasmPatch(message.patch, sampleRate, blockSize, message.params))
-        this.hasStarted = true
+        try {
+          // Instantiating here keeps the allocations out of process().
+          this.player.swap(new WasmPatch(message.patch, sampleRate, blockSize, message.params))
+          this.hasStarted = true
+        } catch (error) {
+          const text = error instanceof Error ? error.message : String(error)
+          this.report({ type: 'patchError', number: message.number, message: text })
+          if (message.otherwise === 'silence') this.player.swap(silentPatch)
+        }
+        break
+      case 'silence':
+        this.hasStarted = false
+        this.player.swap(silentPatch)
         break
       case 'setParam':
         if (this.hasStarted) this.player.setParam(message.id, message.value)

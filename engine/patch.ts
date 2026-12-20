@@ -23,6 +23,10 @@ export interface Patch {
   reset(): void
 }
 
+/** Has no outputs, so it plays nothing. */
+export const silentPatch: Patch = { process: () => noOutputs, setParam: () => {}, reset: () => {} }
+const noOutputs: readonly Float64Array[] = []
+
 const pageSize = 65536
 
 function checkStart(status: number, sampleRate: number, delayNames: readonly string[] = []): void {
