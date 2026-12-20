@@ -38,6 +38,14 @@ test.each(examples)('the example in $page at line $line compiles', ({ code }) =>
   expect(WebAssembly.validate(patch!.bytes)).toBe(true)
 })
 
+test('each recipe has a single example, which the app opens as a patch with its title', async () => {
+  const text = await Bun.file(join(directory, 'recipes.md')).text()
+  const [start, ...recipes] = text.split(/^### /m)
+  expect(recipes.length).toBeGreaterThan(0)
+  expect(start).not.toContain('```')
+  for (const recipe of recipes) expect(recipe.match(/^```c$/gm)).toHaveLength(1)
+})
+
 test('the reference has one entry for every name of the language, and no others', async () => {
   const text = await Bun.file(join(directory, 'reference.md')).text()
   const entries = Array.from(text.matchAll(/^### (.*)$/gm), ([, heading]) => heading!)

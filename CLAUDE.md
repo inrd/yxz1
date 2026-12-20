@@ -37,7 +37,7 @@ Chromium is the primary target.
 Each page is a file and a tab of the panel, and each fact stands on one of them only. The others link to it.
 
 - `language.md` explains the ideas of the language, in the order in which one learns them: what a first filter needs comes first, and what only larger patches need comes last. Its examples are small, and show nothing but the idea.
-- `recipes.md` has complete patches for a purpose, such as a filter or an envelope. The title says what the patch makes. Below it are the patch and a few sentences about how it works and what to change, with links to the language for the rest.
+- `recipes.md` has complete patches for a purpose, such as a filter or an envelope. The title says what the patch makes. Below it are the patch and a few sentences about how it works and what to change, with links to the language for the rest. Each recipe has a single code block, which the app opens as a new patch with the title as its name.
 - `reference.md` has an entry for each name of the language, with its exact behavior and limits. The sections group the names by purpose, and the index shows these groups. Keep them small.
 - `app.md` describes everything around the code: compiling, errors, knobs, saved patches, and the protection of the output.
 

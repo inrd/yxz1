@@ -85,7 +85,11 @@ function showOutputStatus(status: OutputStatus): void {
 }
 
 async function main(): Promise<void> {
-  const docs = setUpDocPanel(docsSection)
+  const docs = setUpDocPanel(docsSection, (name, code) => {
+    patchPanel.openNew(name, code)
+    // In a narrow window, the docs are far below the code.
+    patchModule.scrollIntoView({ block: 'nearest' })
+  })
   for (const section of [outputSection, paramsSection]) setUpSection(section)
   setUpTabs(outputTabs, [
     { tab: spectrumTab, content: spectrumPlot },
@@ -94,7 +98,7 @@ async function main(): Promise<void> {
   const library = new PatchLibrary(getStorage())
   /** The id of the patch in the editor. */
   let currentId = ''
-  const updatePatchPanel = setUpPatchPanel(patchModule, {
+  const patchPanel = setUpPatchPanel(patchModule, {
     library,
     getCurrentId: () => currentId,
     onOpen: openPatch,
@@ -133,7 +137,7 @@ async function main(): Promise<void> {
     const name = library.get(currentId)?.name ?? ''
     patchName.textContent = name
     patchName.title = name
-    updatePatchPanel()
+    patchPanel.update()
     showStorageStatus()
   }
 

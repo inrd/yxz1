@@ -8,6 +8,7 @@ import type { DocHeading } from './doc-heading'
 import { createDocIndex } from './doc-index'
 import { setUpIndexPage } from './doc-index-page'
 import { getEntryId } from './doc-lookup'
+import { addOpenButtons } from './doc-recipes'
 import { highlightStyle, language as codeLanguage } from './language'
 import { setUpSection } from './section'
 import { setUpTabs, type Page } from './tabs'
@@ -32,14 +33,19 @@ interface Place {
   link: number
 }
 
-/** Fills the section with the pages of the docs and a tab for each, and makes it open and close. */
-export function setUpDocPanel(element: HTMLElement): DocPanel {
+/**
+ * Fills the section with the pages of the docs and a tab for each, and makes it open and close.
+ * `onOpenRecipe` is called to open a recipe as a new patch.
+ */
+export function setUpDocPanel(element: HTMLElement, onOpenRecipe: (name: string, code: string) => void): DocPanel {
   const indexPage = createPage('Index')
   const index = setUpIndexPage(indexPage.content, createDocIndex(referenceHeadings, [languageHeadings, recipeHeadings, appHeadings]))
+  const recipePage = createTextPage('Recipes', recipes, recipeHeadings)
+  addOpenButtons(recipePage.scroller, onOpenRecipe)
   const pages: DocPage[] = [
     { ...indexPage, scroller: indexPage.content.querySelector<HTMLElement>('.doc-index')! },
     createTextPage('Language', language, languageHeadings),
-    createTextPage('Recipes', recipes, recipeHeadings),
+    recipePage,
     createTextPage('Reference', reference, referenceHeadings),
     createTextPage('App', app, appHeadings),
   ]

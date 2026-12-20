@@ -1111,6 +1111,27 @@ input[type='checkbox'] {
   border-radius: 3px;
 }
 
+/* The code of a recipe, with a button in a bar above it. */
+.doc-recipe {
+  margin: 0 0 12px;
+  background: var(--screen);
+  border: 1px solid var(--edge);
+  border-radius: 3px;
+}
+
+.doc-recipe > button {
+  display: block;
+  margin: 4px 4px 0 auto;
+  padding: 0 8px;
+  font-size: 12px;
+}
+
+.doc-recipe > pre {
+  margin: 0;
+  background: none;
+  border: none;
+}
+
 /* Less room */
 
 /* Everything below each other, and the page scrolls as a whole. */

@@ -15,6 +15,13 @@ export interface PatchPanelOptions {
   onChange: () => void
 }
 
+export interface PatchPanel {
+  /** Shows the current state of the library. */
+  update: () => void
+  /** Adds a patch to the library and opens it. If the name is taken, it gets the next free one like it. */
+  openNew: (name: string, code: string) => void
+}
+
 interface Deletion {
   patch: SavedPatch
   wasCurrent: boolean
@@ -22,11 +29,11 @@ interface Deletion {
   substitute: SavedPatch | undefined
 }
 
-/** Makes the panel with the list of patches work. Returns a function that shows the current state of the library. */
+/** Makes the panel with the list of patches work. */
 export function setUpPatchPanel(
   module: HTMLElement,
   { library, getCurrentId, onOpen, onChange }: PatchPanelOptions,
-): () => void {
+): PatchPanel {
   const toggle = module.querySelector<HTMLButtonElement>('#patches-toggle')!
   const panel = module.querySelector<HTMLElement>('#patches')!
   const newButton = panel.querySelector<HTMLButtonElement>('#new-patch')!
@@ -234,7 +241,12 @@ export function setUpPatchPanel(
     focusName(undone.at(-1)!.patch.id)
   }
 
-  const createPatch = () => library.create(defaultName, { code: initialCode, params: new Map() })
+  const createPatch = (name = defaultName, code = initialCode) => library.create(name, { code, params: new Map() })
+
+  function openNew(name?: string, code?: string): void {
+    onOpen(createPatch(name, code).id)
+    closeOverlay()
+  }
 
   async function importFiles(files: readonly File[]): Promise<void> {
     const imported: SavedPatch[] = []
@@ -265,10 +277,7 @@ export function setUpPatchPanel(
   }
 
   toggle.addEventListener('click', () => setOpen(panel.hidden !== false))
-  newButton.addEventListener('click', () => {
-    onOpen(createPatch().id)
-    closeOverlay()
-  })
+  newButton.addEventListener('click', () => openNew())
   importButton.addEventListener('click', () => importInput.click())
   importInput.addEventListener('change', () => {
     const files = Array.from(importInput.files ?? [])
@@ -311,7 +320,7 @@ export function setUpPatchPanel(
   // Over the code, it would be in the way at the start.
   show(load('open.patches') === 'true')
   if (isOverlay()) show(false)
-  return update
+  return { update, openNew }
 }
 
 function downloadFile({ name, text }: PatchFile, type: string): void {
