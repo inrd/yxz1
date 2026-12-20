@@ -819,10 +819,14 @@ describe('errors', () => {
   })
 
   test('limit how deeply objects and members are nested', () => {
-    expect(parseSource(`a = ${'{ a: '.repeat(1000)}1${' }'.repeat(1000)};`).errors).toEqual([])
-    expect(parseSource(`a = ${'{ a: '.repeat(1001)}1${' }'.repeat(1001)};`).errors[0]).toContain('has more than 1000 operators')
+    expect(parseSource(`a = ${'{ a: '.repeat(500)}1${' }'.repeat(500)};`).errors).toEqual([])
+    expect(parseSource(`a = ${'{ a: '.repeat(501)}1${' }'.repeat(501)};`).errors[0]).toContain('has more than 1000 operators')
     expect(parseSource(`a = b${'.a'.repeat(1000)};`).errors).toEqual([])
     expect(parseSource(`a = b${'.a'.repeat(100000)};`).errors[0]).toContain('has more than 1000 operators')
+  })
+
+  test('count calls and objects next to each other only once', () => {
+    expect(parseSource(`a = [${'f(1), '.repeat(499)}${'{ b: 1 }, '.repeat(499)}];`).errors).toEqual([])
   })
 
   test('limit the number of methods called in a row', () => {
@@ -839,10 +843,10 @@ describe('errors', () => {
     ['both, after operators', '1+1*-(', 1506, '+'],
     ['brackets', 'in[', 3007, '['],
     ['lists', '[', 1005, '['],
-    ['calls', 'f(', 2006, '('],
-    ['calls of results', 'f()(', 2006, '('],
+    ['calls', 'f(', 1006, '('],
+    ['calls of results', 'f()(', 1340, '('],
     ['functions', 'fn() => ', 4005, 'fn'],
-    ['method calls', 'a.f(', 4008, '('],
+    ['method calls', 'a.f(', 2008, '('],
     ['conditionals before the colon', '1?', 2006, '?'],
     ['conditionals after the colon', '1?1:', 4006, '?'],
   ])('limit the nesting of %s', (_, opening, column, found) => {

@@ -66,7 +66,7 @@ out[1] = -in[0];
 
 Division always keeps the fraction, so `1 / 2` is `0.5`. Dividing by zero is not an error: it gives an infinity, or NaN ("not a number") for `0 / 0`. These spread to whatever is computed from them. If one reaches an output, the [sound is muted](#loud-output).
 
-A statement can have up to 1000 operators, counting minus signs and pairs of parentheses or brackets.
+A statement can have up to 1000 operators, counting minus signs and pairs of parentheses or brackets. Calls, objects and functions that are deeply nested in each other reach this limit earlier.
 
 ### Comparisons
 

@@ -230,7 +230,7 @@ describe('errors with a function as a value', () => {
   test.each([
     ['fn a(f) { return f(f); } out[0] = a(a);', [`error 1:35 [a(a)] ${endless('"a" calls itself')}`]],
     ['fn a(f) { return f(f) + f(f) * 2; } out[0] = a(a) + a(a);', [`error 1:46 [a(a)] ${endless('"a" calls itself')}`]],
-    ['fn a(f, g) { return g(g, f); } fn b(f, g) { return 1 + g(g, f); } out[0] = a(a, b);', [`error 1:76 [a(a, b)] ${endless('"a" calls "b", and "b" calls "a"')}`]],
+    ['fn a(f, g) { return g(g, f); } fn b(f, g) { return 1 + g(g, f); } out[0] = a(a, b);', [`error 1:76 [a(a, b)] ${endless('"b" calls "a", and "a" calls "b"')}`]],
     ['fn a(f) { return f(f); } fn b() { return a(a); } out[0] = b();', [`error 1:42 [a(a)] ${endless('"a" calls itself')}`]],
     ['fn a(o) { return o.f(o); } out[0] = a({ f: a });', [`error 1:37 [a({ f: a })] ${endless('"a" calls itself')}`]],
   ])('explain a recursion without end: %j', (source, errors) => {

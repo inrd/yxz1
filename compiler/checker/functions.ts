@@ -26,9 +26,9 @@ const maxInsertedLocals = 40_000
 
 /**
  * How deeply expressions can be nested across the functions that call each other, which keeps the
- * stack from overflowing.
+ * stack from overflowing. Most of it is needed if every level is a call, see `stack.test.ts`.
  */
-const maxDepth = 500
+const maxDepth = 400
 
 export type FunctionChecker = ReturnType<typeof createFunctionChecker>
 
@@ -74,8 +74,8 @@ export function createFunctionChecker(
       variables: new Map(),
       declaredNames: new Set([...findArgumentNames(declaration).map(({ name }) => name), ...findDeclaredNames(body.statements)]),
     }
-    current.depth = 0
-    current.deepest = 0
+    // The depth goes on from that of the code around, because the stack does too.
+    current.deepest = outer.depth
     for (const argument of args) {
       if (argument.kind === 'options') argument.options.forEach(checkOption)
       else declareArgument(argument.name, argument.span)
@@ -83,7 +83,7 @@ export function createFunctionChecker(
     checkBody(declaration)
     const checked: CheckedFunction = {
       scope: current.scope,
-      depth: current.deepest,
+      depth: current.deepest - outer.depth,
       hasErrors: diagnostics.length > errorCount,
       hasFunctions: checkedFunctions.size > functionCount,
       isPassed: false,

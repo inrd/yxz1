@@ -1,0 +1,38 @@
+import { expect, test } from 'bun:test'
+import { join } from 'node:path'
+
+/**
+ * The stack of Bun is larger than that of browsers, so only Node can tell whether the limits are low
+ * enough. It has the same stack as Chromium, 984 KB. Some of that is left for what calls the compiler.
+ */
+const stackSize = 900
+
+const repeat = (opening: string, middle: string, closing: string, count: number) => opening.repeat(count) + middle + closing.repeat(count)
+
+const sources: Record<string, (depth: number) => string> = {
+  parentheses: (depth) => `out[0] = ${repeat('(', '1', ')', depth)};`,
+  channels: (depth) => `out[0] = ${repeat('in[', '0', ']', depth)};`,
+  lists: (depth) => `const a = ${repeat('[', '1', ']', depth)};`,
+  operators: (depth) => `out[0] = ${repeat('1 || 1 && 1 == 1 < 1 + 1 * (', '1', ')', depth)};`,
+  calls: (depth) => `out[0] = ${repeat('max(1, ', '1', ')', depth)};`,
+  segments: (depth) => `out[0] = ${repeat('segments(1, 1, 1, curve(1, ', '1', '))', depth)};`,
+  methods: (depth) => `out[0] = ${repeat('a.f(', '1', ')', depth)};`,
+  objects: (depth) => `const a = ${repeat('{ a: ', '1', ' }', depth)};`,
+  conditionals: (depth) => `out[0] = ${repeat('in[0] ? ', '1', ' : 1', depth)};`,
+  functions: (depth) => `const a = ${repeat('fn() { const a = ', '1', '; return a; }', depth)};`,
+  'short functions': (depth) => `const a = ${repeat('fn() => sin(', '1', ')', depth)};`,
+  'calls without end': (depth) => `const f = fn(self, x) { const a = self(self, x); return a; };
+    const a = ${repeat('fn() { const a = ', 'f(f, 1)', '; return a; }', depth)};`,
+}
+
+/** Beyond the limit for everything at first, then close to the limit of each source. */
+const depths = [2000, 998, 499, 332, 249, 166, 142, 1]
+
+// In a process each, because functions that V8 has optimized need less of the stack.
+test.skipIf(!Bun.which('node')).concurrent.each(Object.entries(sources))('the stack of a browser is large enough for nested %s', async (_, createSource) => {
+  const { outputs } = await Bun.build({ entrypoints: [join(import.meta.dir, 'compile.ts')], target: 'node' })
+  const script = `${await outputs[0]!.text()}\nfor (const source of ${JSON.stringify(depths.map(createSource))}) compile(source);`
+  const { exited, stderr } = Bun.spawn(['node', `--stack-size=${stackSize}`, '--input-type=module', '-'], { stdin: new Blob([script]), stderr: 'pipe' })
+  expect(await new Response(stderr).text()).toBe('')
+  expect(await exited).toBe(0)
+})

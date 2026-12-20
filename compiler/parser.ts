@@ -40,6 +40,9 @@ const maxOperators = 1000
 /** As how many operators a function in braces counts for what it contains, because it nests about as deeply. */
 const operatorsPerBody = 5
 
+/** As how many more operators the parentheses of a call and the braces of an object count for what they contain, for the same reason. */
+const extraOperatorsPerNesting = 1
+
 /** Operators with a higher precedence bind tighter. */
 const precedences: Record<BinaryOperator, number> = {
   '||': 1,
@@ -485,6 +488,7 @@ class Parser {
     }
     this.outerBrace ??= opening
     this.advanceOperator()
+    this.operators += extraOperatorsPerNesting
     const items: Item[] = []
     while (this.position !== closing) {
       if (this.current.kind !== 'name') failExpected(items.length > 0 ? 'a name' : 'a name or "}"')
@@ -496,6 +500,7 @@ class Parser {
       this.advance()
     }
     this.advance()
+    this.operators -= extraOperatorsPerNesting
     if (this.outerBrace === opening) this.outerBrace = null
     return items
   }
@@ -562,6 +567,7 @@ class Parser {
   private parseArguments(): Expression[] {
     if (!this.isPunctuator('(')) this.failExpected('"("')
     this.advanceOperator()
+    this.operators += extraOperatorsPerNesting
     const args: Expression[] = []
     if (!this.isPunctuator(')')) {
       args.push(this.parseExpression())
@@ -571,6 +577,7 @@ class Parser {
       }
     }
     this.expectPunctuator(')')
+    this.operators -= extraOperatorsPerNesting
     return args
   }
 
