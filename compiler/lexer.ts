@@ -7,7 +7,7 @@ export interface Token {
 }
 
 /** Names with a meaning in the syntax. */
-export const keywords: ReadonlySet<string> = new Set(['let', 'const'])
+export const keywords: ReadonlySet<string> = new Set(['let', 'const', 'fn', 'return'])
 
 /**
  * Matches one token, or what is between two. No match goes past the end of a line,
@@ -20,7 +20,7 @@ export const tokenPattern = new RegExp(
     /(?<number>(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?(?![\w.]))/,
     /(?<invalidNumber>\.?\d[\w.]*)/,
     /(?<name>[A-Za-z_]\w*)/,
-    /(?<symbol>(?!\*\*)(?:[<>=!+\-*/]=|&&|\|\||\+\+|--|[!<>=+\-*/?:.,;()[\]]))/,
+    /(?<symbol>(?!\*\*)(?:[<>=!+\-*/]=|&&|\|\||\+\+|--|[!<>=+\-*/?:.,;()[\]{}]))/,
     /(?<unexpected>\*\*=?|[%^]=|.)/,
   ]
     .map(({ source }) => source)

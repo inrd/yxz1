@@ -8,13 +8,43 @@ export interface Program {
   statements: Statement[]
 }
 
-export type Statement = Declaration | Assignment | CallStatement
+export type Statement = Declaration | FunctionDeclaration | ReturnStatement | Assignment | CallStatement
 
 export interface Declaration {
   kind: 'declaration'
   keyword: 'let' | 'const'
   name: string
   nameSpan: Span
+  value: Expression
+  span: Span
+}
+
+/** `fn name(args) { body }` */
+export interface FunctionDeclaration {
+  kind: 'function'
+  name: string
+  nameSpan: Span
+  args: Argument[]
+  body: Block
+  span: Span
+}
+
+/** A name for a value that a function is called with. */
+export interface Argument {
+  name: string
+  span: Span
+}
+
+/** Statements in braces. */
+export interface Block {
+  statements: Statement[]
+  /** The closing brace. */
+  endSpan: Span
+}
+
+/** `return value;`, which the syntax allows everywhere. */
+export interface ReturnStatement {
+  kind: 'return'
   value: Expression
   span: Span
 }

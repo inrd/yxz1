@@ -36,7 +36,7 @@ export class PatchBuilder {
     return { kind: 'local', type: 'sample', local }
   }
 
-  /** Only for use within the current statement, because a variable or param is given as it is. */
+  /** Only for use while the variables in it cannot change, because a variable or param is given as it is. */
   share(value: IrExpression): IrExpression {
     const fixed = this.createFixed(value)
     if (fixed) return fixed

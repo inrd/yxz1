@@ -35,7 +35,7 @@ function show(expression: Expression): string {
 
 /** The value of a declaration or an assignment. */
 function valueOf(statement: Statement | undefined): Expression {
-  if (!statement || statement.kind === 'callStatement') throw new Error('Unexpected statement')
+  if (!statement || !('value' in statement)) throw new Error('Unexpected statement')
   return statement.value
 }
 
@@ -258,6 +258,82 @@ test('reads calls as statements', () => {
 test('accepts no statements, and several on one line', () => {
   expect(parseSource('').program.statements).toEqual([])
   expect(parseSource('a = 1; b = 2;\nc = 3;').program.statements).toHaveLength(3)
+})
+
+test('reads a function with the position of its parts', () => {
+  const source = 'fn f (a, b) { let c = a; return b ; } d = 1;'
+  const { program, errors } = parseSource(source)
+  expect(errors).toEqual([])
+  expect(program.statements).toHaveLength(2)
+  expect(program.statements[0]).toMatchObject({
+    kind: 'function',
+    name: 'f',
+    nameSpan: { start: 3, end: 4 },
+    args: [{ name: 'a', span: { start: 6, end: 7 } }, { name: 'b', span: { start: 9, end: 10 } }],
+    body: {
+      statements: [
+        { kind: 'declaration', name: 'c' },
+        { kind: 'return', value: { kind: 'reference', name: 'b' }, span: { start: 25, end: 35 } },
+      ],
+      endSpan: { start: 36, end: 37 },
+    },
+    span: { start: 0, end: 37 },
+  })
+})
+
+test('reads a function without arguments or statements', () => {
+  const { program, errors } = parseSource('fn f() {}')
+  expect(errors).toEqual([])
+  expect(program.statements).toMatchObject([{ kind: 'function', args: [], body: { statements: [] } }])
+})
+
+describe('errors in functions', () => {
+  // What is being typed stands above code that is fine, and its error must not spill over there.
+  const rest = '\n\nfn g(x) {\n  const a = x;\n  return a;\n}\nout[0] = g(in[0]);\n'
+
+  test.each([
+    ['fn', ['error 3:1 [fn] Expected a name, found "fn"']],
+    ['fn f', ['error 3:1 [fn] Expected "(", found "fn"']],
+    ['fn f(', ['error 3:1 [fn] Expected a name, found "fn"']],
+    ['fn f(x', ['error 3:1 [fn] Expected ")", found "fn"']],
+    ['fn f(x)', ['error 3:1 [fn] Expected "{", found "fn"']],
+    ['fn f(x) {', ['error 1:9 [{] The body of "f" has no "}" at its end']],
+    ['fn f(x) {\n  const y = x;', ['error 1:9 [{] The body of "f" has no "}" at its end']],
+    ['fn f(x) {\n  return x;', ['error 2:12 [] The body of "f" has no "}" at its end']],
+    ['fn f(x) {\n  return x;\n\nout[1] = f(1);\nlet b = 1;', ['error 2:12 [] The body of "f" has no "}" at its end']],
+    ['fn f(x) {\n  const y', ['error 4:1 [fn] Expected "=", found "fn"', 'error 1:9 [{] The body of "f" has no "}" at its end']],
+    ['fn f(x) {\n  return x\n}', ['error 2:11 [] Expected ";" at the end of the statement']],
+    ['fn f(x)\n  const y = x;\n  return y;\n}', ['error 2:3 [const] Expected "{", found "const"']],
+    ['fn f(x) }', ['error 1:9 [}] Expected "{", found "}"']],
+    ['fn f(x {\n  return x;\n}', ['error 1:8 [{] Expected ")", found "{"']],
+    ['fn f(x, ) { return x; }', ['error 1:9 [)] Expected a name, found ")"']],
+    ['fn f(x = 1) { return x; }', ['error 1:8 [=] Expected ")", found "="']],
+    ['fn f(2) { return 2; }', ['error 1:6 [2] Expected a name, found "2"']],
+    ['fn f x { return x; }', ['error 1:6 [x] Expected "(", found "x"']],
+    ['fn (x) { return x; }', ['error 1:4 [(] Expected a name, found "("']],
+    ['fn f(x) { return; }', ['error 1:17 [;] Expected a value, found ";"']],
+    ['fn f(x) { return x; }}', ['error 1:22 [}] This "}" closes nothing']],
+    ['}', ['error 1:1 [}] This "}" closes nothing']],
+    ['{', ['error 1:1 [{] Expected a statement, found "{"']],
+    ['a = fn(x) { return x; };', ['error 1:5 [fn] Expected a value, found "fn"']],
+    ['a = f(fn(x) { return x; }, 2);', ['error 1:7 [fn] Expected a value, found "fn"']],
+    ['if (a) { b = 1; }', ['error 1:7 [] Expected ";" at the end of the statement']],
+    ['out[0] = 1', ['error 1:11 [] Expected ";" at the end of the statement']],
+    ['fn f(x) { fn h(y) { return y; } return h(x); }', ['error 1:11 [fn] A function cannot be declared inside another one']],
+    ['fn f(x) { const a = *; return -; }', ['error 1:21 [*] Expected a value, found "*"', 'error 1:32 [;] Expected a value, found ";"']],
+  ])('%j', (source, expected) => {
+    const { program, errors } = parseSource(source + rest)
+    expect(errors).toEqual(expected)
+    // The function after it is still found, and so is what follows.
+    expect(program.statements.slice(-2)).toMatchObject([{ kind: 'function', name: 'g' }, { kind: 'assignment' }])
+  })
+
+  test('are found however deeply the braces are nested', () => {
+    for (const end of ['', '}']) {
+      const errors = parseSource('fn f() {'.repeat(100000) + end.repeat(100000)).errors
+      expect(errors[0]).toEndWith(end ? 'A function cannot be declared inside another one' : 'The body of "f" has no "}" at its end')
+    }
+  })
 })
 
 describe('errors', () => {

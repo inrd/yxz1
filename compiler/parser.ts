@@ -1,18 +1,22 @@
 import { createError, type Diagnostic, type Span } from './diagnostics'
 import type { Token } from './lexer'
 import type {
+  Argument,
   ArithmeticOperator,
   Assignment,
   BinaryOperator,
+  Block,
   Call,
   CallStatement,
   ComparisonOperator,
   Declaration,
   Expression,
+  FunctionDeclaration,
   MethodCall,
   NumberLiteral,
   Program,
   Reference,
+  ReturnStatement,
   Statement,
 } from './syntax'
 
@@ -72,7 +76,7 @@ export function parse(tokens: readonly Token[], diagnostics: Diagnostic[]): Prog
   return new Parser(tokens, diagnostics).parseProgram()
 }
 
-/** Thrown to abandon a statement, and caught by `parseProgram`. */
+/** Thrown to abandon a statement, and caught by `parseStatements`. */
 class SyntaxFailure {
   constructor(readonly diagnostic: Diagnostic) {}
 }
@@ -81,30 +85,48 @@ class Parser {
   private position = 0
   /** How many operators the current statement has so far. */
   private operators = 0
+  private isInBody = false
+  /** The position of the closing brace for that of each opening one that has one. */
+  private readonly closingBraces: ReadonlyMap<number, number>
 
   constructor(
     private readonly tokens: readonly Token[],
     private readonly diagnostics: Diagnostic[],
-  ) {}
+  ) {
+    this.closingBraces = matchBraces(tokens)
+  }
 
   parseProgram(): Program {
     const statements: Statement[] = []
     while (this.current.kind !== 'end') {
-      try {
-        statements.push(this.parseStatement())
-      } catch (failure) {
-        if (!(failure instanceof SyntaxFailure)) throw failure
-        this.diagnostics.push(failure.diagnostic)
-        this.skipStatement()
-      }
+      if (this.isSymbol('}')) this.skipClosingBrace()
+      else this.parseStatementInto(statements)
     }
     return { statements }
+  }
+
+  private parseStatementInto(statements: Statement[]): void {
+    try {
+      statements.push(this.parseStatement())
+    } catch (failure) {
+      if (!(failure instanceof SyntaxFailure)) throw failure
+      this.diagnostics.push(failure.diagnostic)
+      this.skipStatement()
+    }
+  }
+
+  /** An error before this one is the likely reason why nothing is left to close. */
+  private skipClosingBrace(): void {
+    const { span } = this.advance()
+    if (this.diagnostics.length === 0) this.diagnostics.push(createError('This "}" closes nothing', span))
   }
 
   private parseStatement(): Statement {
     this.operators = 0
     const { kind, text } = this.current
     if (kind === 'keyword' && (text === 'let' || text === 'const')) return this.parseDeclaration(text)
+    if (kind === 'keyword' && text === 'fn') return this.parseFunction()
+    if (kind === 'keyword' && text === 'return') return this.parseReturn()
     if (kind === 'name') return this.parseAssignmentOrCall()
     if (steps.has(text)) this.fail(`"${text}" has to come after what it changes, as in "i${text};"`, this.current.span)
     return this.failExpected('a statement')
@@ -117,6 +139,63 @@ class Parser {
     this.expectSymbol('=')
     const value = this.parseValue()
     return { kind: 'declaration', keyword, name, nameSpan, value, span: this.spanFrom(start) }
+  }
+
+  private parseFunction(): FunctionDeclaration {
+    const start = this.advance().span
+    if (this.isInBody) this.fail('A function cannot be declared inside another one', start)
+    if (this.current.kind !== 'name') this.failExpected('a name')
+    const { text: name, span: nameSpan } = this.advance()
+    const args = this.parseArgumentNames()
+    const body = this.parseBody(name)
+    return { kind: 'function', name, nameSpan, args, body, span: this.spanFrom(start) }
+  }
+
+  private parseArgumentNames(): Argument[] {
+    this.expectSymbol('(')
+    const args: Argument[] = []
+    if (!this.isSymbol(')')) {
+      args.push(this.parseArgumentName())
+      while (this.isSymbol(',')) {
+        this.advance()
+        args.push(this.parseArgumentName())
+      }
+    }
+    this.expectSymbol(')')
+    return args
+  }
+
+  private parseArgumentName(): Argument {
+    if (this.current.kind !== 'name') this.failExpected('a name')
+    const { text: name, span } = this.advance()
+    return { name, span }
+  }
+
+  /**
+   * The body of a function. Without its closing brace, it ends where the function most likely should:
+   * after a `return`, or before the next function. What follows can then be read as usual.
+   */
+  private parseBody(name: string): Block {
+    const isClosed = this.closingBraces.has(this.position)
+    const { span: opening } = this.expectSymbol('{')
+    this.isInBody = true
+    const statements: Statement[] = []
+    while (this.current.kind !== 'end' && !this.isSymbol('}')) {
+      if (!isClosed && (this.current.text === 'fn' || statements.at(-1)?.kind === 'return')) break
+      this.parseStatementInto(statements)
+    }
+    this.isInBody = false
+    if (isClosed) return { statements, endSpan: this.advance().span }
+    const end = this.previousEnd
+    const endSpan = statements.at(-1)?.kind === 'return' ? { start: end, end } : opening
+    this.diagnostics.push(createError(`The body of "${name}" has no "}" at its end`, endSpan))
+    return { statements, endSpan }
+  }
+
+  private parseReturn(): ReturnStatement {
+    const start = this.advance().span
+    const value = this.parseValue()
+    return { kind: 'return', value, span: this.spanFrom(start) }
   }
 
   private parseAssignmentOrCall(): Assignment | CallStatement {
@@ -361,10 +440,32 @@ class Parser {
     throw new SyntaxFailure(createError(message, span))
   }
 
+  /**
+   * Skips to after the next semicolon, or after the next block in braces if a statement can follow
+   * there. Stops in front of a closing brace and of a function, which the caller goes on with.
+   */
   private skipStatement(): void {
-    while (this.current.kind !== 'end' && !this.isSymbol(';')) this.advance()
-    this.advance()
+    while (this.current.kind !== 'end' && !this.isSymbol('}') && !this.isFunctionStart()) {
+      const closingBrace = this.closingBraces.get(this.position)
+      if (closingBrace !== undefined) this.position = closingBrace
+      const { text } = this.advance()
+      if (text === ';' || (text === '}' && this.current.kind !== 'symbol')) return
+    }
   }
+
+  private isFunctionStart(): boolean {
+    return this.current.text === 'fn' && this.tokens[this.position + 1]?.kind === 'name'
+  }
+}
+
+function matchBraces(tokens: readonly Token[]): Map<number, number> {
+  const closingBraces = new Map<number, number>()
+  const open: number[] = []
+  for (const [position, { text }] of tokens.entries()) {
+    if (text === '{') open.push(position)
+    if (text === '}' && open.length > 0) closingBraces.set(open.pop()!, position)
+  }
+  return closingBraces
 }
 
 function isBinaryOperator(text: string): text is BinaryOperator {

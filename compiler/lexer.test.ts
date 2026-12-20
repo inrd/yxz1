@@ -61,6 +61,14 @@ test('reads two plus or minus signs as one token, unless a space is between them
   expect(errors).toEqual([])
 })
 
+test('reads the parts of a function', () => {
+  const { tokens, errors } = lex('fn f(x){return x;}')
+  expect(tokens.map(({ kind, text }) => `${kind} ${text}`)).toEqual([
+    'keyword fn', 'name f', 'symbol (', 'name x', 'symbol )', 'symbol {', 'keyword return', 'name x', 'symbol ;', 'symbol }', 'end ',
+  ])
+  expect(errors).toEqual([])
+})
+
 test('suggests wrap for a percent sign', () => {
   expect(lex('a % b').errors).toEqual(['error 1:3 [%] There is no "%". Write "wrap(a, 0, b)" instead'])
   expect(lex('a %= b').errors).toEqual(['error 1:3 [%=] There is no "%=". Write "a = wrap(a, 0, b)" instead'])

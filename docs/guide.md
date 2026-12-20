@@ -146,6 +146,8 @@ out[1] = floor(in[1] * 10 + 0.5) / 10;
 
 A call on its own, such as `abs(in[0]);`, would have no effect, and is an error.
 
+A patch can also declare [functions of its own](#your-own-functions).
+
 ## Variables
 
 A variable holds a value under a name. [`let`](reference.md#let) declares one that further statements can assign again:
@@ -504,6 +506,92 @@ held.write(value);
 out[0] = value;
 ```
 
+## Your own functions
+
+Often the same few statements are needed more than once, such as a filter for each channel. A function gives them a name, so that they are written only once. [`fn`](reference.md#fn) declares one:
+
+```c
+fn lowpass(x, cutoff) {
+  const last = createZbuf();
+  const y = lerp(last.read(), x, 1 - exp(-hzToRadians(cutoff)));
+  last.write(y);
+  return y;
+}
+
+const cutoff = createParam(50, 5000, 800);
+out[0] = lowpass(in[0], cutoff);
+out[1] = lowpass(in[1], cutoff * 2);
+```
+
+`x` and `cutoff` are the arguments, which stand for the values that a call gives in the same order. The statements in the braces are those of the [lowpass](#a-one-pole-lowpass) above, with the more exact formula. [`return`](reference.md#return) ends them with the value of the call.
+
+The result is the same as if the statements stood in the place of each call, down to the last digit. A function therefore makes a patch shorter, but not faster: two calls take twice as long to compute as one.
+
+### Memory of a function
+
+Each call in the code has its own [zbufs](#zbufs), [delays](#delays) and [timers](#timers), and keeps them from one sample to the next. The two calls above are two filters that know nothing of each other. The same goes for calls within functions, so this one contains two filters, and the patch four:
+
+```c
+fn lowpass(x, cutoff) {
+  const last = createZbuf();
+  const y = lerp(last.read(), x, 1 - exp(-hzToRadians(cutoff)));
+  last.write(y);
+  return y;
+}
+
+// Turns down what is above the cutoff twice as steeply.
+fn steep(x, cutoff) {
+  return lowpass(lowpass(x, cutoff), cutoff);
+}
+
+const cutoff = createParam(50, 5000, 800);
+out[0] = steep(in[0], cutoff);
+out[1] = steep(in[1], cutoff);
+```
+
+Every call runs on every sample, also on the side of [`?` and `:`](#choosing-between-two-values) that is not chosen, and after `&&` and `||`. A filter or an envelope there goes on in the background, and is up to date once its side is chosen.
+
+The maximum of a delay can come from an argument, as long as it is [fixed](#fixed-values) in each call:
+
+```c
+fn echo(x, ms, maxMs) {
+  const line = createDelay(msToSamples(maxMs));
+  const delayed = line.read(msToSamples(ms));
+  line.write(x + delayed * 0.5);
+  return delayed;
+}
+
+const ms = createParam(10, 500, 300);
+out[0] = in[0] * 0.5 + echo(in[0], ms, 500) * 0.4;
+out[1] = in[1] * 0.5 + echo(in[1], ms * 2, 1000) * 0.4;
+```
+
+### What a function can use
+
+Besides its arguments, a function can read the [params](#params) and the variables declared with `const` that stand above it:
+
+```c
+const drive = createParam(1, 20, 4);
+const LEVEL = 0.5;
+
+fn saturate(x) {
+  return tanh(x * drive) * LEVEL;
+}
+
+out[0] = saturate(in[0]);
+out[1] = saturate(in[1]);
+```
+
+It cannot use `in`, `out`, or the `let` variables, zbufs, delays and timers of the patch. Whatever else it needs has to be passed in, and all that it does is to return a value. So a call shows everything that goes in and comes out.
+
+The arguments and variables of a function exist only inside of it. They can have the same names as others in the patch, so a function can be copied from one patch to another. Inside, such a name stands for that of the function.
+
+### Functions that call others
+
+A function can call those declared above it, but never itself, not even through others.
+
+Functions that call others several times can make a patch very large with a few lines of code: if each of ten functions calls the one before it twice, the last one contains the first 512 times. From a certain size on, long after such a patch has become too heavy to play, the compiler reports an error.
+
 ## Envelopes
 
 An envelope is a shape that a sound follows after each [trigger](#triggers), most often in its level. [`segments`](reference.md#segments) makes one from the time since the trigger and a list of levels with the lengths between them:
@@ -605,7 +693,7 @@ out[0] = in[0] * env;
 
 ## Constant expressions
 
-A constant expression consists only of numbers, `pi`, operators, parentheses, calls of [functions](#functions) and names declared with `const` whose own value is a constant expression. What a function is called with has to be constant too. The compiler computes it once, with the same result as if the patch did.
+A constant expression consists only of numbers, `pi`, operators, parentheses, calls of [functions](#functions) and names declared with `const` whose own value is a constant expression. What a function is called with has to be constant too. [Your own functions](#your-own-functions) count as well, under [a few conditions](reference.md#fn). The compiler computes it once, with the same result as if the patch did.
 
 One is required where a value has to be known before the patch starts: for channels, for the values that [`createParam`](reference.md#createparam) takes and for the initial value of a zbuf. Here, they give the channels names:
 
@@ -666,8 +754,10 @@ The browser remembers the code and this setting when you close or reload the pag
 
 The editor marks errors and warnings in the code while you type. Point at one to read it, or press F8 to go to the next one. Ctrl+Shift+M (Cmd+Shift+M on a Mac) lists them all.
 
+An error inside of a function is marked there, once, however often the function is called. Some things depend on what a call passes in, such as whether the maximum of a delay is [fixed](#fixed-values). If that is wrong, the call is marked, and the message names the function and what it could not create. If functions call each other, the mark is at the outermost call that could be the reason.
+
 Compiling also lists them below the code, with their line and column. If a patch has errors, the previous patch keeps playing. More can appear once the first ones are fixed.
 
 A patch without errors can still be unable to start, if its [delays](#delays) are too long for the sample rate or for the memory of the device. This is shown in the same place, and the previous patch keeps playing too. It is only known while DSP is on, or once it is switched on.
 
-Warnings point out what is probably a mistake: a variable that is never read, a zbuf or delay that is never read or never written, or a timer that is never read or never restarted. They are shown once there are no errors, and the patch plays all the same.
+Warnings point out what is probably a mistake: a variable or an argument that is never read, a function that is never called, a zbuf or delay that is never read or never written, or a timer that is never read or never restarted. They are shown once there are no errors, and the patch plays all the same.

@@ -34,9 +34,10 @@ function findMethodEntry(tokens: readonly Token[], index: number): string | unde
   const method = tokens[index]!.text
   if (!methods.has(method)) return undefined
   const receiver = tokens[index - 2]?.text
-  const creator = tokens.find(
-    ({ text }, i) => methodOwners.has(text) && tokens[i - 1]?.text === '=' && tokens[i - 2]?.text === receiver,
-  )
+  const isCreator = ({ text }: Token, i: number) =>
+    methodOwners.has(text) && tokens[i - 1]?.text === '=' && tokens[i - 2]?.text === receiver
+  // The last one before the method, because functions can use the same name for different things.
+  const creator = tokens.findLast((token, i) => i < index && isCreator(token, i)) ?? tokens.find(isCreator)
   return creator?.text ?? (method === 'restart' ? 'createTimer' : 'createZbuf')
 }
 

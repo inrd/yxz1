@@ -59,8 +59,14 @@ export function evaluateConstant(expression: IrExpression): number | null {
   }
 }
 
-/** Whether an expression keeps its value once the patch has started, so it depends at most on the sample rate. */
-export function isFixed(expression: IrExpression): boolean {
+const noExpressions: ReadonlySet<IrExpression> = new Set()
+
+/**
+ * Whether an expression keeps its value once the patch has started, so it depends at most on the sample rate.
+ * The `assumed` ones count as fixed, whatever they are.
+ */
+export function isFixed(expression: IrExpression, assumed = noExpressions): boolean {
+  if (assumed.has(expression)) return true
   switch (expression.kind) {
     case 'constant':
     case 'sampleRate':
@@ -73,11 +79,11 @@ export function isFixed(expression: IrExpression): boolean {
     case 'readDelay':
       return false
     case 'select':
-      return isFixed(expression.condition) && isFixed(expression.whenTrue) && isFixed(expression.whenFalse)
+      return isFixed(expression.condition, assumed) && isFixed(expression.whenTrue, assumed) && isFixed(expression.whenFalse, assumed)
     default:
       return 'operand' in expression
-        ? isFixed(expression.operand)
-        : isFixed(expression.left) && isFixed(expression.right)
+        ? isFixed(expression.operand, assumed)
+        : isFixed(expression.left, assumed) && isFixed(expression.right, assumed)
   }
 }
 

@@ -37,7 +37,9 @@ interface CountCheck {
 }
 
 /** How messages tell the number of values. */
-const countNames = { 1: 'one value', 2: 'two values', 3: 'three values' } as const
+export function describeCount(count: number): string {
+  return ['no values', 'one value', 'two values', 'three values'][count] ?? `${count} values`
+}
 
 export const languageFunctions = new Map<string, LanguageFunction>([
   ['abs', createUnaryFunction('absolute', 'abs(in[0])')],
@@ -91,7 +93,7 @@ function createConversion(example: string, convert: (value: IrExpression, sample
 
 /** What a message has to tell if a function is called with the wrong number of values, otherwise null. */
 export function findCountProblem(count: LanguageFunction['count'], actual: number): { expected: string; hint: string } | null {
-  if (typeof count === 'number') return actual === count ? null : { expected: countNames[count], hint: '' }
+  if (typeof count === 'number') return actual === count ? null : { expected: describeCount(count), hint: '' }
   const missing = count.findMissing(actual)
   return missing === null ? null : { expected: count.description, hint: `. Here, ${missing} is missing` }
 }
