@@ -62,7 +62,7 @@ out[0] = in[0] * gain;
 ```
 
 - The param takes the name of the variable. It reads as a number, unless it has `choices`.
-- It has to be created outside of [functions](language.md#what-a-function-can-use) and [loops](language.md#loops), which can read it.
+- It has to be created outside of [functions](language.md#what-a-function-can-use), [loops](language.md#loops) and the branches of an [`if`](#if), which can all read it.
 - It starts at the default and never leaves its range: a value below the minimum becomes the minimum, and one above the maximum becomes the maximum.
 - All values have to be finite [constant expressions](language.md#constant-expressions). The minimum has to be less than the maximum, and the default has to lie within the range.
 - What is in braces after the numbers are [options](language.md#options), which can be left out:
@@ -88,7 +88,7 @@ z.write(in[0]);
 ```
 
 - `z.read()` is a value. It gives what was written on the previous sample, even after a `write`. It can be used as often as needed.
-- `z.write(value);` is a statement. It stores a value for the next sample. Each zbuf can be written by one statement only, and not in [several passes](language.md#memory-of-a-pass) of a loop.
+- `z.write(value);` is a statement. It stores a value for the next sample. Only one statement can write a zbuf in the same sample. So different branches of the same [`if`](#if) can each have one, but not [several passes](language.md#memory-of-a-pass) of a loop. If none runs, the zbuf [keeps its value](language.md#memory-and-branches).
 - The initial value is what `read` gives until the first written one arrives. It is 0 if left out, and has to be a finite [constant expression](language.md#constant-expressions).
 - The zbuf goes back to its initial value when a [changed patch](app.md#compiling) is compiled, and when the [sound comes back](app.md#loud-output) with the Unmute button.
 - It is not a number itself, so `z` without `.read()` is an error.
@@ -111,10 +111,10 @@ out[0] = in[0];
 out[1] = late.read(500);
 ```
 
-- `late.read(time)` is a value. It gives what was written `time` samples ago, or 0 if that was before the patch started. It can be used as often as needed, with the same or with different times.
+- `late.read(time)` is a value. It gives what was written `time` samples ago, or 0 if that was before the patch started or if nothing was written then. It can be used as often as needed, with the same or with different times.
 - The time can be different for every sample. It is limited to the range from 1 to the maximum. If it is NaN, so is the result.
 - A time between two samples gives a value between theirs, on a straight line as with [`lerp`](#lerp): `late.read(1.5)` is the average of `late.read(1)` and `late.read(2)`. At a whole number, the result is exactly what was written.
-- `late.write(value);` is a statement. It stores the value of the current sample, which no `read` gives before the next sample. Each delay can be written by one statement only, as a [zbuf](#createzbuf).
+- `late.write(value);` is a statement. It stores the value of the current sample, which no `read` gives before the next sample. Only one statement can write a delay in the same sample, as with a [zbuf](#createzbuf). Created in a branch of an [`if`](#if), it [counts only the samples](language.md#memory-and-branches) in which that runs.
 - The maximum has to be [fixed](language.md#fixed-values) once the patch starts. It can be a fraction, and goes from 1 to 10000000, which is about 3.5 minutes at 48000 Hz. That is also the limit for all delays of a patch together.
 - The delay is emptied whenever a [zbuf](#createzbuf) goes back to its initial value. What is said there about names and about tiny values, infinities and NaN goes for delays as well.
 - It is not a number itself, so `late` without `.read(time)` is an error.
@@ -136,7 +136,7 @@ out[0] = in[0] * (timer.read() < msToSamples(100));
 
 - `timer.read()` is a value. It gives 0 on the sample after a trigger, 1 on the next one, and so on. It can be used as often as needed.
 - Before the first trigger, it gives an infinity, which stands for "never". `timer.read() < 100` therefore does not hold yet, while `timer.read() >= 100` does.
-- `timer.restart(condition);` is a statement. It triggers on a sample where the condition holds, if it did not hold on the one before. Each timer can have one such statement only, as the `write` of a [zbuf](#createzbuf).
+- `timer.restart(condition);` is a statement. It triggers on a sample where the condition holds, if it did not hold on the one before. Each timer can have one such statement in the same sample only, as with the `write` of a [zbuf](#createzbuf).
 - Before the first sample, the condition counts as not holding. One that holds from the start triggers at once.
 - The condition is computed where the statement stands, but `read` gives the same value before and after it.
 - The timer waits for its first trigger again whenever a [zbuf](#createzbuf) goes back to its initial value.
@@ -226,6 +226,54 @@ out[0] = middle(in[0], in[1]);
 
 - Every function has exactly one, as its last statement. To choose between two results, use [`?` and `:`](language.md#choosing-between-two-values) in the value.
 - The value is required. It is a number, an [object](language.md#objects) or a [list](language.md#lists) with several values, a [symbol](language.md#symbols) or a [function](language.md#functions-that-make-functions). A function cannot return a zbuf, a delay or a timer, only what it reads.
+
+### `if`
+
+<!-- search: condition, branch, switch, case, then, when, bypass -->
+
+`if (condition) { statements }`
+
+Runs statements only if a [condition](language.md#conditions) holds. [`else`](#else) can follow.
+
+```c
+// Mutes the input while the knob is at 0.
+const isOn = createParam(0, 1, 1, { step: 1 });
+if (isOn) out[0] = in[0];
+```
+
+- A single statement needs no braces.
+- The condition is any number. 0 and `-0` do not hold, and everything else does.
+- While the condition does not hold, the statements take no time, and the memory that is created in them [stands still](language.md#memory-and-branches).
+- The statements can be any except for [`return`](#return) and the declaration of a named [`fn`](#fn). They also cannot create a [param](#createparam). The variables that they declare exist only there.
+- If the condition is a [constant expression](language.md#constant-expressions), only the branch that runs gets into the patch. What the values make impossible in the other one is no error, such as an item that a list does not have.
+- It gives no value itself. To choose between two, use [`?` and `:`](language.md#choosing-between-two-values).
+- There is no `switch`. Write [`else if`](#else) for each further case.
+
+### `else`
+
+<!-- search: otherwise, elif, elseif, else if, switch, case, default -->
+
+`else { statements }`
+
+`else if (condition) { statements }`
+
+Runs statements if no condition before it holds. It can only follow a branch of an [`if`](#if).
+
+```c
+const mode = createParam({ choices: ['clean', 'soft', 'hard'], default: 'soft' });
+if (mode == 'soft') {
+  out[0] = tanh(in[0] * 4) * 0.5;
+} else if (mode == 'hard') {
+  out[0] = clamp(in[0] * 4, -0.5, 0.5);
+} else {
+  out[0] = in[0];
+}
+```
+
+- With `else if`, the first condition that holds decides. Those after it are not computed, so the memory of a function that one of them calls [stands still](language.md#memory-and-branches).
+- The last `else` can be left out.
+- Without braces, it belongs to the closest `if` before it.
+- What can be in its braces is the same as for `if`.
 
 ### `for`
 

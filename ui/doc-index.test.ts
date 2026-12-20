@@ -110,7 +110,7 @@ test.each([
   ['low-', 'Lowpass'],
   ['high-pass', 'Highpass'],
   ['dB', 'Decibels and notes'],
-  ['if', 'Choosing between two values'],
+  ['if', 'Running only one side'],
   ['oscillator sine', 'Sine'],
   ['chorus', 'Chorus'],
   ['echo', 'Echo'],

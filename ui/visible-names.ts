@@ -1,6 +1,6 @@
 import { findArgumentNames, getDeclarations } from '../compiler/checker/declarations'
 import { writers } from '../compiler/checker/messages'
-import type { Argument, Expression, FunctionNode, Loop, Program, Statement } from '../compiler/syntax'
+import type { Argument, Branch, Expression, FunctionNode, IfStatement, Loop, Program, Statement } from '../compiler/syntax'
 
 /** A zbuf, a delay or a timer. */
 export type StoreKind = keyof typeof writers
@@ -21,8 +21,10 @@ export interface VisibleName {
 export interface Scope {
   parent: Scope | null
   /** What the statements belong to. Null for those of the patch itself. */
-  body: 'function' | 'loop' | null
+  body: 'function' | 'loop' | 'branch' | null
   names: Map<string, VisibleName>
+  /** The statement right before the point, if there is one in this scope. */
+  previous: Statement | null
 }
 
 const createdKinds = new Map<string, VisibleKind>([
@@ -35,6 +37,19 @@ const createdKinds = new Map<string, VisibleKind>([
 /** Finds the innermost scope around an offset, with what is declared before it. The program has to end there. */
 export function findScope({ statements }: Program, offset: number): Scope {
   return enter(statements, createScope(null, null), offset)
+}
+
+/** Whether the point can go on with `else`. That may belong to an `if` that ends the statement before it, such as a loop without braces. */
+export function canFollowElse({ previous }: Scope): boolean {
+  let statement: Statement | undefined = previous ?? undefined
+  const { end } = statement?.span ?? {}
+  while (statement && statement.span.end === end) {
+    if (statement.kind === 'loop') statement = statement.body.at(-1)
+    else if (statement.kind !== 'if') return false
+    else if (!statement.whenFalse) return true
+    else statement = statement.whenFalse.statements.at(-1)
+  }
+  return false
 }
 
 export function isInFunction(scope: Scope): boolean {
@@ -88,7 +103,7 @@ function findMembers(value: Expression | FunctionNode, scope: Scope | null): Mem
 }
 
 function createScope(parent: Scope | null, body: Scope['body']): Scope {
-  return { parent, body, names: new Map() }
+  return { parent, body, names: new Map(), previous: null }
 }
 
 function enter(statements: readonly Statement[], scope: Scope, offset: number): Scope {
@@ -96,14 +111,16 @@ function enter(statements: readonly Statement[], scope: Scope, offset: number): 
     // It only declares its names once it is over.
     if (statement.span.end > offset) return enterNode(statement, scope, offset)
     declare(statement, scope)
+    scope.previous = statement
   }
   return scope
 }
 
-/** Goes into the functions and loops that contain the offset, from the outermost one on. */
+/** Goes into the functions, loops and branches that contain the offset, from the outermost one on. */
 function enterNode(node: object, scope: Scope, offset: number): Scope {
   if (isFunction(node)) return enterFunction(node, scope, offset)
   if (isLoop(node)) return enterLoop(node, scope, offset)
+  if (isIf(node)) return enterIf(node, scope, offset)
   for (const child of Object.values(node)) {
     if (typeof child !== 'object' || child === null) continue
     const inner = enterNode(child, scope, offset)
@@ -136,6 +153,11 @@ function enterLoop({ header, headerSpan, body, span }: Loop, outer: Scope, offse
   return enter(body, scope, offset)
 }
 
+function enterIf({ condition, whenTrue, whenFalse }: IfStatement, outer: Scope, offset: number): Scope {
+  const branch = [whenTrue, whenFalse].find((branch): branch is Branch => !!branch && branch.span.start <= offset && branch.span.end > offset)
+  return branch ? enter(branch.statements, createScope(outer, 'branch'), offset) : enterNode(condition, outer, offset)
+}
+
 function declare(statement: Statement, scope: Scope): void {
   for (const { name } of getDeclarations(statement)) {
     switch (statement.kind) {
@@ -162,6 +184,10 @@ function add(scope: Scope, name: string, kind: VisibleKind, value: VisibleName['
 
 function isFunction(node: object): node is FunctionNode {
   return 'kind' in node && (node.kind === 'function' || node.kind === 'functionExpression')
+}
+
+function isIf(node: object): node is IfStatement {
+  return 'kind' in node && node.kind === 'if'
 }
 
 function isLoop(node: object): node is Loop {

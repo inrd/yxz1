@@ -16,6 +16,14 @@ export interface Pass {
   callSpan: Span | null
 }
 
+/** A side of an `if` whose condition is not known while compiling, so that it runs in some samples only. */
+export interface Branch {
+  /** The one that contains the `if`, also across calls. Null if there is none. */
+  parent: Branch | null
+  /** What both sides of an `if` have in common, each time that it is translated. */
+  choice: symbol
+}
+
 /**
  * Where the checker is at the moment. All of its parts share this one object. Whatever changes the
  * scope, the call or the builder for a part of the code sets it back afterwards.
@@ -29,9 +37,11 @@ export interface Place {
   callSpan: Span | null
   /** The passes that contain the current code, from the outermost one on, those of the calls that led to it included. */
   passes: Pass[]
+  /** The innermost branch that contains the current code. Null if it runs in every sample. */
+  branch: Branch | null
   /**
-   * Whether the code is the side of a conditional that the current pass leaves out. Others can choose
-   * it, so what depends on the pass is not reported.
+   * Whether the code never runs, because the condition of an `if`, or that of a conditional in the
+   * current pass, is known while compiling. What only its values make wrong is not reported.
    */
   isLeftOut: boolean
   /** Replaced while a function is checked by itself, because what that gives is not needed. */

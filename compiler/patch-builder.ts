@@ -4,12 +4,19 @@ import { type IrDelay, type IrExpression, type IrPatch, type IrState, type IrSta
 /** What gives a value without computing anything. */
 export type SimpleExpression = Extract<IrExpression, { kind: 'constant' | 'sampleRate' | 'fixed' | 'param' | 'local' }>
 
+/** Statements that always run together: those of the patch itself, or those of a branch of an `if`. */
+export interface Block {
+  readonly body: IrStatement[]
+  /** What ends the block: the states that belong to it take their new values once nothing reads the old ones any more. */
+  readonly stateUpdates: IrStatement[]
+}
+
 /** Collects what the statements of a patch translate to. */
 export class PatchBuilder {
   readonly fixedValues: IrExpression[] = []
-  readonly body: IrStatement[] = []
-  /** What ends every sample: the states take their new values once nothing reads the old ones any more. */
-  readonly stateUpdates: IrStatement[] = []
+  private readonly main = createBlock()
+  /** The one that gets the statements at the moment. */
+  block: Block = this.main
   readonly locals: IrType[] = []
   readonly states: IrState[] = []
   readonly delays: IrDelay[] = []
@@ -32,7 +39,7 @@ export class PatchBuilder {
   /** Computes a value at this point of the patch, for later use. */
   createLocal(value: IrExpression): SimpleExpression {
     const local = this.addLocal()
-    this.body.push({ kind: 'setLocal', local, value })
+    this.block.body.push({ kind: 'setLocal', local, value })
     return { kind: 'local', type: 'sample', local }
   }
 
@@ -60,8 +67,26 @@ export class PatchBuilder {
     return this.delays.push({ type: 'sample', maximum }) - 1
   }
 
-  build(channels: IrPatch['channels'], params: IrPatch['params']): IrPatch {
-    const { fixedValues, body, stateUpdates, locals, states, delays } = this
-    return { channels, params, fixedValues, body: [...body, ...stateUpdates], locals, states, delays }
+  /** Makes a block for what `add` adds, and returns its statements. */
+  collect(add: () => void): IrStatement[] {
+    const outer = this.block
+    const block = createBlock()
+    this.block = block
+    add()
+    this.block = outer
+    return finishBlock(block)
   }
+
+  build(channels: IrPatch['channels'], params: IrPatch['params']): IrPatch {
+    const { fixedValues, main, locals, states, delays } = this
+    return { channels, params, fixedValues, body: finishBlock(main), locals, states, delays }
+  }
+}
+
+function createBlock(): Block {
+  return { body: [], stateUpdates: [] }
+}
+
+function finishBlock({ body, stateUpdates }: Block): IrStatement[] {
+  return [...body, ...stateUpdates]
 }

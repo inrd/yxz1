@@ -25,9 +25,14 @@ const sources: Record<string, (depth: number) => string> = {
   sums: (depth) => `out[0] = in[0]${' + in[0]'.repeat(depth)};`,
   loops: (depth) => `${'for (let i = 0; i < 1; i++) '.repeat(depth)}out[0] += sin(1);`,
   'blocks of loops': (depth) => repeat('for (const x of [1]) { ', 'out[0] += x;', ' }', depth),
+  branches: (depth) => `${'if (in[0]) '.repeat(depth)}out[0] += sin(1);`,
+  'blocks of branches': (depth) => repeat('if (in[0]) { ', 'out[0] += 1;', ' } else { out[0] = 2; }', depth),
+  'else if': (depth) => `${'if (in[0]) out[0] = 1; else '.repeat(depth)}out[0] = 2;`,
   'loops in functions': (depth) => `const a = ${repeat('fn() { let a = 0; for (let i = 0; i < 1; i++) a = ', '1', '; return a; }', depth)};`,
   'loops in calls without end': (depth) => `const f = fn(self, x) { let y = 1; ${'for (let i = 0; i < 1; i++) '.repeat(depth)}y = self(self, x); return y; };
     out[0] = f(f, 1);`,
+  'branches in calls without end': (depth) => `const f = fn(self, x) { let y = 1; ${'if (x) '.repeat(depth)}y = self(self, x); return y; };
+    out[0] = f(f, in[0]);`,
   conditionals: (depth) => `out[0] = ${repeat('in[0] ? ', '1', ' : 1', depth)};`,
   functions: (depth) => `const a = ${repeat('fn() { const a = ', '1', '; return a; }', depth)};`,
   'short functions': (depth) => `const a = ${repeat('fn() => sin(', '1', ')', depth)};`,

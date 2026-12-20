@@ -13,6 +13,8 @@ interface Opened {
   level: number
   /** Whether it encloses the header of a loop. */
   isHeader: boolean
+  /** Whether it encloses the condition of an `if`. */
+  isCondition: boolean
   /** The tokens in it so far, up to the next one that is opened. */
   tokens: number
 }
@@ -23,7 +25,7 @@ interface State {
   lineLevel: number
   /** The last token that is not a comment. Empty at the start. */
   previous: string
-  /** Whether that token ends the header of a loop, so that its body has to follow. */
+  /** Whether that token ends the header of a loop or a condition, or is an `else`, so that a body has to follow. */
   isAfterHeader: boolean
 }
 
@@ -71,7 +73,7 @@ function startsWithClosing(text: string): boolean {
 
 /** How many levels a line is indented that starts with the text. */
 function findLevel({ opened, lineLevel, isAfterHeader }: State, text: string): number {
-  // The body of a loop can be a single statement without braces.
+  // The body of a loop or an `if` can be a single statement without braces.
   if (isAfterHeader) return text.startsWith('{') ? lineLevel : lineLevel + 1
   const level = opened.at(-1)?.level ?? 0
   return startsWithClosing(text) ? Math.max(level - 1, 0) : level
@@ -80,12 +82,15 @@ function findLevel({ opened, lineLevel, isAfterHeader }: State, text: string): n
 function updateState(state: State, text: string): void {
   const enclosing = state.opened.at(-1)
   if (enclosing) enclosing.tokens += 1
-  state.isAfterHeader = false
+  state.isAfterHeader = text === 'else'
   if ('([{'.includes(text)) {
     // Relative to the line, so that several that are opened in the same one indent only once.
-    state.opened.push({ level: state.lineLevel + 1, isHeader: text === '(' && state.previous === 'for', tokens: 0 })
+    state.opened.push({ level: state.lineLevel + 1, isHeader: text === '(' && state.previous === 'for', isCondition: text === '(' && state.previous === 'if', tokens: 0 })
   }
-  if (')]}'.includes(text)) state.isAfterHeader = state.opened.pop()?.isHeader ?? false
+  if (')]}'.includes(text)) {
+    const closed = state.opened.pop()
+    state.isAfterHeader = closed !== undefined && (closed.isHeader || closed.isCondition)
+  }
   state.previous = text
 }
 

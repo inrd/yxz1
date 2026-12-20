@@ -8,7 +8,7 @@ export interface Program {
   statements: Statement[]
 }
 
-export type Statement = Declaration | MemberDeclaration | FunctionDeclaration | ReturnStatement | Loop | Assignment | CallStatement
+export type Statement = Declaration | MemberDeclaration | FunctionDeclaration | ReturnStatement | IfStatement | Loop | Assignment | CallStatement
 
 export interface Declaration {
   kind: 'declaration'
@@ -89,6 +89,22 @@ export interface Block {
 export interface ReturnStatement {
   kind: 'return'
   value: Expression
+  span: Span
+}
+
+/** `if (condition) { ... }`, with `else { ... }` behind it or not. */
+export interface IfStatement {
+  kind: 'if'
+  condition: Expression
+  whenTrue: Branch
+  /** For `else if`, only contains the next `if`. Null if there is no `else`. */
+  whenFalse: Branch | null
+  span: Span
+}
+
+/** What is in the braces, or a single statement. */
+export interface Branch {
+  statements: Statement[]
   span: Span
 }
 

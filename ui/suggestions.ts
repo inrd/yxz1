@@ -6,7 +6,7 @@ import { parse } from '../compiler/parser'
 import type { Argument } from '../compiler/syntax'
 import { completeTokens, findPlace, findTypedName, type Place } from './cursor-place'
 import type { DocName } from './doc-index'
-import { findScope, isInFunction, isStore, listMembers, listVisibleNames, type Scope, type VisibleName } from './visible-names'
+import { canFollowElse, findScope, isInFunction, isStore, listMembers, listVisibleNames, type Scope, type VisibleName } from './visible-names'
 
 export interface Suggestion {
   name: string
@@ -70,6 +70,7 @@ function isEntryFor(place: Place, scope: Scope, { name, kind }: DocName): boolea
     case 'keyword':
       if (place === 'header') return name === 'let' || name === 'const'
       if (place !== 'statement') return name === 'fn' && isValue(place)
+      if (name === 'else') return canFollowElse(scope)
       if (name === 'return') return scope.body === 'function'
       return name !== 'fn' || scope.body === null
     case 'channel':

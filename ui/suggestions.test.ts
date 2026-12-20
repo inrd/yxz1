@@ -74,15 +74,46 @@ test('describes a name of the language by its entry', () => {
 })
 
 test('a statement starts with a keyword, an output, or what it can change', () => {
-  expect(listNames('|')).toEqual(['out', 'let', 'const', 'fn', 'for'])
+  expect(listNames('|')).toEqual(['out', 'let', 'const', 'fn', 'if', 'for'])
   const before = 'const p = createParam(0, 1, 0); const c = 1; let l = 2; const z = createZbuf(); fn f(x) { return x; }'
   expect(listOwn(`${before} |`)).toEqual(['l: let', 'z: zbuf'])
 })
 
 test('only a function has "return", and only the patch itself declares functions', () => {
-  expect(listNames('fn f(x) { |')).toEqual(['let', 'const', 'return', 'for'])
-  expect(listNames('for (let i = 0; i < 4; i++) { |')).toEqual(['out', 'let', 'const', 'for'])
+  expect(listNames('fn f(x) { |')).toEqual(['let', 'const', 'return', 'if', 'for'])
+  expect(listNames('for (let i = 0; i < 4; i++) { |')).toEqual(['out', 'let', 'const', 'if', 'for'])
   expect(listNames('for (|')).toEqual(['let', 'const'])
+})
+
+test('a branch can have what the code around it can, except for functions and params', () => {
+  for (const start of ['if (in[0]) { |', 'if (in[0]) |', 'if (in[0]) { } else { |', 'if (in[0]) { } else |', 'if (in[0]) { } else if (in[1]) { |']) {
+    expect(listNames(start)).toEqual(['out', 'let', 'const', 'if', 'for'])
+  }
+  expect(listNames('if (in[0]) { const a = |')).toContain('createZbuf')
+  expect(listNames('if (in[0]) { const a = |')).not.toContain('createParam')
+  expect(listOwn('let a = 1; if (a) { let b = 2; | } let c = 3;')).toEqual(['b: let', 'a: let'])
+  expect(listOwn('let a = 1; if (a) { let b = 2; } else { let c = 3; |')).toEqual(['c: let', 'a: let'])
+  expect(listOwn('let a = 1; if (a) { let b = 2; } |')).toEqual(['a: let'])
+})
+
+test.each([
+  ['if (a) { } |', true],
+  ['if (a) { } el|', true],
+  ['if (a) b = 1; |', true],
+  ['if (a) { } else if (b) { } |', true],
+  ['fn f(x) { if (x) { } |', true],
+  ['if (a) if (b) c = 1; else c = 2; |', true],
+  ['for (let i = 0; i < 4; i++) if (a) b = 1; |', true],
+  ['|', false],
+  ['if (a) { |', false],
+  ['if (a) { b = 1; |', false],
+  ['if (a) { } b = 1; |', false],
+  ['if (a) { } else { } |', false],
+  ['if (a) { } else { if (b) c = 1; } |', false],
+  ['if (a) { } else |', false],
+  ['for (let i = 0; i < 4; i++) { if (a) b = 1; } |', false],
+])('suggests "else" only behind a branch: %j', (marked, isSuggested) => {
+  expect(listNames(marked).includes('else')).toBe(isSuggested)
 })
 
 test('a value can be anything but an output, a keyword or a creator', () => {
@@ -91,7 +122,7 @@ test('a value can be anything but an output, a keyword or a creator', () => {
   expect(names).toContain('pi')
   expect(names).toContain('tanh')
   expect(names).toContain('fn')
-  for (const name of ['out', 'let', 'return', 'for', 'createZbuf', 'createParam', 'curve']) expect(names).not.toContain(name)
+  for (const name of ['out', 'let', 'return', 'if', 'else', 'for', 'createZbuf', 'createParam', 'curve']) expect(names).not.toContain(name)
 })
 
 test.each([
@@ -109,6 +140,8 @@ test.each([
   ['fn f({ a = |'],
   ['fn f(x) => |'],
   ['fn f(x) { return |'],
+  ['if (|'],
+  ['if (a) b = 1; else if (a > |'],
   ['for (let i = |'],
   ['for (let i = 0; i < |'],
   ['for (const x of |'],

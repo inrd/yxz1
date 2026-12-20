@@ -62,7 +62,7 @@ export function createFunctionChecker(
     current.builder = new PatchBuilder()
     current.scope = {
       parent: outer.scope,
-      isLoop: false,
+      block: null,
       declaration,
       name,
       variables: new Map(),
@@ -115,7 +115,8 @@ export function createFunctionChecker(
 
   /** For a `return` anywhere else than at the end of a function. */
   function checkMisplacedReturn({ value, span }: ReturnStatement): void {
-    if (current.scope.isLoop) report('A loop cannot contain "return", which can only be the last statement of a function', span)
+    if (current.scope.block === 'loop') report('A loop cannot contain "return", which can only be the last statement of a function', span)
+    else if (current.scope.block) report('An "if" cannot contain "return", which can only be the last statement of a function', span)
     else report(`"return" can only be the last statement of a function${current.scope.declaration ? ', so nothing can follow it' : ''}`, span)
     checkValue(value)
   }
@@ -132,7 +133,7 @@ export function createFunctionChecker(
     const [outerScope, outerCallSpan] = [current.scope, current.callSpan]
     const variables = new Map<string, Variable>()
     // The defaults of options belong to the function too.
-    current.scope = { parent, isLoop: false, declaration, name, variables, declaredNames: checked.scope.declaredNames }
+    current.scope = { parent, block: null, declaration, name, variables, declaredNames: checked.scope.declaredNames }
     current.callSpan ??= span
     insertions.push(patchFunction)
     const declareArgument = (name: string, value: Value | null) => {

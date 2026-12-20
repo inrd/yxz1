@@ -1,50 +1,56 @@
 import type { IrExpression } from '../ir'
 import { languageFunctions, type LanguageFunction } from '../language-functions'
-import type { PatchBuilder, SimpleExpression } from '../patch-builder'
+import type { Block, PatchBuilder, SimpleExpression } from '../patch-builder'
+import type { Branch } from './context'
 import type { Declaration, FunctionNode, MethodCall } from '../syntax'
 
-/** A one-sample delay. */
-export interface Zbuf {
-  kind: 'zbuf'
+interface StoreBase {
   name: string
+  isRead: boolean
+  /** The statements that change it, of which only one can run in a sample. */
+  writes: StoreWrite[]
+  /** Where it was created. At the end of this block, it takes its new value and moves on. */
+  builder: PatchBuilder
+  block: Block
+  /** The local for what it is given, if that comes from a branch within its block. Null as long as none does. */
+  pending: number | null
+}
+
+/** A one-sample delay. */
+export interface Zbuf extends StoreBase {
+  kind: 'zbuf'
   /** Holds the value written on the previous sample. */
   state: number
   /** What it holds until then. Null if that depends on the call of the function that it is in. */
   initial: number | null
-  isRead: boolean
-  write: StoreWrite | null
 }
 
 /** Keeps more than one value, so it can be read at different times. */
-export interface Delay {
+export interface Delay extends StoreBase {
   kind: 'delay'
-  name: string
   /** Its index in the IR. */
   delay: number
   /** The longest time, in samples. */
   maximum: IrExpression
-  isRead: boolean
-  write: StoreWrite | null
 }
 
 /** Counts the samples since a condition last started to hold. */
-export interface Timer {
+export interface Timer extends StoreBase {
   kind: 'timer'
-  name: string
   /** Holds the time that `read` gives. */
   time: number
   /** Holds the condition of the previous sample. */
   previous: number
-  isRead: boolean
-  /** Its `restart`. */
-  write: StoreWrite | null
 }
 
-/** The statement that changes a store. There can only be one, and only once per sample. */
+/** A statement that changes a store: a `write`, or the `restart` of a timer. */
 export interface StoreWrite {
   call: MethodCall
   /** What it was translated into. */
   builder: PatchBuilder
+  /** The same as in the `Place` where it stands. */
+  branch: Branch | null
+  isLeftOut: boolean
 }
 
 /** What keeps values from one sample to the next, and is used through its methods. */
@@ -157,12 +163,15 @@ export interface Variable {
   isUsed: boolean
 }
 
-/** The variables of the patch, or those of one call of a function or of one pass of a loop. */
+/** The variables of the patch, or those of one call of a function, of one pass of a loop or of a branch. */
 export interface Scope {
   /** Where names are looked up that are not declared here. Null for the patch. */
   parent: Scope | null
-  /** Whether it belongs to a loop, which can use all that the code around it can. The next two are the same as there. */
-  isLoop: boolean
+  /**
+   * Whether it belongs to a loop or a branch of an `if`. These can use all that the code around them
+   * can, and the next two are the same as there. Null for the patch and for functions.
+   */
+  block: 'loop' | 'branch' | null
   /** Null for the patch. */
   declaration: FunctionNode | null
   /** How messages name the function. Null for the patch, and if there is no name for it. */

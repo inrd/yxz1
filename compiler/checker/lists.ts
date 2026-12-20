@@ -16,7 +16,7 @@ const storeCreators = new Map<string, Store['kind']>([
 
 /** Creates what checks lists and their items. */
 export function createListChecker(
-  { report, reportMismatch, reportInPass }: Reporter,
+  { report, reportMismatch, reportValue }: Reporter,
   { createUnknown, findUnknown, useItem, isUndecided, settleValue }: ValueTracker,
   { findVariable }: NameChecker,
   { checkValue, checkExpression }: CodeChecker,
@@ -69,7 +69,7 @@ export function createListChecker(
     const range = count === 1 ? '0' : `a whole number from 0${count === Infinity ? '' : ` to ${count - 1}`}`
     const reason = count === Infinity ? '' : `${path === null ? 'This list' : `"${path}"`} has ${describeItemCount(count)}, so `
     const problem = count === 0 ? `${reason}there is none to read` : `${reason}${reason ? 'the' : 'The'} index has to be ${range}, not ${position}`
-    reportInPass(problem, index.span)
+    reportValue(problem, index.span)
     return null
   }
 

@@ -14,7 +14,7 @@ import { tokenPattern, type Token } from '../compiler/lexer'
 export type Place = 'statement' | 'header' | 'value' | 'declared value' | 'level' | 'member' | 'after dot' | 'nothing'
 
 /** What an opening punctuator encloses. A question mark opens what is left of the colon. */
-type Enclosure = 'block' | 'header' | 'arguments' | 'levels' | 'object' | 'names' | 'parentheses' | 'brackets' | 'choice'
+type Enclosure = 'block' | 'header' | 'condition' | 'arguments' | 'levels' | 'object' | 'names' | 'parentheses' | 'brackets' | 'choice'
 
 interface Opened {
   enclosure: Enclosure
@@ -50,6 +50,7 @@ export function findPlace(tokens: readonly Token[]): Place {
   if (isAfterHeader) return 'statement'
   switch (previous?.text) {
     case undefined:
+    case 'else':
     case '}':
       return 'statement'
     case ';':
@@ -105,7 +106,7 @@ export function completeTokens(tokens: readonly Token[], offset: number): Token[
   return [...tokens, name, ...closing, punctuate(';'), { kind: 'end', text: '', span: { start: span.end, end: span.end } }]
 }
 
-/** What is not closed at the end of the tokens, and whether they end with the header of a loop. */
+/** What is not closed at the end of the tokens, and whether they end with the header of a loop or the condition of an `if`. */
 function findOpened(tokens: readonly Token[]): { opened: Opened[]; isAfterHeader: boolean } {
   const opened: Opened[] = []
   let isAfterHeader = false
@@ -123,7 +124,7 @@ function findOpened(tokens: readonly Token[]): { opened: Opened[]; isAfterHeader
       const index = opened.findLastIndex(({ position }) => tokens[position]!.text === opening)
       // One that closes nothing is an error, and changes nothing here.
       if (index < 0) continue
-      isAfterHeader = opened[index]!.enclosure === 'header'
+      isAfterHeader = opened[index]!.enclosure === 'header' || opened[index]!.enclosure === 'condition'
       opened.length = index
     }
   }
@@ -139,11 +140,12 @@ function findEnclosure(tokens: readonly Token[], position: number, outer: Enclos
       return 'brackets'
     case '(':
       if (previous === 'for') return 'header'
+      if (previous === 'if') return 'condition'
       if (previous === 'fn' || tokens[position - 2]?.text === 'fn') return 'arguments'
       return previous === 'segments' ? 'levels' : 'parentheses'
     default:
-      // The only braces after a parenthesis are those of a function or a loop.
-      if (previous === ')') return 'block'
+      // The only braces after a parenthesis are those of a function, a loop or an `if`.
+      if (previous === ')' || previous === 'else') return 'block'
       if (previous === 'let' || previous === 'const' || outer === 'arguments') return 'names'
       return 'object'
   }

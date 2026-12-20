@@ -29,7 +29,7 @@ interface PassInfo {
  */
 export function createLoopChecker(
   current: Place,
-  { countProblems, reportMismatch }: Reporter,
+  { countProblems, reportMismatch, reportValue }: Reporter,
   { createUnknown, findUnknown, isUndecided, createPassConstant }: ValueTracker,
   { checkNewName }: NameChecker,
   { isTooLarge, reportLoopGrowth }: GrowthChecker,
@@ -44,7 +44,8 @@ export function createLoopChecker(
     current.depth++
     if (current.depth > current.deepest) current.deepest = current.depth
     const passes = header.kind === 'count' ? findCounts(header) : findItems(header)
-    if (passes) insertPasses(loop, passes)
+    // Where it never runs, there can be any number of them.
+    if (passes && !current.isLeftOut) insertPasses(loop, passes)
     else checkBodyAlone(loop)
     current.depth--
   }
@@ -102,7 +103,7 @@ export function createLoopChecker(
 
   function createScope(declaredNames: ReadonlySet<string>): Scope {
     const { scope } = current
-    return { parent: scope, isLoop: true, declaration: scope.declaration, name: scope.name, variables: new Map(), declaredNames }
+    return { parent: scope, block: 'loop', declaration: scope.declaration, name: scope.name, variables: new Map(), declaredNames }
   }
 
   /** Checks a part of the header, where the name that it declares does not exist yet. */
@@ -125,13 +126,13 @@ export function createLoopChecker(
     ])
     if (typeof step === 'number') {
       if (step === 0) {
-        reportMismatch('The step of a loop cannot be 0, because the loop would never end', header.step.span)
+        reportValue('The step of a loop cannot be 0, because the loop would never end', header.step.span)
         return null
       }
       const isRising = step > 0 === (direction === '+')
       if (isRising !== comparison.startsWith('<')) {
         const [change, operators] = isRising ? ['greater', '"<" or "<="'] : ['less', '">" or ">="']
-        reportMismatch(`"${name}" gets ${change} with every pass, so the condition needs ${operators}, not "${comparison}"`, comparisonSpan)
+        reportValue(`"${name}" gets ${change} with every pass, so the condition needs ${operators}, not "${comparison}"`, comparisonSpan)
         return null
       }
     }
@@ -178,18 +179,21 @@ export function createLoopChecker(
     if (isUndecided(checked)) return undecided
     const value = evaluateConstant(checked)
     if (value !== null && Number.isFinite(value)) return value
-    const problem =
-      value === null
-        ? 'How often a loop repeats has to be known while compiling, so it cannot depend on inputs, params, zbufs, delays, timers, the sample rate or "let" variables'
-        : `The ${part} of a loop has to be finite, not ${value}`
-    reportMismatch(problem, expression.span)
+    if (value === null) {
+      reportMismatch(
+        'How often a loop repeats has to be known while compiling, so it cannot depend on inputs, params, zbufs, delays, timers, the sample rate or "let" variables',
+        expression.span,
+      )
+    } else {
+      reportValue(`The ${part} of a loop has to be finite, not ${value}`, expression.span)
+    }
     return null
   }
 
   function evaluateWhole(part: string, expression: Expression, hint: string): number | typeof undecided | null {
     const value = evaluateNumber(part, expression)
     if (typeof value !== 'number' || Number.isSafeInteger(value)) return value
-    reportMismatch(`The ${part} of a loop has to be a whole number, not ${value}. ${hint}`, expression.span)
+    reportValue(`The ${part} of a loop has to be a whole number, not ${value}. ${hint}`, expression.span)
     return null
   }
 

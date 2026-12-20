@@ -4,21 +4,27 @@ import { choose, combine, createConstant, createUnary, type IrExpression, type S
 import { translateLerp } from '../language-functions'
 import { creators } from '../language-names'
 import type { Call, Expression, MethodCall } from '../syntax'
+import { excludeEachOther } from './branches'
 import type { CodeChecker, Place } from './context'
 import { getReadExample, writers } from './messages'
 import type { Reporter } from './reporter'
 import { undecided, type ValueTracker } from './value-tracker'
-import type { Delay, Store, Timer, Zbuf } from './values'
+import type { Delay, Store, StoreWrite, Timer, Zbuf } from './values'
 
 export type StoreChecker = ReturnType<typeof createStoreChecker>
 
 /** Creates what checks zbufs, delays and timers: how they are created, read and changed. */
 export function createStoreChecker(
   current: Place,
-  { report, reportCreation, reportRepetition }: Reporter,
+  { report, reportCreation, reportCreationValue, reportMismatch, reportRepetition }: Reporter,
   { isUndecided, evaluateCreatorValue, shareValue }: ValueTracker,
   { checkExpression }: CodeChecker,
 ) {
+  function createStore(name: string) {
+    const { builder } = current
+    return { name, isRead: false, writes: [], builder, block: builder.block, pending: null }
+  }
+
   /** Null if there was an error. */
   function checkZbuf(name: string, { args, span }: Call): Zbuf | null {
     if (args.length > 1) {
@@ -28,11 +34,11 @@ export function createStoreChecker(
     }
     const value = args[0] ? checkCreatorValue('createZbuf', name, args[0]) : 0
     if (value === null) return null
-    if (value === undecided) return { kind: 'zbuf', name, state: current.builder.addState(0), initial: null, isRead: false, write: null }
+    if (value === undecided) return { kind: 'zbuf', ...createStore(name), state: current.builder.addState(0), initial: null }
     // Flushed like what is written, so that a zbuf never holds a tiny value.
     const initial = evaluateConstant(flush({ kind: 'constant', type: 'sample', value }))!
     const state = current.builder.addState(initial)
-    return { kind: 'zbuf', name, state, initial, isRead: false, write: null }
+    return { kind: 'zbuf', ...createStore(name), state, initial }
   }
 
   /** Null if there was an error. */
@@ -57,16 +63,16 @@ export function createStoreChecker(
     // One that depends on the sample rate can only be checked when the patch starts.
     const constant = evaluateConstant(maximum) ?? 1
     if (!(constant >= 1 && constant <= maxDelaySamples)) {
-      reportCreation(name, `The maximum of a delay has to be from 1 to ${maxDelaySamples} samples, not ${constant}`, argument.span)
+      reportCreationValue(name, `The maximum of a delay has to be from 1 to ${maxDelaySamples} samples, not ${constant}`, argument.span)
       return null
     }
     current.builder.delaySamples += Math.ceil(constant)
     if (current.builder.delaySamples > maxDelaySamples) {
-      reportCreation(name, `The delays of a patch can be up to ${maxDelaySamples} samples long together, and with this one they are longer`, argument.span)
+      reportCreationValue(name, `The delays of a patch can be up to ${maxDelaySamples} samples long together, and with this one they are longer`, argument.span)
       return null
     }
     const delay = current.builder.addDelay(current.scope.name === null ? name : `${name} in ${current.scope.name}`, maximum)
-    return { kind: 'delay', name, delay, maximum, isRead: false, write: null }
+    return { kind: 'delay', ...createStore(name), delay, maximum }
   }
 
   /** Null if there was an error. */
@@ -79,7 +85,7 @@ export function createStoreChecker(
     // Infinity stands for "never", and stays the same when samples are added.
     const time = current.builder.addState(Infinity)
     const previous = current.builder.addState(0)
-    return { kind: 'timer', name, time, previous, isRead: false, write: null }
+    return { kind: 'timer', ...createStore(name), time, previous }
   }
 
   /** A value that a creator takes, which has to be known before the patch starts. Null if there was an error. */
@@ -115,36 +121,60 @@ export function createStoreChecker(
     } else if (args.length !== 1) {
       const { expected, example } = writers[store.kind]
       report(`"${store.name}.${method}" takes ${expected}, as in "${store.name}.${method}(${example});"`, span)
-    } else if (store.write?.call === call) {
-      // In another pass of a loop, or in none so far.
-      if (store.write.builder === current.builder) {
-        const limit = store.kind === 'timer' ? 'a timer can only have one "restart"' : `a ${store.kind} can only be written once`
-        const advice = `Create it inside of the loop, so that every pass has a ${store.kind} of its own`
-        reportRepetition(`"${store.name}" is ${writers[store.kind].done} in every pass of the loop, but ${limit}. ${advice}`, span)
-      }
-    } else if (store.write) {
-      // A timer restarts again and again, so "only once" would be wrong there.
-      const problem =
-        store.kind === 'timer'
-          ? 'already has a "restart", and a timer can only have one'
-          : `is already written, and a ${store.kind} can only be written once`
-      report(`"${store.name}" ${problem}`, span)
     }
+    const write: StoreWrite = { call, builder: current.builder, branch: current.branch, isLeftOut: current.isLeftOut }
+    if (method !== 'read' && args.length === 1) checkRepetition(store, write)
     const [value] = args.map(checkExpression)
-    store.write = { call, builder: current.builder }
-    if (!value) return
-    // Computed here, because the variables in it can change later, but not stored until the end of the sample.
+    store.writes.push(write)
     // A condition is not flushed, because tiny values hold as well.
-    const written = current.builder.createLocal(store.kind === 'timer' ? value : flush(value))
+    if (value) translateWrite(store, store.kind === 'timer' ? value : flush(value))
+  }
+
+  /** Reports a write if another one can happen in the same sample. */
+  function checkRepetition({ kind, name, writes }: Store, next: StoreWrite): void {
+    const { span } = next.call
+    const other = writes.find((write) => canBothHappen(write, next))
+    if (!other) return
+    if (other.call === next.call) {
+      const limit = kind === 'timer' ? 'a timer can only have one "restart"' : `a ${kind} can only be written once`
+      const advice = `Create it inside of the loop, so that every pass has a ${kind} of its own`
+      reportRepetition(`"${name}" is ${writers[kind].done} in every pass of the loop, but ${limit}. ${advice}`, span)
+      return
+    }
+    // A timer restarts again and again, so "only once" would be wrong there.
+    const problem =
+      kind === 'timer' ? 'already has a "restart", and a timer can only have one' : `is already written, and a ${kind} can only be written once`
+    const exception = other.branch || next.branch ? '. More than one can only be in different branches of the same "if"' : ''
+    reportMismatch(`"${name}" ${problem}${exception}`, span)
+  }
+
+  /** Computes the value where the statement stands, because the variables in it can change later, but does not store it until the end. */
+  function translateWrite(store: Store, value: IrExpression): void {
+    const { builder } = current
+    // Otherwise, only one of the two gets into the patch.
+    if (store.builder !== builder) return
+    if (store.block === builder.block) return updateStore(store, builder.createLocal(value))
+    if (store.pending === null) {
+      // In front of the outermost `if` that the statement is in, for the samples in which no branch writes.
+      store.pending = builder.addLocal()
+      store.block.body.push({ kind: 'setLocal', local: store.pending, value: getValueWithoutWrite(store) })
+      updateStore(store, { kind: 'local', type: 'sample', local: store.pending })
+    }
+    builder.block.body.push({ kind: 'setLocal', local: store.pending, value })
+  }
+
+  /** Adds what a store does at the end of its block, with the value that it was given. */
+  function updateStore(store: Store, written: IrExpression): void {
+    const { stateUpdates } = store.block
     switch (store.kind) {
       case 'zbuf':
-        current.builder.stateUpdates.push({ kind: 'setState', state: store.state, value: written })
+        stateUpdates.push({ kind: 'setState', state: store.state, value: written })
         break
       case 'delay':
-        current.builder.stateUpdates.push({ kind: 'writeDelay', delay: store.delay, value: written })
+        stateUpdates.push({ kind: 'writeDelay', delay: store.delay, value: written })
         break
       case 'timer':
-        current.builder.stateUpdates.push(
+        stateUpdates.push(
           { kind: 'setState', state: store.time, value: translateTimerUpdate(store, written) },
           { kind: 'setState', state: store.previous, value: written },
         )
@@ -152,6 +182,19 @@ export function createStoreChecker(
   }
 
   return { checkZbuf, checkDelay, checkTimer, checkStoreRead, checkStoreStatement }
+}
+
+/** Whether two statements that change the same store can run in the same sample. */
+function canBothHappen(a: StoreWrite, b: StoreWrite): boolean {
+  if (excludeEachOther(a.branch, b.branch)) return false
+  if (a.builder === b.builder) return true
+  // The same statement is only translated anew in another pass, or was in none so far.
+  return a.call !== b.call && !a.isLeftOut && !b.isLeftOut
+}
+
+/** What a store is given if no branch writes it: a zbuf keeps its value, a delay gets silence, and the condition of a timer does not hold. */
+function getValueWithoutWrite(store: Store): IrExpression {
+  return store.kind === 'zbuf' ? createStateRead(store.state) : createConstant(0)
 }
 
 function createStateRead(state: number): IrExpression {

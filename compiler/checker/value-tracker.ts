@@ -14,7 +14,7 @@ export const undecided = Symbol('undecided')
 export type ValueTracker = ReturnType<typeof createValueTracker>
 
 /** Creates what keeps track of what is known about the values, beyond what they are in the IR. */
-export function createValueTracker(current: Place, { reportCreation, reportMismatch }: Reporter) {
+export function createValueTracker(current: Place, { reportCreation, reportCreationValue, reportMismatch }: Reporter) {
   /** What stands for the arguments of functions that are checked by themselves, and the variables that depend on nothing else that can change. */
   const assumedFixed = new Set<IrExpression>()
   /** Those of the `assumedFixed` that can be anything in a call. */
@@ -111,7 +111,7 @@ export function createValueTracker(current: Place, { reportCreation, reportMisma
       return null
     }
     if (!Number.isFinite(value)) {
-      reportCreation(name, `A value for "${creator}" has to be finite, not ${value}`, span)
+      reportCreationValue(name, `A value for "${creator}" has to be finite, not ${value}`, span)
       return null
     }
     return value

@@ -18,8 +18,8 @@ export function createReporter(diagnostics: Diagnostic[], current: Place) {
     if (!current.callSpan) add(message + describePasses(current.passes), span)
   }
 
-  /** Reports what only a pass of a loop makes wrong, so that it does not matter where the pass leaves it out. */
-  function reportInPass(message: string, span: Span): void {
+  /** Reports what only the value of something makes wrong, so that it does not matter in code that never runs. */
+  function reportValue(message: string, span: Span): void {
     if (!current.isLeftOut) reportMismatch(message, span)
   }
 
@@ -34,11 +34,18 @@ export function createReporter(diagnostics: Diagnostic[], current: Place) {
     reportInCall(`cannot create "${name}" in`, message, span)
   }
 
+  /** Like `reportCreation`, for what only a value makes wrong, as in `reportValue`. */
+  function reportCreationValue(name: string, message: string, span: Span): void {
+    if (!current.isLeftOut) reportCreation(name, message, span)
+  }
+
   /**
    * Reports that something is not the kind of value that it has to be. Only once per call,
    * because a single wrong value can be used in many places of a function.
    */
   function reportMismatch(message: string, span: Span): void {
+    // What kind of value something is can depend on the pass of a loop.
+    if (current.isLeftOut && current.passes.length > 0) return
     const problem = 'does not fit'
     const isKnown = diagnostics.some(({ message, span }) => span.start === current.callSpan?.start && message.startsWith(`This call ${problem}`))
     if (isKnown) problemCount++
@@ -62,7 +69,7 @@ export function createReporter(diagnostics: Diagnostic[], current: Place) {
     diagnostics.push(createError(message, span))
   }
 
-  return { countProblems, report, reportInPass, reportRepetition, reportCreation, reportMismatch }
+  return { countProblems, report, reportValue, reportRepetition, reportCreation, reportCreationValue, reportMismatch }
 }
 
 /** In which passes of loops an error is, for the end of a message. Empty in the first ones, where it rather does not depend on the pass. */

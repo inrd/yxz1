@@ -14,13 +14,16 @@ const maxChannels = 32
 const silence: IrExpression = { kind: 'constant', type: 'sample', value: 0 }
 
 /** Creates what checks the uses of `in` and `out`. */
-export function createChannelChecker(current: Place, { report, reportInPass }: Reporter, { isUndecided }: ValueTracker, { checkExpression }: CodeChecker) {
+export function createChannelChecker(current: Place, { report, reportValue }: Reporter, { isUndecided }: ValueTracker, { checkExpression }: CodeChecker) {
   /** Only what goes into this one counts. The others are for code that is checked, but left out of the patch. */
   const patchBuilder = current.builder
+  const patchBody = patchBuilder.block.body
   /** As many as the patch uses. */
   const counts: ChannelCounts = { inputs: 0, outputs: 0 }
   const assignedOutputs = new Set<number>()
-  /** The locals of the outputs that a statement changes, by channel. The others are set directly. */
+  /** Those that a branch was the first to assign, so that they need a value for when it does not run. */
+  const branchOutputs = new Set<number>()
+  /** The locals of the outputs that a statement changes or a branch assigns, by channel. The others are set directly. */
   const outputLocals = new Map<number, number>()
 
   /** The channel that a reference to `in` or `out` selects. Null if there was an error. */
@@ -39,7 +42,7 @@ export function createChannelChecker(current: Place, { report, reportInPass }: R
       return null
     }
     if (!Number.isInteger(channel) || channel < 0 || channel >= maxChannels) {
-      reportInPass(`A channel has to be a whole number from 0 to ${maxChannels - 1}, not ${channel}`, index.span)
+      reportValue(`A channel has to be a whole number from 0 to ${maxChannels - 1}, not ${channel}`, index.span)
       return null
     }
     // Turns -0 into 0.
@@ -74,8 +77,12 @@ export function createChannelChecker(current: Place, { report, reportInPass }: R
   }
 
   function assignOutput(channel: number, value: IrExpression): void {
+    if (current.branch) {
+      keepOutput(channel)
+      if (!assignedOutputs.has(channel)) branchOutputs.add(channel)
+    }
     const local = outputLocals.get(channel)
-    current.builder.body.push(local === undefined ? { kind: 'setOutput', channel, value } : { kind: 'setLocal', local, value })
+    current.builder.block.body.push(local === undefined ? { kind: 'setOutput', channel, value } : { kind: 'setLocal', local, value })
     assignedOutputs.add(channel)
   }
 
@@ -88,9 +95,10 @@ export function createChannelChecker(current: Place, { report, reportInPass }: R
     if (local === undefined) {
       local = current.builder.addLocal()
       outputLocals.set(channel, local)
-      for (const [i, statement] of current.builder.body.entries()) {
+      // None of them is in a branch, because those use the local from the start.
+      for (const [i, statement] of patchBody.entries()) {
         if (statement.kind === 'setOutput' && statement.channel === channel) {
-          current.builder.body[i] = { kind: 'setLocal', local, value: statement.value }
+          patchBody[i] = { kind: 'setLocal', local, value: statement.value }
         }
       }
     }
@@ -101,9 +109,10 @@ export function createChannelChecker(current: Place, { report, reportInPass }: R
   function finishOutputs(): void {
     for (let channel = 0; channel < counts.outputs; channel++) {
       const local = outputLocals.get(channel)
-      if (local !== undefined) current.builder.body.push({ kind: 'setOutput', channel, value: { kind: 'local', type: 'sample', local } })
-      else if (!assignedOutputs.has(channel)) current.builder.body.push({ kind: 'setOutput', channel, value: silence })
+      if (local !== undefined) patchBody.push({ kind: 'setOutput', channel, value: { kind: 'local', type: 'sample', local } })
+      else if (!assignedOutputs.has(channel)) patchBody.push({ kind: 'setOutput', channel, value: silence })
     }
+    patchBody.unshift(...Array.from(branchOutputs, (channel) => ({ kind: 'setLocal', local: outputLocals.get(channel)!, value: silence }) as const))
   }
 
   return { counts, checkInputRead, checkOutputAssignment, finishOutputs }

@@ -194,8 +194,9 @@ export function createCallChecker(
       report(`"${name}" bends a segment, so it can only be a level of "segments", as in "${curveExample}"`, span)
     } else if (name === 'createParam' && isInFunction) {
       report(`A function cannot create a param. Create it above ${describeScope(current.scope)}, which can then read it, or pass it in as an argument`, span)
-    } else if (name === 'createParam' && current.scope.isLoop) {
-      report('A loop cannot create a param. Create it above the loop, which can then read it', span)
+    } else if (name === 'createParam' && current.scope.block) {
+      const [owner, place] = current.scope.block === 'loop' ? ['A loop', 'loop'] : ['A branch of an "if"', '"if"']
+      report(`${owner} cannot create a param. Create it above the ${place}, which can then read it`, span)
     } else if (example) {
       report(`"${name}" has to be the whole value of a declaration, as in "${example}"`, span)
     } else if (isDeclared && !variable && isFunctionAround(name)) {

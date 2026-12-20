@@ -19,8 +19,8 @@ export function createNameChecker(current: Place, { report }: Reporter) {
     for (let scope: Scope | null = current.scope; scope; scope = scope.parent) {
       const variable = scope.variables.get(name) ?? null
       if (variable || scope.declaredNames.has(name)) return { variable, isDeclared: true, isOutside }
-      // A loop is no border, only a function is.
-      if (!scope.isLoop) isOutside = true
+      // A loop or a branch is no border, only a function is.
+      if (!scope.block) isOutside = true
     }
     return { variable: null, isDeclared: false, isOutside: false }
   }

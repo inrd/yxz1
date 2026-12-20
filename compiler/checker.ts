@@ -1,4 +1,5 @@
 import type { ParamInfo } from '../runtime/abi'
+import { createBranchChecker } from './checker/branches'
 import { createCallChecker } from './checker/calls'
 import { createChannelChecker } from './checker/channels'
 import { createConditionChecker } from './checker/conditions'
@@ -58,7 +59,7 @@ interface CheckedPatch {
 export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch {
   const patchScope: Scope = {
     parent: null,
-    isLoop: false,
+    block: null,
     declaration: null,
     name: null,
     variables: new Map(),
@@ -68,6 +69,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
     scope: patchScope,
     callSpan: null,
     passes: [],
+    branch: null,
     isLeftOut: false,
     builder: new PatchBuilder(),
     depth: 0,
@@ -88,6 +90,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
   const growth = createGrowthChecker(diagnostics, current)
   const functions = createFunctionChecker(program, diagnostics, current, reporter, tracker, names, growth, code)
   const loops = createLoopChecker(current, reporter, tracker, names, growth, code)
+  const branches = createBranchChecker(current, code)
   const calls = createCallChecker(current, reporter, tracker, names, objects, stores, functions, code)
   const { report, reportMismatch } = reporter
   const { findUnknown, requireNumber, createContent, combineConditions, combinePassConstants } = tracker
@@ -100,6 +103,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
   const { checkZbuf, checkDelay, checkTimer, checkStoreRead } = stores
   const { createFunction, checkMisplacedReturn } = functions
   const { checkLoop } = loops
+  const { checkIf } = branches
   const { checkCall, checkMemberCall, checkCallStatement, checkReceiver, checkValueCall, checkArguments } = calls
 
   function checkDeclaration({ keyword, name, nameSpan, value }: Declaration): void {
@@ -132,7 +136,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
     name: string,
     value: Expression,
   ): Variable['content'] {
-    if (value.kind === 'call' && value.name === 'createParam' && !current.scope.declaration && !current.scope.isLoop) return checkParam(name, value)
+    if (value.kind === 'call' && value.name === 'createParam' && !current.scope.declaration && !current.scope.block) return checkParam(name, value)
     if (value.kind === 'call' && value.name === 'createZbuf') return checkZbuf(name, value)
     if (value.kind === 'call' && value.name === 'createDelay') return checkDelay(name, value)
     if (value.kind === 'call' && value.name === 'createTimer') return checkTimer(name, value)
@@ -176,7 +180,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
         if (checkedValue && variable.content?.kind === 'local') {
           const { content } = variable
           const newValue = operator ? combine(operations[operator], content, checkedValue) : checkedValue
-          current.builder.body.push({ kind: 'setLocal', local: content.local, value: newValue })
+          current.builder.block.body.push({ kind: 'setLocal', local: content.local, value: newValue })
         }
       }
     }
@@ -280,6 +284,8 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
         return checkFunction(statement)
       case 'return':
         return checkMisplacedReturn(statement)
+      case 'if':
+        return checkIf(statement)
       case 'loop':
         return checkLoop(statement)
       case 'assignment':
@@ -291,7 +297,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
 
   program.statements.forEach(checkStatement)
   // Only without errors, because a variable can look unused just because of one.
-  if (!hasErrors(diagnostics)) diagnostics.push(...findUnusedNames(program, patchScope, functions.checkedFunctions, loops.checkedLoops))
+  if (!hasErrors(diagnostics)) diagnostics.push(...findUnusedNames(program, patchScope, functions.checkedFunctions, loops.checkedLoops, branches.checkedBranches))
   channels.finishOutputs()
   const { builder } = current
   return { ir: builder.build(channels.counts, params.infos.map(translateParam)), params: params.infos, delayNames: builder.delayNames }

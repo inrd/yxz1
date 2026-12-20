@@ -13,7 +13,7 @@ out[0] = in[0] * 0.5;
 
 <!-- search: semicolon, ;, = -->
 
-A statement gives a value to an output channel, to a [variable](#variables), to a [zbuf](#zbufs) or to a [delay](#delays), or a condition to a [timer](#timers). It ends with a semicolon, which is required. A [loop](#loops) repeats other statements. Here are two statements:
+A statement gives a value to an output channel, to a [variable](#variables), to a [zbuf](#zbufs) or to a [delay](#delays), or a condition to a [timer](#timers). It ends with a semicolon, which is required. An [`if`](#running-only-one-side) decides whether other statements run, and a [loop](#loops) repeats them. Here are two statements:
 
 ```c
 out[0] = in[0];
@@ -334,7 +334,7 @@ out[0] = in[0] * !(in[0] > 0 && in[1] > 0);
 
 ### Choosing between two values
 
-<!-- search: ?, :, if, else, ternary, conditional, switch, branch -->
+<!-- search: ?, :, ternary, conditional -->
 
 `condition ? a : b` gives `a` if the condition holds, and `b` if not:
 
@@ -350,7 +350,7 @@ out[0] = (in[0] > 0 ? 1 : -1) * 0.2;
 out[0] = in[0] > 0.3 ? 0.5 : in[0] < -0.3 ? -0.5 : 0;
 ```
 
-Both values are computed, so choosing the simpler one saves no time. The other one has no effect on the result, even if it is an infinity or NaN. This makes it safe to exclude a division by zero:
+Both values are computed in every sample, so choosing the simpler one saves no time, unlike with an [`if`](#running-only-one-side). The other one has no effect on the result, even if it is an infinity or NaN. This makes it safe to exclude a division by zero:
 
 ```c
 const amount = createParam(0, 10, 1);
@@ -358,6 +358,61 @@ out[0] = in[0] * (amount == 0 ? 1 : sin(amount) / amount);
 ```
 
 The two values are numbers. If the condition is a [constant expression](#constant-expressions), they can also be two [symbols](#symbols), two [objects](#objects) or two [lists](#lists). If it only compares symbols, or comes from the [counter of a loop](#the-counter), the value that is not chosen is [left out](#symbols) of the patch.
+
+### Running only one side
+
+<!-- search: if, else, elif, switch, case, branch, bypass, CPU, memory -->
+
+[`if`](reference.md#if) runs statements only in the samples in which its condition holds. [`else`](reference.md#else) can follow with those for all others:
+
+```c
+const threshold = createParam(0, 1, 0.3);
+
+// Saturates the loud parts, and leaves the rest as it is.
+if (abs(in[0]) > threshold) {
+  out[0] = tanh(in[0] * 4) * 0.5;
+} else {
+  out[0] = in[0];
+}
+```
+
+Each side is a branch. What is declared in one exists only there. To use a result further down, declare a variable with `let` above the `if`, and assign it in the branch.
+
+The difference to `?` and `:` is what goes on in the background. These compute both sides in every sample, and only then choose. A branch that does not run takes no time, and its memory stands still:
+
+```c
+const isOn = createParam(0, 1, 1, { step: 1 });
+
+if (isOn) {
+  const phase = createZbuf();
+  phase.write(fract(phase.read() + hzToPhase(2)));
+  out[0] = in[0] * phase.read();
+}
+```
+
+While `isOn` is 0, `phase` keeps its value, and the sound goes on from there when it is 1 again. If `phase` stood above the `if`, it would go on in silence, and be further along by then. Both can be right: a branch saves time, while what stands above it stays up to date.
+
+### Memory and branches
+
+<!-- search: if, else, zbuf, delay, timer, pause, freeze, hold, reset -->
+
+What is created in a branch belongs to it, also in the [functions](#memory-of-a-function) that it calls. While the branch does not run, a [zbuf](#zbufs) keeps its value, a [delay](#delays) does not move on, and a [timer](#timers) does not count. They all go on where they stopped. The same goes for a function in the condition of an `else if`, which is only computed if no condition before it holds.
+
+What is created above the `if` goes on in every sample, whatever the branches do. They only decide what it is given:
+
+- A zbuf keeps its value until a branch writes another one.
+- A delay moves on, and holds silence for the samples in which nothing was written to it.
+- A timer counts on. In the samples in which its `restart` does not run, its condition counts as not holding. So `if (a) timer.restart(b);` does the same as `timer.restart(a && b);`.
+
+This makes it simple to hold a value, here the latest peak above the threshold:
+
+```c
+const held = createZbuf();
+if (abs(in[0]) > 0.5) held.write(in[0]);
+out[0] = held.read() * 0.2;
+```
+
+As always, what is written arrives on the next sample. Only [one statement](reference.md#createzbuf) can write to a zbuf or a delay in the same sample, so each branch can have its own.
 
 ## Times
 
@@ -488,7 +543,7 @@ out[0] = steep(in[0], cutoff);
 out[1] = steep(in[1], cutoff);
 ```
 
-Every call runs on every sample, also on the side of [`?` and `:`](#choosing-between-two-values) that is not chosen, and after `&&` and `||`. A filter or an envelope there goes on in the background, and is up to date once its side is chosen. A side that can never be chosen, because of the [symbols](#symbols) that the condition compares or the [pass of a loop](#the-counter) that it stands in, is left out.
+Every call runs on every sample, also on the side of [`?` and `:`](#choosing-between-two-values) that is not chosen, and after `&&` and `||`. A filter or an envelope there goes on in the background, and is up to date once its side is chosen. Only in a [branch](#memory-and-branches) that does not run, it stands still. A side that can never be chosen, because of the [symbols](#symbols) that the condition compares or the [pass of a loop](#the-counter) that it stands in, is left out.
 
 The maximum of a delay can come from an argument, as long as it is [fixed](#fixed-values) in each call:
 
@@ -572,7 +627,7 @@ out[1] = in[0] * LEVELS.right.low + in[1] * LEVELS.right.high;
 
 - An object never changes. Its members keep the values that they had when it was created, and none can be added or assigned later. So it can only be declared with `const`, not with `let`.
 - It is not a number itself. To compute something or to assign an output, use its members.
-- A member can have any name except for `let`, `const`, `fn`, `return` and `for`, also one that is otherwise taken by the language, such as `min`.
+- A member can have any name except for `let`, `const`, `if`, `else`, `fn`, `return` and `for`, also one that is otherwise taken by the language, such as `min`.
 - A [zbuf](#zbufs), a [delay](#delays) or a [timer](#timers) cannot be a member, only a value that it reads.
 - Objects cost nothing while a patch plays. The compiler takes them apart, and the result is the same, down to the last digit, as with a variable for each member.
 
@@ -655,7 +710,7 @@ out[1] = filter(in[1], { type: 'highpass', cutoff: 800 });
 - A [param with choices](#choices) can take the place of a symbol in a comparison. Its choice can change while the patch plays, so the result is not constant then, and two such params cannot be compared with each other.
 - A symbol can be held by a `const`, be a member of an [object](#objects), and be passed to a function and returned by one. It never changes, so a variable declared with `let` or a [zbuf](#zbufs) cannot hold one.
 - Symbols only exist while the patch is compiled. A comparison of two is a [constant expression](#constant-expressions), and costs nothing while the patch plays.
-- If the condition before `?` consists of nothing but such comparisons, only the side that is chosen gets into the patch. So a function can have many types, and each call only takes the time for its own. This does not apply to what is computed in a variable before, like `low` here.
+- If the condition before `?` or of an [`if`](reference.md#if) consists of nothing but such comparisons, only the side that is chosen gets into the patch. So a function can have many types, and each call only takes the time for its own. This does not apply to what is computed in a variable before, like `low` here.
 - A function does not know which symbols it is meant for, so a misspelled one is not an error. Here, everything but `'lowpass'` gives the high frequencies.
 - Single and double quotes mean the same. Between them can be any characters except for quotes, backslashes and tabs, also spaces if they are not at the start or the end: `'band pass'`. Upper and lower case differ.
 
@@ -753,7 +808,7 @@ The compiler writes the body out, once for every pass. The result is the same as
 
 Each pass has its own [zbufs](#zbufs), [delays](#delays) and [timers](#timers), and keeps them from one sample to the next. They belong to the pass, whether they are created in the body or in a [function that it calls](#memory-of-a-function). That makes the filters in a [bank of resonators](recipes.md#bank-of-resonators) separate ones, side by side. When each pass goes on with the result of the one before it, they are in series instead, as in a [steep lowpass](recipes.md#steep-lowpass).
 
-What is declared in the body exists only there, and anew in each pass. To carry a value from one pass to the next, declare it with `let` above the loop, like `sum` in the first example. A zbuf cannot do this, because what is written to it arrives on the next sample. One that stands above the loop can be read in every pass, but not written, because only [one statement](reference.md#createzbuf) can do that, and several passes count as several statements.
+What is declared in the body exists only there, and anew in each pass. To carry a value from one pass to the next, declare it with `let` above the loop, like `sum` in the first example. A zbuf cannot do this, because what is written to it arrives on the next sample. One that stands above the loop can be read in every pass, but not written, because only [one statement](reference.md#createzbuf) can do that in a sample, and several passes count as several statements.
 
 ### The counter
 
@@ -770,14 +825,14 @@ for (let i = 0; i < 4; i++) {
 }
 ```
 
-If a condition before `?` is known because of the counter, or of the length of a list, only the side that is chosen gets into the patch. What the other one could not do in this pass is no error. So the first pass can be an exception:
+If a condition before `?` or of an [`if`](reference.md#if) is known because of the counter, or of the length of a list, only the side that is chosen gets into the patch. What the other one could not do in this pass is no error. So the first pass can be an exception:
 
 ```c
 const levels = [0.5, 0.3, 0.1];
 let difference = 0;
 for (let i = 0; i < levels.length; i++) {
   // There is no item before the first one.
-  difference += i == 0 ? 0 : levels[i - 1] - levels[i];
+  if (i > 0) difference += levels[i - 1] - levels[i];
 }
 out[0] = in[0] * difference;
 ```
@@ -786,7 +841,7 @@ out[0] = in[0] * difference;
 
 <!-- search: count, limits -->
 
-How often a loop repeats has to be known while compiling. Where it starts and ends, and the list that it goes through, therefore cannot depend on a [param](#params) or a signal. To let a param decide how much is heard, repeat up to the maximum, and choose within the body:
+How often a loop repeats has to be known while compiling. Where it starts and ends, and the list that it goes through, therefore cannot depend on a [param](#params) or a signal. To let a param decide how much is heard, repeat up to the maximum, and leave out the rest with an [`if`](#running-only-one-side), which also saves the time for it:
 
 ```c
 // Adds up to eight harmonics.
@@ -794,7 +849,7 @@ const count = createParam(1, 8, 4, { step: 1 });
 const phase = createZbuf();
 phase.write(fract(phase.read() + hzToPhase(110)));
 for (let i = 1; i <= 8; i++) {
-  out[0] += i <= count ? sin(2 * pi * phase.read() * i) * 0.2 / i : 0;
+  if (i <= count) out[0] += sin(2 * pi * phase.read() * i) * 0.2 / i;
 }
 ```
 

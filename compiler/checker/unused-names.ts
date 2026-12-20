@@ -1,5 +1,5 @@
 import { createWarning, type Diagnostic } from '../diagnostics'
-import type { DeclaredName, FunctionNode, Loop, Program } from '../syntax'
+import type { Branch, DeclaredName, FunctionNode, Loop, Program } from '../syntax'
 import { findArgumentNames, getDeclarations } from './declarations'
 import { getInitialValue, writers } from './messages'
 import { isFunction, isStore, type CheckedFunction, type Scope, type Variable } from './values'
@@ -10,6 +10,7 @@ export function findUnusedNames(
   patchScope: Scope,
   checkedFunctions: ReadonlyMap<FunctionNode, CheckedFunction>,
   checkedLoops: ReadonlyMap<Loop, Scope[]>,
+  checkedBranches: ReadonlyMap<Branch, Scope[]>,
 ): Diagnostic[] {
   const warnings: Diagnostic[] = []
   const warnAbout = (names: DeclaredName[], scopes: Scope[]) => {
@@ -28,12 +29,14 @@ export function findUnusedNames(
     warnAbout(declaration.body.statements.flatMap(getDeclarations), [scope])
   }
   for (const [{ header, body }, scopes] of checkedLoops) warnAbout([header, ...body.flatMap(getDeclarations)], scopes)
+  for (const [{ statements }, scopes] of checkedBranches) warnAbout(statements.flatMap(getDeclarations), scopes)
   return warnings.sort((a, b) => a.span.start - b.span.start)
 }
 
 function findMissingUse({ content, isUsed }: Variable): string | null {
   if (!isStore(content)) return isUsed ? null : isFunction(content) ? 'never called' : 'never read'
   const { done } = writers[content.kind]
-  if (!content.isRead) return content.write ? 'never read' : `never read or ${done}`
-  return content.write ? null : `never ${done}, so reading it always gives ${getInitialValue(content)}`
+  const isWritten = content.writes.length > 0
+  if (!content.isRead) return isWritten ? 'never read' : `never read or ${done}`
+  return isWritten ? null : `never ${done}, so reading it always gives ${getInitialValue(content)}`
 }

@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import type { Diagnostic } from './diagnostics'
 import { tokenize } from './lexer'
 import { parse } from './parser'
-import type { Expression, FunctionDeclaration, Loop, Statement } from './syntax'
+import type { Expression, FunctionDeclaration, IfStatement, Loop, Statement } from './syntax'
 import { describeDiagnostics } from './test-utils'
 
 function parseSource(source: string) {
@@ -538,7 +538,7 @@ describe('errors in functions', () => {
     ['fn f(x) => x', ['error 1:13 [] Expected ";" at the end of the statement']],
     ['fn f(x) => { return x; }', ['error 1:9 [=>] "=>" is only for a single value. In front of statements in braces, leave it out, as in "fn(x) { return x * 2; }"']],
     ['fn f(x) = x;', ['error 1:9 [=] Expected "{" or "=>", found "="']],
-    ['if (a) { b = 1; }', ['error 1:7 [] Expected ";" at the end of the statement']],
+    ['when (a) { b = 1; }', ['error 1:9 [] Expected ";" at the end of the statement']],
     ['out[0] = 1', ['error 1:11 [] Expected ";" at the end of the statement']],
     ['fn f(x) { fn h(y) { return y; } return h(x); }', ['error 1:11 [fn] A function inside another one has to be a value, as in "const h = fn(x) { return x * 2; };"']],
     ['fn f(x) { const a = *; return -; }', ['error 1:21 [*] Expected a value, found "*"', 'error 1:32 [;] Expected a value, found ";"']],
@@ -708,7 +708,7 @@ describe('loops', () => {
     ['for (let i = 0; i < 4; i++) { const o = { a: 1; y = f(1); }', '1:47 [;] Expected "," or "}", found ";"'],
     ['for (let i = 0; i < 4; i++) { fn h(x) { return x; } }', '1:31 [fn] A function inside a loop has to be a value, as in "const h = fn(x) { return x * 2; };"'],
     ['for (let i = 0; i < 4; i++) { break; }', '1:31 [break] There is no "break". A loop always goes through all of its passes'],
-    ['for (let i = 0; i < 4; i++) { continue; }', '1:31 [continue] There is no "continue". To leave something out in a pass, choose between two values, as in "i == 2 ? 0 : x"'],
+    ['for (let i = 0; i < 4; i++) { continue; }', '1:31 [continue] There is no "continue". To leave something out in a pass, put it into an "if", as in "if (i != 2) { ... }"'],
     ['while (y < 4) { y += 1; }', `1:1 [while] ${noWhile}`],
     ['while (y < 4) y += 1;', `1:1 [while] ${noWhile}`],
     ['for (let i = 0; i < 4; i++) { while (y < 4) { y += 1; } }', `1:31 [while] ${noWhile}`],
@@ -753,6 +753,105 @@ describe('loops', () => {
     }
     // The statements of a body do not add up.
     expect(parseSource(`for (const x of a) { ${`b = 1${' * 1'.repeat(990)};`.repeat(3)} }`).errors).toEqual([])
+  })
+})
+
+describe('if', () => {
+  test('is read with its condition and its branches', () => {
+    const source = 'if (a > 0 && b) { c = 1; d(2); } else e = 3;'
+    const { program, errors } = parseSource(source)
+    expect(errors).toEqual([])
+    const [statement] = program.statements as IfStatement[]
+    expect(statement).toMatchObject({
+      kind: 'if',
+      condition: { kind: 'binary', operator: '&&' },
+      whenTrue: { statements: [{ kind: 'assignment' }, { kind: 'callStatement' }] },
+      whenFalse: { statements: [{ kind: 'assignment' }] },
+    })
+    const { span, whenTrue, whenFalse } = statement!
+    expect([span, whenTrue.span, whenFalse!.span].map(({ start, end }) => source.slice(start, end))).toEqual([source, '{ c = 1; d(2); }', 'e = 3;'])
+  })
+
+  test('goes on with "else if"', () => {
+    const { program, errors } = parseSource('if (a) { b = 1; } else if (c) { b = 2; } else { b = 3; } d = 4;')
+    expect(errors).toEqual([])
+    expect(program.statements).toMatchObject([
+      { kind: 'if', whenFalse: { statements: [{ kind: 'if', condition: { name: 'c' }, whenFalse: { statements: [{ kind: 'assignment' }] } }] } },
+      { kind: 'assignment' },
+    ])
+  })
+
+  test('gives "else" to the closest one', () => {
+    const { program, errors } = parseSource('if (a) if (b) c = 1; else c = 2;')
+    expect(errors).toEqual([])
+    expect(program.statements).toMatchObject([{ whenTrue: { statements: [{ kind: 'if', whenFalse: { statements: [{}] } }] }, whenFalse: null }])
+  })
+
+  test('can be in a function without a name', () => {
+    const source = 'out[0] = f(fn(x) { let y = 1; if (x) { y = { a: 2 }; } else { y = 3; } return y; }, 4); if (a) { b = fn(x) { return x; }; } else { c = 1; }'
+    const { program, errors } = parseSource(source)
+    expect(errors).toEqual([])
+    expect(program.statements).toHaveLength(2)
+  })
+
+  const nothing = (keyword: string) => `This "${keyword}" has nothing to do. A statement or a block in braces has to follow`
+  const noParenthesis = 'Expected "(" after "if", as in "if (x > 0) { ... }", found'
+
+  // Each is followed by another mistake, which shows that the parser goes on at the right place.
+  test.each([
+    ['if a > 0 { b = 1; } else { b = 2; }', [`1:4 [a] ${noParenthesis} "a"`]],
+    ['if a > 0 b = 1; else b = 2;', [`1:4 [a] ${noParenthesis} "a"`]],
+    ['if (a > 0 { b = 1; } else { b = 2; }', ['1:11 [{] Expected ")", found "{"']],
+    ['if (a > 0 b = 1; else b = 2;', ['1:11 [b] Expected ")", found "b"']],
+    ['if () { b = 1; }', ['1:5 [)] Expected a value, found ")"']],
+    ['if (a = 1) { b = 1; } else { b = ; }', [
+      '1:7 [=] "=" can only assign at the start of a statement. To compare, write "=="',
+      '1:34 [;] Expected a value, found ";"',
+    ]],
+    ['if (a) { b = 1; } elif (c) { b = 2; } else { b = 3; }', ['1:19 [elif] There is no "elif". Write "else if" instead']],
+    ['if (a) b = 1; elseif (c) b = 2; else b = 3;', ['1:15 [elseif] There is no "elseif". Write "else if" instead']],
+    ['if (a) { b = 1; }; else { b = 2; }', ['1:18 [;] There cannot be a ";" in front of "else"']],
+    ['else { b = 1; }', ['1:1 [else] This "else" has no "if" right before it']],
+    ['else if (a) b = 1; else b = 2;', ['1:1 [else] This "else" has no "if" right before it']],
+    ['if (a) { b = 1; c = 2; else { b = 3; }', ['1:8 [{] This "if" has no "}" at its end']],
+    ['fn f(x) { let y = 1; if (x) { y = 2; else { y = 3; } } return y; }', [
+      '1:38 [else] This "else" has no "if" right before it. If it belongs to the one around it, the "}" of that is missing',
+    ]],
+    ['if (a);', [`1:7 [;] ${nothing('if')}`]],
+    ['if (a) b = 1; else;', [`1:19 [;] ${nothing('else')}`]],
+    ['if (a) b = ; else b = 2;', ['1:12 [;] Expected a value, found ";"']],
+    ['if (a) { b = ; c = ; } else { b = ; }', [
+      '1:14 [;] Expected a value, found ";"',
+      '1:20 [;] Expected a value, found ";"',
+      '1:35 [;] Expected a value, found ";"',
+    ]],
+    ['if (a) { fn f(x) { return x; } }', ['1:10 [fn] A function inside an "if" has to be a value, as in "const f = fn(x) { return x * 2; };"']],
+    ['b = if (a) 1;', ['1:5 [if] An "if" gives no value. To choose between two, write "a ? b : c"']],
+    ['switch (a) { case 1: b = 1; }', [`1:1 [switch] There is no "switch". Write "if (mode == 'a') { ... } else if (mode == 'b') { ... }" instead`]],
+  ])('explains %j', (source, errors) => {
+    expect(parseSource(`${source}\nz = ;`).errors).toEqual([...errors, '2:5 [;] Expected a value, found ";"'].map((error) => `error ${error}`))
+  })
+
+  // While it is being typed.
+  test.each([
+    ['if', `1:3 [] ${noParenthesis} the end of the code`],
+    ['if (a', '1:6 [] Expected ")", found the end of the code'],
+    ['if (a)', `1:7 [] ${nothing('if')}`],
+    ['if (a) {', '1:8 [{] This "if" has no "}" at its end'],
+    ['if (a) b = 1; else', `1:19 [] ${nothing('else')}`],
+    ['if (a) b = 1; else {', '1:20 [{] This "else" has no "}" at its end'],
+    ['if (a) b = 1; else if', `1:22 [] ${noParenthesis} the end of the code`],
+  ])('has one error in %j', (source, error) => {
+    expect(parseSource(source).errors).toEqual([`error ${error}`])
+    const { errors } = parseSource(`${source}\nfn g(y) { return y; }\nout[0] = 1;`)
+    expect(errors).toHaveLength(1)
+  })
+
+  test('can have many branches, but not any number', () => {
+    const chain = (count: number) => `if (a) b = 1;${' else if (a) b = 1;'.repeat(count)}`
+    expect(parseSource(chain(150)).errors).toEqual([])
+    expect(parseSource(chain(300)).errors[0]).toContain('Statement has more than 1000 operators')
+    expect(parseSource(`${'if (a) '.repeat(100000)}b = 1;`).errors).toEqual([expect.stringContaining('Statement has more than 1000 operators')])
   })
 })
 
