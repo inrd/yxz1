@@ -86,6 +86,23 @@ test.each(['+', '-', '*', '/'] as const)('reads an assignment with %s', (operato
   ])
 })
 
+test.each([
+  ['++', '+'],
+  ['--', '-'],
+] as const)('reads %s as an assignment with the value 1', (step, operator) => {
+  const { program, errors } = parseSource(`a[2] ${step};`)
+  expect(errors).toEqual([])
+  expect(program.statements).toEqual([
+    {
+      kind: 'assignment',
+      target: { kind: 'reference', name: 'a', index: { kind: 'number', value: 2, span: { start: 2, end: 3 } }, span: { start: 0, end: 4 } },
+      operator,
+      value: { kind: 'number', value: 1, span: { start: 5, end: 7 } },
+      span: { start: 0, end: 8 },
+    },
+  ])
+})
+
 test('takes everything after the operator of an assignment as its value', () => {
   const { program, errors } = parseSource('a[1] *= b + 1; a -=-1; a =-1; a /= b < c ? 1 : 2;')
   expect(errors).toEqual([])
@@ -356,6 +373,28 @@ describe('errors', () => {
     ['a =+ 1;', 'error 1:3 [=+] Unknown operator "=+". Write "+=" instead'],
     ['a =*b;', 'error 1:3 [=*] Unknown operator "=*". Write "*=" instead'],
     ['out[0] =/ 2;', 'error 1:8 [=/] Unknown operator "=/". Write "/=" instead'],
+    ['x = i++ * 2;', 'error 1:6 [++] "++" gives no value, so it has to be a statement of its own, as in "i++;"'],
+    ['x = i--;', 'error 1:6 [--] "--" gives no value, so it has to be a statement of its own, as in "i--;"'],
+    ['x = i-- - 1;', 'error 1:6 [--] "--" gives no value, so it has to be a statement of its own, as in "i--;"'],
+    ['x = 2 * ++i;', 'error 1:9 [++] "++" gives no value, so it has to be a statement of its own, as in "i++;"'],
+    ['x += (i++);', 'error 1:8 [++] "++" gives no value, so it has to be a statement of its own, as in "i++;"'],
+    ['x = in[i++];', 'error 1:9 [++] "++" gives no value, so it has to be a statement of its own, as in "i++;"'],
+    ['z.write(i++);', 'error 1:10 [++] "++" gives no value, so it has to be a statement of its own, as in "i++;"'],
+    ['x = a++b;', 'error 1:6 [++] "++" gives no value, so it has to be a statement of its own, as in "i++;"'],
+    ['x = a--b;', 'error 1:6 [--] "--" gives no value, so it has to be a statement of its own, as in "i--;". For two minus signs, write "- -"'],
+    ['x = 2--(a);', 'error 1:6 [--] "--" gives no value, so it has to be a statement of its own, as in "i--;". For two minus signs, write "- -"'],
+    ['x = --a;', 'error 1:5 [--] "--" gives no value, so it has to be a statement of its own, as in "i--;". For two minus signs, write "- -"'],
+    ['x = b - --1;', 'error 1:9 [--] "--" gives no value, so it has to be a statement of its own, as in "i--;". For two minus signs, write "- -"'],
+    ['x = ---a;', 'error 1:5 [--] "--" gives no value, so it has to be a statement of its own, as in "i--;". For two minus signs, write "- -"'],
+    ['++i;', 'error 1:1 [++] "++" has to come after what it changes, as in "i++;"'],
+    ['--out[0];', 'error 1:1 [--] "--" has to come after what it changes, as in "i--;"'],
+    ['i++', 'error 1:4 [] Expected ";" at the end of the statement'],
+    ['i++ * 2;', 'error 1:4 [] Expected ";" at the end of the statement'],
+    ['i++ = 2;', 'error 1:4 [] Expected ";" at the end of the statement'],
+    ['f(1)++;', 'error 1:1 [f(1)] A call cannot be assigned'],
+    ['a.f()--;', 'error 1:1 [a.f()] A call cannot be assigned'],
+    ['let i++;', 'error 1:6 [++] Expected "=", found "++"'],
+    ['5++;', 'error 1:1 [5] Expected a statement, found "5"'],
     ['a = + 1;', 'error 1:5 [+] Expected a value, found "+"'],
     ['let a =+ 1;', 'error 1:8 [+] Expected a value, found "+"'],
     ['a = b < c < d;', 'error 1:11 [<] Comparisons cannot be chained, because each gives 1 or 0. To check both, write "a < b && b < c"'],
@@ -403,7 +442,7 @@ describe('errors', () => {
 
   test.each([
     ['parentheses', '(', 1005, '('],
-    ['minus signs', '-', 1005, '-'],
+    ['minus signs', '- ', 2005, '-'],
     ['exclamation marks', '!', 1005, '!'],
     ['both, after operators', '1+1*-(', 1506, '+'],
     ['brackets', 'in[', 3007, '['],

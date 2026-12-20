@@ -29,6 +29,7 @@ test.each([
   ['a = !pi != !.5;', ['language pi', 'number .5']],
   ['a = b&&.5||pi;', ['number .5', 'language pi']],
   ['a = in[0]<=.5 != 1>=b;', ['language in', 'number 0', 'number .5', 'number 1']],
+  ['a++;b--;in[0]--.5', ['language in', 'number 0', 'number .5']],
   ['a/=.5//=pi\nb *=-pi;', ['number .5', 'comment //=pi', 'language pi']],
   // Not numbers to the compiler either.
   ['a = 1.2.3 + 4x;', []],

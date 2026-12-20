@@ -19,7 +19,10 @@ export interface Declaration {
   span: Span
 }
 
-/** `target = value`, or with an operator `target operator= value`, which applies it to the old value and this one. */
+/**
+ * `target = value`, or with an operator `target operator= value`, which applies it to the old value
+ * and this one. `target++` and `target--` have the value 1, with the span of the operator.
+ */
 export interface Assignment {
   kind: 'assignment'
   target: Reference

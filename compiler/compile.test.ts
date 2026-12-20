@@ -486,6 +486,22 @@ describe('a compiled patch', () => {
     ])
   })
 
+  test('counts variables and outputs up and down', () => {
+    expect(run('let i = in[0]; i++; i++; out[0] = i; i--; out[1] = i; out[0]--; out[2]++; out[3]--;')).toEqual([
+      Array.from(left, (sample) => sample + 1 + 1 - 1),
+      Array.from(left, (sample) => sample + 1 + 1 - 1),
+      constant(1),
+      constant(-1),
+    ])
+  })
+
+  test('subtracts a negative value, with a space between the signs', () => {
+    expect(run('let a = in[0]; let b = in[1]; out[0] = a - -b; out[1] = - -a;')).toEqual([
+      Array.from(left, (sample, i) => sample + right[i]!),
+      Array.from(left),
+    ])
+  })
+
   test('changes an output like a variable that is assigned to it at the end', () => {
     const source = (target: string) => `
       let gain = 0.5;
@@ -504,7 +520,7 @@ describe('a compiled patch', () => {
 
   test('can be deeply nested', () => {
     expect(run(`out[0] = ${'('.repeat(999)}1${')'.repeat(999)};`)).toEqual([constant(1)])
-    expect(run(`out[0] = ${'-'.repeat(999)}1;`)).toEqual([constant(-1)])
+    expect(run(`out[0] = ${'- '.repeat(999)}1;`)).toEqual([constant(-1)])
     expect(run(`const a = ${'-('.repeat(500)}1${')'.repeat(500)}; out[a] = a;`)).toEqual([silence, constant(1)])
     expect(run(`out[${'('.repeat(999)}0${')'.repeat(999)}] = 1;`)).toEqual([constant(1)])
     expect(run(`out[0] = ${'0?1:'.repeat(999)}2;`)).toEqual([constant(2)])
@@ -885,6 +901,8 @@ test('a sine oscillator gives a sine', () => {
 
 test.each([
   ['a += b;', 'a = a + b;'],
+  ['a++;', 'a = a + 1;'],
+  ['a--;', 'a -= 1;'],
   ['a -= b - 1;', 'a = a - (b - 1);'],
   ['a *= b + 1;', 'a = a * (b + 1);'],
   ['a /= fract(b) * sin(a);', 'a = a / (fract(b) * sin(a));'],

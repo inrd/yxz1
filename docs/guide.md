@@ -176,7 +176,9 @@ Variables are computed anew for every sample and keep nothing from one sample to
 
 `+=`, `-=`, `*=` and `/=` compute the new value of a `let` variable from its old one: `side *= 2;` is short for `side = side * 2;`. Everything after the operator is computed first, so `a *= b + 1;` means `a = a * (b + 1);`.
 
-They also work on an output, although it cannot be read in any other way. `out[0] += x;` adds `x` to what the patch has assigned to `out[0]` so far in this sample, starting from 0. This way, a sound can be put together in several steps:
+`i++;` and `i--;` are short for `i += 1;` and `i -= 1;`. They give no value, so they can only be statements of their own: `x = i++ * 2;` is an error. To subtract a negative value, put a space between the signs, as in `a - -b`.
+
+All of these also work on an output, although it cannot be read in any other way. `out[0] += x;` adds `x` to what the patch has assigned to `out[0]` so far in this sample, starting from 0. This way, a sound can be put together in several steps:
 
 ```c
 // Three harmonics, each at half the level of the one before.

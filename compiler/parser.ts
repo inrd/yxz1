@@ -48,6 +48,12 @@ const compoundAssignments = new Map<string, ArithmeticOperator>([
   ['/=', '/'],
 ])
 
+/** The assignments that add or subtract 1, with the operator that each applies. */
+const steps = new Map<string, ArithmeticOperator>([
+  ['++', '+'],
+  ['--', '-'],
+])
+
 /** Likely ways to write an assignment wrong, and the right one. `=-` is not one, because `a =-1` is valid. */
 const misspelledAssignments = new Map([
   ['=+', '+='],
@@ -100,6 +106,7 @@ class Parser {
     const { kind, text } = this.current
     if (kind === 'keyword' && (text === 'let' || text === 'const')) return this.parseDeclaration(text)
     if (kind === 'name') return this.parseAssignmentOrCall()
+    if (steps.has(text)) this.fail(`"${text}" has to come after what it changes, as in "i${text};"`, this.current.span)
     return this.failExpected('a statement')
   }
 
@@ -115,7 +122,13 @@ class Parser {
   private parseAssignmentOrCall(): Assignment | CallStatement {
     const start = this.current.span
     const target = this.parseMethodCalls(this.parseReferenceOrCall(), start)
-    const operator = compoundAssignments.get(this.current.text) ?? null
+    const step = steps.get(this.current.text)
+    const operator = step ?? compoundAssignments.get(this.current.text) ?? null
+    if (target.kind === 'reference' && step) {
+      const { span } = this.advance()
+      this.expectStatementEnd()
+      return { kind: 'assignment', target, operator: step, value: { kind: 'number', value: 1, span }, span: this.spanFrom(start) }
+    }
     if (target.kind === 'reference') {
       this.rejectMisspelling(misspelledAssignments)
       if (operator) this.advanceOperator()
@@ -208,11 +221,23 @@ class Parser {
   }
 
   private parseOperand(): Expression {
+    this.rejectStep(true)
     // Outside the method calls, so that they bind tighter than the prefix.
     if (this.isSymbol('-')) return this.parsePrefix('negate')
     if (this.isSymbol('!')) return this.parsePrefix('not')
     const start = this.current.span
-    return this.parseMethodCalls(this.parseReceiver(), start)
+    const operand = this.parseMethodCalls(this.parseReceiver(), start)
+    const next = this.tokens[this.position + 1]
+    this.rejectStep(next?.kind === 'name' || next?.kind === 'number' || next?.text === '(' || next?.text === '!')
+    return operand
+  }
+
+  /** Explains `++` or `--` before or after an operand. Before a value, `--` can be meant as two minus signs. */
+  private rejectStep(isBeforeValue: boolean): void {
+    const { text, span } = this.current
+    if (!steps.has(text)) return
+    const hint = text === '--' && isBeforeValue ? '. For two minus signs, write "- -"' : ''
+    this.fail(`"${text}" gives no value, so it has to be a statement of its own, as in "i${text};"${hint}`, span)
   }
 
   private parseReceiver(): Expression {

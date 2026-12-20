@@ -530,6 +530,10 @@ describe('errors', () => {
     ['pi *= 2;', 'error 1:1 [pi] "pi" is part of the language, so it cannot be assigned'],
     ['abs -= 2;', 'error 1:1 [abs] "abs" is part of the language, so it cannot be assigned'],
     ['let a = createParam(0, 1, 0); a /= 2;', 'error 1:31 [a] "a" is a param, so it cannot be assigned'],
+    ['const i = 1; i++;', 'error 1:14 [i] "i" is declared with const, so it cannot be assigned again'],
+    ['i--;', 'error 1:1 [i] Unknown name "i"'],
+    ['in[0]++;', 'error 1:1 [in[0]] Inputs cannot be assigned'],
+    ['const z = createZbuf();\nz++;', 'error 2:1 [z] "z" is a zbuf, so it cannot be assigned, only written, as in "z.write(z.read() + 1);"'],
     ['const z = createZbuf();\nz -= 1;', 'error 2:1 [z] "z" is a zbuf, so it cannot be assigned, only written, as in "z.write(z.read() - 1);"'],
     ['const d = createDelay(9);\nd += 1;', 'error 2:1 [d] "d" is a delay, so it cannot be assigned, only written, as in "d.write(1);"'],
     ['const z = createZbuf();\nz = 1;', 'error 2:1 [z] "z" is a zbuf, so it cannot be assigned, only written, as in "z.write(1);"'],
@@ -727,6 +731,7 @@ describe('warnings', () => {
     ['let a = 1;\na = 2;', ['warning 1:5 [a] "a" is never read']],
     // As in the long form, which reads the old value.
     ['let a = 1;\na += 2;', []],
+    ['let a = 1;\na++;', []],
     ['let a = 1;\na = a + 2;', []],
     ['let a = 1;\nlet b = a;\nlet c = b;', ['warning 3:5 [c] "c" is never read']],
     ['let a = 1; let b = 2; out[0] = 0;', ['warning 1:5 [a] "a" is never read', 'warning 1:16 [b] "b" is never read']],
