@@ -954,7 +954,7 @@ describe('errors', () => {
   })
 
   test('never throw, whatever the source', () => {
-    const pieces = ['out', 'in', '[', ']', '0', '31', '1e999', '=', '*', '+', '-', '/', '<', '<=', '==', '!=', '&&', '||', '!', '?', ':', '(', ')', ',', 'let', 'const', 'a', 'pi', 'samplerate', 'createParam', 'createParam(0, 1, 0)', 'createZbuf', 'createZbuf()', 'createZbuf(1)', 'createDelay', 'createDelay(', 'createDelay(9)', 'abs', 'abs(', 'floor(1.5)', 'min(', 'max(1, 2)', 'clamp(', 'clamp(1, 2, 3)', 'fract(', 'wrap(', 'lerp(', 'sin(', 'cos(2)', 'exp(', 'log(0)', 'msToSamples(', 'samplesToSec(1)', 'hzToPhase(', 'hzToRadians(1)', '.', 'a.read()', 'a.read(', 'a.write(', ';', '\n', '//', '\ud800', '🎵', ' ']
+    const pieces = ['out', 'in', '[', ']', '0', '31', '1e999', '=', '*', '+', '-', '/', '<', '<=', '==', '!=', '&&', '||', '!', '?', ':', '(', ')', ',', 'let', 'const', 'a', 'pi', 'samplerate', 'createParam', 'createParam(0, 1, 0)', 'createZbuf', 'createZbuf()', 'createZbuf(1)', 'createDelay', 'createDelay(', 'createDelay(9)', 'abs', 'abs(', 'floor(1.5)', 'min(', 'max(1, 2)', 'clamp(', 'clamp(1, 2, 3)', 'fract(', 'wrap(', 'lerp(', 'sin(', 'cos(2)', 'exp(', 'log(0)', 'pow(', 'pow(2, 3)', 'msToSamples(', 'samplesToSec(1)', 'hzToPhase(', 'hzToRadians(1)', '.', 'a.read()', 'a.read(', 'a.write(', ';', '\n', '//', '\ud800', '🎵', ' ']
     let seed = 1
     for (let i = 0; i < 20000; i++) {
       let source = ''

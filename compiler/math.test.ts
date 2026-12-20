@@ -16,7 +16,7 @@ const findGreatest = (values: number[]) => values.reduce((greatest, value) => Ma
 /**
  * The greatest relative error, compared with `Math`. That has an error of its own, of up to about 2e-16.
  */
-function findError(name: 'exp' | 'log', ...args: number[][]): number {
+function findError(name: 'exp' | 'log' | 'pow', ...args: number[][]): number {
   const reference: (...values: number[]) => number = Math[name]
   const results = computeCalls(name, ...args)
   const errors = results.map((result, i) => {
@@ -98,5 +98,66 @@ describe('log', () => {
 
   test('gives constants the same bits as on every sample', () => {
     for (const value of specialValues) expectSameForConstant('log', [value])
+  })
+})
+
+describe('pow', () => {
+  const repeat = (value: number) => Array.from({ length: count }, () => value)
+
+  test('has a tiny relative error for decibels, notes and curves', () => {
+    expect(findError('pow', repeat(10), spread(-6, 6))).toBeLessThan(3e-15)
+    expect(findError('pow', repeat(2), spread(-69 / 12, 70 / 12))).toBeLessThan(4e-16)
+    for (const exponent of [0.1, 0.5, 2, 3, 10]) {
+      expect(findError('pow', spread(1e-4, 1), repeat(exponent))).toBeLessThan(1e-14)
+    }
+  })
+
+  test('has an error that grows with the size of the result, up to 2e-13', () => {
+    const bases = spreadSizes(-10, 10).filter((base) => base !== 1)
+    for (const [size, error] of [[30, 2e-14], [100, 6e-14], [307, 2e-13]] as const) {
+      const exponents = bases.map((base, i) => (((i * 7919) % 2001) / 1000 - 1) * (size / Math.log10(base)))
+      expect(findError('pow', bases, exponents)).toBeLessThan(error)
+    }
+  })
+
+  test('gives these exact bits, as every backend has to', () => {
+    expect(computeCalls('pow', [10, 2, 0.3, 3, -1.1, 1e5], [-0.3, 7 / 12, 2.2, 5, 7, -60])).toEqual([0.5011872336272724, 1.4983070768766815, 0.07074027770369604, 243.00000000000006, -1.948717100000001, 9.999999999999989e-301])
+  })
+
+  test('is exact for whole octaves and for exponents of 0 and 1', () => {
+    const octaves = Array.from({ length: 2098 }, (_, i) => i - 1074)
+    expect(computeCalls('pow', octaves.map(() => 2), octaves)).toEqual(octaves.map((octave) => 2 ** octave))
+    expect(computeCalls('pow', octaves.map(() => 0.25), octaves.map((octave) => octave / 2))).toEqual(octaves.map((octave) => 2 ** -octave))
+    const bases = [10, 0.1, -3, 1e300, 5e-324, 0, -0, Infinity, -Infinity, NaN]
+    expect(computeCalls('pow', bases, bases.map(() => 1))).toEqual(bases)
+    expect(computeCalls('pow', bases, bases.map(() => 0))).toEqual(bases.map(() => 1))
+    expect(computeCalls('pow', bases, bases.map(() => -0))).toEqual(bases.map(() => 1))
+  })
+
+  test('takes whole exponents for negative bases, also large ones', () => {
+    const exponents = [2, 3, -3, 0.5, -2.5, 2 ** 53, 2 ** 53 - 1, 1e300]
+    expect(computeCalls('pow', exponents.map(() => -2), exponents)).toEqual([4, -8, -0.125, NaN, NaN, Infinity, -Infinity, Infinity])
+    expect(computeCalls('pow', exponents.map(() => -1), exponents)).toEqual([1, -1, -1, NaN, NaN, 1, -1, 1])
+  })
+
+  test('follows C for zeros, infinities and NaN, except that NaN is passed on', () => {
+    const values = [0, -0, 0.5, 1, 2, -0.5, -1, -2, 3, -3, 2.5, -2.5, 1e300, -1e300, 5e-324, Infinity, -Infinity, NaN]
+    const pairs = values.flatMap((base) => values.map((exponent) => [base, exponent] as const))
+    const results = computeCalls('pow', pairs.map(([base]) => base), pairs.map(([, exponent]) => exponent))
+    for (const [i, [base, exponent]] of pairs.entries()) {
+      // JS gives NaN here, but C gives 1.
+      const isOne = Math.abs(base) === 1 && Math.abs(exponent) === Infinity
+      const isUndefined = base < 0 && !Number.isInteger(exponent) && Math.abs(exponent) < Infinity
+      const expected = isOne ? 1 : isUndefined ? NaN : base ** exponent
+      const result = results[i]!
+      const isClose = Number.isFinite(expected) && expected !== 0 && Math.abs(result / expected - 1) < 2e-13
+      expect([base, exponent, isClose ? expected : result]).toEqual([base, exponent, expected])
+    }
+  })
+
+  test('gives constants the same bits as on every sample', () => {
+    for (const base of specialValues) {
+      for (const exponent of specialValues) expectSameForConstant('pow', [base, exponent])
+    }
   })
 })

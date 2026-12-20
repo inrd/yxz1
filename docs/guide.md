@@ -136,7 +136,7 @@ out[0] = in[0] * (amount == 0 ? 1 : sin(amount) / amount);
 
 ## Functions
 
-A function computes a value from those in its parentheses. [`abs`](reference.md#abs), [`sqrt`](reference.md#sqrt), [`floor`](reference.md#floor), [`fract`](reference.md#fract), [`sin`](reference.md#sin), [`cos`](reference.md#cos), [`exp`](reference.md#exp), [`log`](reference.md#log) and the [conversions](reference.md#conversions) take one value, [`min`](reference.md#min) and [`max`](reference.md#max) two and [`clamp`](reference.md#clamp), [`wrap`](reference.md#wrap) and [`lerp`](reference.md#lerp) three, separated by commas. [`segments`](reference.md#segments) takes as many as its shape needs. A call is a value itself, so it can be a part of an expression, or stand inside another call:
+A function computes a value from those in its parentheses. [`abs`](reference.md#abs), [`sqrt`](reference.md#sqrt), [`floor`](reference.md#floor), [`fract`](reference.md#fract), [`sin`](reference.md#sin), [`cos`](reference.md#cos), [`exp`](reference.md#exp), [`log`](reference.md#log) and the [conversions](reference.md#conversions) take one value, [`min`](reference.md#min), [`max`](reference.md#max) and [`pow`](reference.md#pow) two and [`clamp`](reference.md#clamp), [`wrap`](reference.md#wrap) and [`lerp`](reference.md#lerp) three, separated by commas. [`segments`](reference.md#segments) takes as many as its shape needs. A call is a value itself, so it can be a part of an expression, or stand inside another call:
 
 ```c
 // The root of the input without its sign on the left, and the input rounded to steps of 0.1 on the right.
@@ -249,6 +249,24 @@ Oscillators and filters need to know how far a wave gets from one sample to the 
 - In radians, of which a full period has 2π, with [`hzToRadians`](reference.md#hztoradians). The formulas of filters use these, as in the [lowpass](#a-one-pole-lowpass) below.
 
 [`hzToSamples`](reference.md#hztosamples) looks at it the other way round, and tells how many samples a whole period takes.
+
+## Decibels and notes
+
+Loudness and pitch are heard in ratios: twice the level is always the same step up, whether it starts from a quiet sound or a loud one. Decibels and note numbers count such steps, and [`pow`](reference.md#pow) turns them into the factors and frequencies that a patch computes with:
+
+- `pow(10, db / 20)` is the factor for a number of decibels. 0 dB is 1, and every 20 dB are a factor of 10. About 6 dB double the level, and -6 dB halve it.
+- `440 * pow(2, (note - 69) / 12)` is the frequency of a note as MIDI numbers them. Note 69 is the A at 440 Hz, a step of 1 is a semitone, and 12 of them are an octave, which doubles the frequency.
+
+```c
+// A sine wave with its pitch in semitones and its level in decibels.
+const note = createParam(24, 96, 57);
+const db = createParam(-60, 0, -12);
+const phase = createZbuf();
+phase.write(fract(phase.read() + hzToPhase(440 * pow(2, (note - 69) / 12))));
+out[0] = sin(2 * pi * phase.read()) * pow(10, db / 20);
+```
+
+The other way round, `20 * log(x) / log(10)` gives the decibels of a factor, with the natural logarithm [`log`](reference.md#log).
 
 ## Zbufs
 

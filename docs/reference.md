@@ -324,6 +324,26 @@ out[0] = (in[0] < 0 ? -level : level) * 0.3;
 - The result is off by less than `2e-16` of its size, even close to 1, where it is tiny.
 - If `x` is less than 0 or NaN, the result is NaN, which [mutes the sound](guide.md#loud-output) if it reaches an output.
 
+### `pow`
+
+`pow(x, y)`
+
+`x` to the power of `y`, for which there is no `^` or `**`. The guide shows how to convert [decibels and notes](guide.md#decibels-and-notes) with it.
+
+```c
+// A fade whose curve can be bent.
+const bend = createParam(0.2, 5, 2);
+const timer = createTimer();
+timer.restart(1);
+out[0] = in[0] * pow(min(timer.read() / secToSamples(2), 1), bend);
+```
+
+- `pow(x, 0)` is exactly 1 and `pow(x, 1)` exactly `x`, whatever `x` is. Whole powers of 2 are exact too, so `pow(2, 3)` is `8`. Others can be off in the last digit, even if they are whole numbers. To square a value, `x * x` is more precise, and faster.
+- A negative `x` needs a whole `y`: `pow(-2, 3)` is `-8`, while `pow(-2, 0.5)` is NaN, which [mutes the sound](guide.md#loud-output) if it reaches an output.
+- If `x` is 0, the result is 0 for a positive `y` and an infinity for a negative one. A result that is too large is an infinity as well.
+- The result is off by less than `5e-15` of its size if that is from `1e-6` to `1e6`, or from -120 to 120 dB. Beyond, the error grows along with the number of digits before or after the decimal point, up to `2e-13` for the largest and the smallest results.
+- If `x` or `y` is NaN, so is the result, unless `y` is 0.
+
 ## Conversions
 
 [Functions](guide.md#functions) that convert between [times](guide.md#times), [frequencies](guide.md#frequencies) and samples, at the [`samplerate`](#samplerate) of the patch. They do not round: 1 ms at 44100 Hz is 44.1 samples. Like `samplerate`, they are not [constant expressions](guide.md#constant-expressions).
