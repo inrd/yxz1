@@ -306,6 +306,24 @@ out[0] = in[0] * exp(-timer.read() / secToSamples(1));
 - The result is off by less than `2e-16` of its size, about as little as 64-bit numbers allow. Only results below about `1e-308`, which have fewer digits, can be off by more.
 - If `x` is NaN, so is the result, which [mutes the sound](guide.md#loud-output) if it reaches an output.
 
+### `log`
+
+`log(x)`
+
+The natural logarithm of `x`, which is the inverse of [`exp`](#exp): `log(exp(x))` is `x`, except for rounding.
+
+```c
+// Evens out the level: quiet parts are raised more than loud ones.
+const amount = createParam(1, 100, 20);
+const level = log(1 + amount * abs(in[0])) / log(1 + amount);
+out[0] = (in[0] < 0 ? -level : level) * 0.3;
+```
+
+- For another base, divide by its logarithm: `log(x) / log(2)` tells how many octaves `x` is above 1.
+- `log(1)` is exactly 0, and values below 1 give negative results. 0 gives a negative infinity.
+- The result is off by less than `2e-16` of its size, even close to 1, where it is tiny.
+- If `x` is less than 0 or NaN, the result is NaN, which [mutes the sound](guide.md#loud-output) if it reaches an output.
+
 ## Conversions
 
 [Functions](guide.md#functions) that convert between [times](guide.md#times), [frequencies](guide.md#frequencies) and samples, at the [`samplerate`](#samplerate) of the patch. They do not round: 1 ms at 44100 Hz is 44.1 samples. Like `samplerate`, they are not [constant expressions](guide.md#constant-expressions).

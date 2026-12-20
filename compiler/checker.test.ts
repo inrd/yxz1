@@ -327,6 +327,7 @@ test.each([
   ['cos(in[0])', 5],
   ['sin(2.5)', 0],
   ['exp(2.5)', 0],
+  ['log(2.5)', 0],
 ])('computes what %s uses more than once ahead of the statement', (expression, count) => {
   const { ir, diagnostics } = checkSource(`out[0] = ${expression};`)
   expect(diagnostics).toEqual([])
@@ -350,6 +351,7 @@ test('treats a call of sin or cos with a constant value as a constant expression
 
 test.each([
   ['exp(0)', 1],
+  ['log(1)', 0],
 ])('treats %s as a constant expression', (expression, value) => {
   const { ir, diagnostics } = checkSource(`const a = createParam(-1, 10, ${expression}); out[0] = a;`)
   expect(diagnostics).toEqual([])
@@ -503,6 +505,11 @@ describe('errors', () => {
     ['exp(1);', 'error 1:1 [exp(1)] "exp" has no effect as a statement, only as a value, as in "out[0] = exp(in[0]);"'],
     ['let exp = 1;', 'error 1:5 [exp] "exp" is part of the language, so it cannot be declared'],
     ['const z = createZbuf(exp(1000));', 'error 1:22 [exp(1000)] A value for "createZbuf" has to be finite, not Infinity'],
+    ['out[0] = log(1, 2);', 'error 1:10 [log(1, 2)] "log" takes one value, as in "log(in[0])"'],
+    ['out[0] = log;', 'error 1:10 [log] "log" has to be called, as in "log(in[0])"'],
+    ['log(1);', 'error 1:1 [log(1)] "log" has no effect as a statement, only as a value, as in "out[0] = log(in[0]);"'],
+    ['let log = 1;', 'error 1:5 [log] "log" is part of the language, so it cannot be declared'],
+    ['const z = createZbuf(log(0));', 'error 1:22 [log(0)] A value for "createZbuf" has to be finite, not -Infinity'],
     ['out[fract(in[0])] = 1;', 'error 1:5 [fract(in[0])] A channel has to be constant, so it cannot depend on inputs, params, zbufs, delays, timers, the sample rate or "let" variables'],
     ['out[0] = msToSamples();', 'error 1:10 [msToSamples()] "msToSamples" takes one value, as in "msToSamples(5)"'],
     ['out[0] = secToSamples(1, 2);', 'error 1:10 [secToSamples(1, 2)] "secToSamples" takes one value, as in "secToSamples(2)"'],

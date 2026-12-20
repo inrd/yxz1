@@ -8,12 +8,15 @@ const count = 20001
 /** Values spread evenly over a range. */
 const spread = (start: number, end: number) => Array.from({ length: count }, (_, i) => start + ((end - start) * i) / (count - 1))
 
+/** Positive values of all sizes from 10^start to 10^end. */
+const spreadSizes = (start: number, end: number) => spread(start, end).map((exponent) => 10 ** exponent)
+
 const findGreatest = (values: number[]) => values.reduce((greatest, value) => Math.max(greatest, value), -Infinity)
 
 /**
  * The greatest relative error, compared with `Math`. That has an error of its own, of up to about 2e-16.
  */
-function findError(name: 'exp', ...args: number[][]): number {
+function findError(name: 'exp' | 'log', ...args: number[][]): number {
   const reference: (...values: number[]) => number = Math[name]
   const results = computeCalls(name, ...args)
   const errors = results.map((result, i) => {
@@ -65,5 +68,35 @@ describe('exp', () => {
 
   test('gives constants the same bits as on every sample', () => {
     for (const value of specialValues) expectSameForConstant('exp', [value])
+  })
+})
+
+describe('log', () => {
+  test.each([
+    [0.5, 2],
+    [0.999, 1.001],
+    [1 - 1e-10, 1 + 1e-10],
+    [1e-5, 1000],
+  ])('has a tiny relative error from %d to %d', (start, end) => {
+    expect(findError('log', spread(start, end))).toBeLessThan(4e-16)
+  })
+
+  test('has a tiny relative error for values of all sizes, denormals included', () => {
+    expect(findError('log', spreadSizes(-323, 308))).toBeLessThan(4e-16)
+    expect(findError('log', [5e-324, 2 ** -1022, 2 ** -1022 - 5e-324, Number.MAX_VALUE])).toBeLessThan(4e-16)
+  })
+
+  test('gives these exact bits, as every backend has to', () => {
+    expect(computeCalls('log', [0.001, 0.7, 0.71, 1.5, 10, 1e100])).toEqual([-6.907755278982137, -0.35667494393873245, -0.342490308946776, 0.4054651081081644, 2.302585092994046, 230.25850929940458])
+  })
+
+  test('is exact at 1, and follows C where there is no finite result', () => {
+    const { EPSILON } = Number
+    expect(computeCalls('log', [1, 1 + EPSILON, 1 - EPSILON / 2])).toEqual([0, EPSILON - EPSILON ** 2 / 2, -EPSILON / 2])
+    expect(computeCalls('log', [0, -0, Infinity, -5e-324, -1, -Infinity, NaN])).toEqual([-Infinity, -Infinity, Infinity, NaN, NaN, NaN, NaN])
+  })
+
+  test('gives constants the same bits as on every sample', () => {
+    for (const value of specialValues) expectSameForConstant('log', [value])
   })
 })
