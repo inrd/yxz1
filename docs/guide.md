@@ -11,7 +11,7 @@ out[0] = in[0] * 0.5;
 
 ## Statements
 
-A statement gives a value to an output channel, to a [variable](#variables) or to a [zbuf](#zbufs). It ends with a semicolon, which is required:
+A statement gives a value to an output channel, to a [variable](#variables), to a [zbuf](#zbufs) or to a [delay](#delays). It ends with a semicolon, which is required:
 
 ```c
 out[0] = in[0];
@@ -170,7 +170,7 @@ out[0] = quiet;
 
 Only the name is fixed, not the value: `quiet` is different for every sample. Use `const` for everything that is assigned once, so that a later statement cannot change it by mistake, and `let` for what is computed in several steps.
 
-Variables are computed anew for every sample and keep nothing from one sample to the next. To keep a value, write it to a [zbuf](#zbufs).
+Variables are computed anew for every sample and keep nothing from one sample to the next. To keep a value, write it to a [zbuf](#zbufs) or a [delay](#delays).
 
 A variable has to be declared before the statements that use it, and only once. Names consist of letters, digits and underscores, and cannot start with a digit. Upper and lower case differ. The names in the [reference](reference.md) are taken by the language. A patch can have up to 10000 variables, whichever way they are declared.
 
@@ -337,11 +337,41 @@ out[0] = sin(2 * pi * phase.read()) * 0.3;
 
 `sin` takes an angle in radians, so `2 * pi` turns one period of the phase into a full turn.
 
+## Delays
+
+A delay keeps the values of many samples, so a patch can read what was written a while ago. [`createDelay`](reference.md#createdelay) creates one. It takes the longest time that can be read, in samples:
+
+```c
+// An echo.
+const ms = createParam(10, 1000, 300);
+const feedback = createParam(0, 0.95, 0.5);
+const echo = createDelay(48000);
+
+const delayed = echo.read(msToSamples(ms));
+echo.write(in[0] + delayed * feedback);
+out[0] = (in[0] + delayed) * 0.5;
+```
+
+- `echo.read(msToSamples(ms))` gives what was written that many samples ago, and silence until then.
+- What is written is the input plus a part of what came out of the delay, so it goes round as in a [zbuf with feedback](#feedback). Each echo is followed by a quieter one. The same care is needed: with `feedback` at 1 or above, the echoes would never fade.
+
+`write` takes effect at the end of the sample, as that of a [zbuf](#zbufs) does, so its place makes no difference here either. A time of 1 therefore gives the value of the previous sample, which makes such a delay the same as a zbuf.
+
+A delay can be read more than once, at different times:
+
+```c
+// Four repeats, which alternate between left and right.
+const tap = createDelay(40000);
+tap.write(in[0]);
+out[0] = in[0] * 0.5 + tap.read(10000) * 0.4 + tap.read(30000) * 0.2;
+out[1] = in[0] * 0.5 + tap.read(20000) * 0.3 + tap.read(40000) * 0.1;
+```
+
 ## Constant expressions
 
 A constant expression consists only of numbers, `pi`, operators, parentheses, calls of [functions](#functions) and names declared with `const` whose own value is a constant expression. What a function is called with has to be constant too. The compiler computes it once, with the same result as if the patch did.
 
-One is required where a value has to be known before the patch starts: for channels, for the values that [`createParam`](reference.md#createparam) takes and for the initial value of a zbuf. Here, they give the channels names:
+One is required where a value has to be known before the patch starts: for channels, for the values that [`createParam`](reference.md#createparam) takes, for the initial value of a zbuf and for the maximum of a delay. Here, they give the channels names:
 
 ```c
 const LEFT = 0;
@@ -352,7 +382,7 @@ out[LEFT] = in[RIGHT];
 out[LEFT + 1] = in[RIGHT];
 ```
 
-Not constant are inputs, variables declared with `let`, [params](#params), what a [zbuf](#zbufs) reads, [`samplerate`](reference.md#samplerate) and the [conversions](reference.md#conversions), which use it. Neither is a `const` that depends on an input, a param, a zbuf, `samplerate` or on a `let` variable, like `quiet` [above](#variables).
+Not constant are inputs, variables declared with `let`, [params](#params), what a [zbuf](#zbufs) or a [delay](#delays) reads, [`samplerate`](reference.md#samplerate) and the [conversions](reference.md#conversions), which use it. Neither is a `const` that depends on an input, a param, a zbuf, a delay, `samplerate` or on a `let` variable, like `quiet` [above](#variables).
 
 ## Loud output
 
@@ -363,7 +393,7 @@ Full scale is the range from `-1` to `1`. Up to there, what you hear is exactly 
 
 The sound comes back with the next [changed patch](#compiling) that compiles, or with the Unmute button. If the output is still too loud, it is muted again.
 
-Unmute also sets every [zbuf](#zbufs) of the patch back to its [initial value](#the-initial-value), and leaves the params as they are. A patch with [feedback](#feedback) that blew up can therefore be saved without compiling it again: turn down the param that caused it, then unmute.
+Unmute also sets every [zbuf](#zbufs) of the patch back to its [initial value](#the-initial-value), empties every [delay](#delays), and leaves the params as they are. A patch with [feedback](#feedback) that blew up can therefore be saved without compiling it again: turn down the param that caused it, then unmute.
 
 The main volume comes after this protection. It never raises the level, and changes neither when the output clips nor when it is muted.
 
@@ -380,7 +410,7 @@ out[0] = in[0]; // or after a statement.
 
 The code is compiled when you pause while typing, and the new patch takes over from the old one with a short crossfade. A pause in the middle of a number can therefore be heard: on the way to `0.25`, `0.2` is a patch too. Turn off "Compile while typing" to decide yourself when to compile, with the button or Ctrl+Enter (Cmd+Enter on a Mac). These compile at once in either case.
 
-If a change makes no difference to the patch, such as one in a comment or in the name of a variable, the patch keeps playing as it is. Its [zbufs](#zbufs) start over only when a different patch takes over.
+If a change makes no difference to the patch, such as one in a comment or in the name of a variable, the patch keeps playing as it is. Its [zbufs](#zbufs) and [delays](#delays) start over only when a different patch takes over.
 
 The browser remembers the code and this setting when you close or reload the page.
 
@@ -390,4 +420,4 @@ The editor marks errors and warnings in the code while you type. Point at one to
 
 Compiling also lists them below the code, with their line and column. If a patch has errors, the previous patch keeps playing. More can appear once the first ones are fixed.
 
-Warnings point out what is probably a mistake: a variable that is never read, or a zbuf that is never read or never written. They are shown once there are no errors, and the patch plays all the same.
+Warnings point out what is probably a mistake: a variable that is never read, or a zbuf or delay that is never read or never written. They are shown once there are no errors, and the patch plays all the same.

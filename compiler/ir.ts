@@ -21,12 +21,20 @@ export interface IrPatch {
   locals: IrType[]
   /** The values that are kept between samples. */
   states: IrState[]
+  delays: IrDelay[]
 }
 
 export interface IrState {
   type: IrType
   /** Finite. What `init` and `reset` set the state to, as it is, without flushing it. */
   initial: number
+}
+
+/** Keeps the values written in the latest samples. `init` and `reset` set all of them to 0. */
+export interface IrDelay {
+  type: IrType
+  /** How many samples ago the oldest value that can be read was written. From 1 to `maxDelaySamples`, can be a fraction. */
+  maximum: number
 }
 
 /** See the IR operation `flush`. */
@@ -38,6 +46,11 @@ export type IrStatement =
   | { kind: 'setLocal'; local: number; value: IrExpression }
   /** Takes effect immediately, so a delay has to set its state after everything that reads it. */
   | { kind: 'setState'; state: number; value: IrExpression }
+  /**
+   * Sets the value of the current sample. At most one per delay, after everything that reads the
+   * delay, so that the value can take the place of the oldest one. 0 is written if there is none.
+   */
+  | { kind: 'writeDelay'; delay: number; value: IrExpression }
 
 export type IrExpression =
   | { kind: 'constant'; type: IrType; value: number }
@@ -48,6 +61,13 @@ export type IrExpression =
   | { kind: 'param'; type: IrType; param: number }
   | { kind: 'local'; type: IrType; local: number }
   | { kind: 'state'; type: IrType; state: number }
+  /**
+   * What the delay was given `time` samples ago, or 0 before the first value. `time` is a whole
+   * number from 1 to the maximum, rounded up. With anything else, NaN included, the result can be
+   * any number, but nothing outside the delay may be accessed. Converting NaN to an integer is
+   * undefined in C, so it needs a check there.
+   */
+  | { kind: 'readDelay'; type: IrType; delay: number; time: IrExpression }
   /**
    * 0 if the magnitude is below `flushThreshold`, otherwise the value itself,
    * infinities and NaN included. Keeps feedback from decaying into denormals, which are slow.

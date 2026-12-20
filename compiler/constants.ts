@@ -13,6 +13,7 @@ export function evaluateConstant(expression: IrExpression): number | null {
     case 'param':
     case 'local':
     case 'state':
+    case 'readDelay':
       return null
     case 'negate':
     case 'absolute':

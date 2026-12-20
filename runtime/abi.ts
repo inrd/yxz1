@@ -43,6 +43,12 @@ export interface ParamInfo {
   default: number
 }
 
+/**
+ * How long the delays of a patch can be together, in samples. Takes 80 MB, or up to twice that
+ * if the lengths of the buffers are rounded up to powers of two. At 48000 Hz it is about 3.5 minutes.
+ */
+export const maxDelaySamples = 10_000_000
+
 const functionNames = ['init', 'process', 'setParam', 'reset'] as const
 
 export function checkPatchExports(exports: WebAssembly.Exports): PatchExports {

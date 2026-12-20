@@ -115,6 +115,7 @@ test.each<IrExpression>([
   { kind: 'param', type: 'sample', param: 0 },
   { kind: 'local', type: 'sample', local: 0 },
   { kind: 'state', type: 'sample', state: 0 },
+  { kind: 'readDelay', type: 'sample', delay: 0, time: constant(1) },
 ])('finds nothing constant that reads this: $kind', (expression) => {
   expect(evaluateConstant(expression)).toBeNull()
   expect(evaluateConstant(negate(expression))).toBeNull()

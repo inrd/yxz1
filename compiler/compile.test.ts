@@ -898,13 +898,13 @@ describe('errors', () => {
   test('never throw, however deep the nesting of brackets', () => {
     const nested = (depth: number) => `out[0] = ${'in['.repeat(depth)}0${']'.repeat(depth)};`
     const tooDeep = 'Statement has more than 1000 operators, parentheses and brackets'
-    const notConstant = 'A channel has to be constant, so it cannot depend on inputs, params, zbufs, the sample rate or "let" variables'
+    const notConstant = 'A channel has to be constant, so it cannot depend on inputs, params, zbufs, delays, the sample rate or "let" variables'
     expect(compile(nested(999)).diagnostics.map(({ message }) => message)).toEqual([notConstant])
     expect(compile(nested(100000)).diagnostics.map(({ message }) => message)).toEqual([tooDeep])
   })
 
   test('never throw, whatever the source', () => {
-    const pieces = ['out', 'in', '[', ']', '0', '31', '1e999', '=', '*', '+', '-', '/', '<', '<=', '==', '!=', '&&', '||', '!', '?', ':', '(', ')', ',', 'let', 'const', 'a', 'pi', 'samplerate', 'createParam', 'createParam(0, 1, 0)', 'createZbuf', 'createZbuf()', 'createZbuf(1)', 'abs', 'abs(', 'floor(1.5)', 'min(', 'max(1, 2)', 'clamp(', 'clamp(1, 2, 3)', 'fract(', 'wrap(', 'lerp(', 'sin(', 'cos(2)', 'msToSamples(', 'samplesToSec(1)', 'hzToPhase(', 'hzToRadians(1)', '.', 'a.read()', 'a.write(', ';', '\n', '//', '\ud800', '🎵', ' ']
+    const pieces = ['out', 'in', '[', ']', '0', '31', '1e999', '=', '*', '+', '-', '/', '<', '<=', '==', '!=', '&&', '||', '!', '?', ':', '(', ')', ',', 'let', 'const', 'a', 'pi', 'samplerate', 'createParam', 'createParam(0, 1, 0)', 'createZbuf', 'createZbuf()', 'createZbuf(1)', 'createDelay', 'createDelay(', 'createDelay(9)', 'abs', 'abs(', 'floor(1.5)', 'min(', 'max(1, 2)', 'clamp(', 'clamp(1, 2, 3)', 'fract(', 'wrap(', 'lerp(', 'sin(', 'cos(2)', 'msToSamples(', 'samplesToSec(1)', 'hzToPhase(', 'hzToRadians(1)', '.', 'a.read()', 'a.read(', 'a.write(', ';', '\n', '//', '\ud800', '🎵', ' ']
     let seed = 1
     for (let i = 0; i < 20000; i++) {
       let source = ''

@@ -1,12 +1,11 @@
 import { languageNames } from '../compiler/checker'
 import type { Span } from '../compiler/diagnostics'
-import { keywords, tokenize } from '../compiler/lexer'
+import { keywords, tokenize, type Token } from '../compiler/lexer'
 
-/** The methods in the language, by the name whose entry describes them. */
-const methodEntries = new Map([
-  ['read', 'createZbuf'],
-  ['write', 'createZbuf'],
-])
+const methods: ReadonlySet<string> = new Set(['read', 'write'])
+
+/** The names whose entries describe the methods of what they create. */
+const methodOwners: ReadonlySet<string> = new Set(['createZbuf', 'createDelay'])
 
 export interface DocumentedName {
   /** The name whose entry in the reference describes this one. */
@@ -26,8 +25,18 @@ export function findDocumentedName(code: string, offset: number): DocumentedName
   // After a dot, a name is a method. Elsewhere, it can be a variable called "read".
   const isMethod = tokens[index - 1]?.text === '.'
   const isLanguageName = keywords.has(token.text) || languageNames.has(token.text)
-  const entry = isMethod ? methodEntries.get(token.text) : isLanguageName ? token.text : undefined
+  const entry = isMethod ? findMethodEntry(tokens, index) : isLanguageName ? token.text : undefined
   return entry === undefined ? null : { entry, span: token.span }
+}
+
+/** What created the variable that a method belongs to. The tokens are enough to tell, even if there are errors. */
+function findMethodEntry(tokens: readonly Token[], index: number): string | undefined {
+  if (!methods.has(tokens[index]!.text)) return undefined
+  const receiver = tokens[index - 2]?.text
+  const creator = tokens.find(
+    ({ text }, i) => methodOwners.has(text) && tokens[i - 1]?.text === '=' && tokens[i - 2]?.text === receiver,
+  )
+  return creator?.text ?? 'createZbuf'
 }
 
 /** The id that the entry has in the app, from the plugin in `scripts/markdown.ts`. */

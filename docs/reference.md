@@ -405,3 +405,24 @@ z.write(in[0]);
 - It is not a number itself, so `z` without `.read()` is an error.
 - `read` and `write` are not taken by the language and can still be names of variables.
 - Any value between `-1e-30` and `1e-30` is stored as 0, which also goes for the initial value. That is far too quiet to hear, but [matters for speed](guide.md#tiny-values). Infinities and NaN are stored as they are.
+
+### `createDelay`
+
+`createDelay(maximum)`
+
+Creates a [delay](guide.md#delays), which keeps the values of the latest samples.
+
+```c
+// Plays the input on the left, and 500 samples later on the right.
+const late = createDelay(500);
+late.write(in[0]);
+out[0] = in[0];
+out[1] = late.read(500);
+```
+
+- `late.read(time)` is a value. It gives what was written `time` samples ago, or 0 if that was before the patch started. It can be used as often as needed, with the same or with different times.
+- The time can be different for every sample. It is limited to the range from 1 to the maximum. A fraction is dropped, so that `1.9` is the same as 1. If it is NaN, so is the result.
+- `late.write(value);` is a statement. It stores the value of the current sample, which no `read` gives before the next sample. Each delay can be written by one statement only.
+- The maximum has to be a [constant expression](guide.md#constant-expressions) from 1 to 10000000, which is about 3.5 minutes at 48000 Hz. That is also the limit for all delays of a patch together.
+- The delay is emptied whenever a [zbuf](#createzbuf) goes back to its initial value. What is said there about names and about tiny values, infinities and NaN goes for delays as well.
+- It is not a number itself, so `late` without `.read(time)` is an error.

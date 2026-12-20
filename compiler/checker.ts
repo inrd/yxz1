@@ -1,4 +1,4 @@
-import type { ParamInfo } from '../runtime/abi'
+import { maxDelaySamples, type ParamInfo } from '../runtime/abi'
 import { translateCos, translateSin } from '../runtime/sine'
 import { evaluateConstant } from './constants'
 import { createError, createWarning, hasErrors, type Diagnostic, type Span } from './diagnostics'
@@ -7,6 +7,7 @@ import {
   createConstant,
   createUnary,
   type IrBinaryOperation,
+  type IrDelay,
   type IrExpression,
   type IrPatch,
   type IrState,
@@ -94,6 +95,7 @@ const languageFunctions = new Map<string, LanguageFunction>([
 const creators = new Map([
   ['createParam', 'const gain = createParam(0, 1, 0.5);'],
   ['createZbuf', 'const z = createZbuf();'],
+  ['createDelay', 'const echo = createDelay(48000);'],
 ])
 
 /** The names that a patch cannot declare. */
@@ -119,13 +121,28 @@ interface Zbuf {
   isWritten: boolean
 }
 
+/** Keeps more than one value, so it can be read at different times. */
+interface Delay {
+  kind: 'delay'
+  name: string
+  /** Its index in the IR. */
+  delay: number
+  /** The longest time, in samples. */
+  maximum: IrExpression
+  isRead: boolean
+  isWritten: boolean
+}
+
+/** What keeps values from one sample to the next, and is used through its methods. */
+type Store = Zbuf | Delay
+
 interface Variable {
   keyword: Declaration['keyword']
   /**
    * For a number, what reading it gives: its value if that is constant,
    * otherwise its param or local. Null if the value has an error.
    */
-  content: NumberContent | Zbuf | null
+  content: NumberContent | Store | null
 }
 
 /**
@@ -138,6 +155,9 @@ export function check(program: Program, diagnostics: Diagnostic[]): IrPatch {
   const params: ParamInfo[] = []
   const locals: IrType[] = []
   const states: IrState[] = []
+  const delays: IrDelay[] = []
+  /** How long the delays are together, each rounded up to whole samples. */
+  let delaySamples = 0
   const body: IrStatement[] = []
   /** What ends every sample: the states take their new values once nothing reads the old ones any more. */
   const stateUpdates: IrStatement[] = []
@@ -164,7 +184,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): IrPatch {
     if (!checkedIndex) return null
     const channel = evaluateConstant(checkedIndex)
     if (channel === null) {
-      report('A channel has to be constant, so it cannot depend on inputs, params, zbufs, the sample rate or "let" variables', index.span)
+      report('A channel has to be constant, so it cannot depend on inputs, params, zbufs, delays, the sample rate or "let" variables', index.span)
       return null
     }
     if (!Number.isInteger(channel) || channel < 0 || channel >= maxChannels) {
@@ -200,8 +220,8 @@ export function check(program: Program, diagnostics: Diagnostic[]): IrPatch {
       report(`"${target.name}" is a param, so it cannot be assigned`, target.span)
       return null
     }
-    if (variable?.content?.kind === 'zbuf') {
-      report(`"${target.name}" is a zbuf, so it cannot be assigned, only written, as in "${target.name}.write(1);"`, target.span)
+    if (isStore(variable?.content)) {
+      report(`"${target.name}" is a ${variable.content.kind}, so it cannot be assigned, only written, as in "${target.name}.write(1);"`, target.span)
       return null
     }
     if (variable?.keyword === 'const') {
@@ -231,6 +251,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): IrPatch {
   ): Variable['content'] {
     if (value.kind === 'call' && value.name === 'createParam') return checkParam(name, value)
     if (value.kind === 'call' && value.name === 'createZbuf') return checkZbuf(name, value)
+    if (value.kind === 'call' && value.name === 'createDelay') return checkDelay(name, value)
     const checkedValue = checkExpression(value)
     return checkedValue && createContent(keyword, checkedValue)
   }
@@ -249,6 +270,30 @@ export function check(program: Program, diagnostics: Diagnostic[]): IrPatch {
     const state = states.length
     states.push({ type: 'sample', initial })
     return { kind: 'zbuf', name, state, initial, isRead: false, isWritten: false }
+  }
+
+  /** Null if there was an error. */
+  function checkDelay(name: string, { args, span }: Call): Delay | null {
+    const [argument] = args
+    if (!argument || args.length > 1) {
+      report(`"createDelay" takes one value, the maximum time in samples, as in "${creators.get('createDelay')}"`, span)
+      args.forEach(checkExpression)
+      return null
+    }
+    const maximum = checkCreatorValue('createDelay', argument)
+    if (maximum === null) return null
+    if (maximum < 1 || maximum > maxDelaySamples) {
+      report(`The maximum of a delay has to be from 1 to ${maxDelaySamples} samples, not ${maximum}`, argument.span)
+      return null
+    }
+    delaySamples += Math.ceil(maximum)
+    if (delaySamples > maxDelaySamples) {
+      report(`The delays of a patch can be up to ${maxDelaySamples} samples long together, and with this one they are longer`, argument.span)
+      return null
+    }
+    const delay = delays.length
+    delays.push({ type: 'sample', maximum })
+    return { kind: 'delay', name, delay, maximum: createConstant(maximum), isRead: false, isWritten: false }
   }
 
   /** Null if there was an error. */
@@ -285,7 +330,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): IrPatch {
     const value = evaluateConstant(checked)
     if (value === null) {
       report(
-        `A value for "${creator}" has to be constant, so it cannot depend on inputs, params, zbufs, the sample rate or "let" variables`,
+        `A value for "${creator}" has to be constant, so it cannot depend on inputs, params, zbufs, delays, the sample rate or "let" variables`,
         expression.span,
       )
       return null
@@ -306,7 +351,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): IrPatch {
   function shareValue(value: IrExpression): IrExpression {
     const constant = evaluateConstant(value)
     if (constant !== null) return { kind: 'constant', type: 'sample', value: constant }
-    const isComputed = 'operand' in value || 'left' in value || 'condition' in value
+    const isComputed = 'operand' in value || 'left' in value || 'condition' in value || 'time' in value
     return isComputed ? createLocal(value) : value
   }
 
@@ -408,14 +453,18 @@ export function check(program: Program, diagnostics: Diagnostic[]): IrPatch {
   /** A method call that is used as a value. Null if there was an error. */
   function checkMethodCall(call: MethodCall): IrExpression | null {
     const { method, args, span } = call
-    const zbuf = checkReceiver(call)
-    if (zbuf && method === 'write') {
-      report(`"${zbuf.name}.write" gives no value, so it has to be a statement of its own`, span)
-    } else if (zbuf && args.length > 0) {
-      report(`"${zbuf.name}.read" takes no values, as in "${zbuf.name}.read()"`, span)
-    } else if (zbuf) {
-      zbuf.isRead = true
-      return { kind: 'state', type: 'sample', state: zbuf.state }
+    const store = checkReceiver(call)
+    const count = store?.kind === 'delay' ? 1 : 0
+    if (store && method === 'write') {
+      report(`"${store.name}.write" gives no value, so it has to be a statement of its own`, span)
+    } else if (store && args.length !== count) {
+      const expected = count === 1 ? 'one value, the time in samples' : 'no values'
+      report(`"${store.name}.read" takes ${expected}, as in "${getReadExample(store)}"`, span)
+    } else if (store) {
+      store.isRead = true
+      if (store.kind === 'zbuf') return { kind: 'state', type: 'sample', state: store.state }
+      const time = checkExpression(args[0]!)
+      return time && translateDelayRead(store, time, shareValue)
     }
     args.forEach(checkExpression)
     return null
@@ -433,43 +482,47 @@ export function check(program: Program, diagnostics: Diagnostic[]): IrPatch {
       return
     }
     const { method, args, span } = call
-    const zbuf = checkReceiver(call)
-    if (zbuf && method === 'read') {
-      report(`"${zbuf.name}.read" has no effect as a statement, only as a value, as in "out[0] = ${zbuf.name}.read();"`, span)
-    } else if (zbuf && args.length !== 1) {
-      report(`"${zbuf.name}.write" takes one value, as in "${zbuf.name}.write(1);"`, span)
-    } else if (zbuf?.isWritten) {
-      report(`"${zbuf.name}" is already written, and a zbuf can only be written once`, span)
+    const store = checkReceiver(call)
+    if (store && method === 'read') {
+      report(`"${store.name}.read" has no effect as a statement, only as a value, as in "out[0] = ${getReadExample(store)};"`, span)
+    } else if (store && args.length !== 1) {
+      report(`"${store.name}.write" takes one value, as in "${store.name}.write(1);"`, span)
+    } else if (store?.isWritten) {
+      report(`"${store.name}" is already written, and a ${store.kind} can only be written once`, span)
     }
     const [value] = args.map(checkExpression)
-    if (!zbuf) return
-    zbuf.isWritten = true
+    if (!store) return
+    store.isWritten = true
     if (!value) return
     // Computed here, because the variables in it can change later, but not stored until the end of the sample.
     const written = createLocal(flush(value))
-    stateUpdates.push({ kind: 'setState', state: zbuf.state, value: written })
+    stateUpdates.push(
+      store.kind === 'zbuf'
+        ? { kind: 'setState', state: store.state, value: written }
+        : { kind: 'writeDelay', delay: store.delay, value: written },
+    )
   }
 
-  /** The zbuf whose `read` or `write` is called. Null if there was an error. */
-  function checkReceiver({ receiver, method, methodSpan }: MethodCall): Zbuf | null {
-    const zbuf = receiver.kind === 'reference' ? checkZbufReference(receiver) : null
+  /** The zbuf or delay whose `read` or `write` is called. Null if there was an error. */
+  function checkReceiver({ receiver, method, methodSpan }: MethodCall): Store | null {
+    const store = receiver.kind === 'reference' ? checkStoreReference(receiver) : null
     if (receiver.kind !== 'reference' && checkExpression(receiver)) {
-      report('Only a zbuf has methods', receiver.span)
+      report('Only a zbuf or a delay has methods', receiver.span)
     }
-    if (zbuf && method !== 'read' && method !== 'write') {
-      report(`Unknown method "${method}". A zbuf has "read" and "write"`, methodSpan)
+    if (store && method !== 'read' && method !== 'write') {
+      report(`Unknown method "${method}". A ${store.kind} has "read" and "write"`, methodSpan)
       return null
     }
-    return zbuf
+    return store
   }
 
   /** Null if there was an error. */
-  function checkZbufReference(reference: Reference): Zbuf | null {
+  function checkStoreReference(reference: Reference): Store | null {
     const { name, span } = reference
     const isLanguageName = languageNames.has(name)
     const content = isLanguageName ? null : checkVariable(reference)?.content
-    if (content?.kind === 'zbuf') return content
-    if (isLanguageName || content) report(`"${name}" is not a zbuf, so it has no methods`, span)
+    if (isStore(content)) return content
+    if (isLanguageName || content) report(`"${name}" is not a zbuf or a delay, so it has no methods`, span)
     return null
   }
 
@@ -485,9 +538,9 @@ export function check(program: Program, diagnostics: Diagnostic[]): IrPatch {
 
   function findMissingUse(name: string): string | null {
     const content = variables.get(name)?.content
-    if (content?.kind !== 'zbuf') return readNames.has(name) ? null : 'never read'
+    if (!isStore(content)) return readNames.has(name) ? null : 'never read'
     if (!content.isRead) return content.isWritten ? 'never read' : 'never read or written'
-    return content.isWritten ? null : `never written, so reading it always gives ${content.initial}`
+    return content.isWritten ? null : `never written, so reading it always gives ${content.kind === 'zbuf' ? content.initial : 0}`
   }
 
   function checkRead(reference: Reference): IrExpression | null {
@@ -520,9 +573,10 @@ export function check(program: Program, diagnostics: Diagnostic[]): IrPatch {
   /** Null if there was an error. */
   function checkVariableRead(reference: Reference): IrExpression | null {
     const content = checkVariable(reference)?.content ?? null
-    if (content?.kind !== 'zbuf') return content
-    const { name, span } = reference
-    report(`"${name}" is a zbuf, not a number. Its value is "${name}.read()"`, span)
+    if (!isStore(content)) return content
+    const { name, kind } = content
+    const hint = kind === 'zbuf' ? 'Its value is' : 'Read it at a time in samples, as in'
+    report(`"${name}" is a ${kind}, not a number. ${hint} "${getReadExample(content)}"`, reference.span)
     return null
   }
 
@@ -543,7 +597,23 @@ export function check(program: Program, diagnostics: Diagnostic[]): IrPatch {
     if (!assignedOutputs.has(channel)) body.push({ kind: 'setOutput', channel, value: silence })
   }
   body.push(...stateUpdates)
-  return { channels, params, body, locals, states }
+  return { channels, params, body, locals, states, delays }
+}
+
+function isStore(content: Variable['content'] | undefined): content is Store {
+  return content?.kind === 'zbuf' || content?.kind === 'delay'
+}
+
+function getReadExample({ kind, name }: Store): string {
+  return kind === 'zbuf' ? `${name}.read()` : `${name}.read(100)`
+}
+
+/** The time is limited to what the delay holds, and its fraction dropped. NaN as the time gives NaN. */
+function translateDelayRead({ delay, maximum }: Delay, time: IrExpression, share: Share): IrExpression {
+  const limited = share(combine('min', combine('max', time, createConstant(1)), maximum))
+  const value: IrExpression = { kind: 'readDelay', type: 'sample', delay, time: createUnary('floor', limited) }
+  // Only NaN differs from itself.
+  return { kind: 'select', type: 'sample', condition: combine('equal', limited, limited), whenTrue: value, whenFalse: limited }
 }
 
 function createUnaryFunction(kind: IrUnaryOperation, example: string): LanguageFunction {

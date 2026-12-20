@@ -40,6 +40,7 @@ function createPatch(inputs: number, values: IrExpression[]): IrPatch {
     params: [],
     locals: [],
     states: [],
+    delays: [],
     body: values.map((value, channel) => ({ kind: 'setOutput', channel, value })),
   }
 }
@@ -163,6 +164,7 @@ describe.each(Object.entries(patches))('%s patch', (_, patch) => {
         case 'param':
         case 'local':
         case 'state':
+        case 'readDelay':
           throw new Error('Not in these patches')
         case 'flush': {
           const operand = evaluate(expression.operand, i)
@@ -230,6 +232,7 @@ test('keeps the locals of a patch apart from its own', () => {
     params: [],
     locals: Array.from({ length: count }, () => 'sample'),
     states: [],
+    delays: [],
     body: [
       ...Array.from({ length: count }, (_, i) => ({ kind: 'setLocal', local: i, value: constant(i) }) as const),
       ...Array.from({ length: count }, (_, i) => ({ kind: 'setOutput', channel: i, value: local(i) }) as const),
@@ -250,6 +253,7 @@ test('keeps many params apart', () => {
     params: ids.map((id) => ({ id, name: `p${id}`, min: 0, max: 1000, default: id })),
     locals: [],
     states: [],
+    delays: [],
     body: ids.map((id) => ({ kind: 'setOutput', channel: id, value: { kind: 'param', type: 'sample', param: id } })),
   }
   const module = new WebAssembly.Module(generateWasm(patch))
@@ -269,6 +273,7 @@ test('keeps many states between samples, apart from each other and from the para
     params: [{ id: 0, name: 'p', min: 0, max: 1, default: 1 }],
     locals: [],
     states: ids.map((id) => ({ type: 'sample', initial: -id })),
+    delays: [],
     body: [
       ...ids.map((id) => ({ kind: 'setOutput', channel: id, value: state(id) }) as const),
       ...ids.map((id) => {

@@ -34,9 +34,11 @@ export const opcode = {
   f64Le: 0x65,
   f64Ge: 0x66,
   i32Add: 0x6a,
+  i32Sub: 0x6b,
   i32Mul: 0x6c,
   i32And: 0x71,
   i32Or: 0x72,
+  i32Shl: 0x74,
   f64Abs: 0x99,
   f64Neg: 0x9a,
   f64Floor: 0x9c,
@@ -48,6 +50,14 @@ export const opcode = {
   f64Min: 0xa4,
   f64Max: 0xa5,
   f64ConvertI32U: 0xb8,
+} as const
+
+/** Instructions of more than one byte. */
+export const longOpcode = {
+  /** Gives 0 for NaN and the nearest end of the range for what is outside of it, instead of trapping. */
+  i32TruncSatF64S: [0xfc, 0x02],
+  /** The last byte is the index of the memory. */
+  memoryFill: [0xfc, 0x0b, 0x00],
 } as const
 
 const sectionId = { type: 1, function: 3, memory: 5, global: 6, export: 7, code: 10 } as const
