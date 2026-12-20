@@ -115,9 +115,10 @@ out[1] = late.read(500);
 - The time can be different for every sample. It is limited to the range from 1 to the maximum. If it is NaN, so is the result.
 - A time between two samples gives a value between theirs, on a straight line as with [`lerp`](#lerp): `late.read(1.5)` is the average of `late.read(1)` and `late.read(2)`. At a whole number, the result is exactly what was written.
 - `late.write(value);` is a statement. It stores the value of the current sample, which no `read` gives before the next sample. Only one statement can write a delay in the same sample, as with a [zbuf](#createzbuf). Created in a branch of an [`if`](#if), it [counts only the samples](language.md#memory-and-branches) in which that runs.
+- `late.length` is the maximum, in samples, so `late.read(late.length)` gives the oldest value that the delay keeps. Like the maximum, it is a [constant expression](language.md#constant-expressions) or [fixed](language.md#fixed-values). A zbuf or a timer has no `length`.
 - The maximum has to be [fixed](language.md#fixed-values) once the patch starts. It can be a fraction, and goes from 1 to 10000000, which is about 3.5 minutes at 48000 Hz. That is also the limit for all delays of a patch together.
 - The delay is emptied whenever a [zbuf](#createzbuf) goes back to its initial value. What is said there about names and about tiny values, infinities and NaN goes for delays as well.
-- It is not a number itself, so `late` without `.read(time)` is an error.
+- It is not a number itself, so `late` without `.read(time)` or `.length` is an error.
 
 ### `createTimer`
 

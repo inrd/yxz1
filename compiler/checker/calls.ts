@@ -16,6 +16,7 @@ import {
 } from './messages'
 import type { NameChecker } from './names'
 import { getOptionInfo, type ObjectChecker } from './objects'
+import type { OwnerChecker } from './owners'
 import type { Reporter } from './reporter'
 import type { StoreChecker } from './stores'
 import type { ValueTracker } from './value-tracker'
@@ -38,7 +39,8 @@ export function createCallChecker(
   current: Place,
   { report, reportMismatch }: Reporter,
   { createUnknown, findUnknown, findKind, shareValue, combinePassConstants }: ValueTracker,
-  { findVariable, isFunctionAround, checkVariable }: NameChecker,
+  { findVariable, isFunctionAround }: NameChecker,
+  { checkOwner }: OwnerChecker,
   { findMember, checkOptions }: ObjectChecker,
   { checkStoreStatement }: StoreChecker,
   { insertBody, findCaller }: FunctionChecker,
@@ -91,16 +93,15 @@ export function createCallChecker(
       report(noMethods, receiver.span)
       return null
     }
-    if (receiver.kind === 'reference' && isStore(findVariable(receiver.name).variable?.content)) {
-      const store = checkVariable(receiver)?.content
-      if (!isStore(store)) return null
-      const writer = writers[store.kind].method
-      if (method === 'read' || method === writer) return store
-      report(`Unknown method "${method}". A ${store.kind} has "read" and "${writer}"`, methodSpan)
+    const owner = checkOwner(receiver)
+    if (!owner) return null
+    if (isStore(owner)) {
+      const writer = writers[owner.kind].method
+      if (method === 'read' || method === writer) return owner
+      if (method === 'length') return findMember(owner, receiver, method, methodSpan)
+      report(`Unknown method "${method}". A ${owner.kind} has "read" and "${writer}"`, methodSpan)
       return null
     }
-    const owner = checkValue(receiver)
-    if (!owner) return null
     // What an argument turns out to be can only be wrong in a call.
     if (current.callSpan || owner.kind === 'object' || owner.kind === 'list' || findUnknown(owner)) return findMember(owner, receiver, method, methodSpan)
     report(noMethods, receiver.span)

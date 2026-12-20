@@ -4,7 +4,7 @@ import type { Assignment, Reference } from '../syntax'
 import type { Place } from './context'
 import { describeKind, getReadExample, readHints, writers } from './messages'
 import type { Reporter } from './reporter'
-import { isNumber, isParam, isStore, type Scope, type Value, type Variable } from './values'
+import { isNumber, isParam, isStore, type Scope, type Store, type Value, type Variable } from './values'
 
 /** Well below the number of locals that browsers accept in a function, which is 50000. */
 const maxVariables = 10000
@@ -84,9 +84,14 @@ export function createNameChecker(current: Place, { report }: Reporter) {
     const { content } = variable
     if (content?.kind === 'function' && !current.callSpan) content.checked.isPassed = true
     if (!isStore(content)) return content
-    const { name, kind } = content
-    report(`"${name}" is a ${kind}, not a number. ${readHints[kind]} "${getReadExample(content)}"`, reference.span)
+    reportStoreValue(content, reference.name, reference.span)
     return null
+  }
+
+  /** Reports a store in the place of a value. */
+  function reportStoreValue(store: Store, path: string, span: Span): void {
+    const { kind } = store
+    report(`"${path}" is a ${kind}, not a number. ${readHints[kind]} "${getReadExample(store, path)}"`, span)
   }
 
   /** The variable that an assignment changes. Null if there was an error. */
@@ -126,5 +131,5 @@ export function createNameChecker(current: Place, { report }: Reporter) {
     return variable
   }
 
-  return { findVariable, findFunctionsAround, isFunctionAround, checkNewName, checkVariable, checkVariableRead, checkAssignedVariable }
+  return { findVariable, findFunctionsAround, isFunctionAround, checkNewName, checkVariable, checkVariableRead, reportStoreValue, checkAssignedVariable }
 }

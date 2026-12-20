@@ -2,10 +2,12 @@ import type { Span } from '../diagnostics'
 import { languageFunctions } from '../language-functions'
 import type { Expression, MemberExpression, ObjectExpression, Option } from '../syntax'
 import type { CodeChecker } from './context'
-import { describeKind, describeMembers, describeSubject } from './messages'
+import { describeKind, describeMembers, describePath, describeSubject, getReadExample, readHints } from './messages'
+import type { NameChecker } from './names'
+import type { OwnerChecker } from './owners'
 import type { Reporter } from './reporter'
 import type { ValueTracker } from './value-tracker'
-import { isComplete, valueNames, type ObjectValue, type Value } from './values'
+import { isComplete, isStore, valueNames, type ObjectValue, type Store, type Value } from './values'
 
 /** An option that a function takes. */
 export interface OptionInfo {
@@ -21,6 +23,8 @@ export type ObjectChecker = ReturnType<typeof createObjectChecker>
 export function createObjectChecker(
   { report, reportMismatch }: Reporter,
   { findUnknown, findKind, useMember, useLength, settleValue, createPassConstant }: ValueTracker,
+  { reportStoreValue }: NameChecker,
+  { checkOwner }: OwnerChecker,
   { checkValue }: CodeChecker,
 ) {
   function checkObject({ members }: ObjectExpression): ObjectValue {
@@ -35,12 +39,13 @@ export function createObjectChecker(
 
   /** Null if there was an error. */
   function checkMember({ receiver, name, nameSpan }: MemberExpression): Value | null {
-    const owner = checkValue(receiver)
+    const owner = checkOwner(receiver)
     return owner && findMember(owner, receiver, name, nameSpan)
   }
 
   /** The member of what an expression gives. Null if there was an error. */
-  function findMember(owner: Value, expression: Expression, name: string, span: Span): Value | null {
+  function findMember(owner: Value | Store, expression: Expression, name: string, span: Span): Value | null {
+    if (isStore(owner)) return findStoreMember(owner, expression, name, span)
     const subject = describeSubject(expression)
     if (owner.kind === 'object') {
       const member = owner.members.get(name)
@@ -57,6 +62,16 @@ export function createObjectChecker(
     if (unknown && name === 'length' && (kind === null || kind === 'list')) return useLength(unknown)
     if (unknown && (kind === null || kind === 'object')) return useMember(unknown, name)
     reportMismatch(`${subject} is ${unknown ? `also used as ${valueNames[kind!]}` : describeKind(owner)}, so it has no member "${name}"`, span)
+    return null
+  }
+
+  /** The `length` of a delay, which is all that can be read without a call. Null if there was an error. */
+  function findStoreMember(store: Store, expression: Expression, name: string, span: Span): Value | null {
+    const { kind } = store
+    const path = describePath(expression) ?? store.name
+    if (name !== 'length') reportStoreValue(store, path, expression.span)
+    else if (kind === 'delay') return store.maximum
+    else report(`"${path}" is a ${kind}, so it has no "length", which only delays and lists have. ${readHints[kind]} "${getReadExample(store, path)}"`, span)
     return null
   }
 

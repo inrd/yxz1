@@ -179,6 +179,38 @@ describe('a delay', () => {
     expect(output!.slice(1, 7)).toEqual([0, 0, values[2]!, Infinity, -Infinity, NaN])
   })
 
+  test.each([['50'], ['44.1'], ['msToSamples(1.7)'], ['1']])('has its maximum of %s as its length', (maximum) => {
+    const read = (create: string, time: string, sampleRate: number) =>
+      start(`const maximum = ${maximum}; const d = ${create}; d.write(in[0]); out[0] = d.read(${time}); out[1] = ${time};`, sampleRate).play(signal)
+    for (const sampleRate of [44100, 48000, 96000]) {
+      expect(read('createDelay(maximum)', 'd.length', sampleRate)).toEqual(read('createDelay(maximum)', 'maximum', sampleRate))
+    }
+  })
+
+  test('has a length that is constant if its maximum is, and otherwise fixed', () => {
+    const source = `const a = createDelay(3);
+      const z = createZbuf(a.length);
+      const b = createDelay(secToSamples(a.length));
+      const c = createDelay(b.length / 2);
+      const { length } = a;
+      a.write(in[length - 2]); b.write(z.read()); c.write(b.read(b.length)); z.write(0);
+      for (let i = 0; i < a.length; i++) out[0] += 1;
+      out[1] = c.read(c.length) + a.read(1);
+      out[2] = c.length;`
+    const { patch, diagnostics } = compile(source)
+    expect(diagnostics).toEqual([])
+    expect(patch!.channels).toEqual({ inputs: 2, outputs: 3 })
+    const [passes, , length] = start(source).play(signal, signal)
+    expect([passes![0], length![0]]).toEqual([3, 72000])
+  })
+
+  test('has a length in functions too, whatever the call passes in', () => {
+    const late = 'fn late(x, maximum) { const d = createDelay(maximum); d.write(x); return d.length > 100 ? 0 : d.read(d.length); }'
+    expect(start(`${late} out[0] = late(in[0], 7.5) + late(in[0], samplerate / 2);`).play(signal)).toEqual(
+      start('const d = createDelay(7.5); d.write(in[0]); out[0] = d.read(7.5);').play(signal),
+    )
+  })
+
   test('can be as long as all delays may be together', () => {
     const { play } = start('const d = createDelay(1e7); d.write(in[0]); out[0] = d.read(1e7); out[1] = d.read(1000);')
     expect(play(signal)).toEqual([shift(signal, 1e7), shift(signal, 1000)])

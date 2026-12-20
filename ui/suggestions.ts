@@ -106,8 +106,9 @@ function suggestAfterDot(tokens: readonly Token[], scope: Scope, languageEntries
   const { kind, value } = owner
   const entry = languageEntries.find(({ name }) => value?.kind === 'call' && name === value.name) ?? null
   // What changes it gives no value, and reading it does nothing as a statement.
-  const method = findPlace(tokens.slice(0, position)) === 'statement' ? writers[kind].method : 'read'
-  return [{ name: method, detail: kind, entry }]
+  const isStatement = findPlace(tokens.slice(0, position)) === 'statement'
+  const names = isStatement ? [writers[kind].method] : kind === 'delay' ? ['read', 'length'] : ['read']
+  return names.map((name) => ({ name, detail: kind, entry }))
 }
 
 function describe({ kind, value }: VisibleName): string {

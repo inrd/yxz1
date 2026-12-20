@@ -46,12 +46,14 @@ function isLoopOf(tokens: readonly Token[], index: number): boolean {
 /** What created the variable that a method belongs to. The tokens are enough to tell, even if there are errors. */
 function findMethodEntry(tokens: readonly Token[], index: number): string | undefined {
   const method = tokens[index]!.text
-  if (!methods.has(method)) return undefined
+  if (!methods.has(method) && method !== 'length') return undefined
   const receiver = tokens[index - 2]?.text
   const isCreator = ({ text }: Token, i: number) =>
     methodOwners.has(text) && tokens[i - 1]?.text === '=' && tokens[i - 2]?.text === receiver
   // The last one before the method, because functions can use the same name for different things.
   const creator = tokens.findLast((token, i) => i < index && isCreator(token, i)) ?? tokens.find(isCreator)
+  // Only a delay has a length. Elsewhere, it is that of a list.
+  if (method === 'length') return creator?.text === 'createDelay' ? creator.text : undefined
   if (creator) return creator.text
   // Without parentheses, it is rather the member of an object.
   if (tokens[index + 1]?.text !== '(') return undefined

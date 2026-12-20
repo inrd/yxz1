@@ -134,8 +134,9 @@ export const readHints = {
   timer: 'Its time in samples is',
 } as const
 
-export function getReadExample({ kind, name }: Store): string {
-  return kind === 'delay' ? `${name}.read(100)` : `${name}.read()`
+/** How to read a store that messages name with `path`. */
+export function getReadExample({ kind }: Store, path: string): string {
+  return kind === 'delay' ? `${path}.read(100)` : `${path}.read()`
 }
 
 /** What reading a store gives as long as nothing has changed it. */

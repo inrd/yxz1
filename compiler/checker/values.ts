@@ -30,7 +30,7 @@ export interface Delay extends StoreBase {
   kind: 'delay'
   /** Its index in the IR. */
   delay: number
-  /** The longest time, in samples. */
+  /** The longest time, in samples, which is also its `length`. */
   maximum: IrExpression
 }
 

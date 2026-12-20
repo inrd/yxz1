@@ -179,6 +179,7 @@ export function createValueTracker(current: Place, { reportCreation, reportCreat
     createContent,
     shareValue,
     settleValue,
+    inherit,
     createPassConstant,
     combinePassConstants,
     combineConditions,

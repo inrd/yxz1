@@ -12,6 +12,7 @@ import { createLoopChecker } from './checker/loops'
 import { createNameChecker } from './checker/names'
 import { createObjectChecker } from './checker/objects'
 import { operations } from './checker/operations'
+import { createOwnerChecker } from './checker/owners'
 import { createParamChecker, translateParam } from './checker/params'
 import { createReporter } from './checker/reporter'
 import { createReturnChecker } from './checker/returns'
@@ -84,7 +85,8 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
   const names = createNameChecker(current, reporter)
   const code: CodeChecker = { checkValue, checkExpression, checkStatement }
   const channels = createChannelChecker(current, reporter, tracker, code)
-  const objects = createObjectChecker(reporter, tracker, code)
+  const owners = createOwnerChecker(names, code)
+  const objects = createObjectChecker(reporter, tracker, names, owners, code)
   const lists = createListChecker(reporter, tracker, names, code)
   const conditions = createConditionChecker(current, reporter, tracker, code)
   const params = createParamChecker(reporter, tracker, objects, code)
@@ -94,11 +96,12 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
   const branches = createBranchChecker(current, reporter, tracker, returns, code)
   const functions = createFunctionChecker(program, diagnostics, current, tracker, names, growth, returns, branches, code)
   const loops = createLoopChecker(current, reporter, tracker, names, growth, code)
-  const calls = createCallChecker(current, reporter, tracker, names, objects, stores, functions, code)
+  const calls = createCallChecker(current, reporter, tracker, names, owners, objects, stores, functions, code)
   const { report, reportMismatch } = reporter
   const { findUnknown, requireNumber, createContent, combineConditions, combinePassConstants } = tracker
   const { checkNewName, checkVariableRead, checkAssignedVariable } = names
   const { checkInputRead, checkOutputAssignment } = channels
+  const { checkOwner } = owners
   const { checkObject, checkMember, findMember } = objects
   const { checkList, checkItem } = lists
   const { checkEquality, checkConditional } = conditions
@@ -119,7 +122,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
 
   /** Declares a variable for each of the members, and computes the object only once. */
   function checkMemberDeclaration({ keyword, names, value }: MemberDeclaration): void {
-    const owner = checkValue(value)
+    const owner = checkOwner(value)
     for (const { name, nameSpan } of names) {
       checkNewName(name, nameSpan)
       const member = owner && findMember(owner, value, name, nameSpan)

@@ -243,6 +243,7 @@ test.each([
   ['const z = createZbuf(); out[0] = z.|', ['read']],
   ['const z = createZbuf(); z.|', ['write']],
   ['const d = createDelay(9); d.wr|', ['write']],
+  ['const d = createDelay(9); out[0] = d.|', ['read', 'length']],
   ['const t = createTimer(); t.|', ['restart']],
   ['const t = createTimer(); out[0] = 1 + t.|', ['read']],
   ['fn f(x) { const z = createZbuf(); z.|', ['write']],
@@ -267,8 +268,10 @@ test.each([
 })
 
 test('a method leads to the entry of what it belongs to', () => {
+  const entry = entries.find(({ name }) => name === 'createDelay')!
   expect(find('const d = createDelay(9); out[0] = d.|')!.items).toEqual([
-    { name: 'read', detail: 'delay', entry: entries.find(({ name }) => name === 'createDelay')! },
+    { name: 'read', detail: 'delay', entry },
+    { name: 'length', detail: 'delay', entry },
   ])
 })
 

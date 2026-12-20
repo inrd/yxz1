@@ -6,7 +6,7 @@ import { creators } from '../language-names'
 import type { Call, Expression, MethodCall } from '../syntax'
 import { canFollow } from './branches'
 import type { CodeChecker, Place } from './context'
-import { getReadExample, writers } from './messages'
+import { describePath, getReadExample, writers } from './messages'
 import type { Reporter } from './reporter'
 import { undecided, type ValueTracker } from './value-tracker'
 import type { Delay, Store, StoreWrite, Timer, Zbuf } from './values'
@@ -17,7 +17,7 @@ export type StoreChecker = ReturnType<typeof createStoreChecker>
 export function createStoreChecker(
   current: Place,
   { report, reportCreation, reportCreationValue, reportMismatch, reportRepetition }: Reporter,
-  { isUndecided, evaluateCreatorValue, shareValue }: ValueTracker,
+  { isUndecided, evaluateCreatorValue, shareValue, inherit }: ValueTracker,
   { checkExpression }: CodeChecker,
 ) {
   function createStore(name: string) {
@@ -51,8 +51,8 @@ export function createStoreChecker(
     }
     const checked = checkExpression(argument)
     if (!checked) return null
-    const maximum = isUndecided(checked) ? checked : current.builder.createFixed(checked)
-    if (!maximum) {
+    const fixed = isUndecided(checked) ? checked : current.builder.createFixed(checked)
+    if (!fixed) {
       reportCreation(
         name,
         'The maximum of a delay has to be fixed once the patch starts, so it cannot depend on inputs, params, zbufs, delays, timers or "let" variables',
@@ -60,6 +60,7 @@ export function createStoreChecker(
       )
       return null
     }
+    const maximum = inherit(checked, fixed)
     // One that depends on the sample rate can only be checked when the patch starts.
     const constant = evaluateConstant(maximum) ?? 1
     if (!(constant >= 1 && constant <= maxDelaySamples)) {
@@ -95,13 +96,14 @@ export function createStoreChecker(
   }
 
   /** A call of a method that is used as a value, which can only be `read`. Null if there was an error. */
-  function checkStoreRead(store: Store, { method, args, span }: MethodCall): IrExpression | null {
+  function checkStoreRead(store: Store, { receiver, method, args, span }: MethodCall): IrExpression | null {
+    const path = describePath(receiver) ?? store.name
     const count = store.kind === 'delay' ? 1 : 0
     if (method !== 'read') {
-      report(`"${store.name}.${method}" gives no value, so it has to be a statement of its own`, span)
+      report(`"${path}.${method}" gives no value, so it has to be a statement of its own`, span)
     } else if (args.length !== count) {
       const expected = count === 1 ? 'one value, the time in samples' : 'no values'
-      report(`"${store.name}.read" takes ${expected}, as in "${getReadExample(store)}"`, span)
+      report(`"${path}.read" takes ${expected}, as in "${getReadExample(store, path)}"`, span)
     } else {
       store.isRead = true
       if (store.kind === 'zbuf') return createStateRead(store.state)
@@ -115,12 +117,13 @@ export function createStoreChecker(
 
   /** A call of a method as a statement, which can only be the one that changes the zbuf, delay or timer. */
   function checkStoreStatement(store: Store, call: MethodCall): void {
-    const { method, args, span } = call
+    const { receiver, method, args, span } = call
+    const path = describePath(receiver) ?? store.name
     if (method === 'read') {
-      report(`"${store.name}.read" has no effect as a statement, only as a value, as in "out[0] = ${getReadExample(store)};"`, span)
+      report(`"${path}.read" has no effect as a statement, only as a value, as in "out[0] = ${getReadExample(store, path)};"`, span)
     } else if (args.length !== 1) {
       const { expected, example } = writers[store.kind]
-      report(`"${store.name}.${method}" takes ${expected}, as in "${store.name}.${method}(${example});"`, span)
+      report(`"${path}.${method}" takes ${expected}, as in "${path}.${method}(${example});"`, span)
     }
     const write: StoreWrite = { call, builder: current.builder, branch: current.branch, isLeftOut: current.isLeftOut }
     if (method !== 'read' && args.length === 1) checkRepetition(store, write)
