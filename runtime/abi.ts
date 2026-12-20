@@ -10,8 +10,12 @@
  */
 export interface PatchExports {
   memory: WebAssembly.Memory
-  /** Called once, before anything else. Sets the params to their defaults. */
-  init(sampleRate: number): void
+  /**
+   * Called once, before anything else. Sets the params to their defaults. Returns a
+   * `startStatus`, or n if the nth delay, counted from 1, has a maximum outside of its limits.
+   * Nothing else may be called unless it is `ok`.
+   */
+  init(sampleRate: number): number
   process(inPtr: number, outPtr: number, n: number): void
   /** Unknown ids are ignored. Compiled patches also ignore NaN and limit the value to the param's range. */
   setParam(id: number, value: number): void
@@ -42,6 +46,13 @@ export interface ParamInfo {
   max: number
   default: number
 }
+
+export const startStatus = {
+  ok: 0,
+  /** The delays are longer than `maxDelaySamples` together. */
+  delaysTooLong: -1,
+  outOfMemory: -2,
+} as const
 
 /**
  * How long the delays of a patch can be together, in samples. Takes 80 MB, or up to twice that

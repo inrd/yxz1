@@ -109,6 +109,14 @@ async function main(): Promise<void> {
     if (patch) engine?.swap(patch, params.map(({ id, name }) => [id, paramValues.get(name)!]))
   }
 
+  /** The patch compiled, but it cannot start at this sample rate, so the previous one keeps playing. */
+  function showPatchError(message: string): void {
+    // Compiling the same code again tries again.
+    latest = undefined
+    messages.textContent = `Error: ${message}`
+    messages.className = 'error'
+  }
+
   function showParams(): void {
     resetParamsButton.disabled = params.length === 0
     showParamControls(paramControls, params, paramValues, ({ id, name }, value) => {
@@ -138,14 +146,16 @@ async function main(): Promise<void> {
     if (compiled) lines.unshift('Compiled')
     messages.textContent = lines.join('\n')
     messages.className = !compiled ? 'error' : diagnostics.length > 0 ? 'warning' : ''
-    if (!compiled || (latest && isSamePatch(compiled, latest))) return
+    if (!compiled) return
+    // Without an engine there is nothing to keep playing, so the latest names can replace the old ones.
+    if (engine && latest && isSamePatch(compiled, latest)) return
     latest = compiled
 
     const compilation = ++compilations
     const module = await WebAssembly.compile(compiled.bytes)
     // A later one may have finished first.
     if (compilation !== compilations) return
-    patch = { module, channels: compiled.channels }
+    patch = { module, channels: compiled.channels, delayNames: compiled.delayNames }
     params = compiled.params
     paramValues = carryOver(params, paramValues)
     showParams()
@@ -189,7 +199,7 @@ async function main(): Promise<void> {
       visualizer.stop()
     } else {
       if (!engine) {
-        engine = await Engine.create(showError, showOutputStatus)
+        engine = await Engine.create(showError, showPatchError, showOutputStatus)
         playPatch()
         updateVolume()
         updateTestSource()

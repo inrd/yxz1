@@ -339,13 +339,13 @@ out[0] = sin(2 * pi * phase.read()) * 0.3;
 
 ## Delays
 
-A delay keeps the values of many samples, so a patch can read what was written a while ago. [`createDelay`](reference.md#createdelay) creates one. It takes the longest time that can be read, in samples:
+A delay keeps the values of many samples, so a patch can read what was written a while ago. [`createDelay`](reference.md#createdelay) creates one. It takes the longest time that can be read, in samples. Here, that is one second:
 
 ```c
 // An echo.
 const ms = createParam(10, 1000, 300);
 const feedback = createParam(0, 0.95, 0.5);
-const echo = createDelay(48000);
+const echo = createDelay(secToSamples(1));
 
 const delayed = echo.read(msToSamples(ms));
 echo.write(in[0] + delayed * feedback);
@@ -361,10 +361,11 @@ A delay can be read more than once, at different times:
 
 ```c
 // Four repeats, which alternate between left and right.
-const tap = createDelay(40000);
+const step = msToSamples(200);
+const tap = createDelay(step * 4);
 tap.write(in[0]);
-out[0] = in[0] * 0.5 + tap.read(10000) * 0.4 + tap.read(30000) * 0.2;
-out[1] = in[0] * 0.5 + tap.read(20000) * 0.3 + tap.read(40000) * 0.1;
+out[0] = in[0] * 0.5 + tap.read(step) * 0.4 + tap.read(step * 3) * 0.2;
+out[1] = in[0] * 0.5 + tap.read(step * 2) * 0.3 + tap.read(step * 4) * 0.1;
 ```
 
 ### Changing times
@@ -374,7 +375,7 @@ A time that changes gradually also changes the pitch, because it plays what the 
 ```c
 const rate = createParam(0.1, 5, 0.8);
 const depth = createParam(0, 10, 2);
-const voice = createDelay(5000);
+const voice = createDelay(msToSamples(25));
 voice.write(in[0]);
 
 const phase = createZbuf();
@@ -391,7 +392,7 @@ A time that jumps, such as that of the echo above when its knob is turned, can b
 
 A constant expression consists only of numbers, `pi`, operators, parentheses, calls of [functions](#functions) and names declared with `const` whose own value is a constant expression. What a function is called with has to be constant too. The compiler computes it once, with the same result as if the patch did.
 
-One is required where a value has to be known before the patch starts: for channels, for the values that [`createParam`](reference.md#createparam) takes, for the initial value of a zbuf and for the maximum of a delay. Here, they give the channels names:
+One is required where a value has to be known before the patch starts: for channels, for the values that [`createParam`](reference.md#createparam) takes and for the initial value of a zbuf. Here, they give the channels names:
 
 ```c
 const LEFT = 0;
@@ -403,6 +404,12 @@ out[LEFT + 1] = in[RIGHT];
 ```
 
 Not constant are inputs, variables declared with `let`, [params](#params), what a [zbuf](#zbufs) or a [delay](#delays) reads, [`samplerate`](reference.md#samplerate) and the [conversions](reference.md#conversions), which use it. Neither is a `const` that depends on an input, a param, a zbuf, a delay, `samplerate` or on a `let` variable, like `quiet` [above](#variables).
+
+### Fixed values
+
+The maximum of a [delay](#delays) does not have to be constant, only fixed once the patch starts. So it can also depend on [`samplerate`](reference.md#samplerate) and the [conversions](reference.md#conversions), directly or through a `const` that is computed from nothing else, like `step` in the example with four repeats. Everything else that is not constant is not fixed either.
+
+The compiler does not know the sample rate, so it cannot tell whether such a maximum is too long. That shows when the patch [starts](#errors-and-warnings).
 
 ## Loud output
 
@@ -439,5 +446,7 @@ The browser remembers the code and this setting when you close or reload the pag
 The editor marks errors and warnings in the code while you type. Point at one to read it, or press F8 to go to the next one. Ctrl+Shift+M (Cmd+Shift+M on a Mac) lists them all.
 
 Compiling also lists them below the code, with their line and column. If a patch has errors, the previous patch keeps playing. More can appear once the first ones are fixed.
+
+A patch without errors can still be unable to start, if its [delays](#delays) are too long for the sample rate or for the memory of the device. This is shown in the same place, and the previous patch keeps playing too. It is only known while DSP is on, or once it is switched on.
 
 Warnings point out what is probably a mistake: a variable that is never read, or a zbuf or delay that is never read or never written. They are shown once there are no errors, and the patch plays all the same.

@@ -43,7 +43,7 @@ export async function createCopyPatch(inputs: number, sources: readonly number[]
   )
   const bytes = await assembleWatSource(`(module
     (memory (export "memory") 0)
-    (func (export "init") (param f64))
+    (func (export "init") (param f64) (result i32) (i32.const 0))
     (func (export "setParam") (param i32 f64))
     (func (export "reset"))
     (func (export "process") (param $in i32) (param $out i32) (param $n i32)

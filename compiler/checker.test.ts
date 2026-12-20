@@ -8,7 +8,7 @@ import { describeDiagnostics } from './test-utils'
 
 function checkSource(source: string) {
   const found: Diagnostic[] = []
-  const ir = check(parse(tokenize(source, found), found), found)
+  const { ir } = check(parse(tokenize(source, found), found), found)
   return { ir, diagnostics: describeDiagnostics(source, found) }
 }
 
@@ -534,20 +534,25 @@ describe('errors', () => {
     ['const d = createDelay(9); out[d.read(1)] = 1;', 'error 1:31 [d.read(1)] A channel has to be constant, so it cannot depend on inputs, params, zbufs, delays, the sample rate or "let" variables'],
     ['const d = createDelay(9); out[0] = d.read(1).read(1);', 'error 1:36 [d.read(1)] Only a zbuf or a delay has methods'],
     ['out[0] = d.read(1);\nconst d = createDelay(9);', 'error 1:10 [d] "d" is used before its declaration'],
-    ['const d = createDelay();', 'error 1:11 [createDelay()] "createDelay" takes one value, the maximum time in samples, as in "const echo = createDelay(48000);"'],
-    ['const d = createDelay(1, 2);', 'error 1:11 [createDelay(1, 2)] "createDelay" takes one value, the maximum time in samples, as in "const echo = createDelay(48000);"'],
+    ['const d = createDelay();', 'error 1:11 [createDelay()] "createDelay" takes one value, the maximum time in samples, as in "const echo = createDelay(secToSamples(1));"'],
+    ['const d = createDelay(1, 2);', 'error 1:11 [createDelay(1, 2)] "createDelay" takes one value, the maximum time in samples, as in "const echo = createDelay(secToSamples(1));"'],
     ['const d = createDelay(0.99);', 'error 1:23 [0.99] The maximum of a delay has to be from 1 to 10000000 samples, not 0.99'],
     ['const d = createDelay(-5);', 'error 1:23 [-5] The maximum of a delay has to be from 1 to 10000000 samples, not -5'],
     ['const d = createDelay(1e7 + 0.5);', 'error 1:23 [1e7 + 0.5] The maximum of a delay has to be from 1 to 10000000 samples, not 10000000.5'],
-    ['const d = createDelay(1 / 0);', 'error 1:23 [1 / 0] A value for "createDelay" has to be finite, not Infinity'],
-    ['const d = createDelay(0 / 0);', 'error 1:23 [0 / 0] A value for "createDelay" has to be finite, not NaN'],
+    ['const d = createDelay(1 / 0);', 'error 1:23 [1 / 0] The maximum of a delay has to be from 1 to 10000000 samples, not Infinity'],
+    ['const d = createDelay(0 / 0);', 'error 1:23 [0 / 0] The maximum of a delay has to be from 1 to 10000000 samples, not NaN'],
     ['const a = createDelay(6e6);\nconst b = createDelay(4e6);\nconst c = createDelay(1);', 'error 3:23 [1] The delays of a patch can be up to 10000000 samples long together, and with this one they are longer'],
-    ['const d = createDelay(in[0]);', 'error 1:23 [in[0]] A value for "createDelay" has to be constant, so it cannot depend on inputs, params, zbufs, delays, the sample rate or "let" variables'],
-    ['const d = createDelay(samplerate);', 'error 1:23 [samplerate] A value for "createDelay" has to be constant, so it cannot depend on inputs, params, zbufs, delays, the sample rate or "let" variables'],
-    ['const a = createDelay(9); const b = createDelay(a.read(1));', 'error 1:49 [a.read(1)] A value for "createDelay" has to be constant, so it cannot depend on inputs, params, zbufs, delays, the sample rate or "let" variables'],
-    ['out[0] = createDelay(9);', 'error 1:10 [createDelay(9)] "createDelay" has to be the whole value of a declaration, as in "const echo = createDelay(48000);"'],
-    ['createDelay(9);', 'error 1:1 [createDelay(9)] "createDelay" has to be the whole value of a declaration, as in "const echo = createDelay(48000);"'],
-    ['const d = createDelay;', 'error 1:11 [createDelay] "createDelay" has to be called, as in "const echo = createDelay(48000);"'],
+    ['const d = createDelay(in[0]);', 'error 1:23 [in[0]] The maximum of a delay has to be fixed once the patch starts, so it cannot depend on inputs, params, zbufs, delays or "let" variables'],
+    ['let a = samplerate; const d = createDelay(a);', 'error 1:43 [a] The maximum of a delay has to be fixed once the patch starts, so it cannot depend on inputs, params, zbufs, delays or "let" variables'],
+    ['const a = createParam(1, 9, 1); const d = createDelay(msToSamples(a));', 'error 1:55 [msToSamples(a)] The maximum of a delay has to be fixed once the patch starts, so it cannot depend on inputs, params, zbufs, delays or "let" variables'],
+    ['const z = createZbuf(); const d = createDelay(samplerate + z.read());', 'error 1:47 [samplerate + z.read()] The maximum of a delay has to be fixed once the patch starts, so it cannot depend on inputs, params, zbufs, delays or "let" variables'],
+    ['const a = samplerate * in[0]; const d = createDelay(a);', 'error 1:53 [a] The maximum of a delay has to be fixed once the patch starts, so it cannot depend on inputs, params, zbufs, delays or "let" variables'],
+    ['const a = samplerate; out[a] = 1;', 'error 1:27 [a] A channel has to be constant, so it cannot depend on inputs, params, zbufs, delays, the sample rate or "let" variables'],
+    ['const a = samplerate / 2; const z = createZbuf(a);', 'error 1:48 [a] A value for "createZbuf" has to be constant, so it cannot depend on inputs, params, zbufs, delays, the sample rate or "let" variables'],
+    ['const a = createDelay(9); const b = createDelay(a.read(1));', 'error 1:49 [a.read(1)] The maximum of a delay has to be fixed once the patch starts, so it cannot depend on inputs, params, zbufs, delays or "let" variables'],
+    ['out[0] = createDelay(9);', 'error 1:10 [createDelay(9)] "createDelay" has to be the whole value of a declaration, as in "const echo = createDelay(secToSamples(1));"'],
+    ['createDelay(9);', 'error 1:1 [createDelay(9)] "createDelay" has to be the whole value of a declaration, as in "const echo = createDelay(secToSamples(1));"'],
+    ['const d = createDelay;', 'error 1:11 [createDelay] "createDelay" has to be called, as in "const echo = createDelay(secToSamples(1));"'],
     ['let createDelay = 1;', 'error 1:5 [createDelay] "createDelay" is part of the language, so it cannot be declared'],
     ['const a = createParam(0, 1, 0); out[0] = a.read();', 'error 1:42 [a] "a" is not a zbuf or a delay, so it has no methods'],
     ['out[0] = pi.read();', 'error 1:10 [pi] "pi" is not a zbuf or a delay, so it has no methods'],

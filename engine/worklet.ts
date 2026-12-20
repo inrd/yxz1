@@ -8,6 +8,8 @@ const blockSize = 128
 
 class PatchHost extends AudioWorkletProcessor {
   private readonly player: PatchPlayer
+  /** Whether the latest patch could start. If not, params are for it and not for the one that plays. */
+  private hasStarted = false
 
   constructor({ processorOptions }: { processorOptions: HostOptions }) {
     super()
@@ -22,7 +24,7 @@ class PatchHost extends AudioWorkletProcessor {
       try {
         this.handle(data)
       } catch (error) {
-        this.report({ type: 'error', message: String(error) })
+        this.report({ type: 'patchError', message: error instanceof Error ? error.message : String(error) })
       }
     }
   }
@@ -34,11 +36,13 @@ class PatchHost extends AudioWorkletProcessor {
   private handle(message: HostMessage): void {
     switch (message.type) {
       case 'swap':
+        this.hasStarted = false
         // Instantiating here keeps the allocations out of process().
         this.player.swap(new WasmPatch(message.patch, sampleRate, blockSize, message.params))
+        this.hasStarted = true
         break
       case 'setParam':
-        this.player.setParam(message.id, message.value)
+        if (this.hasStarted) this.player.setParam(message.id, message.value)
         break
       case 'unmute':
         this.player.unmute()

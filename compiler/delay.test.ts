@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'bun:test'
 import { WasmPatch } from '../engine/patch'
-import type { IrExpression, IrPatch } from './ir'
+import { startStatus, type PatchExports } from '../runtime/abi'
 import { compile, isSamePatch } from './compile'
+import type { IrExpression, IrPatch } from './ir'
 import { generateWasm } from './wasm-backend'
 
 const blockSize = 128
@@ -200,7 +201,7 @@ test('no time that the IR can contain leads outside of the buffer', () => {
     locals: [],
     states: [],
     // The ones around it are full of other values.
-    delays: [16, 16, 16].map((maximum) => ({ type: 'sample', maximum })),
+    delays: [16, 16, 16].map((maximum) => ({ type: 'sample', maximum: constant(maximum) })),
     body: [
       ...times.map((time, channel) => {
         const value: IrExpression = { kind: 'readDelay', type: 'sample', delay: 1, time: constant(time) }
@@ -211,4 +212,113 @@ test('no time that the IR can contain leads outside of the buffer', () => {
   }
   const { play } = startModule({ bytes: generateWasm(ir), channels: ir.channels })
   for (const output of play(signal)) expect(output.slice(16).every((sample) => sample === 1)).toBe(true)
+})
+
+describe('a maximum that depends on the sample rate', () => {
+  test.each([
+    ['samplerate / 1000', [[44100, 44.1], [48000, 48], [96000, 96]]],
+    ['msToSamples(1)', [[44100, 44.1], [48000, 48], [96000, 96]]],
+    ['half', [[44100, 22.05], [48000, 24]]],
+    ['sin(half) + 2', [[44100, Math.sin(22.05) + 2]]],
+    ['samplerate > 46000 ? 300 : 3.5', [[44100, 3.5], [48000, 300]]],
+  ] as Array<[string, Array<[number, number]>]>)('is the limit for the time: %s', (maximum, expected) => {
+    const source = `
+      const ms = samplerate / 1000;
+      const half = ms / 2;
+      const other = createDelay(half);
+      const d = createDelay(${maximum});
+      other.write(1);
+      d.write(in[0]);
+      out[0] = d.read(1e9) + other.read(1) * 0;`
+    for (const [sampleRate, time] of expected) {
+      const [output] = start(source, sampleRate).play(signal)
+      const direct = Array.from(signal, (_, i) => readAt(signal, i, time))
+      expect(Math.max(...output!.map((sample, i) => Math.abs(sample - direct[i]!)))).toBeLessThan(1e-13)
+    }
+  })
+
+  test('works in an echo, at two sample rates', () => {
+    const source = `
+      const time = createParam(10, 1000, 300);
+      const feedback = createParam(0, 0.95, 0.5);
+      const echo = createDelay(secToSamples(1));
+      const delayed = echo.read(msToSamples(time));
+      echo.write(in[0] + delayed * feedback);
+      out[0] = (in[0] + delayed) * 0.5;`
+    const long = createSignal(500)
+    for (const sampleRate of [44100, 48000]) {
+      const { instance, play } = start(source, sampleRate)
+      for (const [ms, time] of [[13, (13 * sampleRate) / 1000], [1000, sampleRate]] as const) {
+        instance.setParam(0, ms)
+        instance.reset()
+        const written: number[] = []
+        const expected = Array.from(long, (sample, i) => {
+          const delayed = readAt(written, i, time)
+          written.push(sample + delayed * 0.5)
+          return (sample + delayed) * 0.5
+        })
+        expect(play(long)).toEqual([expected])
+      }
+    }
+  })
+
+  test('makes a patch a different one if it changes, unlike the name of the delay', () => {
+    const create = (name: string, maximum: string) => compile(`const ${name} = createDelay(${maximum}); ${name}.write(in[0]); out[0] = ${name}.read(5);`).patch!
+    expect(create('late', 'samplerate').delayNames).toEqual(['late'])
+    expect(isSamePatch(create('a', 'samplerate'), create('b', 'samplerate'))).toBe(true)
+    expect(isSamePatch(create('a', 'samplerate'), create('a', 'samplerate / 2'))).toBe(false)
+  })
+
+  const create = (maximum: string) => {
+    const source = `const a = createDelay(9); a.write(in[0]); const b = createDelay(${maximum}); b.write(a.read(9)); out[0] = b.read(2);`
+    const { bytes, channels, delayNames } = compile(source).patch!
+    return (sampleRate: number) => new WasmPatch({ module: new WebAssembly.Module(bytes), channels, delayNames }, sampleRate, blockSize)
+  }
+
+  test.each(['samplerate - 48000', 'samplerate / 48001', '1 / (samplerate - 48000)', '(samplerate - 48000) / 0', '-samplerate', 'secToSamples(208.4)'])(
+    'keeps the patch from starting if it is not within the limits: %s',
+    (maximum) => {
+      expect(() => create(maximum)(48000)).toThrow('At 48000 Hz, the maximum of the delay "b" is not from 1 to 10000000 samples')
+    },
+  )
+
+  test('can be fine at one sample rate and not at another', () => {
+    const at = create('secToSamples(200)')
+    expect(() => at(48000)).not.toThrow()
+    expect(() => at(96000)).toThrow('At 96000 Hz, the maximum of the delay "b" is not')
+  })
+
+  test('keeps the patch from starting if the delays are too long together', () => {
+    expect(() => create('samplerate / 48000 * (1e7 - 9)')(48000)).not.toThrow()
+    expect(() => create('samplerate / 48000 * (1e7 - 8)')(48000)).toThrow(
+      'At 48000 Hz, the delays are longer together than the 10000000 samples that a patch can have',
+    )
+  })
+
+  test('keeps the patch from starting if there is no memory', () => {
+    // A module cannot be given less memory, so this one declares that it never gets any.
+    const { bytes } = compile('const d = createDelay(samplerate); d.write(in[0]); out[0] = d.read(1);').patch!
+    const section = [5, 3, 1, 0, 0]
+    const index = bytes.findIndex((_, i) => section.every((byte, offset) => bytes[i + offset] === byte))
+    const limited = Uint8Array.from([...bytes.slice(0, index), 5, 4, 1, 1, 0, 5, ...bytes.slice(index + section.length)])
+    const module = new WebAssembly.Module(limited)
+    const exports = new WebAssembly.Instance(module).exports as unknown as PatchExports
+    expect(exports.init(48000)).toBe(startStatus.outOfMemory)
+    expect(exports.init(8000)).toBe(startStatus.ok)
+    expect(() => new WasmPatch({ module, channels: { inputs: 1, outputs: 1 } }, 48000, blockSize)).toThrow(
+      'There is not enough memory for the delays',
+    )
+  })
+
+  test('leaves the memory to the host otherwise, with the delays at its start', () => {
+    const exports = (source: string) =>
+      new WebAssembly.Instance(new WebAssembly.Module(compile(source).patch!.bytes)).exports as unknown as PatchExports
+    const withDelays = exports('const a = createDelay(samplerate); const b = createDelay(9); a.write(1); b.write(a.read(1)); out[0] = b.read(1);')
+    expect(withDelays.init(48000)).toBe(startStatus.ok)
+    // 65536 and 16 samples of 8 bytes.
+    expect(withDelays.memory.buffer.byteLength).toBe(9 * 65536)
+    const without = exports('out[0] = in[0];')
+    expect(without.init(48000)).toBe(startStatus.ok)
+    expect(without.memory.buffer.byteLength).toBe(0)
+  })
 })

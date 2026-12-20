@@ -24,6 +24,8 @@ export class Engine {
   /** Call from a user gesture, or the browser keeps the context suspended. */
   static async create(
     onError: (message: string) => void,
+    /** A patch cannot start, so the one before it keeps playing. */
+    onPatchError: (message: string) => void,
     onOutputStatus: (status: OutputStatus) => void,
   ): Promise<Engine> {
     const context = new AudioContext({ latencyHint: 'interactive' })
@@ -37,7 +39,7 @@ export class Engine {
       processorOptions: { signal } satisfies HostOptions,
     })
     host.port.onmessage = ({ data }: MessageEvent<HostReport>) => {
-      if (data.type === 'error') onError(data.message)
+      if (data.type === 'patchError') onPatchError(data.message)
       else onOutputStatus(data.status)
     }
     host.onprocessorerror = () => onError('The audio processor crashed')
@@ -71,7 +73,7 @@ export class Engine {
     this.post({ type: 'swap', patch, params })
   }
 
-  /** Sets a parameter of the patch most recently swapped in. */
+  /** Sets a parameter of the patch most recently swapped in. Has no effect if that one cannot start. */
   setParam(id: number, value: number): void {
     this.post({ type: 'setParam', id, value })
   }

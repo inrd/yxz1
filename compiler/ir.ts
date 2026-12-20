@@ -38,8 +38,12 @@ export interface IrState {
 /** Keeps the values written in the latest samples. `init` and `reset` set all of them to 0. */
 export interface IrDelay {
   type: IrType
-  /** How many samples ago the oldest value that can be read was written. From 1 to `maxDelaySamples`, can be a fraction. */
-  maximum: number
+  /**
+   * How many samples ago the oldest value that can be read was written. Can be a fraction.
+   * Consists of the same as the `fixedValues`. `init` checks the limits in `runtime/abi.ts`,
+   * because it can depend on the sample rate.
+   */
+  maximum: IrExpression
 }
 
 /** See the IR operation `flush`. */

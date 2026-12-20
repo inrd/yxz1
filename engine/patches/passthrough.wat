@@ -2,7 +2,8 @@
 (module
   (memory (export "memory") 0)
 
-  (func (export "init") (param $rate f64))
+  (func (export "init") (param $rate f64) (result i32)
+    (i32.const 0))
 
   (func (export "setParam") (param $id i32) (param $value f64))
 

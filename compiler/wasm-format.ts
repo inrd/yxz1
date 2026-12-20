@@ -25,6 +25,7 @@ export const opcode = {
   f64Store: 0x39,
   i32Const: 0x41,
   f64Const: 0x44,
+  i32Eqz: 0x45,
   i32Eq: 0x46,
   i32LeS: 0x4c,
   f64Eq: 0x61,
@@ -33,14 +34,17 @@ export const opcode = {
   f64Gt: 0x64,
   f64Le: 0x65,
   f64Ge: 0x66,
+  i32Clz: 0x67,
   i32Add: 0x6a,
   i32Sub: 0x6b,
   i32Mul: 0x6c,
   i32And: 0x71,
   i32Or: 0x72,
   i32Shl: 0x74,
+  i32ShrU: 0x76,
   f64Abs: 0x99,
   f64Neg: 0x9a,
+  f64Ceil: 0x9b,
   f64Floor: 0x9c,
   f64Sqrt: 0x9f,
   f64Add: 0xa0,
@@ -56,7 +60,9 @@ export const opcode = {
 export const longOpcode = {
   /** Gives 0 for NaN and the nearest end of the range for what is outside of it, instead of trapping. */
   i32TruncSatF64S: [0xfc, 0x02],
-  /** The last byte is the index of the memory. */
+  // The last byte is the index of the memory.
+  memorySize: [0x3f, 0x00],
+  memoryGrow: [0x40, 0x00],
   memoryFill: [0xfc, 0x0b, 0x00],
 } as const
 
@@ -101,8 +107,8 @@ export function encodeVector(items: readonly number[][]): number[] {
   return [...encodeUnsigned(items.length), ...items.flat()]
 }
 
-export function encodeFunctionType(params: readonly number[]): number[] {
-  return [0x60, ...encodeVector(params.map((type) => [type])), ...encodeVector([])]
+export function encodeFunctionType(params: readonly number[], results: readonly number[]): number[] {
+  return [0x60, ...encodeVector(params.map((type) => [type])), ...encodeVector(results.map((type) => [type]))]
 }
 
 /** A global that functions can change. `initial` is the instruction that gives its first value. */

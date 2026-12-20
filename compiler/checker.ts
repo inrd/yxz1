@@ -95,7 +95,7 @@ const languageFunctions = new Map<string, LanguageFunction>([
 const creators = new Map([
   ['createParam', 'const gain = createParam(0, 1, 0.5);'],
   ['createZbuf', 'const z = createZbuf();'],
-  ['createDelay', 'const echo = createDelay(48000);'],
+  ['createDelay', 'const echo = createDelay(secToSamples(1));'],
 ])
 
 /** The names that a patch cannot declare. */
@@ -145,11 +145,17 @@ interface Variable {
   content: NumberContent | Store | null
 }
 
+interface CheckedPatch {
+  ir: IrPatch
+  /** In the order of the delays in the IR. */
+  delayNames: string[]
+}
+
 /**
  * Checks what the syntax tree means and translates it to the IR on the way. The
  * result is only valid if no errors were reported.
  */
-export function check(program: Program, diagnostics: Diagnostic[]): IrPatch {
+export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch {
   const channels = { inputs: 0, outputs: 0 }
   const assignedOutputs = new Set<number>()
   const params: ParamInfo[] = []
@@ -157,7 +163,8 @@ export function check(program: Program, diagnostics: Diagnostic[]): IrPatch {
   const locals: IrType[] = []
   const states: IrState[] = []
   const delays: IrDelay[] = []
-  /** How long the delays are together, each rounded up to whole samples. */
+  const delayNames: string[] = []
+  /** How long the delays are together at least, each rounded up to whole samples. */
   let delaySamples = 0
   const body: IrStatement[] = []
   /** What ends every sample: the states take their new values once nothing reads the old ones any more. */
@@ -281,20 +288,31 @@ export function check(program: Program, diagnostics: Diagnostic[]): IrPatch {
       args.forEach(checkExpression)
       return null
     }
-    const maximum = checkCreatorValue('createDelay', argument)
-    if (maximum === null) return null
-    if (maximum < 1 || maximum > maxDelaySamples) {
-      report(`The maximum of a delay has to be from 1 to ${maxDelaySamples} samples, not ${maximum}`, argument.span)
+    const checked = checkExpression(argument)
+    if (!checked) return null
+    const maximum = createFixed(checked)
+    if (!maximum) {
+      report(
+        'The maximum of a delay has to be fixed once the patch starts, so it cannot depend on inputs, params, zbufs, delays or "let" variables',
+        argument.span,
+      )
       return null
     }
-    delaySamples += Math.ceil(maximum)
+    // One that depends on the sample rate can only be checked when the patch starts.
+    const constant = evaluateConstant(maximum) ?? 1
+    if (!(constant >= 1 && constant <= maxDelaySamples)) {
+      report(`The maximum of a delay has to be from 1 to ${maxDelaySamples} samples, not ${constant}`, argument.span)
+      return null
+    }
+    delaySamples += Math.ceil(constant)
     if (delaySamples > maxDelaySamples) {
       report(`The delays of a patch can be up to ${maxDelaySamples} samples long together, and with this one they are longer`, argument.span)
       return null
     }
     const delay = delays.length
     delays.push({ type: 'sample', maximum })
-    return { kind: 'delay', name, delay, maximum: createConstant(maximum), isRead: false, isWritten: false }
+    delayNames.push(name)
+    return { kind: 'delay', name, delay, maximum, isRead: false, isWritten: false }
   }
 
   /** Null if there was an error. */
@@ -608,7 +626,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): IrPatch {
     if (!assignedOutputs.has(channel)) body.push({ kind: 'setOutput', channel, value: silence })
   }
   body.push(...stateUpdates)
-  return { channels, params, fixedValues, body, locals, states, delays }
+  return { ir: { channels, params, fixedValues, body, locals, states, delays }, delayNames }
 }
 
 function isStore(content: Variable['content'] | undefined): content is Store {

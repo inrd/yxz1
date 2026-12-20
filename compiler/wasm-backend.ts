@@ -1,3 +1,4 @@
+import { maxDelaySamples, startStatus } from '../runtime/abi'
 import { flushThreshold, type IrExpression, type IrPatch, type IrStatement, type IrType } from './ir'
 import {
   emptyBlock,
@@ -60,80 +61,62 @@ const sampleAccess = [sampleShift, 0]
 // The locals of `process`. The first three are its parameters. Those of the patch come last.
 const local = { in: 0, out: 1, n: 2, channelBytes: 3, flushed: 4, position: 5, firstOfPatch: 6 } as const
 
-/** The globals, which keep what outlives a call of `process`. All but the last one hold samples. */
+// The locals of `init`. The first one is its parameter.
+const initLocal = { sampleRate: 0, maximum: 1, total: 2, length: 3, end: 4 } as const
+
+/**
+ * The globals, which keep what outlives a call of `process`. They hold samples up to `position`,
+ * and i32 from there on.
+ */
 interface Globals {
   sampleRate: number
   firstOfParams: number
   firstOfStates: number
   firstOfFixed: number
   /**
-   * An i32 that counts the samples, for the delays. It wraps around after 2^32, which does not
+   * Counts the samples, for the delays. It wraps around after 2^32, which does not
    * matter, because the lengths of the buffers divide that.
    */
   position: number
+  /**
+   * Two for each delay, set once by `init`: the address of its ring buffer, and the length of that
+   * in samples minus 1. A value is at the position of its sample modulo the length. That is a power
+   * of two, so this mask does the modulo, and no index can lead outside of the buffer.
+   */
+  firstOfRings: number
+  count: number
 }
 
-function layOutGlobals({ params, fixedValues, states }: IrPatch): Globals {
+function layOutGlobals({ params, fixedValues, states, delays }: IrPatch): Globals {
   const firstOfParams = 1
   const firstOfStates = firstOfParams + params.length
   const firstOfFixed = firstOfStates + states.length
-  return { sampleRate: 0, firstOfParams, firstOfStates, firstOfFixed, position: firstOfFixed + fixedValues.length }
-}
-
-/**
- * A ring buffer in memory. A value is at the position of its sample modulo the length. That is a
- * power of two, so a mask does the modulo, and no index can lead outside of the buffer.
- */
-interface Ring {
-  /** In bytes. */
-  start: number
-  /** In samples. */
-  length: number
-}
-
-interface Memory {
-  /** One for each delay. */
-  rings: Ring[]
-  pages: number
-}
-
-/** Every sample reads before it writes, so a buffer needs no room beyond the longest time. */
-function layOutMemory({ delays }: IrPatch): Memory {
-  let end = 0
-  const rings = delays.map(({ maximum }) => {
-    const ring = { start: end, length: 2 ** Math.ceil(Math.log2(Math.ceil(maximum))) }
-    end += ring.length * sampleBytes
-    return ring
-  })
-  return { rings, pages: Math.ceil(end / pageBytes) }
-}
-
-interface Layout {
-  globals: Globals
-  rings: Ring[]
+  const position = firstOfFixed + fixedValues.length
+  const firstOfRings = position + 1
+  const count = firstOfRings + 2 * delays.length
+  return { sampleRate: 0, firstOfParams, firstOfStates, firstOfFixed, position, firstOfRings, count }
 }
 
 /** Writes a module with the interface in `runtime/abi.ts`. */
 export function generateWasm(patch: IrPatch): Uint8Array<ArrayBuffer> {
-  const { rings, pages } = layOutMemory(patch)
-  const layout = { globals: layOutGlobals(patch), rings }
+  const globals = layOutGlobals(patch)
   const locals = [i32, types.sample.valueType, i32, ...patch.locals.map((type) => types[type].valueType)]
   const functions = [
-    { name: 'init', params: [f64], body: encodeBody([], generateInit(patch, layout)) },
-    { name: 'process', params: [i32, i32, i32], body: encodeBody(locals, generateProcess(patch, layout)) },
-    { name: 'setParam', params: [i32, f64], body: encodeBody([], generateSetParam(patch, layout)) },
-    { name: 'reset', params: [], body: encodeBody([], generateReset(patch, layout)) },
+    { name: 'init', params: [f64], results: [i32], body: encodeBody([f64, f64, i32, i32], generateInit(patch, globals)) },
+    { name: 'process', params: [i32, i32, i32], results: [], body: encodeBody(locals, generateProcess(patch, globals)) },
+    { name: 'setParam', params: [i32, f64], results: [], body: encodeBody([], generateSetParam(patch, globals)) },
+    { name: 'reset', params: [], results: [], body: encodeBody([], generateReset(patch, globals)) },
   ]
   const { valueType, encodeConstant } = types.sample
-  const sampleGlobals = Array.from({ length: layout.globals.position }, () => encodeMutableGlobal(valueType, encodeConstant(0)))
-  const positionGlobal = encodeMutableGlobal(i32, [opcode.i32Const, 0])
-  // Only the pages for the delays, and no maximum so that the host can add some.
-  const memory = [0x00, ...encodeUnsigned(pages)]
+  const sampleGlobals = Array.from({ length: globals.position }, () => encodeMutableGlobal(valueType, encodeConstant(0)))
+  const integerGlobals = Array.from({ length: globals.count - globals.position }, () => encodeMutableGlobal(i32, [opcode.i32Const, 0]))
+  // No pages of its own, and no maximum, because `init` adds those for the delays and the host those for the signals.
+  const memory = [0x00, 0]
   return encodeModule([
-    encodeSection('type', functions.map(({ params }) => encodeFunctionType(params))),
+    encodeSection('type', functions.map(({ params, results }) => encodeFunctionType(params, results))),
     encodeSection('function', functions.map((_, index) => encodeUnsigned(index))),
     encodeSection('memory', [memory]),
-    encodeSection('global', [...sampleGlobals, positionGlobal]),
+    encodeSection('global', [...sampleGlobals, ...integerGlobals]),
     encodeSection('export', [
       [...encodeName('memory'), exportKind.memory, 0],
       ...functions.map(({ name }, index) => [...encodeName(name), exportKind.function, index]),
@@ -142,26 +125,71 @@ export function generateWasm(patch: IrPatch): Uint8Array<ArrayBuffer> {
   ])
 }
 
-/** Leaves the delays alone, because memory starts out as 0, and filling it would take time. */
-function generateInit(patch: IrPatch, layout: Layout): number[] {
-  const { globals } = layout
+function generateInit(patch: IrPatch, globals: Globals): number[] {
   const code: number[] = [opcode.localGet, 0, opcode.globalSet, ...encodeUnsigned(globals.sampleRate)]
   for (const param of patch.params) {
     code.push(...types.sample.encodeConstant(param.default))
     code.push(opcode.globalSet, ...encodeUnsigned(globals.firstOfParams + param.id))
   }
   for (const [index, value] of patch.fixedValues.entries()) {
-    generateExpression(value, layout, code)
+    generateExpression(value, globals, code)
     code.push(opcode.globalSet, ...encodeUnsigned(globals.firstOfFixed + index))
   }
+  if (patch.delays.length > 0) generateAllocation(patch, globals, code)
   code.push(...generateStateReset(patch, globals))
+  code.push(opcode.i32Const, ...encodeSigned(startStatus.ok))
   return code
 }
 
-function generateReset(patch: IrPatch, { globals, rings }: Layout): number[] {
+/**
+ * Adds the memory for the delays, or returns from `init` with what is wrong. New memory is 0
+ * already. Every sample reads before it writes, so a buffer needs no room beyond the longest time.
+ */
+function generateAllocation({ delays }: IrPatch, globals: Globals, code: number[]): void {
+  const { add, lessOrEqual, greaterThan, greaterOrEqual, toInteger, encodeConstant } = types.sample
+  const { maximum, total, length, end } = initLocal
+  const returnIf = (status: number) =>
+    code.push(opcode.if, emptyBlock, opcode.i32Const, ...encodeSigned(status), opcode.return, opcode.end)
+  const pageShift = [opcode.i32Const, ...encodeSigned(Math.log2(pageBytes))]
+
+  code.push(...longOpcode.memorySize, ...pageShift, opcode.i32Shl, opcode.localSet, end)
+  for (const [index, delay] of delays.entries()) {
+    generateExpression(delay.maximum, globals, code)
+    // Neither comparison holds for NaN.
+    code.push(opcode.localTee, maximum, ...encodeConstant(1), greaterOrEqual)
+    code.push(opcode.localGet, maximum, ...encodeConstant(maxDelaySamples), lessOrEqual, opcode.i32And, opcode.i32Eqz)
+    returnIf(index + 1)
+    code.push(opcode.localGet, maximum, opcode.f64Ceil, opcode.localTee, maximum)
+    code.push(opcode.localGet, total, add, opcode.localTee, total, ...encodeConstant(maxDelaySamples), greaterThan)
+    returnIf(startStatus.delaysTooLong)
+
+    // The next power of two: 1 << (32 - clz(maximum - 1)). For 1, a shift by 0.
+    code.push(opcode.i32Const, 1, opcode.i32Const, 32, opcode.localGet, maximum, ...toInteger)
+    code.push(opcode.i32Const, 1, opcode.i32Sub, opcode.i32Clz, opcode.i32Sub, opcode.i32Shl, opcode.localSet, length)
+    const { start, mask } = getRing(index, globals)
+    code.push(opcode.localGet, end, opcode.globalSet, ...start)
+    code.push(opcode.localGet, length, opcode.i32Const, 1, opcode.i32Sub, opcode.globalSet, ...mask)
+    code.push(opcode.localGet, length, opcode.i32Const, sampleShift, opcode.i32Shl)
+    code.push(opcode.localGet, end, opcode.i32Add, opcode.localSet, end)
+  }
+  code.push(opcode.localGet, end, opcode.i32Const, ...encodeSigned(pageBytes - 1), opcode.i32Add, ...pageShift, opcode.i32ShrU)
+  code.push(...longOpcode.memorySize, opcode.i32Sub, ...longOpcode.memoryGrow)
+  code.push(opcode.i32Const, ...encodeSigned(-1), opcode.i32Eq)
+  returnIf(startStatus.outOfMemory)
+}
+
+/** The encoded indices of the globals of a delay. */
+function getRing(delay: number, { firstOfRings }: Globals): { start: number[]; mask: number[] } {
+  const first = firstOfRings + 2 * delay
+  return { start: encodeUnsigned(first), mask: encodeUnsigned(first + 1) }
+}
+
+function generateReset(patch: IrPatch, globals: Globals): number[] {
   const code = generateStateReset(patch, globals)
-  for (const { start, length } of rings) {
-    for (const value of [start, 0, length * sampleBytes]) code.push(opcode.i32Const, ...encodeSigned(value))
+  for (const index of patch.delays.keys()) {
+    const { start, mask } = getRing(index, globals)
+    code.push(opcode.globalGet, ...start, opcode.i32Const, 0)
+    code.push(opcode.globalGet, ...mask, opcode.i32Const, 1, opcode.i32Add, opcode.i32Const, sampleShift, opcode.i32Shl)
     code.push(...longOpcode.memoryFill)
   }
   return code
@@ -175,7 +203,7 @@ function generateStateReset({ states }: IrPatch, globals: Globals): number[] {
   ])
 }
 
-function generateSetParam({ params }: IrPatch, { globals }: Layout): number[] {
+function generateSetParam({ params }: IrPatch, globals: Globals): number[] {
   const { encodeConstant, notEqual, min, max } = types.sample
   const id = 0
   const value = 1
@@ -196,8 +224,8 @@ function generateSetParam({ params }: IrPatch, { globals }: Layout): number[] {
  * A loop over the samples. `in` and `out` advance with it and point to the
  * current sample of channel 0, while `n` counts down.
  */
-function generateProcess({ body }: IrPatch, layout: Layout): number[] {
-  const positionGlobal = encodeUnsigned(layout.globals.position)
+function generateProcess({ body }: IrPatch, globals: Globals): number[] {
+  const positionGlobal = encodeUnsigned(globals.position)
   const code: number[] = []
   code.push(opcode.localGet, local.n, opcode.i32Const, ...encodeSigned(sampleBytes), opcode.i32Mul)
   code.push(opcode.localSet, local.channelBytes)
@@ -205,7 +233,7 @@ function generateProcess({ body }: IrPatch, layout: Layout): number[] {
   code.push(opcode.block, emptyBlock, opcode.loop, emptyBlock)
   code.push(opcode.localGet, local.n, opcode.i32Const, ...encodeSigned(0), opcode.i32LeS)
   code.push(opcode.brIf, 1)
-  for (const statement of body) generateStatement(statement, layout, code)
+  for (const statement of body) generateStatement(statement, globals, code)
   generateIncrement(local.in, sampleBytes, code)
   generateIncrement(local.out, sampleBytes, code)
   generateIncrement(local.n, -1, code)
@@ -215,40 +243,40 @@ function generateProcess({ body }: IrPatch, layout: Layout): number[] {
   return code
 }
 
-function generateStatement(statement: IrStatement, layout: Layout, code: number[]): void {
+function generateStatement(statement: IrStatement, globals: Globals, code: number[]): void {
   const { value } = statement
   switch (statement.kind) {
     case 'setOutput':
       generateAddress(local.out, statement.channel, code)
-      generateExpression(value, layout, code)
+      generateExpression(value, globals, code)
       code.push(types[value.type].store, ...sampleAccess)
       break
     case 'setLocal':
-      generateExpression(value, layout, code)
+      generateExpression(value, globals, code)
       code.push(opcode.localSet, ...encodeUnsigned(local.firstOfPatch + statement.local))
       break
     case 'setState':
-      generateExpression(value, layout, code)
-      code.push(opcode.globalSet, ...encodeUnsigned(layout.globals.firstOfStates + statement.state))
+      generateExpression(value, globals, code)
+      code.push(opcode.globalSet, ...encodeUnsigned(globals.firstOfStates + statement.state))
       break
     case 'writeDelay': {
-      const ring = layout.rings[statement.delay]!
       code.push(opcode.localGet, local.position)
-      generateRingOffset(ring, code)
-      generateExpression(value, layout, code)
-      code.push(types[value.type].store, sampleShift, ...encodeUnsigned(ring.start))
+      generateRingAddress(statement.delay, globals, code)
+      generateExpression(value, globals, code)
+      code.push(types[value.type].store, ...sampleAccess)
       break
     }
   }
 }
 
-/** Turns the position on the stack into the bytes from the start of the buffer. */
-function generateRingOffset({ length }: Ring, code: number[]): void {
-  code.push(opcode.i32Const, ...encodeSigned(length - 1), opcode.i32And)
-  code.push(opcode.i32Const, sampleShift, opcode.i32Shl)
+/** Turns the position on the stack into the address of its value. */
+function generateRingAddress(delay: number, globals: Globals, code: number[]): void {
+  const { start, mask } = getRing(delay, globals)
+  code.push(opcode.globalGet, ...mask, opcode.i32And, opcode.i32Const, sampleShift, opcode.i32Shl)
+  code.push(opcode.globalGet, ...start, opcode.i32Add)
 }
 
-function generateExpression(expression: IrExpression, layout: Layout, code: number[]): void {
+function generateExpression(expression: IrExpression, globals: Globals, code: number[]): void {
   const type = types[expression.type]
   switch (expression.kind) {
     case 'constant':
@@ -259,33 +287,32 @@ function generateExpression(expression: IrExpression, layout: Layout, code: numb
       code.push(type.load, ...sampleAccess)
       break
     case 'sampleRate':
-      code.push(opcode.globalGet, ...encodeUnsigned(layout.globals.sampleRate))
+      code.push(opcode.globalGet, ...encodeUnsigned(globals.sampleRate))
       break
     case 'fixed':
-      code.push(opcode.globalGet, ...encodeUnsigned(layout.globals.firstOfFixed + expression.fixed))
+      code.push(opcode.globalGet, ...encodeUnsigned(globals.firstOfFixed + expression.fixed))
       break
     case 'param':
-      code.push(opcode.globalGet, ...encodeUnsigned(layout.globals.firstOfParams + expression.param))
+      code.push(opcode.globalGet, ...encodeUnsigned(globals.firstOfParams + expression.param))
       break
     case 'local':
       code.push(opcode.localGet, ...encodeUnsigned(local.firstOfPatch + expression.local))
       break
     case 'state':
-      code.push(opcode.globalGet, ...encodeUnsigned(layout.globals.firstOfStates + expression.state))
+      code.push(opcode.globalGet, ...encodeUnsigned(globals.firstOfStates + expression.state))
       break
     case 'readDelay': {
-      const ring = layout.rings[expression.delay]!
       code.push(opcode.localGet, local.position)
-      generateExpression(expression.time, layout, code)
+      generateExpression(expression.time, globals, code)
       code.push(...types[expression.time.type].toInteger, opcode.i32Sub)
-      generateRingOffset(ring, code)
-      code.push(type.load, sampleShift, ...encodeUnsigned(ring.start))
+      generateRingAddress(expression.delay, globals, code)
+      code.push(type.load, ...sampleAccess)
       break
     }
     case 'flush':
       // Selects the first value if the comparison holds, which it never does for NaN.
       code.push(...type.encodeConstant(0))
-      generateExpression(expression.operand, layout, code)
+      generateExpression(expression.operand, globals, code)
       code.push(opcode.localTee, local.flushed, opcode.localGet, local.flushed, type.absolute)
       code.push(...type.encodeConstant(flushThreshold), type.lessThan, opcode.select)
       break
@@ -293,7 +320,7 @@ function generateExpression(expression: IrExpression, layout: Layout, code: numb
     case 'absolute':
     case 'squareRoot':
     case 'floor':
-      generateExpression(expression.operand, layout, code)
+      generateExpression(expression.operand, globals, code)
       code.push(type[expression.kind])
       break
     case 'add':
@@ -302,8 +329,8 @@ function generateExpression(expression: IrExpression, layout: Layout, code: numb
     case 'divide':
     case 'min':
     case 'max':
-      generateExpression(expression.left, layout, code)
-      generateExpression(expression.right, layout, code)
+      generateExpression(expression.left, globals, code)
+      generateExpression(expression.right, globals, code)
       code.push(type[expression.kind])
       break
     case 'equal':
@@ -314,20 +341,20 @@ function generateExpression(expression: IrExpression, layout: Layout, code: numb
     case 'greaterOrEqual':
     case 'and':
     case 'or':
-      generateCondition(expression, layout, code)
+      generateCondition(expression, globals, code)
       code.push(type.convertCondition)
       break
     case 'select':
-      generateExpression(expression.whenTrue, layout, code)
-      generateExpression(expression.whenFalse, layout, code)
-      generateCondition(expression.condition, layout, code)
+      generateExpression(expression.whenTrue, globals, code)
+      generateExpression(expression.whenFalse, globals, code)
+      generateCondition(expression.condition, globals, code)
       code.push(opcode.select)
       break
   }
 }
 
 /** Gives an i32: 0 if the expression is 0 or -0, otherwise 1. */
-function generateCondition(expression: IrExpression, layout: Layout, code: number[]): void {
+function generateCondition(expression: IrExpression, globals: Globals, code: number[]): void {
   switch (expression.kind) {
     case 'equal':
     case 'notEqual':
@@ -335,19 +362,19 @@ function generateCondition(expression: IrExpression, layout: Layout, code: numbe
     case 'lessOrEqual':
     case 'greaterThan':
     case 'greaterOrEqual':
-      generateExpression(expression.left, layout, code)
-      generateExpression(expression.right, layout, code)
+      generateExpression(expression.left, globals, code)
+      generateExpression(expression.right, globals, code)
       code.push(types[expression.left.type][expression.kind])
       break
     case 'and':
     case 'or':
-      generateCondition(expression.left, layout, code)
-      generateCondition(expression.right, layout, code)
+      generateCondition(expression.left, globals, code)
+      generateCondition(expression.right, globals, code)
       code.push(expression.kind === 'and' ? opcode.i32And : opcode.i32Or)
       break
     default: {
       const type = types[expression.type]
-      generateExpression(expression, layout, code)
+      generateExpression(expression, globals, code)
       code.push(...type.encodeConstant(0), type.notEqual)
     }
   }

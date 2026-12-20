@@ -7,10 +7,11 @@
   ;; In turns, from 0 to 1.
   (global $phase (mut f64) (f64.const 0))
 
-  (func (export "init") (param $rate f64)
+  (func (export "init") (param $rate f64) (result i32)
     (global.set $sampleRate (local.get $rate))
     (global.set $frequency (f64.const 220))
-    (global.set $phase (f64.const 0)))
+    (global.set $phase (f64.const 0))
+    (i32.const 0))
 
   (func (export "setParam") (param $id i32) (param $value f64)
     (if (i32.eqz (local.get $id))

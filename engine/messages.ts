@@ -20,6 +20,6 @@ export type HostMessage =
 
 /** Sent from the worklet to the main thread. */
 export type HostReport =
-  /** A patch cannot be instantiated. */
-  | { type: 'error'; message: string }
+  /** A patch cannot start, so the one before it keeps playing. */
+  | { type: 'patchError'; message: string }
   | { type: 'output'; status: OutputStatus }
