@@ -257,6 +257,38 @@ describe('a compiled patch', () => {
     })
   })
 
+  test('compares, giving 1 or 0 as a number', () => {
+    expect(run('out[0] = in[0] > in[1]; out[1] = in[0] * (abs(in[0]) >= 0.5); out[2] = 2 + (in[0] < 0) * 3;')).toEqual([
+      Array.from(left, (sample, i) => (sample > right[i]! ? 1 : 0)),
+      // Multiplied, so that a negative sample gives -0.
+      Array.from(left, (sample) => sample * (Math.abs(sample) >= 0.5 ? 1 : 0)),
+      Array.from(left, (sample) => (sample < 0 ? 5 : 2)),
+    ])
+    expect(run('out[0] = in[0] == in[0]; out[1] = in[0] != in[0]; out[2] = in[0] <= in[1] == in[1] >= in[0];')).toEqual([
+      constant(1),
+      constant(0),
+      constant(1),
+    ])
+  })
+
+  test('compares NaN and -0 as IEEE does, constant or not', () => {
+    const operators = ['<', '<=', '>', '>=', '==', '!=']
+    const compare = (a: string, b: string) =>
+      operators.map((operator) => {
+        const [computed, constant] = run(`let a = ${a}; let b = ${b}; out[0] = a ${operator} b; const c = ${a} ${operator} ${b}; out[1] = c;`)
+        expect(constant).toEqual(computed!)
+        return computed![0]
+      })
+    for (const [a, b] of [['0 / 0', '1'], ['1', '0 / 0'], ['0 / 0', '0 / 0'], ['1 / 0', '0 / 0']] as const) {
+      expect(compare(a, b)).toEqual([0, 0, 0, 0, 0, 1])
+    }
+    for (const [a, b] of [['-0', '0'], ['0', '-0'], ['1 / 0', '1 / 0']] as const) {
+      expect(compare(a, b)).toEqual([0, 1, 0, 1, 1, 0])
+    }
+    expect(compare('1', '2')).toEqual([1, 1, 0, 0, 0, 1])
+    expect(compare('2', '-1 / 0')).toEqual([0, 0, 1, 1, 0, 1])
+  })
+
   test('computes a call from the variables as they are at that point', () => {
     expect(run('let a = in[0]; a = fract(a + 1.5); out[0] = a; a = wrap(a, 0, a + 1); a = lerp(a, 0, a); out[1] = a;')).toEqual([
       Array.from(left, (sample) => sample + 1.5 - Math.floor(sample + 1.5)),
@@ -293,6 +325,9 @@ describe('a compiled patch', () => {
     for (const value of ['2.75', '-0.25', '-0', '1 / 0', '0 / 0']) expressions.push(`fract(${value})`)
     for (const values of ['5, 1, 4', '-0, 0, 1', '5, 4, 1', '1, 2, 2', '0.1, -pi, pi']) expressions.push(`wrap(${values})`)
     for (const values of ['2, 4, 0.1', '2, 4, 1', '-0, -0, 0', '1 / 0, 1, 1']) expressions.push(`lerp(${values})`)
+    for (const operator of ['<', '<=', '>', '>=', '==', '!=']) {
+      for (const [a, b] of [['1', '2'], ['2', '1'], ['-0', '0'], ['0 / 0', '0 / 0'], ['0.1 + 0.2', '0.3']]) expressions.push(`${a} ${operator} ${b}`)
+    }
     for (const expression of expressions) {
       const computed = run(`out[0] = ${expression};`)
       expect(run(`const a = ${expression}; out[0] = a;`)).toEqual(computed)
@@ -688,6 +723,13 @@ test('a triangle oscillator with clipped peaks gives what a direct computation d
   expect([Math.min(...expected), Math.max(...expected)]).toEqual([-0.15, 0.15])
 })
 
+test('a gate passes what is above its threshold', () => {
+  const source = `
+    const threshold = createParam(0, 1, 0.1);
+    out[0] = in[0] * (abs(in[0]) > threshold);`
+  expect(run(source)).toEqual([Array.from(left, (sample) => sample * (Math.abs(sample) > 0.1 ? 1 : 0))])
+})
+
 test('a sine oscillator gives a sine', () => {
   const source = `
     const frequency = createParam(20, 2000, 220);
@@ -751,7 +793,7 @@ describe('errors', () => {
   })
 
   test('never throw, whatever the source', () => {
-    const pieces = ['out', 'in', '[', ']', '0', '31', '1e999', '=', '*', '+', '-', '/', '(', ')', ',', 'let', 'const', 'a', 'pi', 'samplerate', 'createParam', 'createParam(0, 1, 0)', 'createZbuf', 'createZbuf()', 'createZbuf(1)', 'abs', 'abs(', 'floor(1.5)', 'min(', 'max(1, 2)', 'clamp(', 'clamp(1, 2, 3)', 'fract(', 'wrap(', 'lerp(', 'sin(', 'cos(2)', '.', 'a.read()', 'a.write(', ';', '\n', '//', '\ud800', '🎵', ' ']
+    const pieces = ['out', 'in', '[', ']', '0', '31', '1e999', '=', '*', '+', '-', '/', '<', '<=', '==', '!=', '(', ')', ',', 'let', 'const', 'a', 'pi', 'samplerate', 'createParam', 'createParam(0, 1, 0)', 'createZbuf', 'createZbuf()', 'createZbuf(1)', 'abs', 'abs(', 'floor(1.5)', 'min(', 'max(1, 2)', 'clamp(', 'clamp(1, 2, 3)', 'fract(', 'wrap(', 'lerp(', 'sin(', 'cos(2)', '.', 'a.read()', 'a.write(', ';', '\n', '//', '\ud800', '🎵', ' ']
     let seed = 1
     for (let i = 0; i < 20000; i++) {
       let source = ''

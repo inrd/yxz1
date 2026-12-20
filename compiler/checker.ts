@@ -14,7 +14,17 @@ import {
   type IrType,
   type IrUnaryOperation,
 } from './ir'
-import type { Assignment, Call, Declaration, Expression, MethodCall, Program, Reference, Statement } from './syntax'
+import type {
+  Assignment,
+  BinaryOperator,
+  Call,
+  Declaration,
+  Expression,
+  MethodCall,
+  Program,
+  Reference,
+  Statement,
+} from './syntax'
 
 /** As many as Web Audio guarantees for a connection. */
 const maxChannels = 32
@@ -23,7 +33,18 @@ const maxChannels = 32
 const maxVariables = 10000
 
 /** What each operator is in the IR. */
-const operations = { '+': 'add', '-': 'subtract', '*': 'multiply', '/': 'divide' } as const
+const operations: Record<BinaryOperator, IrBinaryOperation> = {
+  '+': 'add',
+  '-': 'subtract',
+  '*': 'multiply',
+  '/': 'divide',
+  '==': 'equal',
+  '!=': 'notEqual',
+  '<': 'lessThan',
+  '<=': 'lessOrEqual',
+  '>': 'greaterThan',
+  '>=': 'greaterOrEqual',
+}
 
 /** The names that read as a number without being declared. */
 const languageValues = new Map<string, IrExpression>([

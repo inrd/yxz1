@@ -5,6 +5,7 @@ import type {
   BinaryOperator,
   Call,
   CallStatement,
+  ComparisonOperator,
   Declaration,
   Expression,
   MethodCall,
@@ -21,7 +22,26 @@ import type {
 const maxOperators = 1000
 
 /** Operators with a higher precedence bind tighter. */
-const precedences: Record<BinaryOperator, number> = { '+': 1, '-': 1, '*': 2, '/': 2 }
+const precedences: Record<BinaryOperator, number> = {
+  '==': 1,
+  '!=': 1,
+  '<': 2,
+  '<=': 2,
+  '>': 2,
+  '>=': 2,
+  '+': 3,
+  '-': 3,
+  '*': 4,
+  '/': 4,
+}
+
+const comparisonOperators: ReadonlySet<string> = new Set<ComparisonOperator>(['<', '<=', '>', '>=', '==', '!='])
+
+/** Likely ways to write an operator wrong, and the right one. The lexer splits each into two symbols. */
+const misspelledOperators = new Map<string, ComparisonOperator>([
+  ['=<', '<='],
+  ['=>', '>='],
+])
 
 /** Builds the syntax tree. Reports at most one error per statement. */
 export function parse(tokens: readonly Token[], diagnostics: Diagnostic[]): Program {
@@ -100,18 +120,49 @@ class Parser {
     this.advance()
   }
 
+  private parseExpression(): Expression {
+    const expression = this.parseOperation()
+    this.rejectEqualsSign()
+    return expression
+  }
+
   /** Stops at the first operator below the minimum precedence, and leaves it to the caller. */
-  private parseExpression(minPrecedence = 1): Expression {
+  private parseOperation(minPrecedence = 1): Expression {
     const start = this.current.span
     let left = this.parseOperand()
+    let previous: BinaryOperator | null = null
     while (true) {
       const operator = this.current.text
       if (!isBinaryOperator(operator) || precedences[operator] < minPrecedence) return left
+      if (previous && precedences[previous] === precedences[operator]) this.rejectChain(previous, operator)
       this.advanceOperator()
       // Operators of the same precedence are left to this loop, which groups them from the left.
-      const right = this.parseExpression(precedences[operator] + 1)
+      const right = this.parseOperation(precedences[operator] + 1)
       left = { kind: 'binary', operator, left, right, span: this.spanFrom(start) }
+      previous = operator
     }
+  }
+
+  /** Comparisons in a row would compare the 1 or 0 of the first one, which is hardly ever meant. */
+  private rejectChain(first: BinaryOperator, second: BinaryOperator): void {
+    if (!comparisonOperators.has(second)) return
+    this.fail(
+      `Comparisons cannot be chained, because each gives 1 or 0. To check both, write "(a ${first} b) * (b ${second} c)"`,
+      this.current.span,
+    )
+  }
+
+  /** Explains an equals sign right after an expression, where one cannot be. */
+  private rejectEqualsSign(): void {
+    if (!this.isSymbol('=')) return
+    const { span } = this.current
+    const next = this.tokens[this.position + 1]!
+    const written = `=${next.text}`
+    const meant = misspelledOperators.get(written)
+    if (meant && next.span.start === span.end) {
+      this.fail(`Unknown operator "${written}". Write "${meant}" instead`, { start: span.start, end: next.span.end })
+    }
+    this.fail('"=" can only assign at the start of a statement. To compare, write "=="', span)
   }
 
   private parseOperand(): Expression {
@@ -191,7 +242,8 @@ class Parser {
     const { text: name, span } = this.advance()
     if (!this.isSymbol('[')) return { kind: 'reference', name, index: null, span }
     this.advanceOperator()
-    const index = this.parseExpression()
+    // Not a whole expression, because an equals sign after it rather means that the bracket is missing.
+    const index = this.parseOperation()
     this.expectSymbol(']')
     return { kind: 'reference', name, index, span: this.spanFrom(span) }
   }

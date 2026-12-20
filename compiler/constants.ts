@@ -30,7 +30,13 @@ export function evaluateConstant(expression: IrExpression): number | null {
     case 'multiply':
     case 'divide':
     case 'min':
-    case 'max': {
+    case 'max':
+    case 'equal':
+    case 'notEqual':
+    case 'lessThan':
+    case 'lessOrEqual':
+    case 'greaterThan':
+    case 'greaterOrEqual': {
       const left = evaluateConstant(expression.left)
       const right = evaluateConstant(expression.right)
       if (left === null || right === null) return null
@@ -53,4 +59,10 @@ const binaryOperations: Record<IrBinaryOperation, (left: number, right: number) 
   divide: (left, right) => left / right,
   min: Math.min,
   max: Math.max,
+  equal: (left, right) => Number(left === right),
+  notEqual: (left, right) => Number(left !== right),
+  lessThan: (left, right) => Number(left < right),
+  lessOrEqual: (left, right) => Number(left <= right),
+  greaterThan: (left, right) => Number(left > right),
+  greaterOrEqual: (left, right) => Number(left >= right),
 }

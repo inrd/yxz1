@@ -27,8 +27,12 @@ export const opcode = {
   f64Const: 0x44,
   i32Eq: 0x46,
   i32LeS: 0x4c,
+  f64Eq: 0x61,
   f64Ne: 0x62,
   f64Lt: 0x63,
+  f64Gt: 0x64,
+  f64Le: 0x65,
+  f64Ge: 0x66,
   i32Add: 0x6a,
   i32Mul: 0x6c,
   f64Abs: 0x99,
@@ -41,6 +45,7 @@ export const opcode = {
   f64Div: 0xa3,
   f64Min: 0xa4,
   f64Max: 0xa5,
+  f64ConvertI32U: 0xb8,
 } as const
 
 const sectionId = { type: 1, function: 3, memory: 5, global: 6, export: 7, code: 10 } as const

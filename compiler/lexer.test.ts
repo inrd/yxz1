@@ -39,6 +39,21 @@ test('keeps operators apart from numbers and comments', () => {
   expect(errors).toEqual([])
 })
 
+test('reads two-character operators as one token, without spaces around them too', () => {
+  const { tokens, errors } = lex('a<b<=c>d>=e==f!=g=h')
+  expect(tokens.map(({ text }) => text)).toEqual([...'a < b <= c > d >= e == f != g = h'.split(' '), ''])
+  expect(errors).toEqual([])
+  expect(lex('a<=-1').tokens[1]).toEqual({ kind: 'symbol', text: '<=', span: { start: 1, end: 3 } })
+  expect(lex('= = < = => =< ===').tokens.map(({ text }) => text)).toEqual(['=', '=', '<', '=', '=', '>', '=', '<', '==', '=', ''])
+})
+
+test('does not know an exclamation mark on its own', () => {
+  expect(lex('!a ! = b').errors).toEqual([
+    'error 1:1 [!] Unexpected character "!"',
+    'error 1:4 [!] Unexpected character "!"',
+  ])
+})
+
 test('tells a dot before a name from one in a number', () => {
   const { tokens, errors } = lex('a.b . c 1. .5')
   expect(tokens.map(({ text }) => text)).toEqual(['a', '.', 'b', '.', 'c', '1.', '.5', ''])

@@ -73,7 +73,9 @@ export interface NegateExpression {
   span: Span
 }
 
-export type BinaryOperator = '+' | '-' | '*' | '/'
+export type BinaryOperator = '+' | '-' | '*' | '/' | ComparisonOperator
+
+export type ComparisonOperator = '<' | '<=' | '>' | '>=' | '==' | '!='
 
 export interface BinaryExpression {
   kind: 'binary'

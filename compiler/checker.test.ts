@@ -48,6 +48,29 @@ test('turns variables into locals', () => {
   ])
 })
 
+test('translates comparisons, and evaluates constant ones', () => {
+  const { ir, diagnostics } = checkSource('const a = 1 < 2; out[a] = in[0] >= a; out[3 != 3] = fract(in[0] == 1);')
+  const input = { kind: 'input', type: 'sample', channel: 0 } as const
+  const one = { kind: 'constant', type: 'sample', value: 1 } as const
+  const local = { kind: 'local', type: 'sample', local: 0 } as const
+  expect(diagnostics).toEqual([])
+  expect(ir.body).toEqual([
+    { kind: 'setOutput', channel: 1, value: { kind: 'greaterOrEqual', type: 'sample', left: input, right: one } },
+    // Computed once, although `fract` uses it twice.
+    { kind: 'setLocal', local: 0, value: { kind: 'equal', type: 'sample', left: input, right: one } },
+    {
+      kind: 'setOutput',
+      channel: 0,
+      value: {
+        kind: 'subtract',
+        type: 'sample',
+        left: local,
+        right: { kind: 'floor', type: 'sample', operand: local },
+      },
+    },
+  ])
+})
+
 test('replaces constants by their value', () => {
   const { ir, diagnostics } = checkSource('const a = 2; const b = -a / (a - 2); out[0] = in[0] * b;')
   expect(diagnostics).toEqual([])

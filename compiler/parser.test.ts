@@ -111,6 +111,16 @@ test.each([
   ['(1 + b).f()', '(1 + b).f()'],
   ['b . f ()', 'b.f()'],
   ['-in[(1)] * b[in[-c]]', '((-in[1]) * b[in[(-c)]])'],
+  ['1 + b < c * 2', '((1 + b) < (c * 2))'],
+  ['b * c >= -d - 1', '((b * c) >= ((-d) - 1))'],
+  ['1 <= b == c > 2', '((1 <= b) == (c > 2))'],
+  ['b != c < 2', '(b != (c < 2))'],
+  ['b < c != 2', '((b < c) != 2)'],
+  ['1 + (b > c) * 2', '(1 + ((b > c) * 2))'],
+  ['(b < c) < d', '((b < c) < d)'],
+  ['b < (c < d)', '(b < (c < d))'],
+  ['(b == c) == (d != e)', '((b == c) == (d != e))'],
+  ['f(b < c, d == e) > in[b > c]', '(f((b < c), (d == e)) > in[(b > c)])'],
 ])('groups %s as %s', (source, grouped) => {
   const { program, errors } = parseSource(`a = ${source};`)
   expect(errors).toEqual([])
@@ -236,6 +246,25 @@ describe('errors', () => {
     ['let f(1) = 2;', 'error 1:6 [(] Expected "=", found "("'],
     ['1 = 2;', 'error 1:1 [1] Expected a statement, found "1"'],
     [';', 'error 1:1 [;] Expected a statement, found ";"'],
+    ['a = b <;', 'error 1:8 [;] Expected a value, found ";"'],
+    ['a = < b;', 'error 1:5 [<] Expected a value, found "<"'],
+    ['a = b < = c;', 'error 1:9 [=] Expected a value, found "="'],
+    ['a = b === c;', 'error 1:9 [=] Expected a value, found "="'],
+    ['a == b;', 'error 1:3 [==] Expected "=", found "=="'],
+    ['a < b;', 'error 1:3 [<] Expected "=", found "<"'],
+    ['a = b = c;', 'error 1:7 [=] "=" can only assign at the start of a statement. To compare, write "=="'],
+    ['let a = b * 2 = c;', 'error 1:15 [=] "=" can only assign at the start of a statement. To compare, write "=="'],
+    ['a = (b = c) * 2;', 'error 1:8 [=] "=" can only assign at the start of a statement. To compare, write "=="'],
+    ['a = f(1, b = c);', 'error 1:12 [=] "=" can only assign at the start of a statement. To compare, write "=="'],
+    ['a.f(b = c);', 'error 1:7 [=] "=" can only assign at the start of a statement. To compare, write "=="'],
+    ['a = b = > c;', 'error 1:7 [=] "=" can only assign at the start of a statement. To compare, write "=="'],
+    ['a = b => c;', 'error 1:7 [=>] Unknown operator "=>". Write ">=" instead'],
+    ['a = (b =<c);', 'error 1:8 [=<] Unknown operator "=<". Write "<=" instead'],
+    ['a = b < c < d;', 'error 1:11 [<] Comparisons cannot be chained, because each gives 1 or 0. To check both, write "(a < b) * (b < c)"'],
+    ['a = 0 <= b + 1 < c;', 'error 1:16 [<] Comparisons cannot be chained, because each gives 1 or 0. To check both, write "(a <= b) * (b < c)"'],
+    ['a = b == c == d;', 'error 1:12 [==] Comparisons cannot be chained, because each gives 1 or 0. To check both, write "(a == b) * (b == c)"'],
+    ['a = b != c < d == e;', 'error 1:16 [==] Comparisons cannot be chained, because each gives 1 or 0. To check both, write "(a != b) * (b == c)"'],
+    ['a = 1 + (b > c > d);', 'error 1:16 [>] Comparisons cannot be chained, because each gives 1 or 0. To check both, write "(a > b) * (b > c)"'],
   ])('%j', (source, error) => {
     expect(parseSource(source).errors).toEqual([error])
   })

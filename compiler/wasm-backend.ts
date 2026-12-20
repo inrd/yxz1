@@ -32,10 +32,16 @@ const types = {
     subtract: opcode.f64Sub,
     multiply: opcode.f64Mul,
     divide: opcode.f64Div,
-    notEqual: opcode.f64Ne,
-    lessThan: opcode.f64Lt,
     min: opcode.f64Min,
     max: opcode.f64Max,
+    // Comparisons give an i32, which is 1 or 0.
+    equal: opcode.f64Eq,
+    notEqual: opcode.f64Ne,
+    lessThan: opcode.f64Lt,
+    lessOrEqual: opcode.f64Le,
+    greaterThan: opcode.f64Gt,
+    greaterOrEqual: opcode.f64Ge,
+    convertComparison: opcode.f64ConvertI32U,
   },
 } satisfies Record<IrType, object>
 
@@ -209,6 +215,16 @@ function generateExpression(expression: IrExpression, globals: Globals, code: nu
       generateExpression(expression.left, globals, code)
       generateExpression(expression.right, globals, code)
       code.push(type[expression.kind])
+      break
+    case 'equal':
+    case 'notEqual':
+    case 'lessThan':
+    case 'lessOrEqual':
+    case 'greaterThan':
+    case 'greaterOrEqual':
+      generateExpression(expression.left, globals, code)
+      generateExpression(expression.right, globals, code)
+      code.push(types[expression.left.type][expression.kind], type.convertComparison)
       break
   }
 }

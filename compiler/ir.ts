@@ -81,6 +81,13 @@ export type IrBinaryOperation =
    */
   | 'min'
   | 'max'
+  | IrComparison
+
+/**
+ * Gives 1 if it holds, otherwise 0. As in IEEE, -0 equals 0, and NaN differs from
+ * everything, itself included: with it, only `notEqual` holds.
+ */
+export type IrComparison = 'equal' | 'notEqual' | 'lessThan' | 'lessOrEqual' | 'greaterThan' | 'greaterOrEqual'
 
 export function createConstant(value: number): IrExpression {
   return { kind: 'constant', type: 'sample', value }

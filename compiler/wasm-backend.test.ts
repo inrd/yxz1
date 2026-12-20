@@ -61,6 +61,12 @@ const patches = {
   floor: createUnaryPatch('floor'),
   min: createBinaryPatch('min'),
   max: createBinaryPatch('max'),
+  equal: createBinaryPatch('equal'),
+  notEqual: createBinaryPatch('notEqual'),
+  lessThan: createBinaryPatch('lessThan'),
+  lessOrEqual: createBinaryPatch('lessOrEqual'),
+  greaterThan: createBinaryPatch('greaterThan'),
+  greaterOrEqual: createBinaryPatch('greaterOrEqual'),
   flush: createPatch(1, [
     flush(input(0)),
     ...[1e-31, -1e-31, -0, 5e-324, 1e-30, -1e-30, 9.99e-31, Infinity, -Infinity, NaN].map((value) => flush(constant(value))),
@@ -145,6 +151,18 @@ describe.each(Object.entries(patches))('%s patch', (_, patch) => {
           return Math.min(evaluate(expression.left, i), evaluate(expression.right, i))
         case 'max':
           return Math.max(evaluate(expression.left, i), evaluate(expression.right, i))
+        case 'equal':
+          return evaluate(expression.left, i) === evaluate(expression.right, i) ? 1 : 0
+        case 'notEqual':
+          return evaluate(expression.left, i) !== evaluate(expression.right, i) ? 1 : 0
+        case 'lessThan':
+          return evaluate(expression.left, i) < evaluate(expression.right, i) ? 1 : 0
+        case 'lessOrEqual':
+          return evaluate(expression.left, i) <= evaluate(expression.right, i) ? 1 : 0
+        case 'greaterThan':
+          return evaluate(expression.left, i) > evaluate(expression.right, i) ? 1 : 0
+        case 'greaterOrEqual':
+          return evaluate(expression.left, i) >= evaluate(expression.right, i) ? 1 : 0
       }
     }
     const instance = new WasmPatch(

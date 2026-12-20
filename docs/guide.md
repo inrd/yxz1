@@ -68,6 +68,30 @@ Division always keeps the fraction, so `1 / 2` is `0.5`. Dividing by zero is not
 
 A statement can have up to 1000 operators, counting minus signs and pairs of parentheses or brackets.
 
+### Comparisons
+
+`<`, `<=`, `>` and `>=` compare two values by size. `==` tells whether they are equal, and `!=` whether they differ. A comparison gives a number like any other operator: 1 if it holds, and 0 if not. Multiplying by it therefore switches a signal on and off:
+
+```c
+// A simple gate, which silences everything up to the threshold.
+const threshold = createParam(0, 1, 0.05);
+out[0] = in[0] * (abs(in[0]) > threshold);
+```
+
+The parentheses are necessary, because comparisons come after `+` and `-`, with `==` and `!=` after the other four.
+
+Comparisons cannot be chained. `0 < x < 1` would not check whether `x` lies between 0 and 1: it would compare the result of `0 < x`, which is 1 or 0, with 1. Multiply two comparisons to check both, or add them to check whether at least one holds:
+
+```c
+// 1 where the input is positive, but not above 0.5.
+out[0] = (in[0] > 0) * (in[0] <= 0.5);
+
+// More than 0 where either channel is loud.
+out[1] = (abs(in[0]) > 0.5) + (abs(in[1]) > 0.5);
+```
+
+`==` holds for exactly equal values only, and computed ones are often off by a tiny amount: `0.1 + 0.2 == 0.3` gives 0. NaN is not equal to anything, not even to itself, so every comparison with it gives 0, except for `!=`, which gives 1. `-0` and `0` are equal.
+
 ## Functions
 
 A function computes a value from those in its parentheses. [`abs`](reference.md#abs), [`sqrt`](reference.md#sqrt), [`floor`](reference.md#floor), [`fract`](reference.md#fract), [`sin`](reference.md#sin) and [`cos`](reference.md#cos) take one value, [`min`](reference.md#min) and [`max`](reference.md#max) two and [`clamp`](reference.md#clamp), [`wrap`](reference.md#wrap) and [`lerp`](reference.md#lerp) three, separated by commas. A call is a value itself, so it can be a part of an expression, or stand inside another call:
