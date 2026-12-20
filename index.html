@@ -22,6 +22,7 @@
             role="status"
             title="The audio is not computed in time, so the sound has gaps. Simplify the patch, or close other programs that are busy."
           ></p>
+          <p id="storage-status" role="status"></p>
           <button id="unmute" hidden>Unmute</button>
         </div>
       </div>
@@ -32,9 +33,10 @@
       </div>
     </header>
     <main>
-      <section id="patch" class="module" aria-labelledby="code-label">
+      <section id="patch" class="module" aria-label="Patch">
         <div class="module-header">
-          <h2 id="code-label">Patch</h2>
+          <button id="patches-toggle" aria-expanded="false" aria-controls="patches">Patches</button>
+          <h2 id="patch-name"></h2>
           <label>
             <!-- Otherwise the browser may restore an older state over the saved one. -->
             <input id="compile-while-typing" type="checkbox" autocomplete="off" />
@@ -42,7 +44,25 @@
           </label>
           <button id="compile" disabled>Compile <kbd>Ctrl/Cmd+Enter</kbd></button>
         </div>
-        <div id="code"></div>
+        <div id="workspace">
+          <section id="patches" aria-label="Patches" hidden>
+            <div id="patch-tools">
+              <button id="new-patch">New</button>
+            </div>
+            <ul id="patch-list"></ul>
+            <div id="undo-notice" class="panel-notice">
+              <p role="status"></p>
+              <button id="undo-delete">Undo</button>
+            </div>
+            <div id="patch-message" class="panel-notice"><p role="status"></p></div>
+          </section>
+          <div id="code"></div>
+        </div>
+        <div id="patch-menu" role="menu" aria-label="Actions" popover>
+          <button role="menuitem" data-action="rename" autofocus>Rename</button>
+          <button role="menuitem" data-action="duplicate">Duplicate</button>
+          <button role="menuitem" data-action="delete">Delete</button>
+        </div>
         <pre id="messages" role="status"></pre>
       </section>
       <section id="test-source" class="module" aria-labelledby="test-source-label">

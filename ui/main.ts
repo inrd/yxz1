@@ -14,9 +14,11 @@ import { createLevelStrip } from './level-strip'
 import { createOscilloscope } from './oscilloscope'
 import { showParamControls } from './param-controls'
 import { carryOver, toNumber, type ParamValue } from './param-values'
+import { PatchLibrary } from './patch-library'
+import { setUpPatchPanel } from './patch-panel'
 import { setUpSection } from './section'
 import { createSpectrum } from './spectrum'
-import { load, save } from './storage'
+import { getStorage, load, loadForTab, save, saveForTab } from './storage'
 import { setUpTabs } from './tabs'
 import { createVisualizer } from './visualizer'
 
@@ -33,12 +35,15 @@ const docsSection = document.querySelector<HTMLElement>('#docs')!
 const levelStripCanvas = document.querySelector<HTMLCanvasElement>('#level-strip')!
 const outputStatus = document.querySelector<HTMLElement>('#output-status')!
 const dropoutStatus = document.querySelector<HTMLElement>('#dropout-status')!
+const storageStatus = document.querySelector<HTMLElement>('#storage-status')!
 const unmuteButton = document.querySelector<HTMLButtonElement>('#unmute')!
 const sourceSelect = document.querySelector<HTMLSelectElement>('#source')!
 const frequencySlider = document.querySelector<HTMLInputElement>('#frequency')!
 const frequencyValue = document.querySelector<HTMLOutputElement>('#frequency-value')!
 const levelSlider = document.querySelector<HTMLInputElement>('#level')!
 const levelValue = document.querySelector<HTMLOutputElement>('#level-value')!
+const patchModule = document.querySelector<HTMLElement>('#patch')!
+const patchName = document.querySelector<HTMLElement>('#patch-name')!
 const codeContainer = document.querySelector<HTMLElement>('#code')!
 const compileButton = document.querySelector<HTMLButtonElement>('#compile')!
 const compileWhileTypingBox = document.querySelector<HTMLInputElement>('#compile-while-typing')!
@@ -86,9 +91,17 @@ async function main(): Promise<void> {
     { tab: spectrumTab, content: spectrumPlot },
     { tab: oscilloscopeTab, content: oscilloscopePlot },
   ])
+  const library = new PatchLibrary(getStorage())
+  /** The id of the patch in the editor. */
+  let currentId = ''
+  const updatePatchPanel = setUpPatchPanel(patchModule, {
+    library,
+    getCurrentId: () => currentId,
+    onOpen: openPatch,
+    onChange: showPatches,
+  })
   const editor = createEditor(codeContainer, {
-    code: load('code') ?? initialCode,
-    labelId: 'code-label',
+    labelId: 'patch-name',
     onChange: handleCodeChange,
     onCompile: () => compileCode().catch(showError),
     onOpenDocs: docs.open,
@@ -103,19 +116,102 @@ async function main(): Promise<void> {
   let compileTimer: ReturnType<typeof setTimeout> | undefined
   /** The last result without errors, which may still be on its way to `patch`. */
   let latest: CompiledPatch | undefined
-  /** The last patch that compiled. */
+  /** The last version of the current patch that compiled. */
   let patch: PatchModule | undefined
-  /** Those of that patch, and their values by name. */
+  /** Those of that version. */
   let params: readonly ParamInfo[] = []
+  /** The values by name. Until the current patch has compiled, they are those that were saved with it. */
   let paramValues = new Map<string, ParamValue>()
+  /** Whether `patch`, `params` and what plays are still from the patch before, for the moment that the current one takes to compile. */
+  let isOpening = false
+  /** Whether the current patch was changed here since it was opened. Only then does it get saved. */
+  let isChanged = false
   let compilations = 0
   let dropoutTimer: ReturnType<typeof setInterval> | undefined
 
-  function playPatch(): void {
-    if (patch) engine?.swap(patch, params.map((param) => [param.id, toNumber(param, paramValues.get(param.name)!)]), 'previous')
+  function showPatches(): void {
+    const name = library.get(currentId)?.name ?? ''
+    patchName.textContent = name
+    patchName.title = name
+    updatePatchPanel()
+    showStorageStatus()
   }
 
-  /** The patch compiled, but it cannot start at this sample rate, so the previous one keeps playing. */
+  function showStorageStatus(): void {
+    const text = library.problem ?? ''
+    if (storageStatus.textContent !== text) storageStatus.textContent = text
+  }
+
+  /** Puts a patch into the editor and plays it, with the values that its params had. Resolves when it has compiled. */
+  function openPatch(id: string): Promise<void> {
+    const { code, params: savedValues } = library.get(id)!
+    currentId = id
+    saveForTab('currentPatch', id)
+    paramValues = new Map(savedValues)
+    isOpening = true
+    isChanged = false
+    // Whatever was still compiling is from the patch before.
+    compilations++
+    latest = undefined
+    editor.open(id, code)
+    showPatches()
+    return compileCode().catch(showError)
+  }
+
+  /** Opens the patch that this tab or the last one had open, or any other. */
+  function openSomePatch(): Promise<void> {
+    library.ensurePatch(initialCode, load('code'))
+    return openPatch((library.get(loadForTab('currentPatch')) ?? library.list()[0]!).id)
+  }
+
+  function saveCurrent(): void {
+    isChanged = true
+    library.update(currentId, { code: editor.code, params: paramValues })
+    showStorageStatus()
+  }
+
+  /** Takes over what another tab saved. If both have the same patch open, both show the last change. */
+  function followStorage(key: string | null): void {
+    const before = library.get(currentId)!
+    library.refresh(key)
+    const current = library.get(currentId)
+    if (!current) {
+      const neighbor = library.findNeighbor(before)
+      if (neighbor) openPatch(neighbor.id)
+      else openSomePatch()
+      return
+    }
+    showPatches()
+    if (current === before) return
+    isChanged = false
+    paramValues = new Map(current.params)
+    if (!isOpening) {
+      // The others are of params that only the new code has, and wait until it is compiled.
+      for (const [name, value] of carryOver(params, current.params)) paramValues.set(name, value)
+      for (const param of params) engine?.setParam(param.id, toNumber(param, paramValues.get(param.name)!))
+      showParams()
+    }
+    if (current.code === editor.code) return
+    editor.follow(current.code)
+    compileLater()
+  }
+
+  /** If the patch cannot start, its previous version goes on. There is none if it was just opened. */
+  function playPatch(otherwise: 'previous' | 'silence'): void {
+    if (!patch) return
+    engine?.swap(patch, params.map((param) => [param.id, toNumber(param, paramValues.get(param.name)!)]), otherwise)
+  }
+
+  /** The current patch has errors, so nothing plays until they are fixed. */
+  function silencePrevious(): void {
+    isOpening = false
+    patch = undefined
+    params = []
+    showParams()
+    engine?.silence()
+  }
+
+  /** The patch compiled, but it cannot start at this sample rate, so the previous version keeps playing if there is one. */
   function showPatchError(message: string): void {
     // Compiling the same code again tries again.
     latest = undefined
@@ -126,15 +222,19 @@ async function main(): Promise<void> {
   function showParams(): void {
     resetParamsButton.disabled = params.length === 0
     showParamControls(paramControls, params, paramValues, (param, value) => {
+      if (isOpening) return
       paramValues.set(param.name, value)
       engine?.setParam(param.id, toNumber(param, value))
+      saveCurrent()
     })
   }
 
   function resetParams(): void {
+    if (isOpening) return
     paramValues = carryOver(params, new Map())
     for (const { id, default: value } of params) engine?.setParam(id, value)
     showParams()
+    saveCurrent()
   }
 
   /**
@@ -152,7 +252,10 @@ async function main(): Promise<void> {
     if (compiled) lines.unshift('Compiled')
     messages.textContent = lines.join('\n')
     messages.className = !compiled ? 'error' : diagnostics.length > 0 ? 'warning' : ''
-    if (!compiled) return
+    if (!compiled) {
+      if (isOpening) silencePrevious()
+      return
+    }
     // Without an engine there is nothing to keep playing, so the latest names can replace the old ones.
     if (engine && latest && isSamePatch(compiled, latest)) return
     latest = compiled
@@ -165,11 +268,18 @@ async function main(): Promise<void> {
     params = compiled.params
     paramValues = carryOver(params, paramValues)
     showParams()
-    playPatch()
+    playPatch(isOpening ? 'silence' : 'previous')
+    isOpening = false
+    // Otherwise a new default in the code would replace a value that was never set by hand.
+    if (isChanged) saveCurrent()
   }
 
   function handleCodeChange(): void {
-    save('code', editor.code)
+    saveCurrent()
+    compileLater()
+  }
+
+  function compileLater(): void {
     clearTimeout(compileTimer)
     if (!compileWhileTypingBox.checked) return
     compileTimer = setTimeout(() => compileCode().catch(showError), compileDelay)
@@ -225,7 +335,8 @@ async function main(): Promise<void> {
     } else {
       if (!engine) {
         engine = await Engine.create(showError, showPatchError, showOutputStatus)
-        playPatch()
+        // Otherwise it follows once it has compiled.
+        if (!isOpening) playPatch('silence')
         updateVolume()
         updateTestSource()
       }
@@ -258,8 +369,17 @@ async function main(): Promise<void> {
   compileWhileTypingBox.checked = load('compileWhileTyping') !== 'false'
   updateVolume()
   updateTestSource()
-  showParams()
-  await compileCode()
+  window.addEventListener('storage', ({ storageArea, key }) => {
+    if (storageArea === getStorage()) followStorage(key)
+  })
+  window.addEventListener('pageshow', ({ persisted }) => {
+    // A page that comes back from the history missed what other tabs did.
+    if (persisted) followStorage(null)
+  })
+  window.addEventListener('beforeunload', (event) => {
+    if (library.hasUnsaved) event.preventDefault()
+  })
+  await openSomePatch()
   dspButton.disabled = false
   compileButton.disabled = false
 }

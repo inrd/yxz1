@@ -1,7 +1,16 @@
-/** What the browser remembers between visits. */
-type Key = 'code' | 'compileWhileTyping' | `open.${string}`
+/** What the browser remembers between visits, apart from the patches. `code` is from before there were several, and only read. */
+type Key = 'code' | 'compileWhileTyping' | 'currentPatch' | `open.${string}`
 
 const prefix = 'yxz1.'
+
+/** For what has its own way to deal with failures. Null if the browser does not allow storage. */
+export function getStorage(): Storage | null {
+  try {
+    return localStorage
+  } catch {
+    return null
+  }
+}
 
 /** Null if nothing was saved, or if the browser does not allow storage. */
 export function load(key: Key): string | null {
@@ -18,5 +27,24 @@ export function save(key: Key, value: string): void {
     localStorage.setItem(prefix + key, value)
   } catch {
     // The page works without it.
+  }
+}
+
+/** Like `load`, but prefers what this tab saved over what others did. */
+export function loadForTab(key: Key): string | null {
+  try {
+    return sessionStorage.getItem(prefix + key) ?? load(key)
+  } catch {
+    return null
+  }
+}
+
+/** Like `save`, but another tab only gets the value if it has none of its own. */
+export function saveForTab(key: Key, value: string): void {
+  save(key, value)
+  try {
+    sessionStorage.setItem(prefix + key, value)
+  } catch {
+    // As above.
   }
 }
