@@ -1,17 +1,23 @@
-import { hostChannels, processorName, type HostMessage, type HostReport } from './messages'
+import { hostChannels, processorName, type HostMessage, type HostOptions, type HostReport } from './messages'
 import { WasmPatch } from './patch'
 import { PatchPlayer } from './player'
+import { SignalWriter } from './signal-ring'
 
 /** The default Web Audio render quantum. */
 const blockSize = 128
 
 class PatchHost extends AudioWorkletProcessor {
-  private readonly player = new PatchPlayer(hostChannels, sampleRate, blockSize, (status) =>
-    this.report({ type: 'output', status }),
-  )
+  private readonly player: PatchPlayer
 
-  constructor() {
+  constructor({ processorOptions }: { processorOptions: HostOptions }) {
     super()
+    this.player = new PatchPlayer(
+      hostChannels,
+      sampleRate,
+      blockSize,
+      (status) => this.report({ type: 'output', status }),
+      new SignalWriter(processorOptions.signal),
+    )
     this.port.onmessage = ({ data }: MessageEvent<HostMessage>) => {
       try {
         this.handle(data)

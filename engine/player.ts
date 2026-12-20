@@ -1,6 +1,7 @@
 import { Crossfader } from './crossfader'
 import { OutputGuard, type OutputStatus } from './guard'
 import type { Patch } from './patch'
+import type { SignalWriter } from './signal-ring'
 
 const fadeSeconds = 0.02
 const clipHoldSeconds = 1
@@ -15,6 +16,8 @@ export class PatchPlayer {
     sampleRate: number,
     blockSize: number,
     onStatus: (status: OutputStatus) => void,
+    /** Receives the output for display, as it is before the guard. */
+    private readonly signal: SignalWriter,
   ) {
     const fadeLength = Math.round(fadeSeconds * sampleRate)
     this.crossfader = new Crossfader(blockSize, fadeLength)
@@ -49,7 +52,7 @@ export class PatchPlayer {
   /** Runs on the audio thread for every block, so it must not allocate. */
   process(input: readonly Float32Array[], output: readonly Float32Array[]): void {
     this.crossfader.process(input, output)
-    // This is the place to read the signal for display, with any mistake still in it.
+    this.signal.write(output)
     const wasMuted = this.guard.muted
     this.guard.process(output)
     if (this.guard.muted && !wasMuted) {

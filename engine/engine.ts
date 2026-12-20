@@ -1,7 +1,8 @@
 import type { OutputStatus } from './guard'
-import { hostChannels, processorName, type HostMessage, type HostReport } from './messages'
+import { hostChannels, processorName, type HostMessage, type HostOptions, type HostReport } from './messages'
 import type { ParamValues, PatchModule } from './patch'
 import { rampSeconds, rampTo } from './ramp'
+import { createSignalBuffer, SignalReader } from './signal-ring'
 import { TestSource, type TestSourceSettings } from './test-source'
 import workletUrl from './worklet.ts?worker&url'
 
@@ -16,6 +17,8 @@ export class Engine {
     private readonly volume: GainNode,
     /** Fades the output in and out on start and stop. */
     private readonly fade: GainNode,
+    /** The output before the guard and the volume, for display. */
+    readonly signal: SignalReader,
   ) {}
 
   /** Call from a user gesture, or the browser keeps the context suspended. */
@@ -25,11 +28,13 @@ export class Engine {
   ): Promise<Engine> {
     const context = new AudioContext({ latencyHint: 'interactive' })
     await context.audioWorklet.addModule(workletUrl)
+    const signal = createSignalBuffer(hostChannels)
     const host = new AudioWorkletNode(context, processorName, {
       // A mono source feeds both channels at its own level.
       channelCount: hostChannels,
       channelCountMode: 'explicit',
       outputChannelCount: [hostChannels],
+      processorOptions: { signal } satisfies HostOptions,
     })
     host.port.onmessage = ({ data }: MessageEvent<HostReport>) => {
       if (data.type === 'error') onError(data.message)
@@ -42,7 +47,11 @@ export class Engine {
     const volume = new GainNode(context, { gain: 0 })
     const fade = new GainNode(context, { gain: 0 })
     host.connect(volume).connect(fade).connect(context.destination)
-    return new Engine(context, host, testSource, volume, fade)
+    return new Engine(context, host, testSource, volume, fade, new SignalReader(signal))
+  }
+
+  get sampleRate(): number {
+    return this.context.sampleRate
   }
 
   async start(): Promise<void> {

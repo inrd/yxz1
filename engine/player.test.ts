@@ -4,6 +4,7 @@ import { fadeInGains } from './fade'
 import type { OutputStatus } from './guard'
 import { WasmPatch } from './patch'
 import { PatchPlayer } from './player'
+import { createSignalBuffer, SignalReader, SignalWriter } from './signal-ring'
 import { ConstantPatch } from './test-utils'
 
 const sampleRate = 48000
@@ -17,7 +18,15 @@ const constant = (...values: number[]) => new ConstantPatch(blockSize, ...values
 
 function create() {
   const reports: OutputStatus[] = []
-  const player = new PatchPlayer(2, sampleRate, blockSize, (status) => reports.push(status))
+  const buffer = createSignalBuffer(2)
+  const signal = new SignalReader(buffer)
+  const player = new PatchPlayer(
+    2,
+    sampleRate,
+    blockSize,
+    (status) => reports.push(status),
+    new SignalWriter(buffer),
+  )
   /** Returns the left channel. */
   const run = (blocks = settled): Float32Array => {
     const left = new Float32Array(blocks * blockSize)
@@ -26,7 +35,7 @@ function create() {
     }
     return left
   }
-  return { player, reports, run }
+  return { player, reports, run, signal }
 }
 
 /** Steps larger than any fade of a signal up to full scale makes would click. */
@@ -53,6 +62,17 @@ test.each(tooLoud)('mutes a patch that plays %p, until the next patch', (level) 
   expect(after.at(-1)).toBe(0.25)
   expect(reports.slice(1)).toEqual([{ state: 'clear' }])
   expectSmooth(Float32Array.of(...before, ...muted, ...after))
+})
+
+test.each([0.5, 2, 100, Infinity, NaN])('shows the output before the guard when a patch plays %p', (level) => {
+  const { player, run, signal } = create()
+  player.swap(constant(level, -level))
+  run()
+  const latest = new Float32Array(blockSize)
+  signal.read(0, signal.position, latest)
+  expect(latest.every((sample) => Object.is(sample, level))).toBe(true)
+  signal.read(1, signal.position, latest)
+  expect(latest.every((sample) => Object.is(sample, -level))).toBe(true)
 })
 
 test('mutes both sides when one is too loud', () => {

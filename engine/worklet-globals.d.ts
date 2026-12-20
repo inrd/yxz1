@@ -8,7 +8,7 @@ declare class AudioWorkletProcessor {
 
 declare function registerProcessor(
   name: string,
-  processor: new () => AudioWorkletProcessor & {
+  processor: new (options: { processorOptions: any }) => AudioWorkletProcessor & {
     process(inputs: Float32Array[][], outputs: Float32Array[][]): boolean
   },
 ): void

@@ -6,6 +6,12 @@ export const processorName = 'patch-host'
 /** The host is stereo. */
 export const hostChannels = 2
 
+/** Given to the worklet when it is created. */
+export interface HostOptions {
+  /** The memory of the ring buffer that the output is written to, for display. */
+  signal: SharedArrayBuffer
+}
+
 /** Sent from the main thread to the worklet. */
 export type HostMessage =
   | { type: 'swap'; patch: PatchModule; params: ParamValues }
