@@ -635,6 +635,10 @@ describe('errors in functions without a name', () => {
 })
 
 describe('loops', () => {
+  test('what they do not have is free to be a name', () => {
+    expect(parseSource('const while = 1;\ny = while;\nbreak = while(2);').errors).toEqual([])
+  })
+
   test('are read with their header and their body', () => {
     const source = 'for (let i = 8; i >= a + 1; i -= 2) { b = i; c(i); } for (const x of [1, { d: 2 }]) b = x;'
     const { program, errors } = parseSource(source)
@@ -659,6 +663,7 @@ describe('loops', () => {
   const condition = 'The condition has to compare "i" with its end, using "<", "<=", ">" or ">=", as in "i < 4"'
   const step = 'After the condition, "i" has to change by a fixed step, as in "i++", "i--", "i += 2" or "i -= 2"'
   const either = 'Expected "let" or "const", as in "for (let i = 0; i < 4; i++)" or "for (const x of list)"'
+  const noWhile = 'There is no "while". How often a loop repeats has to be known while compiling, as in "for (let i = 0; i < 4; i++)"'
 
   // Each is typed in front of other statements, also in a function.
   test.each([
@@ -704,6 +709,9 @@ describe('loops', () => {
     ['for (let i = 0; i < 4; i++) { fn h(x) { return x; } }', '1:31 [fn] A function inside a loop has to be a value, as in "const h = fn(x) { return x * 2; };"'],
     ['for (let i = 0; i < 4; i++) { break; }', '1:31 [break] There is no "break". A loop always goes through all of its passes'],
     ['for (let i = 0; i < 4; i++) { continue; }', '1:31 [continue] There is no "continue". To leave something out in a pass, choose between two values, as in "i == 2 ? 0 : x"'],
+    ['while (y < 4) { y += 1; }', `1:1 [while] ${noWhile}`],
+    ['while (y < 4) y += 1;', `1:1 [while] ${noWhile}`],
+    ['for (let i = 0; i < 4; i++) { while (y < 4) { y += 1; } }', `1:31 [while] ${noWhile}`],
     ['for (let i = 0; i < 4; i++) { y = 1; return y;', '1:38 [return] A loop cannot contain "return". If the loop is meant to end before, its "}" is missing'],
   ])('%j', (source, error) => {
     const { program, errors } = parseSource(source + rest)

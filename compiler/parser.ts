@@ -100,6 +100,7 @@ const listExample = 'for (const x of list)'
 const loopHints = new Map([
   ['break', 'There is no "break". A loop always goes through all of its passes'],
   ['continue', 'There is no "continue". To leave something out in a pass, choose between two values, as in "i == 2 ? 0 : x"'],
+  ['while', `There is no "while". How often a loop repeats has to be known while compiling, as in "${countExample}"`],
 ])
 
 /** Builds the syntax tree. Reports at most one error per statement. */
@@ -175,7 +176,8 @@ class Parser {
     if (kind === 'keyword' && text === 'return') return this.parseReturn()
     if (kind === 'keyword' && text === 'for') return this.parseLoop()
     const loopHint = loopHints.get(text)
-    if (loopHint && this.tokens[this.position + 1]?.text === ';') this.fail(loopHint, this.current.span)
+    // Anywhere else, it can be a name of the patch.
+    if (loopHint && this.tokens[this.position + 1]?.text === (text === 'while' ? '(' : ';')) this.fail(loopHint, this.current.span)
     if (kind === 'name') return this.parseAssignmentOrCall()
     if (steps.has(text)) this.fail(`"${text}" has to come after what it changes, as in "i${text};"`, this.current.span)
     return this.failExpected('a statement')
