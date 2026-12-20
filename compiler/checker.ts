@@ -1,5 +1,57 @@
 import { maxDelaySamples, type ParamInfo, type RangeParam } from '../runtime/abi'
 import { countSteps, getStepValue, isOnStep } from '../runtime/params'
+import {
+  countRequired,
+  findArgumentNames,
+  findCalledNames,
+  findDeclaredNames,
+  getDeclarations,
+} from './checker/declarations'
+import {
+  describeArgumentCount,
+  describeCallee,
+  describeChoices,
+  describeKind,
+  describeMembers,
+  describePath,
+  describeSubject,
+  getCallExample,
+  getInitialValue,
+  getNoCallHint,
+  getNumberHint,
+  getReadExample,
+  readHints,
+  writers,
+} from './checker/messages'
+import { operations } from './checker/operations'
+import {
+  canBeFunction,
+  findLanguageFunction,
+  isComplete,
+  isFunction,
+  isNumber,
+  isParam,
+  isStore,
+  nameValue,
+  valueNames,
+  type CheckedFunction,
+  type ChoiceValue,
+  type Delay,
+  type FunctionValue,
+  type LanguageFunctionValue,
+  type ListValue,
+  type ObjectValue,
+  type PatchFunction,
+  type Scope,
+  type Store,
+  type SymbolValue,
+  type Timer,
+  type UnknownValue,
+  type Value,
+  type ValueKind,
+  type Variable,
+  type Zbuf,
+} from './checker/values'
 import { evaluateConstant, isFixed } from './constants'
 import { createError, createWarning, hasErrors, type Diagnostic, type Span } from './diagnostics'
 import {
@@ -7,7 +59,6 @@ import {
   combine,
   createConstant,
   createUnary,
-  type IrBinaryOperation,
   type IrExpression,
   type IrParam,
   type IrPatch,
@@ -21,11 +72,11 @@ import {
   findCurveProblem,
   languageFunctions,
   translateLerp,
-  type LanguageFunction,
 } from './language-functions'
 import { creators, languageNames, languageValues } from './language-names'
 import { PatchBuilder, type SimpleExpression } from './patch-builder'
 import type {
+  AnyCall,
   Assignment,
   BinaryExpression,
   BinaryOperator,
@@ -44,7 +95,6 @@ import type {
   Option,
   Program,
   Reference,
-  ResultCall,
   ReturnStatement,
   Statement,
 } from './syntax'
@@ -68,186 +118,6 @@ const maxInsertedLocals = 40_000
  * stack from overflowing.
  */
 const maxDepth = 500
-
-/** What each operator is in the IR. */
-const operations: Record<BinaryOperator, IrBinaryOperation> = {
-  '+': 'add',
-  '-': 'subtract',
-  '*': 'multiply',
-  '/': 'divide',
-  '==': 'equal',
-  '!=': 'notEqual',
-  '<': 'lessThan',
-  '<=': 'lessOrEqual',
-  '>': 'greaterThan',
-  '>=': 'greaterOrEqual',
-  '&&': 'and',
-  '||': 'or',
-}
-
-/** A one-sample delay. */
-interface Zbuf {
-  kind: 'zbuf'
-  name: string
-  /** Holds the value written on the previous sample. */
-  state: number
-  /** What it holds until then. Null if that depends on the call of the function that it is in. */
-  initial: number | null
-  isRead: boolean
-  isWritten: boolean
-}
-
-/** Keeps more than one value, so it can be read at different times. */
-interface Delay {
-  kind: 'delay'
-  name: string
-  /** Its index in the IR. */
-  delay: number
-  /** The longest time, in samples. */
-  maximum: IrExpression
-  isRead: boolean
-  isWritten: boolean
-}
-
-/** Counts the samples since a condition last started to hold. */
-interface Timer {
-  kind: 'timer'
-  name: string
-  /** Holds the time that `read` gives. */
-  time: number
-  /** Holds the condition of the previous sample. */
-  previous: number
-  isRead: boolean
-  /** Whether it has a `restart`. */
-  isWritten: boolean
-}
-
-/** What keeps values from one sample to the next, and is used through its methods. */
-type Store = Zbuf | Delay | Timer
-
-/** The method that changes each kind of store, and how messages tell that. */
-const writers = {
-  zbuf: { method: 'write', done: 'written', expected: 'one value', example: '1' },
-  delay: { method: 'write', done: 'written', expected: 'one value', example: '1' },
-  timer: { method: 'restart', done: 'restarted', expected: 'one value, the condition', example: 'in[0] > 0.5' },
-} as const
-
-/** A function that the patch contains. Every call inserts its body anew, with memory of its own. */
-interface PatchFunction {
-  kind: 'function'
-  /**
-   * How messages name it. If it is written without a name, that is the one of the variable, member or
-   * argument that holds it. Null if there is none.
-   */
-  name: string | null
-  declaration: FunctionNode
-  /** Where the names are looked up that its body does not declare. */
-  parent: Scope
-  checked: CheckedFunction
-}
-
-/** What is known about a function from checking it once by itself, for any arguments. */
-interface CheckedFunction {
-  /** The scope of its body. */
-  scope: Scope
-  /** How deeply its expressions are nested, those of the functions that it calls included. */
-  depth: number
-  hasErrors: boolean
-  /** Whether it contains functions that can read its arguments. */
-  hasFunctions: boolean
-  /** Whether it is used as a value somewhere, so that what it is called with is not up to itself. */
-  isPassed: boolean
-}
-
-/** A function that is part of the language, as a value. */
-interface LanguageFunctionValue {
-  kind: 'languageFunction'
-  name: string
-  languageFunction: LanguageFunction
-}
-
-type FunctionValue = PatchFunction | LanguageFunctionValue
-
-/**
- * A fixed set of values with names. It only exists while compiling: what uses a member uses its value
- * directly, so nothing of the object gets into the IR.
- */
-interface ObjectValue {
-  kind: 'object'
-  /**
-   * Never change once the object exists, so any number of variables can stand for the same object.
-   * Null for one that has an error.
-   */
-  members: ReadonlyMap<string, Value | null>
-  /** Whether no member has an error, those of the objects in it included. */
-  isComplete: boolean
-}
-
-/** A name in quotes. Like an object, it only exists while compiling, so comparing two gives a constant. */
-interface SymbolValue {
-  kind: 'symbol'
-  name: string
-}
-
-/** A param with choices, which takes the place of one of its symbols. */
-interface ChoiceValue {
-  kind: 'choice'
-  /** That of the param. */
-  name: string
-  choices: readonly string[]
-  /** Gives the number of the current choice, counted from 0. */
-  number: SimpleExpression
-}
-
-/** The choices of a param, before it is created. */
-interface ListValue {
-  kind: 'list'
-  /** Null for one that has an error. In a function that is checked by itself, they can be unknown. */
-  items: (SymbolValue | IrExpression | null)[]
-}
-
-/**
- * What an expression can give, and a function can take and return. Which function a value is, is
- * always known while compiling, so that its body can be inserted.
- */
-type Value = IrExpression | ObjectValue | SymbolValue | ChoiceValue | ListValue | FunctionValue
-
-/** The kinds of values that cannot take the place of each other. */
-type ValueKind = 'number' | 'object' | 'symbol' | 'list' | 'function'
-
-/** What stands for an argument of a function that is checked by itself. Each call decides which kind of value it is. */
-interface UnknownValue {
-  /** What the function uses it as so far. Null if it does not matter yet. */
-  use: ValueKind | null
-  /** What stands for the members that the function uses. */
-  members: Map<string, IrExpression>
-}
-
-interface Variable {
-  role: Declaration['keyword'] | 'argument' | 'function'
-  /**
-   * For a number, what reading it gives: its value if that is constant,
-   * otherwise its fixed value, param or local, or for an argument also an input or state.
-   * Null if the value has an error.
-   */
-  content: Value | Store | null
-  /** Whether its value is read, or its function is called or used as a value. */
-  isUsed: boolean
-}
-
-/** The variables of the patch, or those of one call of a function. */
-interface Scope {
-  /** Where names are looked up that are not declared here. Null for the patch. */
-  parent: Scope | null
-  /** Null for the patch. */
-  declaration: FunctionNode | null
-  /** How messages name the function. Null for the patch, and if there is no name for it. */
-  name: string | null
-  /** Those declared so far, by name. */
-  variables: Map<string, Variable>
-  /** Every name that a statement declares, to tell one that comes too early from an unknown one. */
-  declaredNames: ReadonlySet<string>
-}
 
 /** An option that a function takes. */
 interface OptionInfo {
@@ -1587,33 +1457,6 @@ function translateParam(param: ParamInfo): IrParam {
     : { min: param.min, max: param.max, default: param.default }
 }
 
-function findDeclaredNames(statements: Statement[]): Set<string> {
-  return new Set(statements.flatMap(getDeclarations).map(({ name }) => name))
-}
-
-/** The names that a statement declares. */
-function getDeclarations(statement: Statement): DeclaredName[] {
-  switch (statement.kind) {
-    case 'declaration':
-    case 'function':
-      return [statement]
-    case 'memberDeclaration':
-      return statement.names
-    default:
-      return []
-  }
-}
-
-/** The names of the arguments and the options of a function. */
-function findArgumentNames({ args }: FunctionNode): DeclaredName[] {
-  return args.flatMap((argument) => (argument.kind === 'options' ? argument.options : [{ name: argument.name, nameSpan: argument.span }]))
-}
-
-/** How many values a call needs at least. Options at the end can be left out if all of them have a default. */
-function countRequired({ args }: FunctionNode): number {
-  return args.findLastIndex((argument) => argument.kind === 'name' || argument.options.some(({ fallback }) => !fallback)) + 1
-}
-
 function getOptionInfo({ name, fallback }: Option): OptionInfo {
   return { name, isRequired: !fallback, example: getOptionExample(fallback) }
 }
@@ -1625,127 +1468,8 @@ function getOptionExample(fallback: Expression | null): string {
   return fallback?.kind === 'reference' && languageFunctions.has(fallback.name) ? fallback.name : '1'
 }
 
-function describeArgumentCount(declaration: FunctionNode): string {
-  const required = countRequired(declaration)
-  const { length } = declaration.args
-  return describeCount(required) + (required < length ? `, or ${describeCount(length)} with options` : '')
-}
-
-/** The names of all functions that are called anywhere in a part of the syntax tree. */
-function findCalledNames(node: object, names = new Set<string>()): Set<string> {
-  if ('kind' in node && node.kind === 'call') names.add((node as Call).name)
-  for (const child of Object.values(node)) if (typeof child === 'object' && child !== null) findCalledNames(child, names)
-  return names
-}
-
-/** How a function is called that stands for `path`, with the names of its arguments and of the options that it needs. */
-function getCallExample(callee: FunctionValue, path: string | null): string {
-  const name = path ?? 'f'
-  if (callee.kind === 'languageFunction') return callee.languageFunction.example.replace(callee.name, () => name)
-  const { declaration } = callee
-  const args = declaration.args.slice(0, countRequired(declaration)).map((argument) => {
-    if (argument.kind === 'name') return argument.name
-    const names = argument.options.flatMap(({ name, fallback }) => (fallback ? [] : name))
-    return names.length > 0 ? `{ ${names.join(', ')} }` : '{}'
-  })
-  return `${name}(${args.join(', ')})`
-}
-
-/** Whether an argument of a function that is checked by itself can be a function, going by what is known so far. */
-function canBeFunction(unknown: UnknownValue | undefined): boolean {
-  return unknown?.use === null || unknown?.use === 'function'
-}
-
-type AnyCall = Call | MethodCall | ResultCall
-
-/** How messages name what is called. Null if it has no name. */
-function describeCallee(call: AnyCall): string | null {
-  if (call.kind === 'call') return call.name
-  if (call.kind === 'resultCall') return describePath(call.callee)
-  const owner = describePath(call.receiver)
-  return owner && `${owner}.${call.method}`
-}
-
-/** What to write instead of a call of something that is not a function, for the end of a message. */
-function getNoCallHint(kind: ValueKind | null, argumentCount: number, path: string): string {
-  if (argumentCount === 0) return `. Without the parentheses, "${path}" is its value`
-  return kind === 'number' && argumentCount === 1 ? `. To multiply, write "${path} * (...)"` : ''
-}
-
-function findLanguageFunction(name: string): LanguageFunctionValue | null {
-  const languageFunction = languageFunctions.get(name)
-  return languageFunction ? { kind: 'languageFunction', name, languageFunction } : null
-}
-
-/** Lets messages about a function without a name use that of what holds it. */
-function nameValue(value: Value, name: string): Value {
-  return value.kind === 'function' && value.name === null ? { ...value, name } : value
-}
-
-/** How messages name the kinds of values. */
-const valueNames: Record<Exclude<Value, IrExpression>['kind'] | 'number', string> = {
-  number: 'a number',
-  object: 'an object',
-  symbol: 'a symbol',
-  choice: 'a param with choices',
-  list: 'a list',
-  function: 'a function',
-  languageFunction: 'a function',
-}
-
 /** What can be on a side of a comparison of symbols. A number stands for an unknown symbol. */
 type Comparable = SymbolValue | ChoiceValue | IrExpression
-
-function describeKind(value: Value): string {
-  return valueNames[isNumber(value) ? 'number' : value.kind]
-}
-
-/** Whether a value is in the IR. That includes what stands for an unknown value, which can turn out to be something else. */
-function isNumber(value: Value): value is IrExpression {
-  return !Object.hasOwn(valueNames, value.kind)
-}
-
-/** Whether a value has no error anywhere in it. */
-function isComplete(value: Value | null): value is Value {
-  if (value?.kind === 'list') return !value.items.includes(null)
-  return value !== null && (value.kind !== 'object' || value.isComplete)
-}
-
-/** How messages name what an expression gives. Null if it has no name. */
-function describePath(expression: Expression): string | null {
-  switch (expression.kind) {
-    case 'reference':
-      return expression.index ? null : expression.name
-    case 'call':
-      return `${expression.name}(...)`
-    case 'resultCall': {
-      const callee = describePath(expression.callee)
-      return callee && `${callee}(...)`
-    }
-    case 'member': {
-      const owner = describePath(expression.receiver)
-      return owner && `${owner}.${expression.name}`
-    }
-    default:
-      return null
-  }
-}
-
-/** How messages start that are about what an expression gives. */
-function describeSubject(expression: Expression): string {
-  if (expression.kind === 'symbol') return `'${expression.name}'`
-  const path = describePath(expression)
-  return path ? `"${path}"` : 'This'
-}
-
-/** How to get to a number from something else, for the end of a message. */
-function getNumberHint(value: Exclude<Value, IrExpression | FunctionValue>, expression: Expression): string {
-  const path = describePath(expression)
-  if (value.kind === 'symbol') return `. It can only be compared, as in "${path ?? 'mode'} == '${value.name}'"`
-  if (value.kind === 'choice') return `. It can only be compared, as in "${path ?? value.name} == '${value.choices[0]}'"`
-  const example = path && value.kind === 'object' && findNumberPath(value)
-  return example ? `. Use one of its members, as in "${path}${example}"` : ''
-}
 
 /** What is wrong with the `mid` of a param. Null if it is right. */
 function findMidProblem({ min, max }: RangeParam, mid: number): string | null {
@@ -1774,69 +1498,6 @@ function findStepProblem({ min, max, default: initial }: RangeParam, step: numbe
 function findMemberExpression(object: Expression, name: string): Expression {
   const member = object.kind === 'object' ? object.members.find((member) => member.name === name) : undefined
   return member?.value ?? { kind: 'member', receiver: object, name, nameSpan: object.span, span: object.span }
-}
-
-/** The members that lead to a number in an object, as in ".filter.cutoff". Null if there is none at the start. */
-function findNumberPath(object: ObjectValue): string | null {
-  let path = ''
-  let value: Value | null = object
-  while (value?.kind === 'object') {
-    const members: [string, Value | null][] = [...value.members]
-    const member = members.find(([, value]) => value && isNumber(value)) ?? members.find(([, value]) => !value || value.kind === 'object')
-    if (!member) return null
-    path += `.${member[0]}`
-    value = member[1]
-  }
-  return path
-}
-
-function describeMembers(names: Iterable<string>): string {
-  return describeNames(Array.from(names, (name) => `"${name}"`))
-}
-
-function describeChoices(choices: readonly string[]): string {
-  return describeNames(choices.map((name) => `'${name}'`))
-}
-
-function describeNames(quoted: string[]): string {
-  const last = quoted.pop()
-  if (last === undefined) return 'It has none'
-  return `It has ${quoted.length > 0 ? `${quoted.join(', ')} and ` : ''}${last}`
-}
-
-function isParam(content: Variable['content'] | undefined): boolean {
-  return content?.kind === 'param' || content?.kind === 'choice'
-}
-
-function isFunction(content: Variable['content'] | undefined): content is FunctionValue {
-  return content?.kind === 'function' || content?.kind === 'languageFunction'
-}
-
-function isStore(content: Variable['content'] | undefined): content is Store {
-  return content?.kind === 'zbuf' || content?.kind === 'delay' || content?.kind === 'timer'
-}
-
-/** How messages introduce the example of a read. */
-const readHints = {
-  zbuf: 'Its value is',
-  delay: 'Read it at a time in samples, as in',
-  timer: 'Its time in samples is',
-} as const
-
-function getReadExample({ kind, name }: Store): string {
-  return kind === 'delay' ? `${name}.read(100)` : `${name}.read()`
-}
-
-/** What reading a store gives as long as nothing has changed it. */
-function getInitialValue(store: Store): number | string {
-  switch (store.kind) {
-    case 'zbuf':
-      return store.initial ?? 'its initial value'
-    case 'delay':
-      return 0
-    case 'timer':
-      return Infinity
-  }
 }
 
 function createStateRead(state: number): IrExpression {

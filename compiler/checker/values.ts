@@ -1,0 +1,210 @@
+import type { IrExpression } from '../ir'
+import { languageFunctions, type LanguageFunction } from '../language-functions'
+import type { SimpleExpression } from '../patch-builder'
+import type { Declaration, FunctionNode } from '../syntax'
+
+/** A one-sample delay. */
+export interface Zbuf {
+  kind: 'zbuf'
+  name: string
+  /** Holds the value written on the previous sample. */
+  state: number
+  /** What it holds until then. Null if that depends on the call of the function that it is in. */
+  initial: number | null
+  isRead: boolean
+  isWritten: boolean
+}
+
+/** Keeps more than one value, so it can be read at different times. */
+export interface Delay {
+  kind: 'delay'
+  name: string
+  /** Its index in the IR. */
+  delay: number
+  /** The longest time, in samples. */
+  maximum: IrExpression
+  isRead: boolean
+  isWritten: boolean
+}
+
+/** Counts the samples since a condition last started to hold. */
+export interface Timer {
+  kind: 'timer'
+  name: string
+  /** Holds the time that `read` gives. */
+  time: number
+  /** Holds the condition of the previous sample. */
+  previous: number
+  isRead: boolean
+  /** Whether it has a `restart`. */
+  isWritten: boolean
+}
+
+/** What keeps values from one sample to the next, and is used through its methods. */
+export type Store = Zbuf | Delay | Timer
+
+/** A function that the patch contains. Every call inserts its body anew, with memory of its own. */
+export interface PatchFunction {
+  kind: 'function'
+  /**
+   * How messages name it. If it is written without a name, that is the one of the variable, member or
+   * argument that holds it. Null if there is none.
+   */
+  name: string | null
+  declaration: FunctionNode
+  /** Where the names are looked up that its body does not declare. */
+  parent: Scope
+  checked: CheckedFunction
+}
+
+/** What is known about a function from checking it once by itself, for any arguments. */
+export interface CheckedFunction {
+  /** The scope of its body. */
+  scope: Scope
+  /** How deeply its expressions are nested, those of the functions that it calls included. */
+  depth: number
+  hasErrors: boolean
+  /** Whether it contains functions that can read its arguments. */
+  hasFunctions: boolean
+  /** Whether it is used as a value somewhere, so that what it is called with is not up to itself. */
+  isPassed: boolean
+}
+
+/** A function that is part of the language, as a value. */
+export interface LanguageFunctionValue {
+  kind: 'languageFunction'
+  name: string
+  languageFunction: LanguageFunction
+}
+
+export type FunctionValue = PatchFunction | LanguageFunctionValue
+
+/**
+ * A fixed set of values with names. It only exists while compiling: what uses a member uses its value
+ * directly, so nothing of the object gets into the IR.
+ */
+export interface ObjectValue {
+  kind: 'object'
+  /**
+   * Never change once the object exists, so any number of variables can stand for the same object.
+   * Null for one that has an error.
+   */
+  members: ReadonlyMap<string, Value | null>
+  /** Whether no member has an error, those of the objects in it included. */
+  isComplete: boolean
+}
+
+/** A name in quotes. Like an object, it only exists while compiling, so comparing two gives a constant. */
+export interface SymbolValue {
+  kind: 'symbol'
+  name: string
+}
+
+/** A param with choices, which takes the place of one of its symbols. */
+export interface ChoiceValue {
+  kind: 'choice'
+  /** That of the param. */
+  name: string
+  choices: readonly string[]
+  /** Gives the number of the current choice, counted from 0. */
+  number: SimpleExpression
+}
+
+/** The choices of a param, before it is created. */
+export interface ListValue {
+  kind: 'list'
+  /** Null for one that has an error. In a function that is checked by itself, they can be unknown. */
+  items: (SymbolValue | IrExpression | null)[]
+}
+
+/**
+ * What an expression can give, and a function can take and return. Which function a value is, is
+ * always known while compiling, so that its body can be inserted.
+ */
+export type Value = IrExpression | ObjectValue | SymbolValue | ChoiceValue | ListValue | FunctionValue
+
+/** The kinds of values that cannot take the place of each other. */
+export type ValueKind = 'number' | 'object' | 'symbol' | 'list' | 'function'
+
+/** What stands for an argument of a function that is checked by itself. Each call decides which kind of value it is. */
+export interface UnknownValue {
+  /** What the function uses it as so far. Null if it does not matter yet. */
+  use: ValueKind | null
+  /** What stands for the members that the function uses. */
+  members: Map<string, IrExpression>
+}
+
+export interface Variable {
+  role: Declaration['keyword'] | 'argument' | 'function'
+  /**
+   * For a number, what reading it gives: its value if that is constant,
+   * otherwise its fixed value, param or local, or for an argument also an input or state.
+   * Null if the value has an error.
+   */
+  content: Value | Store | null
+  /** Whether its value is read, or its function is called or used as a value. */
+  isUsed: boolean
+}
+
+/** The variables of the patch, or those of one call of a function. */
+export interface Scope {
+  /** Where names are looked up that are not declared here. Null for the patch. */
+  parent: Scope | null
+  /** Null for the patch. */
+  declaration: FunctionNode | null
+  /** How messages name the function. Null for the patch, and if there is no name for it. */
+  name: string | null
+  /** Those declared so far, by name. */
+  variables: Map<string, Variable>
+  /** Every name that a statement declares, to tell one that comes too early from an unknown one. */
+  declaredNames: ReadonlySet<string>
+}
+
+/** How messages name the kinds of values. */
+export const valueNames: Record<Exclude<Value, IrExpression>['kind'] | 'number', string> = {
+  number: 'a number',
+  object: 'an object',
+  symbol: 'a symbol',
+  choice: 'a param with choices',
+  list: 'a list',
+  function: 'a function',
+  languageFunction: 'a function',
+}
+
+/** Whether a value is in the IR. That includes what stands for an unknown value, which can turn out to be something else. */
+export function isNumber(value: Value): value is IrExpression {
+  return !Object.hasOwn(valueNames, value.kind)
+}
+
+export function isFunction(content: Variable['content'] | undefined): content is FunctionValue {
+  return content?.kind === 'function' || content?.kind === 'languageFunction'
+}
+
+export function isStore(content: Variable['content'] | undefined): content is Store {
+  return content?.kind === 'zbuf' || content?.kind === 'delay' || content?.kind === 'timer'
+}
+
+export function isParam(content: Variable['content'] | undefined): boolean {
+  return content?.kind === 'param' || content?.kind === 'choice'
+}
+
+/** Whether a value has no error anywhere in it. */
+export function isComplete(value: Value | null): value is Value {
+  if (value?.kind === 'list') return !value.items.includes(null)
+  return value !== null && (value.kind !== 'object' || value.isComplete)
+}
+
+/** Lets messages about a function without a name use that of what holds it. */
+export function nameValue(value: Value, name: string): Value {
+  return value.kind === 'function' && value.name === null ? { ...value, name } : value
+}
+
+export function findLanguageFunction(name: string): LanguageFunctionValue | null {
+  const languageFunction = languageFunctions.get(name)
+  return languageFunction ? { kind: 'languageFunction', name, languageFunction } : null
+}
+
+/** Whether an argument of a function that is checked by itself can be a function, going by what is known so far. */
+export function canBeFunction(unknown: UnknownValue | undefined): boolean {
+  return unknown?.use === null || unknown?.use === 'function'
+}

@@ -1,0 +1,144 @@
+import type { IrExpression } from '../ir'
+import { describeCount } from '../language-functions'
+import type { AnyCall, Expression, FunctionNode } from '../syntax'
+import { countRequired } from './declarations'
+import {
+  isNumber,
+  valueNames,
+  type FunctionValue,
+  type ObjectValue,
+  type Store,
+  type Value,
+  type ValueKind,
+} from './values'
+
+export function describeKind(value: Value): string {
+  return valueNames[isNumber(value) ? 'number' : value.kind]
+}
+
+/** How messages name what an expression gives. Null if it has no name. */
+export function describePath(expression: Expression): string | null {
+  switch (expression.kind) {
+    case 'reference':
+      return expression.index ? null : expression.name
+    case 'call':
+      return `${expression.name}(...)`
+    case 'resultCall': {
+      const callee = describePath(expression.callee)
+      return callee && `${callee}(...)`
+    }
+    case 'member': {
+      const owner = describePath(expression.receiver)
+      return owner && `${owner}.${expression.name}`
+    }
+    default:
+      return null
+  }
+}
+
+/** How messages start that are about what an expression gives. */
+export function describeSubject(expression: Expression): string {
+  if (expression.kind === 'symbol') return `'${expression.name}'`
+  const path = describePath(expression)
+  return path ? `"${path}"` : 'This'
+}
+
+/** How messages name what is called. Null if it has no name. */
+export function describeCallee(call: AnyCall): string | null {
+  if (call.kind === 'call') return call.name
+  if (call.kind === 'resultCall') return describePath(call.callee)
+  const owner = describePath(call.receiver)
+  return owner && `${owner}.${call.method}`
+}
+
+/** How a function is called that stands for `path`, with the names of its arguments and of the options that it needs. */
+export function getCallExample(callee: FunctionValue, path: string | null): string {
+  const name = path ?? 'f'
+  if (callee.kind === 'languageFunction') return callee.languageFunction.example.replace(callee.name, () => name)
+  const { declaration } = callee
+  const args = declaration.args.slice(0, countRequired(declaration)).map((argument) => {
+    if (argument.kind === 'name') return argument.name
+    const names = argument.options.flatMap(({ name, fallback }) => (fallback ? [] : name))
+    return names.length > 0 ? `{ ${names.join(', ')} }` : '{}'
+  })
+  return `${name}(${args.join(', ')})`
+}
+
+export function describeArgumentCount(declaration: FunctionNode): string {
+  const required = countRequired(declaration)
+  const { length } = declaration.args
+  return describeCount(required) + (required < length ? `, or ${describeCount(length)} with options` : '')
+}
+
+/** What to write instead of a call of something that is not a function, for the end of a message. */
+export function getNoCallHint(kind: ValueKind | null, argumentCount: number, path: string): string {
+  if (argumentCount === 0) return `. Without the parentheses, "${path}" is its value`
+  return kind === 'number' && argumentCount === 1 ? `. To multiply, write "${path} * (...)"` : ''
+}
+
+/** How to get to a number from something else, for the end of a message. */
+export function getNumberHint(value: Exclude<Value, IrExpression | FunctionValue>, expression: Expression): string {
+  const path = describePath(expression)
+  if (value.kind === 'symbol') return `. It can only be compared, as in "${path ?? 'mode'} == '${value.name}'"`
+  if (value.kind === 'choice') return `. It can only be compared, as in "${path ?? value.name} == '${value.choices[0]}'"`
+  const example = path && value.kind === 'object' && findNumberPath(value)
+  return example ? `. Use one of its members, as in "${path}${example}"` : ''
+}
+
+/** The members that lead to a number in an object, as in ".filter.cutoff". Null if there is none at the start. */
+function findNumberPath(object: ObjectValue): string | null {
+  let path = ''
+  let value: Value | null = object
+  while (value?.kind === 'object') {
+    const members: [string, Value | null][] = [...value.members]
+    const member = members.find(([, value]) => value && isNumber(value)) ?? members.find(([, value]) => !value || value.kind === 'object')
+    if (!member) return null
+    path += `.${member[0]}`
+    value = member[1]
+  }
+  return path
+}
+
+/** The method that changes each kind of store, and how messages tell that. */
+export const writers = {
+  zbuf: { method: 'write', done: 'written', expected: 'one value', example: '1' },
+  delay: { method: 'write', done: 'written', expected: 'one value', example: '1' },
+  timer: { method: 'restart', done: 'restarted', expected: 'one value, the condition', example: 'in[0] > 0.5' },
+} as const
+
+/** How messages introduce the example of a read. */
+export const readHints = {
+  zbuf: 'Its value is',
+  delay: 'Read it at a time in samples, as in',
+  timer: 'Its time in samples is',
+} as const
+
+export function getReadExample({ kind, name }: Store): string {
+  return kind === 'delay' ? `${name}.read(100)` : `${name}.read()`
+}
+
+/** What reading a store gives as long as nothing has changed it. */
+export function getInitialValue(store: Store): number | string {
+  switch (store.kind) {
+    case 'zbuf':
+      return store.initial ?? 'its initial value'
+    case 'delay':
+      return 0
+    case 'timer':
+      return Infinity
+  }
+}
+
+export function describeMembers(names: Iterable<string>): string {
+  return describeNames(Array.from(names, (name) => `"${name}"`))
+}
+
+export function describeChoices(choices: readonly string[]): string {
+  return describeNames(choices.map((name) => `'${name}'`))
+}
+
+function describeNames(quoted: string[]): string {
+  const last = quoted.pop()
+  if (last === undefined) return 'It has none'
+  return `It has ${quoted.length > 0 ? `${quoted.join(', ')} and ` : ''}${last}`
+}

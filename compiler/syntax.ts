@@ -107,7 +107,7 @@ export interface Assignment {
 /** A call on its own, without using a value it may give. */
 export interface CallStatement {
   kind: 'callStatement'
-  call: Call | MethodCall | ResultCall
+  call: AnyCall
   span: Span
 }
 
@@ -174,6 +174,8 @@ export interface ResultCall {
   args: Expression[]
   span: Span
 }
+
+export type AnyCall = Call | MethodCall | ResultCall
 
 /** `{ name: value, ... }` */
 export interface ObjectExpression {
