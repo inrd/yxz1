@@ -1,10 +1,5 @@
 import { maxDelaySamples, type ParamInfo } from '../runtime/abi'
-import { translateBend, translateBentPosition, type Bend } from '../runtime/curve'
-import { translateExp, translateTanh } from '../runtime/exponential'
-import { translateLog } from '../runtime/logarithm'
-import { translatePow } from '../runtime/power'
-import { translateCos, translateSin } from '../runtime/sine'
-import { evaluateConstant, isFixed } from './constants'
+import { evaluateConstant } from './constants'
 import { createError, createWarning, hasErrors, type Diagnostic, type Span } from './diagnostics'
 import {
   choose,
@@ -12,15 +7,20 @@ import {
   createConstant,
   createUnary,
   type IrBinaryOperation,
-  type IrDelay,
   type IrExpression,
   type IrPatch,
-  type IrState,
-  type IrStatement,
-  type IrType,
-  type IrUnaryOperation,
   type Share,
 } from './ir'
+import {
+  curveExample,
+  curveName,
+  findCountProblem,
+  findCurveProblem,
+  languageFunctions,
+  translateLerp,
+  type LanguageFunction,
+} from './language-functions'
+import { PatchBuilder, type SimpleExpression } from './patch-builder'
 import type {
   Assignment,
   BinaryOperator,
@@ -61,68 +61,6 @@ const languageValues = new Map<string, IrExpression>([
   ['samplerate', { kind: 'sampleRate', type: 'sample' }],
 ])
 
-/** What computes a value from others. */
-interface LanguageFunction {
-  /** How many values it takes, or what checks that if it can take different numbers of them. */
-  count: 1 | 2 | 3 | CountCheck
-  example: string
-  /**
-   * Translates a call with the right number of values. One that the result uses more than once has to
-   * go through `share`. The amounts are for the values given as a `curve`, which only `segments` can have.
-   */
-  translate: (values: IrExpression[], share: Share, amounts: Amounts) => IrExpression
-}
-
-/** The amounts of the values given as a `curve`, by the index of the value. */
-type Amounts = ReadonlyMap<number, IrExpression>
-
-interface CountCheck {
-  /** How messages tell what the function takes. */
-  description: string
-  /** What is missing from a number of values. Null if nothing is. */
-  findMissing: (count: number) => string | null
-}
-
-/** How messages tell the number of values. */
-const countNames = { 1: 'one value', 2: 'two values', 3: 'three values' } as const
-
-const languageFunctions = new Map<string, LanguageFunction>([
-  ['abs', createUnaryFunction('absolute', 'abs(in[0])')],
-  ['sqrt', createUnaryFunction('squareRoot', 'sqrt(in[0])')],
-  ['floor', createUnaryFunction('floor', 'floor(in[0])')],
-  ['min', createBinaryFunction('min', 'min(in[0], 0.5)')],
-  ['max', createBinaryFunction('max', 'max(in[0], -0.5)')],
-  ['clamp', { count: 3, example: 'clamp(in[0], -0.5, 0.5)', translate: translateClamp }],
-  ['fract', { count: 1, example: 'fract(in[0])', translate: translateFract }],
-  ['wrap', { count: 3, example: 'wrap(in[0], -0.5, 0.5)', translate: translateWrap }],
-  ['lerp', { count: 3, example: 'lerp(in[0], in[1], 0.5)', translate: translateLerp }],
-  ['segments', {
-    count: {
-      description: 'a time, the first level, and a length and a level for each segment',
-      findMissing: findMissingOfSegments,
-    },
-    example: 'segments(timer.read(), 0, 100, 1, 2000, 0)',
-    translate: translateSegments,
-  }],
-  ['sin', { count: 1, example: 'sin(in[0])', translate: ([x], share) => translateSin(x!, share) }],
-  ['cos', { count: 1, example: 'cos(in[0])', translate: ([x], share) => translateCos(x!, share) }],
-  ['exp', { count: 1, example: 'exp(in[0])', translate: ([x], share) => translateExp(x!, share) }],
-  ['log', { count: 1, example: 'log(in[0])', translate: ([x], share) => translateLog(x!, share) }],
-  ['pow', { count: 2, example: 'pow(in[0], 2)', translate: ([x, y], share) => translatePow(x!, y!, share) }],
-  ['tanh', { count: 1, example: 'tanh(in[0])', translate: ([x], share) => translateTanh(x!, share) }],
-  ['msToSamples', createConversion('msToSamples(5)', (ms, rate) => combine('divide', combine('multiply', ms, rate), createConstant(1000)))],
-  ['secToSamples', createConversion('secToSamples(2)', (sec, rate) => combine('multiply', sec, rate))],
-  ['samplesToMs', createConversion('samplesToMs(100)', (samples, rate) => combine('divide', combine('multiply', samples, createConstant(1000)), rate))],
-  ['samplesToSec', createConversion('samplesToSec(100)', (samples, rate) => combine('divide', samples, rate))],
-  ['hzToSamples', createConversion('hzToSamples(440)', (hz, rate) => combine('divide', rate, hz))],
-  ['hzToPhase', createConversion('hzToPhase(440)', (hz, rate) => combine('divide', hz, rate))],
-  ['hzToRadians', createConversion('hzToRadians(440)', (hz, rate) => combine('divide', combine('multiply', createConstant(2 * Math.PI), hz), rate))],
-])
-
-/** A level with the amount that the segment before it bends by. It is no function, because it has no value of its own. */
-const curveName = 'curve'
-const curveExample = 'segments(timer.read(), 0, 100, 1, 2000, curve(0, 5))'
-
 /** What creates something when the patch starts, with an example of each. */
 const creators = new Map([
   ['createParam', 'const gain = createParam(0, 1, 0.5);'],
@@ -140,8 +78,6 @@ export const languageNames: ReadonlySet<string> = new Set([
   ...languageFunctions.keys(),
   curveName,
 ])
-
-type NumberContent = Extract<IrExpression, { kind: 'constant' | 'sampleRate' | 'fixed' | 'param' | 'local' }>
 
 /** A one-sample delay. */
 interface Zbuf {
@@ -196,7 +132,7 @@ interface Variable {
    * For a number, what reading it gives: its value if that is constant,
    * otherwise its fixed value, param or local. Null if the value has an error.
    */
-  content: NumberContent | Store | null
+  content: SimpleExpression | Store | null
 }
 
 interface CheckedPatch {
@@ -215,16 +151,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
   /** The locals of the outputs that a statement changes, by channel. The others are set directly. */
   const outputLocals = new Map<number, number>()
   const params: ParamInfo[] = []
-  const fixedValues: IrExpression[] = []
-  const locals: IrType[] = []
-  const states: IrState[] = []
-  const delays: IrDelay[] = []
-  const delayNames: string[] = []
-  /** How long the delays are together at least, each rounded up to whole samples. */
-  let delaySamples = 0
-  const body: IrStatement[] = []
-  /** What ends every sample: the states take their new values once nothing reads the old ones any more. */
-  const stateUpdates: IrStatement[] = []
+  const builder = new PatchBuilder()
   /** The variables declared so far, by name. */
   const variables = new Map<string, Variable>()
   /** Every name that is declared anywhere, to tell one that comes too early from an unknown one. */
@@ -335,8 +262,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
     if (value === null) return null
     // Flushed like what is written, so that a zbuf never holds a tiny value.
     const initial = evaluateConstant(flush({ kind: 'constant', type: 'sample', value }))!
-    const state = states.length
-    states.push({ type: 'sample', initial })
+    const state = builder.addState(initial)
     return { kind: 'zbuf', name, state, initial, isRead: false, isWritten: false }
   }
 
@@ -350,7 +276,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
     }
     const checked = checkExpression(argument)
     if (!checked) return null
-    const maximum = createFixed(checked)
+    const maximum = builder.createFixed(checked)
     if (!maximum) {
       report(
         'The maximum of a delay has to be fixed once the patch starts, so it cannot depend on inputs, params, zbufs, delays, timers or "let" variables',
@@ -364,14 +290,12 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
       report(`The maximum of a delay has to be from 1 to ${maxDelaySamples} samples, not ${constant}`, argument.span)
       return null
     }
-    delaySamples += Math.ceil(constant)
-    if (delaySamples > maxDelaySamples) {
+    builder.delaySamples += Math.ceil(constant)
+    if (builder.delaySamples > maxDelaySamples) {
       report(`The delays of a patch can be up to ${maxDelaySamples} samples long together, and with this one they are longer`, argument.span)
       return null
     }
-    const delay = delays.length
-    delays.push({ type: 'sample', maximum })
-    delayNames.push(name)
+    const delay = builder.addDelay(name, maximum)
     return { kind: 'delay', name, delay, maximum, isRead: false, isWritten: false }
   }
 
@@ -382,15 +306,14 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
       args.forEach(checkExpression)
       return null
     }
-    const time = states.length
-    const previous = time + 1
     // Infinity stands for "never", and stays the same when samples are added.
-    states.push({ type: 'sample', initial: Infinity }, { type: 'sample', initial: 0 })
+    const time = builder.addState(Infinity)
+    const previous = builder.addState(0)
     return { kind: 'timer', name, time, previous, isRead: false, isWritten: false }
   }
 
   /** Null if there was an error. */
-  function checkParam(name: string, { args, span }: Call): NumberContent | null {
+  function checkParam(name: string, { args, span }: Call): SimpleExpression | null {
     const [min, max, initial] = args
     if (!min || !max || !initial || args.length > 3) {
       report(`"createParam" takes the minimum, the maximum and the default, as in "${creators.get('createParam')}"`, span)
@@ -435,40 +358,17 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
     return value
   }
 
-  function createContent(keyword: Declaration['keyword'], value: IrExpression): NumberContent {
-    return (keyword === 'const' ? createFixed(value) : null) ?? createLocal(value)
+  function createContent(keyword: Declaration['keyword'], value: IrExpression): SimpleExpression {
+    return (keyword === 'const' ? builder.createFixed(value) : null) ?? builder.createLocal(value)
   }
 
-  /** The value without the work of computing it on every sample. Null if it is not fixed once the patch has started. */
-  function createFixed(value: IrExpression): NumberContent | null {
-    const constant = evaluateConstant(value)
-    if (constant !== null) return { kind: 'constant', type: 'sample', value: constant }
-    if (!isFixed(value)) return null
-    if (value.kind === 'sampleRate' || value.kind === 'fixed') return value
-    const fixed = fixedValues.length
-    fixedValues.push(value)
-    return { kind: 'fixed', type: 'sample', fixed }
-  }
-
-  /** Only for use within the current statement, because a variable or param is given as it is. */
   function shareValue(value: IrExpression): IrExpression {
-    const fixed = createFixed(value)
-    if (fixed) return fixed
-    const isComputed = 'operand' in value || 'left' in value || 'condition' in value || 'time' in value
-    return isComputed ? createLocal(value) : value
-  }
-
-  /** Computes a value at this point of the patch, for later use. */
-  function createLocal(value: IrExpression): NumberContent {
-    const local = locals.length
-    locals.push('sample')
-    body.push({ kind: 'setLocal', local, value })
-    return { kind: 'local', type: 'sample', local }
+    return builder.share(value)
   }
 
   function assignOutput(channel: number, value: IrExpression): void {
     const local = outputLocals.get(channel)
-    body.push(local === undefined ? { kind: 'setOutput', channel, value } : { kind: 'setLocal', local, value })
+    builder.body.push(local === undefined ? { kind: 'setOutput', channel, value } : { kind: 'setLocal', local, value })
     assignedOutputs.add(channel)
   }
 
@@ -479,12 +379,11 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
   function keepOutput(channel: number): IrExpression {
     let local = outputLocals.get(channel)
     if (local === undefined) {
-      local = locals.length
-      locals.push('sample')
+      local = builder.addLocal()
       outputLocals.set(channel, local)
-      for (const [i, statement] of body.entries()) {
+      for (const [i, statement] of builder.body.entries()) {
         if (statement.kind === 'setOutput' && statement.channel === channel) {
-          body[i] = { kind: 'setLocal', local, value: statement.value }
+          builder.body[i] = { kind: 'setLocal', local, value: statement.value }
         }
       }
     }
@@ -513,7 +412,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
         if (checkedValue && variable?.content?.kind === 'local') {
           const { content } = variable
           const newValue = operator ? combine(operations[operator], content, checkedValue) : checkedValue
-          body.push({ kind: 'setLocal', local: content.local, value: newValue })
+          builder.body.push({ kind: 'setLocal', local: content.local, value: newValue })
         }
       }
     }
@@ -652,16 +551,16 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
     if (!value) return
     // Computed here, because the variables in it can change later, but not stored until the end of the sample.
     // A condition is not flushed, because tiny values hold as well.
-    const written = createLocal(store.kind === 'timer' ? value : flush(value))
+    const written = builder.createLocal(store.kind === 'timer' ? value : flush(value))
     switch (store.kind) {
       case 'zbuf':
-        stateUpdates.push({ kind: 'setState', state: store.state, value: written })
+        builder.stateUpdates.push({ kind: 'setState', state: store.state, value: written })
         break
       case 'delay':
-        stateUpdates.push({ kind: 'writeDelay', delay: store.delay, value: written })
+        builder.stateUpdates.push({ kind: 'writeDelay', delay: store.delay, value: written })
         break
       case 'timer':
-        stateUpdates.push(
+        builder.stateUpdates.push(
           { kind: 'setState', state: store.time, value: translateTimerUpdate(store, written) },
           { kind: 'setState', state: store.previous, value: written },
         )
@@ -765,11 +664,10 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
   warnAboutUnusedVariables()
   for (let channel = 0; channel < channels.outputs; channel++) {
     const local = outputLocals.get(channel)
-    if (local !== undefined) body.push({ kind: 'setOutput', channel, value: { kind: 'local', type: 'sample', local } })
-    else if (!assignedOutputs.has(channel)) body.push({ kind: 'setOutput', channel, value: silence })
+    if (local !== undefined) builder.body.push({ kind: 'setOutput', channel, value: { kind: 'local', type: 'sample', local } })
+    else if (!assignedOutputs.has(channel)) builder.body.push({ kind: 'setOutput', channel, value: silence })
   }
-  body.push(...stateUpdates)
-  return { ir: { channels, params, fixedValues, body, locals, states, delays }, delayNames }
+  return { ir: builder.build(channels, params), delayNames: builder.delayNames }
 }
 
 function isStore(content: Variable['content'] | undefined): content is Store {
@@ -827,133 +725,6 @@ function translateDelayRead({ delay, maximum }: Delay, time: IrExpression, share
   const value = share(readAt(whole))
   const next = readAt(combine('add', whole, createConstant(1)))
   return choose(combine('equal', fraction, createConstant(0)), value, translateLerp([value, next, fraction], share))
-}
-
-function createUnaryFunction(kind: IrUnaryOperation, example: string): LanguageFunction {
-  return { count: 1, example, translate: ([operand]) => createUnary(kind, operand!) }
-}
-
-function createBinaryFunction(kind: IrBinaryOperation, example: string): LanguageFunction {
-  return { count: 2, example, translate: ([left, right]) => combine(kind, left!, right!) }
-}
-
-/** The order of the operations is that of the formula in the docs, so that writing it by hand gives the same bits. */
-function createConversion(example: string, convert: (value: IrExpression, sampleRate: IrExpression) => IrExpression): LanguageFunction {
-  return { count: 1, example, translate: ([value]) => convert(value!, { kind: 'sampleRate', type: 'sample' }) }
-}
-
-/** What a message has to tell if a function is called with the wrong number of values, otherwise null. */
-function findCountProblem(count: LanguageFunction['count'], actual: number): { expected: string; hint: string } | null {
-  if (typeof count === 'number') return actual === count ? null : { expected: countNames[count], hint: '' }
-  const missing = count.findMissing(actual)
-  return missing === null ? null : { expected: count.description, hint: `. Here, ${missing} is missing` }
-}
-
-/** With limits in the wrong order, the maximum wins. */
-function translateClamp([value, minimum, maximum]: IrExpression[]): IrExpression {
-  return combine('min', combine('max', value!, minimum!), maximum!)
-}
-
-/** What is left above the next lower whole number, also for negative values. */
-function translateFract([value]: IrExpression[], share: Share): IrExpression {
-  const shared = share(value!)
-  return combine('subtract', shared, createUnary('floor', shared))
-}
-
-/** Subtracts as many whole ranges as needed, so that a value within the range stays exactly as it is. */
-function translateWrap([value, minimum, maximum]: IrExpression[], share: Share): IrExpression {
-  const shared = share(value!)
-  const start = share(minimum!)
-  const range = share(combine('subtract', maximum!, start))
-  const position = combine('divide', combine('subtract', shared, start), range)
-  return combine('subtract', shared, combine('multiply', range, createUnary('floor', position)))
-}
-
-/** Unlike `a + (b - a) * t`, this gives exactly `b` at the end. */
-function translateLerp([a, b, t]: IrExpression[], share: Share): IrExpression {
-  const position = share(t!)
-  const rest = combine('subtract', createConstant(1), position)
-  return combine('add', combine('multiply', a!, rest), combine('multiply', b!, position))
-}
-
-function findMissingOfSegments(count: number): string | null {
-  if (count === 0) return 'the time'
-  if (count === 1) return 'the first level'
-  if (count === 2) return 'the first segment'
-  return count % 2 === 0 ? null : 'the level after the last length'
-}
-
-/** What a message has to tell if a value of `segments` cannot be a `curve`, otherwise null. */
-function findCurveProblem(index: number): string | null {
-  if (index === 1) return `The first level cannot be a "${curveName}", because no segment leads to it`
-  if (index % 2 === 1) return null
-  return `${index === 0 ? 'The time' : 'A length'} cannot be a "${curveName}", only a level can, as in "${curveExample}"`
-}
-
-/**
- * Computes every segment, and chooses the last one that has started. One without a length is never
- * chosen, because the next one starts at the same time, so its division by zero does not matter.
- * No comparison holds for NaN, so that a time of NaN reaches the first segment and gives NaN.
- */
-function translateSegments(values: IrExpression[], share: Share, amounts: Amounts): IrExpression {
-  // The curves use the lengths too.
-  const [t, first, ...rest] = amounts.size > 0 ? values.map(share) : values
-  const time = share(t!)
-  const bentPosition = amounts.size > 0 ? translateCurvePosition(time, rest, amounts, share) : null
-  let level = share(first!)
-  let start = createConstant(0)
-  let result: IrExpression | null = null
-  for (let i = 0; i < rest.length; i += 2) {
-    const end = share(combine('add', start, combine('max', rest[i]!, createConstant(0))))
-    const nextLevel = share(rest[i + 1]!)
-    const position = bentPosition && amounts.has(i + 3) ? bentPosition : translatePosition(time, start, end)
-    // Exact at the start, and everywhere if both levels are the same. The end belongs to what comes next.
-    const value = combine('add', level, combine('multiply', combine('subtract', nextLevel, level), position))
-    // Shared, so that many segments do not become a deeply nested expression.
-    result = share(
-      result
-        ? choose(combine('greaterOrEqual', time, start), value, result)
-        : choose(combine('lessThan', time, start), level, value),
-    )
-    start = end
-    level = nextLevel
-  }
-  return choose(combine('greaterOrEqual', time, start), level, result!)
-}
-
-/** How far a segment has got at a time, from 0 to 1. Relative to the rounded end, so that it stays below 1 until then. */
-function translatePosition(time: IrExpression, start: IrExpression, end: IrExpression): IrExpression {
-  return combine('divide', combine('subtract', time, start), combine('subtract', end, start))
-}
-
-interface CurvedSegment extends Bend {
-  start: IrExpression
-  end: IrExpression
-}
-
-function chooseSegment(condition: IrExpression, whenTrue: CurvedSegment, whenFalse: CurvedSegment, share: Share): CurvedSegment {
-  const pick = (key: keyof CurvedSegment) => share(choose(condition, whenTrue[key], whenFalse[key]))
-  return { start: pick('start'), end: pick('end'), exponent: pick('exponent'), divisor: pick('divisor') }
-}
-
-/**
- * The bent position within the last curved segment that has started. Bending is most of the work, so
- * the segment is chosen first, and only one position is bent, however many curves there are.
- * Takes the lengths and levels after the first level.
- */
-function translateCurvePosition(time: IrExpression, rest: IrExpression[], amounts: Amounts, share: Share): IrExpression {
-  let start = createConstant(0)
-  let chosen: CurvedSegment | null = null
-  for (let i = 0; i < rest.length; i += 2) {
-    const end = share(combine('add', start, combine('max', rest[i]!, createConstant(0))))
-    const amount = amounts.get(i + 3)
-    if (amount) {
-      const segment = { start, end, ...translateBend(amount, share) }
-      chosen = chosen ? chooseSegment(combine('greaterOrEqual', time, start), segment, chosen, share) : segment
-    }
-    start = end
-  }
-  return share(translateBentPosition(translatePosition(time, chosen!.start, chosen!.end), chosen!, share))
 }
 
 const silence: IrExpression = { kind: 'constant', type: 'sample', value: 0 }

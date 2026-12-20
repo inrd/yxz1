@@ -1,0 +1,67 @@
+import { evaluateConstant, isFixed } from './constants'
+import { type IrDelay, type IrExpression, type IrPatch, type IrState, type IrStatement, type IrType } from './ir'
+
+/** What gives a value without computing anything. */
+export type SimpleExpression = Extract<IrExpression, { kind: 'constant' | 'sampleRate' | 'fixed' | 'param' | 'local' }>
+
+/** Collects what the statements of a patch translate to. */
+export class PatchBuilder {
+  readonly fixedValues: IrExpression[] = []
+  readonly body: IrStatement[] = []
+  /** What ends every sample: the states take their new values once nothing reads the old ones any more. */
+  readonly stateUpdates: IrStatement[] = []
+  readonly locals: IrType[] = []
+  readonly states: IrState[] = []
+  readonly delays: IrDelay[] = []
+  /** In the order of the delays. */
+  readonly delayNames: string[] = []
+  /** How long the delays are together at least, each rounded up to whole samples. */
+  delaySamples = 0
+
+  /** The value without the work of computing it on every sample. Null if it is not fixed once the patch has started. */
+  createFixed(value: IrExpression): SimpleExpression | null {
+    const constant = evaluateConstant(value)
+    if (constant !== null) return { kind: 'constant', type: 'sample', value: constant }
+    if (!isFixed(value)) return null
+    if (value.kind === 'sampleRate' || value.kind === 'fixed') return value
+    const fixed = this.fixedValues.length
+    this.fixedValues.push(value)
+    return { kind: 'fixed', type: 'sample', fixed }
+  }
+
+  /** Computes a value at this point of the patch, for later use. */
+  createLocal(value: IrExpression): SimpleExpression {
+    const local = this.addLocal()
+    this.body.push({ kind: 'setLocal', local, value })
+    return { kind: 'local', type: 'sample', local }
+  }
+
+  /** Only for use within the current statement, because a variable or param is given as it is. */
+  share(value: IrExpression): IrExpression {
+    const fixed = this.createFixed(value)
+    if (fixed) return fixed
+    const isComputed = 'operand' in value || 'left' in value || 'condition' in value || 'time' in value
+    return isComputed ? this.createLocal(value) : value
+  }
+
+  /** Returns its index, and leaves it to the caller to set it. */
+  addLocal(): number {
+    return this.locals.push('sample') - 1
+  }
+
+  /** Returns its index. */
+  addState(initial: number): number {
+    return this.states.push({ type: 'sample', initial }) - 1
+  }
+
+  /** Returns its index. */
+  addDelay(name: string, maximum: IrExpression): number {
+    this.delayNames.push(name)
+    return this.delays.push({ type: 'sample', maximum }) - 1
+  }
+
+  build(channels: IrPatch['channels'], params: IrPatch['params']): IrPatch {
+    const { fixedValues, body, stateUpdates, locals, states, delays } = this
+    return { channels, params, fixedValues, body: [...body, ...stateUpdates], locals, states, delays }
+  }
+}
