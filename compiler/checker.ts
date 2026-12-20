@@ -280,6 +280,11 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
   const assumedFixed = new Set<IrExpression>()
   /** Those of the `assumedFixed` that can be anything in a call. */
   const unknowns = new Map<IrExpression, UnknownValue>()
+  /**
+   * Constants that follow from comparing symbols alone, such as whether a function was called with a
+   * certain option. As a condition, they leave out the side that is not chosen.
+   */
+  const symbolConditions = new Set<IrExpression>()
   /** What reads the variables that can be assigned again. */
   const changing = new Set<IrExpression>()
   const functionDeclarations = new Map(
@@ -675,15 +680,24 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
       changing.add(content)
       return content
     }
-    const content = builder.createFixed(value) ?? builder.createLocal(value)
-    if (isUndecided(value)) assumedFixed.add(content)
-    return content
+    return inherit(value, builder.createFixed(value) ?? builder.createLocal(value))
   }
 
   function shareValue(value: IrExpression): IrExpression {
-    const shared = builder.share(value)
-    if (isUndecided(value)) assumedFixed.add(shared)
-    return shared
+    return inherit(value, builder.share(value))
+  }
+
+  /** Passes on what is known about a value to another expression for it, which it returns. */
+  function inherit<Expression extends IrExpression>(value: IrExpression, expression: Expression): Expression {
+    if (isUndecided(value)) assumedFixed.add(expression)
+    if (symbolConditions.has(value)) symbolConditions.add(expression)
+    return expression
+  }
+
+  /** Marks what is computed from operands as a `symbolCondition` if all of them are. */
+  function combineConditions(result: IrExpression, ...operands: IrExpression[]): IrExpression {
+    if (operands.every((operand) => symbolConditions.has(operand))) symbolConditions.add(result)
+    return result
   }
 
   /** A value that stays the same until the end of the sample, whatever is assigned until then. */
@@ -799,13 +813,13 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
       case 'not': {
         const operand = checkExpression(expression.operand)
         // Also right for NaN, which holds as a condition and does not equal 0.
-        return operand && combine('equal', operand, createConstant(0))
+        return operand && combineConditions(combine('equal', operand, createConstant(0)), operand)
       }
       case 'binary': {
         if (expression.operator === '==' || expression.operator === '!=') return checkEquality(expression)
         const left = checkExpression(expression.left)
         const right = checkExpression(expression.right)
-        return left && right && { kind: operations[expression.operator], type: 'sample', left, right }
+        return left && right && combineConditions(combine(operations[expression.operator], left, right), left, right)
       }
       case 'conditional':
         return checkConditional(expression)
@@ -827,7 +841,11 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
 
   function compareSymbols(operator: BinaryOperator, a: SymbolValue | IrExpression | null, b: SymbolValue | IrExpression | null): IrExpression | null {
     if (!a || !b) return null
-    if (a.kind === 'symbol' && b.kind === 'symbol') return createConstant(Number((a.name === b.name) === (operator === '==')))
+    if (a.kind === 'symbol' && b.kind === 'symbol') {
+      const result = createConstant(Number((a.name === b.name) === (operator === '==')))
+      symbolConditions.add(result)
+      return result
+    }
     // The result of every call depends on what it passes in. Until then, any comparison with that will do.
     return combine(operations[operator], isNumber(a) ? a : createConstant(0), isNumber(b) ? b : createConstant(0))
   }
@@ -846,11 +864,13 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
   /** Null if there was an error. */
   function checkConditional({ condition, whenTrue, whenFalse }: ConditionalExpression): Value | null {
     const checkedCondition = checkExpression(condition)
-    const [a, b] = [checkValue(whenTrue), checkValue(whenFalse)]
+    const known = checkedCondition && evaluateConstant(checkedCondition)
+    const isLeftOut = checkedCondition !== null && symbolConditions.has(checkedCondition)
+    const a = isLeftOut && known === 0 ? checkLeftOut(whenTrue) : checkValue(whenTrue)
+    const b = isLeftOut && known !== 0 ? checkLeftOut(whenFalse) : checkValue(whenFalse)
     if (!checkedCondition || !a || !b) return null
     const kinds = [findKind(a), findKind(b)]
     if (!kinds.includes('number')) {
-      const known = evaluateConstant(checkedCondition)
       if (known !== null) return known !== 0 ? a : b
       if (isUndecided(checkedCondition)) return createUnknown()
       if (kinds.includes('symbol')) {
@@ -860,7 +880,18 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
     }
     const first = requireNumber(a, whenTrue)
     const second = requireNumber(b, whenFalse)
-    return first && second && choose(checkedCondition, first, second)
+    if (!first || !second) return null
+    if (isLeftOut) return known === 0 ? second : first
+    return choose(checkedCondition, first, second)
+  }
+
+  /** Finds the errors in what a patch never uses, but leaves out all that computing it would take. */
+  function checkLeftOut(expression: Expression): Value | null {
+    const outerBuilder = builder
+    builder = new PatchBuilder()
+    const value = checkValue(expression)
+    builder = outerBuilder
+    return value
   }
 
   /** What stands for a value that is not known, because a function is checked by itself. */

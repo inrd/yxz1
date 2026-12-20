@@ -67,6 +67,47 @@ describe('symbols', () => {
   })
 })
 
+describe('a condition that only compares symbols', () => {
+  const functions = `fn echo(x) { const line = createDelay(9000000); line.write(x); return line.read(5); }
+    fn smooth(x) { const z = createZbuf(); z.write((x + z.read()) / 2); return z.read(); }
+    `
+
+  /** Whether two patches are the same for the engine. */
+  const expectSame = (a: string, b: string) => {
+    expect(check(functions + a).filter((message) => message.startsWith('error'))).toEqual([])
+    expect(compile(functions + a).patch!.bytes).toEqual(compile(functions + b).patch!.bytes)
+  }
+
+  test('leaves out the side that is not chosen, with its memory', () => {
+    const source = (type: string) => `fn f(x, { type }) { return type == 'echo' ? echo(x) : type == 'smooth' ? smooth(x) : sin(x); } out[0] = f(in[0], { type: '${type}' });`
+    expectSame(source('echo'), 'fn f(x) { return echo(x); } out[0] = f(in[0]);')
+    expectSame(source('smooth'), 'fn f(x) { return smooth(x); } out[0] = f(in[0]);')
+    expectSame(source('none'), 'fn f(x) { return sin(x); } out[0] = f(in[0]);')
+  })
+
+  test('can be combined, and come from a variable, an object or a function', () => {
+    expectSame(`const m = 'a'; out[0] = !(m == 'b') && (m == 'c' || m != 'd') ? smooth(in[0]) : echo(in[0]);`, 'out[0] = smooth(in[0]);')
+    expectSame(
+      `fn f(x, isEcho) { return isEcho ? echo(x) : smooth(x); } const o = { isEcho: 'a' == 'b' }; const { isEcho } = o; out[0] = f(in[0], isEcho);`,
+      'out[0] = smooth(in[0]);',
+    )
+  })
+
+  test('is the only one that does', () => {
+    const { patch } = compile('out[0] = 1 ? sin(in[0]) : cos(in[0]);')
+    expect(patch!.bytes.length).toBeGreaterThan(compile('out[0] = sin(in[0]);').patch!.bytes.length)
+    const source = (condition: string) => compile(`out[0] = ${condition} ? sin(in[0]) : cos(in[0]);`).patch!.bytes.length
+    expect(source(`('a' == 'b' && in[0])`)).toBeGreaterThan(source(`'a' == 'b'`))
+  })
+
+  test('does not hide errors on the other side', () => {
+    expect(check(`out[0] = 'a' == 'a' ? 1 : foo;`)).toEqual(['error 1:27 [foo] Unknown name "foo"'])
+    expect(check(`fn f(o, m) { return m == 'a' ? 1 : o.x; } out[0] = f(1, 'a');`)).toEqual([
+      `error 1:52 [f(1, 'a')] This call does not fit "f". "o" is a number, so it has no member "x"`,
+    ])
+  })
+})
+
 describe('errors', () => {
   const hint = (name: string, symbol: string) => `It can only be compared, as in "${name} == '${symbol}'"`
 
