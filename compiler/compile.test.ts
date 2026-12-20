@@ -131,8 +131,24 @@ describe('a compiled patch', () => {
     ])
   })
 
+  test('computes wrap, with limits that can change, leaving values within the range as they are', () => {
+    const wrap = (x: number, min: number, max: number) => x - (max - min) * Math.floor((x - min) / (max - min))
+    expect(run('out[0] = wrap(in[0] * 3, -0.5, 0.25); out[1] = wrap(in[0] * 3, in[1] - 1, in[1] + 2); out[2] = wrap(in[0], -1.1, 1.3);')).toEqual([
+      Array.from(left, (sample) => wrap(sample * 3, -0.5, 0.25)),
+      Array.from(left, (sample, i) => wrap(sample * 3, right[i]! - 1, right[i]! + 2)),
+      Array.from(left),
+    ])
+    expect(run('out[0] = wrap(5, 1, 4); out[1] = wrap(4, 1, 4); out[2] = wrap(-0.5, 1, 4); out[3] = wrap(5, 4, 1); out[4] = wrap(1, 2, 2);')).toEqual([
+      constant(2),
+      constant(1),
+      constant(2.5),
+      constant(2),
+      constant(NaN),
+    ])
+  })
+
   test('computes a call from the variables as they are at that point', () => {
-    expect(run('let a = in[0]; a = fract(a + 1.5); out[0] = a; a = fract(a); out[1] = a;')).toEqual([
+    expect(run('let a = in[0]; a = fract(a + 1.5); out[0] = a; a = wrap(a, 0, a + 1); out[1] = a;')).toEqual([
       Array.from(left, (sample) => sample + 1.5 - Math.floor(sample + 1.5)),
       Array.from(left, (sample) => sample + 1.5 - Math.floor(sample + 1.5)),
     ])
@@ -162,6 +178,7 @@ describe('a compiled patch', () => {
     }
     for (const values of ['3, 1, 2', '0, 1, 2', '0, 2, 1', '-0, 0, 1', '0 / 0, 1, 2', '1, 0, 0 / 0']) expressions.push(`clamp(${values})`)
     for (const value of ['2.75', '-0.25', '-0', '1 / 0', '0 / 0']) expressions.push(`fract(${value})`)
+    for (const values of ['5, 1, 4', '-0, 0, 1', '5, 4, 1', '1, 2, 2', '0.1, -pi, pi']) expressions.push(`wrap(${values})`)
     for (const expression of expressions) {
       const computed = run(`out[0] = ${expression};`)
       expect(run(`const a = ${expression}; out[0] = a;`)).toEqual(computed)
@@ -610,7 +627,7 @@ describe('errors', () => {
   })
 
   test('never throw, whatever the source', () => {
-    const pieces = ['out', 'in', '[', ']', '0', '31', '1e999', '=', '*', '+', '-', '/', '(', ')', ',', 'let', 'const', 'a', 'pi', 'samplerate', 'createParam', 'createParam(0, 1, 0)', 'createZbuf', 'createZbuf()', 'createZbuf(1)', 'abs', 'abs(', 'floor(1.5)', 'min(', 'max(1, 2)', 'clamp(', 'clamp(1, 2, 3)', 'fract(', '.', 'a.read()', 'a.write(', ';', '\n', '//', '\ud800', '🎵', ' ']
+    const pieces = ['out', 'in', '[', ']', '0', '31', '1e999', '=', '*', '+', '-', '/', '(', ')', ',', 'let', 'const', 'a', 'pi', 'samplerate', 'createParam', 'createParam(0, 1, 0)', 'createZbuf', 'createZbuf()', 'createZbuf(1)', 'abs', 'abs(', 'floor(1.5)', 'min(', 'max(1, 2)', 'clamp(', 'clamp(1, 2, 3)', 'fract(', 'wrap(', '.', 'a.read()', 'a.write(', ';', '\n', '//', '\ud800', '🎵', ' ']
     let seed = 1
     for (let i = 0; i < 20000; i++) {
       let source = ''

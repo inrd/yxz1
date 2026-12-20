@@ -200,6 +200,23 @@ out[0] = clamp(in[0], -limit, limit);
 - If `minimum` is above `maximum`, the result is `maximum`.
 - NaN is passed on as by [`min`](#min), also from the limits.
 
+### `wrap`
+
+`wrap(x, minimum, maximum)`
+
+The value `x`, brought into the range from `minimum` up to `maximum` by adding or subtracting the length of the range as often as needed. What leaves the range at one end comes back in at the other.
+
+```c
+// Peaks that go beyond the range continue from its other end.
+const drive = createParam(1, 10, 2);
+out[0] = wrap(in[0] * drive, -0.5, 0.5);
+```
+
+- `maximum` itself becomes `minimum`: `wrap(4, 1, 4)` is `1`.
+- A value within the range stays as it is. One that is moved can end up past an end of the range by a rounding error.
+- `wrap(x, 0, 1)` is the same as [`fract(x)`](#fract).
+- The limits can be different for every sample. If they are equal, the result is NaN, which [mutes the sound](guide.md#loud-output) if it reaches an output.
+
 ## Creators
 
 Names that start with `create` stand for what happens once, when the patch starts, and not on every sample. They can only be the whole value of a `const` or `let`, not a part of an expression. What they create cannot be assigned again, not even if it is declared with `let`.

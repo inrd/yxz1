@@ -42,6 +42,7 @@ const languageFunctions = new Map<string, LanguageFunction>([
   ['max', createBinaryFunction('max', 'max(in[0], -0.5)')],
   ['clamp', { count: 3, example: 'clamp(in[0], -0.5, 0.5)', translate: translateClamp }],
   ['fract', { count: 1, example: 'fract(in[0])', translate: translateFract }],
+  ['wrap', { count: 3, example: 'wrap(in[0], -0.5, 0.5)', translate: translateWrap }],
 ])
 
 /** What creates something when the patch starts, with an example of each. */
@@ -506,6 +507,15 @@ function translateClamp([value, minimum, maximum]: IrExpression[]): IrExpression
 function translateFract([value]: IrExpression[], share: Share): IrExpression {
   const shared = share(value!)
   return combine('subtract', shared, { kind: 'floor', type: 'sample', operand: shared })
+}
+
+/** Subtracts as many whole ranges as needed, so that a value within the range stays exactly as it is. */
+function translateWrap([value, minimum, maximum]: IrExpression[], share: Share): IrExpression {
+  const shared = share(value!)
+  const start = share(minimum!)
+  const range = share(combine('subtract', maximum!, start))
+  const position = combine('divide', combine('subtract', shared, start), range)
+  return combine('subtract', shared, combine('multiply', range, { kind: 'floor', type: 'sample', operand: position }))
 }
 
 function combine(kind: IrBinaryOperation, left: IrExpression, right: IrExpression): IrExpression {
