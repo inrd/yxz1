@@ -4,8 +4,8 @@ import language, { headings as languageHeadings } from '../docs/language.md'
 import recipes, { headings as recipeHeadings } from '../docs/recipes.md'
 import reference, { headings as referenceHeadings } from '../docs/reference.md'
 import { setUpDocContents, type DocContents } from './doc-contents'
+import { docIndex } from './doc-data'
 import type { DocHeading } from './doc-heading'
-import { createDocIndex } from './doc-index'
 import { setUpIndexPage } from './doc-index-page'
 import { getEntryId } from './doc-lookup'
 import { addOpenButtons } from './doc-recipes'
@@ -39,7 +39,7 @@ interface Place {
  */
 export function setUpDocPanel(element: HTMLElement, onOpenRecipe: (name: string, code: string) => void): DocPanel {
   const indexPage = createPage('Index')
-  const index = setUpIndexPage(indexPage.content, createDocIndex(referenceHeadings, [languageHeadings, recipeHeadings, appHeadings]))
+  const index = setUpIndexPage(indexPage.content, docIndex)
   const recipePage = createTextPage('Recipes', recipes, recipeHeadings)
   addOpenButtons(recipePage.scroller, onOpenRecipe)
   const pages: DocPage[] = [
