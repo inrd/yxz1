@@ -670,23 +670,28 @@ out[0] = in[0] * env;
 
 ### Starting from the current level
 
-If a trigger comes while an envelope is still above 0, a shape that starts at 0 jumps down, which can be heard as a click. The gate above does this at a high `rate`. Here, the shape starts from the level reached so far instead:
+If a trigger comes while an envelope is still above 0, a shape that starts at 0 jumps down, which can be heard as a click. The gate above does this at a high `rate`. This [function](#your-own-functions) starts the shape from the level reached so far instead:
 
 ```c
-// The decay is longer than the time between two triggers.
+fn envelope(trigger, attackMs, decayMs) {
+  const timer = createTimer();
+  timer.restart(trigger);
+
+  const last = createZbuf();
+  const start = createZbuf();
+  const from = timer.read() == 0 ? last.read() : start.read();
+  start.write(from);
+
+  const env = segments(timer.read(), from, msToSamples(attackMs), 1, msToSamples(decayMs), 0);
+  last.write(env);
+  return env;
+}
+
 const clock = createZbuf();
 clock.write(fract(clock.read() + hzToPhase(4)));
-const timer = createTimer();
-timer.restart(clock.read() < 0.5);
 
-const last = createZbuf();
-const start = createZbuf();
-const from = timer.read() == 0 ? last.read() : start.read();
-start.write(from);
-
-const env = segments(timer.read(), from, msToSamples(20), 1, msToSamples(600), 0);
-last.write(env);
-out[0] = in[0] * env;
+// The decay is longer than the time between two triggers.
+out[0] = in[0] * envelope(clock.read() < 0.5, 20, 600);
 ```
 
 `last` holds the envelope of the previous sample. Right after a trigger, `from` takes that level, and `start` keeps it until the next trigger.
