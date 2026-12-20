@@ -92,6 +92,35 @@ out[1] = (abs(in[0]) > 0.5) + (abs(in[1]) > 0.5);
 
 `==` holds for exactly equal values only, and computed ones are often off by a tiny amount: `0.1 + 0.2 == 0.3` gives 0. NaN is not equal to anything, not even to itself, so every comparison with it gives 0, except for `!=`, which gives 1. `-0` and `0` are equal.
 
+### Choosing between two values
+
+`condition ? a : b` gives `a` if the condition holds, and `b` if not:
+
+```c
+// A square wave with adjustable width.
+const frequency = createParam(20, 2000, 220);
+const width = createParam(0.05, 0.95, 0.5);
+const phase = createZbuf();
+phase.write(fract(phase.read() + frequency / samplerate));
+out[0] = (phase.read() < width ? 1 : -1) * 0.2;
+```
+
+`?` and `:` come after all other operators, so the parentheses are necessary here too. Without them, only `-1` would be multiplied by 0.2. Several conditions in a row need none, and the first one that holds decides:
+
+```c
+// Only three levels are left of the input.
+out[0] = in[0] > 0.3 ? 0.5 : in[0] < -0.3 ? -0.5 : 0;
+```
+
+The condition can be any value, not just a comparison. 0 and `-0` mean that it does not hold, and everything else, even NaN, that it does.
+
+Both values are always computed, so choosing the simpler one saves no time. The other one has no effect on the result, even if it is an infinity or NaN. This makes it safe to exclude a division by zero:
+
+```c
+const amount = createParam(0, 10, 1);
+out[0] = in[0] * (amount == 0 ? 1 : sin(amount) / amount);
+```
+
 ## Functions
 
 A function computes a value from those in its parentheses. [`abs`](reference.md#abs), [`sqrt`](reference.md#sqrt), [`floor`](reference.md#floor), [`fract`](reference.md#fract), [`sin`](reference.md#sin) and [`cos`](reference.md#cos) take one value, [`min`](reference.md#min) and [`max`](reference.md#max) two and [`clamp`](reference.md#clamp), [`wrap`](reference.md#wrap) and [`lerp`](reference.md#lerp) three, separated by commas. A call is a value itself, so it can be a part of an expression, or stand inside another call:

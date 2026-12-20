@@ -71,6 +71,47 @@ test('translates comparisons, and evaluates constant ones', () => {
   ])
 })
 
+test('translates a conditional, and evaluates a constant one', () => {
+  const { ir, diagnostics } = checkSource('const a = 2 > 1 ? 0 : 5; out[a] = fract(in[0] ? 1 : a);')
+  const local = { kind: 'local', type: 'sample', local: 0 } as const
+  expect(diagnostics).toEqual([])
+  expect(ir.body).toEqual([
+    // Computed once, although `fract` uses it twice.
+    {
+      kind: 'setLocal',
+      local: 0,
+      value: {
+        kind: 'select',
+        type: 'sample',
+        condition: { kind: 'input', type: 'sample', channel: 0 },
+        whenTrue: { kind: 'constant', type: 'sample', value: 1 },
+        whenFalse: { kind: 'constant', type: 'sample', value: 0 },
+      },
+    },
+    {
+      kind: 'setOutput',
+      channel: 0,
+      value: {
+        kind: 'subtract',
+        type: 'sample',
+        left: local,
+        right: { kind: 'floor', type: 'sample', operand: local },
+      },
+    },
+  ])
+})
+
+test('reports errors in every part of a conditional, and one that is not constant as a channel', () => {
+  expect(checkSource('out[0] = a ? b : c;').diagnostics).toEqual([
+    'error 1:10 [a] Unknown name "a"',
+    'error 1:14 [b] Unknown name "b"',
+    'error 1:18 [c] Unknown name "c"',
+  ])
+  expect(checkSource('out[1 ? 0 : in[0]] = 1;').diagnostics).toEqual([
+    'error 1:5 [1 ? 0 : in[0]] A channel has to be constant, so it cannot depend on inputs, params, zbufs, "samplerate" or "let" variables',
+  ])
+})
+
 test('replaces constants by their value', () => {
   const { ir, diagnostics } = checkSource('const a = 2; const b = -a / (a - 2); out[0] = in[0] * b;')
   expect(diagnostics).toEqual([])

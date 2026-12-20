@@ -25,6 +25,7 @@ test.each([
   ['out[0] = in[1] * pi;', ['language out', 'number 0', 'language in', 'number 1', 'language pi']],
   ['a = 1; // let b = 2;\nb = 3;', ['number 1', 'comment // let b = 2;', 'number 3']],
   ['letter = input / constant;', []],
+  ['a = b?.5:1e-3 ? pi : in[1];', ['number .5', 'number 1e-3', 'language pi', 'language in', 'number 1']],
   ['a = in[0]<=.5 != 1>=b;', ['language in', 'number 0', 'number .5', 'number 1']],
   // Not numbers to the compiler either.
   ['a = 1.2.3 + 4x;', []],

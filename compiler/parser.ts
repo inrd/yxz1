@@ -121,9 +121,23 @@ class Parser {
   }
 
   private parseExpression(): Expression {
-    const expression = this.parseOperation()
+    const expression = this.parseConditional()
     this.rejectEqualsSign()
     return expression
+  }
+
+  /** An operation, and if a question mark follows, the two values that it chooses from. */
+  private parseConditional(): Expression {
+    const start = this.current.span
+    const condition = this.parseOperation()
+    if (!this.isSymbol('?')) return condition
+    this.advanceOperator()
+    const whenTrue = this.parseExpression()
+    if (!this.isSymbol(':')) this.failExpected('":" and a second value after "?"')
+    this.advance()
+    // Takes any further conditional with it, which groups them from the right.
+    const whenFalse = this.parseConditional()
+    return { kind: 'conditional', condition, whenTrue, whenFalse, span: this.spanFrom(start) }
   }
 
   /** Stops at the first operator below the minimum precedence, and leaves it to the caller. */
@@ -243,7 +257,7 @@ class Parser {
     if (!this.isSymbol('[')) return { kind: 'reference', name, index: null, span }
     this.advanceOperator()
     // Not a whole expression, because an equals sign after it rather means that the bracket is missing.
-    const index = this.parseOperation()
+    const index = this.parseConditional()
     this.expectSymbol(']')
     return { kind: 'reference', name, index, span: this.spanFrom(span) }
   }

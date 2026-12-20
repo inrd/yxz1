@@ -11,6 +11,13 @@ const operation = (kind: IrBinaryOperation, left: IrExpression, right: IrExpress
   left,
   right,
 })
+const select = (condition: IrExpression, whenTrue: IrExpression, whenFalse: IrExpression): IrExpression => ({
+  kind: 'select',
+  type: 'sample',
+  condition,
+  whenTrue,
+  whenFalse,
+})
 
 test.each([
   ['add', 0.1, 0.2, 0.30000000000000004],
@@ -73,6 +80,18 @@ test.each([
   expect(evaluateConstant(unary(kind, constant(operand)))).toBe(result)
 })
 
+test.each([
+  [1, 2],
+  [0, 3],
+  [-0, 3],
+  [-0.5, 2],
+  [5e-324, 2],
+  [Infinity, 2],
+  [NaN, 2],
+])('selects by the condition %d', (condition, result) => {
+  expect(evaluateConstant(select(constant(condition), constant(2), constant(3)))).toBe(result)
+})
+
 test('flushes tiny values only', () => {
   const flush = (value: number) => evaluateConstant({ kind: 'flush', type: 'sample', operand: constant(value) })
   expect([1e-31, -1e-31, 1e-30, -1e-30, 2, Infinity, NaN].map(flush)).toEqual([0, 0, 1e-30, -1e-30, 2, Infinity, NaN])
@@ -95,4 +114,7 @@ test.each<IrExpression>([
   expect(evaluateConstant(unary('floor', expression))).toBeNull()
   expect(evaluateConstant(operation('multiply', constant(0), expression))).toBeNull()
   expect(evaluateConstant(operation('add', expression, constant(0)))).toBeNull()
+  expect(evaluateConstant(select(expression, constant(1), constant(1)))).toBeNull()
+  expect(evaluateConstant(select(constant(1), constant(1), expression))).toBeNull()
+  expect(evaluateConstant(select(constant(0), expression, constant(1)))).toBeNull()
 })

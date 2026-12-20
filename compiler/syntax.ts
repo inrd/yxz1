@@ -33,7 +33,14 @@ export interface CallStatement {
   span: Span
 }
 
-export type Expression = NumberLiteral | Reference | Call | MethodCall | NegateExpression | BinaryExpression
+export type Expression =
+  | NumberLiteral
+  | Reference
+  | Call
+  | MethodCall
+  | NegateExpression
+  | BinaryExpression
+  | ConditionalExpression
 
 export interface NumberLiteral {
   kind: 'number'
@@ -82,5 +89,14 @@ export interface BinaryExpression {
   operator: BinaryOperator
   left: Expression
   right: Expression
+  span: Span
+}
+
+/** `condition ? whenTrue : whenFalse` */
+export interface ConditionalExpression {
+  kind: 'conditional'
+  condition: Expression
+  whenTrue: Expression
+  whenFalse: Expression
   span: Span
 }

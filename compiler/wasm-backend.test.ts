@@ -20,6 +20,16 @@ const unary = (kind: IrUnaryOperation, operand: IrExpression): IrExpression => (
 
 const flush = (operand: IrExpression): IrExpression => ({ kind: 'flush', type: 'sample', operand })
 
+const select = (condition: IrExpression, whenTrue: IrExpression, whenFalse: IrExpression): IrExpression => ({
+  kind: 'select',
+  type: 'sample',
+  condition,
+  whenTrue,
+  whenFalse,
+})
+
+const comparisons = ['equal', 'notEqual', 'lessThan', 'lessOrEqual', 'greaterThan', 'greaterOrEqual'] as const
+
 /** Where operations are easy to get wrong. */
 const specialValues = [0, -0, 0.5, -0.5, 1.5, -1.5, 2, 5e-324, -5e-324, 1e300, Infinity, -Infinity, NaN]
 
@@ -67,6 +77,22 @@ const patches = {
   lessOrEqual: createBinaryPatch('lessOrEqual'),
   greaterThan: createBinaryPatch('greaterThan'),
   greaterOrEqual: createBinaryPatch('greaterOrEqual'),
+  selectByNumber: createPatch(2, [
+    ...[input(0), ...specialValues.map(constant)].map((condition) => select(condition, input(1), constant(3))),
+    select(input(0), constant(NaN), constant(-0)),
+    select(constant(0), constant(NaN), constant(-0)),
+  ]),
+  selectByComparison: createPatch(2, [
+    ...comparisons.map((kind) => select(operation(kind, input(0), input(1)), input(0), constant(-0))),
+    ...comparisons.map((kind) => select(operation(kind, constant(NaN), constant(NaN)), constant(1), constant(2))),
+    // A comparison of comparisons, and conditionals in every part.
+    select(operation('equal', operation('lessThan', input(0), input(1)), constant(0)), constant(1), constant(2)),
+    select(
+      select(operation('lessThan', input(0), constant(0)), input(1), constant(0)),
+      select(input(1), constant(1), constant(2)),
+      flush(select(operation('greaterThan', input(1), constant(0)), input(0), constant(1e-31))),
+    ),
+  ]),
   flush: createPatch(1, [
     flush(input(0)),
     ...[1e-31, -1e-31, -0, 5e-324, 1e-30, -1e-30, 9.99e-31, Infinity, -Infinity, NaN].map((value) => flush(constant(value))),
@@ -163,6 +189,11 @@ describe.each(Object.entries(patches))('%s patch', (_, patch) => {
           return evaluate(expression.left, i) > evaluate(expression.right, i) ? 1 : 0
         case 'greaterOrEqual':
           return evaluate(expression.left, i) >= evaluate(expression.right, i) ? 1 : 0
+        case 'select': {
+          const condition = evaluate(expression.condition, i)
+          const isTrue = Number.isNaN(condition) || Math.abs(condition) > 0
+          return evaluate(isTrue ? expression.whenTrue : expression.whenFalse, i)
+        }
       }
     }
     const instance = new WasmPatch(

@@ -222,10 +222,36 @@ function generateExpression(expression: IrExpression, globals: Globals, code: nu
     case 'lessOrEqual':
     case 'greaterThan':
     case 'greaterOrEqual':
+      generateCondition(expression, globals, code)
+      code.push(type.convertComparison)
+      break
+    case 'select':
+      generateExpression(expression.whenTrue, globals, code)
+      generateExpression(expression.whenFalse, globals, code)
+      generateCondition(expression.condition, globals, code)
+      code.push(opcode.select)
+      break
+  }
+}
+
+/** Gives an i32 that is not 0 if the expression is not 0. For a comparison, it is 1 or 0. */
+function generateCondition(expression: IrExpression, globals: Globals, code: number[]): void {
+  switch (expression.kind) {
+    case 'equal':
+    case 'notEqual':
+    case 'lessThan':
+    case 'lessOrEqual':
+    case 'greaterThan':
+    case 'greaterOrEqual':
       generateExpression(expression.left, globals, code)
       generateExpression(expression.right, globals, code)
-      code.push(types[expression.left.type][expression.kind], type.convertComparison)
+      code.push(types[expression.left.type][expression.kind])
       break
+    default: {
+      const type = types[expression.type]
+      generateExpression(expression, globals, code)
+      code.push(...type.encodeConstant(0), type.notEqual)
+    }
   }
 }
 

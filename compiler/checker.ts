@@ -297,7 +297,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): IrPatch {
   function shareValue(value: IrExpression): IrExpression {
     const constant = evaluateConstant(value)
     if (constant !== null) return { kind: 'constant', type: 'sample', value: constant }
-    const isComputed = 'operand' in value || 'left' in value
+    const isComputed = 'operand' in value || 'left' in value || 'condition' in value
     return isComputed ? createLocal(value) : value
   }
 
@@ -353,6 +353,12 @@ export function check(program: Program, diagnostics: Diagnostic[]): IrPatch {
         const left = checkExpression(expression.left)
         const right = checkExpression(expression.right)
         return left && right && { kind: operations[expression.operator], type: 'sample', left, right }
+      }
+      case 'conditional': {
+        const condition = checkExpression(expression.condition)
+        const whenTrue = checkExpression(expression.whenTrue)
+        const whenFalse = checkExpression(expression.whenFalse)
+        return condition && whenTrue && whenFalse && { kind: 'select', type: 'sample', condition, whenTrue, whenFalse }
       }
     }
   }

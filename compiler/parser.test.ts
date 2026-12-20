@@ -26,6 +26,8 @@ function show(expression: Expression): string {
       return `(-${show(expression.operand)})`
     case 'binary':
       return `(${show(expression.left)} ${expression.operator} ${show(expression.right)})`
+    case 'conditional':
+      return `(${show(expression.condition)} ? ${show(expression.whenTrue)} : ${show(expression.whenFalse)})`
   }
 }
 
@@ -117,6 +119,14 @@ test.each([
   ['b != c < 2', '(b != (c < 2))'],
   ['b < c != 2', '((b < c) != 2)'],
   ['1 + (b > c) * 2', '(1 + ((b > c) * 2))'],
+  ['b ? c : d', '(b ? c : d)'],
+  ['b ? c : d ? e : f', '(b ? c : (d ? e : f))'],
+  ['b ? c ? d : e : f', '(b ? (c ? d : e) : f)'],
+  ['(b ? c : d) ? e : f', '((b ? c : d) ? e : f)'],
+  ['b == c ? d + 1 : -e < 2', '((b == c) ? (d + 1) : ((-e) < 2))'],
+  ['1 + b ? c : d * 2', '((1 + b) ? c : (d * 2))'],
+  ['1 + (b ? c : d) * 2', '(1 + ((b ? c : d) * 2))'],
+  ['f(b ? 1 : 2, c) + in[b ? 0 : 1]', '(f((b ? 1 : 2), c) + in[(b ? 0 : 1)])'],
   ['(b < c) < d', '((b < c) < d)'],
   ['b < (c < d)', '(b < (c < d))'],
   ['(b == c) == (d != e)', '((b == c) == (d != e))'],
@@ -138,6 +148,19 @@ test('includes parentheses in the spans around them', () => {
     '-(b)',
     'b',
   ])
+})
+
+test('gives a conditional the span of all its parts', () => {
+  const source = 'a = 1 + ((b) ? 2 : (c) ) ;'
+  const value = valueOf(parseSource(source).program.statements[0])
+  if (value.kind !== 'binary') throw new Error('Unexpected tree')
+  expect(value.right).toEqual({
+    kind: 'conditional',
+    condition: { kind: 'reference', name: 'b', index: null, span: { start: 10, end: 11 } },
+    whenTrue: { kind: 'number', value: 2, span: { start: 15, end: 16 } },
+    whenFalse: { kind: 'reference', name: 'c', index: null, span: { start: 20, end: 21 } },
+    span: { start: 9, end: 22 },
+  })
 })
 
 test('includes the name and the parentheses in the span of a call', () => {
@@ -246,6 +269,20 @@ describe('errors', () => {
     ['let f(1) = 2;', 'error 1:6 [(] Expected "=", found "("'],
     ['1 = 2;', 'error 1:1 [1] Expected a statement, found "1"'],
     [';', 'error 1:1 [;] Expected a statement, found ";"'],
+    ['a = b ? 1;', 'error 1:10 [;] Expected ":" and a second value after "?", found ";"'],
+    ['a = b ? 1 2;', 'error 1:11 [2] Expected ":" and a second value after "?", found "2"'],
+    ['a = (b ? 1) + 2;', 'error 1:11 [)] Expected ":" and a second value after "?", found ")"'],
+    ['a = b ? c ? 1 : 2;', 'error 1:18 [;] Expected ":" and a second value after "?", found ";"'],
+    ['a = b ? : 1;', 'error 1:9 [:] Expected a value, found ":"'],
+    ['a = b ? 1 :;', 'error 1:12 [;] Expected a value, found ";"'],
+    ['a = ? 1 : 2;', 'error 1:5 [?] Expected a value, found "?"'],
+    ['a = b : 1;', 'error 1:6 [] Expected ";" at the end of the statement'],
+    ['b ? 1 : 2;', 'error 1:3 [?] Expected "=", found "?"'],
+    ['a = b = c ? 1 : 2;', 'error 1:7 [=] "=" can only assign at the start of a statement. To compare, write "=="'],
+    ['a = b ? c = 1 : 2;', 'error 1:11 [=] "=" can only assign at the start of a statement. To compare, write "=="'],
+    ['a = b ? 1 : c = 2;', 'error 1:15 [=] "=" can only assign at the start of a statement. To compare, write "=="'],
+    ['a = b => c ? 1 : 2;', 'error 1:7 [=>] Unknown operator "=>". Write ">=" instead'],
+    ['out[b ? 0 : 1 = 1;', 'error 1:15 [=] Expected "]", found "="'],
     ['a = b <;', 'error 1:8 [;] Expected a value, found ";"'],
     ['a = < b;', 'error 1:5 [<] Expected a value, found "<"'],
     ['a = b < = c;', 'error 1:9 [=] Expected a value, found "="'],
@@ -305,6 +342,8 @@ describe('errors', () => {
     ['brackets', 'in[', 3007, '['],
     ['calls', 'f(', 2006, '('],
     ['method calls', 'a.f(', 4008, '('],
+    ['conditionals before the colon', '1?', 2006, '?'],
+    ['conditionals after the colon', '1?1:', 4006, '?'],
   ])('limit the nesting of %s', (_, opening, column, found) => {
     expect(parseSource(`a = ${opening.repeat(100000)}`).errors).toEqual([
       `error 1:${column} [${found}] Statement has more than 1000 operators, parentheses and brackets`,

@@ -55,6 +55,11 @@ export type IrExpression =
   | { kind: 'flush'; type: IrType; operand: IrExpression }
   | { kind: IrUnaryOperation; type: IrType; operand: IrExpression }
   | { kind: IrBinaryOperation; type: IrType; left: IrExpression; right: IrExpression }
+  /**
+   * `whenFalse` if the condition is 0 or -0, otherwise `whenTrue`, also for NaN. Nothing
+   * in an expression has side effects, so a backend is free to compute both.
+   */
+  | { kind: 'select'; type: IrType; condition: IrExpression; whenTrue: IrExpression; whenFalse: IrExpression }
 
 /** All exact or correctly rounded, so that every backend gives the same result. NaN gives NaN. */
 export type IrUnaryOperation =

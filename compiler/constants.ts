@@ -42,6 +42,13 @@ export function evaluateConstant(expression: IrExpression): number | null {
       if (left === null || right === null) return null
       return binaryOperations[expression.kind](left, right)
     }
+    case 'select': {
+      const condition = evaluateConstant(expression.condition)
+      const whenTrue = evaluateConstant(expression.whenTrue)
+      const whenFalse = evaluateConstant(expression.whenFalse)
+      if (condition === null || whenTrue === null || whenFalse === null) return null
+      return condition !== 0 ? whenTrue : whenFalse
+    }
   }
 }
 

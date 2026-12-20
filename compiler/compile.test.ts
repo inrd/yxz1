@@ -289,6 +289,31 @@ describe('a compiled patch', () => {
     expect(compare('2', '-1 / 0')).toEqual([0, 0, 1, 1, 0, 1])
   })
 
+  test('chooses between two values', () => {
+    expect(run('out[0] = in[0] < in[1] ? in[0] : in[1] * 2; out[1] = in[0] > 0.5 ? 1 : in[0] < -0.5 ? -1 : 0; out[2] = (in[0] > 0 ? 1 : 2) * 3;')).toEqual([
+      Array.from(left, (sample, i) => (sample < right[i]! ? sample : right[i]! * 2)),
+      Array.from(left, (sample) => (sample > 0.5 ? 1 : sample < -0.5 ? -1 : 0)),
+      Array.from(left, (sample) => (sample > 0 ? 3 : 6)),
+    ])
+  })
+
+  test('takes every number but 0 and -0 as true, constant or not', () => {
+    const choose = (condition: string) => {
+      const [computed, constant] = run(`let x = ${condition}; out[0] = x ? 1 : 2; const c = ${condition} ? 1 : 2; out[1] = c;`)
+      expect(constant).toEqual(computed!)
+      return computed![0]
+    }
+    expect(['1', '-0.5', '5e-324', '1 / 0', '0 / 0'].map(choose)).toEqual([1, 1, 1, 1, 1])
+    expect(['0', '-0', '1 < 0', '0 * -1'].map(choose)).toEqual([2, 2, 2, 2])
+  })
+
+  test('keeps the value that is not chosen out of the result', () => {
+    const [safe, rest] = run('let x = floor(in[0]) + 1; out[0] = x == 0 ? 0.5 : 1 / x; out[1] = x != 0 ? -0 : 0 / 0 * x;')
+    expect(safe).toEqual(Array.from(left, (sample) => (sample < 0 ? 0.5 : 1)))
+    expect(rest!.filter((_, i) => left[i]! >= 0).every((sample) => Object.is(sample, -0))).toBe(true)
+    expect(run('out[0] = in[0] < 2 ? in[0] : 0 / 0; out[1] = in[0] < 2 ? in[0] : 1 / 0;')).toEqual([Array.from(left), Array.from(left)])
+  })
+
   test('computes a call from the variables as they are at that point', () => {
     expect(run('let a = in[0]; a = fract(a + 1.5); out[0] = a; a = wrap(a, 0, a + 1); a = lerp(a, 0, a); out[1] = a;')).toEqual([
       Array.from(left, (sample) => sample + 1.5 - Math.floor(sample + 1.5)),
@@ -328,6 +353,7 @@ describe('a compiled patch', () => {
     for (const operator of ['<', '<=', '>', '>=', '==', '!=']) {
       for (const [a, b] of [['1', '2'], ['2', '1'], ['-0', '0'], ['0 / 0', '0 / 0'], ['0.1 + 0.2', '0.3']]) expressions.push(`${a} ${operator} ${b}`)
     }
+    for (const condition of ['1', '0', '-0', '0 / 0', '1 < 2']) expressions.push(`${condition} ? -0 : 0 / 0`, `${condition} ? 1 / 0 : 0.1 * 3`)
     for (const expression of expressions) {
       const computed = run(`out[0] = ${expression};`)
       expect(run(`const a = ${expression}; out[0] = a;`)).toEqual(computed)
@@ -383,6 +409,8 @@ describe('a compiled patch', () => {
     expect(run(`out[0] = ${'-'.repeat(999)}1;`)).toEqual([constant(-1)])
     expect(run(`const a = ${'-('.repeat(500)}1${')'.repeat(500)}; out[a] = a;`)).toEqual([silence, constant(1)])
     expect(run(`out[${'('.repeat(999)}0${')'.repeat(999)}] = 1;`)).toEqual([constant(1)])
+    expect(run(`out[0] = ${'0?1:'.repeat(999)}2;`)).toEqual([constant(2)])
+    expect(run(`out[0] = ${'1?'.repeat(999)}2${':1'.repeat(999)};`)).toEqual([constant(2)])
     expect(run(`out[0] = ${'1+('.repeat(499)}1${')'.repeat(499)};`)).toEqual([constant(500)])
   })
 
@@ -723,6 +751,23 @@ test('a triangle oscillator with clipped peaks gives what a direct computation d
   expect([Math.min(...expected), Math.max(...expected)]).toEqual([-0.15, 0.15])
 })
 
+test('a square wave has the width it is given', () => {
+  const source = `
+    const frequency = createParam(20, 2000, 220);
+    const width = createParam(0.05, 0.95, 0.5);
+    const phase = createZbuf();
+    phase.write(fract(phase.read() + frequency / samplerate));
+    out[0] = (phase.read() < width ? 1 : -1) * 0.2;`
+  let phase = 0
+  const expected = Array.from({ length: blockSize }, () => {
+    const sample = (phase < 0.5 ? 1 : -1) * 0.2
+    phase = (phase + 220 / 8000) % 1
+    return sample
+  })
+  expect(run(source, 8000)).toEqual([expected])
+  expect(new Set(expected)).toEqual(new Set([0.2, -0.2]))
+})
+
 test('a gate passes what is above its threshold', () => {
   const source = `
     const threshold = createParam(0, 1, 0.1);
@@ -775,7 +820,7 @@ describe('isSamePatch', () => {
 
 describe('errors', () => {
   test.each([
-    ['out[0] = in[0] ? 1', ['error 1:16 [?] Unexpected character "?"']],
+    ['out[0] = in[0] # 1', ['error 1:16 [#] Unexpected character "#"']],
     ['out[0] = gain', ['error 1:14 [] Expected ";" at the end of the statement']],
     ['out[0] = 1;\nout[1] = gain;', ['error 2:10 [gain] Unknown name "gain"']],
   ])('%j gives no patch and only the errors of the first stage with any', (source, errors) => {
@@ -793,7 +838,7 @@ describe('errors', () => {
   })
 
   test('never throw, whatever the source', () => {
-    const pieces = ['out', 'in', '[', ']', '0', '31', '1e999', '=', '*', '+', '-', '/', '<', '<=', '==', '!=', '(', ')', ',', 'let', 'const', 'a', 'pi', 'samplerate', 'createParam', 'createParam(0, 1, 0)', 'createZbuf', 'createZbuf()', 'createZbuf(1)', 'abs', 'abs(', 'floor(1.5)', 'min(', 'max(1, 2)', 'clamp(', 'clamp(1, 2, 3)', 'fract(', 'wrap(', 'lerp(', 'sin(', 'cos(2)', '.', 'a.read()', 'a.write(', ';', '\n', '//', '\ud800', '🎵', ' ']
+    const pieces = ['out', 'in', '[', ']', '0', '31', '1e999', '=', '*', '+', '-', '/', '<', '<=', '==', '!=', '?', ':', '(', ')', ',', 'let', 'const', 'a', 'pi', 'samplerate', 'createParam', 'createParam(0, 1, 0)', 'createZbuf', 'createZbuf()', 'createZbuf(1)', 'abs', 'abs(', 'floor(1.5)', 'min(', 'max(1, 2)', 'clamp(', 'clamp(1, 2, 3)', 'fract(', 'wrap(', 'lerp(', 'sin(', 'cos(2)', '.', 'a.read()', 'a.write(', ';', '\n', '//', '\ud800', '🎵', ' ']
     let seed = 1
     for (let i = 0; i < 20000; i++) {
       let source = ''

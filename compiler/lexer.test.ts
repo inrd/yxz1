@@ -39,9 +39,9 @@ test('keeps operators apart from numbers and comments', () => {
   expect(errors).toEqual([])
 })
 
-test('reads two-character operators as one token, without spaces around them too', () => {
-  const { tokens, errors } = lex('a<b<=c>d>=e==f!=g=h')
-  expect(tokens.map(({ text }) => text)).toEqual([...'a < b <= c > d >= e == f != g = h'.split(' '), ''])
+test('reads operators as one token each, without spaces around them too', () => {
+  const { tokens, errors } = lex('a<b<=c>d>=e==f!=g=h?i:j')
+  expect(tokens.map(({ text }) => text)).toEqual([...'a < b <= c > d >= e == f != g = h ? i : j'.split(' '), ''])
   expect(errors).toEqual([])
   expect(lex('a<=-1').tokens[1]).toEqual({ kind: 'symbol', text: '<=', span: { start: 1, end: 3 } })
   expect(lex('= = < = => =< ===').tokens.map(({ text }) => text)).toEqual(['=', '=', '<', '=', '=', '>', '=', '<', '==', '=', ''])
@@ -83,9 +83,9 @@ test('rejects numbers that f64 cannot hold', () => {
 })
 
 test('reports every unexpected character and goes on', () => {
-  const { tokens, errors } = lex('a ?\n 🎵 % b')
+  const { tokens, errors } = lex('a #\n 🎵 % b')
   expect(errors).toEqual([
-    'error 1:3 [?] Unexpected character "?"',
+    'error 1:3 [#] Unexpected character "#"',
     'error 2:2 [🎵] Unexpected character "🎵"',
     'error 2:5 [%] Unexpected character "%"',
   ])
