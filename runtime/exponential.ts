@@ -33,7 +33,7 @@ export function translateExp(x: IrExpression, share: Share): IrExpression {
   // Beyond these limits, the result is an infinity or 0, as it is at them.
   const limited = share(combine('min', combine('max', x, createConstant(-746)), createConstant(710)))
   const { count, rest } = removeOctaves(limited, share)
-  const power = combine('add', createConstant(1), translateExpMinusOne(rest, share))
+  const power = combine('add', createConstant(1), translateSmallExpMinusOne(rest, share))
   return scale(power, count, share)
 }
 
@@ -45,18 +45,23 @@ export function translateTanh(x: IrExpression, share: Share): IrExpression {
   const signed = share(x)
   // With p = e^(2 |x|) - 1, the result is p / (p + 2). It is 1 long before the limit.
   const limited = combine('min', createUnary('absolute', signed), createConstant(22))
-  const { count, rest } = removeOctaves(share(combine('multiply', limited, createConstant(2))), share)
-  const factor = share(createUnary('powerOfTwo', count))
-  // For a small x, the factor is 1, so nothing is added to p and it keeps its precision.
-  const p = share(
-    combine(
-      'add',
-      combine('multiply', factor, translateExpMinusOne(rest, share)),
-      combine('subtract', factor, createConstant(1)),
-    ),
-  )
+  const p = share(translateExpMinusOne(combine('multiply', limited, createConstant(2)), share))
   const result = share(combine('divide', p, combine('add', p, createConstant(2))))
   return choose(combine('lessThan', signed, createConstant(0)), createUnary('negate', result), result)
+}
+
+/**
+ * e^x - 1, for `x` from -700 to 700. The relative error is below 4e-16, also for the tiniest `x`. NaN gives NaN.
+ */
+export function translateExpMinusOne(x: IrExpression, share: Share): IrExpression {
+  const { count, rest } = removeOctaves(share(x), share)
+  const factor = share(createUnary('powerOfTwo', count))
+  // For a small x, the factor is 1, so nothing is added and the result keeps its precision.
+  return combine(
+    'add',
+    combine('multiply', factor, translateSmallExpMinusOne(rest, share)),
+    combine('subtract', factor, createConstant(1)),
+  )
 }
 
 /** Splits `x`, which has to be shared, into `count * ln(2) + rest`, with the nearest whole number as the count. */
@@ -71,7 +76,7 @@ function removeOctaves(x: IrExpression, share: Share): { count: IrExpression; re
 }
 
 /** e^r - 1, for `r` from -ln(2)/2 to ln(2)/2. The relative error stays small around 0. */
-export function translateExpMinusOne(r: IrExpression, share: Share): IrExpression {
+export function translateSmallExpMinusOne(r: IrExpression, share: Share): IrExpression {
   const rest = share(r)
   const square = share(combine('multiply', rest, rest))
   // The even and the odd powers apart, because a processor can compute two short chains at once.

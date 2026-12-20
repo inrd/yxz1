@@ -1,5 +1,5 @@
 import { choose, combine, createConstant, createUnary, type IrExpression, type Share } from '../compiler/ir'
-import { scale, translateExpMinusOne } from './exponential'
+import { scale, translateSmallExpMinusOne } from './exponential'
 import { isPositiveAndFinite, translateLogEdge, translateLogParts } from './logarithm'
 
 // Powers. Like `sine.ts`, this consists only of IR operations that are exact or correctly rounded,
@@ -30,7 +30,7 @@ export function translatePow(x: IrExpression, y: IrExpression, share: Share): Ir
   const total = limit(combine('add', high, low), 1100)
   const whole = share(createUnary('floor', combine('add', total, createConstant(0.5))))
   const rest = limit(combine('add', combine('subtract', high, whole), low), 1)
-  const power = translateExpMinusOne(combine('multiply', rest, createConstant(Math.LN2)), share)
+  const power = translateSmallExpMinusOne(combine('multiply', rest, createConstant(Math.LN2)), share)
   const result = share(scale(combine('add', createConstant(1), power), whole, share))
 
   // Half of an odd number is not whole. From 2^53 on, all numbers are even.
