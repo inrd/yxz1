@@ -531,6 +531,46 @@ out[0] = tanh(3 * sin(2 * pi * phase.read())) * env * levels.read(step) * 0.3;
 - For another number of steps, change both 16 and the lists, or give one default for all sliders, as in `createParamTable(32, 0, 1, 0.5)`.
 - Another row can set anything else for each step, such as a cutoff.
 
+### Bassline
+
+<!-- search: acid, 303, synth, bass, step sequencer, melody, accents, filter envelope, resonance, saw, param table -->
+
+A saw through a resonant filter, with eight steps that open the filter more or less:
+
+```c
+const rate = createParam(1, 16, 8);
+const cutoff = createParam(50, 2000, 300, { mid: 400 });
+const resonance = createParam(0.5, 10, 4, { mid: 2.2 });
+const drive = createParam(0.5, 10, 2, { mid: 2.5 });
+const pitches = createParamTable(8, 24, 60, [33, 33, 45, 36, 33, 48, 43, 40], { step: 1 });
+const accents = createParamTable(8, 0, 1, [1, 0.3, 0.6, 0.2, 0.8, 0.4, 1, 0.5]);
+
+fn lowpass(x, hz, q) {
+  const a = createZbuf();
+  const b = createZbuf();
+  const g = sin(hzToRadians(hz / 2)) / cos(hzToRadians(hz / 2));
+  const band = (a.read() + g * (x - b.read())) / (1 + g * (g + 1 / q));
+  const low = b.read() + g * band;
+  a.write(2 * band - a.read());
+  b.write(2 * low - b.read());
+  return low;
+}
+
+const time = createZbuf();
+time.write(wrap(time.read() + hzToPhase(rate), 0, pitches.length));
+const step = floor(time.read());
+const env = segments(fract(time.read()), 0, 0.03, 1, 0.97, curve(0, 4));
+const phase = createZbuf();
+phase.write(fract(phase.read() + hzToPhase(noteToHz(pitches.read(step)))));
+const y = lowpass(phase.read() * 2 - 1, cutoff * (1 + 6 * env * accents.read(step)), resonance);
+out[0] = tanh(y * drive) * env * 0.3;
+```
+
+- The steps work as in the [sequencer with sliders](#sequencer-with-sliders). `accents` sets how far the filter opens at the start of each step, up to seven times the cutoff. The envelope then closes it again.
+- `lowpass` is the [resonant filter](#resonant-filter) as a [function](language.md#your-own-functions), written in fewer steps because it needs no highpass.
+- `drive` is the level at which the sound goes into [`tanh`](reference.md#tanh). Higher values make it rougher, and also flatten the resonance.
+- If you raise the maximum of `cutoff`, seven times that still has to stay below half the [sample rate](reference.md#samplerate).
+
 ## Triggers
 
 ### Clock
