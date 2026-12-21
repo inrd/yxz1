@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { join } from 'node:path'
-import { compile } from './compile'
+import { compile, diagnoseLib } from './compile'
 import { languageNames } from './language-names'
 import { keywords } from './lexer'
 import { describeDiagnostics } from './test-utils'
@@ -11,6 +11,8 @@ interface Example {
   page: string
   line: number
   code: string
+  /** The name of the lib that it is, from the first line of the block, as in "```c lib Filters". Null for a patch. */
+  lib: string | null
 }
 
 /** The fenced code blocks of every page, including indented ones. */
@@ -18,9 +20,9 @@ async function findExamples(): Promise<Example[]> {
   const examples: Example[] = []
   for await (const page of new Bun.Glob('**/*.md').scan(directory)) {
     const text = await Bun.file(join(directory, page)).text()
-    for (const match of text.matchAll(/^( *)```.*\n([^]*?)^\1```$/gm)) {
+    for (const match of text.matchAll(/^( *)```(?:c lib (.+)|.*)\n([^]*?)^\1```$/gm)) {
       const line = text.slice(0, match.index).split('\n').length
-      examples.push({ page, line, code: match[2]! })
+      examples.push({ page, line, code: match[3]!, lib: match[2] ?? null })
     }
   }
   return examples
@@ -32,8 +34,11 @@ test('the docs have examples', () => {
   expect(examples.length).toBeGreaterThan(0)
 })
 
-test.each(examples)('the example in $page at line $line compiles', ({ code }) => {
-  const { patch, diagnostics } = compile(code)
+test.each(examples)('the example in $page at line $line compiles', ({ page, code, lib }) => {
+  if (lib !== null) return expect(describeDiagnostics(code, diagnoseLib(code))).toEqual([])
+  // A patch can use the libs of its page.
+  const libs = new Map(examples.flatMap((other) => (other.page === page && other.lib !== null ? [[other.lib, other.code]] : [])))
+  const { patch, diagnostics } = compile(code, libs)
   expect(describeDiagnostics(code, diagnostics)).toEqual([])
   expect(WebAssembly.validate(patch!.bytes)).toBe(true)
 })

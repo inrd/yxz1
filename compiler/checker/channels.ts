@@ -55,6 +55,10 @@ export function createChannelChecker(current: Place, { report, reportValue }: Re
       report(`A function cannot use "in". Give it an argument for the input, and pass "in[0]" in where ${describeScope(current.scope)} is called`, reference.span)
       return null
     }
+    if (current.source.kind === 'lib') {
+      report('A lib has no inputs. Pass the value to a function as an argument instead', reference.span)
+      return null
+    }
     const channel = checkChannel(reference)
     if (channel === null) return null
     counts.inputs = Math.max(counts.inputs, channel + 1)

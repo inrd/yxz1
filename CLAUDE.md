@@ -41,7 +41,7 @@ Each page is a file and a tab of the panel, and each fact stands on one of them 
 - `reference.md` has an entry for each name of the language, with its exact behavior and limits. The sections group the names by purpose, and the index shows these groups. Keep them small.
 - `app.md` describes everything around the code: compiling, errors, knobs, saved patches, and the protection of the output.
 
-The tests compile every code block without warnings, and check that no entry is missing and that every link leads to a heading. The links also have to work in the files themselves, as in `[zbuf](language.md#zbufs)`.
+A block that starts with ```` ```c lib Name ```` is a lib, which the patches on the same page can use. The tests compile every code block without warnings, and check that no entry is missing and that every link leads to a heading. The links also have to work in the files themselves, as in `[zbuf](language.md#zbufs)`.
 
 ## Audio engine
 
@@ -83,6 +83,7 @@ Each patch has its own number of input and output channels, either of which can 
 - The items of a param table are params to the outside, each with an id of its own for `setParam`, which writes them into a table of the IR. No statement writes them, and `reset` leaves them as they are.
 - The IR has no functions. The checker inserts the body of a function at every call, with its own zbufs, delays, timers and tables. A `return` in a branch sets a local, and what follows stands in an `if` that asks for it. Functions are values too, but only in the checker, which always knows which one a call means. A zbuf, delay, timer or table that is passed in stays the same one, so what the body does to it counts for where it was created. It also checks each body once by itself, so that errors are reported there and not per call. What an argument is used for there decides what a call can pass.
 - The IR has branches, as an `if` with statements on both sides, so what does not run takes no time. A zbuf, a delay or a timer belongs to the block in which it is created, and changes at the end of that. In a branch, it therefore stands still while that does not run. If the condition is known while compiling, the checker only keeps one side, and the IR has no `if` for it.
+- The IR has no libs either. `compile` gets their source text by name, and the checker goes through a lib where the patch uses it, in the same builder but with a scope and diagnostics of its own. The `source` in `Place` says whose text the spans belong to. A body of a lib that is inserted for a call counts as the patch's, so that errors are reported at the call.
 - The IR has no loops. The checker writes the body out once per pass, and stops at the first pass with an error, so that it is reported once. `checker/growth.ts` limits how large calls and loops can make a patch.
 - The editor shows the compiler's own diagnostics. Do not add a second parser for linting. The suggestions use the lexer and the parser too: `ui/cursor-place.ts` closes what is open at the cursor, so that the parser can read it.
 - A change to the language updates `docs/` in the same commit.

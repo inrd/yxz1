@@ -29,8 +29,9 @@ export interface Branch {
   returned: ReadonlySet<Branch> | null
 }
 
-/** A text that the checker goes through. Every span is an offset into it. */
+/** The patch, or a lib that it uses. Every span is an offset into the text of one of them. */
 export interface Source {
+  kind: 'patch' | 'lib'
   statements: Statement[]
   /** Those about this text. */
   diagnostics: Diagnostic[]

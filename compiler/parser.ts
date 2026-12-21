@@ -184,6 +184,7 @@ class Parser {
     const { kind, text } = this.current
     if (kind === 'keyword' && (text === 'let' || text === 'const')) return this.parseDeclaration(text)
     if (kind === 'keyword' && text === 'fn') return this.parseFunction()
+    if (kind === 'keyword' && text === 'export') return this.parseExport()
     if (kind === 'keyword' && text === 'return') return this.parseReturn()
     if (kind === 'keyword' && text === 'for') return this.parseLoop()
     if (kind === 'keyword' && text === 'if') return this.parseIf()
@@ -204,6 +205,16 @@ class Parser {
     this.expectPunctuator('=')
     const value = nameFunction(this.parseValue(), name)
     return { kind: 'declaration', keyword, name, nameSpan, value, span: this.spanFrom(start) }
+  }
+
+  /** Whether something can be exported here at all depends on whether this is a lib, which the parser does not know. */
+  private parseExport(): Declaration | MemberDeclaration | FunctionDeclaration {
+    const { span: exportSpan } = this.advance()
+    if (this.body) this.fail('"export" cannot stand inside of a function, a loop or an "if"', exportSpan)
+    const { text } = this.current
+    if (text === 'let') this.fail('A "let" variable cannot be exported. Use const instead', this.current.span)
+    if (text !== 'const' && text !== 'fn') this.failExpected('"fn" or "const"')
+    return { ...(text === 'fn' ? this.parseFunction() : this.parseDeclaration('const')), exportSpan }
   }
 
   private parseMemberDeclaration(keyword: Declaration['keyword'], start: Span): MemberDeclaration {
@@ -310,7 +321,7 @@ class Parser {
     this.body = 'function'
     const statements: Statement[] = []
     while (this.current.kind !== 'end' && !this.isPunctuator('}')) {
-      if (!isClosed && (this.current.text === 'fn' || statements.at(-1)?.kind === 'return')) break
+      if (!isClosed && (this.current.text === 'fn' || this.current.text === 'export' || statements.at(-1)?.kind === 'return')) break
       this.parseStatementInto(statements)
     }
     Object.assign(this, { operators, outerOperators, body, outerBrace })
@@ -451,7 +462,7 @@ class Parser {
       const statement = this.parseStatement()
       return statement ? [statement] : []
     }
-    const { statements, opening, isClosed } = this.parseBracedStatements(['fn', 'return'])
+    const { statements, opening, isClosed } = this.parseBracedStatements(['fn', 'export', 'return'])
     if (isClosed) return statements
     if (this.current.text === 'return') this.diagnostics.push(createError('A loop cannot contain "return". If the loop is meant to end before, its "}" is missing', this.current.span))
     else this.diagnostics.push(createError('This loop has no "}" at its end', opening))
@@ -512,7 +523,7 @@ class Parser {
   private parseBranch(keyword: 'if' | 'else', isConditionRight = true): Branch {
     const start = this.current.span
     if (this.isPunctuator('{')) {
-      const { statements, opening, isClosed } = this.parseBracedStatements(['fn', 'else'])
+      const { statements, opening, isClosed } = this.parseBracedStatements(['fn', 'export', 'else'])
       if (!isClosed) this.diagnostics.push(createError(`This "${keyword}" has no "}" at its end`, opening))
       return { statements, span: this.spanFrom(start) }
     }
@@ -521,7 +532,7 @@ class Parser {
     if (this.isPunctuator(';')) {
       if (isConditionRight) this.fail(problem, start)
       this.advance()
-    } else if (['', '}', 'fn', 'else'].includes(this.current.text)) {
+    } else if (['', '}', 'fn', 'export', 'else'].includes(this.current.text)) {
       const end = this.previousEnd
       // Most likely the statement after this one, which is still being typed.
       if (isConditionRight) throw new SyntaxFailure(createError(problem, { start: end, end }), true)
@@ -952,6 +963,7 @@ class Parser {
     const next = this.tokens[this.position + 1]
     if (text === 'for' || text === 'if') return next?.text === '('
     if (text === 'else') return true
+    if (text === 'export') return next?.kind === 'keyword'
     return (text === 'return' && next?.text !== ';') || ((text === 'fn' || text === 'let' || text === 'const') && next?.kind === 'name')
   }
 }

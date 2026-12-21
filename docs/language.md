@@ -1204,6 +1204,52 @@ out[0] = (shape == 'soft' ? tanh(loud) : hard(loud)) * 0.5;
 
 Functions cannot be compared with each other either.
 
+## Libs
+
+<!-- search: library, module, package, import, include, export, useLib, share, reuse, private, public -->
+
+Functions that several patches need can go into a lib, so that they are written only once. A lib has a name, and consists of functions and of variables declared with `const`. This one is called `Filters`:
+
+```c lib Filters
+fn getFactor(hz) {
+  return 1 - exp(-hzToRadians(hz));
+}
+
+export const BRIGHT = 4000;
+
+export fn lowpass(x, hz) {
+  const last = createZbuf();
+  const y = lerp(last.read(), x, getFactor(hz));
+  last.write(y);
+  return y;
+}
+```
+
+[`export`](reference.md#export) makes a function or a constant visible to patches. The rest is private, such as `getFactor`. A patch gets what is visible with [`useLib`](reference.md#uselib), as the members of an [object](#objects):
+
+```c
+const filters = useLib('Filters');
+
+out[0] = filters.lowpass(in[0], 800);
+out[1] = filters.lowpass(in[1], filters.BRIGHT);
+```
+
+The name in front of the dot keeps functions of different libs apart, even if they have the same name. Like any object, a lib can also be taken apart:
+
+```c
+const { lowpass } = useLib('Filters');
+
+out[0] = lowpass(in[0], 800);
+```
+
+A function of a lib works like one of the patch, and also has [memory](#memory-of-a-function) of its own for each call. If the lib changes, so do all of the patches that use it.
+
+### What a lib can contain
+
+A lib has no inputs, outputs, [params](#params) or `let` variables, and no zbufs, delays, timers or tables outside of its functions. What a function needs from the patch is [passed in](#what-a-function-can-use) as an argument, such as the value of a param. A lib cannot use another lib.
+
+An error in a lib is shown at the `useLib` of the patch, with the name of the lib and the line.
+
 ## Constant expressions
 
 <!-- search: compile time -->

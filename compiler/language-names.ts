@@ -1,7 +1,10 @@
 import type { IrExpression } from './ir'
 import { curveName, languageFunctions } from './language-functions'
 
-/** What creates something when the patch starts, with an example of each. */
+/** How a patch uses a lib. */
+export const libExample = "const filters = useLib('Filters');"
+
+/** What can only be the whole value of a declaration, with an example of each. */
 export const creators = new Map([
   ['createParam', 'const gain = createParam(0, 1, 0.5);'],
   ['createParamTable', 'const levels = createParamTable(8, 0, 1, 0.5);'],
@@ -11,6 +14,7 @@ export const creators = new Map([
   ['createDelays', 'const lines = createDelays([1031, 1327]);'],
   ['createTimer', 'const timer = createTimer();'],
   ['createTable', 'const notes = createTable([57, 60, 64]);'],
+  ['useLib', libExample],
 ])
 
 /** Those of the creators that only the patch itself can call, not its functions, loops and branches, with what each creates. */

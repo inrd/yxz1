@@ -7,6 +7,7 @@ import type { CodeChecker, Place } from './checker/context'
 import { findDeclaredNames } from './checker/declarations'
 import { createFunctionChecker } from './checker/functions'
 import { createGrowthChecker } from './checker/growth'
+import { createLibChecker, type FindLib } from './checker/libs'
 import { createListChecker } from './checker/lists'
 import { createLoopChecker } from './checker/loops'
 import { createMemoryArgumentChecker } from './checker/memory-arguments'
@@ -44,6 +45,7 @@ import { creators, languageValues, paramCreators } from './language-names'
 import { PatchBuilder } from './patch-builder'
 import type {
   Assignment,
+  Call,
   Declaration,
   Expression,
   FunctionDeclaration,
@@ -68,7 +70,16 @@ interface CheckedPatch {
  * Checks what the syntax tree means and translates it to the IR on the way. The
  * result is only valid if no errors were reported.
  */
-export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch {
+export function check(program: Program, diagnostics: Diagnostic[], findLib: FindLib = () => null): CheckedPatch {
+  return createChecker(program, diagnostics, findLib).checkPatch()
+}
+
+/** Checks a lib by itself, without a patch that uses it. */
+export function checkLib(program: Program, diagnostics: Diagnostic[]): void {
+  createChecker({ statements: [] }, [], () => null).checkLibAlone(program, diagnostics)
+}
+
+function createChecker(program: Program, diagnostics: Diagnostic[], findLib: FindLib) {
   const patchScope: Scope = {
     parent: null,
     block: null,
@@ -78,7 +89,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
     declaredNames: findDeclaredNames(program.statements),
   }
   const current: Place = {
-    source: { statements: program.statements, diagnostics },
+    source: { kind: 'patch', statements: program.statements, diagnostics },
     scope: patchScope,
     callSpan: null,
     passes: [],
@@ -116,6 +127,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
   const calls = createCallChecker(current, reporter, tracker, names, owners, objects, stores, memoryArguments, seeds, functions, code)
   const tables = createTableChecker(current, reporter, tracker, objects, functions, calls, growth, code)
   const paramTables = createParamTableChecker(reporter, params, tables, code)
+  const libs = createLibChecker(current, reporter, names, seeds, findLib, code)
   const { report, reportMismatch } = reporter
   const { findUnknown, requireNumber, createContent, combineConditions, combinePassConstants } = tracker
   const { findVariable, checkNewName, checkVariableRead, reportStoreValue, checkAssignedVariable } = names
@@ -133,7 +145,18 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
   const { createFunction } = functions
   const { checkLoop } = loops
   const { checkIf } = branches
+  const { checkLibUse } = libs
   const { checkCall, checkMemberCall, checkCallStatement, checkCallResult, checkReceiver, checkValueCall, checkArguments } = calls
+
+  /** Whether an expression gives a lib to the patch. Anywhere else than in its own declarations, `checkValue` reports it. */
+  function isLibUse(expression: Expression): expression is Call {
+    return expression.kind === 'call' && expression.name === 'useLib' && isInPatch()
+  }
+
+  /** Whether the current statement is one of the patch itself, outside of its functions, loops and branches. */
+  function isInPatch(): boolean {
+    return current.source.kind === 'patch' && !current.scope.declaration && !current.scope.block
+  }
 
   function checkDeclaration({ keyword, name, nameSpan, value }: Declaration): void {
     checkNewName(name, nameSpan)
@@ -144,7 +167,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
 
   /** Declares a variable for each of the members, and computes the object only once. */
   function checkMemberDeclaration({ keyword, names, value }: MemberDeclaration): void {
-    const owner = checkOwner(value)
+    const owner = isLibUse(value) ? checkLibUse(value) : checkOwner(value)
     for (const { name, nameSpan } of names) {
       checkNewName(name, nameSpan)
       const member = owner && findMember(owner, value, name, nameSpan)
@@ -165,16 +188,15 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
     name: string,
     value: Expression,
   ): Variable['content'] {
-    const isInPatch = !current.scope.declaration && !current.scope.block
     // Anywhere else, `checkValue` reports it.
-    if (value.kind === 'call' && paramCreators.has(value.name) && isInPatch) return value.name === 'createParam' ? checkParam(name, value) : checkParamTable(name, value)
+    if (value.kind === 'call' && paramCreators.has(value.name) && isInPatch()) return value.name === 'createParam' ? checkParam(name, value) : checkParamTable(name, value)
     if (value.kind === 'call' && value.name === 'createZbuf') return checkZbuf(name, value)
     if (value.kind === 'call' && value.name === 'createDelay') return checkDelay(name, value)
     if (value.kind === 'call' && value.name === 'createZbufs') return checkZbufs(name, value)
     if (value.kind === 'call' && value.name === 'createDelays') return checkDelays(name, value)
     if (value.kind === 'call' && value.name === 'createTimer') return checkTimer(name, value)
     if (value.kind === 'call' && value.name === 'createTable') return checkTable(name, value)
-    const content = createVariableContent(keyword, name, checkValue(value), value)
+    const content = createVariableContent(keyword, name, isLibUse(value) ? checkLibUse(value) : checkValue(value), value)
     // Only another way to declare a function.
     if (value.kind === 'functionExpression' && content?.kind === 'function' && !current.callSpan) content.checked.isPassed = false
     return content
@@ -358,11 +380,28 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
     }
   }
 
-  program.statements.forEach(checkStatement)
-  // Only without errors, because a variable can look unused just because of one.
-  if (!hasErrors(diagnostics)) diagnostics.push(...findUnusedNames(program, patchScope, functions.checkedFunctions, loops.checkedLoops, branches.checkedBranches))
-  channels.finishOutputs()
-  const { builder } = current
-  const { delayNames, tableNames } = builder
-  return { ir: builder.build(channels.counts, params.irParams), params: params.infos, delayNames, tableNames }
+  function checkPatchStatement(statement: Statement): void {
+    if ('exportSpan' in statement && statement.exportSpan) report('Only a lib can export something, and libs are written in the Libs tab', statement.exportSpan)
+    checkStatement(statement)
+  }
+
+  /** Only without errors, because a variable can look unused just because of one. */
+  function warnAboutUnusedNames(program: Program, scope: Scope, diagnostics: Diagnostic[]): void {
+    if (!hasErrors(diagnostics)) diagnostics.push(...findUnusedNames(program, scope, functions.checkedFunctions, loops.checkedLoops, branches.checkedBranches))
+  }
+
+  function checkPatch(): CheckedPatch {
+    program.statements.forEach(checkPatchStatement)
+    warnAboutUnusedNames(program, patchScope, diagnostics)
+    channels.finishOutputs()
+    const { builder } = current
+    const { delayNames, tableNames } = builder
+    return { ir: builder.build(channels.counts, params.irParams), params: params.infos, delayNames, tableNames }
+  }
+
+  function checkLibAlone(lib: Program, diagnostics: Diagnostic[]): void {
+    warnAboutUnusedNames(lib, libs.checkLib(lib, diagnostics), diagnostics)
+  }
+
+  return { checkPatch, checkLibAlone }
 }

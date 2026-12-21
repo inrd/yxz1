@@ -157,6 +157,8 @@ export interface ObjectValue {
   members: ReadonlyMap<string, Value | null>
   /** Whether no member has an error, those of the objects and lists in it included. */
   isComplete: boolean
+  /** Only there for what a lib exports: the names that it keeps to itself. */
+  privateNames?: ReadonlySet<string>
 }
 
 /** A name in quotes. Like an object, it only exists while compiling, so comparing two gives a constant. */

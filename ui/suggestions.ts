@@ -100,11 +100,14 @@ function isEntryFor(place: Place, scope: Scope, { name, kind }: DocName): boolea
       if (place === 'header') return name === 'let' || name === 'const'
       if (place !== 'statement') return name === 'fn' && isValue(place)
       if (name === 'else') return canFollowElse(scope)
+      // Only for libs.
+      if (name === 'export') return false
       if (name === 'return') return canReturn(scope)
       return name !== 'fn' || scope.body === null
     case 'channel':
       return !isInFunction(scope) && (name === 'out' ? place === 'statement' : isValue(place))
     case 'creator':
+      if (name === 'useLib') return (place === 'declared value' || place === 'object value') && scope.body === null
       return place === 'declared value' && (!paramCreators.has(name) || scope.body === null)
     default:
       return name === curveName ? place === 'level' : isValue(place)
@@ -117,7 +120,7 @@ function canReturn(scope: Scope): boolean {
 }
 
 function isValue(place: Place): boolean {
-  return place === 'value' || place === 'declared value' || place === 'level'
+  return place === 'value' || place === 'declared value' || place === 'object value' || place === 'level'
 }
 
 /** The methods or members of what is before the dot, which has to be a name, or one with members or an index. */

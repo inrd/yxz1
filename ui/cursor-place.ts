@@ -6,12 +6,13 @@ import { tokenPattern, type Token } from '../compiler/lexer'
  * - `header`: the declaration in the parentheses of a loop.
  * - `value`: any value.
  * - `declared value`: a value that a declaration gives to its variable.
+ * - `object value`: a value whose members a declaration names in braces.
  * - `level`: a level of `segments`, which is a value too.
  * - `member`: a name in the braces of an object.
  * - `after dot`: a method or a member.
  * - `nothing`: no name that exists already, as in a declaration or after a value.
  */
-export type Place = 'statement' | 'header' | 'value' | 'declared value' | 'level' | 'member' | 'after dot' | 'nothing'
+export type Place = 'statement' | 'header' | 'value' | 'declared value' | 'object value' | 'level' | 'member' | 'after dot' | 'nothing'
 
 /** What an opening punctuator encloses. A question mark opens what is left of the colon. */
 type Enclosure = 'block' | 'header' | 'condition' | 'arguments' | 'levels' | 'object' | 'names' | 'parentheses' | 'brackets' | 'choice'
@@ -68,6 +69,7 @@ export function findPlace(tokens: readonly Token[]): Place {
       break
     case '=':
       if (isDeclaration(tokens)) return 'declared value'
+      if (isMemberDeclaration(tokens)) return 'object value'
       break
     case 'of':
       return enclosure === 'header' && tokens.length - opened.at(-1)!.position === 4 ? 'value' : 'nothing'
@@ -79,6 +81,12 @@ export function findPlace(tokens: readonly Token[]): Place {
   }
   if (previous!.text === '(' && enclosure === 'arguments') return 'nothing'
   return enclosure === 'levels' && (previous!.text === '(' || previous!.text === ',') ? 'level' : 'value'
+}
+
+/** Whether the tokens end like "const { name } =". */
+function isMemberDeclaration(tokens: readonly Token[]): boolean {
+  const keyword = tokens[tokens.findLastIndex(({ text }) => text === '{') - 1]?.text
+  return tokens.at(-2)?.text === '}' && (keyword === 'let' || keyword === 'const')
 }
 
 /** Whether the tokens end like "const name =". */

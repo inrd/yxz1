@@ -414,6 +414,50 @@ for (let i = 1; i <= 5; i += 2) out[0] += sin(mono * i * pi) * 0.3 / i;
 - `of` is not taken by the language and can still be the name of a variable.
 - A loop always goes through all of its passes. There is no `break` or `continue`, and no `while`.
 
+## Libs
+
+### `export`
+
+<!-- search: public, expose, private, visible, lib, library, module -->
+
+`export fn name(argument, ...) { statements }` or `export const name = value;`
+
+Lets patches use a function or a constant of a [lib](language.md#libs). Without it, only the lib itself can.
+
+```c lib Waves
+fn shape(phase) {
+  return abs(phase * 2 - 1);
+}
+
+export fn triangle(hz) {
+  const phase = createZbuf();
+  phase.write(fract(phase.read() + hzToPhase(hz)));
+  return shape(phase.read()) * 2 - 1;
+}
+```
+
+- It can stand in front of any `fn` or `const` of a lib that is not inside of another function.
+- `export const { a, b } = object;` exports each of the names.
+- A patch cannot export anything.
+
+### `useLib`
+
+<!-- search: import, include, require, library, module, package -->
+
+`useLib('Name')`
+
+Gives an [object](language.md#objects) with what a [lib](language.md#libs) exports. This patch uses the one [above](#export):
+
+```c
+const waves = useLib('Waves');
+out[0] = waves.triangle(220) * 0.3;
+```
+
+- The name of the lib stands in quotes, exactly as it is written in the list of libs. It cannot be a variable.
+- It can only be the whole value of a `const`, outside of functions, loops and branches. Those can use the variable.
+- `const { triangle } = useLib('Waves');` makes a variable of each member that is named, also with `let` for a number.
+- It can be used for any number of libs, but not in a lib.
+
 ## Time
 
 <!-- search: times and frequencies, conversions, units -->

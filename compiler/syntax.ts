@@ -16,6 +16,8 @@ export interface Declaration {
   name: string
   nameSpan: Span
   value: Expression
+  /** Only there with `export` in front of the statement, whose own span is without it. */
+  exportSpan?: Span
   span: Span
 }
 
@@ -25,6 +27,8 @@ export interface MemberDeclaration {
   keyword: Declaration['keyword']
   names: DeclaredName[]
   value: Expression
+  /** As in a `Declaration`. */
+  exportSpan?: Span
   span: Span
 }
 
@@ -40,6 +44,8 @@ export interface FunctionDeclaration {
   nameSpan: Span
   args: Argument[]
   body: Block
+  /** As in a `Declaration`. */
+  exportSpan?: Span
   span: Span
 }
 

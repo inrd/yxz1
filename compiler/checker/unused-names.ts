@@ -1,13 +1,17 @@
 import { createWarning, type Diagnostic } from '../diagnostics'
 import type { Branch, DeclaredName, FunctionNode, Loop, Program } from '../syntax'
 import { findArgumentNames, getDeclarations } from './declarations'
+import { isExported } from './libs'
 import { getInitialValue, getInitialValues, writers } from './messages'
 import { isFunction, isStore, isStoreList, type CheckedFunction, type Scope, type StoreList, type Variable } from './values'
 
-/** A warning for each name that is never used, in the order of the source. Only for a patch without errors. */
+/**
+ * A warning for each name that is never used, in the order of the source. Only for a patch or a lib without errors.
+ * `rootScope` is that of its own statements. What was checked in others, such as the libs of a patch, is left out.
+ */
 export function findUnusedNames(
   program: Program,
-  patchScope: Scope,
+  rootScope: Scope,
   checkedFunctions: ReadonlyMap<FunctionNode, CheckedFunction>,
   checkedLoops: ReadonlyMap<Loop, Scope[]>,
   checkedBranches: ReadonlyMap<Branch, Scope[]>,
@@ -21,20 +25,30 @@ export function findUnusedNames(
       if (problem && !problems.includes(null)) warnings.push(createWarning(`"${name}" is ${problem}`, nameSpan))
     }
   }
-  warnAbout(program.statements.flatMap(getDeclarations), [patchScope])
+  const isInside = ([scope]: Scope[]) => findRoot(scope!) === rootScope
+  // What a lib exports is there for others.
+  warnAbout(program.statements.filter((statement) => !isExported(statement)).flatMap(getDeclarations), [rootScope])
   // Those of a call are not looked at, so that each warning comes once.
   for (const [declaration, { scope, isPassed }] of checkedFunctions) {
+    if (!isInside([scope])) continue
     // What is passed around has to take what it is called with, whether it needs that or not.
     if (!isPassed) warnAbout(findArgumentNames(declaration), [scope])
     warnAbout(declaration.body.statements.flatMap(getDeclarations), [scope])
   }
   for (const [{ header, body }, scopes] of checkedLoops) {
+    if (!isInside(scopes)) continue
     // What is done with the items of a list of stores is up to the list.
     warnAbout([header], scopes, ({ content, isUsed }) => (isUsed ? null : isStore(content) ? 'never used' : 'never read'))
     warnAbout(body.flatMap(getDeclarations), scopes)
   }
-  for (const [{ statements }, scopes] of checkedBranches) warnAbout(statements.flatMap(getDeclarations), scopes)
+  for (const [{ statements }, scopes] of checkedBranches) if (isInside(scopes)) warnAbout(statements.flatMap(getDeclarations), scopes)
   return warnings.sort((a, b) => a.span.start - b.span.start)
+}
+
+/** The scope of the patch or the lib that another one belongs to. */
+function findRoot(scope: Scope): Scope {
+  while (scope.parent) scope = scope.parent
+  return scope
 }
 
 function findMissingUse({ content, isUsed }: Variable): string | null {

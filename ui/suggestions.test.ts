@@ -172,6 +172,14 @@ test('suggests creators where a declaration gives a value', () => {
   expect(listNames('for (let i = 0; i < 4; i++) { const a = |')).not.toContain('createParam')
   expect(listNames('const a = 1 + |')).not.toContain('createZbuf')
   expect(listNames('a = |')).not.toContain('createZbuf')
+  expect(listNames('const { a } = |')).not.toContain('createZbuf')
+})
+
+test('suggests "useLib" where a declaration of the patch can take a lib', () => {
+  expect(listNames('const a = |')).toContain('useLib')
+  expect(listNames('const { a } = |')).toContain('useLib')
+  expect(listNames('fn f() { const a = |')).not.toContain('useLib')
+  expect(listNames('out[0] = |')).not.toContain('useLib')
 })
 
 test('suggests "curve" as a level of "segments" only', () => {

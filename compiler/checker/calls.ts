@@ -7,6 +7,7 @@ import type { AnyCall, Call, MethodCall } from '../syntax'
 import type { CodeChecker, Place } from './context'
 import { countRequired } from './declarations'
 import { failedCall, type FunctionChecker } from './functions'
+import { noParams } from './libs'
 import type { MemoryArgumentChecker } from './memory-arguments'
 import {
   describeArgumentCount,
@@ -283,6 +284,13 @@ export function createCallChecker(
     const caller = variable ? undefined : findCaller(name)
     if (name === curveName) {
       report(`"${name}" bends a segment, so it can only be a level of "segments", as in "${curveExample}"`, span)
+    } else if (name === 'useLib' && current.source.kind === 'lib') {
+      report('A lib cannot use another lib', span)
+    } else if (name === 'useLib' && (isInFunction || current.scope.block)) {
+      const [owner, place] = isInFunction ? ['A function', 'function'] : current.scope.block === 'loop' ? ['A loop', 'loop'] : ['A branch of an "if"', '"if"']
+      report(`${owner} cannot use "useLib". Write "${example}" above the ${place}, which can then use it`, span)
+    } else if (param && current.source.kind === 'lib') {
+      report(noParams, span)
     } else if (param && isInFunction) {
       const advice = name === 'createParam' ? 'which can then read it, or' : 'and'
       report(`A function cannot create ${param}. Create it above ${describeScope(current.scope)}, ${advice} pass it in as an argument`, span)
