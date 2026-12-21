@@ -707,7 +707,7 @@ input[type='checkbox'] {
   grid-row: 1 / -1;
 }
 
-.control > label {
+.control > :is(label, .name) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -782,6 +782,74 @@ input[type='checkbox'] {
   opacity: 0;
   cursor: ns-resize;
   touch-action: none;
+}
+
+/* A table: its sliders below the name, as high as two knobs with the gap between them. */
+.slider-row {
+  grid-row: span 2;
+  grid-template: 16px 80px / minmax(0, 1fr) auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.slider-row.wide {
+  grid-column: 1 / -1;
+  width: auto;
+  max-width: calc(var(--count) * 24px);
+}
+
+.bars {
+  grid-column: 1 / -1;
+  display: flex;
+  overflow: hidden;
+  background: #1c1a18;
+  border-radius: 3px;
+  cursor: ns-resize;
+  touch-action: none;
+}
+
+.bars:has(:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+.bars > span {
+  flex: 1;
+  position: relative;
+  min-width: 0;
+}
+
+/* Every other group of four, to find a step without counting. */
+.bars > :is(:nth-child(8n + 5), :nth-child(8n + 6), :nth-child(8n + 7), :nth-child(8n + 8)) {
+  background: #ffffff14;
+}
+
+/* Filled up to the value, with a light edge that also shows the lowest one. */
+.bars > span::before {
+  content: '';
+  position: absolute;
+  inset: auto min(1px, 10%) 0;
+  height: calc(2px + var(--position, 0) * (100% - 2px));
+  background: var(--ring);
+  border-top: 2px solid #fbfaf7;
+}
+
+.bars > .current {
+  background: #ffffff3d;
+}
+
+.bars > .current::before {
+  background: #ffbe3d;
+}
+
+/* Only for the keyboard and screen readers. The row takes the pointer. */
+.bars input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  pointer-events: none;
 }
 
 .empty {

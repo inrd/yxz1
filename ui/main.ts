@@ -13,7 +13,7 @@ import { setUpKnob } from './knob'
 import { createLevelStrip } from './level-strip'
 import { createOscilloscope } from './oscilloscope'
 import { showParamControls } from './param-controls'
-import { carryOver, toNumber, type ParamValue } from './param-values'
+import { carryOver, listSettings, type ParamValue } from './param-values'
 import { PatchLibrary } from './patch-library'
 import { setUpPatchPanel } from './patch-panel'
 import { setUpSection } from './section'
@@ -192,7 +192,7 @@ async function main(): Promise<void> {
     if (!isOpening) {
       // The others are of params that only the new code has, and wait until it is compiled.
       for (const [name, value] of carryOver(params, current.params)) paramValues.set(name, value)
-      for (const param of params) engine?.setParam(param.id, toNumber(param, paramValues.get(param.name)!))
+      sendParams()
       showParams()
     }
     if (current.code === editor.code) return
@@ -203,7 +203,15 @@ async function main(): Promise<void> {
   /** If the patch cannot start, its previous version goes on. There is none if it was just opened. */
   function playPatch(otherwise: 'previous' | 'silence'): void {
     if (!patch) return
-    engine?.swap(patch, params.map((param) => [param.id, toNumber(param, paramValues.get(param.name)!)]), otherwise)
+    engine?.swap(patch, listParamSettings(), otherwise)
+  }
+
+  function listParamSettings(): Array<[id: number, value: number]> {
+    return params.flatMap((param) => listSettings(param, paramValues.get(param.name)!))
+  }
+
+  function sendParams(): void {
+    for (const [id, value] of listParamSettings()) engine?.setParam(id, value)
   }
 
   /** The current patch has errors, so nothing plays until they are fixed. */
@@ -227,8 +235,8 @@ async function main(): Promise<void> {
     resetParamsButton.disabled = params.length === 0
     showParamControls(paramControls, params, paramValues, (param, value) => {
       if (isOpening) return
+      for (const [id, number] of listSettings(param, value, paramValues.get(param.name))) engine?.setParam(id, number)
       paramValues.set(param.name, value)
-      engine?.setParam(param.id, toNumber(param, value))
       saveCurrent()
     })
   }
@@ -236,7 +244,7 @@ async function main(): Promise<void> {
   function resetParams(): void {
     if (isOpening) return
     paramValues = carryOver(params, new Map())
-    for (const { id, default: value } of params) engine?.setParam(id, value)
+    sendParams()
     showParams()
     saveCurrent()
   }

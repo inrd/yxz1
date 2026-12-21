@@ -18,21 +18,25 @@ export interface Import {
 
 const header = '// Param values:'
 const headerPattern = /^[ \t]*\/\/[ \t]*param values:?[ \t]*$/i
-/** A number, or a choice in quotes, as the language writes them. */
-const valuePattern = /^\s*\/\/\s*([A-Za-z_]\w*)\s*[=:]\s*(?:'([^']*)'|"([^"]*)"|([^\s'";]+))\s*;?\s*$/
+/** A number, a choice in quotes, or a list of numbers in brackets, as the language writes them. */
+const valuePattern = /^\s*\/\/\s*([A-Za-z_]\w*)\s*[=:]\s*(?:'([^']*)'|"([^"]*)"|\[([^\]]*)\]|([^\s'";[\]]+))\s*;?\s*$/
 
 /** Marks the file with all patches. */
 const backupFormat = 'yxz1 patches'
 
 /**
- * A patch as a text file: the code as it is, followed by the positions of the knobs in comments.
+ * A patch as a text file: the code as it is, followed by the positions of the knobs and sliders in comments.
  * They come after a line break of their own, which `parsePatchText` removes with them.
  */
 export function formatPatchText({ code, params }: PatchContent): string {
   // Without positions, code that ends in such comments itself would lose them.
   if (params.size === 0 && !findValues(code)) return code
-  const lines = Array.from(params, ([name, value]) => `// ${name} = ${typeof value === 'string' ? `'${value}'` : value}`)
+  const lines = Array.from(params, ([name, value]) => `// ${name} = ${formatValue(value)}`)
   return [code, header, ...lines, ''].join('\n')
+}
+
+function formatValue(value: ParamValue): string {
+  return typeof value === 'object' ? `[${value.join(', ')}]` : typeof value === 'string' ? `'${value}'` : String(value)
 }
 
 /**
@@ -55,12 +59,24 @@ function findValues(text: string): { before: string; params: ParamValuesByName; 
   const end = rest.findIndex((line) => line.trim() !== '' && !line.trimStart().startsWith('//'))
   const params = new Map<string, ParamValue>()
   for (const line of end < 0 ? rest : rest.slice(0, end)) {
-    const [, name, single, double, number] = valuePattern.exec(line) ?? []
+    const [, name, single, double, list, number] = valuePattern.exec(line) ?? []
     if (name === undefined) continue
-    const value = single ?? double ?? Number(number)
-    if (typeof value === 'string' || Number.isFinite(value)) params.set(name, value)
+    const value = single ?? double ?? (list === undefined ? parseNumber(number!) : parseNumbers(list))
+    if (value !== null) params.set(name, value)
   }
   return { before: lines.slice(0, start).join('\n'), params, isLast: end < 0 }
+}
+
+/** Null if it is not a finite number. */
+function parseNumber(text: string): number | null {
+  const value = Number(text)
+  return text.trim() !== '' && Number.isFinite(value) ? value : null
+}
+
+/** The numbers of a list, without its brackets. Null if one of them makes no sense. A comma can follow the last one. */
+function parseNumbers(text: string): number[] | null {
+  const numbers = text.replace(/,\s*$/, '').split(',').map(parseNumber)
+  return numbers.every((number) => number !== null) ? numbers : null
 }
 
 /** All patches in one file, which keeps them exactly. */

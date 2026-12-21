@@ -19,7 +19,7 @@ export interface PatchExports {
   process(inPtr: number, outPtr: number, n: number): void
   /** Unknown ids are ignored. Compiled patches also ignore NaN and limit the value to the param's range, or the numbers of its choices. */
   setParam(id: number, value: number): void
-  /** Clears the signal state, puts back what the tables started with, and keeps the params. */
+  /** Clears the signal state, puts back what the tables started with, and keeps the params, those in tables included. */
   reset(): void
 }
 
@@ -33,10 +33,26 @@ export interface ChannelCounts {
 }
 
 /** A value that can be set from outside while the patch runs. Travels next to the module too. */
-export type ParamInfo = RangeParam | ChoiceParam
+export type ParamInfo = RangeParam | ChoiceParam | TableParam
+
+/** A table whose items are set from outside, each like a param of its own. */
+export interface TableParam {
+  choices?: undefined
+  /** Unique within the patch. */
+  name: string
+  /**
+   * From 1 to `maxTableParamItems`, all with the same range. The name of each is that of the table
+   * and its position in it, counted from 0, as in "steps 3".
+   */
+  items: readonly RangeParam[]
+}
 
 interface ParamBase {
-  /** What `setParam` takes. Counted from 0 in the order of the source, so another patch may use it for another param. */
+  items?: undefined
+  /**
+   * What `setParam` takes. Counted from 0 in the order of the source, with one for each item of a table,
+   * so another patch may use it for another param.
+   */
   id: number
   /** Unique within the patch. */
   name: string
@@ -91,6 +107,9 @@ export const maxDelaySamples = 10_000_000
 
 /** How many items the tables of a patch can have together. Takes 80 MB. */
 export const maxTableItems = 10_000_000
+
+/** How many items a `TableParam` can have, so that all of them can be shown next to each other. */
+export const maxTableParamItems = 64
 
 const functionNames = ['init', 'process', 'setParam', 'reset'] as const
 

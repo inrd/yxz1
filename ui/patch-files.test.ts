@@ -2,21 +2,22 @@ import { describe, expect, test } from 'bun:test'
 import { compile } from '../compiler/compile'
 import { initialCode } from './initial-code'
 import { exportAll, exportPatch, formatPatchText, importFile, parsePatchText } from './patch-files'
+import type { ParamValue } from './param-values'
 import type { SavedPatch } from './patch-library'
 
-const create = (name: string, code: string, params: Array<[string, number | string]> = []): SavedPatch => ({
+const create = (name: string, code: string, params: Array<[string, ParamValue]> = []): SavedPatch => ({
   id: name,
   name,
   code,
   params: new Map(params),
 })
 
-const knobs: Array<[string, number | string]> = [['cutoff', 1200.5], ['tiny', 1e-7], ['low', -3], ['mode', 'band pass = 2']]
+const knobs: Array<[string, ParamValue]> = [['cutoff', 1200.5], ['tiny', 1e-7], ['low', -3], ['mode', 'band pass = 2'], ['steps', [57, -0.5, 1e-7]], ['one', [3]]]
 
 describe('the file of a patch', () => {
   test('is the code with the positions in comments', () => {
-    expect(formatPatchText(create('a', 'out[0] = 0;\n', [['cutoff', 1200], ['mode', 'low']]))).toBe(
-      "out[0] = 0;\n\n// Param values:\n// cutoff = 1200\n// mode = 'low'\n",
+    expect(formatPatchText(create('a', 'out[0] = 0;\n', [['cutoff', 1200], ['mode', 'low'], ['steps', [57, 60.5]]]))).toBe(
+      "out[0] = 0;\n\n// Param values:\n// cutoff = 1200\n// mode = 'low'\n// steps = [57, 60.5]\n",
     )
     expect(formatPatchText(create('a', 'out[0] = 0;'))).toBe('out[0] = 0;')
   })
@@ -66,6 +67,20 @@ describe('the file of a patch', () => {
       '',
     ].join('\r\n')
     expect(parsePatchText(text)).toEqual({ code: 'a;', params: new Map<string, number | string>([['cutoff', 6], ['q', 0.5], ['mode', 'low']]) })
+  })
+
+  test.each([
+    ['steps=[1,2 , 3,];', [1, 2, 3]],
+    ['steps: [ -1 ]', [-1]],
+    ['steps = []', undefined],
+    ['steps = [,]', undefined],
+    ['steps = [1,,2]', undefined],
+    ['steps = [1, x]', undefined],
+    ['steps = [1, 1e999]', undefined],
+    ['steps = [1, 2', undefined],
+    ['steps = 1, 2', undefined],
+  ])('has the values of sliders in %j', (line, values) => {
+    expect(parsePatchText(`a;\n${header}\n// ${line}`)).toEqual({ code: 'a;', params: new Map(values && [['steps', values]]) })
   })
 
   test('keeps code that was added below the positions', () => {

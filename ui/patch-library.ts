@@ -4,7 +4,7 @@ import { compareNames, findCopyName, findFreeName, isSameName, tidyName } from '
 /** What makes up a patch, apart from its name. */
 export interface PatchContent {
   code: string
-  /** The positions of its knobs and menus. Those of params that the code does not have do no harm. */
+  /** The positions of its knobs, menus and sliders. Those of params that the code does not have do no harm. */
   params: ParamValuesByName
 }
 
@@ -228,8 +228,9 @@ export function parsePatchData(data: unknown): Omit<SavedPatch, 'id'> | null {
   if (typeof data !== 'object' || data === null) return null
   const { name, code, params } = data as Record<string, unknown>
   if (typeof name !== 'string' || typeof code !== 'string') return null
+  const isNumber = (value: unknown) => typeof value === 'number'
   const isParamValue = (entry: [string, unknown]): entry is [string, ParamValue] =>
-    typeof entry[1] === 'number' || typeof entry[1] === 'string'
+    isNumber(entry[1]) || typeof entry[1] === 'string' || (Array.isArray(entry[1]) && entry[1].length > 0 && entry[1].every(isNumber))
   const entries = typeof params === 'object' && params !== null ? Object.entries(params) : []
   return { name, code, params: new Map(entries.filter(isParamValue)) }
 }

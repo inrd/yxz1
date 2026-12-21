@@ -1,8 +1,11 @@
 import type { ParamInfo, RangeParam } from '../runtime/abi'
 import { getPosition, getSlope, getValueAt, limitToRange, limitValue, moveBySteps } from '../runtime/params'
 
-/** A number, or the name of a choice, because that stays the same when choices are added or change their order. */
-export type ParamValue = number | string
+/**
+ * A number, or the name of a choice, because that stays the same when choices are added or change their order.
+ * For a table, the numbers of its items. There can be more of them than it has now, see `carryOver`.
+ */
+export type ParamValue = number | string | readonly number[]
 
 /** The values of a patch's params, by name. */
 export type ParamValuesByName = ReadonlyMap<string, ParamValue>
@@ -10,20 +13,34 @@ export type ParamValuesByName = ReadonlyMap<string, ParamValue>
 /**
  * The values that a new patch starts with. A param keeps the value that one with
  * the same name had before, limited to its range and its steps, or else has its default.
- * The same goes for a choice, if there still is one with that name.
+ * The same goes for a choice, if there still is one with that name, and for each item of a table, by its position.
+ * If a table has fewer items than before, the values of the others stay behind them. So typing 12 in the
+ * place of 16 loses none, although the patch has a single item in between.
  */
 export function carryOver(params: readonly ParamInfo[], previous: ParamValuesByName): Map<string, ParamValue> {
   return new Map(params.map((param) => [param.name, adapt(param, previous.get(param.name))]))
 }
 
 function adapt(param: ParamInfo, value: ParamValue | undefined): ParamValue {
+  if (param.items) {
+    const values = typeof value === 'object' ? value : []
+    const items = param.items.map((item, i) => limitValue(item, values[i] ?? item.default))
+    return [...items, ...values.slice(items.length)]
+  }
   if (param.choices) return param.choices.find((choice) => choice === value) ?? param.choices[param.default]!
   return limitValue(param, typeof value === 'number' ? value : param.default)
 }
 
-/** The number that a patch takes for a value of one of its params. */
-export function toNumber({ choices }: ParamInfo, value: ParamValue): number {
-  return typeof value === 'number' ? value : choices!.indexOf(value)
+/**
+ * What a patch has to be set to for a value of one of its params: a number for each id. If the value
+ * before is given, leaves out the items of a table that still have the same number.
+ */
+export function listSettings(param: ParamInfo, value: ParamValue, previous?: ParamValue): Array<[id: number, number: number]> {
+  if (param.items) {
+    const [values, before] = [value, previous].map((numbers) => (typeof numbers === 'object' ? numbers : []))
+    return param.items.flatMap(({ id }, i) => (values![i] === undefined || values![i] === before![i] ? [] : [[id, values![i]!]]))
+  }
+  return [[param.id, typeof value === 'string' ? param.choices!.indexOf(value) : (value as number)]]
 }
 
 /** The value that an entry stands for. Null if it is not a number, as when the field is empty. */

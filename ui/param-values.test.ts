@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
-import type { ChoiceParam, ParamInfo, RangeParam } from '../runtime/abi'
+import type { ChoiceParam, ParamInfo, RangeParam, TableParam } from '../runtime/abi'
 import { getPosition } from '../runtime/params'
-import { carryOver, moveByKey, toNumber, parseEntry, roundValue, turnTo } from './param-values'
+import { carryOver, listSettings, moveByKey, parseEntry, roundValue, turnTo, type ParamValue } from './param-values'
 
 const param = (name: string, min: number, max: number, initial: number, id = 0): RangeParam => ({
   id,
@@ -13,8 +13,14 @@ const param = (name: string, min: number, max: number, initial: number, id = 0):
 
 const choice = (choices: string[], initial = 0): ChoiceParam => ({ id: 0, name: 'a', choices, default: initial })
 
+/** A table called "t" with a slider for each default. */
+const table = (min: number, max: number, defaults: number[], id = 0): TableParam => ({
+  name: 't',
+  items: defaults.map((initial, i) => param(`t ${i}`, min, max, initial, id + i)),
+})
+
 describe('carryOver', () => {
-  const entries = (params: ParamInfo[], previous: Array<[string, number | string]>) => [
+  const entries = (params: ParamInfo[], previous: Array<[string, ParamValue]>) => [
     ...carryOver(params, new Map(previous)),
   ]
 
@@ -59,6 +65,23 @@ describe('carryOver', () => {
     expect(carry(param('a', 0, 4, 3), '1')).toBe(3)
   })
 
+  test('keeps each slider by its position, and gives new ones their default', () => {
+    const carry = (param: ParamInfo, value: ParamValue) => entries([param], [[param.name, value]])[0]![1]
+    expect(entries([table(0, 9, [1, 2, 3])], [])).toEqual([['t', [1, 2, 3]]])
+    expect(carry(table(0, 9, [1, 2, 3, 4]), [7, 8])).toEqual([7, 8, 3, 4])
+    // Those without a slider stay for when there are more again.
+    expect(carry(table(0, 9, [1]), [7, 8])).toEqual([7, 8])
+    expect(carry(table(0, 5, [1, 2, 3]), carry(table(0, 5, [1]), [4, 8]))).toEqual([4, 5, 3])
+    expect(carry(table(0, 5, [1, 2]), [7, -1])).toEqual([5, 0])
+    const steps = table(0, 4, [0, 0])
+    expect(carry({ ...steps, items: steps.items.map((item) => ({ ...item, step: 2 })) }, [2.9, 3.1])).toEqual([2, 4])
+    // Between a single value and several, nothing can be kept.
+    expect(carry(table(0, 9, [1, 2]), 5)).toEqual([1, 2])
+    expect(carry(table(0, 9, [1, 2]), 'x')).toEqual([1, 2])
+    expect(carry(param('t', 0, 9, 3), [5])).toBe(3)
+    expect(carry({ ...choice(['x', 'y']), name: 't' }, [1])).toBe('x')
+  })
+
   test('drops what the patch no longer has', () => {
     expect(entries([param('a', 0, 1, 0.5)], [['b', 1]])).toEqual([['a', 0.5]])
     expect(entries([], [['b', 1]])).toEqual([])
@@ -66,8 +89,17 @@ describe('carryOver', () => {
 })
 
 test('gives a patch the number of a choice', () => {
-  expect(['x', 'y', 'z'].map((value) => toNumber(choice(['z', 'x', 'y']), value))).toEqual([1, 2, 0])
-  expect(toNumber(param('a', 0, 1, 0), 0.25)).toBe(0.25)
+  expect(['x', 'y', 'z'].flatMap((value) => listSettings(choice(['z', 'x', 'y']), value))).toEqual([[0, 1], [0, 2], [0, 0]])
+  expect(listSettings(param('a', 0, 1, 0, 5), 0.25)).toEqual([[5, 0.25]])
+})
+
+test('gives a patch the numbers of all sliders, or only of those that changed', () => {
+  const steps = table(0, 9, [1, 2, 3], 4)
+  expect(listSettings(steps, [7, 8, 9])).toEqual([[4, 7], [5, 8], [6, 9]])
+  expect(listSettings(steps, [7, 0, 9], [7, 8, 9])).toEqual([[5, 0]])
+  expect(listSettings(steps, [7, 8, 9], [7, 8, 9])).toEqual([])
+  // The last one has no slider.
+  expect(listSettings(steps, [7, 8, 9, 5])).toEqual([[4, 7], [5, 8], [6, 9]])
 })
 
 test.each([

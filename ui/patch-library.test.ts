@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test'
+import type { ParamValue } from './param-values'
 import { PatchLibrary, type KeyValueStorage } from './patch-library'
 
 /** Like `localStorage`, with room for a limited number of characters. */
@@ -33,7 +34,7 @@ class FakeStorage implements KeyValueStorage {
   }
 }
 
-const content = (code: string, params: Array<[string, number | string]> = []) => ({ code, params: new Map(params) })
+const content = (code: string, params: Array<[string, ParamValue]> = []) => ({ code, params: new Map(params) })
 const names = (library: PatchLibrary) => library.list().map(({ name }) => name)
 
 describe('the first start', () => {
@@ -80,7 +81,7 @@ describe('saving', () => {
     const storage = new FakeStorage()
     const library = new PatchLibrary(storage)
     const { id } = library.create('Bass', content('a'))
-    const params: Array<[string, number | string]> = [['cutoff', 0.1 + 0.2], ['wave', 'saw'], ['__proto__', 1]]
+    const params: Array<[string, ParamValue]> = [['cutoff', 0.1 + 0.2], ['wave', 'saw'], ['steps', [1, 0.1 + 0.2]], ['__proto__', 1]]
     library.update(id, content('b\n"\u2028', params))
     expect(new PatchLibrary(storage).get(id)).toEqual({ id, name: 'Bass', ...content('b\n"\u2028', params) })
   })
@@ -238,7 +239,7 @@ describe('when the storage fails', () => {
 
   test('reads the code even if the positions are damaged', () => {
     const storage = new FakeStorage()
-    storage.setItem('yxz1.patch.1', '{"name":"Bass","code":"a","params":{"x":1,"y":null,"z":[]}}')
+    storage.setItem('yxz1.patch.1', '{"name":"Bass","code":"a","params":{"x":1,"y":null,"z":[],"v":[1,"2"],"w":[1,null]}}')
     storage.setItem('yxz1.patch.2', '{"name":"Lead","code":"b","params":7}')
     const library = new PatchLibrary(storage)
     expect(library.list().map(({ params }) => [...params])).toEqual([[['x', 1]], []])

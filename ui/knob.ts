@@ -2,7 +2,7 @@
 const dragDistance = 200
 
 /** How much slower the value changes while Shift is held. */
-const fineFactor = 10
+export const fineFactor = 10
 
 /**
  * Makes a range input work as a knob, which turns by dragging up and down. The

@@ -2,11 +2,13 @@ import type { ChoiceParam, ParamInfo, RangeParam } from '../runtime/abi'
 import { getPosition } from '../runtime/params'
 import { setUpKnob } from './knob'
 import { moveByKey, parseEntry, turnTo, type ParamValue, type ParamValuesByName } from './param-values'
+import { createSliderRow } from './slider-row'
 
 /**
  * Fills the container with a control for each param, in place of what it held, or with a note if
- * there are none: a menu for one with choices, otherwise a knob and a number field. `onChange` gets
- * every value the user sets, always one of the choices, or within the range and on a step.
+ * there are none: a menu for one with choices, a row of sliders for a table, otherwise a knob and a
+ * number field. `onChange` gets every value the user sets, always one of the choices, or within the
+ * range and on a step.
  */
 export function showParamControls(
   container: HTMLElement,
@@ -24,6 +26,7 @@ export function showParamControls(
   container.replaceChildren(
     ...params.map((param) => {
       const value = values.get(param.name)!
+      if (param.items) return createSliderRow(param, value as readonly number[], (values) => onChange(param, values))
       return param.choices
         ? createMenu(param, String(value), (value) => onChange(param, value))
         : createKnob(param, Number(value), (value) => onChange(param, value))
