@@ -3,7 +3,7 @@ import type { IrExpression } from '../ir'
 import { PatchBuilder } from '../patch-builder'
 import type { Expression, Loop, Statement } from '../syntax'
 import type { Returns } from './returns'
-import type { Scope, Value } from './values'
+import type { CallResult, Scope, Value } from './values'
 
 /** One time that the body of a loop is written out. */
 export interface Pass {
@@ -76,5 +76,7 @@ export interface CodeChecker {
   checkValue: (expression: Expression) => Value | null
   /** Like `checkValue`, but reports anything else than a number. */
   checkExpression: (expression: Expression) => IrExpression | null
+  /** Like `checkValue`, but a call can also be one that gives no value, and then does what it does as a statement. */
+  checkResult: (expression: Expression) => CallResult
   checkStatement: (statement: Statement) => void
 }

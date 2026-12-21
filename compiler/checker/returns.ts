@@ -136,7 +136,10 @@ export function createReturnChecker(
   return { createReturns, checkReturn, rejectReturnedMemory, getResult, checkEnd }
 }
 
-/** Whether a function returns a value anywhere. If it does, it has to do so in every way through it. */
+/**
+ * Whether a function returns a value anywhere. If it does, it has to do so in every way through it.
+ * In the short form, this includes a call that turns out to give none.
+ */
 export function givesValue({ body }: FunctionNode): boolean {
   return body.statements.some(returnsValue)
 }

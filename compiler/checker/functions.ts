@@ -15,6 +15,7 @@ import {
   isMemory,
   isNumber,
   nameValue,
+  type CallResult,
   type CheckedFunction,
   type PassedValue,
   type PatchFunction,
@@ -28,6 +29,9 @@ import {
  * stack from overflowing. Most of it is needed if every level is a call, see `stack.test.ts`.
  */
 const maxDepth = 400
+
+/** For a call with an error. */
+export const failedCall: CallResult = { value: null, givesValue: null }
 
 export type FunctionChecker = ReturnType<typeof createFunctionChecker>
 
@@ -44,7 +48,7 @@ export function createFunctionChecker(
   { nameStatement, enterCall, enterAlone }: SeedTracker,
   { createReturns, rejectReturnedMemory, getResult, checkEnd }: ReturnChecker,
   { checkStatements }: BranchChecker,
-  { checkValue, checkStatement }: CodeChecker,
+  { checkValue, checkResult, checkStatement }: CodeChecker,
 ) {
   const functionDeclarations = new Map(
     program.statements.flatMap((statement) => (statement.kind === 'function' ? [[statement.name, statement]] : [])),
@@ -88,12 +92,12 @@ export function createFunctionChecker(
       if (argument.kind === 'options') argument.options.forEach(checkOption)
       else declareArgument(argument.name, argument.span)
     }
-    checkBody(declaration)
+    const result = checkBody(declaration)
     const checked: CheckedFunction = {
       scope: current.scope,
       depth: current.deepest - outer.depth,
       hasErrors: diagnostics.length > errorCount,
-      givesValue: givesValue(declaration),
+      givesValue: result.givesValue,
       changesArguments: current.changesArguments,
       hasFunctions: checkedFunctions.size > functionCount,
       isPassed: false,
@@ -120,22 +124,22 @@ export function createFunctionChecker(
     if (value) option.use = findKind(value)
   }
 
-  /** The value that the function returns. Null if it returns none, or if there was an error. */
-  function checkBody(declaration: FunctionNode): Value | null {
-    const { statements } = declaration.body
+  function checkBody(declaration: FunctionNode): CallResult {
+    const { statements, isShort } = declaration.body
     const last = statements.at(-1)
     const { returns } = current
     current.returns = createReturns()
-    let result: Value | null
+    let result: CallResult
     if (last?.kind === 'return' && !hasEarlyReturn(declaration)) {
       // Needs less of the stack, which matters for functions that call each other.
       for (const statement of statements) if (statement !== last) checkStatement(statement)
       nameStatement(last)
-      result = !last.value || rejectReturnedMemory(last.value) ? null : checkValue(last.value)
+      const value = last.value && !rejectReturnedMemory(last.value) ? last.value : null
+      result = isShort && value ? checkResult(value) : { value: value && checkValue(value), givesValue: givesValue(declaration) }
     } else {
       checkStatements(statements)
       checkEnd(declaration)
-      result = getResult(current.returns)
+      result = { value: getResult(current.returns), givesValue: givesValue(declaration) }
     }
     current.returns = returns
     return result
@@ -150,14 +154,14 @@ export function createFunctionChecker(
     return result
   }
 
-  /** Translates the body of a function for one call, with the right number of values. Null if it returns none, or if there was an error. */
-  function insertBody(patchFunction: PatchFunction, values: PassedValue[], span: Span): Value | null {
+  /** Translates the body of a function for one call, with the right number of values. */
+  function insertBody(patchFunction: PatchFunction, values: PassedValue[], span: Span): CallResult {
     const { name, declaration, parent, checked } = patchFunction
     const isTooDeep = current.depth + checked.depth > maxDepth
     if (isTooDeep || isTooLarge()) {
       if (isTooDeep) reportDepth(span, findRecursionProblem(patchFunction))
       else reportCallGrowth(span)
-      return null
+      return failedCall
     }
     const [outerScope, outerCallSpan] = [current.scope, current.callSpan]
     const variables = new Map<string, Variable>()
@@ -182,13 +186,13 @@ export function createFunctionChecker(
       }
       for (const option of argument.options) declareArgument(option.name, findOption(option, values[i] as Value | undefined))
     }
-    const result = isFitting ? checkBody(declaration) : null
+    const { value, givesValue } = isFitting ? checkBody(declaration) : failedCall
     leaveSeeds()
     insertions.pop()
     current.scope = outerScope
     current.callSpan = outerCallSpan
     // Shared, so that functions that call others do not become a deeply nested expression.
-    return result && shareArgument(result)
+    return { value: value && shareArgument(value), givesValue }
   }
 
   /** What the body of a function has under the name of an argument. Memory stays the same, so that it belongs to where it was created. */

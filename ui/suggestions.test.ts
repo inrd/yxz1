@@ -79,6 +79,12 @@ test('a statement starts with a keyword, an output, or what it can change', () =
   expect(listOwn(`${before} |`)).toEqual(['l: let', 'z: zbuf'])
   // One that gives no value is only there to be called.
   expect(listOwn('fn f(t, x) { t.write(0, x); if (x) return; } |')).toEqual(['f: fn(t, x)'])
+  const short = 'fn a(t, x) => t.write(0, x); fn b(t) => a(t, 1); const c = fn(o) => o.restart(1);'
+  expect(listOwn(`${short} fn d(t) => t.read(0); fn e(a, t) => a(t); fn g(t) => d(t); fn h(t) => h(t); fn i(x) => x; |`)).toEqual([
+    'a: fn(t, x)',
+    'b: fn(t)',
+    'c: fn(o)',
+  ])
   expect(listOwn('fn f(t, x) { |')).toEqual(['t: argument', 'x: argument'])
 })
 

@@ -163,10 +163,6 @@ export function createTableChecker(
       return null
     }
     if (fill.kind === 'function' && fill.checked.hasErrors) return null
-    if (fill.kind === 'function' && !fill.checked.givesValue) {
-      reportMismatch('The function for the items of a table has to return the value of each, as in "return 1;"', expression.span)
-      return null
-    }
     const { builder } = current
     // While a function is checked by itself, and in code that never runs, one item is enough to find the errors.
     const isAlone = (current.scope.declaration !== null && !current.callSpan) || current.isLeftOut
@@ -205,10 +201,11 @@ export function createTableChecker(
   /** Null if there was an error. */
   function computeItem({ span }: Call, fill: FunctionValue, position: number, expression: Expression): IrExpression | null {
     const argument: Expression = { kind: 'number', value: position, span }
-    const value =
+    const { value, givesValue } =
       fill.kind === 'function'
         ? insertBody(fill, [createPassConstant(position)], span)
         : checkValueCall(fill, { kind: 'resultCall', callee: expression, args: [argument], span })
+    if (givesValue === false) reportMismatch('The function for the items of a table has to return the value of each, as in "return 1;"', expression.span)
     if (!value) return null
     const kind = findKind(value)
     if (kind === null || kind === 'number') return requireNumber(value, expression)

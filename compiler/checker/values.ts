@@ -120,8 +120,11 @@ export interface CheckedFunction {
   /** How deeply its expressions are nested, those of the functions that it calls included. */
   depth: number
   hasErrors: boolean
-  /** Whether it returns a value. Otherwise, its calls are statements. */
-  givesValue: boolean
+  /**
+   * Whether it returns a value. Otherwise, its calls are statements. Null if each call decides, because
+   * it only consists of calling something that it is given.
+   */
+  givesValue: boolean | null
   /** Whether it changes memory that it is given, or gives an argument to a function that could. */
   changesArguments: boolean
   /** Whether it contains functions that can read its arguments. */
@@ -184,6 +187,13 @@ export interface ListValue {
  * always known while compiling, so that its body can be inserted.
  */
 export type Value = IrExpression | ObjectValue | SymbolValue | ChoiceValue | ListValue | FunctionValue
+
+export interface CallResult {
+  /** Null if there is none, or if there was an error. */
+  value: Value | null
+  /** Null if it is not known, because of an error or because a function is checked by itself. */
+  givesValue: boolean | null
+}
 
 /**
  * The kinds of values that cannot take the place of each other. What an argument is called with

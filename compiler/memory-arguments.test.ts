@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test'
+import { compile } from './compile'
 import { check, play } from './test-utils'
 
 /** The first samples of the first output. */
@@ -155,6 +156,63 @@ describe('a function that gives no value', () => {
       first(`fn put(t, n) { if (n == 1) return; if (n == 2) { t.write(0, 20); return; } t.write(0, n); }
         ${start} put(t, n.read()); out[0] = t.read(0);`),
     ).toEqual([0, 0, 20, 3])
+  })
+
+  test.each([
+    ['fn put(t, x) => t.write(0, x);', 'put(t, 5);'],
+    ['const put = fn(t, x) => t.write(0, x);', 'put(t, 5);'],
+    // Another function that gives no value, in either form.
+    ['fn put(t, x) => t.write(0, x); fn five(t) => put(t, 5);', 'five(t);'],
+    ['fn put(t, x) { t.write(0, x); } fn five(t) => put(t, 5);', 'five(t);'],
+    ['fn put(t, x) => t.write(0, x); fn five(t) { put(t, 5); }', 'five(t);'],
+    // One that is passed in, or a member.
+    ['fn put(t, x) => t.write(0, x); fn five(f, t) => f(t, 5);', 'five(put, t);'],
+    ['fn five(o, t) => o.put(t, 5);', 'five({ put: fn(t, x) => t.write(0, x) }, t);'],
+    ['fn choose(name) { return name == \'put\' ? fn(t, x) => t.write(0, x) : fn(t, x) { }; } fn five(t) => choose(\'put\')(t, 5);', 'five(t);'],
+    ['const make = fn() => fn(t, x) => t.write(0, x);', 'make()(t, 5);'],
+  ])('can be written in the short form: %s', (functions, call) => {
+    const statements = `const t = createTable(2); ${call} out[0] = t.read(0);`
+    expect(first(`${functions} ${statements}`, 2)).toEqual([5, 5])
+  })
+
+  test('can be the write of a zbuf or a delay or a restart in the short form', () => {
+    expect(first('fn put(z, x) => z.write(x); const z = createZbuf(); put(z, z.read() + 1); out[0] = z.read();')).toEqual([0, 1, 2, 3])
+    expect(first('fn put(zs, x) => zs[1].write(x); const zs = createZbufs(2); put(zs, zs[1].read() + 1); out[0] = zs[1].read() + zs[0].read();')).toEqual([0, 1, 2, 3])
+    expect(first('fn start(c, x) => c.restart(x); const c = createTimer(); start(c, 1); out[0] = c.read();')).toEqual([Infinity, 0, 1, 2])
+  })
+
+  test('has the same code in both forms', () => {
+    const compileWith = (body: string) => compile(`fn put(t, z, x) ${body} const t = createTable(4); const z = createZbuf(); z.write(1); put(t, z, in[0]); out[0] = t.read(0);`).patch!.bytes
+    expect(compileWith('=> t.write(z.read(), x);')).toEqual(compileWith('{ t.write(z.read(), x); }'))
+  })
+
+  test('still gives a value in the short form if an object has a function with that name', () => {
+    expect(first('fn put(o, x) => o.write(x); out[0] = put({ write: fn(x) => x * 2 }, 4);', 2)).toEqual([8, 8])
+  })
+
+  test('is checked in the short form as well', () => {
+    const hint = 'To give one, it has to end with "return", as in "return 1;". Otherwise, call it as a statement of its own, as in'
+    const noValue = (name: string, example: string) => `"${name}" gives no value. ${hint} "${example}"`
+    expect(findErrors('fn put(a) => a.write(1, 2);\nout[0] = put(t);')).toEqual([`2:10 [put(t)] ${noValue('put', 'put(a);')}`])
+    expect(findErrors('fn put(a) => a.write(1, 2); fn f(b) { return put(b); }\nout[0] = f(t);')).toEqual([
+      `2:10 [f(t)] This call does not fit "f". ${noValue('put', 'put(a);')}`,
+    ])
+    expect(findErrors('fn put(a) => a.write(1, 2);\nput(z);')).toEqual(['2:1 [put(z)] This call does not fit "put". "a" has to be a table, not a zbuf'])
+    expect(findErrors('fn put(a) => a.write(1);\nput(z);\nput(z);')).toEqual([
+      '3:1 [put(z)] This call does not fit "put". "z" is already written, and a zbuf can only be written once',
+    ])
+    expect(findErrors('fn put(a) => a.write(1) + 1;\nout[0] = put(z);')).toEqual([
+      '2:10 [put(z)] This call does not fit "put". "a.write" gives no value, so it has to be a statement of its own',
+    ])
+    expect(findErrors('fn put(o) => o.write(1);\nput({ write: fn(x) => x });')).toEqual([
+      '2:1 [put({ write: fn(x) => x })] "put" has no effect as a statement, only as a value, as in "out[0] = put(o);"',
+    ])
+    expect(findErrors('const a = createTable(4, fn(i) => t.write(i, 1));')).toEqual([
+      '1:35 [t] "t" is a table outside of the function, which cannot use it. Pass it in as an argument instead',
+    ])
+    expect(findErrors('fn none(x) { } const a = createTable(4, fn(i) => none(i));')).toEqual([
+      '1:41 [fn(i) => none(i)] The function for the items of a table has to return the value of each, as in "return 1;"',
+    ])
   })
 
   test('cannot be used as a value', () => {

@@ -33,7 +33,7 @@ export interface DeclaredName {
   nameSpan: Span
 }
 
-/** `fn name(args) { body }`, or `fn name(args) => value;` */
+/** `fn name(args) { body }`, or `fn name(args) => value;`, also with a call that gives no value. */
 export interface FunctionDeclaration {
   kind: 'function'
   name: string
@@ -78,9 +78,11 @@ export interface Option {
   fallback: Expression | null
 }
 
-/** The statements of a function. In the short form, that is a single `return` with the value after the arrow. */
+/** The statements of a function. In the short form, that is a single `return` with what stands after the arrow. */
 export interface Block {
   statements: Statement[]
+  /** Only there in the short form. A call after the arrow need not give a value, and then stands for a statement. */
+  isShort?: true
   /** The closing brace, or the value after the arrow. */
   endSpan: Span
 }

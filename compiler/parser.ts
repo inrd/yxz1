@@ -286,7 +286,7 @@ class Parser {
     return this.parseBlock(name)
   }
 
-  /** A single value after an arrow, which stands for a body that only returns it. */
+  /** A single value after an arrow, which stands for a body that only returns it, or a call that gives none. */
   private parseShortBody(): Block {
     const arrow = this.current.span
     this.advanceOperator()
@@ -295,7 +295,7 @@ class Parser {
     }
     // Not a whole expression, because what encloses the function can better tell what an equals sign means.
     const value = this.parseConditional()
-    return { statements: [{ kind: 'return', value, span: value.span }], endSpan: value.span }
+    return { statements: [{ kind: 'return', value, span: value.span }], isShort: true, endSpan: value.span }
   }
 
   /**

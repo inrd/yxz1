@@ -31,6 +31,7 @@ import {
   isStoreList,
   nameValue,
   valueNames,
+  type CallResult,
   type Scope,
   type Value,
   type Variable,
@@ -94,7 +95,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
   const reporter = createReporter(diagnostics, current)
   const tracker = createValueTracker(current, reporter)
   const names = createNameChecker(current, reporter)
-  const code: CodeChecker = { checkValue, checkExpression, checkStatement }
+  const code: CodeChecker = { checkValue, checkExpression, checkResult, checkStatement }
   const channels = createChannelChecker(current, reporter, tracker, code)
   const owners = createOwnerChecker(reporter, tracker, names, code)
   const objects = createObjectChecker(reporter, tracker, names, owners, code)
@@ -128,7 +129,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
   const { createFunction } = functions
   const { checkLoop } = loops
   const { checkIf } = branches
-  const { checkCall, checkMemberCall, checkCallStatement, checkReceiver, checkValueCall, checkArguments } = calls
+  const { checkCall, checkMemberCall, checkCallStatement, checkCallResult, checkReceiver, checkValueCall, checkArguments } = calls
 
   function checkDeclaration({ keyword, name, nameSpan, value }: Declaration): void {
     checkNewName(name, nameSpan)
@@ -220,12 +221,26 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
 
   /** Like `checkExpression`, but the value can also be something else than a number. */
   function checkValue(expression: Expression): Value | null {
-    if (current.callSpan || current.passes.length > 0) current.insertedExpressions++
-    current.depth++
-    if (current.depth > current.deepest) current.deepest = current.depth
+    enterExpression()
     const value = translateExpression(expression)
     current.depth--
     return value
+  }
+
+  /** Like `checkValue`, but a call need not give a value. */
+  function checkResult(expression: Expression): CallResult {
+    const { kind } = expression
+    if (kind !== 'call' && kind !== 'methodCall' && kind !== 'resultCall') return { value: checkValue(expression), givesValue: true }
+    enterExpression()
+    const result = checkCallResult(expression)
+    current.depth--
+    return result
+  }
+
+  function enterExpression(): void {
+    if (current.callSpan || current.passes.length > 0) current.insertedExpressions++
+    current.depth++
+    if (current.depth > current.deepest) current.deepest = current.depth
   }
 
   function translateExpression(expression: Expression): Value | null {
@@ -246,7 +261,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
       }
       case 'resultCall': {
         const callee = checkValue(expression.callee)
-        if (callee) return checkValueCall(callee, expression)
+        if (callee) return checkValueCall(callee, expression).value
         checkArguments(expression)
         return null
       }

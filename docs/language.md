@@ -647,7 +647,7 @@ out[0] = in[0] * 0.5 + tap(echo, 120);
 out[1] = in[0] * 0.5 + tap(echo, 310);
 ```
 
-`feed` has no `return`, so it gives no value, and its call is a statement of its own. A function that gives a value can also be called like that, if it writes to what it is given.
+`feed` has no `return`, so it gives no value, and its call is a statement of its own. If such a function consists of a single `write`, `restart` or call, [`=>`](reference.md#fn) makes it short: `fn put(t, x) => t.write(0, x);`. A function that gives a value can also be called as a statement, if it writes to what it is given.
 
 - As anywhere, only [one statement](reference.md#createzbuf) can write a zbuf or a delay in the same sample, or restart a timer. This counts across calls, so a second `feed(echo, ...)` would be an error. Tables have no such limit.
 - What a function does with an argument decides what can be passed in: `line.read(time)` works for a delay and a table, `z.read()` for a zbuf and a timer.

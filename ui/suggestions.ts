@@ -1,3 +1,4 @@
+import { findArgumentNames } from '../compiler/checker/declarations'
 import { writers } from '../compiler/checker/messages'
 import { givesValue } from '../compiler/checker/returns'
 import { curveName } from '../compiler/language-functions'
@@ -66,17 +67,30 @@ function suggestNames(place: Place, scope: Scope, languageEntries: readonly DocN
   return [...own, ...entries.map((entry) => ({ name: entry.name, detail: entry.description, entry }))]
 }
 
-function isOwnNameFor(place: Place, { kind, value }: VisibleName): boolean {
+function isOwnNameFor(place: Place, name: VisibleName): boolean {
+  const { kind } = name
   switch (place) {
     case 'statement':
       // Only what a statement can change, and functions that give no value. An argument can be either.
-      if (kind === 'function') return !givesValue(value as FunctionNode)
+      if (kind === 'function') return canGiveNothing(name)
       return kind === 'let' || kind === 'argument' || isStore(kind) || isStoreList(kind)
     case 'member':
       return !isStore(kind) && !isStoreList(kind)
     default:
       return place !== 'header'
   }
+}
+
+/** Whether a function gives no value. In the short form, what it calls tells. */
+function canGiveNothing({ value, scope }: VisibleName, callers: readonly VisibleName['value'][] = []): boolean {
+  const node = value as FunctionNode
+  if (!givesValue(node)) return true
+  const [statement] = node.body.statements
+  const call = node.body.isShort && statement?.kind === 'return' ? statement.value : null
+  if (call?.kind === 'methodCall') return Object.values(writers).some(({ method }) => method === call.method)
+  if (call?.kind !== 'call' || findArgumentNames(node).some(({ name }) => name === call.name)) return false
+  const callee = listVisibleNames(scope).find(({ name }) => name === call.name)
+  return callee?.kind === 'function' && !callers.includes(callee.value) && canGiveNothing(callee, [...callers, value])
 }
 
 function isEntryFor(place: Place, scope: Scope, { name, kind }: DocName): boolean {

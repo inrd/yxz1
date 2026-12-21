@@ -41,6 +41,8 @@ const sources: Record<string, (depth: number) => string> = {
   conditionals: (depth) => `out[0] = ${repeat('in[0] ? ', '1', ' : 1', depth)};`,
   functions: (depth) => `const a = ${repeat('fn() { const a = ', '1', '; return a; }', depth)};`,
   'short functions': (depth) => `const a = ${repeat('fn() => sin(', '1', ')', depth)};`,
+  'short calls without end': (depth) => `const f = fn(self, x) => self(self, x);
+    const a = ${repeat('fn() => sin(', 'f(f, 1)', ')', depth)};`,
   'calls without end': (depth) => `const f = fn(self, x) { const a = self(self, x); return a; };
     const a = ${repeat('fn() { const a = ', 'f(f, 1)', '; return a; }', depth)};`,
 }
