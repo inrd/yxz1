@@ -2,8 +2,8 @@
 import { build, preview } from 'vite'
 
 const file = 'screenshot.png'
-// High enough for all lines of the patch.
-const size = { width: 1280, height: 820 }
+// Large enough for the whole patch, and for the docs, the spectrum and the params next to it.
+const size = { width: 1440, height: 900 }
 
 await build({ logLevel: 'warn' })
 const server = await preview({ logLevel: 'warn' })
@@ -18,13 +18,14 @@ try {
     const check = () => document.querySelector('#dsp').disabled ? requestAnimationFrame(check) : resolve(null)
     check()
   })`)
-  // A patch with both knobs and rows of sliders. The docs stay closed, since the sliders need the space.
+  // A patch with both knobs and rows of sliders.
   await view.evaluate(`new Promise((resolve) => {
     document.querySelector('[aria-label="Open as new patch: Bassline"]').click()
     const hasSliders = () => document.querySelector('#param-controls').textContent.includes('pitches')
     const check = () => hasSliders() ? resolve(null) : requestAnimationFrame(check)
     check()
   })`)
+  await view.click('#docs .toggle')
   await view.click('#dsp')
   // Until the displays have settled.
   await Bun.sleep(3000)
