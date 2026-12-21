@@ -1,11 +1,11 @@
-import { createError, type Diagnostic, type Span } from '../diagnostics'
+import { createError, type Span } from '../diagnostics'
 import type { Pass, Place } from './context'
 import { describeScope } from './messages'
 
 export type Reporter = ReturnType<typeof createReporter>
 
 /** Creates what reports the errors, where the checker is at the moment. */
-export function createReporter(diagnostics: Diagnostic[], current: Place) {
+export function createReporter(current: Place) {
   let problemCount = 0
 
   /** How many errors were found so far, also those that were known already. */
@@ -53,7 +53,7 @@ export function createReporter(diagnostics: Diagnostic[], current: Place) {
     // What kind of value something is can depend on the pass of a loop.
     if (current.isLeftOut && current.passes.length > 0) return
     const problem = 'does not fit'
-    const isKnown = diagnostics.some(({ message, span }) => span.start === current.callSpan?.start && message.startsWith(`This call ${problem}`))
+    const isKnown = current.source.diagnostics.some(({ message, span }) => span.start === current.callSpan?.start && message.startsWith(`This call ${problem}`))
     if (isKnown) problemCount++
     else reportInCall(problem, message, span)
   }
@@ -65,14 +65,14 @@ export function createReporter(diagnostics: Diagnostic[], current: Place) {
   }
 
   function addOnce(message: string, span: Span): void {
-    const isKnown = diagnostics.some((known) => known.message === message && known.span.start === span.start && known.span.end === span.end)
+    const isKnown = current.source.diagnostics.some((known) => known.message === message && known.span.start === span.start && known.span.end === span.end)
     if (isKnown) problemCount++
     else add(message, span)
   }
 
   function add(message: string, span: Span): void {
     problemCount++
-    diagnostics.push(createError(message, span))
+    current.source.diagnostics.push(createError(message, span))
   }
 
   return { countProblems, report, reportUse, reportValue, reportRepetition, reportCreation, reportCreationValue, reportMismatch, reportInCall }

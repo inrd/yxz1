@@ -1,6 +1,6 @@
-import type { Diagnostic, Span } from '../diagnostics'
+import type { Span } from '../diagnostics'
 import { PatchBuilder } from '../patch-builder'
-import type { FunctionDeclaration, FunctionNode, Option, Program } from '../syntax'
+import type { FunctionDeclaration, FunctionNode, Option } from '../syntax'
 import type { BranchChecker } from './branches'
 import type { CodeChecker, Place } from './context'
 import { findArgumentNames, findCalledNames, findDeclaredNames } from './declarations'
@@ -37,8 +37,6 @@ export type FunctionChecker = ReturnType<typeof createFunctionChecker>
 
 /** Creates what checks the functions of the patch by themselves, and inserts their bodies where they are called. */
 export function createFunctionChecker(
-  program: Program,
-  diagnostics: Diagnostic[],
   current: Place,
   { reportMismatch }: Reporter,
   { createUnknown, findUnknown, useMember, findKind, shareValue, settleValue }: ValueTracker,
@@ -50,9 +48,6 @@ export function createFunctionChecker(
   { checkStatements }: BranchChecker,
   { checkValue, checkResult, checkStatement }: CodeChecker,
 ) {
-  const functionDeclarations = new Map(
-    program.statements.flatMap((statement) => (statement.kind === 'function' ? [[statement.name, statement]] : [])),
-  )
   /** Every function, once it was checked by itself. */
   const checkedFunctions = new Map<FunctionNode, CheckedFunction>()
   const earlyReturns = new Map<FunctionNode, boolean>()
@@ -72,7 +67,7 @@ export function createFunctionChecker(
    */
   function checkAlone(declaration: FunctionNode): CheckedFunction {
     const { name, args, body } = declaration
-    const [errorCount, functionCount] = [diagnostics.length, checkedFunctions.size]
+    const [errorCount, functionCount] = [current.source.diagnostics.length, checkedFunctions.size]
     const { builder, scope, depth, deepest, changesArguments } = current
     const outer = { builder, scope, depth, deepest, changesArguments }
     const leaveSeeds = enterAlone()
@@ -96,7 +91,7 @@ export function createFunctionChecker(
     const checked: CheckedFunction = {
       scope: current.scope,
       depth: current.deepest - outer.depth,
-      hasErrors: diagnostics.length > errorCount,
+      hasErrors: current.source.diagnostics.length > errorCount,
       givesValue: result.givesValue,
       changesArguments: current.changesArguments,
       hasFunctions: checkedFunctions.size > functionCount,
@@ -225,18 +220,21 @@ export function createFunctionChecker(
 
   /** The function around this point that the one with this name calls, directly or through others. */
   function findCaller(name: string): string | undefined {
-    const declaration = functionDeclarations.get(name)
-    return declaration && findFunctionsAround().find((caller) => callsFunction(declaration, caller))
+    const declarations = new Map(
+      current.source.statements.flatMap((statement) => (statement.kind === 'function' ? [[statement.name, statement]] : [])),
+    )
+    const declaration = declarations.get(name)
+    return declaration && findFunctionsAround().find((caller) => callsFunction(declaration, caller, declarations))
   }
 
   /** Whether a function calls another one, directly or through others. */
-  function callsFunction(declaration: FunctionDeclaration, name: string): boolean {
+  function callsFunction(declaration: FunctionDeclaration, name: string, declarations: ReadonlyMap<string, FunctionDeclaration>): boolean {
     const reached = new Set([declaration])
     // Goes on with the declarations that are added on the way.
     for (const next of reached) {
       for (const called of findCalledNames(next)) {
         if (called === name) return true
-        const calledDeclaration = functionDeclarations.get(called)
+        const calledDeclaration = declarations.get(called)
         if (calledDeclaration) reached.add(calledDeclaration)
       }
     }

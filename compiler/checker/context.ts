@@ -1,4 +1,4 @@
-import type { Span } from '../diagnostics'
+import type { Diagnostic, Span } from '../diagnostics'
 import type { IrExpression } from '../ir'
 import { PatchBuilder } from '../patch-builder'
 import type { Expression, Loop, Statement } from '../syntax'
@@ -29,11 +29,23 @@ export interface Branch {
   returned: ReadonlySet<Branch> | null
 }
 
+/** A text that the checker goes through. Every span is an offset into it. */
+export interface Source {
+  statements: Statement[]
+  /** Those about this text. */
+  diagnostics: Diagnostic[]
+}
+
 /**
  * Where the checker is at the moment. All of its parts share this one object. Whatever changes the
  * scope, the call or the builder for a part of the code sets it back afterwards.
  */
 export interface Place {
+  /**
+   * Whose statements are being checked. A body that is inserted for a call counts as that of the
+   * source with the call, so that what is wrong with the call is reported there.
+   */
+  source: Source
   scope: Scope
   /**
    * Where the function is called whose body is being inserted. For calls inside of functions, the

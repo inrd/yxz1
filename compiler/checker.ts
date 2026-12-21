@@ -78,6 +78,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
     declaredNames: findDeclaredNames(program.statements),
   }
   const current: Place = {
+    source: { statements: program.statements, diagnostics },
     scope: patchScope,
     callSpan: null,
     passes: [],
@@ -93,7 +94,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
     seedName: '',
   }
   // Each part is given the ones before it that it uses.
-  const reporter = createReporter(diagnostics, current)
+  const reporter = createReporter(current)
   const tracker = createValueTracker(current, reporter)
   const names = createNameChecker(current, reporter)
   const code: CodeChecker = { checkValue, checkExpression, checkResult, checkStatement }
@@ -105,12 +106,12 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
   const params = createParamChecker(reporter, tracker, objects, code)
   const stores = createStoreChecker(current, reporter, tracker, code)
   const storeLists = createStoreListChecker(current, reporter, tracker, stores, code)
-  const growth = createGrowthChecker(diagnostics, current)
+  const growth = createGrowthChecker(current)
   const seeds = createSeedTracker(current)
   const returns = createReturnChecker(current, reporter, tracker, names, code)
   const branches = createBranchChecker(current, reporter, tracker, seeds, returns, code)
   const memoryArguments = createMemoryArgumentChecker(current, reporter, tracker, stores)
-  const functions = createFunctionChecker(program, diagnostics, current, reporter, tracker, names, memoryArguments, growth, seeds, returns, branches, code)
+  const functions = createFunctionChecker(current, reporter, tracker, names, memoryArguments, growth, seeds, returns, branches, code)
   const loops = createLoopChecker(current, reporter, tracker, names, owners, growth, code)
   const calls = createCallChecker(current, reporter, tracker, names, owners, objects, stores, memoryArguments, seeds, functions, code)
   const tables = createTableChecker(current, reporter, tracker, objects, functions, calls, growth, code)

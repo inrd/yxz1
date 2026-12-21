@@ -1,4 +1,4 @@
-import { createError, type Diagnostic, type Span } from '../diagnostics'
+import { createError, type Span } from '../diagnostics'
 import type { Loop } from '../syntax'
 import type { Place } from './context'
 import { describeScope } from './messages'
@@ -24,7 +24,7 @@ const loopReason = 'Each pass inserts the whole body of the loop, and of all fun
 export type GrowthChecker = ReturnType<typeof createGrowthChecker>
 
 /** Creates what keeps functions and loops from making a patch too large. Only the first problem is reported. */
-export function createGrowthChecker(diagnostics: Diagnostic[], current: Place) {
+export function createGrowthChecker(current: Place) {
   let isOver = false
   let fillExpressions = 0
 
@@ -34,7 +34,7 @@ export function createGrowthChecker(diagnostics: Diagnostic[], current: Place) {
   }
 
   function report(message: string, span: Span): void {
-    if (!isOver) diagnostics.push(createError(message, span))
+    if (!isOver) current.source.diagnostics.push(createError(message, span))
     isOver = true
   }
 
