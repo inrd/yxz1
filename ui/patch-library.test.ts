@@ -180,6 +180,72 @@ describe('libs', () => {
   })
 })
 
+describe('standard libs', () => {
+  const filters = { id: 'standard.std_filters', name: 'std_filters', ...content('standard') }
+  const create = (storage = new FakeStorage()) => new PatchLibrary(storage, libKind, [filters])
+
+  test('can be found, but are neither in the list nor in the storage', () => {
+    const storage = new FakeStorage()
+    const libs = create(storage)
+    expect(libs.get(filters.id)).toBe(filters)
+    expect(libs.isStandard(filters.id)).toBe(true)
+    expect(libs.list()).toEqual([])
+    libs.save()
+    expect(storage.length).toBe(0)
+  })
+
+  test('do not change', () => {
+    const storage = new FakeStorage()
+    const libs = create(storage)
+    libs.update(filters.id, content('mine'))
+    libs.rename(filters.id, 'mine')
+    libs.remove(filters.id)
+    expect(libs.get(filters.id)).toEqual({ id: 'standard.std_filters', name: 'std_filters', ...content('standard') })
+    expect(storage.length).toBe(0)
+  })
+
+  test('become an own lib by duplicating them', () => {
+    const libs = create()
+    const copy = libs.duplicate(filters.id)
+    expect(copy).toMatchObject({ name: 'std_filters copy', code: 'standard' })
+    expect(libs.isStandard(copy.id)).toBe(false)
+    expect(libs.duplicate(filters.id).name).toBe('std_filters copy 2')
+    libs.update(copy.id, content('mine'))
+    expect(libs.get(copy.id)!.code).toBe('mine')
+  })
+
+  test('keep their names', () => {
+    const libs = create()
+    const lib = libs.create('STD_filters', content(''))
+    expect(lib.name).toBe('STD_filters 2')
+    expect(libs.rename(lib.id, 'Std_Filters')).toBe('"std_filters" is the name of a standard lib')
+    expect(names(libs)).toEqual(['STD_filters 2'])
+  })
+
+  test('leave own libs alone that had their names before', () => {
+    const storage = new FakeStorage()
+    const earlier = new PatchLibrary(storage, libKind)
+    const same = earlier.create('std_filters', content('mine'))
+    const texts = [...storage.items]
+    const libs = create(storage)
+    expect(libs.list()).toEqual([same])
+    expect(libs.getCode()).toEqual(new Map([['std_filters', 'mine']]))
+    expect([...storage.items]).toEqual(texts)
+    // It can still be changed, and only loses its name if it is deleted.
+    libs.update(same.id, content('mine too'))
+    expect(libs.get(same.id)).toMatchObject({ name: 'std_filters', code: 'mine too' })
+    libs.remove(same.id)
+    expect(libs.getCode()).toEqual(new Map([['std_filters', 'standard']]))
+    expect(libs.restore(same).name).toBe('std_filters 2')
+  })
+
+  test('are found by their exact names', () => {
+    const storage = new FakeStorage()
+    new PatchLibrary(storage, libKind).create('STD_filters', content('mine'))
+    expect(create(storage).getCode()).toEqual(new Map([['std_filters', 'standard'], ['STD_filters', 'mine']]))
+  })
+})
+
 describe('removing', () => {
   test('finds the neighbor, also of a patch that is gone', () => {
     const library = new PatchLibrary(new FakeStorage())

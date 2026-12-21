@@ -455,6 +455,13 @@ input[type='checkbox'] {
   font-size: 11px;
 }
 
+/* Otherwise there is no room for the name next to it, and the line below the code says so too. */
+@container (width >= 600px) {
+  #patch-name.read-only::before {
+    content: 'Read-only lib';
+  }
+}
+
 /* The panel with the patches and libs, and the code next to it. */
 
 #patch {
@@ -512,12 +519,24 @@ input[type='checkbox'] {
   padding: 0 8px;
 }
 
-.patch-list {
+.patch-lists {
   flex: 1;
   min-height: 0;
+  overflow: auto;
+
+  > h3 {
+    margin: 0;
+    padding: 4px var(--inset) 0;
+    color: var(--text-dim);
+    font-size: 11px;
+    font-weight: normal;
+    line-height: 16px;
+  }
+}
+
+.patch-list {
   margin: 0;
   padding: 4px 0;
-  overflow: auto;
   list-style: none;
 }
 
@@ -530,8 +549,7 @@ input[type='checkbox'] {
   display: none;
 }
 
-.patch-page > .empty {
-  flex: 1;
+.patch-lists > .empty {
   margin: 0;
   padding: 8px var(--inset);
   line-height: 16px;

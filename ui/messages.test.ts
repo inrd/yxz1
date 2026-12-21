@@ -25,6 +25,12 @@ test('a lib that works does not mention the patch', () => {
   expect(describeLib(checkLib(goodLib), { name: undefined, source: '', diagnostics: [], startError: null }).text).toBe('No errors')
 })
 
+test('a read-only lib says so, unless the patch does not work with it', () => {
+  const describe = (patch: CheckedPatch) => describeLib(checkLib(goodLib), patch, true)
+  expect(describe(checkPatch(user, goodLib))).toEqual({ text: 'Read-only: duplicate the lib to change it', severity: null })
+  expect(describe(checkPatch('out[0] = a;')).severity).toBe('error')
+})
+
 test('the errors of a lib hide those that they cause in the patch', () => {
   const broken = 'export const gain = ;'
   const { text, severity } = describeLib(checkLib(broken), checkPatch(user, broken))

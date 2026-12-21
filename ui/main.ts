@@ -2,6 +2,7 @@ import { diagnoseLib } from '../compiler/compile'
 import { Engine } from '../engine/engine'
 import type { OutputStatus } from '../engine/guard'
 import type { TestSourceSettings } from '../engine/test-source'
+import { standardLibs } from '../libs'
 import { setUpDocPanel } from './doc-panel'
 import { DropoutDetector } from './dropouts'
 import { createEditor } from './editor'
@@ -95,11 +96,15 @@ async function main(): Promise<void> {
     { tab: oscilloscopeTab, content: oscilloscopePlot },
   ])
   const patches = new PatchLibrary(getStorage())
-  const libs = new PatchLibrary(getStorage(), libKind)
+  const libs = new PatchLibrary(
+    getStorage(),
+    libKind,
+    Array.from(standardLibs, ([name, code]) => ({ id: `standard.${name}`, name, code, params: new Map() })),
+  )
   /** Has the patch or the lib in the editor. While that is a lib, the patch from before goes on in the player. */
   let currentLibrary = patches
   let currentId = ''
-  const getLibs = () => new Map(libs.list().map(({ name, code }) => [name, code]))
+  const getLibs = () => libs.getCode()
   const player = new PatchPlayer({ patches, getLibs, onParams: showParams })
   const patchPanel = setUpPatchPanel(patchModule, {
     patches,
@@ -138,6 +143,7 @@ async function main(): Promise<void> {
     patchName.title = name
     // A patch can have the same name as a lib.
     patchName.classList.toggle('lib', currentLibrary === libs)
+    patchName.classList.toggle('read-only', currentLibrary.isStandard(currentId))
     // Otherwise the patch that plays is not in sight.
     paramsOwner.textContent = currentLibrary === libs && player.name !== undefined ? `of ${player.name}` : ''
     paramsOwner.title = player.name ?? ''
@@ -167,7 +173,7 @@ async function main(): Promise<void> {
     if (!isLib) saveForTab('currentPatch', id)
     saveForTab('currentLib', isLib ? id : '')
     if (!isLib) player.open(id)
-    editor.open(id, code, isLib)
+    editor.open(id, code, { isLib, isReadOnly: library.isStandard(id) })
     showPatches()
     if (!isLib) return compileCode().catch(showError)
     checkLib()
@@ -244,7 +250,7 @@ async function main(): Promise<void> {
 
   /** Lists what was found in the code that was compiled last, below the code. */
   function showMessages(): void {
-    const { text, severity } = currentLibrary === libs ? describeLib(libCheck, player) : describePatch(player)
+    const { text, severity } = currentLibrary === libs ? describeLib(libCheck, player, libs.isStandard(currentId)) : describePatch(player)
     // Screen readers may announce even the same text again.
     if (messages.textContent !== text) messages.textContent = text
     messages.className = severity ?? ''

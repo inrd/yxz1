@@ -9,6 +9,8 @@ export interface PatchListOptions {
   initialCode: string
   /** The menu with the actions for a single patch. */
   menu: HTMLElement
+  /** The one for a standard lib, which has fewer. */
+  standardMenu?: HTMLElement
   /** The id of the patch in the editor. */
   getCurrentId: () => string
   /** Called to put a patch into the editor. */
@@ -44,9 +46,12 @@ interface Deletion {
 /** Makes a list of patches work, with the actions for each and the button for a new one. */
 export function setUpPatchList(
   page: HTMLElement,
-  { library, initialCode, menu, getCurrentId, onOpen, onChange, onExport, onLeave, onEmpty }: PatchListOptions,
+  { library, initialCode, menu, standardMenu, getCurrentId, onOpen, onChange, onExport, onLeave, onEmpty }: PatchListOptions,
 ): PatchList {
-  const list = page.querySelector<HTMLElement>('.patch-list')!
+  const lists = page.querySelector<HTMLElement>('.patch-lists')!
+  const list = lists.querySelector<HTMLElement>('.patch-list')!
+  const standardList = lists.querySelector<HTMLElement>('.standard-list')
+  const menus = standardMenu ? [menu, standardMenu] : [menu]
   const newButton = page.querySelector<HTMLButtonElement>('.new-patch')!
   const message = setUpNotice(page.querySelector<HTMLElement>('.patch-message')!)
   const undoNotice = setUpNotice(page.querySelector<HTMLElement>('.undo-notice')!, () => (deletions = []))
@@ -61,7 +66,9 @@ export function setUpPatchList(
   let shown = ''
   let shownId = ''
 
-  const findRow = (id: string) => Array.from(list.children).find((row) => (row as HTMLElement).dataset.id === id)
+  /** Of both lists, which work like a single one. */
+  const getRows = () => Array.from(lists.querySelectorAll('li'))
+  const findRow = (id: string) => getRows().find((row) => row.dataset.id === id)
   const reveal = (id: string) => findRow(id)?.scrollIntoView({ block: 'nearest' })
 
   function focusName(id: string): void {
@@ -72,8 +79,8 @@ export function setUpPatchList(
   /** Only one row can be reached with Tab, and the arrow keys move to the others. */
   function setTabStop(id: string): void {
     // The one in the editor can be in another list.
-    const stop = findRow(id) ?? list.firstElementChild
-    for (const row of list.children) {
+    const stop = findRow(id) ?? getRows()[0]
+    for (const row of getRows()) {
       const tabIndex = row === stop ? 0 : -1
       for (const button of row.querySelectorAll('button')) button.tabIndex = tabIndex
     }
@@ -89,10 +96,11 @@ export function setUpPatchList(
     const next = JSON.stringify([currentId, ...patches.map(({ id, name }) => [id, name])])
     if (next === shown) return
     shown = next
-    menu.hidePopover()
-    const focused = list.contains(document.activeElement) ? document.activeElement : null
+    for (const menu of menus) menu.hidePopover()
+    const focused = lists.contains(document.activeElement) ? document.activeElement : null
     const focusedId = focused?.closest('li')?.dataset.id
-    list.replaceChildren(...patches.map(createRow))
+    list.replaceChildren(...patches.map((patch) => createRow(patch, menu)))
+    if (standardMenu) standardList?.replaceChildren(...library.standard.map((patch) => createRow(patch, standardMenu)))
     const focusedRow = focusedId === undefined ? undefined : findRow(focusedId)
     setTabStop(focusedRow ? focusedId! : currentId)
     // After renaming, the field that had it is gone.
@@ -101,7 +109,7 @@ export function setUpPatchList(
     shownId = currentId
   }
 
-  function createRow({ id, name }: SavedPatch): HTMLElement {
+  function createRow({ id, name }: SavedPatch, menu: HTMLElement): HTMLElement {
     const row = document.createElement('li')
     row.dataset.id = id
     const nameButton = document.createElement('button')
@@ -180,7 +188,7 @@ export function setUpPatchList(
       // Also when the whole window loses the focus. Then the field keeps it.
       if (renamedId !== id || document.activeElement === field) return
       apply()
-      if (!list.matches(':active')) return finish()
+      if (!lists.matches(':active')) return finish()
       // The row that is being clicked must still be there for the click.
       window.addEventListener('pointerup', () => setTimeout(finish), { once: true })
     })
@@ -245,29 +253,30 @@ export function setUpPatchList(
 
   newButton.addEventListener('click', () => openNew())
   page.querySelector('.undo-notice button')!.addEventListener('click', undoDeletions)
-  list.addEventListener('keydown', (event) => {
+  lists.addEventListener('keydown', (event) => {
     const row = (event.target as HTMLElement).closest('li')
     if (!row || event.target instanceof HTMLInputElement) return
-    const rows = Array.from(list.children) as HTMLElement[]
-    const next = findNext(rows, row, event.key)
+    const next = findNext(getRows(), row, event.key)
     if (!next) return
     event.preventDefault()
     focusName(next.dataset.id!)
   })
-  menu.addEventListener('keydown', (event) => {
-    const items = Array.from(menu.children) as HTMLElement[]
-    const next = findNext(items, document.activeElement as HTMLElement, event.key, true)
-    if (!next) return
-    event.preventDefault()
-    next.focus()
-  })
-  menu.addEventListener('click', ({ target }) => {
-    const action = actions[(target as HTMLElement).dataset.action ?? '']
-    if (!action) return
-    // Gives the focus back to the button, from where the action moves it on.
-    menu.hidePopover()
-    if (library.get(menuId)) action(menuId)
-  })
+  for (const menu of menus) {
+    menu.addEventListener('keydown', (event) => {
+      const items = Array.from(menu.children) as HTMLElement[]
+      const next = findNext(items, document.activeElement as HTMLElement, event.key, true)
+      if (!next) return
+      event.preventDefault()
+      next.focus()
+    })
+    menu.addEventListener('click', ({ target }) => {
+      const action = actions[(target as HTMLElement).dataset.action ?? '']
+      if (!action) return
+      // Gives the focus back to the button, from where the action moves it on.
+      menu.hidePopover()
+      if (library.get(menuId)) action(menuId)
+    })
+  }
 
   return { update, openNew, reveal, showMessage: message.show }
 }

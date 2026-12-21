@@ -47,14 +47,18 @@ export function setUpPatchPanel(
     initialCode,
     onExport: (patch) => downloadFile(exportPatch(patch), 'text/plain'),
   })
-  const libPage = createPage(libs, 'lib', { initialCode: initialLibCode, onEmpty: onLastLibDeleted })
+  const libPage = createPage(libs, 'lib', {
+    initialCode: initialLibCode,
+    standardMenu: module.querySelector<HTMLElement>('#standard-lib-menu')!,
+    onEmpty: onLastLibDeleted,
+  })
   const pages = [patchPage, libPage]
   const select = setUpTabs(panel.querySelector<HTMLElement>('#patches-tabs')!, pages)
 
   function createPage(
     library: PatchLibrary,
     name: string,
-    options: Pick<PatchListOptions, 'initialCode' | 'onExport' | 'onEmpty'>,
+    options: Pick<PatchListOptions, 'initialCode' | 'standardMenu' | 'onExport' | 'onEmpty'>,
   ): PatchPage {
     const content = panel.querySelector<HTMLElement>(`#${name}-page`)!
     const list = setUpPatchList(content, {

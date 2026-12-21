@@ -71,14 +71,20 @@ export interface Editor {
   readonly code: string
   /**
    * Shows the text with this id in place of the one before. Each has its own history, cursor and
-   * scroll position, which are still there when it comes back with the same code. A lib is checked
-   * as one.
+   * scroll position, which are still there when it comes back with the same code.
    */
-  open: (id: string, code: string, isLib: boolean) => void
+  open: (id: string, code: string, options: CodeOptions) => void
   /** Changes the text to what another tab made of it, without `onChange` and without a step in the history. */
   follow: (code: string) => void
   /** Checks the code again, because the libs changed. */
   checkAgain: () => void
+}
+
+export interface CodeOptions {
+  /** Whether it is checked as a lib, and not as a patch. */
+  isLib: boolean
+  /** Whether it can only be read and copied. */
+  isReadOnly: boolean
 }
 
 export interface EditorOptions {
@@ -166,16 +172,16 @@ export function createEditor(
     get code() {
       return view.state.doc.toString()
     },
-    open(id, code, isLibNow) {
+    open(id, code, options) {
       if (openId !== undefined) background.set(openId, { state: view.state, scroll: view.scrollSnapshot() })
       openId = id
-      isLib = isLibNow
+      isLib = options.isLib
       const previous = background.get(id)
       if (previous?.state.doc.toString() === code) {
         view.setState(previous.state)
         view.dispatch({ effects: previous.scroll })
       } else {
-        view.setState(EditorState.create({ doc: code, extensions }))
+        view.setState(EditorState.create({ doc: code, extensions: [extensions, EditorState.readOnly.of(options.isReadOnly)] }))
       }
     },
     follow(code) {

@@ -57,7 +57,9 @@
                 <input id="import-files" type="file" accept=".txt,.json" multiple hidden />
                 <button id="export-all" title="Export all patches into one file">Export all</button>
               </div>
-              <ul class="patch-list"></ul>
+              <div class="patch-lists">
+                <ul class="patch-list"></ul>
+              </div>
               <div class="undo-notice panel-notice">
                 <p role="status"></p>
                 <button>Undo</button>
@@ -68,8 +70,12 @@
               <div class="patch-tools">
                 <button class="new-patch">New</button>
               </div>
-              <ul class="patch-list"></ul>
-              <p class="empty">A lib has functions that several patches can use.</p>
+              <div class="patch-lists">
+                <ul class="patch-list" aria-label="Your libs"></ul>
+                <p class="empty">A lib has functions that several patches can use.</p>
+                <h3 id="standard-libs-label">Standard</h3>
+                <ul class="patch-list standard-list" aria-labelledby="standard-libs-label"></ul>
+              </div>
               <div class="undo-notice panel-notice">
                 <p role="status"></p>
                 <button>Undo</button>
@@ -89,6 +95,9 @@
           <button role="menuitem" data-action="rename" autofocus>Rename</button>
           <button role="menuitem" data-action="duplicate">Duplicate</button>
           <button role="menuitem" data-action="delete">Delete</button>
+        </div>
+        <div id="standard-lib-menu" class="patch-menu" role="menu" aria-label="Actions" popover>
+          <button role="menuitem" data-action="duplicate" autofocus>Duplicate</button>
         </div>
         <pre id="messages" role="status"></pre>
       </section>

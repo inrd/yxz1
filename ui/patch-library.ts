@@ -56,6 +56,9 @@ export const libKind: SavedKind = {
  * change.
  *
  * What cannot be saved stays here, and is tried again with every later change.
+ *
+ * The standard ones come with the app. They are not in the storage and never change, and no other
+ * gets one of their names.
  */
 export class PatchLibrary {
   private readonly patches = new Map<string, SavedPatch>()
@@ -68,6 +71,7 @@ export class PatchLibrary {
   constructor(
     private readonly storage: KeyValueStorage | null,
     readonly kind = patchKind,
+    readonly standard: readonly SavedPatch[] = [],
   ) {
     this.refresh(null)
   }
@@ -83,13 +87,22 @@ export class PatchLibrary {
     this.write({ id: isFirst ? firstId : createId(), name: this.kind.defaultName, code, params: new Map() })
   }
 
-  /** Sorted by name. */
+  /** Those of the user, sorted by name. */
   list(): SavedPatch[] {
     return [...this.patches.values()].sort((a, b) => compareNames(a.name, b.name) || (a.id < b.id ? -1 : 1))
   }
 
   get(id: string | null): SavedPatch | undefined {
-    return id === null ? undefined : this.patches.get(id)
+    return id === null ? undefined : (this.patches.get(id) ?? this.standard.find((patch) => patch.id === id))
+  }
+
+  isStandard(id: string): boolean {
+    return this.standard.some((patch) => patch.id === id)
+  }
+
+  /** The code of each by its name. One that the user had before there was a standard one with the same name counts instead of that. */
+  getCode(): Map<string, string> {
+    return new Map([...this.standard, ...this.list()].map(({ name, code }) => [name, code]))
   }
 
   /** The patch that comes after this one in the list, or the one before if it is the last. It need not be in the list any more. */
@@ -106,7 +119,7 @@ export class PatchLibrary {
   }
 
   duplicate(id: string): SavedPatch {
-    const patch = this.patches.get(id)!
+    const patch = this.get(id)!
     return this.create(findCopyName(patch.name, this.names()), patch)
   }
 
@@ -120,6 +133,8 @@ export class PatchLibrary {
     if (isNameInCode && removeQuotes(name) !== name) return `The name of a ${noun} cannot contain quotes or backslashes`
     const other = this.list().find((other) => other.id !== id && isSameName(other.name, name))
     if (other) return `There already is a ${noun} "${other.name}"`
+    const standard = this.standard.find((other) => isSameName(other.name, name))
+    if (standard) return `"${standard.name}" is the name of a standard ${noun}`
     this.write({ ...patch, name })
     return null
   }
@@ -178,8 +193,9 @@ export class PatchLibrary {
     return this.storage !== null && this.unsaved.size > 0
   }
 
+  /** Those that are taken. */
   private names(): string[] {
-    return Array.from(this.patches.values(), ({ name }) => name)
+    return [...this.standard, ...this.patches.values()].map(({ name }) => name)
   }
 
   private findIds(): string[] {

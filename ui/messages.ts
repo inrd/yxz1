@@ -26,9 +26,9 @@ export function describePatch({ source, diagnostics, startError }: CheckedPatch)
 }
 
 /** The same for a lib. If that has no errors, but the patch that plays does, says so and lists those too. */
-export function describeLib(lib: CheckedCode, patch: CheckedPatch): Messages {
+export function describeLib(lib: CheckedCode, patch: CheckedPatch, isReadOnly = false): Messages {
   const { name, startError } = patch
-  if (hasErrors(lib.diagnostics) || (startError === null && !hasErrors(patch.diagnostics))) return describe(lib, 'No errors')
+  if (hasErrors(lib.diagnostics) || (startError === null && !hasErrors(patch.diagnostics))) return describe(lib, isReadOnly ? 'Read-only: duplicate the lib to change it' : 'No errors')
   const errors =
     startError === null
       ? listDiagnostics({ ...patch, diagnostics: patch.diagnostics.filter(({ severity }) => severity === 'error') }, `"${name}", `)
