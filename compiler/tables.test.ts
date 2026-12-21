@@ -335,7 +335,7 @@ describe('diagnostics', () => {
     ['t.set(0, 1);', 'error 2:3 [set] Unknown method "set". A table has "read" and "write"'],
     ['for (const x of t) out[0] += x;', 'error 2:17 [t] "t" is a table, not a list, so a loop cannot go through it. To count through its items, write "for (let i = 0; i < t.length; i++)"'],
     ['const l = [t]; out[0] = 1;', 'error 2:12 [t] A list in brackets cannot hold a table, only numbers, symbols, objects, functions and other lists'],
-    ['fn f(x) { return t.read(x); } out[0] = f(1);', 'error 2:18 [t] "t" is a table outside of the function, which cannot use it. Create a table inside, or pass in a value that "t" reads'],
+    ['fn f(x) { return t.read(x); } out[0] = f(1);', 'error 2:18 [t] "t" is a table outside of the function, which cannot use it. Pass it in as an argument instead'],
   ])('%s', (source, error) => {
     expect(check(table + source)).toEqual([error])
   })

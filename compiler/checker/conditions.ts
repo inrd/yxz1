@@ -3,11 +3,12 @@ import { choose, combine, createConstant, type IrExpression } from '../ir'
 import { PatchBuilder } from '../patch-builder'
 import type { BinaryExpression, BinaryOperator, ConditionalExpression, Expression } from '../syntax'
 import type { CodeChecker, Place } from './context'
-import { describeChoices, describeKind, describePath, describeSubject } from './messages'
+import { describeChoices, describeKind, describePath, describeSubject, describeUse } from './messages'
 import { operations } from './operations'
+import type { NameChecker } from './names'
 import type { Reporter } from './reporter'
 import type { ValueTracker } from './value-tracker'
-import { isNumber, valueNames, type ChoiceValue, type SymbolValue, type Value } from './values'
+import { isNumber, type ChoiceValue, type SymbolValue, type Value } from './values'
 
 /** What can be on a side of a comparison of symbols. A number stands for an unknown symbol. */
 type Comparable = SymbolValue | ChoiceValue | IrExpression
@@ -17,6 +18,7 @@ export function createConditionChecker(
   current: Place,
   { reportMismatch }: Reporter,
   { symbolConditions, passConstants, createUnknown, findUnknown, findKind, requireNumber, isUndecided, combinePassConstants }: ValueTracker,
+  { rejectMemory }: NameChecker,
   { checkValue, checkExpression }: CodeChecker,
 ) {
   /** `==` or `!=`, which can also compare symbols. Null if there was an error. */
@@ -79,7 +81,7 @@ export function createConditionChecker(
     const path = describePath(otherExpression)
     const otherName =
       other.kind === 'choice' ? `"${path ?? other.name}", only a symbol can, as in "${path ?? other.name} == '${other.choices[0]}'"` : 'a symbol'
-    reportMismatch(`${describeSubject(expression)} is ${unknown ? `also used as ${valueNames[unknown.use!]}` : describeKind(value)}, so it cannot be compared with ${otherName}`, expression.span)
+    reportMismatch(`${describeSubject(expression)} is ${unknown ? `also used as ${describeUse(unknown)}` : describeKind(value)}, so it cannot be compared with ${otherName}`, expression.span)
     return null
   }
 
@@ -89,8 +91,9 @@ export function createConditionChecker(
     const known = checkedCondition && evaluateConstant(checkedCondition)
     const dependsOnPass = checkedCondition !== null && passConstants.has(checkedCondition)
     const isLeftOut = dependsOnPass || (checkedCondition !== null && symbolConditions.has(checkedCondition))
-    const a = isLeftOut && known === 0 ? checkLeftOut(whenTrue, dependsOnPass) : checkValue(whenTrue)
-    const b = isLeftOut && known !== 0 ? checkLeftOut(whenFalse, dependsOnPass) : checkValue(whenFalse)
+    const [isMemory, isOtherMemory] = [rejectChosenMemory(whenTrue), rejectChosenMemory(whenFalse)]
+    const a = isMemory ? null : isLeftOut && known === 0 ? checkLeftOut(whenTrue, dependsOnPass) : checkValue(whenTrue)
+    const b = isOtherMemory ? null : isLeftOut && known !== 0 ? checkLeftOut(whenFalse, dependsOnPass) : checkValue(whenFalse)
     if (!checkedCondition || !a || !b) return null
     const kinds = [findKind(a), findKind(b)]
     if (!kinds.includes('number')) {
@@ -115,6 +118,10 @@ export function createConditionChecker(
     if (!first || !second) return null
     if (isLeftOut) return known === 0 ? second : first
     return choose(checkedCondition, first, second)
+  }
+
+  function rejectChosenMemory(expression: Expression): boolean {
+    return rejectMemory(expression, (memory, example) => `"?" cannot choose ${memory}, only a value that is read from it, as in "${example}"`)
   }
 
   /** Finds the errors in what a patch never uses, but leaves out all that computing it would take. */

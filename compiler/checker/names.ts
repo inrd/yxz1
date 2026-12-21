@@ -1,10 +1,10 @@
 import type { Span } from '../diagnostics'
 import { languageNames } from '../language-names'
-import type { Assignment, Reference } from '../syntax'
+import type { Assignment, Expression, Reference } from '../syntax'
 import type { Place } from './context'
-import { describeIndex, describeKind, describePath, getReadExample, readHints, writers } from './messages'
+import { describeIndex, describeKind, describePassed, describePath, describeStoreList, getReadExample, readHints, writers } from './messages'
 import type { Reporter } from './reporter'
-import { isNumber, isParam, isStore, isStoreList, type Scope, type Store, type StoreList, type Value, type Variable } from './values'
+import { isMemory, isNumber, isParam, isStore, isStoreList, type Scope, type Store, type StoreList, type Value, type Variable } from './values'
 
 /** Well below the number of locals that browsers accept in a function, which is 50000. */
 const maxVariables = 10000
@@ -12,7 +12,7 @@ const maxVariables = 10000
 export type NameChecker = ReturnType<typeof createNameChecker>
 
 /** Creates what looks up names, and checks whether they can be used as they are. */
-export function createNameChecker(current: Place, { report }: Reporter) {
+export function createNameChecker(current: Place, { report, reportUse }: Reporter) {
   /** The variable that a name stands for at this point, and whether the name is declared at all. */
   function findVariable(name: string): { variable: Variable | null; isDeclared: boolean; isOutside: boolean } {
     let isOutside = false
@@ -61,21 +61,15 @@ export function createNameChecker(current: Place, { report }: Reporter) {
       const canBeList = content?.kind === 'list' || (role === 'argument' && content !== null && !isStore(content) && isNumber(content))
       if (content?.kind === 'table') {
         const position = describeIndex(index)
-        report(`"${name}" is a table, not a list. Its items are read with "${name}.read(${position})", and written with "${name}.write(${position}, 1);"`, span)
+        reportUse(`"${name}" is a table, not a list. Its items are read with "${name}.read(${position})", and written with "${name}.write(${position}, 1);"`, span)
         return null
       }
       const kind = isStore(content) ? `a ${content.kind}` : content ? describeKind(content) : 'a variable'
       report(canBeList ? 'An item of a list cannot be assigned, because a list never changes' : `"${name}" is ${kind}, not a list, so it has no items`, span)
       return null
     }
-    if (isOutside && isStoreList(content)) {
-      const { itemKind } = content
-      report(`"${name}" is a list of ${itemKind}s outside of the function, which cannot use it. Create the ${itemKind}s inside, or pass in a value that one of them reads`, span)
-      return null
-    }
-    if (isOutside && isStore(content)) {
-      const { kind } = content
-      report(`"${name}" is a ${kind} outside of the function, which cannot use it. Create a ${kind} inside, or pass in a value that "${name}" reads`, span)
+    if (isOutside && isMemory(content)) {
+      reportUse(`"${name}" is ${describePassed(content)} outside of the function, which cannot use it. Pass it in as an argument instead`, span)
       return null
     }
     if (isOutside && role === 'let' && content && !isParam(content)) {
@@ -101,12 +95,29 @@ export function createNameChecker(current: Place, { report }: Reporter) {
 
   /** Reports a store in the place of a value. */
   function reportStoreValue(kind: Store['kind'], path: string, span: Span): void {
-    report(`"${path}" is a ${kind}, not a number. ${readHints[kind]} "${getReadExample(kind, path)}"`, span)
+    reportUse(`"${path}" is a ${kind}, not a number. ${readHints[kind]} "${getReadExample(kind, path)}"`, span)
   }
 
   /** Like `reportStoreValue`, for a list of stores. Its items are not read by themselves either. */
-  function reportStoreListValue({ itemKind }: StoreList, { name, span }: Reference): void {
-    report(`"${name}" is a list of ${itemKind}s, which can only be used through its items, as in "${getReadExample(itemKind, `${name}[0]`)}"`, span)
+  function reportStoreListValue(list: StoreList, { name, span }: Reference): void {
+    reportUse(`"${name}" is ${describeStoreList(list)}, which can only be used through its items, as in "${getReadExample(list.itemKind, `${name}[0]`)}"`, span)
+  }
+
+  /**
+   * Whether an expression stands for memory where that cannot be used, which is reported then. The
+   * message gets how to name it, and an example of a value that is read from it.
+   */
+  function rejectMemory(expression: Expression, getMessage: (memory: string, example: string) => string): boolean {
+    if (expression.kind !== 'reference') return false
+    const { variable, isOutside } = findVariable(expression.name)
+    const content = variable?.content
+    // What cannot be used at all is reported when it is read.
+    if (isOutside || !isMemory(content) || (isStore(content) && expression.index)) return false
+    const path = describePath(expression)!
+    if (isStore(content)) reportUse(getMessage(`a ${content.kind}`, getReadExample(content.kind, path)), expression.span)
+    else if (expression.index) reportUse(getMessage(`a ${content.itemKind}`, getReadExample(content.itemKind, path)), expression.span)
+    else reportUse(getMessage(describeStoreList(content), getReadExample(content.itemKind, `${path}[0]`)), expression.span)
+    return true
   }
 
   /** The variable that an assignment changes. Null if there was an error. */
@@ -153,5 +164,5 @@ export function createNameChecker(current: Place, { report }: Reporter) {
     return variable
   }
 
-  return { findVariable, findFunctionsAround, isFunctionAround, checkNewName, checkVariable, checkVariableRead, reportStoreValue, checkAssignedVariable }
+  return { findVariable, findFunctionsAround, isFunctionAround, checkNewName, checkVariable, checkVariableRead, reportStoreValue, rejectMemory, checkAssignedVariable }
 }

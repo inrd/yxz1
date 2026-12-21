@@ -18,6 +18,12 @@ export function createReporter(diagnostics: Diagnostic[], current: Place) {
     if (!current.callSpan) add(message + describePasses(current.passes), span)
   }
 
+  /** Reports a wrong use of memory, or of what stands in its place. If that is an argument, it only shows in the call. */
+  function reportUse(message: string, span: Span): void {
+    if (current.callSpan) reportMismatch(message, span)
+    else report(message, span)
+  }
+
   /** Reports what only the value of something makes wrong, so that it does not matter in code that never runs. */
   function reportValue(message: string, span: Span): void {
     if (!current.isLeftOut) reportMismatch(message, span)
@@ -69,7 +75,7 @@ export function createReporter(diagnostics: Diagnostic[], current: Place) {
     diagnostics.push(createError(message, span))
   }
 
-  return { countProblems, report, reportValue, reportRepetition, reportCreation, reportCreationValue, reportMismatch, reportInCall }
+  return { countProblems, report, reportUse, reportValue, reportRepetition, reportCreation, reportCreationValue, reportMismatch, reportInCall }
 }
 
 /** In which passes of loops an error is, for the end of a message. Empty in the first ones, where it rather does not depend on the pass. */

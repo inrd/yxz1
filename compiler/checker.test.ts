@@ -642,7 +642,7 @@ describe('errors', () => {
     ['const t = createTimer(); out[0] = t.length;', 'error 1:37 [length] "t" is a timer, so it has no "length", which only delays, tables and lists have. Its time in samples is "t.read()"'],
     ['const z = createZbuf(); out[0] = z.length();', 'error 1:36 [length] "z" is a zbuf, so it has no "length", which only delays, tables and lists have. Its value is "z.read()"'],
     ['const d = createDelay(9); out[0] = d.length();', 'error 1:36 [d.length()] "d.length" is a number, so it cannot be called. Without the parentheses, "d.length" is its value'],
-    ['const d = createDelay(9); fn f(x) { return d.length; } out[0] = f(1);', 'error 1:44 [d] "d" is a delay outside of the function, which cannot use it. Create a delay inside, or pass in a value that "d" reads'],
+    ['const d = createDelay(9); fn f(x) { return d.length; } out[0] = f(1);', 'error 1:44 [d] "d" is a delay outside of the function, which cannot use it. Pass it in as an argument instead'],
     ['const d = createDelay(9); out[0] = d.size;', 'error 1:36 [d] "d" is a delay, not a number. Read it at a time in samples, as in "d.read(100)"'],
     ['const d = createDelay(9); out[0] = 2 * d;', 'error 1:40 [d] "d" is a delay, not a number. Read it at a time in samples, as in "d.read(100)"'],
     ['const d = createDelay(9);\nd = 1;', 'error 2:1 [d] "d" is a delay, so it cannot be assigned, only written, as in "d.write(1);"'],

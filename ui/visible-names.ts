@@ -116,7 +116,7 @@ function findMembers(value: Expression | FunctionNode, scope: Scope | null): Mem
   const callee = listVisibleNames(scope).find(({ name }) => name === value.name)?.value
   if (callee?.kind !== 'function' && callee?.kind !== 'functionExpression') return null
   const last = callee.body.statements.at(-1)
-  return last?.kind === 'return' && last.value.kind === 'object' ? findMembers(last.value, null) : null
+  return last?.kind === 'return' && last.value?.kind === 'object' ? findMembers(last.value, null) : null
 }
 
 function createScope(parent: Scope | null, body: Scope['body']): Scope {

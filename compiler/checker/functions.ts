@@ -5,14 +5,18 @@ import type { BranchChecker } from './branches'
 import type { CodeChecker, Place } from './context'
 import { findArgumentNames, findCalledNames, findDeclaredNames } from './declarations'
 import type { GrowthChecker } from './growth'
+import type { MemoryArgumentChecker } from './memory-arguments'
 import type { NameChecker } from './names'
-import { containsReturn, type ReturnChecker } from './returns'
+import type { Reporter } from './reporter'
+import { containsReturn, givesValue, type ReturnChecker } from './returns'
 import type { SeedTracker } from './seeds'
 import type { ValueTracker } from './value-tracker'
 import {
+  isMemory,
   isNumber,
   nameValue,
   type CheckedFunction,
+  type PassedValue,
   type PatchFunction,
   type UnknownValue,
   type Value,
@@ -32,11 +36,13 @@ export function createFunctionChecker(
   program: Program,
   diagnostics: Diagnostic[],
   current: Place,
+  { reportMismatch }: Reporter,
   { createUnknown, findUnknown, useMember, findKind, shareValue, settleValue }: ValueTracker,
   { checkNewName, findFunctionsAround }: NameChecker,
+  { findMisfit }: MemoryArgumentChecker,
   { isTooLarge, reportDepth, reportCallGrowth }: GrowthChecker,
   { nameStatement, enterCall, enterAlone }: SeedTracker,
-  { createReturns, getResult, checkEnd }: ReturnChecker,
+  { createReturns, rejectReturnedMemory, getResult, checkEnd }: ReturnChecker,
   { checkStatements }: BranchChecker,
   { checkValue, checkStatement }: CodeChecker,
 ) {
@@ -63,9 +69,11 @@ export function createFunctionChecker(
   function checkAlone(declaration: FunctionNode): CheckedFunction {
     const { name, args, body } = declaration
     const [errorCount, functionCount] = [diagnostics.length, checkedFunctions.size]
-    const outer = { builder: current.builder, scope: current.scope, depth: current.depth, deepest: current.deepest }
+    const { builder, scope, depth, deepest, changesArguments } = current
+    const outer = { builder, scope, depth, deepest, changesArguments }
     const leaveSeeds = enterAlone()
     current.builder = new PatchBuilder()
+    current.changesArguments = false
     current.scope = {
       parent: outer.scope,
       block: null,
@@ -85,6 +93,8 @@ export function createFunctionChecker(
       scope: current.scope,
       depth: current.deepest - outer.depth,
       hasErrors: diagnostics.length > errorCount,
+      givesValue: givesValue(declaration),
+      changesArguments: current.changesArguments,
       hasFunctions: checkedFunctions.size > functionCount,
       isPassed: false,
     }
@@ -110,7 +120,7 @@ export function createFunctionChecker(
     if (value) option.use = findKind(value)
   }
 
-  /** The value that the function returns. Null if there was an error. */
+  /** The value that the function returns. Null if it returns none, or if there was an error. */
   function checkBody(declaration: FunctionNode): Value | null {
     const { statements } = declaration.body
     const last = statements.at(-1)
@@ -121,7 +131,7 @@ export function createFunctionChecker(
       // Needs less of the stack, which matters for functions that call each other.
       for (const statement of statements) if (statement !== last) checkStatement(statement)
       nameStatement(last)
-      result = checkValue(last.value)
+      result = !last.value || rejectReturnedMemory(last.value) ? null : checkValue(last.value)
     } else {
       checkStatements(statements)
       checkEnd(declaration)
@@ -140,8 +150,8 @@ export function createFunctionChecker(
     return result
   }
 
-  /** Translates the body of a function for one call, with the right values. Null if there was an error. */
-  function insertBody(patchFunction: PatchFunction, values: Value[], span: Span): Value | null {
+  /** Translates the body of a function for one call, with the right number of values. Null if it returns none, or if there was an error. */
+  function insertBody(patchFunction: PatchFunction, values: PassedValue[], span: Span): Value | null {
     const { name, declaration, parent, checked } = patchFunction
     const isTooDeep = current.depth + checked.depth > maxDepth
     if (isTooDeep || isTooLarge()) {
@@ -156,25 +166,36 @@ export function createFunctionChecker(
     current.callSpan ??= span
     const leaveSeeds = enterCall()
     insertions.push(patchFunction)
-    const declareArgument = (name: string, value: Value | null) => {
-      // A function can be called once the variable that an argument stands for has changed.
-      const content = value && (checked.hasFunctions ? settleValue(value) : shareArgument(value))
-      variables.set(name, { role: 'argument', content: content && nameValue(content, name), isUsed: false })
+    let isFitting = true
+    const declareArgument = (name: string, value: PassedValue | null) => {
+      const misfit = value && findMisfit(name, findUnknown(checked.scope.variables.get(name)!.content as Value)!, value)
+      if (misfit) {
+        reportMismatch(misfit, span)
+        isFitting = false
+      }
+      variables.set(name, { role: 'argument', content: value && prepareArgument(value, name, checked), isUsed: false })
     }
     for (const [i, argument] of declaration.args.entries()) {
       if (argument.kind === 'name') {
         declareArgument(argument.name, values[i]!)
         continue
       }
-      for (const option of argument.options) declareArgument(option.name, findOption(option, values[i]))
+      for (const option of argument.options) declareArgument(option.name, findOption(option, values[i] as Value | undefined))
     }
-    const result = checkBody(declaration)
+    const result = isFitting ? checkBody(declaration) : null
     leaveSeeds()
     insertions.pop()
     current.scope = outerScope
     current.callSpan = outerCallSpan
     // Shared, so that functions that call others do not become a deeply nested expression.
     return result && shareArgument(result)
+  }
+
+  /** What the body of a function has under the name of an argument. Memory stays the same, so that it belongs to where it was created. */
+  function prepareArgument(value: PassedValue, name: string, { hasFunctions }: CheckedFunction): PassedValue {
+    if (isMemory(value)) return value
+    // A function can be called once the variable that an argument stands for has changed.
+    return nameValue(hasFunctions ? settleValue(value) : shareArgument(value), name)
   }
 
   /** The value of an option in a call. Null if there was an error. The options can be left out if all of them have a default. */

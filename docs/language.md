@@ -13,7 +13,7 @@ out[0] = in[0] * 0.5;
 
 <!-- search: semicolon, ;, = -->
 
-A statement gives a value to an output channel, to a [variable](#variables), to a [zbuf](#zbufs), to a [delay](#delays) or to a [table](#tables), or a condition to a [timer](#timers). It ends with a semicolon, which is required. An [`if`](#running-only-one-side) decides whether other statements run, and a [loop](#loops) repeats them. Here are two statements:
+A statement gives a value to an output channel, to a [variable](#variables), to a [zbuf](#zbufs), to a [delay](#delays) or to a [table](#tables), or a condition to a [timer](#timers). It can also [call a function](#memory-as-an-argument) that does so. It ends with a semicolon, which is required. An [`if`](#running-only-one-side) decides whether other statements run, and a [loop](#loops) repeats them. Here are two statements:
 
 ```c
 out[0] = in[0];
@@ -599,7 +599,7 @@ fn fold(x) {
 out[0] = fold(in[0] * 2) * 0.5;
 ```
 
-What follows works like the `else` of that `if`. In the samples in which the function has ended before, it takes no time, and its [memory stands still](#memory-and-branches). A filter that should always go on therefore belongs above the first `return`.
+What follows works like the `else` of that `if`. A function that [gives no value](#memory-as-an-argument) ends early with `return;`. In the samples in which the function has ended before, it takes no time, and its [memory stands still](#memory-and-branches). A filter that should always go on therefore belongs above the first `return`.
 
 While the patch plays, only numbers can be chosen this way. If the condition is a [constant expression](#constant-expressions), such as one that asks for an [option](#options), each `return` can also give something else.
 
@@ -621,9 +621,39 @@ out[0] = saturate(in[0]);
 out[1] = saturate(in[1]);
 ```
 
-It cannot use `in`, `out`, or the `let` variables, zbufs, delays, timers and tables of the patch. Whatever else it needs has to be passed in, and all that it does is to return a value. So a call shows everything that goes in and comes out.
+It cannot use `in`, `out`, or the `let` variables, zbufs, delays, timers and tables of the patch. Whatever else it needs has to be passed in, also the [memory](#memory-as-an-argument) that it reads or writes. So a call shows everything that goes in, and all that can change.
 
 The arguments and variables of a function exist only inside of it. They can have the same names as others in the patch, so a function can be copied from one patch to another. Inside, such a name stands for that of the function.
+
+### Memory as an argument
+
+<!-- search: pass, share, reference, void, procedure, no value, write -->
+
+A function can be given a [zbuf](#zbufs), a [delay](#delays), a [timer](#timers) or a [table](#tables). It reads and writes it as if its statements stood in the place of the call:
+
+```c
+fn feed(line, x, feedback) {
+  line.write(x + line.read(line.length) * feedback);
+}
+
+fn tap(line, ms) {
+  return line.read(msToSamples(ms)) * 0.4;
+}
+
+// Echoes from the same delay, at different times on each side.
+const echo = createDelay(msToSamples(500));
+feed(echo, in[0], 0.5);
+out[0] = in[0] * 0.5 + tap(echo, 120);
+out[1] = in[0] * 0.5 + tap(echo, 310);
+```
+
+`feed` has no `return`, so it gives no value, and its call is a statement of its own. A function that gives a value can also be called like that, if it writes to what it is given.
+
+- As anywhere, only [one statement](reference.md#createzbuf) can write a zbuf or a delay in the same sample, or restart a timer. This counts across calls, so a second `feed(echo, ...)` would be an error. Tables have no such limit.
+- What a function does with an argument decides what can be passed in: `line.read(time)` works for a delay and a table, `z.read()` for a zbuf and a timer.
+- An item of a [list of zbufs or delays](#lists-of-zbufs-and-delays) can be passed too, as in `feed(lines[i], x, 0.5)`, and so can the whole list.
+- The memory still belongs to where it was created. It only [stands still](#memory-and-branches) if that is in a branch that does not run, wherever the call stands.
+- It can only be passed as an argument of its own. It cannot be returned, be an [option](#options), be chosen with `?` and `:` or get another name with `const`. A [function within another one](#functions-without-a-name) has to be given it as well.
 
 ### Functions that call others
 
@@ -671,7 +701,7 @@ out[1] = in[0] * LEVELS.right.low + in[1] * LEVELS.right.high;
 - An object never changes. Its members keep the values that they had when it was created, and none can be added or assigned later. So it can only be declared with `const`, not with `let`.
 - It is not a number itself. To compute something or to assign an output, use its members.
 - A member can have any name except for `let`, `const`, `if`, `else`, `fn`, `return` and `for`, also one that is otherwise taken by the language, such as `min`.
-- A [zbuf](#zbufs), a [delay](#delays), a [timer](#timers) or a [table](#tables) cannot be a member, only a value that it reads.
+- A [zbuf](#zbufs), a [delay](#delays), a [timer](#timers) or a [table](#tables) cannot be a member, only a value that it reads. A function takes them as [arguments of their own](#memory-as-an-argument).
 - Objects cost nothing while a patch plays. The compiler takes them apart, and the result is the same, down to the last digit, as with a variable for each member.
 
 Names in braces declare a variable for each member that is needed:
@@ -705,7 +735,7 @@ out[0] = mix(LEVELS, in[0], tanh(in[0] * drive));
 out[1] = mix(LEVELS, in[1], tanh(in[1] * drive));
 ```
 
-How the function uses an argument decides whether a call has to pass in a number, an object, a [symbol](#symbols), a [function](#functions-as-values) or a [list](#lists), and which members an object needs. It can have others too.
+How the function uses an argument decides whether a call has to pass in a number, an object, a [symbol](#symbols), a [function](#functions-as-values), a [list](#lists) or [memory](#memory-as-an-argument), and which members an object needs. It can have others too.
 
 ### Options
 
@@ -978,6 +1008,23 @@ out[0] = loop.read(time.read());
 
 `write` takes effect immediately, as `=` does for a variable. A `read` further down in the code already gives the new value in the same sample, and one further up still the old one. So the order matters, unlike with a [zbuf](#zbufs) or a [delay](#delays).
 
+Within a statement, everything is computed from left to right, also the arguments of a call. This matters for a function that [writes to a table](#memory-as-an-argument) and gives a value:
+
+```c
+// Stores a value in the first item, and gives the one that was there before.
+fn swap(table, x) {
+  const old = table.read(0);
+  table.write(0, x);
+  return old;
+}
+
+const last = createTable(1);
+// The input of the previous sample, and then that of this one.
+out[0] = (swap(last, in[0]) + last.read(0)) * 0.5;
+```
+
+With `last.read(0) + swap(last, in[0])`, both would be the one of the previous sample. The sides of `?` and `:`, `&&` and `||` are [all computed](#memory-of-a-function), so what they write is written whichever counts. To write only sometimes, use an [`if`](#running-only-one-side).
+
 Any number of statements can write to the same table, also in [loops](#loops). If two of them write to the same position, the later one counts.
 
 What is written stays until something else is written there. It is not saved with the patch: the table [starts over](reference.md#createtable) with its first values when a changed patch is compiled.
@@ -1103,7 +1150,7 @@ out[1] = wetDry(in[1], fn(x) {
 }, 0.5);
 ```
 
-The first one reads the param `limit`. Such a function can use [the same as any other](#what-a-function-can-use), and within another function also the arguments and the `const` variables of that. This gives it values that the function which calls it knows nothing about: `wetDry` only passes in `x`.
+The first one reads the param `limit`. Such a function can use [the same as any other](#what-a-function-can-use), and within another function also the arguments and the `const` variables of that. This gives it values that the function which calls it knows nothing about: `wetDry` only passes in `x`. [Memory](#memory-as-an-argument) has to be passed in here too.
 
 ### Functions that make functions
 

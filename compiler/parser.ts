@@ -327,7 +327,8 @@ class Parser {
 
   private parseReturn(): ReturnStatement {
     const start = this.advance().span
-    const value = this.parseValue()
+    const value = this.isPunctuator(';') ? null : this.parseValue()
+    if (!value) this.advance()
     return { kind: 'return', value, span: this.spanFrom(start) }
   }
 

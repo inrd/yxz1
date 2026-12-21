@@ -51,6 +51,8 @@ export interface Place {
    * current pass, is known while compiling. What only its values make wrong is not reported.
    */
   isLeftOut: boolean
+  /** The `changesArguments` of the function that is being checked by itself, as far as it is known. */
+  changesArguments: boolean
   /** Replaced while a function is checked by itself, because what that gives is not needed. */
   builder: PatchBuilder
   /** How many expressions the current one is nested in, those around the calls that led to it included. */

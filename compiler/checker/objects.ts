@@ -2,12 +2,12 @@ import type { Span } from '../diagnostics'
 import { languageFunctions } from '../language-functions'
 import type { Expression, MemberExpression, ObjectExpression, Option } from '../syntax'
 import type { CodeChecker } from './context'
-import { describeKind, describeMembers, describePath, describeSubject, getReadExample, readHints, writers } from './messages'
+import { describeKind, describeMembers, describePath, describeStores, describeSubject, describeUse, getReadExample, readHints, writers } from './messages'
 import type { NameChecker } from './names'
 import type { OwnerChecker } from './owners'
 import type { Reporter } from './reporter'
 import type { ValueTracker } from './value-tracker'
-import { isComplete, isStore, valueNames, type ObjectValue, type Store, type StoreList, type Value } from './values'
+import { isComplete, isMemory, isStore, type ObjectValue, type PassedValue, type Store, type StoreList, type Value } from './values'
 
 /** An option that a function takes. */
 export interface OptionInfo {
@@ -21,9 +21,9 @@ export type ObjectChecker = ReturnType<typeof createObjectChecker>
 
 /** Creates what checks objects, their members, and the options that functions take. */
 export function createObjectChecker(
-  { report, reportMismatch }: Reporter,
-  { createUnknown, findUnknown, findKind, useMember, useLength, settleValue, createPassConstant }: ValueTracker,
-  { reportStoreValue }: NameChecker,
+  { report, reportUse, reportMismatch }: Reporter,
+  { createUnknown, findUnknown, findKind, useMember, useLength, narrowStores, settleValue, createPassConstant }: ValueTracker,
+  { reportStoreValue, rejectMemory }: NameChecker,
   { checkOwner }: OwnerChecker,
   { checkValue }: CodeChecker,
 ) {
@@ -31,7 +31,11 @@ export function createObjectChecker(
     const values = new Map<string, Value | null>()
     for (const { name, nameSpan, value } of members) {
       if (values.has(name)) report(`The object already has a member "${name}"`, nameSpan)
-      const checkedValue = checkValue(value)
+      const isMemory = rejectMemory(
+        value,
+        (memory, example) => `An object cannot hold ${memory}, only a value that is read from it, as in "{ ${name}: ${example} }". Pass ${memory} to a function as an argument of its own`,
+      )
+      const checkedValue = isMemory ? null : checkValue(value)
       values.set(name, checkedValue && settleValue(checkedValue))
     }
     return { kind: 'object', members: values, isComplete: [...values.values()].every(isComplete) }
@@ -44,7 +48,7 @@ export function createObjectChecker(
   }
 
   /** The member of what an expression gives. Null if there was an error. */
-  function findMember(owner: Value | Store | StoreList, expression: Expression, name: string, span: Span): Value | null {
+  function findMember(owner: PassedValue, expression: Expression, name: string, span: Span): Value | null {
     if (isStore(owner)) return findStoreMember(owner, expression, name, span)
     const subject = describeSubject(expression)
     if (owner.kind === 'object') {
@@ -60,9 +64,14 @@ export function createObjectChecker(
     }
     const unknown = findUnknown(owner)
     const kind = findKind(owner)
-    if (unknown && name === 'length' && (kind === null || kind === 'list')) return useLength(unknown)
-    if (unknown && (kind === null || kind === 'object')) return useMember(unknown, name)
-    reportMismatch(`${subject} is ${unknown ? `also used as ${valueNames[kind!]}` : describeKind(owner)}, so it has no member "${name}"`, span)
+    if (unknown && name === 'length' && (kind === null || kind === 'list' || kind === 'memory')) {
+      const { stores } = unknown
+      if (narrowStores(unknown, ['delay', 'table']) || kind === 'list') return useLength(unknown)
+      reportMismatch(`Only a delay or a table has a "length", but ${subject} is also used as ${describeStores(stores)}`, span)
+      return null
+    }
+    if (unknown && (kind === null || kind === 'object' || kind === 'memory')) return useMember(unknown, name)
+    reportMismatch(`${subject} is ${unknown ? `also used as ${describeUse(unknown)}` : describeKind(owner)}, so it has no member "${name}"`, span)
     return null
   }
 
@@ -73,7 +82,7 @@ export function createObjectChecker(
     if (name !== 'length') reportStoreValue(kind, path, expression.span)
     else if (kind === 'delay') return store.maximum
     else if (kind === 'table') return store.length
-    else report(`"${path}" is a ${kind}, so it has no "length", which only delays, tables and lists have. ${readHints[kind]} "${getReadExample(kind, path)}"`, span)
+    else reportUse(`"${path}" is a ${kind}, so it has no "length", which only delays, tables and lists have. ${readHints[kind]} "${getReadExample(kind, path)}"`, span)
     return null
   }
 
@@ -88,15 +97,15 @@ export function createObjectChecker(
     const { method, example } = writers[itemKind]
     const item = `${listName}[0]`
     const hint = name === 'read' ? `. Read one of its items, as in "${getReadExample(itemKind, item)}"` : name === method ? `. Write to one of its items, as in "${item}.${method}(${example});"` : ', only "length"'
-    report(`${subject} is a list of ${itemKind}s, so it has no "${name}"${hint}`, span)
+    reportUse(`${subject} is a list of ${itemKind}s, so it has no "${name}"${hint}`, span)
     return null
   }
 
   /** Whether a value that a function was given for its options is an object with the right members. */
-  function checkOptions(functionName: string, options: OptionInfo[], value: Value, expression: Expression): boolean {
+  function checkOptions(functionName: string, options: OptionInfo[], value: PassedValue, expression: Expression): boolean {
     const { span } = expression
     if (value.kind !== 'object') {
-      const unknown = findUnknown(value)
+      const unknown = isMemory(value) ? undefined : findUnknown(value)
       if (unknown && (unknown.use === null || unknown.use === 'object')) {
         unknown.use = 'object'
         return true

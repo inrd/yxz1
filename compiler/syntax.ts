@@ -85,10 +85,11 @@ export interface Block {
   endSpan: Span
 }
 
-/** `return value;`, which the syntax allows everywhere. */
+/** `return value;` or `return;`, which the syntax allows everywhere. */
 export interface ReturnStatement {
   kind: 'return'
-  value: Expression
+  /** Null if there is none. */
+  value: Expression | null
   span: Span
 }
 

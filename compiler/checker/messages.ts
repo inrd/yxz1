@@ -4,17 +4,41 @@ import type { AnyCall, Expression, FunctionNode } from '../syntax'
 import { countRequired } from './declarations'
 import {
   isNumber,
+  isStore,
   valueNames,
   type FunctionValue,
   type ObjectValue,
+  type PassedValue,
   type Scope,
   type Store,
+  type StoreList,
+  type UnknownValue,
   type Value,
   type ValueKind,
 } from './values'
 
 export function describeKind(value: Value): string {
   return valueNames[isNumber(value) ? 'number' : value.kind]
+}
+
+/** How messages name what a call passes in. */
+export function describePassed(value: PassedValue): string {
+  if (value.kind === 'storeList') return describeStoreList(value)
+  return isStore(value) ? `a ${value.kind}` : describeKind(value)
+}
+
+export function describeStoreList({ itemKind }: StoreList): string {
+  return `a list of ${itemKind}s`
+}
+
+/** How messages name what an argument is used as, which has to be known already. */
+export function describeUse({ use, stores }: UnknownValue): string {
+  return use === 'memory' ? describeStores(stores) : valueNames[use!]
+}
+
+/** How messages name any of several kinds of memory, and what else it can be. */
+export function describeStores(kinds: readonly Store['kind'][], ...others: string[]): string {
+  return joinNames([...kinds.map((kind) => `a ${kind}`), ...others], 'or')
 }
 
 /** How messages name the function that a scope belongs to. */
@@ -170,7 +194,9 @@ export function describeChoices(choices: readonly string[]): string {
 }
 
 function describeNames(quoted: string[]): string {
-  const last = quoted.pop()
-  if (last === undefined) return 'It has none'
-  return `It has ${quoted.length > 0 ? `${quoted.join(', ')} and ` : ''}${last}`
+  return quoted.length === 0 ? 'It has none' : `It has ${joinNames(quoted, 'and')}`
+}
+
+function joinNames(names: readonly string[], conjunction: 'and' | 'or'): string {
+  return names.length < 2 ? names.join() : `${names.slice(0, -1).join(', ')} ${conjunction} ${names.at(-1)}`
 }

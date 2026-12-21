@@ -7,11 +7,13 @@ import type { AnyCall, Call, MethodCall } from '../syntax'
 import type { CodeChecker, Place } from './context'
 import { countRequired } from './declarations'
 import type { FunctionChecker } from './functions'
+import type { MemoryArgumentChecker } from './memory-arguments'
 import {
   describeArgumentCount,
   describeCallee,
   describeKind,
   describeScope,
+  describeUse,
   getCallExample,
   getNoCallHint,
   writers,
@@ -27,14 +29,15 @@ import {
   canBeFunction,
   findLanguageFunction,
   isComplete,
-  isFunction,
+  isMemory,
   isStore,
   isStoreList,
-  valueNames,
   type FunctionValue,
   type LanguageFunctionValue,
+  type PassedValue,
   type PatchFunction,
   type Store,
+  type UnknownValue,
   type Value,
 } from './values'
 
@@ -43,12 +46,13 @@ export type CallChecker = ReturnType<typeof createCallChecker>
 /** Creates what checks calls, of functions as well as of methods. */
 export function createCallChecker(
   current: Place,
-  { report, reportMismatch, reportInCall }: Reporter,
-  { createUnknown, findUnknown, findKind, shareValue, combinePassConstants, isUndecided }: ValueTracker,
+  { report, reportUse, reportMismatch, reportInCall }: Reporter,
+  { createUnknown, findUnknown, useMember, findKind, shareValue, combinePassConstants, isUndecided }: ValueTracker,
   { findVariable, isFunctionAround }: NameChecker,
   { checkOwner }: OwnerChecker,
   { findMember, checkOptions }: ObjectChecker,
   { checkStoreStatement }: StoreChecker,
+  { checkMethod }: MemoryArgumentChecker,
   { getSeed }: SeedTracker,
   { insertBody, findCaller }: FunctionChecker,
   { checkValue, checkExpression }: CodeChecker,
@@ -56,7 +60,9 @@ export function createCallChecker(
   /** A call that is used as a value. Null if there was an error. */
   function checkCall(call: Call): Value | null {
     const callee = findCallee(call)
-    return callee ? checkValueCall(callee, call) : checkArguments(call)
+    if (callee) return checkValueCall(callee, call)
+    checkArguments(call)
+    return null
   }
 
   /** A call of the member of an object that is used as a value. Null if there was an error, such as in the member. */
@@ -67,16 +73,17 @@ export function createCallChecker(
   }
 
   function checkCallStatement(call: AnyCall): void {
-    const callee = call.kind === 'call' ? findCallee(call) : call.kind === 'resultCall' ? checkValue(call.callee) : checkReceiver(call)
+    const callee = call.kind === 'call' ? findCallee(call) : call.kind === 'resultCall' ? checkValue(call.callee) : checkReceiver(call, true)
     if (call.kind === 'methodCall' && isStore(callee)) return checkStoreStatement(callee, call)
     if (call.kind === 'methodCall' && !callee) return call.args.forEach((arg) => void checkExpression(arg))
-    if (callee && !isStore(callee)) {
-      if (!isFunction(callee) && !canBeFunction(findUnknown(callee))) return void checkValueCall(callee, call)
-      const path = describeCallee(call)
-      const example = isFunction(callee) ? getCallExample(callee, path) : `${path}(...)`
-      report(`${path === null ? 'This call' : `"${path}"`} has no effect as a statement, only as a value, as in "out[0] = ${example};"`, call.span)
-    }
+    if (callee && !isStore(callee) && callee.kind !== 'languageFunction') return void checkValueCall(callee, call, true)
+    if (callee?.kind === 'languageFunction') reportNoEffect(callee, call)
     checkArguments(call)
+  }
+
+  function reportNoEffect(callee: FunctionValue, call: AnyCall): void {
+    const path = describeCallee(call)
+    reportUse(`${path === null ? 'This call' : `"${path}"`} has no effect as a statement, only as a value, as in "out[0] = ${getCallExample(callee, path)};"`, call.span)
   }
 
   /** What a name stands for that is called. Null if there was an error. */
@@ -84,7 +91,7 @@ export function createCallChecker(
     const languageFunction = findLanguageFunction(call.name)
     if (languageFunction) return languageFunction
     const { variable } = findVariable(call.name)
-    if (!variable || isStore(variable.content) || isStoreList(variable.content)) {
+    if (!variable || isMemory(variable.content)) {
       reportCall(call)
       return null
     }
@@ -93,7 +100,8 @@ export function createCallChecker(
   }
 
   /** The zbuf, delay, timer or table whose method is called, or the member of an object. Null if there was an error. */
-  function checkReceiver({ receiver, method, methodSpan }: MethodCall): Store | Value | null {
+  function checkReceiver(call: MethodCall, isStatement = false): Store | Value | null {
+    const { receiver, method, methodSpan } = call
     const name = receiver.kind === 'reference' ? receiver.name : null
     const noMethods = name === null ? 'Only a zbuf, a delay, a timer or a table has methods' : `"${name}" is not a zbuf, a delay, a timer or a table, so it has no methods`
     if (receiver.kind === 'reference' && languageNames.has(receiver.name)) {
@@ -106,48 +114,72 @@ export function createCallChecker(
       const writer = writers[owner.kind].method
       if (method === 'read' || method === writer) return owner
       if (method === 'length') return findMember(owner, receiver, method, methodSpan)
-      report(`Unknown method "${method}". A ${owner.kind} has "read" and "${writer}"`, methodSpan)
+      reportUse(`Unknown method "${method}". A ${owner.kind} has "read" and "${writer}"`, methodSpan)
       return null
     }
     if (isStoreList(owner)) return findMember(owner, receiver, method, methodSpan)
+    const unknown = findUnknown(owner)
+    if (unknown && !checkMethod(unknown, call, isStatement)) return null
+    if (unknown?.use === 'memory') return useMethod(unknown, method)
     // What an argument turns out to be can only be wrong in a call.
-    if (current.callSpan || owner.kind === 'object' || owner.kind === 'list' || findUnknown(owner)) return findMember(owner, receiver, method, methodSpan)
+    if (current.callSpan || owner.kind === 'object' || owner.kind === 'list' || unknown) return findMember(owner, receiver, method, methodSpan)
     report(noMethods, receiver.span)
     return null
   }
 
-  /** For a call that has an error already. */
-  function checkArguments({ args }: AnyCall): null {
-    args.forEach(checkValue)
-    return null
+  /** What stands for a method of an argument, or for a function with that name if it turns out to be an object. */
+  function useMethod(unknown: UnknownValue, method: string): Value {
+    const member = useMember(unknown, method)
+    unknown.use = 'memory'
+    return member
   }
 
-  /** Null if there was an error. */
-  function checkValueCall(callee: Value, call: AnyCall): Value | null {
+  /** What a call passes in, whatever it calls. Null in the place of each value with an error. */
+  function checkArguments({ args }: AnyCall): (PassedValue | null)[] {
+    return args.map(checkOwner)
+  }
+
+  /** Null if there was an error, or for a statement that gives no value. */
+  function checkValueCall(callee: Value, call: AnyCall, isStatement = false): Value | null {
     if (callee.kind === 'languageFunction') return checkLanguageFunctionCall(callee, call)
-    if (callee.kind === 'function') return checkPatchFunctionCall(callee, call)
+    if (callee.kind === 'function') return checkPatchFunctionCall(callee, call, isStatement)
     const unknown = findUnknown(callee)
     if (unknown && canBeFunction(unknown)) {
       unknown.use = 'function'
-      checkArguments(call)
+      for (const value of checkArguments(call)) {
+        if (isMemory(value)) value.isPassedOn = true
+        else if (value && findUnknown(value)) current.changesArguments = true
+      }
       return createUnknown()
     }
     const path = describeCallee(call)
     const subject = path === null ? 'This' : `"${path}"`
     const hint = path === null || current.callSpan ? '' : getNoCallHint(findKind(callee), call.args.length, path)
-    reportMismatch(`${subject} is ${unknown ? `also used as ${valueNames[unknown.use!]}` : describeKind(callee)}, so it cannot be called${hint}`, call.span)
-    return checkArguments(call)
+    reportMismatch(`${subject} is ${unknown ? `also used as ${describeUse(unknown)}` : describeKind(callee)}, so it cannot be called${hint}`, call.span)
+    checkArguments(call)
+    return null
   }
 
-  /** Null if there was an error. */
-  function checkPatchFunctionCall(callee: PatchFunction, call: AnyCall): Value | null {
+  /** Null if there was an error, or for a statement that gives no value. */
+  function checkPatchFunctionCall(callee: PatchFunction, call: AnyCall, isStatement: boolean): Value | null {
     const { declaration, checked } = callee
     const { args, span } = call
     const isCountRight = args.length >= countRequired(declaration) && args.length <= declaration.args.length
     if (!isCountRight) reportCount(callee, call, describeArgumentCount(declaration))
-    const values = args.map(checkValue)
+    const values = checkArguments(call)
     if (!isCountRight) return null
     const path = describeCallee(call)
+    const hasEffect = !checked.givesValue || (checked.changesArguments && values.some((value) => value === null || isMemory(value) || findUnknown(value)))
+    if (isStatement && !hasEffect) {
+      reportNoEffect(callee, call)
+      return null
+    }
+    if (!isStatement && !checked.givesValue) {
+      const subject = path === null ? 'This function' : `"${path}"`
+      const example = getCallExample(callee, path)
+      reportMismatch(`${subject} gives no value. To give one, it has to end with "return", as in "return 1;". Otherwise, call it as a statement of its own, as in "${example};"`, span)
+      return null
+    }
     const areOptionsRight = args.map((arg, i) => {
       const argument = declaration.args[i]!
       const value = values[i]

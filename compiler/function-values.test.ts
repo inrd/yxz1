@@ -177,7 +177,7 @@ describe('errors with a function as a value', () => {
     [`fn f(g) { return g(1) + (g == 'a'); } out[0] = f(abs);`, [`error 1:26 [g == 'a'] ${compareHint}`]],
     ['fn f({ g = abs }) { return g * 2; } out[0] = f();', ['error 1:28 [g] "g" is also used as a function, so it cannot be a number']],
     ['fn f({ g = 1 }) { return g(2); } out[0] = f();', ['error 1:26 [g(2)] "g" is also used as a number, so it cannot be called. To multiply, write "g * (...)"']],
-    ['fn f(g) { g(1); return g(2); } out[0] = f(abs);', ['error 1:11 [g(1)] "g" has no effect as a statement, only as a value, as in "out[0] = g(...);"']],
+    ['fn f(g) { g(1); return g(2); } out[0] = f(abs);', ['error 1:41 [f(abs)] This call does not fit "f". "g" has no effect as a statement, only as a value, as in "out[0] = g(in[0]);"']],
     ['fn f(g) { return g(foo); } out[0] = f(abs);', ['error 1:20 [foo] Unknown name "foo"']],
     ['fn f(g) { const z = createZbuf(); z.write(g(1)); const h = z.read() ? abs : g; return h(1); } out[0] = f(abs);', [`error 1:60 [z.read()] ${compileTimeHint} "... ? abs(x) : g(x)"`]],
     // Calling itself.
@@ -357,8 +357,8 @@ describe('errors in a function without a name', () => {
     ['let a = 1; out[0] = run(fn(x) { return x * a; });', ['error 2:44 [a] "a" is declared with let outside of the function, which cannot read it. Pass it in as an argument instead']],
     ['fn a(x) { let b = x; return run(fn(y) { b += y; return y; }) + b; } out[0] = a(1);', ['error 2:41 [b] "b" is declared with let outside of the function, which cannot change it. Return the new value instead']],
     ['fn a(x) { return run(fn(y) { x = y; return y; }); } out[0] = a(1);', ['error 2:30 [x] "x" is an argument, so it cannot be assigned. Declare a variable for the new value, as in "let next = x;"']],
-    ['const z = createZbuf(); z.write(1); out[0] = run(fn(x) { return x * z.read(); });', ['error 2:69 [z] "z" is a zbuf outside of the function, which cannot use it. Create a zbuf inside, or pass in a value that "z" reads']],
-    ['fn a(x) { const d = createDelay(9); d.write(x); return run(fn(y) { return d.read(y); }); } out[0] = a(1);', ['error 2:75 [d] "d" is a delay outside of the function, which cannot use it. Create a delay inside, or pass in a value that "d" reads']],
+    ['const z = createZbuf(); z.write(1); out[0] = run(fn(x) { return x * z.read(); });', ['error 2:69 [z] "z" is a zbuf outside of the function, which cannot use it. Pass it in as an argument instead']],
+    ['fn a(x) { const d = createDelay(9); d.write(x); return run(fn(y) { return d.read(y); }); } out[0] = a(1);', ['error 2:75 [d] "d" is a delay outside of the function, which cannot use it. Pass it in as an argument instead']],
     ['out[0] = run(fn(x) { return x * in[0]; });', ['error 2:33 [in[0]] A function cannot use "in". Give it an argument for the input, and pass "in[0]" in where the function is called']],
     ['const f = fn(x) { return x * in[0]; }; out[0] = f(1);', ['error 2:30 [in[0]] A function cannot use "in". Give it an argument for the input, and pass "in[0]" in where "f" is called']],
     ['out[0] = run(fn(x) { out[1] = x; return x; });', ['error 2:22 [out[1]] A function cannot use "out". Return the value instead, and assign it where the function is called']],
@@ -367,8 +367,8 @@ describe('errors in a function without a name', () => {
     ['out[0] = run(fn(x) { const x = 1; return x; });', ['error 2:28 [x] "x" is already declared']],
     ['out[0] = run(fn(pi) { return 1; });', ['error 2:17 [pi] "pi" is part of the language, so it cannot be declared']],
     // Returning.
-    ['out[0] = run(fn(x) { const y = x; });', ['error 2:35 [}] A function has to end with the value that it returns, as in "return 1;"']],
-    ['const o = { f: fn(x) {} };', ['error 2:23 [}] "f" has to end with the value that it returns, as in "return 1;"']],
+    ['out[0] = run(fn(x) { const y = x; });', ['error 2:10 [run(fn(x) { const y = x; })] This call does not fit "run". "f" gives no value. To give one, it has to end with "return", as in "return 1;". Otherwise, call it as a statement of its own, as in "f(x);"']],
+    ['const o = { f: fn(x) {} }; out[0] = o.f(1);', ['error 2:37 [o.f(1)] "o.f" gives no value. To give one, it has to end with "return", as in "return 1;". Otherwise, call it as a statement of its own, as in "o.f(x);"']],
     // Instead of a number.
     ['out[0] = fn(x) { return x; };', ['error 2:10 [fn(x) { return x; }] This is a function, so it has to be called. Give it a name first, as in "const double = fn(x) { return x * 2; };"']],
     ['const f = in[0] ? fn(x) { return x; } : fn(x) { return 1; };', [`error 2:11 [in[0]] ${compileTimeHint} "... ? a(x) : b(x)"`]],

@@ -93,7 +93,7 @@ z.write(in[0]);
 - `z.write(value);` is a statement. It stores a value for the next sample. Only one statement can write a zbuf in the same sample. So different branches of the same [`if`](#if) can each have one, but not [several passes](language.md#memory-of-a-pass) of a loop. If none runs, the zbuf [keeps its value](language.md#memory-and-branches).
 - The initial value is what `read` gives until the first written one arrives. It is 0 if left out, and has to be a finite [constant expression](language.md#constant-expressions).
 - The zbuf goes back to its initial value when a [changed patch](app.md#compiling) is compiled, and when the [sound comes back](app.md#loud-output) with the Unmute button.
-- It is not a number itself, so `z` without `.read()` is an error.
+- It is not a number itself, so `z` without `.read()` is an error, except to [pass it to a function](language.md#memory-as-an-argument).
 - `read` and `write` are not taken by the language and can still be names of variables.
 - Any value between `-1e-30` and `1e-30` is stored as 0, which also goes for the initial value. That is far too quiet to hear, but [matters for speed](language.md#tiny-values). Infinities and NaN are stored as they are.
 
@@ -118,7 +118,7 @@ out[0] = zs[3].read();
 - `zs[0]` is the first zbuf, and works like one from [`createZbuf`](#createzbuf). Only one statement can write each of them in the same sample. The index is a [constant expression](language.md#constant-expressions).
 - `zs.length` is the number of zbufs.
 - `for (const z of zs)` goes through them in a [loop](#for).
-- The list is not a value, and neither is a zbuf in it. So they cannot be passed to a function, be a member of an object or get another name with `const`.
+- The list and its zbufs can be [passed to a function](language.md#memory-as-an-argument). They are not values, so they cannot be returned by one, be a member of an object or get another name with `const`.
 
 ### `createDelay`
 
@@ -143,7 +143,7 @@ out[1] = late.read(500);
 - `late.length` is the maximum, in samples, so `late.read(late.length)` gives the oldest value that the delay keeps. Like the maximum, it is a [constant expression](language.md#constant-expressions) or [fixed](language.md#fixed-values). A zbuf or a timer has no `length`.
 - The maximum has to be [fixed](language.md#fixed-values) once the patch starts. It can be a fraction, and goes from 1 to 10000000, which is about 3.5 minutes at 48000 Hz. That is also the limit for all delays of a patch together.
 - The delay is emptied whenever a [zbuf](#createzbuf) goes back to its initial value. What is said there about names and about tiny values, infinities and NaN goes for delays as well.
-- It is not a number itself, so `late` without `.read(time)` or `.length` is an error.
+- It is not a number itself, so `late` without `.read(time)` or `.length` is an error, except to [pass it to a function](language.md#memory-as-an-argument).
 
 ### `createDelays`
 
@@ -187,7 +187,7 @@ out[0] = in[0] * (timer.read() < msToSamples(100));
 - Before the first sample, the condition counts as not holding. One that holds from the start triggers at once.
 - The condition is computed where the statement stands, but `read` gives the same value before and after it.
 - The timer waits for its first trigger again whenever a [zbuf](#createzbuf) goes back to its initial value.
-- It is not a number itself, so `timer` without `.read()` is an error. `restart` is not taken by the language either, like [`read` and `write`](#createzbuf).
+- It is not a number itself, so `timer` without `.read()` is an error, except to [pass it to a function](language.md#memory-as-an-argument). `restart` is not taken by the language either, like [`read` and `write`](#createzbuf).
 
 ### `createTable`
 
@@ -219,7 +219,7 @@ out[1] = tape.read(-time.read());
 - NaN as a position stands for 0. So does an infinity if the ends wrap.
 - The table goes back to what it started with whenever a [zbuf](#createzbuf) goes back to its initial value. Nothing that was written is saved with the patch.
 - What is said about [zbufs](#createzbuf) and tiny values, infinities and NaN goes for tables as well. So does what is said there about names.
-- It is not a [list](language.md#lists): an item is read with `tape.read(3)`, not with `tape[3]`. It cannot be passed to a function either, only a value that it reads.
+- It is not a [list](language.md#lists): an item is read with `tape.read(3)`, not with `tape[3]`. Like a zbuf, it can be [passed to a function](language.md#memory-as-an-argument).
 
 ## Keywords
 
@@ -268,7 +268,7 @@ out[0] = in[0] * gain;
 
 `fn(argument, ...) { statements }` or `fn(argument, ...) => value`, as a value
 
-Declares a [function](language.md#your-own-functions). It computes a value from its arguments.
+Declares a [function](language.md#your-own-functions). It computes a value from its arguments, or writes to memory that it is given.
 
 ```c
 // Rounds off the peaks of both channels, the right one more.
@@ -282,10 +282,11 @@ out[1] = saturate(in[1], 8);
 ```
 
 - It is called like a built-in function, with a value for every argument, and an object for [options](language.md#options) in braces. There can be any number of arguments, also none, as in `fn name() { ... }`.
-- The statements in the braces have to end with [`return`](#return), whatever the conditions in them are.
+- The statements in the braces have to end with [`return`](#return) and a value, whatever the conditions in them are. If none of them returns a value, the function gives none, and a call is a statement: `record(tape, in[0]);`.
+- A function that gives a value can be called as a statement if it writes to a zbuf, a delay, a timer or a table that it is given.
 - It has to be declared above the statements that call it, and only once. No variable of the patch can have the same name.
 - `=> value` is short for `{ return value; }`, for functions that need no other statements. Braces after the arrow are those of an [object](language.md#objects).
-- The arguments are numbers, [objects](language.md#objects-as-arguments), [symbols](language.md#symbols), [functions](language.md#functions-as-values) or [lists](language.md#lists). They can be used like variables declared with [`const`](#const), so they cannot be assigned. Each is computed once per sample, however often the function uses it.
+- The arguments are numbers, [objects](language.md#objects-as-arguments), [symbols](language.md#symbols), [functions](language.md#functions-as-values), [lists](language.md#lists), or [zbufs, delays, timers and tables](language.md#memory-as-an-argument). They can be used like variables declared with [`const`](#const), so they cannot be assigned. Each is computed once per sample, however often the function uses it, and in the order of the call.
 - A call with constant or [fixed](language.md#fixed-values) values is constant or fixed itself, unless the result depends on a `let` variable of the function or on what a zbuf, a delay, a timer or a table reads. If it has a `return` in an [`if`](#if), this needs a condition that is constant.
 - Without a name, it is a value that can be [passed on](language.md#functions-without-a-name), and the statement that it is a part of ends with a semicolon as usual. Within a function, this is the only kind of `fn` there can be. To give it a name there, use `const`, as in `const double = fn(x) => x * 2;`.
 
@@ -293,7 +294,9 @@ out[1] = saturate(in[1], 8);
 
 `return value;`
 
-Ends a [function](#fn) with its value. The value goes to where the function was called.
+`return;`
+
+Ends a [function](#fn), with its value if it gives one. The value goes to where the function was called.
 
 ```c
 fn middle(a, b) {
@@ -304,10 +307,11 @@ out[0] = middle(in[0], in[1]);
 ```
 
 - Nothing can follow it in the same braces.
-- It can also stand in an [`if`](#if), and then [ends the function early](language.md#returning-early). Every way through the function has to end with one.
+- It can also stand in an [`if`](#if), and then [ends the function early](language.md#returning-early). Every way through a function that gives a value has to end with one.
 - If the condition of that `if` is not a [constant expression](language.md#constant-expressions), each `return` of the function can only give a number.
 - A [loop](#for) cannot contain it.
-- The value is required. It is a number, an [object](language.md#objects) or a [list](language.md#lists) with several values, a [symbol](language.md#symbols) or a [function](language.md#functions-that-make-functions). A function cannot return a zbuf, a delay, a timer or a table, only what it reads.
+- The value is a number, an [object](language.md#objects) or a [list](language.md#lists) with several values, a [symbol](language.md#symbols) or a [function](language.md#functions-that-make-functions). A function cannot return a zbuf, a delay, a timer or a table, only what it reads.
+- Without a value, it ends a function that [gives none](language.md#memory-as-an-argument). The same function cannot have both.
 
 ### `if`
 

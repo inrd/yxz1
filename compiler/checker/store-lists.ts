@@ -117,10 +117,10 @@ export function createStoreListChecker(
   }
 
   function createList(name: string, itemKind: StoreList['itemKind'], items: StoreList['items']): StoreList {
-    const { builder, callSpan, passes } = current
+    const { scope, builder, callSpan, passes } = current
     if (callSpan || passes.length > 0) current.insertedExpressions += items?.length ?? 0
     for (const item of items ?? []) item.list = name
-    return { kind: 'storeList', name, itemKind, items, standIns: [], builder, block: builder.block }
+    return { kind: 'storeList', name, itemKind, declaration: scope.declaration, items, standIns: [], isPassedOn: false, builder, block: builder.block }
   }
 
   return { checkZbufs, checkDelays }

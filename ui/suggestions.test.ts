@@ -77,10 +77,13 @@ test('a statement starts with a keyword, an output, or what it can change', () =
   expect(listNames('|')).toEqual(['out', 'let', 'const', 'fn', 'if', 'for'])
   const before = 'const p = createParam(0, 1, 0); const c = 1; let l = 2; const z = createZbuf(); fn f(x) { return x; }'
   expect(listOwn(`${before} |`)).toEqual(['l: let', 'z: zbuf'])
+  // One that gives no value is only there to be called.
+  expect(listOwn('fn f(t, x) { t.write(0, x); if (x) return; } |')).toEqual(['f: fn(t, x)'])
+  expect(listOwn('fn f(t, x) { |')).toEqual(['t: argument', 'x: argument'])
 })
 
 test('only a function has "return", and only the patch itself declares functions', () => {
-  expect(listNames('fn f(x) { |')).toEqual(['let', 'const', 'return', 'if', 'for'])
+  expect(listNames('fn f() { |')).toEqual(['let', 'const', 'return', 'if', 'for'])
   expect(listNames('for (let i = 0; i < 4; i++) { |')).toEqual(['out', 'let', 'const', 'if', 'for'])
   for (const start of ['if (x) { |', 'if (x) |', 'if (x) { } else { if (x) { |']) expect(listNames(`fn f(x) { ${start}`)).toContain('return')
   for (const start of ['for (const y of x) { |', 'for (const y of x) { if (y) { |']) expect(listNames(`fn f(x) { ${start}`)).not.toContain('return')
@@ -276,8 +279,13 @@ test.each([
   ['const f = fn(x) => { low: x }; const o = { a: f(1) }; out[0] = o.a.|', ['low']],
   // The inner "f" is another one than the one that the object is from.
   ['fn f(x) { return { low: x }; } const o = f(1); const g = fn(f) => o.|', ['low']],
+  // It can be any kind of memory.
+  ['fn f(x) { return x.|', ['read', 'length']],
+  ['fn f(x) { return x[0].|', ['read', 'length']],
+  ['fn f(x) { x.|', ['write', 'restart']],
+  ['fn f(x) { x[0].wr|', ['write', 'restart']],
+  ['fn f(x) { return x.a.|', []],
   // What cannot be told.
-  ['fn f(x) { return x.|', []],
   ['const c = 1; out[0] = c.|', []],
   ['out[0] = unknown.|', []],
   ['out[0] = f(1).|', []],
@@ -307,6 +315,8 @@ test.each(['language', 'recipes', 'reference'])('suggests the names that the exa
       // The name of a member or an option can be new.
       if (/^\s*:/.test(code!.slice(offset))) continue
       const suggestions = findSuggestions(code!, offset, entries)
+      // Whether an argument is an object is not known.
+      if (suggestions?.isAfterDot && suggestions.items.every(({ detail }) => detail === 'argument')) continue
       if (suggestions && suggestions.items.length > 0 && !suggestions.items.some(({ name }) => name === word)) {
         const lineStart = code!.lastIndexOf('\n', index) + 1
         missing.push(`${code!.slice(lineStart, offset)}|`)

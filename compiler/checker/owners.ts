@@ -6,7 +6,7 @@ import { describeItemCount } from './messages'
 import type { NameChecker } from './names'
 import type { Reporter } from './reporter'
 import { undecided, type ValueTracker } from './value-tracker'
-import { isStore, isStoreList, type Store, type StoreList, type Value } from './values'
+import { isMemory, isStoreList, type PassedValue, type Store, type StoreList } from './values'
 
 export type OwnerChecker = ReturnType<typeof createOwnerChecker>
 
@@ -20,11 +20,11 @@ export function createOwnerChecker(
   { findVariable, checkVariable }: NameChecker,
   { checkValue, checkExpression }: CodeChecker,
 ) {
-  /** What an expression stands for in front of a dot, or as the list of a loop. Null if there was an error. */
-  function checkOwner(expression: Expression): Value | Store | StoreList | null {
+  /** What an expression stands for in front of a dot, as the list of a loop or in a call. Null if there was an error. */
+  function checkOwner(expression: Expression): PassedValue | null {
     if (expression.kind !== 'reference') return checkValue(expression)
     const content = findVariable(expression.name).variable?.content
-    if (!isStore(content) && !isStoreList(content)) return checkValue(expression)
+    if (!isMemory(content)) return checkValue(expression)
     const variable = checkVariable(expression)
     if (!variable) return null
     variable.isUsed = true
@@ -44,8 +44,8 @@ export function createOwnerChecker(
    * one, because it can be another one in a call or a pass. Nothing of this code gets into the patch,
    * so it has no index in the IR.
    */
-  function createStandIn({ itemKind, name, builder, block, standIns }: StoreList): Store {
-    const base = { name: `${name}[...]`, list: name, isRead: false, writes: [], builder, block, pending: null }
+  function createStandIn({ itemKind, name, declaration, builder, block, standIns }: StoreList): Store {
+    const base = { name: `${name}[...]`, list: name, declaration, isRead: false, writes: [], isPassedOn: false, builder, block, pending: null }
     let item: Store
     if (itemKind === 'zbuf') {
       item = { kind: 'zbuf', ...base, state: NaN, initial: null }

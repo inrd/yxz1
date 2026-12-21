@@ -1,7 +1,8 @@
 import type { IrExpression } from '../ir'
 import { languageFunctions, type LanguageFunction } from '../language-functions'
 import type { Block, PatchBuilder, SimpleExpression } from '../patch-builder'
-import type { Branch } from './context'
+import type { Span } from '../diagnostics'
+import type { Branch, Pass } from './context'
 import type { Declaration, FunctionNode, MethodCall } from '../syntax'
 
 interface StoreBase {
@@ -9,9 +10,13 @@ interface StoreBase {
   name: string
   /** The name of the list that it is an item of. Null if it is none. */
   list: string | null
+  /** The function that it was created in. Null for the patch. */
+  declaration: FunctionNode | null
   isRead: boolean
   /** The statements that change it, of which only one can run in a sample, except for a table. */
   writes: StoreWrite[]
+  /** Whether a function takes it that is not known yet, so that anything can be done with it there. */
+  isPassedOn: boolean
   /** Where it was created. At the end of this block, it takes its new value and moves on. */
   builder: PatchBuilder
   block: Block
@@ -67,6 +72,8 @@ export interface StoreWrite {
   /** The same as in the `Place` where it stands. */
   branch: Branch | null
   isLeftOut: boolean
+  callSpan: Span | null
+  passes: readonly Pass[]
 }
 
 /** What keeps values from one sample to the next, and is used through its methods. */
@@ -77,10 +84,13 @@ export interface StoreList {
   kind: 'storeList'
   name: string
   itemKind: 'zbuf' | 'delay'
+  declaration: FunctionNode | null
   /** Never empty. Null if their number depends on the call of the function that the list is in. */
   items: readonly (Zbuf | Delay)[] | null
   /** What was used in the place of items that are not known yet, to tell what is done with the list. */
   standIns: Store[]
+  /** As for a single one. */
+  isPassedOn: boolean
   /** Where it was created, as for each of the items. */
   builder: PatchBuilder
   block: Block
@@ -100,6 +110,9 @@ export interface PatchFunction {
   checked: CheckedFunction
 }
 
+/** What a function can be called with: besides a value, also memory, which it then uses as if it stood there. */
+export type PassedValue = Value | Store | StoreList
+
 /** What is known about a function from checking it once by itself, for any arguments. */
 export interface CheckedFunction {
   /** The scope of its body. */
@@ -107,6 +120,10 @@ export interface CheckedFunction {
   /** How deeply its expressions are nested, those of the functions that it calls included. */
   depth: number
   hasErrors: boolean
+  /** Whether it returns a value. Otherwise, its calls are statements. */
+  givesValue: boolean
+  /** Whether it changes memory that it is given, or gives an argument to a function that could. */
+  changesArguments: boolean
   /** Whether it contains functions that can read its arguments. */
   hasFunctions: boolean
   /** Whether it is used as a value somewhere, so that what it is called with is not up to itself. */
@@ -168,8 +185,11 @@ export interface ListValue {
  */
 export type Value = IrExpression | ObjectValue | SymbolValue | ChoiceValue | ListValue | FunctionValue
 
-/** The kinds of values that cannot take the place of each other. */
-export type ValueKind = 'number' | 'object' | 'symbol' | 'list' | 'function'
+/**
+ * The kinds of values that cannot take the place of each other. What an argument is called with
+ * `read`, `write` or `restart` for is most likely memory, but can also be an object with such functions.
+ */
+export type ValueKind = 'number' | 'object' | 'symbol' | 'list' | 'function' | 'memory'
 
 /** What stands for an argument of a function that is checked by itself. Each call decides which kind of value it is. */
 export interface UnknownValue {
@@ -179,6 +199,10 @@ export interface UnknownValue {
   members: Map<string, IrExpression>
   /** What stands for the items that it uses, by their index. */
   items: Map<number, IrExpression>
+  /** Which kinds of memory have all the methods that the function calls, with as many values. Never empty. */
+  stores: readonly Store['kind'][]
+  /** The statements that write or restart it, except for those that only a table can have. */
+  writes: StoreWrite[]
 }
 
 export interface Variable {
@@ -213,7 +237,7 @@ export interface Scope {
 }
 
 /** How messages name the kinds of values. */
-export const valueNames: Record<Exclude<Value, IrExpression>['kind'] | 'number', string> = {
+export const valueNames: Record<Exclude<Value, IrExpression>['kind'] | 'number' | 'memory', string> = {
   number: 'a number',
   object: 'an object',
   symbol: 'a symbol',
@@ -221,6 +245,7 @@ export const valueNames: Record<Exclude<Value, IrExpression>['kind'] | 'number',
   list: 'a list',
   function: 'a function',
   languageFunction: 'a function',
+  memory: 'a zbuf, a delay, a timer or a table',
 }
 
 /** Whether a value is in the IR. That includes what stands for an unknown value, which can turn out to be something else. */
@@ -240,12 +265,17 @@ export function isStoreList(content: Variable['content'] | undefined): content i
   return content?.kind === 'storeList'
 }
 
+/** Whether it is memory and not a value. */
+export function isMemory(content: Variable['content'] | undefined): content is Store | StoreList {
+  return isStore(content) || isStoreList(content)
+}
+
 export function isParam(content: Variable['content'] | undefined): boolean {
   return content?.kind === 'param' || content?.kind === 'choice'
 }
 
 /** Whether a value has no error anywhere in it. */
-export function isComplete(value: Value | null): value is Value {
+export function isComplete(value: PassedValue | null): value is PassedValue {
   return value !== null && ((value.kind !== 'object' && value.kind !== 'list') || value.isComplete)
 }
 

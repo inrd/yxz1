@@ -4,7 +4,7 @@ import type { CountHeader, Expression, ListHeader, Loop, OrderOperator } from '.
 import type { CodeChecker, Pass, Place } from './context'
 import { findDeclaredNames } from './declarations'
 import type { GrowthChecker } from './growth'
-import { describeKind, describePath, describeSubject } from './messages'
+import { describeKind, describePath, describeSubject, describeUse } from './messages'
 import type { NameChecker } from './names'
 import type { OwnerChecker } from './owners'
 import type { Reporter } from './reporter'
@@ -182,7 +182,7 @@ export function createLoopChecker(
       unknown.use = 'list'
       return null
     }
-    const kind = unknown ? `also used as ${valueNames[unknown.use!]}` : `${describeKind(owner)}, not a list`
+    const kind = unknown ? `also used as ${describeUse(unknown)}` : `${describeKind(owner)}, not a list`
     const hint = describeKind(owner) === valueNames.number ? `. To count, write "for (let i = 0; i < ${path ?? 4}; i++)"` : ''
     reportMismatch(`${describeSubject(list)} is ${kind}, so a loop cannot go through it${hint}`, list.span)
     return null

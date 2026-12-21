@@ -4,9 +4,11 @@ import { createConstant, type IrExpression } from '../ir'
 import type { SimpleExpression } from '../patch-builder'
 import type { Declaration, Expression } from '../syntax'
 import type { Place } from './context'
-import { describePath, describeSubject, getCallExample, getNumberHint } from './messages'
+import { describePath, describeSubject, describeUse, getCallExample, getNumberHint } from './messages'
 import type { Reporter } from './reporter'
-import { isFunction, isNumber, valueNames, type UnknownValue, type Value, type ValueKind } from './values'
+import { isFunction, isNumber, valueNames, type Store, type UnknownValue, type Value, type ValueKind } from './values'
+
+const storeKinds: readonly Store['kind'][] = ['zbuf', 'delay', 'timer', 'table']
 
 /** For a value that depends on the arguments of a function, when that is checked by itself. */
 export const undecided = Symbol('undecided')
@@ -33,7 +35,7 @@ export function createValueTracker(current: Place, { reportCreation, reportCreat
   function createUnknown(): IrExpression {
     const value: IrExpression = { kind: 'local', type: 'sample', local: current.builder.addLocal() }
     assumedFixed.add(value)
-    unknowns.set(value, { use: null, members: new Map(), items: new Map() })
+    unknowns.set(value, { use: null, members: new Map(), items: new Map(), stores: storeKinds, writes: [] })
     return value
   }
 
@@ -58,7 +60,14 @@ export function createValueTracker(current: Place, { reportCreation, reportCreat
     return item
   }
 
-  /** What stands for the `length` of an unknown value. That can be a list, or an object with such a member. */
+  /** Leaves only some kinds of memory that an unknown value can be. False if none would be left, and then changes nothing. */
+  function narrowStores(unknown: UnknownValue, kinds: readonly Store['kind'][]): boolean {
+    const left = unknown.stores.filter((kind) => kinds.includes(kind))
+    if (left.length > 0) unknown.stores = left
+    return left.length > 0
+  }
+
+  /** What stands for the `length` of an unknown value. That can be a list, a delay or a table, or an object with such a member. */
   function useLength(unknown: UnknownValue): IrExpression {
     const length = unknown.members.get('length') ?? createUnknown()
     unknown.members.set('length', length)
@@ -89,7 +98,7 @@ export function createValueTracker(current: Place, { reportCreation, reportCreat
     const unknown = unknowns.get(value)
     if (unknown) unknown.use ??= 'number'
     if (!unknown || unknown.use === 'number') return value
-    reportMismatch(`${describeSubject(expression)} is also used as ${valueNames[unknown.use!]}, so it cannot be a number`, expression.span)
+    reportMismatch(`${describeSubject(expression)} is also used as ${describeUse(unknown)}, so it cannot be a number`, expression.span)
     return null
   }
 
@@ -172,6 +181,7 @@ export function createValueTracker(current: Place, { reportCreation, reportCreat
     useMember,
     useItem,
     useLength,
+    narrowStores,
     findKind,
     requireNumber,
     isUndecided,

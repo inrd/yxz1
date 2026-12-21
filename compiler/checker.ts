@@ -9,6 +9,7 @@ import { createFunctionChecker } from './checker/functions'
 import { createGrowthChecker } from './checker/growth'
 import { createListChecker } from './checker/lists'
 import { createLoopChecker } from './checker/loops'
+import { createMemoryArgumentChecker } from './checker/memory-arguments'
 import { describePath } from './checker/messages'
 import { createNameChecker } from './checker/names'
 import { createObjectChecker } from './checker/objects'
@@ -81,6 +82,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
     branch: null,
     returns: null,
     isLeftOut: false,
+    changesArguments: false,
     builder: new PatchBuilder(),
     depth: 0,
     deepest: 0,
@@ -97,17 +99,18 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
   const owners = createOwnerChecker(reporter, tracker, names, code)
   const objects = createObjectChecker(reporter, tracker, names, owners, code)
   const lists = createListChecker(reporter, tracker, names, owners, code)
-  const conditions = createConditionChecker(current, reporter, tracker, code)
+  const conditions = createConditionChecker(current, reporter, tracker, names, code)
   const params = createParamChecker(reporter, tracker, objects, code)
   const stores = createStoreChecker(current, reporter, tracker, code)
   const storeLists = createStoreListChecker(current, reporter, tracker, stores, code)
   const growth = createGrowthChecker(diagnostics, current)
   const seeds = createSeedTracker(current)
-  const returns = createReturnChecker(current, reporter, tracker, code)
+  const returns = createReturnChecker(current, reporter, tracker, names, code)
   const branches = createBranchChecker(current, reporter, tracker, seeds, returns, code)
-  const functions = createFunctionChecker(program, diagnostics, current, tracker, names, growth, seeds, returns, branches, code)
+  const memoryArguments = createMemoryArgumentChecker(current, reporter, tracker, stores)
+  const functions = createFunctionChecker(program, diagnostics, current, reporter, tracker, names, memoryArguments, growth, seeds, returns, branches, code)
   const loops = createLoopChecker(current, reporter, tracker, names, owners, growth, code)
-  const calls = createCallChecker(current, reporter, tracker, names, owners, objects, stores, seeds, functions, code)
+  const calls = createCallChecker(current, reporter, tracker, names, owners, objects, stores, memoryArguments, seeds, functions, code)
   const tables = createTableChecker(current, reporter, tracker, objects, functions, calls, growth, code)
   const { report, reportMismatch } = reporter
   const { findUnknown, requireNumber, createContent, combineConditions, combinePassConstants } = tracker
@@ -243,7 +246,9 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
       }
       case 'resultCall': {
         const callee = checkValue(expression.callee)
-        return callee ? checkValueCall(callee, expression) : checkArguments(expression)
+        if (callee) return checkValueCall(callee, expression)
+        checkArguments(expression)
+        return null
       }
       case 'functionExpression': {
         const value = createFunction(expression)

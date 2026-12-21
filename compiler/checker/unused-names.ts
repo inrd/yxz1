@@ -40,6 +40,7 @@ export function findUnusedNames(
 function findMissingUse({ content, isUsed }: Variable): string | null {
   if (isStoreList(content)) return findMissingUseOfList(content)
   if (!isStore(content)) return isUsed ? null : isFunction(content) ? 'never called' : 'never read'
+  if (content.isPassedOn) return null
   const { done } = writers[content.kind]
   const isWritten = content.writes.length > 0
   if (!content.isRead) return isWritten ? 'never read' : `never read or ${done}`
@@ -49,8 +50,9 @@ function findMissingUse({ content, isUsed }: Variable): string | null {
 }
 
 /** It is enough if one of the items is used. Which of them should be is not clear, so there is no warning about single ones. */
-function findMissingUseOfList({ itemKind, items, standIns }: StoreList): string | null {
+function findMissingUseOfList({ itemKind, items, standIns, isPassedOn }: StoreList): string | null {
   const used = [...(items ?? []), ...standIns]
+  if (isPassedOn || used.some((item) => item.isPassedOn)) return null
   const isRead = used.some((item) => item.isRead)
   const isWritten = used.some(({ writes }) => writes.length > 0)
   const { done } = writers[itemKind]

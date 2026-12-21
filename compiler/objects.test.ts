@@ -146,7 +146,7 @@ describe('errors', () => {
     ['const p = { a: foo, b: 1 }; out[0] = p.a + p.b;', ['error 1:16 [foo] Unknown name "foo"']],
     // Creating.
     ['const o = { a: 1, b: 2, a: 3 }; out[0] = o.a;', ['error 1:25 [a] The object already has a member "a"']],
-    ['const z = createZbuf(); const o = { z };', ['error 1:37 [z] "z" is a zbuf, not a number. Its value is "z.read()"']],
+    ['const z = createZbuf(); const o = { z };', ['error 1:37 [z] An object cannot hold a zbuf, only a value that is read from it, as in "{ z: z.read() }". Pass a zbuf to a function as an argument of its own']],
     ['const o = { z: createDelay(1) };', ['error 1:16 [createDelay(1)] "createDelay" has to be the whole value of a declaration, as in "const echo = createDelay(secToSamples(1));"']],
     ['const o = { a };', ['error 1:13 [a] Unknown name "a"']],
     ['const o = { a: o };', ['error 1:16 [o] "o" is used before its declaration']],

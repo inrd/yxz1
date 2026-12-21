@@ -7,11 +7,14 @@ import { creators } from '../language-names'
 import type { Call, Expression, MethodCall } from '../syntax'
 import { canFollow } from './branches'
 import type { CodeChecker, Place } from './context'
-import { describePath, getReadExample, writers } from './messages'
+import { describePassed, describePath, getReadExample, writers } from './messages'
 import type { Reporter } from './reporter'
 import { undecided, type ValueTracker } from './value-tracker'
 import { translateTableIndex, translateTableRead } from './tables'
 import type { Delay, Store, StoreWrite, Table, Timer, Zbuf } from './values'
+
+/** What only one statement can change in a sample. The `declaration` is missing for an argument, which can come from anywhere. */
+type Writable = Pick<Store, 'name' | 'list' | 'writes'> & Partial<Pick<Store, 'declaration'>>
 
 /** Those that take what they are given at the end of their block. */
 type MovingStore = Exclude<Store, Table>
@@ -21,13 +24,13 @@ export type StoreChecker = ReturnType<typeof createStoreChecker>
 /** Creates what checks zbufs, delays, timers and tables: how they are read and changed, and how all but tables are created. */
 export function createStoreChecker(
   current: Place,
-  { report, reportCreation, reportCreationValue, reportMismatch, reportRepetition }: Reporter,
+  { report, reportUse, reportCreation, reportCreationValue, reportMismatch, reportRepetition }: Reporter,
   { isUndecided, requireNumber, evaluateCreatorValue, shareValue, inherit }: ValueTracker,
   { checkValue, checkExpression }: CodeChecker,
 ) {
   function createStore(name: string) {
-    const { builder } = current
-    return { name, list: null, isRead: false, writes: [], builder, block: builder.block, pending: null }
+    const { scope, builder } = current
+    return { name, list: null, declaration: scope.declaration, isRead: false, writes: [], isPassedOn: false, builder, block: builder.block, pending: null }
   }
 
   /** Null if there was an error. */
@@ -109,10 +112,10 @@ export function createStoreChecker(
     const path = describePath(receiver) ?? store.name
     const count = store.kind === 'delay' || store.kind === 'table' ? 1 : 0
     if (method !== 'read') {
-      report(`"${path}.${method}" gives no value, so it has to be a statement of its own`, span)
+      reportUse(`"${path}.${method}" gives no value, so it has to be a statement of its own`, span)
     } else if (args.length !== count) {
       const expected = count === 0 ? 'no values' : store.kind === 'table' ? 'one value, the position' : 'one value, the time in samples'
-      report(`"${path}.read" takes ${expected}, as in "${getReadExample(store.kind, path)}"`, span)
+      reportUse(`"${path}.read" takes ${expected}, as in "${getReadExample(store.kind, path)}"`, span)
     } else {
       store.isRead = true
       if (store.kind === 'zbuf') return createStateRead(store.state)
@@ -133,20 +136,19 @@ export function createStoreChecker(
     const path = describePath(receiver) ?? store.name
     const count = store.kind === 'table' ? 2 : 1
     if (method === 'read') {
-      report(`"${path}.read" has no effect as a statement, only as a value, as in "out[0] = ${getReadExample(store.kind, path)};"`, span)
+      reportUse(`"${path}.read" has no effect as a statement, only as a value, as in "out[0] = ${getReadExample(store.kind, path)};"`, span)
     } else if (args.length !== count) {
       const { expected, example } = writers[store.kind]
-      report(`"${path}.${method}" takes ${expected}, as in "${path}.${method}(${example});"`, span)
+      reportUse(`"${path}.${method}" takes ${expected}, as in "${path}.${method}(${example});"`, span)
     }
-    const write: StoreWrite = { call, builder: current.builder, branch: current.branch, isLeftOut: current.isLeftOut }
     if (store.kind === 'table') {
-      store.writes.push(write)
+      store.writes.push(createWrite(call))
       if (method === 'read' || args.length !== count) return void args.forEach(checkExpression)
       return checkTableWrite(store, path, args as [Expression, Expression])
     }
-    if (method !== 'read' && args.length === count) checkRepetition(store, write)
+    // Before its value, because that can call a function which writes it too.
+    if (method !== 'read' && args.length === count) addWrite(store, describePassed(store), call)
     const [value] = args.map(checkExpression)
-    store.writes.push(write)
     // A condition is not flushed, because tiny values hold as well.
     if (value) translateWrite(store, store.kind === 'timer' ? value : flush(value))
   }
@@ -165,25 +167,37 @@ export function createStoreChecker(
     current.builder.block.body.push({ kind: 'writeTable', table: table.table, index, value: flush(number) })
   }
 
-  /** Reports a write if another one can happen in the same sample. */
-  function checkRepetition({ kind, name, list, writes }: MovingStore, next: StoreWrite): void {
-    const { span } = next.call
+  function createWrite(call: MethodCall): StoreWrite {
+    const { builder, branch, isLeftOut, callSpan, passes } = current
+    return { call, builder, branch, isLeftOut, callSpan, passes: [...passes] }
+  }
+
+  /**
+   * Adds a statement that writes or restarts something, which can also be what stands for an argument.
+   * Reports it if another one can happen in the same sample. `kind` is how messages name what it is.
+   */
+  function addWrite({ name, list, declaration, writes }: Writable, kind: string, call: MethodCall): void {
+    const { span } = call
+    const next = createWrite(call)
     const other = writes.find((write) => canBothHappen(write, next))
+    writes.push(next)
     if (!other) return
-    if (other.call === next.call && list !== null) {
+    const isTimer = call.method === writers.timer.method
+    const pass = isSameStatement(other, next) ? next.passes.find((pass, i) => pass !== other.passes[i]) : undefined
+    if (pass && list !== null) {
       const advice = `Every pass has to write to another item, as with "${list}[i]" and "i" as the counter`
-      reportMismatch(`"${name}" is written in more than one pass of the loop, but a ${kind} can only be written once. ${advice}`, span)
+      reportMismatch(`"${name}" is written in more than one pass of the loop, but ${kind} can only be written once. ${advice}`, span)
       return
     }
-    if (other.call === next.call) {
-      const limit = kind === 'timer' ? 'a timer can only have one "restart"' : `a ${kind} can only be written once`
-      const advice = `Create it inside of the loop, so that every pass has a ${kind} of its own`
-      reportRepetition(`"${name}" is ${writers[kind].done} in every pass of the loop, but ${limit}. ${advice}`, span)
+    if (pass) {
+      const limit = isTimer ? 'a timer can only have one "restart"' : `${kind} can only be written once`
+      const isCreatedThere = declaration !== undefined && declaration === pass.scope.declaration
+      const advice = isCreatedThere ? `. Create it inside of the loop, so that every pass has ${kind} of its own` : ''
+      reportRepetition(`"${name}" is ${isTimer ? 'restarted' : 'written'} in every pass of the loop, but ${limit}${advice}`, span)
       return
     }
     // A timer restarts again and again, so "only once" would be wrong there.
-    const problem =
-      kind === 'timer' ? 'already has a "restart", and a timer can only have one' : `is already written, and a ${kind} can only be written once`
+    const problem = isTimer ? 'already has a "restart", and a timer can only have one' : `is already written, and ${kind} can only be written once`
     const exception = other.branch || next.branch ? '. More than one can only be in different branches of the same "if"' : ''
     reportMismatch(`"${name}" ${problem}${exception}`, span)
   }
@@ -221,7 +235,7 @@ export function createStoreChecker(
     }
   }
 
-  return { checkZbuf, createZbuf, checkDelay, createDelay, checkTimer, checkStoreRead, checkStoreStatement }
+  return { checkZbuf, createZbuf, checkDelay, createDelay, checkTimer, checkStoreRead, checkStoreStatement, addWrite }
 }
 
 /** Whether two statements that change the same store can run in the same sample. */
@@ -229,7 +243,12 @@ function canBothHappen(write: StoreWrite, next: StoreWrite): boolean {
   if (!canFollow(write.branch, next.branch)) return false
   if (write.builder === next.builder) return true
   // The same statement is only translated anew in another pass, or was in none so far.
-  return write.call !== next.call && !write.isLeftOut && !next.isLeftOut
+  return !isSameStatement(write, next) && !write.isLeftOut && !next.isLeftOut
+}
+
+/** Whether two writes come from the same place in the code, and if that is in a function, also from the same call. */
+function isSameStatement(write: StoreWrite, next: StoreWrite): boolean {
+  return write.call === next.call && write.callSpan === next.callSpan
 }
 
 /** What a store is given if no branch writes it: a zbuf keeps its value, a delay gets silence, and the condition of a timer does not hold. */

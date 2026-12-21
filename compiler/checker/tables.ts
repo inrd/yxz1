@@ -11,7 +11,7 @@ import type { CodeChecker, Place } from './context'
 import { countRequired } from './declarations'
 import type { FunctionChecker } from './functions'
 import type { GrowthChecker } from './growth'
-import { describeKind, describePath } from './messages'
+import { describeKind, describePath, describeUse } from './messages'
 import { findMemberExpression, type ObjectChecker, type OptionInfo } from './objects'
 import type { Reporter } from './reporter'
 import { undecided, type ValueTracker } from './value-tracker'
@@ -75,7 +75,7 @@ export function createTableChecker(
       return 'wrap'
     }
     if (ends.kind === 'symbol' && (ends.name === 'wrap' || ends.name === 'clamp')) return ends.name
-    const actual = ends.kind === 'symbol' ? `'${ends.name}'` : unknown ? valueNames[unknown.use as 'number'] : describeKind(ends)
+    const actual = ends.kind === 'symbol' ? `'${ends.name}'` : unknown ? describeUse(unknown) : describeKind(ends)
     const hint = ends.kind === 'choice' ? '. To change it while the patch plays, limit the position yourself, with "clamp" or "wrap"' : ''
     reportMismatch(`The option "ends" of "createTable" has to be 'wrap' or 'clamp', not ${actual}${hint}`, findMemberExpression(expression, 'ends').span)
     return null
@@ -163,6 +163,10 @@ export function createTableChecker(
       return null
     }
     if (fill.kind === 'function' && fill.checked.hasErrors) return null
+    if (fill.kind === 'function' && !fill.checked.givesValue) {
+      reportMismatch('The function for the items of a table has to return the value of each, as in "return 1;"', expression.span)
+      return null
+    }
     const { builder } = current
     // While a function is checked by itself, and in code that never runs, one item is enough to find the errors.
     const isAlone = (current.scope.declaration !== null && !current.callSpan) || current.isLeftOut
@@ -223,8 +227,8 @@ export function createTableChecker(
 
   /** Null if there was an error. */
   function createTable(name: string, { length, content, isUndecided }: Start, ends: Table['ends'], span: Span): Table | null {
-    const { builder } = current
-    const base = { kind: 'table', name, list: null, isRead: false, writes: [], builder, block: builder.block, pending: null, ends } as const
+    const { scope, builder } = current
+    const base = { kind: 'table', name, list: null, declaration: scope.declaration, isRead: false, writes: [], isPassedOn: false, builder, block: builder.block, pending: null, ends } as const
     if (isUndecided) {
       const unknown = createUnknown()
       findUnknown(unknown)!.use = 'number'
@@ -237,7 +241,7 @@ export function createTableChecker(
     }
     // Flushed like what is written, so that a table never holds a tiny value.
     const flushed = content?.map((value) => (Math.abs(value) < flushThreshold ? 0 : value)) ?? null
-    const table = builder.addTable(current.scope.name === null ? name : `${name} in ${current.scope.name}`, length, flushed)
+    const table = builder.addTable(scope.name === null ? name : `${name} in ${scope.name}`, length, flushed)
     return { ...base, writes: [], table, length, hasContent: content !== null }
   }
 

@@ -51,7 +51,7 @@ function show(expression: Expression): string {
 
 /** The value of a declaration or an assignment. */
 function valueOf(statement: Statement | undefined): Expression {
-  if (!statement || !('value' in statement)) throw new Error('Unexpected statement')
+  if (!statement || !('value' in statement) || !statement.value) throw new Error('Unexpected statement')
   return statement.value
 }
 
@@ -530,7 +530,6 @@ describe('errors in functions', () => {
     ['fn f(2) { return 2; }', ['error 1:6 [2] Expected a name, found "2"']],
     ['fn f x { return x; }', ['error 1:6 [x] Expected "(", found "x"']],
     ['fn (x) { return x; }', ['error 1:4 [(] Expected a name, found "("']],
-    ['fn f(x) { return; }', ['error 1:17 [;] Expected a value, found ";"']],
     ['fn f(x) { return x; }}', ['error 1:22 [}] This "}" closes nothing']],
     ['}', ['error 1:1 [}] This "}" closes nothing']],
     ['{', ['error 1:1 [{] Expected a statement, found "{"']],
