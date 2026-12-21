@@ -1,7 +1,9 @@
+import type { Libs } from '../compiler/compile'
 import { initialCode, initialLibCode } from './initial-code'
+import { inlineLibs } from './inline-libs'
 import { exportAll, exportPatch, importFile, type PatchFile } from './patch-files'
 import { addImport, describeImport, describeSkipped, type Added } from './patch-import'
-import type { PatchLibrary } from './patch-library'
+import type { PatchLibrary, SavedPatch } from './patch-library'
 import { setUpPatchList, type PatchList, type PatchListOptions } from './patch-list'
 import { load, save } from './storage'
 import { setUpTabs, type Page } from './tabs'
@@ -46,7 +48,7 @@ export function setUpPatchPanel(
   const exportAllButton = panel.querySelector<HTMLButtonElement>('#export-all')!
   const patchPage = createPage(patches, 'patch', {
     initialCode,
-    onExport: (patch) => downloadFile(exportPatch(patch), 'text/plain'),
+    onExport: exportWithLibs,
   })
   const libPage = createPage(libs, 'lib', {
     initialCode: initialLibCode,
@@ -72,6 +74,13 @@ export function setUpPatchPanel(
       ...options,
     })
     return { library, tab: panel.querySelector<HTMLElement>(`#${name}-tab`)!, content, list }
+  }
+
+  /** The standard libs are everywhere, so only the user's own have to be in the file. */
+  function exportWithLibs(patch: SavedPatch): void {
+    const { code, problem } = inlineLibs(patch.code, getCodeByName(libs.list()), getCodeByName(libs.standard))
+    downloadFile(exportPatch({ ...patch, code }), 'text/plain')
+    if (problem) patchPage.list.showMessage(`Exported without the libs, because ${problem}`)
   }
 
   function showCurrent(): void {
@@ -156,6 +165,10 @@ export function setUpPatchPanel(
       patchPage.list.openNew(name, code)
     },
   }
+}
+
+function getCodeByName(libs: readonly SavedPatch[]): Libs {
+  return new Map(libs.map(({ name, code }) => [name, code]))
 }
 
 function downloadFile({ name, text }: PatchFile, type: string): void {
