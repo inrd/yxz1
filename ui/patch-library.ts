@@ -147,14 +147,17 @@ export class PatchLibrary {
     return this.write({ ...patch, name: findFreeName(patch.name, this.names()) })
   }
 
-  /** Reads what another tab saved under a key, or everything if it is null. What this tab could not save stays. */
-  refresh(key: string | null): void {
+  /**
+   * Reads what another tab saved under a key, or everything if it is null. What this tab could not
+   * save stays. Returns whether anything changed.
+   */
+  refresh(key: string | null): boolean {
     const { prefix } = this.kind
     if (key !== null) {
-      if (key.startsWith(prefix)) this.read(key.slice(prefix.length))
-      return
+      return key.startsWith(prefix) && this.read(key.slice(prefix.length))
     }
-    for (const id of new Set([...this.findIds(), ...this.patches.keys(), ...this.unreadable])) this.read(id)
+    const ids = new Set([...this.findIds(), ...this.patches.keys(), ...this.unreadable])
+    return Array.from(ids, (id) => this.read(id)).includes(true)
   }
 
   /** What the user should know about the storage, with a line for each problem. Null if all is well. */
@@ -193,17 +196,19 @@ export class PatchLibrary {
     return ids
   }
 
-  private read(id: string): void {
-    if (this.unsaved.has(id)) return
+  /** Returns whether the patch is another one now, or gone. */
+  private read(id: string): boolean {
+    if (this.unsaved.has(id)) return false
     let text: string | null
     try {
       text = this.storage?.getItem(this.kind.prefix + id) ?? null
     } catch {
-      return
+      return false
     }
     // The same object as before tells that nothing changed.
-    if (text !== null && text === this.texts.get(id)) return
+    if (text !== null && text === this.texts.get(id)) return false
     const patch = text === null ? null : parsePatch(id, text)
+    const isChanged = patch !== null || this.patches.has(id)
     if (patch) {
       this.patches.set(id, patch)
       this.texts.set(id, text!)
@@ -213,6 +218,7 @@ export class PatchLibrary {
     }
     if (text !== null && !patch) this.unreadable.add(id)
     else this.unreadable.delete(id)
+    return isChanged
   }
 
   private write(patch: SavedPatch): SavedPatch {

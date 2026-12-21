@@ -1242,7 +1242,7 @@ const { lowpass } = useLib('Filters');
 out[0] = lowpass(in[0], 800);
 ```
 
-A function of a lib works like one of the patch, and also has [memory](#memory-of-a-function) of its own for each call. If the lib changes, so do all of the patches that use it.
+A function of a lib works like one of the patch, and also has [memory](#memory-of-a-function) of its own for each call. If the lib changes, so do all of the patches that use it. To keep a version, [duplicate the lib](app.md#libs).
 
 ### What a lib can contain
 

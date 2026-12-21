@@ -100,16 +100,21 @@ async function main(): Promise<void> {
   /** Has the patch or the lib in the editor. */
   let currentLibrary = patches
   let currentId = ''
+  const getLibs = () => new Map(libs.list().map(({ name, code }) => [name, code]))
   const patchPanel = setUpPatchPanel(patchModule, {
     patches,
     libs,
     getCurrentId: () => currentId,
     onOpen: open,
-    onChange: showPatches,
+    onChange(library) {
+      showPatches()
+      if (library === libs) followLibs()
+    },
     onLastLibDeleted: openSomePatch,
   })
   const editor = createEditor(codeContainer, {
     labelId: 'patch-name',
+    getLibs,
     onChange: handleCodeChange,
     onCompile: () => compileCode().catch(showError),
     onOpenDocs: docs.open,
@@ -195,7 +200,8 @@ async function main(): Promise<void> {
   /** Takes over what another tab saved. If both have the same patch or lib open, both show the last change. */
   function followStorage(key: string | null): void {
     const before = currentLibrary.get(currentId)!
-    for (const library of [patches, libs]) library.refresh(key)
+    patches.refresh(key)
+    if (libs.refresh(key)) followLibs()
     const current = currentLibrary.get(currentId)
     if (!current) {
       const neighbor = currentLibrary.findNeighbor(before)
@@ -215,6 +221,13 @@ async function main(): Promise<void> {
     }
     if (current.code === editor.code) return
     editor.follow(current.code)
+    compileLater()
+  }
+
+  /** Libs changed, and the open patch may use them. */
+  function followLibs(): void {
+    if (currentLibrary === libs) return
+    editor.checkAgain()
     compileLater()
   }
 
@@ -289,7 +302,7 @@ async function main(): Promise<void> {
     clearTimeout(compileTimer)
     const source = editor.code
     if (currentLibrary === libs) return showDiagnostics(source, diagnoseLib(source), 'No errors')
-    const { patch: compiled, diagnostics } = compile(source)
+    const { patch: compiled, diagnostics } = compile(source, getLibs())
     showDiagnostics(source, diagnostics, 'Compiled')
     if (!compiled) {
       if (isOpening) silencePrevious()

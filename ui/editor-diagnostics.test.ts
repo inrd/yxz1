@@ -4,12 +4,12 @@ import { initialCode, initialLibCode } from './initial-code'
 
 test('finds nothing in the initial code', () => {
   expect(findDiagnostics(initialCode)).toEqual([])
-  expect(findDiagnostics(initialLibCode, true)).toEqual([])
+  expect(findDiagnostics(initialLibCode, undefined, true)).toEqual([])
 })
 
 test('tells a lib from a patch', () => {
   expect(findDiagnostics('out[0] = 1;')).toEqual([])
-  expect(findDiagnostics('out[0] = 1;', true)).toMatchObject([{ severity: 'error', message: expect.stringContaining('A lib has no outputs') }])
+  expect(findDiagnostics('out[0] = 1;', undefined, true)).toMatchObject([{ severity: 'error', message: expect.stringContaining('A lib has no outputs') }])
 })
 
 test('points errors to their place in the code', () => {
@@ -28,4 +28,10 @@ test('tells warnings from errors', () => {
   expect(findDiagnostics('let a = 1;')).toEqual([
     { from: 4, to: 5, severity: 'warning', message: '"a" is never read' },
   ])
+})
+
+test('checks how a patch uses the libs', () => {
+  const code = "const lib = useLib('Lib'); out[0] = lib.lowpass(in[0], 800);"
+  expect(findDiagnostics(code, new Map([['Lib', initialLibCode]]))).toEqual([])
+  expect(findDiagnostics(code)).toMatchObject([{ from: 12, severity: 'error', message: 'There is no lib "Lib" in the Libs tab' }])
 })

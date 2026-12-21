@@ -1,8 +1,9 @@
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
 import { indentOnInput, syntaxHighlighting } from '@codemirror/language'
 import { linter, lintKeymap } from '@codemirror/lint'
-import { EditorState, Transaction, type StateEffect } from '@codemirror/state'
+import { EditorState, StateEffect, Transaction } from '@codemirror/state'
 import { EditorView, keymap, lineNumbers, tooltips } from '@codemirror/view'
+import type { Libs } from '../compiler/compile'
 import { docIndex } from './doc-data'
 import { docLinks } from './doc-links'
 import { findDocumentedName } from './doc-lookup'
@@ -76,11 +77,15 @@ export interface Editor {
   open: (id: string, code: string, isLib: boolean) => void
   /** Changes the text to what another tab made of it, without `onChange` and without a step in the history. */
   follow: (code: string) => void
+  /** Checks the code again, because the libs changed. */
+  checkAgain: () => void
 }
 
 export interface EditorOptions {
   /** The id of the element that names the editor for assistive technology. */
   labelId: string
+  /** The libs that a patch can use at the moment. */
+  getLibs: () => Libs
   /** Called after every change by the user. */
   onChange: () => void
   /** Called on Ctrl+Enter and Cmd+Enter. */
@@ -101,10 +106,12 @@ const tooltipMargin = 8
 /** Marks changes by `follow`. */
 const followEvent = 'follow'
 
+const checkEffect = StateEffect.define()
+
 /** Adds an empty code editor to the container. Tab is left alone, so that it still moves the focus. */
 export function createEditor(
   container: HTMLElement,
-  { labelId, onChange, onCompile, onOpenDocs }: EditorOptions,
+  { labelId, getLibs, onChange, onCompile, onOpenDocs }: EditorOptions,
 ): Editor {
   const compileCommand = () => {
     onCompile()
@@ -128,7 +135,10 @@ export function createEditor(
     language,
     syntaxHighlighting(highlightStyle),
     indentOnInput(),
-    linter((view) => findDiagnostics(view.state.doc.toString(), isLib), { delay: checkDelay }),
+    linter((view) => findDiagnostics(view.state.doc.toString(), getLibs(), isLib), {
+      delay: checkDelay,
+      needsRefresh: ({ transactions }) => transactions.some(({ effects }) => effects.some((effect) => effect.is(checkEffect))),
+    }),
     theme,
     tooltips({ parent: tooltipParent, tooltipSpace: getTooltipSpace }),
     EditorView.updateListener.of(({ docChanged, transactions }) => {
@@ -171,6 +181,9 @@ export function createEditor(
     follow(code) {
       const changes = findChange(view.state.doc.toString(), code)
       view.dispatch({ changes, userEvent: followEvent, annotations: Transaction.addToHistory.of(false) })
+    },
+    checkAgain() {
+      view.dispatch({ effects: checkEffect.of(null) })
     },
   }
 }

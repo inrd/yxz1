@@ -76,6 +76,8 @@ While a lib is open, its name has "Lib" in front of it, and nothing plays. It is
 
 - What decides that something is a lib is the tab in which it was created. A patch and a lib can have the same name.
 - The name of a lib cannot contain quotes or backslashes, because it stands in quotes in [`useLib`](reference.md#uselib).
+- All patches use the current version of a lib, and the open one follows its changes, also those made in another tab of the browser. With "Compile while typing" off, it does so when it is compiled the next time. To keep a version for some patches, duplicate the lib and let them use the copy.
+- Patches find a lib by its name. After the lib is renamed or deleted, `useLib` with the old name is an error.
 
 ### Files
 
