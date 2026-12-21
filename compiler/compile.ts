@@ -37,14 +37,22 @@ export function isSamePatch(a: CompiledPatch, b: CompiledPatch): boolean {
 /** The source text of the libs that a patch can use, by their names. */
 export type Libs = ReadonlyMap<string, string>
 
+export interface CompileOptions {
+  /**
+   * Gives all calls of `noise` the same starting number, which otherwise follows from the names around
+   * the call. Only to compare two patches that differ in such names.
+   */
+  hasEqualSeeds?: boolean
+}
+
 /** Compiles the source text of a patch. Never throws because of what the source or a lib contains. */
-export function compile(source: string, libs: Libs = new Map()): CompileResult {
+export function compile(source: string, libs: Libs = new Map(), { hasEqualSeeds }: CompileOptions = {}): CompileResult {
   const { program, diagnostics } = parseSource(source)
   if (!program) return { patch: null, diagnostics }
   const { ir, params, delayNames, tableNames } = check(program, diagnostics, (name) => {
     const lib = libs.get(name)
     return lib === undefined ? null : parseSource(lib)
-  })
+  }, hasEqualSeeds)
   if (hasErrors(diagnostics)) return { patch: null, diagnostics }
   return { patch: { bytes: generateWasm(ir), channels: ir.channels, params, delayNames, tableNames }, diagnostics }
 }

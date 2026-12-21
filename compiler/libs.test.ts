@@ -103,6 +103,13 @@ describe('a patch that uses a lib', () => {
     expect(second).not.toEqual(third!)
   })
 
+  test('can be compared with one that has other names around its noise', () => {
+    const [a, b] = ['const a = noise(); out[0] = a;', 'const b = noise(); out[0] = b;']
+    expect(compile(a).patch!.bytes).not.toEqual(compile(b).patch!.bytes)
+    const options = { hasEqualSeeds: true }
+    expect(compile(a, libs, options).patch!.bytes).toEqual(compile(b, libs, options).patch!.bytes)
+  })
+
   test('gets no warnings about it', () => {
     expect(check("const { a } = useLib('Unused'); out[0] = a;", { Unused: 'const b = 1; fn f(x) { for (let i = 0; i < 2; i++) { let y = 1; } return 2; } export const a = 1;' })).toEqual([])
   })

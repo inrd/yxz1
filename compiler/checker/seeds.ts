@@ -9,9 +9,10 @@ export type SeedTracker = ReturnType<typeof createSeedTracker>
  * the statement that the call is in, and how many calls of `noise` and of functions of the patch come
  * before it under the same name. Inside of a function, the key of the call that inserts the body comes
  * in front. So code that is added further up changes no seed, unless it is under the same name.
- * Every pass of a loop goes on counting, so each has seeds of its own.
+ * Every pass of a loop goes on counting, so each has seeds of its own. With `hasEqualSeeds`, all
+ * calls have the same one instead, so that names make no difference.
  */
-export function createSeedTracker(current: Place) {
+export function createSeedTracker(current: Place, hasEqualSeeds: boolean) {
   /** How many keys were taken so far, by the name of the statement with the key of the call in front. */
   const counts = new Map<string, number>()
   let aloneCount = 0
@@ -30,7 +31,7 @@ export function createSeedTracker(current: Place) {
   }
 
   function getSeed(): number {
-    return toSeed(takeKey())
+    return hasEqualSeeds ? 1 : toSeed(takeKey())
   }
 
   /** Lets a body that is inserted count by itself, after the key of the call. Returns what ends that. */
