@@ -457,19 +457,19 @@ input[type='checkbox'] {
   border-right: 1px solid var(--edge);
 }
 
-#patch-tools {
+.patch-tools {
   display: flex;
   gap: 4px;
   padding: 4px;
   border-bottom: 1px solid var(--edge);
 }
 
-#patch-tools button {
+.patch-tools button {
   flex: auto;
   padding: 0 8px;
 }
 
-#patch-list {
+.patch-list {
   flex: 1;
   min-height: 0;
   margin: 0;
@@ -478,29 +478,29 @@ input[type='checkbox'] {
   list-style: none;
 }
 
-#patch-list li {
+.patch-list li {
   display: flex;
   padding: 0 4px;
 }
 
-#patch-list li:hover {
+.patch-list li:hover {
   background: #ffffff14;
 }
 
-#patch-list li:has([aria-current]) {
+.patch-list li:has([aria-current]) {
   background: #14171d80;
   box-shadow: inset 3px 0 var(--accent);
 }
 
 /* Flat, because there are many of them. */
-:is(#patch-list, #patch-menu) button:enabled {
+:is(.patch-list, .patch-menu) button:enabled {
   background: none;
   border: none;
   box-shadow: none;
   text-shadow: none;
 }
 
-:is(#patch-list, #patch-menu) button:focus-visible {
+:is(.patch-list, .patch-menu) button:focus-visible {
   outline-offset: -2px;
 }
 
@@ -537,7 +537,7 @@ input[type='checkbox'] {
   box-shadow: 0 -5px var(--text-dim), 0 5px var(--text-dim);
 }
 
-#patch-menu {
+.patch-menu {
   position-area: bottom span-left;
   position-try-fallbacks: flip-block;
   flex-direction: column;
@@ -551,16 +551,16 @@ input[type='checkbox'] {
   color: var(--text);
 }
 
-#patch-menu:popover-open {
+.patch-menu:popover-open {
   display: flex;
 }
 
-#patch-menu button {
+.patch-menu button {
   padding: 0 var(--inset);
   text-align: left;
 }
 
-#patch-menu button:is(:hover, :focus) {
+.patch-menu button:is(:hover, :focus) {
   background: #50648f;
 }
 

@@ -46,22 +46,22 @@
         </div>
         <div id="workspace">
           <section id="patches" aria-label="Patches" hidden>
-            <div id="patch-tools">
-              <button id="new-patch">New</button>
+            <div class="patch-tools">
+              <button class="new-patch">New</button>
               <button id="import-patches">Import</button>
               <input id="import-files" type="file" accept=".txt,.json" multiple hidden />
               <button id="export-all" title="Export all patches into one file">Export all</button>
             </div>
-            <ul id="patch-list"></ul>
-            <div id="undo-notice" class="panel-notice">
+            <ul class="patch-list"></ul>
+            <div class="undo-notice panel-notice">
               <p role="status"></p>
-              <button id="undo-delete">Undo</button>
+              <button>Undo</button>
             </div>
-            <div id="patch-message" class="panel-notice"><p role="status"></p></div>
+            <div class="patch-message panel-notice"><p role="status"></p></div>
           </section>
           <div id="code"></div>
         </div>
-        <div id="patch-menu" role="menu" aria-label="Actions" popover>
+        <div id="patch-menu" class="patch-menu" role="menu" aria-label="Actions" popover>
           <button role="menuitem" data-action="rename" autofocus>Rename</button>
           <button role="menuitem" data-action="duplicate">Duplicate</button>
           <button role="menuitem" data-action="export">Export</button>
