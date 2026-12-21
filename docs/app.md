@@ -72,7 +72,7 @@ If several tabs are open, the list is the same in all of them. If two show the s
 
 The list has a second tab for [libs](language.md#libs), whose functions several patches can use. They are saved, renamed, duplicated and deleted like patches. A new one starts with a short example.
 
-While a lib is open, its name has "Lib" in front of it, and the patch that was open before plays on. If that patch uses the lib, you hear each change to it, by the same rules as for [changes to a patch](#compiling). So open the patch first, and then the lib.
+While a lib is open, its name has "Lib" in front of it, and the patch that was open before plays on. If that patch uses the lib, you hear each change to it, by the same rules as for [changes to a patch](#compiling). So open the patch first, and then the lib. Next to the title of the [params](#knobs-and-menus) stands the name of the patch. They work as usual, and their values are saved with it.
 
 The lib is checked by itself, whether a patch uses it or not, with its [errors and warnings](#errors-and-warnings) in the same places as those of a patch. If the lib has no errors, but the patch does not work with it any more, for example because a function is gone, the errors of the patch are listed below the code with its name. In both cases, the last version that worked plays on.
 

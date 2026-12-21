@@ -53,6 +53,7 @@ const oscilloscopeTab = document.querySelector<HTMLElement>('#oscilloscope-tab')
 const oscilloscopePlot = document.querySelector<HTMLElement>('#oscilloscope')!
 const paramsSection = document.querySelector<HTMLElement>('#params')!
 const paramControls = document.querySelector<HTMLElement>('#param-controls')!
+const paramsOwner = document.querySelector<HTMLElement>('#params-owner')!
 const resetParamsButton = document.querySelector<HTMLButtonElement>('#reset-params')!
 const messages = document.querySelector<HTMLElement>('#messages')!
 const errorMessage = document.querySelector<HTMLElement>('#error')!
@@ -137,6 +138,9 @@ async function main(): Promise<void> {
     patchName.title = name
     // A patch can have the same name as a lib.
     patchName.classList.toggle('lib', currentLibrary === libs)
+    // Otherwise the patch that plays is not in sight.
+    paramsOwner.textContent = currentLibrary === libs && player.name !== undefined ? `of ${player.name}` : ''
+    paramsOwner.title = player.name ?? ''
     patchPanel.update()
     showStorageStatus()
   }

@@ -395,6 +395,22 @@ input[type='checkbox'] {
   flex: 1;
 }
 
+/* A long name must not push the button into a row of its own. */
+#params h2 {
+  min-width: 0;
+}
+
+#params-owner {
+  flex: 1;
+  min-width: 0;
+  margin-left: -4px;
+  overflow: hidden;
+  color: var(--text-dim);
+  font-weight: normal;
+  text-overflow: ellipsis;
+  white-space: pre;
+}
+
 /* A closed section is only its title. */
 .module-header:has(.toggle[aria-expanded='false']) {
   border-bottom: none;
