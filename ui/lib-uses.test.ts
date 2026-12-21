@@ -1,0 +1,44 @@
+import { expect, test } from 'bun:test'
+import { findLibUses, renameLibUses } from './lib-uses'
+
+const newNames = new Map([
+  ['A', 'A 2'],
+  ['A 2', 'A 3'],
+  ['Long name', 'B'],
+])
+
+test('finds the names of the libs and where they stand', () => {
+  const code = `const a = useLib('A');\nconst b = useLib("Long name");`
+  const uses = findLibUses(code)
+  expect(uses.map(({ name }) => name)).toEqual(['A', 'Long name'])
+  expect(uses.map(({ span }) => code.slice(span.start, span.end))).toEqual(['A', 'Long name'])
+})
+
+test.each([
+  ["const a = useLib('A');", "const a = useLib('A 2');"],
+  ['const a = useLib("A");', 'const a = useLib("A 2");'],
+  ["const { x, y } = useLib('A');", "const { x, y } = useLib('A 2');"],
+  ["const libs = { a: useLib('A'), b: useLib('Long name') };", "const libs = { a: useLib('A 2'), b: useLib('B') };"],
+  ["const a = useLib // 'A'\n  ( 'A' // A\n  );", "const a = useLib // 'A'\n  ( 'A 2' // A\n  );"],
+  // The new name of one can be the old name of another.
+  ["const a = useLib('A'); const b = useLib('A 2');", "const a = useLib('A 2'); const b = useLib('A 3');"],
+  // The rest has errors.
+  ["let = % 'x;\nconst a = useLib('A'", "let = % 'x;\nconst a = useLib('A 2'"],
+])('renames the lib in %j', (code, expected) => {
+  expect(renameLibUses(code, newNames)).toBe(expected)
+})
+
+test.each([
+  "// const a = useLib('A');",
+  "const a = b; // useLib('A')\r\n",
+  "const a = createParam({ choices: ['A', 'Long name'] });",
+  'const a = "useLib(\'A\')";',
+  "const a = use('A') + useLibs('A') + myuseLib('A') + b.useLib('A');",
+  "const a = useLib(b, 'A');",
+  "const a = useLib('a');",
+  "const a = useLib('A ');",
+  "const a = useLib('Other');",
+  '',
+])('leaves %j as it is', (code) => {
+  expect(renameLibUses(code, newNames)).toBe(code)
+})
