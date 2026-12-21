@@ -1,10 +1,12 @@
-import { initialCode } from './initial-code'
 import { findNext } from './list-keys'
 import { setUpNotice } from './notice'
 import type { PatchLibrary, SavedPatch } from './patch-library'
 
 export interface PatchListOptions {
+  /** Has the patches, or the libs. All that follows is the same for both. */
   library: PatchLibrary
+  /** The code of a new one. */
+  initialCode: string
   /** The menu with the actions for a single patch. */
   menu: HTMLElement
   /** The id of the patch in the editor. */
@@ -13,10 +15,12 @@ export interface PatchListOptions {
   onOpen: (id: string) => void
   /** Called after every other change to the library. */
   onChange: () => void
-  /** Called to save a patch as a file. */
-  onExport: (patch: SavedPatch) => void
+  /** Called to save a patch as a file, if the menu offers that. */
+  onExport?: (patch: SavedPatch) => void
   /** Called when the user is done with the list, because a patch was chosen. */
   onLeave: () => void
+  /** Called after the one in the editor was deleted, if no other is left. Without this, a new one takes its place. */
+  onEmpty?: () => void
 }
 
 export interface PatchList {
@@ -40,9 +44,10 @@ interface Deletion {
 /** Makes a list of patches work, with the actions for each and the button for a new one. */
 export function setUpPatchList(
   page: HTMLElement,
-  { library, menu, getCurrentId, onOpen, onChange, onExport, onLeave }: PatchListOptions,
+  { library, initialCode, menu, getCurrentId, onOpen, onChange, onExport, onLeave, onEmpty }: PatchListOptions,
 ): PatchList {
   const list = page.querySelector<HTMLElement>('.patch-list')!
+  const newButton = page.querySelector<HTMLButtonElement>('.new-patch')!
   const message = setUpNotice(page.querySelector<HTMLElement>('.patch-message')!)
   const undoNotice = setUpNotice(page.querySelector<HTMLElement>('.undo-notice')!, () => (deletions = []))
 
@@ -66,8 +71,10 @@ export function setUpPatchList(
 
   /** Only one row can be reached with Tab, and the arrow keys move to the others. */
   function setTabStop(id: string): void {
+    // The one in the editor can be in another list.
+    const stop = findRow(id) ?? list.firstElementChild
     for (const row of list.children) {
-      const tabIndex = (row as HTMLElement).dataset.id === id ? 0 : -1
+      const tabIndex = row === stop ? 0 : -1
       for (const button of row.querySelectorAll('button')) button.tabIndex = tabIndex
     }
   }
@@ -191,14 +198,16 @@ export function setUpPatchList(
     const wasCurrent = id === getCurrentId()
     const neighbor = library.findNeighbor(patch)
     // Before the other is gone, so that other tabs never see an empty list.
-    const substitute = neighbor ? undefined : createPatch()
+    const substitute = neighbor || onEmpty ? undefined : createPatch()
     library.remove(id)
-    const next = (neighbor ?? substitute)!.id
-    if (wasCurrent) onOpen(next)
-    else onChange()
-    focusName(next)
+    const next = neighbor ?? substitute
+    if (!wasCurrent) onChange()
+    else if (next) onOpen(next.id)
+    else onEmpty!()
+    if (next) focusName(next.id)
+    else newButton.focus()
     deletions.push({ patch, wasCurrent, substitute })
-    undoNotice.show(deletions.length === 1 ? `Deleted "${patch.name}"` : `Deleted ${deletions.length} patches`)
+    undoNotice.show(deletions.length === 1 ? `Deleted "${patch.name}"` : `Deleted ${deletions.length} ${library.kind.plural}`)
   }
 
   function undoDeletions(): void {
@@ -230,11 +239,11 @@ export function setUpPatchList(
   const actions: Record<string, (id: string) => void> = {
     rename: startRenaming,
     duplicate,
-    export: (id) => onExport(library.get(id)!),
+    export: (id) => onExport?.(library.get(id)!),
     delete: deletePatch,
   }
 
-  page.querySelector('.new-patch')!.addEventListener('click', () => openNew())
+  newButton.addEventListener('click', () => openNew())
   page.querySelector('.undo-notice button')!.addEventListener('click', undoDeletions)
   list.addEventListener('keydown', (event) => {
     const row = (event.target as HTMLElement).closest('li')

@@ -70,9 +70,10 @@ export interface Editor {
   readonly code: string
   /**
    * Shows the text with this id in place of the one before. Each has its own history, cursor and
-   * scroll position, which are still there when it comes back with the same code.
+   * scroll position, which are still there when it comes back with the same code. A lib is checked
+   * as one.
    */
-  open: (id: string, code: string) => void
+  open: (id: string, code: string, isLib: boolean) => void
   /** Changes the text to what another tab made of it, without `onChange` and without a step in the history. */
   follow: (code: string) => void
 }
@@ -114,6 +115,8 @@ export function createEditor(
     return true
   }
 
+  let isLib = false
+
   // Outside of everything that clips what reaches beyond the editor.
   const tooltipParent = document.createElement('div')
   tooltipParent.className = 'editor-tooltips'
@@ -125,7 +128,7 @@ export function createEditor(
     language,
     syntaxHighlighting(highlightStyle),
     indentOnInput(),
-    linter((view) => findDiagnostics(view.state.doc.toString()), { delay: checkDelay }),
+    linter((view) => findDiagnostics(view.state.doc.toString(), isLib), { delay: checkDelay }),
     theme,
     tooltips({ parent: tooltipParent, tooltipSpace: getTooltipSpace }),
     EditorView.updateListener.of(({ docChanged, transactions }) => {
@@ -153,9 +156,10 @@ export function createEditor(
     get code() {
       return view.state.doc.toString()
     },
-    open(id, code) {
+    open(id, code, isLibNow) {
       if (openId !== undefined) background.set(openId, { state: view.state, scroll: view.scrollSnapshot() })
       openId = id
+      isLib = isLibNow
       const previous = background.get(id)
       if (previous?.state.doc.toString() === code) {
         view.setState(previous.state)

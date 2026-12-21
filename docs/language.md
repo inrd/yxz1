@@ -1208,7 +1208,7 @@ Functions cannot be compared with each other either.
 
 <!-- search: library, module, package, import, include, export, useLib, share, reuse, private, public -->
 
-Functions that several patches need can go into a lib, so that they are written only once. A lib has a name, and consists of functions and of variables declared with `const`. This one is called `Filters`:
+Functions that several patches need can go into a lib, so that they are written only once. Libs have a [tab of their own](app.md#libs) next to the patches. A lib has a name, and consists of functions and of variables declared with `const`. This one is called `Filters`:
 
 ```c lib Filters
 fn getFactor(hz) {

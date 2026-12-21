@@ -6,7 +6,7 @@ import { createSliderRow } from './slider-row'
 
 /**
  * Fills the container with a control for each param, in place of what it held, or with a note if
- * there are none: a menu for one with choices, a row of sliders for a table, otherwise a knob and a
+ * there are none, which is `emptyNote`: a menu for one with choices, a row of sliders for a table, otherwise a knob and a
  * number field. `onChange` gets every value the user sets, always one of the choices, or within the
  * range and on a step.
  */
@@ -14,12 +14,13 @@ export function showParamControls(
   container: HTMLElement,
   params: readonly ParamInfo[],
   values: ParamValuesByName,
+  emptyNote: string,
   onChange: (param: ParamInfo, value: ParamValue) => void,
 ): void {
   if (params.length === 0) {
     const note = document.createElement('p')
     note.className = 'empty'
-    note.textContent = 'This patch has no params'
+    note.textContent = emptyNote
     container.replaceChildren(note)
     return
   }

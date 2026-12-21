@@ -1,44 +1,81 @@
+import { initialCode, initialLibCode } from './initial-code'
 import { exportAll, exportPatch, importFile, type PatchFile } from './patch-files'
 import type { PatchLibrary, SavedPatch } from './patch-library'
-import { setUpPatchList } from './patch-list'
+import { setUpPatchList, type PatchList, type PatchListOptions } from './patch-list'
 import { load, save } from './storage'
+import { setUpTabs, type Page } from './tabs'
 
 export interface PatchPanelOptions {
-  library: PatchLibrary
-  /** The id of the patch in the editor. */
+  patches: PatchLibrary
+  libs: PatchLibrary
+  /** The id of the patch or lib in the editor. */
   getCurrentId: () => string
-  /** Called to put a patch into the editor. */
-  onOpen: (id: string) => void
-  /** Called after every other change to the library. */
-  onChange: () => void
+  /** Called to put a patch or a lib into the editor. */
+  onOpen: (library: PatchLibrary, id: string) => void
+  /** Called after every other change to a library. */
+  onChange: (library: PatchLibrary) => void
+  /** Called after the lib in the editor was deleted, if no other is left. */
+  onLastLibDeleted: () => void
+}
+
+/** A tab of the panel. */
+interface PatchPage extends Page {
+  library: PatchLibrary
+  list: PatchList
 }
 
 export interface PatchPanel {
-  /** Shows the current state of the library. */
+  /** Shows the current state of both libraries. */
   update: () => void
-  /** Adds a patch to the library and opens it. If the name is taken, it gets the next free one like it. */
+  /** Switches to the tab with what is in the editor. */
+  showCurrent: () => void
+  /** Adds a patch and opens it. If the name is taken, it gets the next free one like it. */
   openNew: (name: string, code: string) => void
 }
 
-/** Makes the panel with the list of patches work. */
+/** Makes the panel with the lists of patches and libs work. */
 export function setUpPatchPanel(
   module: HTMLElement,
-  { library, getCurrentId, onOpen, onChange }: PatchPanelOptions,
+  { patches, libs, getCurrentId, onOpen, onChange, onLastLibDeleted }: PatchPanelOptions,
 ): PatchPanel {
   const toggle = module.querySelector<HTMLButtonElement>('#patches-toggle')!
   const panel = module.querySelector<HTMLElement>('#patches')!
   const importButton = panel.querySelector<HTMLButtonElement>('#import-patches')!
   const importInput = panel.querySelector<HTMLInputElement>('#import-files')!
   const exportAllButton = panel.querySelector<HTMLButtonElement>('#export-all')!
-  const list = setUpPatchList(panel, {
-    library,
-    menu: module.querySelector<HTMLElement>('#patch-menu')!,
-    getCurrentId,
-    onOpen,
-    onChange,
+  const patchPage = createPage(patches, 'patch', {
+    initialCode,
     onExport: (patch) => downloadFile(exportPatch(patch), 'text/plain'),
-    onLeave: closeOverlay,
   })
+  const libPage = createPage(libs, 'lib', { initialCode: initialLibCode, onEmpty: onLastLibDeleted })
+  const pages = [patchPage, libPage]
+  const select = setUpTabs(panel.querySelector<HTMLElement>('#patches-tabs')!, pages)
+
+  function createPage(
+    library: PatchLibrary,
+    name: string,
+    options: Pick<PatchListOptions, 'initialCode' | 'onExport' | 'onEmpty'>,
+  ): PatchPage {
+    const content = panel.querySelector<HTMLElement>(`#${name}-page`)!
+    const list = setUpPatchList(content, {
+      library,
+      menu: module.querySelector<HTMLElement>(`#${name}-menu`)!,
+      getCurrentId,
+      onOpen: (id) => onOpen(library, id),
+      onChange: () => onChange(library),
+      onLeave: closeOverlay,
+      ...options,
+    })
+    return { library, tab: panel.querySelector<HTMLElement>(`#${name}-tab`)!, content, list }
+  }
+
+  function showCurrent(): void {
+    const id = getCurrentId()
+    const page = pages.find(({ library }) => library.get(id))
+    if (!page) return
+    select(page)
+    page.list.reveal(id)
+  }
 
   /** In a small window, the panel lies over the code. */
   const isOverlay = () => getComputedStyle(panel).position === 'absolute'
@@ -46,7 +83,7 @@ export function setUpPatchPanel(
   function show(isOpen: boolean): void {
     panel.hidden = !isOpen
     toggle.ariaExpanded = String(isOpen)
-    if (isOpen) list.reveal(getCurrentId())
+    if (isOpen) showCurrent()
   }
 
   function setOpen(isOpen: boolean): void {
@@ -67,8 +104,8 @@ export function setUpPatchPanel(
     const problems: string[] = []
     for (const file of files) {
       try {
-        const { patches, skipped } = importFile({ name: file.name, text: await file.text() })
-        for (const patch of patches) imported.push(library.create(patch.name, patch))
+        const { patches: found, skipped } = importFile({ name: file.name, text: await file.text() })
+        for (const patch of found) imported.push(patches.create(patch.name, patch))
         if (skipped > 0) problems.push(`${skipped} of the patches in "${file.name}" could not be read`)
       } catch (error) {
         problems.push(error instanceof Error ? error.message : String(error))
@@ -76,11 +113,11 @@ export function setUpPatchPanel(
     }
     // Only a single one is surely meant to be played.
     const [first] = imported
-    if (first && imported.length === 1) onOpen(first.id)
-    else onChange()
-    if (first) list.reveal(first.id)
+    if (first && imported.length === 1) onOpen(patches, first.id)
+    else onChange(patches)
+    if (first) patchPage.list.reveal(first.id)
     const summary = imported.length === 1 ? `Imported "${first!.name}"` : `Imported ${imported.length} patches`
-    list.showMessage([...(first || problems.length === 0 ? [summary] : []), ...problems].join('. '))
+    patchPage.list.showMessage([...(first || problems.length === 0 ? [summary] : []), ...problems].join('. '))
   }
 
   toggle.addEventListener('click', () => setOpen(panel.hidden !== false))
@@ -89,9 +126,9 @@ export function setUpPatchPanel(
     const files = Array.from(importInput.files ?? [])
     // So that the same file can be chosen again.
     importInput.value = ''
-    if (files.length > 0) importFiles(files).catch((error) => list.showMessage(String(error)))
+    if (files.length > 0) importFiles(files).catch((error) => patchPage.list.showMessage(String(error)))
   })
-  exportAllButton.addEventListener('click', () => downloadFile(exportAll(library.list(), new Date()), 'application/json'))
+  exportAllButton.addEventListener('click', () => downloadFile(exportAll(patches.list(), new Date()), 'application/json'))
 
   panel.addEventListener('keydown', ({ key }) => {
     if (key === 'Escape') closeOverlay()
@@ -101,7 +138,16 @@ export function setUpPatchPanel(
   // Over the code, it would be in the way at the start.
   show(load('open.patches') === 'true')
   if (isOverlay()) show(false)
-  return { update: list.update, openNew: list.openNew }
+  return {
+    update() {
+      for (const { list } of pages) list.update()
+    },
+    showCurrent,
+    openNew(name, code) {
+      select(patchPage)
+      patchPage.list.openNew(name, code)
+    },
+  }
 }
 
 function downloadFile({ name, text }: PatchFile, type: string): void {

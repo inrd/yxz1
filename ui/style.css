@@ -429,7 +429,17 @@ input[type='checkbox'] {
   white-space: nowrap;
 }
 
-/* The panel with the patches, and the code next to it. */
+#patch-name.lib::before {
+  content: 'Lib';
+  margin-right: 8px;
+  padding: 0 4px;
+  border: 1px solid;
+  border-radius: 3px;
+  color: var(--accent);
+  font-size: 11px;
+}
+
+/* The panel with the patches and libs, and the code next to it. */
 
 #patch {
   container-type: inline-size;
@@ -457,6 +467,23 @@ input[type='checkbox'] {
   border-right: 1px solid var(--edge);
 }
 
+#patches-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 4px 4px 0;
+
+  > button {
+    flex: 1;
+  }
+}
+
+.patch-page:not([hidden]) {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
 .patch-tools {
   display: flex;
   gap: 4px;
@@ -476,6 +503,22 @@ input[type='checkbox'] {
   padding: 4px 0;
   overflow: auto;
   list-style: none;
+}
+
+/* Its place is taken by a note. */
+.patch-list:empty {
+  display: none;
+}
+
+.patch-list:not(:empty) + .empty {
+  display: none;
+}
+
+.patch-page > .empty {
+  flex: 1;
+  margin: 0;
+  padding: 8px var(--inset);
+  line-height: 16px;
 }
 
 .patch-list li {

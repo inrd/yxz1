@@ -9,3 +9,15 @@ const y = z.read() + g * (in[0] - z.read());
 z.write(y);
 out[0] = y;
 `
+
+/** What a new lib starts with. */
+export const initialLibCode = `// In a patch: const lib = useLib('Name of this');
+fn getFactor(hz) => 1 - exp(-hzToRadians(hz));
+
+export fn lowpass(x, hz) {
+  const last = createZbuf();
+  const y = lerp(last.read(), x, getFactor(hz));
+  last.write(y);
+  return y;
+}
+`

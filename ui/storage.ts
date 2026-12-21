@@ -1,5 +1,8 @@
-/** What the browser remembers between visits, apart from the patches. `code` is from before there were several, and only read. */
-type Key = 'code' | 'compileWhileTyping' | 'currentPatch' | `open.${string}`
+/**
+ * What the browser remembers between visits, apart from the patches and libs. `code` is from before
+ * there were several patches, and only read. `currentLib` is empty while a patch is open.
+ */
+type Key = 'code' | 'compileWhileTyping' | 'currentPatch' | 'currentLib' | `open.${string}`
 
 const prefix = 'yxz1.'
 

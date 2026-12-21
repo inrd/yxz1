@@ -60,11 +60,22 @@ The browser keeps every patch under a name, with its code and the values of its 
 - The menu next to each name renames, duplicates, exports or deletes the patch. After deleting one, Undo brings it back as long as the button is shown.
 - No two patches can have the same name, even if upper and lower case differ. What gets a taken name, such as a copy, gets a number after it.
 
-In the list, the up and down arrow keys go from patch to patch, and Tab reaches the menu of each.
+In the list, the up and down arrow keys go from patch to patch, and Tab reaches the menu of each. The left and right arrow keys switch between the tabs above it.
 
 The undo history of the editor belongs to a patch too. It is kept until the page is closed.
 
 If several tabs are open, the list is the same in all of them. If two show the same patch, each follows what is typed and turned in the other, and the last change counts.
+
+### Libs
+
+<!-- search: library, module, share, reuse, functions, useLib, Libs tab -->
+
+The list has a second tab for [libs](language.md#libs), whose functions several patches can use. They are saved, renamed, duplicated and deleted like patches. A new one starts with a short example.
+
+While a lib is open, its name has "Lib" in front of it, and nothing plays. It is checked by itself, whether a patch uses it or not, with its [errors and warnings](#errors-and-warnings) in the same places as those of a patch.
+
+- What decides that something is a lib is the tab in which it was created. A patch and a lib can have the same name.
+- The name of a lib cannot contain quotes or backslashes, because it stands in quotes in [`useLib`](reference.md#uselib).
 
 ### Files
 
@@ -86,6 +97,8 @@ The patches are only in this browser, on this device, and are lost if its data f
   ```
 
 - Export all saves every patch in a single file, as a backup.
+
+Neither of them contains [libs](#libs). To keep a lib elsewhere, copy its code.
 
 Import takes both kinds, also several files at once, and adds what they contain. It never replaces a patch. The comments with the values can be edited, and lines among them that make no sense are ignored. They have to be the last lines of the file to be taken out of the code again.
 

@@ -1,5 +1,5 @@
-import { compile, isSamePatch, type CompiledPatch } from '../compiler/compile'
-import { positionAt } from '../compiler/diagnostics'
+import { compile, diagnoseLib, isSamePatch, type CompiledPatch } from '../compiler/compile'
+import { hasErrors, positionAt, type Diagnostic } from '../compiler/diagnostics'
 import { Engine } from '../engine/engine'
 import type { OutputStatus } from '../engine/guard'
 import type { PatchModule } from '../engine/patch'
@@ -14,7 +14,7 @@ import { createLevelStrip } from './level-strip'
 import { createOscilloscope } from './oscilloscope'
 import { showParamControls } from './param-controls'
 import { carryOver, listSettings, type ParamValue } from './param-values'
-import { PatchLibrary } from './patch-library'
+import { libKind, PatchLibrary } from './patch-library'
 import { setUpPatchPanel } from './patch-panel'
 import { setUpSection } from './section'
 import { createSpectrum } from './spectrum'
@@ -95,14 +95,18 @@ async function main(): Promise<void> {
     { tab: spectrumTab, content: spectrumPlot },
     { tab: oscilloscopeTab, content: oscilloscopePlot },
   ])
-  const library = new PatchLibrary(getStorage())
-  /** The id of the patch in the editor. */
+  const patches = new PatchLibrary(getStorage())
+  const libs = new PatchLibrary(getStorage(), libKind)
+  /** Has the patch or the lib in the editor. */
+  let currentLibrary = patches
   let currentId = ''
   const patchPanel = setUpPatchPanel(patchModule, {
-    library,
+    patches,
+    libs,
     getCurrentId: () => currentId,
-    onOpen: openPatch,
+    onOpen: open,
     onChange: showPatches,
+    onLastLibDeleted: openSomePatch,
   })
   const editor = createEditor(codeContainer, {
     labelId: 'patch-name',
@@ -134,54 +138,68 @@ async function main(): Promise<void> {
   let dropoutTimer: ReturnType<typeof setInterval> | undefined
 
   function showPatches(): void {
-    const name = library.get(currentId)?.name ?? ''
+    const name = currentLibrary.get(currentId)?.name ?? ''
     patchName.textContent = name
     patchName.title = name
+    // A patch can have the same name as a lib.
+    patchName.classList.toggle('lib', currentLibrary === libs)
     patchPanel.update()
     showStorageStatus()
   }
 
   function showStorageStatus(): void {
-    const text = library.problem ?? ''
+    const problems = [patches, libs].flatMap((library) => {
+      // Deleting from one can make room for the other.
+      library.save()
+      return library.problem?.split('\n') ?? []
+    })
+    const text = Array.from(new Set(problems)).join('\n')
     if (storageStatus.textContent !== text) storageStatus.textContent = text
   }
 
-  /** Puts a patch into the editor and plays it, with the values that its params had. Resolves when it has compiled. */
-  function openPatch(id: string): Promise<void> {
+  /**
+   * Puts a patch into the editor and plays it, with the values that its params had. Resolves when it
+   * has compiled. While a lib is open, nothing plays.
+   */
+  function open(library: PatchLibrary, id: string): Promise<void> {
     const { code, params: savedValues } = library.get(id)!
+    const isLib = library === libs
+    currentLibrary = library
     currentId = id
-    saveForTab('currentPatch', id)
+    if (!isLib) saveForTab('currentPatch', id)
+    saveForTab('currentLib', isLib ? id : '')
     paramValues = new Map(savedValues)
     isOpening = true
     isChanged = false
     // Whatever was still compiling is from the patch before.
     compilations++
     latest = undefined
-    editor.open(id, code)
+    editor.open(id, code, isLib)
     showPatches()
+    if (isLib) silencePrevious()
     return compileCode().catch(showError)
   }
 
   /** Opens the patch that this tab or the last one had open, or any other. */
   function openSomePatch(): Promise<void> {
-    library.ensurePatch(initialCode, load('code'))
-    return openPatch((library.get(loadForTab('currentPatch')) ?? library.list()[0]!).id)
+    patches.ensurePatch(initialCode, load('code'))
+    return open(patches, (patches.get(loadForTab('currentPatch')) ?? patches.list()[0]!).id)
   }
 
   function saveCurrent(): void {
     isChanged = true
-    library.update(currentId, { code: editor.code, params: paramValues })
+    currentLibrary.update(currentId, { code: editor.code, params: paramValues })
     showStorageStatus()
   }
 
-  /** Takes over what another tab saved. If both have the same patch open, both show the last change. */
+  /** Takes over what another tab saved. If both have the same patch or lib open, both show the last change. */
   function followStorage(key: string | null): void {
-    const before = library.get(currentId)!
-    library.refresh(key)
-    const current = library.get(currentId)
+    const before = currentLibrary.get(currentId)!
+    for (const library of [patches, libs]) library.refresh(key)
+    const current = currentLibrary.get(currentId)
     if (!current) {
-      const neighbor = library.findNeighbor(before)
-      if (neighbor) openPatch(neighbor.id)
+      const neighbor = currentLibrary.findNeighbor(before)
+      if (neighbor) open(currentLibrary, neighbor.id)
       else openSomePatch()
       return
     }
@@ -214,7 +232,7 @@ async function main(): Promise<void> {
     for (const [id, value] of listParamSettings()) engine?.setParam(id, value)
   }
 
-  /** The current patch has errors, so nothing plays until they are fixed. */
+  /** Nothing plays, because the current patch has errors, or because a lib is open. */
   function silencePrevious(): void {
     isOpening = false
     patch = undefined
@@ -233,7 +251,8 @@ async function main(): Promise<void> {
 
   function showParams(): void {
     resetParamsButton.disabled = params.length === 0
-    showParamControls(paramControls, params, paramValues, (param, value) => {
+    const emptyNote = currentLibrary === libs ? 'A lib has no params' : 'This patch has no params'
+    showParamControls(paramControls, params, paramValues, emptyNote, (param, value) => {
       if (isOpening) return
       for (const [id, number] of listSettings(param, value, paramValues.get(param.name))) engine?.setParam(id, number)
       paramValues.set(param.name, value)
@@ -249,21 +268,29 @@ async function main(): Promise<void> {
     saveCurrent()
   }
 
-  /**
-   * Swaps in the patch in the editor. Keeps the old one if there are errors, or if
-   * the new one is the same, because a swap restarts the zbufs, delays, timers and tables.
-   */
-  async function compileCode(): Promise<void> {
-    clearTimeout(compileTimer)
-    const source = editor.code
-    const { patch: compiled, diagnostics } = compile(source)
+  /** Lists errors and warnings below the code, after a summary if there are no errors. */
+  function showDiagnostics(source: string, diagnostics: readonly Diagnostic[], summary: string): void {
     const lines = diagnostics.map(({ severity, message, span }) => {
       const { line, column } = positionAt(source, span.start)
       return `${severity === 'error' ? 'Error' : 'Warning'} in line ${line}, column ${column}: ${message}`
     })
-    if (compiled) lines.unshift('Compiled')
+    const isWrong = hasErrors(diagnostics)
+    if (!isWrong) lines.unshift(summary)
     messages.textContent = lines.join('\n')
-    messages.className = !compiled ? 'error' : diagnostics.length > 0 ? 'warning' : ''
+    messages.className = isWrong ? 'error' : diagnostics.length > 0 ? 'warning' : ''
+  }
+
+  /**
+   * Swaps in the patch in the editor. Keeps the old one if there are errors, or if
+   * the new one is the same, because a swap restarts the zbufs, delays, timers and tables.
+   * A lib is only checked.
+   */
+  async function compileCode(): Promise<void> {
+    clearTimeout(compileTimer)
+    const source = editor.code
+    if (currentLibrary === libs) return showDiagnostics(source, diagnoseLib(source), 'No errors')
+    const { patch: compiled, diagnostics } = compile(source)
+    showDiagnostics(source, diagnostics, 'Compiled')
     if (!compiled) {
       if (isOpening) silencePrevious()
       return
@@ -390,9 +417,11 @@ async function main(): Promise<void> {
     if (persisted) followStorage(null)
   })
   window.addEventListener('beforeunload', (event) => {
-    if (library.hasUnsaved) event.preventDefault()
+    if (patches.hasUnsaved || libs.hasUnsaved) event.preventDefault()
   })
-  await openSomePatch()
+  const lib = libs.get(loadForTab('currentLib'))
+  await (lib ? open(libs, lib.id) : openSomePatch())
+  patchPanel.showCurrent()
   dspButton.disabled = false
   compileButton.disabled = false
 }

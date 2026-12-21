@@ -1,9 +1,15 @@
 import { expect, test } from 'bun:test'
 import { findDiagnostics } from './editor-diagnostics'
-import { initialCode } from './initial-code'
+import { initialCode, initialLibCode } from './initial-code'
 
 test('finds nothing in the initial code', () => {
   expect(findDiagnostics(initialCode)).toEqual([])
+  expect(findDiagnostics(initialLibCode, true)).toEqual([])
+})
+
+test('tells a lib from a patch', () => {
+  expect(findDiagnostics('out[0] = 1;')).toEqual([])
+  expect(findDiagnostics('out[0] = 1;', true)).toMatchObject([{ severity: 'error', message: expect.stringContaining('A lib has no outputs') }])
 })
 
 test('points errors to their place in the code', () => {
