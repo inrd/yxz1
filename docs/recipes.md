@@ -213,6 +213,35 @@ out[0] = (phase.read() < width ? 1 : -1) * 0.2;
 
 `phase` is the same as for the [sine](#sine). The wave is at 1 until `phase` reaches `width`, and at -1 for the rest of the period. `phase.read() * 2 - 1` in the place of the parentheses makes a saw, which rises from -1 to 1.
 
+### Wavetable
+
+<!-- search: wave table, harmonics, additive, morph, waveform, synth, oscillator, lookup -->
+
+Two waves with different numbers of harmonics, computed in advance, and a knob that goes from one to the other:
+
+```c
+const frequency = createParam(20, 1000, 110, { mid: 140 });
+const bright = createParam(0, 1, 0.5);
+
+fn harmonics(i, count) {
+  let sum = 0;
+  for (let k = 1; k <= count; k++) sum += sin(2 * pi * i * k / 512) / k;
+  return sum;
+}
+const dark = createTable(512, fn(i) => harmonics(i, 2));
+const full = createTable(512, fn(i) => harmonics(i, 16));
+
+const phase = createZbuf();
+phase.write(fract(phase.read() + hzToPhase(frequency)));
+const position = phase.read() * 512;
+out[0] = lerp(dark.read(position), full.read(position), bright) * 0.15;
+```
+
+- Each [table](language.md#computed-tables) holds one period of a wave. `phase` is that of the [sine](#sine), and leads through it once per period.
+- However many harmonics a wave has, it only takes one `read` to play, while computing 16 sines for each sample would take many times longer.
+- The highest harmonic has to stay below half the [sample rate](reference.md#samplerate), or it comes back as a wrong tone. With 16 of them, the frequency can go up to about 1300 Hz.
+- Any other shape works too. For its first item to follow smoothly after the last one, the wave has to repeat after 512 items.
+
 ## Noise
 
 ### Pink noise
@@ -420,6 +449,61 @@ for (let i = 0; i < lines.length; i++) {
 - `soft` is a [lowpass](#lowpass), which makes the high frequencies fade faster. Raise the 0.3 for a darker room.
 - The input gets quieter for longer times, because more of it adds up. That is what the square root is for.
 - Half of the delays play on the left, and the others on the right. For a larger room, use longer delays. Their lengths should have no common factor, so that their echoes do not coincide.
+
+## Loops and sequences
+
+### Looper
+
+<!-- search: loop, record, overdub, sampler, tape, table, phrase -->
+
+Records the input into a loop of two seconds while `rec` is at 1, on top of what is there already:
+
+```c
+const rec = createParam(0, 1, 0, { step: 1 });
+const keep = createParam(0, 1, 0.8);
+const loop = createTable(secToSamples(2));
+
+const pos = createZbuf();
+pos.write(wrap(pos.read() + 1, 0, loop.length));
+
+const played = loop.read(pos.read());
+const level = smooth(rec, msToSamples(10));
+loop.write(pos.read(), played * lerp(1, keep, level) + in[0] * level);
+out[0] = (in[0] + played) * 0.5;
+```
+
+- `pos` goes through the [table](language.md#tables) and starts again at the end. Each item is read first and then written, so the sound of the last round is still there.
+- `keep` is how much of that sound stays in each round in which `rec` is on. At 0, a recording replaces what was there. At 1, everything stays, and gets louder with each layer.
+- [`smooth`](reference.md#smooth) fades the recording in and out. Without it, each end could click in every round. While `level` is 0, the loop is written back as it is.
+- For another length, change the 2. The loop is empty again after a change of the code, and is not saved with the patch.
+
+### Step sequencer
+
+<!-- search: melody, notes, pattern, arpeggio, record, automation, 303, rhythm -->
+
+A melody of eight steps, which can be changed while it plays:
+
+```c
+const rec = createParam(0, 1, 0, { step: 1 });
+const note = createParam(36, 84, 60, { step: 1 });
+const rate = createParam(1, 12, 6);
+const notes = createTable([57, 60, 64, 67, 69, 67, 64, 60]);
+
+const time = createZbuf();
+time.write(wrap(time.read() + hzToPhase(rate), 0, notes.length));
+const step = floor(time.read());
+if (rec == 1) notes.write(step, note);
+
+const phase = createZbuf();
+phase.write(fract(phase.read() + hzToPhase(noteToHz(notes.read(step)))));
+const env = segments(fract(time.read()), 0, 0.03, 1, 0.97, curve(0, 4));
+out[0] = sin(2 * pi * phase.read()) * env * 0.3;
+```
+
+- `time` counts the steps, so its whole part is the current one, and [`fract`](reference.md#fract) tells how much of that is over. The envelope measures its segments in the same way, as parts of a step.
+- While `rec` is at 1, every step that comes by takes the note of the knob. Turn the knob slowly to record a line, and set `rec` back to 0 to keep it.
+- The [table](language.md#tables) can have any number of items. The same works for everything else that a knob can set, such as a cutoff.
+- The melody in the code comes back when the code is changed, because what was recorded is not saved with the patch.
 
 ## Triggers
 

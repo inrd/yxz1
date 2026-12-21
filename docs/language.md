@@ -970,7 +970,7 @@ if (time.read() < loop.length) loop.write(time.read(), in[0]);
 out[0] = loop.read(time.read());
 ```
 
-`loop.length` is the number of items.
+`loop.length` is the number of items. The [looper](recipes.md#looper) lets you decide when to record.
 
 ### Writing at once
 
@@ -1018,7 +1018,7 @@ phase.write(fract(phase.read() + hzToPhase(220)));
 out[0] = wave.read(phase.read() * wave.length) * 0.15;
 ```
 
-The number of items and all that the function uses have to be [constant](#constant-expressions). Its own `let` variables, as here, are fine.
+The number of items and all that the function uses have to be [constant](#constant-expressions). Its own `let` variables, as here, are fine. The [wavetable](recipes.md#wavetable) recipe mixes two such waves.
 
 ## Functions as values
 
