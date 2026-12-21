@@ -76,7 +76,7 @@ While a lib is open, its name has "Lib" in front of it, and the patch that was o
 
 The lib is checked by itself, whether a patch uses it or not, with its [errors and warnings](#errors-and-warnings) in the same places as those of a patch. If the lib has no errors, but the patch does not work with it any more, for example because a function is gone, the errors of the patch are listed below the code with its name. In both cases, the last version that worked plays on.
 
-Below your own libs stand the standard ones, `std_filters` and `std_osc`. They can be opened like the others, but they are read-only. To change one, choose Duplicate in its menu, which makes a lib of your own with the same code.
+Below your own libs stand the [standard ones](libs.md). They can be opened like the others, but they are read-only. To change one, choose Duplicate in its menu, which makes a lib of your own with the same code.
 
 - What decides that something is a lib is the tab in which it was created. A patch and a lib can have the same name.
 - The name of a lib cannot contain quotes or backslashes, because it stands in quotes in [`useLib`](reference.md#uselib). It cannot be that of a standard lib either. If you had one with exactly this name before, your patches still use yours.

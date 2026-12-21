@@ -446,7 +446,7 @@ export fn triangle(hz) {
 
 `useLib('Name')`
 
-Gives an [object](language.md#objects) with what a [lib](language.md#libs) exports. This patch uses the one [above](#export):
+Gives an [object](language.md#objects) with what a [lib](language.md#libs) exports. This patch uses the one [above](#export), and the [standard ones](libs.md) work the same way:
 
 ```c
 const waves = useLib('Waves');

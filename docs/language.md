@@ -1244,6 +1244,8 @@ out[0] = lowpass(in[0], 800);
 
 A function of a lib works like one of the patch, and also has [memory](#memory-of-a-function) of its own for each call. If the lib changes, so do all of the patches that use it. To keep a version, [duplicate the lib](app.md#libs).
 
+Some libs are always there, with filters and oscillators to start from. They have [a page of their own](libs.md).
+
 ### What a lib can contain
 
 A lib has no inputs, outputs, [params](#params) or `let` variables, and no zbufs, delays, timers or tables outside of its functions. What a function needs from the patch is [passed in](#what-a-function-can-use) as an argument, such as the value of a param. A lib cannot use another lib.

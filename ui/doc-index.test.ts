@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { languageNames } from '../compiler/language-names'
 import { keywords } from '../compiler/lexer'
 import { renderMarkdown } from '../scripts/markdown'
-import { createDocIndex, searchDocs } from './doc-index'
+import { createDocIndex, listLanguageNames, searchDocs } from './doc-index'
 import { getEntryId } from './doc-lookup'
 
 async function readHeadings(page: string) {
@@ -12,6 +12,7 @@ async function readHeadings(page: string) {
 
 const index = createDocIndex(
   await readHeadings('reference'),
+  await readHeadings('libs'),
   await Promise.all(['language', 'recipes', 'app'].map(readHeadings)),
 )
 
@@ -20,13 +21,21 @@ function search(text: string) {
   return { names: names.map(({ name }) => name), topics: topics.map(({ title }) => title) }
 }
 
-test('the index has every name of the language once', () => {
-  expect(index.names.map(({ name }) => name).sort()).toEqual([...keywords, ...languageNames].sort())
+test('the editor gets every name of the language once, and none of the libs', () => {
+  expect(listLanguageNames(index).map(({ name }) => name).sort()).toEqual([...keywords, ...languageNames].sort())
+})
+
+test('what the standard libs export is in groups of its own', () => {
+  const exports = index.names.filter(({ kind }) => kind === 'export')
+  expect(new Set(exports.map(({ group }) => group))).toEqual(new Set(['std_filters', 'std_osc']))
+  expect(exports.find(({ name }) => name === 'phasor')).toMatchObject({ id: 'doc-libs-phasor', group: 'std_osc', usages: ['phasor(hz)'] })
+  expect(search('phasor').names[0]).toBe('phasor')
+  expect(search('std_osc').topics).toEqual(['std_osc'])
 })
 
 test('each name has an entry, a group and a few words', () => {
-  for (const { id, name, group, description } of index.names) {
-    expect(id).toBe(getEntryId(name))
+  for (const { id, name, kind, group, description } of index.names) {
+    if (kind !== 'export') expect(id).toBe(getEntryId(name))
     expect(group).not.toBe('')
     expect(description).not.toBe('')
     // For one line of the side pane. Longer ones are better split into two sentences in the reference.

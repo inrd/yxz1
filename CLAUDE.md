@@ -26,7 +26,7 @@ Chromium is the primary target.
 
 - `compiler/`: lexer, parser, checker, IR and backends. No DOM or Web Audio, so it can be tested headlessly. `checker.ts` goes through the statements and expressions, and leaves the rest to its parts in `checker/`. The parameters of each part say what it uses of the others, and `Place` is the state that all of them share.
 - `runtime/`: math approximations, shared ABI definitions, and how controls map to the values of params.
-- `libs/`: the standard libs, which every patch can use, written in the language itself. They only grow: patches always follow their libs, so a function that is there keeps its name and arguments, and does not change how it sounds.
+- `libs/`: the standard libs, which every patch can use, written in the language itself. They only grow: patches always follow their libs, so a function that is there keeps its name and arguments, and does not change how it sounds. `docs/libs.md` describes them.
 - `engine/`: AudioWorklet processor, module host, routing, ring buffers. The hand-written patches in `engine/patches/` are for tests only.
 - `ui/`: editor, scopes, sample library, patch manager.
 - `docs/`: the documentation, which the app shows in a panel. See [Docs](#docs) for what belongs to which page. The plugin in `scripts/markdown.ts` renders it at build time. The same plugin collects the data of the index of names, which the editor uses too, for its suggestions and on hover: the first sentence of an entry is its description there, so it has to be short, and further search words stand below a heading in a comment, `<!-- search: ... -->`.
@@ -40,9 +40,10 @@ Each page is a file and a tab of the panel, and each fact stands on one of them 
 - `language.md` explains the ideas of the language, in the order in which one learns them: what a first filter needs comes first, and what only larger patches need comes last. Its examples are small, and show nothing but the idea.
 - `recipes.md` has complete patches for a purpose, such as a filter or an envelope. The title says what the patch makes. Below it are the patch and a few sentences about how it works and what to change, with links to the language for the rest. Each recipe has a single code block, which the app opens as a new patch with the title as its name.
 - `reference.md` has an entry for each name of the language, with its exact behavior and limits. The sections group the names by purpose, and the index shows these groups. Keep them small.
+- `libs.md` has a section for each standard lib, with an entry for each function that it exports, in the form of those in `reference.md`. The index shows them in groups of their own, but the editor does not suggest or describe them, because they are not names of the language.
 - `app.md` describes everything around the code: compiling, errors, knobs, saved patches, and the protection of the output.
 
-A block that starts with ```` ```c lib Name ```` is a lib, which the patches on the same page can use. The tests compile every code block without warnings, and check that no entry is missing and that every link leads to a heading. The links also have to work in the files themselves, as in `[zbuf](language.md#zbufs)`.
+A block that starts with ```` ```c lib Name ```` is a lib, which the patches on the same page can use, next to the standard ones. The tests compile every code block without warnings, and check that no entry is missing, neither for a name of the language nor for what a standard lib exports, and that every link leads to a heading. The links also have to work in the files themselves, as in `[zbuf](language.md#zbufs)`.
 
 ## Audio engine
 

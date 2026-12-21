@@ -5,7 +5,7 @@ import { createDocIndex } from './doc-index'
 import { findSuggestions } from './suggestions'
 
 const reference = await Bun.file(join(import.meta.dir, '../docs/reference.md')).text()
-const { names: entries } = createDocIndex(renderMarkdown(reference, 'reference').headings, [])
+const { names: entries } = createDocIndex(renderMarkdown(reference, 'reference').headings, [], [])
 
 /** Finds what can stand at the `|`. */
 function find(marked: string, isLib = false) {
@@ -351,7 +351,7 @@ test('a method leads to the entry of what it belongs to', () => {
   expect(find('const zs = createZbufs(2); out[0] = zs.|')!.items).toEqual([{ name: 'length', detail: 'zbufs', entry: listEntry }])
 })
 
-test.each(['language', 'recipes', 'reference'])('suggests the names that the examples in %s.md use', async (page) => {
+test.each(['language', 'recipes', 'libs', 'reference'])('suggests the names that the examples in %s.md use', async (page) => {
   const text = await Bun.file(join(import.meta.dir, `../docs/${page}.md`)).text()
   const missing: string[] = []
   for (const [, lib, code] of text.matchAll(/^```c( lib .+)?\n([^]*?)^```$/gm)) {

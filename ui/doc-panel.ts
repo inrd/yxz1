@@ -1,6 +1,7 @@
 import { highlightCode } from '@lezer/highlight'
 import app, { headings as appHeadings } from '../docs/app.md'
 import language, { headings as languageHeadings } from '../docs/language.md'
+import libs, { headings as libHeadings } from '../docs/libs.md'
 import recipes, { headings as recipeHeadings } from '../docs/recipes.md'
 import reference, { headings as referenceHeadings } from '../docs/reference.md'
 import { setUpDocContents, type DocContents } from './doc-contents'
@@ -46,6 +47,7 @@ export function setUpDocPanel(element: HTMLElement, onOpenRecipe: (name: string,
     { ...indexPage, scroller: indexPage.content.querySelector<HTMLElement>('.doc-index')! },
     createTextPage('Language', language, languageHeadings),
     recipePage,
+    createTextPage('Libs', libs, libHeadings),
     createTextPage('Reference', reference, referenceHeadings),
     createTextPage('App', app, appHeadings),
   ]

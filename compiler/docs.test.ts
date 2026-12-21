@@ -1,8 +1,12 @@
 import { expect, test } from 'bun:test'
 import { join } from 'node:path'
+import { standardLibs } from '../libs'
+import { getDeclarations } from './checker/declarations'
+import { isExported } from './checker/libs'
 import { compile, diagnoseLib } from './compile'
 import { languageNames } from './language-names'
-import { keywords } from './lexer'
+import { keywords, tokenize } from './lexer'
+import { parse } from './parser'
 import { describeDiagnostics } from './test-utils'
 
 const directory = join(import.meta.dir, '../docs')
@@ -36,8 +40,9 @@ test('the docs have examples', () => {
 
 test.each(examples)('the example in $page at line $line compiles', ({ page, code, lib }) => {
   if (lib !== null) return expect(describeDiagnostics(code, diagnoseLib(code))).toEqual([])
-  // A patch can use the libs of its page.
-  const libs = new Map(examples.flatMap((other) => (other.page === page && other.lib !== null ? [[other.lib, other.code]] : [])))
+  // A patch can use the standard libs, and those of its page.
+  const ownLibs = examples.flatMap((other): Array<[string, string]> => (other.page === page && other.lib !== null ? [[other.lib, other.code]] : []))
+  const libs = new Map([...standardLibs, ...ownLibs])
   const { patch, diagnostics } = compile(code, libs)
   expect(describeDiagnostics(code, diagnostics)).toEqual([])
   expect(WebAssembly.validate(patch!.bytes)).toBe(true)
@@ -56,4 +61,18 @@ test('the reference has one entry for every name of the language, and no others'
   const entries = Array.from(text.matchAll(/^### (.*)$/gm), ([, heading]) => heading!)
   const names = [...keywords, ...languageNames].map((name) => `\`${name}\``)
   expect(entries.sort()).toEqual(names.sort())
+})
+
+test('the page about the standard libs has a section for each, with an entry for everything that it exports', async () => {
+  const text = await Bun.file(join(directory, 'libs.md')).text()
+  const [, ...sections] = text.split(/^## /m)
+  const entries = sections.map((section) => {
+    const [, lib] = /^`(.*)`$/m.exec(section)!
+    return [lib!, Array.from(section.matchAll(/^### `(.*)`$/gm), ([, name]) => name!)]
+  })
+  const exports = Array.from(standardLibs, ([lib, code]) => {
+    const { statements } = parse(tokenize(code, []), [])
+    return [lib, statements.filter(isExported).flatMap(getDeclarations).map(({ name }) => name)]
+  })
+  expect(entries).toEqual(exports)
 })

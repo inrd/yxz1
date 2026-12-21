@@ -2,15 +2,15 @@ import { creators, languageNames, languageValues } from '../compiler/language-na
 import { keywords } from '../compiler/lexer'
 import type { DocHeading } from './doc-heading'
 
-export type NameKind = 'keyword' | 'channel' | 'value' | 'function' | 'creator'
+export type NameKind = 'keyword' | 'channel' | 'value' | 'function' | 'creator' | 'export'
 
-/** A name of the language, as its entry in the reference describes it. */
+/** A name of the language, as its entry in the reference describes it, or a function that a standard lib exports. */
 export interface DocName {
   /** The id of the entry in the app. */
   id: string
   name: string
   kind: NameKind
-  /** The title of the section that the entry is in. */
+  /** The title of the section that the entry is in, which is the name of the lib for what one exports. */
   group: string
   /** How it is written in code, with one item per form. Empty if that is just the name. */
   usages: readonly string[]
@@ -35,23 +35,39 @@ export interface DocIndex {
   topics: readonly DocTopic[]
 }
 
-/** Creates the index from the headings of the reference and of the other pages, in the order that they have there. */
-export function createDocIndex(reference: readonly DocHeading[], pages: readonly (readonly DocHeading[])[]): DocIndex {
-  const names: DocName[] = []
-  let group = ''
-  for (const { id, depth, title, usages, summary, searchWords } of reference) {
-    if (depth === 2) group = title
-    if (depth === 3) names.push({ id, name: title, kind: findKind(title), group, usages, description: summary, searchWords })
-  }
+/** Creates the index from the headings of the reference, of the page about the standard libs and of the others, in the order that they have there. */
+export function createDocIndex(
+  reference: readonly DocHeading[],
+  libs: readonly DocHeading[],
+  pages: readonly (readonly DocHeading[])[],
+): DocIndex {
+  const names = [...listNames(reference, findKind), ...listNames(libs, () => 'export')]
   const topics: DocTopic[] = []
   let page = ''
   let section = ''
-  for (const { id, depth, title, searchWords } of pages.flat()) {
+  // The parts of the libs are names already.
+  for (const { id, depth, title, searchWords } of [...pages.flat(), ...libs.filter(({ depth }) => depth < 3)]) {
     if (depth === 1) page = title
     if (depth === 2) section = title
     if (depth > 1) topics.push({ id, title, page, section: depth === 2 ? null : section, searchWords })
   }
   return { names, topics }
+}
+
+/** The entries of a page, each with a name as its heading. */
+function listNames(headings: readonly DocHeading[], findKind: (name: string) => NameKind): DocName[] {
+  const names: DocName[] = []
+  let group = ''
+  for (const { id, depth, title, usages, summary, searchWords } of headings) {
+    if (depth === 2) group = title
+    if (depth === 3) names.push({ id, name: title, kind: findKind(title), group, usages, description: summary, searchWords })
+  }
+  return names
+}
+
+/** The names that code can use by themselves. What a lib exports can only be found in there. */
+export function listLanguageNames({ names }: DocIndex): DocName[] {
+  return names.filter(({ kind }) => kind !== 'export')
 }
 
 function findKind(name: string): NameKind {
