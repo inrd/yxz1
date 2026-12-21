@@ -92,10 +92,14 @@ function parseNumbers(text: string): number[] | null {
   return numbers.every((number) => number !== null) ? numbers : null
 }
 
-/** All patches in one file, which keeps them exactly. */
-export function formatBackup(patches: readonly SavedPatch[]): string {
-  const data = patches.map(({ name, code, params }) => ({ name, code, params: Object.fromEntries(params) }))
-  return `${JSON.stringify({ format: backupFormat, patches: data }, null, 2)}\n`
+/** All patches and libs in one file, which keeps them exactly. */
+function formatBackup(patches: readonly SavedPatch[], libs: readonly SavedPatch[]): string {
+  const data = {
+    format: backupFormat,
+    patches: patches.map(({ name, code, params }) => ({ name, code, params: Object.fromEntries(params) })),
+    libs: libs.map(({ name, code }) => ({ name, code })),
+  }
+  return `${JSON.stringify(data, null, 2)}\n`
 }
 
 /** Characters that file names cannot have on some systems, and wide ones that look the same. */
@@ -109,10 +113,10 @@ export function exportPatch(patch: SavedPatch): PatchFile {
   return { name: `${replaceChars(patch.name, replacements)}.txt`, text: formatPatchText(patch) }
 }
 
-/** A file for all patches, named after the day. */
-export function exportAll(patches: readonly SavedPatch[], date: Date): PatchFile {
+/** A file for all patches and the user's own libs, named after the day. */
+export function exportAll(patches: readonly SavedPatch[], libs: readonly SavedPatch[], date: Date): PatchFile {
   const day = [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((part) => String(part).padStart(2, '0'))
-  return { name: `yxz1 patches ${day.join('-')}.json`, text: formatBackup(patches) }
+  return { name: `yxz1 backup ${day.join('-')}.json`, text: formatBackup(patches, libs) }
 }
 
 /** Reads either kind of file. Throws with a message for the user if it is neither. */

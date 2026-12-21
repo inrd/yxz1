@@ -99,13 +99,14 @@ describe('the file of a patch', () => {
 
 describe('the file of all patches and libs', () => {
   const patches = [create('A', `a\n\n// Param values:\n// x = 1\n`, knobs), create('drums/kick', '"\\ü\u2028', [['__proto__', 1]]), create('C', '')]
+  const libs = [create('Filters', 'export const A = 1;\n'), create('empty', '')]
 
-  test('gives back every patch', () => {
-    const file = exportAll(patches, new Date(2026, 0, 5))
-    expect(file.name).toBe('yxz1 patches 2026-01-05.json')
+  test('gives back every patch and lib', () => {
+    const file = exportAll(patches, libs, new Date(2026, 0, 5))
+    expect(file.name).toBe('yxz1 backup 2026-01-05.json')
     expect(importFile(file)).toEqual({
       patches: patches.map(({ name, code, params }) => ({ name, code, params })),
-      libs: [],
+      libs: libs.map(({ name, code }) => ({ name, code })),
       skippedPatches: 0,
       skippedLibs: 0,
     })

@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { compile } from '../compiler/compile'
 import { standardLibs } from '../libs'
-import type { Import } from './patch-files'
+import { exportAll, importFile, type Import } from './patch-files'
 import { addImport, describeImport, describeSkipped } from './patch-import'
 import { libKind, PatchLibrary, patchKind, type KeyValueStorage } from './patch-library'
 
@@ -121,6 +121,26 @@ describe('the libs of a file', () => {
     const [imported] = addImport(createFile([['A', lib(1)]], { p: use('A') }), patches, libs).patches
     expect(patches.get(existing.id)).toBe(existing)
     expect(imported).toMatchObject({ name: 'p 2', code: use('A 2') })
+  })
+})
+
+test('everything comes back in an empty library', () => {
+  const { patches, libs } = createLibraries({ Mine: lib(1), 'mine too': 'export fn double(x) => 2 * x;', std_osc: lib(3) })
+  const codes = [
+    use('Mine'),
+    `const a = useLib("mine too"); const osc = useLib('std_osc'); // useLib('std_osc')\nout[0] = a.double(osc.VALUE);`,
+    `const { lpf1 } = useLib('std_filters'); const hz = createParam(20, 2000, 500); out[0] = lpf1(in[0], hz);`,
+  ]
+  for (const code of codes) patches.create('Test', { code, params: new Map([['hz', 700]]) })
+
+  const target = createLibraries()
+  addImport(importFile(exportAll(patches.list(), libs.list(), new Date())), target.patches, target.libs)
+  expect(target.libs.list().map(({ name }) => name)).toEqual(['Mine', 'mine too', 'std_osc 2'])
+  expect(target.patches.list().map(({ name, params }) => ({ name, params }))).toEqual(patches.list().map(({ name, params }) => ({ name, params })))
+  target.patches.list().forEach(({ code }, i) => {
+    const { patch, diagnostics } = compile(code, target.libs.getCode())
+    expect(diagnostics).toEqual([])
+    expect(patch).toEqual(compile(patches.list()[i]!.code, libs.getCode()).patch)
   })
 })
 

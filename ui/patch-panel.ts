@@ -136,7 +136,7 @@ export function setUpPatchPanel(
     importInput.value = ''
     if (files.length > 0) importFiles(files).catch((error) => patchPage.list.showMessage(String(error)))
   })
-  exportAllButton.addEventListener('click', () => downloadFile(exportAll(patches.list(), new Date()), 'application/json'))
+  exportAllButton.addEventListener('click', () => downloadFile(exportAll(patches.list(), libs.list(), new Date()), 'application/json'))
 
   panel.addEventListener('keydown', ({ key }) => {
     if (key === 'Escape') closeOverlay()

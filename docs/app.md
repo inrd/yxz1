@@ -87,7 +87,7 @@ Below your own libs stand the [standard ones](libs.md). They can be opened like 
 
 <!-- search: import, export, backup, download -->
 
-The patches are only in this browser, on this device, and are lost if its data for this page is deleted. Export them to keep them elsewhere:
+The patches and [libs](#libs) are only in this browser, on this device, and are lost if its data for this page is deleted. Export them to keep them elsewhere:
 
 - Export in the menu of a patch saves it as a text file. The values of its params follow the code as comments, those of sliders in brackets, so the file is a valid patch as it is:
 
@@ -102,9 +102,9 @@ The patches are only in this browser, on this device, and are lost if its data f
   // wave = 'hard'
   ```
 
-- Export all saves every patch in a single file, as a backup.
+  The file does not contain the libs that the patch uses.
 
-Neither of them contains [libs](#libs). To keep a lib elsewhere, copy its code.
+- Export all saves all patches and all of your own libs in a single file, as a backup. The [standard libs](libs.md) are not in it, because they are always there.
 
 Import takes both kinds, also several files at once, and adds what they contain. It never replaces a patch or a lib. If you already have a lib with the same name and the same code, that one is used. If the code is different, the imported lib gets a number after its name, and the patches from the same file use it under the new name.
 
