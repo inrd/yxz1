@@ -1,10 +1,8 @@
-import { compile, diagnoseLib, isSamePatch, type CompiledPatch } from '../compiler/compile'
+import { diagnoseLib } from '../compiler/compile'
 import { hasErrors, positionAt, type Diagnostic } from '../compiler/diagnostics'
 import { Engine } from '../engine/engine'
 import type { OutputStatus } from '../engine/guard'
-import type { PatchModule } from '../engine/patch'
 import type { TestSourceSettings } from '../engine/test-source'
-import type { ParamInfo } from '../runtime/abi'
 import { setUpDocPanel } from './doc-panel'
 import { DropoutDetector } from './dropouts'
 import { createEditor } from './editor'
@@ -13,9 +11,9 @@ import { setUpKnob } from './knob'
 import { createLevelStrip } from './level-strip'
 import { createOscilloscope } from './oscilloscope'
 import { showParamControls } from './param-controls'
-import { carryOver, listSettings, type ParamValue } from './param-values'
 import { libKind, PatchLibrary } from './patch-library'
 import { setUpPatchPanel } from './patch-panel'
+import { PatchPlayer } from './patch-player'
 import { setUpSection } from './section'
 import { createSpectrum } from './spectrum'
 import { getStorage, load, loadForTab, save, saveForTab } from './storage'
@@ -101,6 +99,7 @@ async function main(): Promise<void> {
   let currentLibrary = patches
   let currentId = ''
   const getLibs = () => new Map(libs.list().map(({ name, code }) => [name, code]))
+  const player = new PatchPlayer({ patches, getLibs, onParams: showParams })
   const patchPanel = setUpPatchPanel(patchModule, {
     patches,
     libs,
@@ -109,6 +108,7 @@ async function main(): Promise<void> {
     onChange(library) {
       showPatches()
       if (library === libs) followLibs()
+      else followPatch()
     },
     onLastLibDeleted: openSomePatch,
   })
@@ -127,19 +127,6 @@ async function main(): Promise<void> {
   let engine: Engine | undefined
   let playing = false
   let compileTimer: ReturnType<typeof setTimeout> | undefined
-  /** The last result without errors, which may still be on its way to `patch`. */
-  let latest: CompiledPatch | undefined
-  /** The last version of the current patch that compiled. */
-  let patch: PatchModule | undefined
-  /** Those of that version. */
-  let params: readonly ParamInfo[] = []
-  /** The values by name. Until the current patch has compiled, they are those that were saved with it. */
-  let paramValues = new Map<string, ParamValue>()
-  /** Whether `patch`, `params` and what plays are still from the patch before, for the moment that the current one takes to compile. */
-  let isOpening = false
-  /** Whether the current patch was changed here since it was opened. Only then does it get saved. */
-  let isChanged = false
-  let compilations = 0
   let dropoutTimer: ReturnType<typeof setInterval> | undefined
 
   function showPatches(): void {
@@ -167,21 +154,16 @@ async function main(): Promise<void> {
    * has compiled. While a lib is open, nothing plays.
    */
   function open(library: PatchLibrary, id: string): Promise<void> {
-    const { code, params: savedValues } = library.get(id)!
+    const { code } = library.get(id)!
     const isLib = library === libs
     currentLibrary = library
     currentId = id
     if (!isLib) saveForTab('currentPatch', id)
     saveForTab('currentLib', isLib ? id : '')
-    paramValues = new Map(savedValues)
-    isOpening = true
-    isChanged = false
-    // Whatever was still compiling is from the patch before.
-    compilations++
-    latest = undefined
+    if (isLib) player.close()
+    else player.open(id)
     editor.open(id, code, isLib)
     showPatches()
-    if (isLib) silencePrevious()
     return compileCode().catch(showError)
   }
 
@@ -189,12 +171,6 @@ async function main(): Promise<void> {
   function openSomePatch(): Promise<void> {
     patches.ensurePatch(initialCode, load('code'))
     return open(patches, (patches.get(loadForTab('currentPatch')) ?? patches.list()[0]!).id)
-  }
-
-  function saveCurrent(): void {
-    isChanged = true
-    currentLibrary.update(currentId, { code: editor.code, params: paramValues })
-    showStorageStatus()
   }
 
   /** Takes over what another tab saved. If both have the same patch or lib open, both show the last change. */
@@ -210,18 +186,15 @@ async function main(): Promise<void> {
       return
     }
     showPatches()
-    if (current === before) return
-    isChanged = false
-    paramValues = new Map(current.params)
-    if (!isOpening) {
-      // The others are of params that only the new code has, and wait until it is compiled.
-      for (const [name, value] of carryOver(params, current.params)) paramValues.set(name, value)
-      sendParams()
-      showParams()
-    }
-    if (current.code === editor.code) return
+    followPatch()
+    if (current === before || current.code === editor.code) return
     editor.follow(current.code)
     compileLater()
+  }
+
+  /** The patch that plays may have changed in the library. */
+  function followPatch(): void {
+    if (player.follow()) compileLater()
   }
 
   /** Libs changed, and the open patch may use them. */
@@ -231,54 +204,26 @@ async function main(): Promise<void> {
     compileLater()
   }
 
-  /** If the patch cannot start, its previous version goes on. There is none if it was just opened. */
-  function playPatch(otherwise: 'previous' | 'silence'): void {
-    if (!patch) return
-    engine?.swap(patch, listParamSettings(), otherwise)
-  }
-
-  function listParamSettings(): Array<[id: number, value: number]> {
-    return params.flatMap((param) => listSettings(param, paramValues.get(param.name)!))
-  }
-
-  function sendParams(): void {
-    for (const [id, value] of listParamSettings()) engine?.setParam(id, value)
-  }
-
-  /** Nothing plays, because the current patch has errors, or because a lib is open. */
-  function silencePrevious(): void {
-    isOpening = false
-    patch = undefined
-    params = []
-    showParams()
-    engine?.silence()
-  }
-
   /** The patch compiled, but it cannot start at this sample rate, so the previous version keeps playing if there is one. */
   function showPatchError(message: string): void {
-    // Compiling the same code again tries again.
-    latest = undefined
+    player.handleStartError()
     messages.textContent = `Error: ${message}`
     messages.className = 'error'
   }
 
   function showParams(): void {
+    const { params, paramValues } = player
     resetParamsButton.disabled = params.length === 0
     const emptyNote = currentLibrary === libs ? 'A lib has no params' : 'This patch has no params'
     showParamControls(paramControls, params, paramValues, emptyNote, (param, value) => {
-      if (isOpening) return
-      for (const [id, number] of listSettings(param, value, paramValues.get(param.name))) engine?.setParam(id, number)
-      paramValues.set(param.name, value)
-      saveCurrent()
+      player.setParam(param, value)
+      showStorageStatus()
     })
   }
 
   function resetParams(): void {
-    if (isOpening) return
-    paramValues = carryOver(params, new Map())
-    sendParams()
-    showParams()
-    saveCurrent()
+    player.resetParams()
+    showStorageStatus()
   }
 
   /** Lists errors and warnings below the code, after a summary if there are no errors. */
@@ -293,42 +238,21 @@ async function main(): Promise<void> {
     messages.className = isWrong ? 'error' : diagnostics.length > 0 ? 'warning' : ''
   }
 
-  /**
-   * Swaps in the patch in the editor. Keeps the old one if there are errors, or if
-   * the new one is the same, because a swap restarts the zbufs, delays, timers and tables.
-   * A lib is only checked.
-   */
+  /** Compiles what is in the editor, and plays it if it is a patch. A lib is only checked. */
   async function compileCode(): Promise<void> {
     clearTimeout(compileTimer)
-    const source = editor.code
-    if (currentLibrary === libs) return showDiagnostics(source, diagnoseLib(source), 'No errors')
-    const { patch: compiled, diagnostics } = compile(source, getLibs())
-    showDiagnostics(source, diagnostics, 'Compiled')
-    if (!compiled) {
-      if (isOpening) silencePrevious()
-      return
-    }
-    // Without an engine there is nothing to keep playing, so the latest names can replace the old ones.
-    if (engine && latest && isSamePatch(compiled, latest)) return
-    latest = compiled
-
-    const compilation = ++compilations
-    const module = await WebAssembly.compile(compiled.bytes)
-    // A later one may have finished first.
-    if (compilation !== compilations) return
-    const { channels, delayNames, tableNames } = compiled
-    patch = { module, channels, delayNames, tableNames }
-    params = compiled.params
-    paramValues = carryOver(params, paramValues)
-    showParams()
-    playPatch(isOpening ? 'silence' : 'previous')
-    isOpening = false
-    // Otherwise a new default in the code would replace a value that was never set by hand.
-    if (isChanged) saveCurrent()
+    if (currentLibrary === libs) return showDiagnostics(editor.code, diagnoseLib(editor.code), 'No errors')
+    const compiled = player.compile()
+    showDiagnostics(player.source, player.diagnostics, 'Compiled')
+    await compiled
+    // The values of the params may have been saved.
+    showStorageStatus()
   }
 
   function handleCodeChange(): void {
-    saveCurrent()
+    if (currentLibrary === libs) libs.update(currentId, { code: editor.code, params: new Map() })
+    else player.saveCode(editor.code)
+    showStorageStatus()
     compileLater()
   }
 
@@ -388,8 +312,7 @@ async function main(): Promise<void> {
     } else {
       if (!engine) {
         engine = await Engine.create(showError, showPatchError, showOutputStatus)
-        // Otherwise it follows once it has compiled.
-        if (!isOpening) playPatch('silence')
+        player.start(engine)
         updateVolume()
         updateTestSource()
       }

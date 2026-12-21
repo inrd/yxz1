@@ -1,0 +1,184 @@
+import { compile, isSamePatch, type CompiledPatch, type Libs } from '../compiler/compile'
+import type { Diagnostic } from '../compiler/diagnostics'
+import type { Engine } from '../engine/engine'
+import type { PatchModule } from '../engine/patch'
+import type { ParamInfo } from '../runtime/abi'
+import { carryOver, listSettings, type ParamValue, type ParamValuesByName } from './param-values'
+import type { PatchLibrary, SavedPatch } from './patch-library'
+
+export interface PatchPlayerOptions {
+  patches: PatchLibrary
+  /** The libs that the patch can use at the moment. */
+  getLibs: () => Libs
+  /** Called when there are other params, or when values changed that `setParam` did not set. */
+  onParams: () => void
+}
+
+/** The patch that plays, with the values of its params. It always compiles the code that the library has. */
+export class PatchPlayer {
+  /** What the last compilation had to say about the code. */
+  source = ''
+  diagnostics: readonly Diagnostic[] = []
+  /** Those of the last version that compiled. */
+  params: readonly ParamInfo[] = []
+
+  private engine: Pick<Engine, 'swap' | 'silence' | 'setParam'> | undefined
+  private id = ''
+  /** The patch as it was last seen in the library. */
+  private saved: SavedPatch | undefined
+  /** The last result without errors, which may still be on its way to `module`. */
+  private latest: CompiledPatch | undefined
+  /** The last version that compiled. */
+  private module: PatchModule | undefined
+  /** By name. Until the patch has compiled, they are those that were saved with it. */
+  private values = new Map<string, ParamValue>()
+  /** Whether `module`, `params` and what plays are still from the patch before, for the moment that this one takes to compile. */
+  private isOpening = false
+  /** Whether the patch was changed here since it was opened. Only then does it get saved. */
+  private isChanged = false
+  private compilations = 0
+
+  constructor(private readonly options: PatchPlayerOptions) {}
+
+  get paramValues(): ParamValuesByName {
+    return this.values
+  }
+
+  /** From now on, patches play on this engine. */
+  start(engine: Pick<Engine, 'swap' | 'silence' | 'setParam'>): void {
+    this.engine = engine
+    // Otherwise it follows once it has compiled.
+    if (!this.isOpening) this.play('silence')
+  }
+
+  /** Takes a patch of the library, with the values that its params had. It plays once it is compiled. */
+  open(id: string): void {
+    this.id = id
+    this.saved = this.options.patches.get(id)
+    this.values = new Map(this.saved?.params)
+    this.isOpening = true
+    this.isChanged = false
+    this.dropResults()
+  }
+
+  /** Nothing plays until the next patch is opened. */
+  close(): void {
+    this.id = ''
+    this.saved = undefined
+    this.dropResults()
+    this.silence()
+  }
+
+  /**
+   * Swaps in the current version. Keeps the old one if there are errors, or if the new one is the
+   * same, because a swap restarts the zbufs, delays, timers and tables. The diagnostics are there
+   * at once, the rest when this resolves.
+   */
+  async compile(): Promise<void> {
+    if (!this.saved) return
+    this.source = this.saved.code
+    const { patch: compiled, diagnostics } = compile(this.source, this.options.getLibs())
+    this.diagnostics = diagnostics
+    if (!compiled) {
+      if (this.isOpening) this.silence()
+      return
+    }
+    // Without an engine there is nothing to keep playing, so the latest names can replace the old ones.
+    if (this.engine && this.latest && isSamePatch(compiled, this.latest)) return
+    this.latest = compiled
+
+    const compilation = ++this.compilations
+    const module = await WebAssembly.compile(compiled.bytes)
+    // A later one may have finished first.
+    if (compilation !== this.compilations) return
+    const { channels, delayNames, tableNames } = compiled
+    this.module = { module, channels, delayNames, tableNames }
+    this.params = compiled.params
+    this.values = carryOver(this.params, this.values)
+    this.options.onParams()
+    this.play(this.isOpening ? 'silence' : 'previous')
+    this.isOpening = false
+    // Otherwise a new default in the code would replace a value that was never set by hand.
+    if (this.isChanged) this.save()
+  }
+
+  /** The engine could not start the patch that it got last. Compiling the same code again tries again. */
+  handleStartError(): void {
+    this.latest = undefined
+  }
+
+  /** Takes over what changed in the library. Returns whether the patch has to be compiled for that. */
+  follow(): boolean {
+    const before = this.saved
+    const saved = this.options.patches.get(this.id)
+    if (!saved || !before) return false
+    this.saved = saved
+    // Not after a new name.
+    if (saved.code === before.code && saved.params === before.params) return false
+    this.isChanged = false
+    this.values = new Map(saved.params)
+    if (!this.isOpening) {
+      // The others are of params that only the new code has, and wait until it is compiled.
+      for (const [name, value] of carryOver(this.params, saved.params)) this.values.set(name, value)
+      this.sendParams()
+      this.options.onParams()
+    }
+    return saved.code !== before.code
+  }
+
+  saveCode(code: string): void {
+    this.isChanged = true
+    this.save(code)
+  }
+
+  setParam(param: ParamInfo, value: ParamValue): void {
+    if (this.isOpening) return
+    for (const [id, number] of listSettings(param, value, this.values.get(param.name))) this.engine?.setParam(id, number)
+    this.values.set(param.name, value)
+    this.isChanged = true
+    this.save()
+  }
+
+  resetParams(): void {
+    if (this.isOpening) return
+    this.values = carryOver(this.params, new Map())
+    this.sendParams()
+    this.options.onParams()
+    this.isChanged = true
+    this.save()
+  }
+
+  private save(code = this.saved!.code): void {
+    this.options.patches.update(this.id, { code, params: this.values })
+    this.saved = this.options.patches.get(this.id)
+  }
+
+  /** If the patch cannot start, its previous version goes on. There is none if it was just opened. */
+  private play(otherwise: 'previous' | 'silence'): void {
+    if (this.module) this.engine?.swap(this.module, this.listSettings(), otherwise)
+  }
+
+  private listSettings(): Array<[id: number, value: number]> {
+    return this.params.flatMap((param) => listSettings(param, this.values.get(param.name)!))
+  }
+
+  private sendParams(): void {
+    for (const [id, value] of this.listSettings()) this.engine?.setParam(id, value)
+  }
+
+  /** Whatever was still compiling is from the patch before. */
+  private dropResults(): void {
+    this.compilations++
+    this.latest = undefined
+    this.source = ''
+    this.diagnostics = []
+  }
+
+  private silence(): void {
+    this.isOpening = false
+    this.module = undefined
+    this.params = []
+    this.options.onParams()
+    this.engine?.silence()
+  }
+}
