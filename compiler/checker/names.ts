@@ -2,7 +2,7 @@ import type { Span } from '../diagnostics'
 import { languageNames } from '../language-names'
 import type { Assignment, Reference } from '../syntax'
 import type { Place } from './context'
-import { describeKind, describePath, getReadExample, readHints, writers } from './messages'
+import { describeIndex, describeKind, describePath, getReadExample, readHints, writers } from './messages'
 import type { Reporter } from './reporter'
 import { isNumber, isParam, isStore, isStoreList, type Scope, type Store, type StoreList, type Value, type Variable } from './values'
 
@@ -59,6 +59,11 @@ export function createNameChecker(current: Place, { report }: Reporter) {
     if (index && !isStoreList(content)) {
       // What an argument stands for can be a list as well.
       const canBeList = content?.kind === 'list' || (role === 'argument' && content !== null && !isStore(content) && isNumber(content))
+      if (content?.kind === 'table') {
+        const position = describeIndex(index)
+        report(`"${name}" is a table, not a list. Its items are read with "${name}.read(${position})", and written with "${name}.write(${position}, 1);"`, span)
+        return null
+      }
       const kind = isStore(content) ? `a ${content.kind}` : content ? describeKind(content) : 'a variable'
       report(canBeList ? 'An item of a list cannot be assigned, because a list never changes' : `"${name}" is ${kind}, not a list, so it has no items`, span)
       return null

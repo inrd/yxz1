@@ -9,6 +9,7 @@ export const creators = new Map([
   ['createDelay', 'const echo = createDelay(secToSamples(1));'],
   ['createDelays', 'const lines = createDelays([1031, 1327]);'],
   ['createTimer', 'const timer = createTimer();'],
+  ['createTable', 'const notes = createTable([57, 60, 64]);'],
 ])
 
 /** The names that read as a number without being declared. */

@@ -126,11 +126,11 @@ function suggestAfterDot(tokens: readonly Token[], scope: Scope, languageEntries
   return listMembers(scope, path).map((name) => ({ name, detail: '', entry: null }))
 }
 
-/** The methods of a zbuf, a delay or a timer, and what can be read of it. `before` is what comes before its name. */
+/** The methods of a zbuf, a delay, a timer or a table, and what can be read of it. `before` is what comes before its name. */
 function suggestForStore(kind: StoreKind, value: VisibleName['value'], before: readonly Token[], languageEntries: readonly DocName[]): Suggestion[] {
   const entry = findCreator(value, languageEntries)
   // What changes it gives no value, and reading it does nothing as a statement.
-  const names = findPlace(before) === 'statement' ? [writers[kind].method] : kind === 'delay' ? ['read', 'length'] : ['read']
+  const names = findPlace(before) === 'statement' ? [writers[kind].method] : kind === 'delay' || kind === 'table' ? ['read', 'length'] : ['read']
   return names.map((name) => ({ name, detail: kind, entry }))
 }
 

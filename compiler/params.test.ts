@@ -55,7 +55,7 @@ describe('the options of a param', () => {
     expect(patch!.bytes).toEqual(compile('const a = createParam(20, 20000, 800); out[0] = a;').patch!.bytes)
   })
 
-  const constantHint = 'has to be constant, so it cannot depend on inputs, params, zbufs, delays, timers, the sample rate or "let" variables'
+  const constantHint = 'has to be constant, so it cannot depend on inputs, params, zbufs, delays, timers, tables, the sample rate or "let" variables'
 
   test.each([
     ['0, 1, 0, { mdi: 0.1 }', ['error 1:34 [mdi] "createParam" has no option "mdi". It has "mid" and "step"']],

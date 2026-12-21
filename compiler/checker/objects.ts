@@ -66,13 +66,14 @@ export function createObjectChecker(
     return null
   }
 
-  /** The `length` of a delay, which is all that can be read without a call. Null if there was an error. */
+  /** The `length` of a delay or a table, which is all that can be read without a call. Null if there was an error. */
   function findStoreMember(store: Store, expression: Expression, name: string, span: Span): Value | null {
     const { kind } = store
     const path = describePath(expression) ?? store.name
     if (name !== 'length') reportStoreValue(kind, path, expression.span)
     else if (kind === 'delay') return store.maximum
-    else report(`"${path}" is a ${kind}, so it has no "length", which only delays and lists have. ${readHints[kind]} "${getReadExample(kind, path)}"`, span)
+    else if (kind === 'table') return store.length
+    else report(`"${path}" is a ${kind}, so it has no "length", which only delays, tables and lists have. ${readHints[kind]} "${getReadExample(kind, path)}"`, span)
     return null
   }
 

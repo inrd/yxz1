@@ -29,7 +29,7 @@ interface PassInfo {
 
 /**
  * Creates what checks loops. The body is written out once for every pass, with variables, zbufs,
- * delays and timers of its own. The IR only gets to see the result.
+ * delays, timers and tables of its own. The IR only gets to see the result.
  */
 export function createLoopChecker(
   current: Place,
@@ -167,7 +167,7 @@ export function createLoopChecker(
     const path = describePath(list)
     if (isStoreList(owner)) return owner.items?.map((item, i) => ({ content: item, label: `${name} = ${path}[${i}]` })) ?? null
     if (isStore(owner)) {
-      reportMismatch(`${describeSubject(list)} is a ${owner.kind}, not a list, so a loop cannot go through it`, list.span)
+      reportMismatch(`${describeSubject(list)} is a ${owner.kind}, not a list, so a loop cannot go through it${owner.kind === 'table' ? `. To count through its items, write "for (let i = 0; i < ${path}.length; i++)"` : ''}`, list.span)
       return null
     }
     if (owner.kind === 'list') {
@@ -197,7 +197,7 @@ export function createLoopChecker(
     if (value !== null && Number.isFinite(value)) return value
     if (value === null) {
       reportMismatch(
-        'How often a loop repeats has to be known while compiling, so it cannot depend on inputs, params, zbufs, delays, timers, the sample rate or "let" variables',
+        'How often a loop repeats has to be known while compiling, so it cannot depend on inputs, params, zbufs, delays, timers, tables, the sample rate or "let" variables',
         expression.span,
       )
     } else {

@@ -8,7 +8,7 @@ How the page around the code works. What the code itself means is explained on t
 
 The code is compiled when you pause while typing, and the new patch takes over from the old one with a short crossfade. A pause in the middle of a number can therefore be heard: on the way to `0.25`, `0.2` is a patch too. Turn off "Compile while typing" to decide yourself when to compile, with the button or Ctrl+Enter (Cmd+Enter on a Mac). These compile at once in either case.
 
-If a change makes no difference to the patch, such as one in a comment or in the name of a variable, the patch keeps playing as it is. Its [zbufs](language.md#zbufs), [delays](language.md#delays) and [timers](language.md#timers) start over only when a different patch takes over.
+If a change makes no difference to the patch, such as one in a comment or in the name of a variable, the patch keeps playing as it is. Its [zbufs](language.md#zbufs), [delays](language.md#delays), [timers](language.md#timers) and [tables](language.md#tables) start over only when a different patch takes over.
 
 The browser remembers this setting when you close or reload the page.
 
@@ -24,9 +24,9 @@ An error inside of a [loop](language.md#loops) is marked there as well, once for
 
 Compiling also lists them below the code, with their line and column. If a patch has errors, its previous version keeps playing. After [opening](#saved-patches) a patch with errors, there is none, so nothing plays until they are fixed. More can appear once the first ones are fixed.
 
-A patch without errors can still be unable to start, if its [delays](language.md#delays) are too long for the sample rate or for the memory of the device. This is shown in the same place, and what plays then is the same as with errors. It is only known while DSP is on, or once it is switched on.
+A patch without errors can still be unable to start, if its [delays](language.md#delays) or [tables](language.md#tables) are too long for the sample rate or for the memory of the device. This is shown in the same place, and what plays then is the same as with errors. It is only known while DSP is on, or once it is switched on.
 
-Warnings point out what is probably a mistake: a variable or an argument that is never read, a function that is never called, a zbuf or delay that is never read or never written, or a timer that is never read or never restarted. An argument is fine without being read if its function is used [as a value](language.md#functions-as-values), because what calls it decides what it is given. They are shown once there are no errors, and the patch plays all the same.
+Warnings point out what is probably a mistake: a variable or an argument that is never read, a function that is never called, a zbuf, delay or table that is never read or never written, or a timer that is never read or never restarted. An argument is fine without being read if its function is used [as a value](language.md#functions-as-values), because what calls it decides what it is given. They are shown once there are no errors, and the patch plays all the same.
 
 ## Knobs and menus
 
@@ -42,7 +42,7 @@ When the patch is compiled again, a param keeps its value if there was one with 
 
 <!-- search: save, open, rename, delete, undo, presets -->
 
-The browser keeps every patch under a name, with its code and the values of its [params](#knobs-and-menus). It saves each change at once, so there is no button for it. The name of the current patch stands above the code, and the Patches button next to it shows or hides the list of all of them.
+The browser keeps every patch under a name, with its code and the values of its [params](#knobs-and-menus). What a patch has recorded into a [table](language.md#tables) is not saved. It saves each change at once, so there is no button for it. The name of the current patch stands above the code, and the Patches button next to it shows or hides the list of all of them.
 
 - Click a patch to open it. It is compiled at once, even if "Compile while typing" is off, and its params take the values that were saved with it, or else their defaults.
 - New adds a patch with a short example, and opens it.
@@ -90,7 +90,7 @@ Full scale is the range from `-1` to `1`. Up to there, what you hear is exactly 
 
 The sound comes back with the next [changed patch](#compiling) that compiles, or with the Unmute button. If the output is still too loud, it is muted again.
 
-Unmute also sets every [zbuf](language.md#zbufs) of the patch back to its [initial value](language.md#the-initial-value), empties every [delay](language.md#delays), makes every [timer](language.md#timers) wait for its first trigger again, and leaves the params as they are. A patch with [feedback](language.md#feedback) that blew up can therefore be saved without compiling it again: turn down the param that caused it, then unmute.
+Unmute also sets every [zbuf](language.md#zbufs) of the patch back to its [initial value](language.md#the-initial-value), empties every [delay](language.md#delays), makes every [timer](language.md#timers) wait for its first trigger again, puts back what every [table](language.md#tables) started with, and leaves the params as they are. A patch with [feedback](language.md#feedback) that blew up can therefore be saved without compiling it again: turn down the param that caused it, then unmute.
 
 The main volume comes after this protection. It never raises the level, and changes neither when the output clips nor when it is muted.
 
@@ -106,7 +106,7 @@ What helps is a patch with less to compute for each sample. Functions such as [`
 
 <!-- search: autocomplete, completion, popup, Ctrl+Space, Tab, Enter -->
 
-While you type a name, a list below it suggests those that start the same and can stand there: names of the language, and what the patch declares above. It opens from the second letter on, and right after the dot of a [zbuf](language.md#zbufs), a [delay](language.md#delays), a [timer](language.md#timers), an [object](language.md#objects) or an item of a [list of zbufs or delays](language.md#lists-of-zbufs-and-delays). Ctrl+Space opens it anywhere.
+While you type a name, a list below it suggests those that start the same and can stand there: names of the language, and what the patch declares above. It opens from the second letter on, and right after the dot of a [zbuf](language.md#zbufs), a [delay](language.md#delays), a [timer](language.md#timers), a [table](language.md#tables), an [object](language.md#objects) or an item of a [list of zbufs or delays](language.md#lists-of-zbufs-and-delays). Ctrl+Space opens it anywhere.
 
 - Tab takes the first name. While there is no list, it moves on to the next control as usual.
 - The up and down arrow keys select a name, which also shows how it is written, and then Enter takes it. Without a selection, Enter starts a new line.

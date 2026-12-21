@@ -20,6 +20,7 @@ import { createReturnChecker } from './checker/returns'
 import { createSeedTracker } from './checker/seeds'
 import { createStoreListChecker } from './checker/store-lists'
 import { createStoreChecker } from './checker/stores'
+import { createTableChecker } from './checker/tables'
 import { findUnusedNames } from './checker/unused-names'
 import { createValueTracker } from './checker/value-tracker'
 import {
@@ -107,6 +108,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
   const functions = createFunctionChecker(program, diagnostics, current, tracker, names, growth, seeds, returns, branches, code)
   const loops = createLoopChecker(current, reporter, tracker, names, owners, growth, code)
   const calls = createCallChecker(current, reporter, tracker, names, owners, objects, stores, seeds, functions, code)
+  const tables = createTableChecker(current, reporter, tracker, objects, functions, calls, growth, code)
   const { report, reportMismatch } = reporter
   const { findUnknown, requireNumber, createContent, combineConditions, combinePassConstants } = tracker
   const { findVariable, checkNewName, checkVariableRead, reportStoreValue, checkAssignedVariable } = names
@@ -118,6 +120,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
   const { checkParam } = params
   const { checkZbuf, checkDelay, checkTimer, checkStoreRead } = stores
   const { checkZbufs, checkDelays } = storeLists
+  const { checkTable } = tables
   const { checkReturn } = returns
   const { createFunction } = functions
   const { checkLoop } = loops
@@ -160,6 +163,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
     if (value.kind === 'call' && value.name === 'createZbufs') return checkZbufs(name, value)
     if (value.kind === 'call' && value.name === 'createDelays') return checkDelays(name, value)
     if (value.kind === 'call' && value.name === 'createTimer') return checkTimer(name, value)
+    if (value.kind === 'call' && value.name === 'createTable') return checkTable(name, value)
     const content = createVariableContent(keyword, name, checkValue(value), value)
     // Only another way to declare a function.
     if (value.kind === 'functionExpression' && content?.kind === 'function' && !current.callSpan) content.checked.isPassed = false
@@ -280,6 +284,11 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
       const item = checkOwner(reference)
       if (isStore(item)) reportStoreValue(item.kind, describePath(reference)!, reference.span)
       return null
+    }
+    // Reports how to read it.
+    if (findVariable(reference.name).variable?.content?.kind === 'table') {
+      checkExpression(index)
+      return checkVariableRead(reference)
     }
     const list: Reference = { ...reference, index: null }
     return checkItem(checkRead(list), list, index, reference.span)

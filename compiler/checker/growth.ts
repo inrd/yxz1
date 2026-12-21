@@ -12,6 +12,12 @@ import { describeScope } from './messages'
 const maxInsertedExpressions = 100_000
 const maxInsertedLocals = 40_000
 
+/**
+ * How many expressions can be translated for the functions that give the items of tables. None of that
+ * gets into the patch, so there can be more of them.
+ */
+const maxFillExpressions = 500_000
+
 const callReason = 'Each call inserts the whole body of the function, and of all functions that it calls in turn'
 const loopReason = 'Each pass inserts the whole body of the loop, and of all functions that it calls'
 
@@ -20,6 +26,7 @@ export type GrowthChecker = ReturnType<typeof createGrowthChecker>
 /** Creates what keeps functions and loops from making a patch too large. Only the first problem is reported. */
 export function createGrowthChecker(diagnostics: Diagnostic[], current: Place) {
   let isOver = false
+  let fillExpressions = 0
 
   /** Whether nothing more can be inserted. */
   function isTooLarge(): boolean {
@@ -51,5 +58,24 @@ export function createGrowthChecker(diagnostics: Diagnostic[], current: Place) {
     else report(`The patch gets too large with this loop. ${loopReason}`, (pass?.loop ?? next!).headerSpan)
   }
 
-  return { isTooLarge, reportDepth, reportCallGrowth, reportLoopGrowth }
+  /** Whether no more items of tables can be computed. */
+  function isFillTooLarge(): boolean {
+    return isOver || fillExpressions > maxFillExpressions
+  }
+
+  /** Lets what is inserted for an item of a table count towards that limit instead of the size of the patch. */
+  function countFill<Result>(translate: () => Result): Result {
+    const { insertedExpressions } = current
+    current.insertedExpressions = 0
+    const result = translate()
+    fillExpressions += current.insertedExpressions
+    current.insertedExpressions = insertedExpressions
+    return result
+  }
+
+  function reportFillGrowth(span: Span): void {
+    report('Computing the items of the tables takes too long. Use fewer items, or a function with less to compute for each', current.callSpan ?? span)
+  }
+
+  return { isTooLarge, isFillTooLarge, countFill, reportFillGrowth, reportDepth, reportCallGrowth, reportLoopGrowth }
 }

@@ -10,7 +10,7 @@ interface StoreBase {
   /** The name of the list that it is an item of. Null if it is none. */
   list: string | null
   isRead: boolean
-  /** The statements that change it, of which only one can run in a sample. */
+  /** The statements that change it, of which only one can run in a sample, except for a table. */
   writes: StoreWrite[]
   /** Where it was created. At the end of this block, it takes its new value and moves on. */
   builder: PatchBuilder
@@ -46,6 +46,19 @@ export interface Timer extends StoreBase {
   previous: number
 }
 
+/** Memory that can be read and written at any position. A write takes effect at once, and there can be any number of them. */
+export interface Table extends StoreBase {
+  kind: 'table'
+  /** Its index in the IR. */
+  table: number
+  /** The number of items. */
+  length: IrExpression
+  /** What a position before the first item or after the last one stands for: another one from the other end, or that item. */
+  ends: 'wrap' | 'clamp'
+  /** Whether it can start with something else than zeros. */
+  hasContent: boolean
+}
+
 /** A statement that changes a store: a `write`, or the `restart` of a timer. */
 export interface StoreWrite {
   call: MethodCall
@@ -57,7 +70,7 @@ export interface StoreWrite {
 }
 
 /** What keeps values from one sample to the next, and is used through its methods. */
-export type Store = Zbuf | Delay | Timer
+export type Store = Zbuf | Delay | Timer | Table
 
 /** Zbufs or delays that were created together. Each is used as if it had been created by itself. */
 export interface StoreList {
@@ -220,7 +233,7 @@ export function isFunction(content: Variable['content'] | undefined): content is
 }
 
 export function isStore(content: Variable['content'] | undefined): content is Store {
-  return content?.kind === 'zbuf' || content?.kind === 'delay' || content?.kind === 'timer'
+  return content?.kind === 'zbuf' || content?.kind === 'delay' || content?.kind === 'timer' || content?.kind === 'table'
 }
 
 export function isStoreList(content: Variable['content'] | undefined): content is StoreList {

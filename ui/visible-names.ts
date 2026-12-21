@@ -2,7 +2,7 @@ import { findArgumentNames, getDeclarations } from '../compiler/checker/declarat
 import { writers } from '../compiler/checker/messages'
 import type { Argument, Branch, Expression, FunctionNode, IfStatement, Loop, Program, Statement } from '../compiler/syntax'
 
-/** A zbuf, a delay or a timer. */
+/** A zbuf, a delay, a timer or a table. */
 export type StoreKind = keyof typeof writers
 
 /** A list of zbufs or of delays. */
@@ -37,6 +37,7 @@ const createdKinds = new Map<string, VisibleKind>([
   ['createDelay', 'delay'],
   ['createDelays', 'delays'],
   ['createTimer', 'timer'],
+  ['createTable', 'table'],
 ])
 
 const itemKinds: Record<StoreListKind, StoreKind> = { zbufs: 'zbuf', delays: 'delay' }

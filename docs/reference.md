@@ -189,6 +189,38 @@ out[0] = in[0] * (timer.read() < msToSamples(100));
 - The timer waits for its first trigger again whenever a [zbuf](#createzbuf) goes back to its initial value.
 - It is not a number itself, so `timer` without `.read()` is an error. `restart` is not taken by the language either, like [`read` and `write`](#createzbuf).
 
+### `createTable`
+
+<!-- search: read, write, array, buffer, looper, sampler, record, sequencer, wavetable, granular, lookup, length, ends, wrap, clamp -->
+
+`createTable(count, fill, { ends })` or `createTable(items, { ends })`
+
+Creates a [table](language.md#tables), a row of values to read and write. Its positions can change while the patch plays.
+
+```c
+// Records the last second of the input, and plays it backwards on the right.
+const tape = createTable(secToSamples(1));
+const time = createZbuf();
+time.write(time.read() + 1);
+tape.write(time.read(), in[0]);
+out[0] = in[0];
+out[1] = tape.read(-time.read());
+```
+
+- `tape.read(position)` is a value. It gives the item at that position, with 0 for the first one. Between two items it gives a value between theirs, on a straight line as with [`lerp`](#lerp). At a whole number, it is exactly that of the item.
+- `tape.write(position, value);` is a statement. It stores the value in the item at the position, or at the next whole number below. This takes effect [at once](language.md#writing-at-once), so a `read` further down already gives it. Unlike with a [zbuf](#createzbuf), there can be any number of such statements.
+- `tape.length` is the number of items. It is a [constant expression](language.md#constant-expressions) or [fixed](language.md#fixed-values), like `count`.
+- `count` is the number of items, which has to be [fixed](language.md#fixed-values) once the patch starts. A fraction is rounded up. It goes from 1 to 10000000, about 3.5 minutes at 48000 Hz, which is also the limit for all tables of a patch together. [Delays](#createdelay) have a limit of their own.
+- `fill` is a function that [computes each item](language.md#computed-tables) from its position. Without it, all items start at 0. With it, `count` has to be a constant expression, and so does what the function gives for each position, apart from the `let` variables in it. The compiler reports an error if there is too much to compute. A wave of 2048 items with 16 harmonics is still fine.
+- `items` is a [list](language.md#lists) with at least one value, in the place of both. Each has to be a finite constant expression.
+- `ends` is an [option](language.md#options), which tells what a position [past the ends](language.md#positions) stands for:
+  - `'wrap'` goes on at the other end. For a table of 8 items, 8 stands for 0 and -1 for 7, and 7.5 lies between the last and the first item. This is the default.
+  - `'clamp'` stops at the first or the last item.
+- NaN as a position stands for 0. So does an infinity if the ends wrap.
+- The table goes back to what it started with whenever a [zbuf](#createzbuf) goes back to its initial value. Nothing that was written is saved with the patch.
+- What is said about [zbufs](#createzbuf) and tiny values, infinities and NaN goes for tables as well. So does what is said there about names.
+- It is not a [list](language.md#lists): an item is read with `tape.read(3)`, not with `tape[3]`. It cannot be passed to a function either, only a value that it reads.
+
 ## Keywords
 
 ### `let`
@@ -254,7 +286,7 @@ out[1] = saturate(in[1], 8);
 - It has to be declared above the statements that call it, and only once. No variable of the patch can have the same name.
 - `=> value` is short for `{ return value; }`, for functions that need no other statements. Braces after the arrow are those of an [object](language.md#objects).
 - The arguments are numbers, [objects](language.md#objects-as-arguments), [symbols](language.md#symbols), [functions](language.md#functions-as-values) or [lists](language.md#lists). They can be used like variables declared with [`const`](#const), so they cannot be assigned. Each is computed once per sample, however often the function uses it.
-- A call with constant or [fixed](language.md#fixed-values) values is constant or fixed itself, unless the result depends on a `let` variable of the function or on what a zbuf, a delay or a timer reads. If it has a `return` in an [`if`](#if), this needs a condition that is constant.
+- A call with constant or [fixed](language.md#fixed-values) values is constant or fixed itself, unless the result depends on a `let` variable of the function or on what a zbuf, a delay, a timer or a table reads. If it has a `return` in an [`if`](#if), this needs a condition that is constant.
 - Without a name, it is a value that can be [passed on](language.md#functions-without-a-name), and the statement that it is a part of ends with a semicolon as usual. Within a function, this is the only kind of `fn` there can be. To give it a name there, use `const`, as in `const double = fn(x) => x * 2;`.
 
 ### `return`
@@ -275,7 +307,7 @@ out[0] = middle(in[0], in[1]);
 - It can also stand in an [`if`](#if), and then [ends the function early](language.md#returning-early). Every way through the function has to end with one.
 - If the condition of that `if` is not a [constant expression](language.md#constant-expressions), each `return` of the function can only give a number.
 - A [loop](#for) cannot contain it.
-- The value is required. It is a number, an [object](language.md#objects) or a [list](language.md#lists) with several values, a [symbol](language.md#symbols) or a [function](language.md#functions-that-make-functions). A function cannot return a zbuf, a delay or a timer, only what it reads.
+- The value is required. It is a number, an [object](language.md#objects) or a [list](language.md#lists) with several values, a [symbol](language.md#symbols) or a [function](language.md#functions-that-make-functions). A function cannot return a zbuf, a delay, a timer or a table, only what it reads.
 
 ### `if`
 

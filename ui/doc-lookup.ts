@@ -6,7 +6,7 @@ import { isMemberName } from './member-names'
 const methods: ReadonlySet<string> = new Set(['read', 'write', 'restart'])
 
 /** The names whose entries describe the methods of what they create. */
-const methodOwners: ReadonlySet<string> = new Set(['createZbuf', 'createZbufs', 'createDelay', 'createDelays', 'createTimer'])
+const methodOwners: ReadonlySet<string> = new Set(['createZbuf', 'createZbufs', 'createDelay', 'createDelays', 'createTimer', 'createTable'])
 
 export interface DocumentedName {
   /** The name whose entry in the reference describes this one. */

@@ -12,7 +12,7 @@ export type OwnerChecker = ReturnType<typeof createOwnerChecker>
 
 /**
  * Creates what looks up whose member, method or item is meant. Unlike a value, that can also be a
- * zbuf, a delay or a timer, or a list of them.
+ * zbuf, a delay, a timer or a table, or a list of zbufs or delays.
  */
 export function createOwnerChecker(
   { reportMismatch, reportValue }: Reporter,
@@ -67,7 +67,7 @@ export function createOwnerChecker(
     const position = evaluateConstant(checkedIndex)
     if (position === null) {
       reportMismatch(
-        'The index of an item has to be known while compiling, so it cannot depend on inputs, params, zbufs, delays, timers, the sample rate or "let" variables',
+        'The index of an item has to be known while compiling, so it cannot depend on inputs, params, zbufs, delays, timers, tables, the sample rate or "let" variables',
         index.span,
       )
       return null

@@ -48,7 +48,7 @@ export function describePath(expression: Expression): string | null {
   }
 }
 
-function describeIndex(index: Expression): string {
+export function describeIndex(index: Expression): string {
   return index.kind === 'number' ? String(index.value) : (describePath(index) ?? '...')
 }
 
@@ -125,6 +125,7 @@ export const writers = {
   zbuf: { method: 'write', done: 'written', expected: 'one value', example: '1' },
   delay: { method: 'write', done: 'written', expected: 'one value', example: '1' },
   timer: { method: 'restart', done: 'restarted', expected: 'one value, the condition', example: 'in[0] > 0.5' },
+  table: { method: 'write', done: 'written', expected: 'two values, the position and the value', example: '0, 1' },
 } as const
 
 /** How messages introduce the example of a read. */
@@ -132,11 +133,12 @@ export const readHints = {
   zbuf: 'Its value is',
   delay: 'Read it at a time in samples, as in',
   timer: 'Its time in samples is',
+  table: 'Read it at a position, as in',
 } as const
 
 /** How to read what messages name with `path`. */
 export function getReadExample(kind: Store['kind'], path: string): string {
-  return kind === 'delay' ? `${path}.read(100)` : `${path}.read()`
+  return kind === 'delay' ? `${path}.read(100)` : kind === 'table' ? `${path}.read(0)` : `${path}.read()`
 }
 
 /** What reading a store gives as long as nothing has changed it. */
@@ -148,6 +150,8 @@ export function getInitialValue(store: Store): number | string {
       return 0
     case 'timer':
       return Infinity
+    case 'table':
+      return store.hasContent ? 'what it started with' : 0
   }
 }
 

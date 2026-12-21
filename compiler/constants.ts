@@ -1,10 +1,16 @@
-import { flushThreshold, type IrBinaryOperation, type IrExpression, type IrUnaryOperation } from './ir'
+import { flushThreshold, type IrBinaryOperation, type IrExpression, type IrStatement, type IrUnaryOperation } from './ir'
+
+/** The value of a local, if it is known. */
+type FindLocal = (expression: Extract<IrExpression, { kind: 'local' }>) => number | null
+
+const findNoLocal: FindLocal = () => null
 
 /**
- * The value of a constant expression, or null if the expression is not constant.
+ * The value of a constant expression, or null if the expression is not constant. That it is not if it
+ * reads a local, unless `findLocal` gives a value for it.
  * JS numbers are f64, so the result is the one that the patch would compute.
  */
-export function evaluateConstant(expression: IrExpression): number | null {
+export function evaluateConstant(expression: IrExpression, findLocal = findNoLocal): number | null {
   switch (expression.kind) {
     case 'constant':
       return expression.value
@@ -12,11 +18,12 @@ export function evaluateConstant(expression: IrExpression): number | null {
     case 'sampleRate':
     case 'fixed':
     case 'param':
-    case 'local':
     case 'state':
     case 'readDelay':
     case 'readTable':
       return null
+    case 'local':
+      return findLocal(expression)
     case 'negate':
     case 'absolute':
     case 'squareRoot':
@@ -24,11 +31,11 @@ export function evaluateConstant(expression: IrExpression): number | null {
     case 'powerOfTwo':
     case 'exponent':
     case 'fraction': {
-      const operand = evaluateConstant(expression.operand)
+      const operand = evaluateConstant(expression.operand, findLocal)
       return operand === null ? null : unaryOperations[expression.kind](operand)
     }
     case 'flush': {
-      const operand = evaluateConstant(expression.operand)
+      const operand = evaluateConstant(expression.operand, findLocal)
       return operand !== null && Math.abs(operand) < flushThreshold ? 0 : operand
     }
     case 'add':
@@ -45,19 +52,41 @@ export function evaluateConstant(expression: IrExpression): number | null {
     case 'greaterOrEqual':
     case 'and':
     case 'or': {
-      const left = evaluateConstant(expression.left)
-      const right = evaluateConstant(expression.right)
+      const left = evaluateConstant(expression.left, findLocal)
+      const right = evaluateConstant(expression.right, findLocal)
       if (left === null || right === null) return null
       return binaryOperations[expression.kind](left, right)
     }
     case 'select': {
-      const condition = evaluateConstant(expression.condition)
-      const whenTrue = evaluateConstant(expression.whenTrue)
-      const whenFalse = evaluateConstant(expression.whenFalse)
+      const condition = evaluateConstant(expression.condition, findLocal)
+      const whenTrue = evaluateConstant(expression.whenTrue, findLocal)
+      const whenFalse = evaluateConstant(expression.whenFalse, findLocal)
       if (condition === null || whenTrue === null || whenFalse === null) return null
       return condition !== 0 ? whenTrue : whenFalse
     }
   }
+}
+
+/**
+ * Like `evaluateConstant`, for an expression that comes after statements, which it runs while
+ * compiling. Null as well if it is not known which of them run. What they change besides locals is
+ * ignored, because no constant can read it. `findOther` is for the locals that they do not set.
+ */
+export function evaluateAfter(statements: readonly IrStatement[], expression: IrExpression, findOther = findNoLocal): number | null {
+  const values = new Map<number, number | null>()
+  const findLocal: FindLocal = (expression) => {
+    const value = values.get(expression.local)
+    return value === undefined ? findOther(expression) : value
+  }
+  /** Whether it is known which of the statements run. */
+  const run = (statements: readonly IrStatement[]): boolean =>
+    statements.every((statement) => {
+      if (statement.kind === 'setLocal') values.set(statement.local, evaluateConstant(statement.value, findLocal))
+      if (statement.kind !== 'if') return true
+      const condition = evaluateConstant(statement.condition, findLocal)
+      return condition !== null && run(condition !== 0 ? statement.whenTrue : statement.whenFalse)
+    })
+  return run(statements) ? evaluateConstant(expression, findLocal) : null
 }
 
 const noExpressions: ReadonlySet<IrExpression> = new Set()

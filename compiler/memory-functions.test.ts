@@ -104,7 +104,7 @@ describe('noise', () => {
 
   test('is never constant or fixed', () => {
     expect(check('const z = createZbuf(noise()); out[0] = z.read();')).toEqual([
-      'error 1:22 [noise()] A value for "createZbuf" has to be constant, so it cannot depend on inputs, params, zbufs, delays, timers, the sample rate or "let" variables',
+      'error 1:22 [noise()] A value for "createZbuf" has to be constant, so it cannot depend on inputs, params, zbufs, delays, timers, tables, the sample rate or "let" variables',
     ])
     expect(check('const d = createDelay(1 + noise() * 0); d.write(in[0]); out[0] = d.read(1);')[0]).toContain('has to be fixed')
     expect(check('const p = createParam(0, noise(), 0); out[0] = p;')[0]).toContain('constant')
@@ -224,10 +224,10 @@ describe('smooth', () => {
 
   test('has to have a time that is fixed', () => {
     expect(check('const t = createParam(1, 100, 10); out[0] = smooth(in[0], t);')).toEqual([
-      'error 1:59 [t] The time of "smooth" has to be fixed once the patch starts, so it cannot depend on inputs, params, zbufs, delays, timers or "let" variables',
+      'error 1:59 [t] The time of "smooth" has to be fixed once the patch starts, so it cannot depend on inputs, params, zbufs, delays, timers, tables or "let" variables',
     ])
     expect(check('fn f(x, t) { return smooth(x, t); } const t = createParam(1, 100, 10); out[0] = f(in[0], msToSamples(5)) + f(in[0], t);')).toEqual([
-      'error 1:108 [f(in[0], t)] This call does not fit "f". The time of "smooth" has to be fixed once the patch starts, so it cannot depend on inputs, params, zbufs, delays, timers or "let" variables',
+      'error 1:108 [f(in[0], t)] This call does not fit "f". The time of "smooth" has to be fixed once the patch starts, so it cannot depend on inputs, params, zbufs, delays, timers, tables or "let" variables',
     ])
     expect(check('out[0] = smooth(in[0], msToSamples(20)) + smooth(in[0], 5);')).toEqual([])
   })

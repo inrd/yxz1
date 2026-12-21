@@ -13,7 +13,7 @@ import type { Scope } from './values'
 export type BranchChecker = ReturnType<typeof createBranchChecker>
 
 /**
- * Creates what checks `if` and `else`. Each branch has variables, zbufs, delays and timers of its own.
+ * Creates what checks `if` and `else`. Each branch has variables, zbufs, delays, timers and tables of its own.
  * If the condition is known while compiling, only one side gets into the patch, as if it stood there
  * without the `if`.
  */

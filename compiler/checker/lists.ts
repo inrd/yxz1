@@ -13,6 +13,7 @@ const storeCreators = new Map<string, Store['kind']>([
   ['createZbuf', 'zbuf'],
   ['createDelay', 'delay'],
   ['createTimer', 'timer'],
+  ['createTable', 'table'],
 ])
 
 /** Creates what checks lists and their items. */

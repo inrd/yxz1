@@ -4,22 +4,26 @@ import type { Span } from '../diagnostics'
 import { choose, combine, createConstant, createUnary, type IrExpression, type Share } from '../ir'
 import { translateLerp } from '../language-functions'
 import { creators } from '../language-names'
-import type { Call, MethodCall } from '../syntax'
+import type { Call, Expression, MethodCall } from '../syntax'
 import { canFollow } from './branches'
 import type { CodeChecker, Place } from './context'
 import { describePath, getReadExample, writers } from './messages'
 import type { Reporter } from './reporter'
 import { undecided, type ValueTracker } from './value-tracker'
-import type { Delay, Store, StoreWrite, Timer, Zbuf } from './values'
+import { translateTableIndex, translateTableRead } from './tables'
+import type { Delay, Store, StoreWrite, Table, Timer, Zbuf } from './values'
+
+/** Those that take what they are given at the end of their block. */
+type MovingStore = Exclude<Store, Table>
 
 export type StoreChecker = ReturnType<typeof createStoreChecker>
 
-/** Creates what checks zbufs, delays and timers: how they are created, read and changed. */
+/** Creates what checks zbufs, delays, timers and tables: how they are read and changed, and how all but tables are created. */
 export function createStoreChecker(
   current: Place,
   { report, reportCreation, reportCreationValue, reportMismatch, reportRepetition }: Reporter,
-  { isUndecided, evaluateCreatorValue, shareValue, inherit }: ValueTracker,
-  { checkExpression }: CodeChecker,
+  { isUndecided, requireNumber, evaluateCreatorValue, shareValue, inherit }: ValueTracker,
+  { checkValue, checkExpression }: CodeChecker,
 ) {
   function createStore(name: string) {
     const { builder } = current
@@ -66,7 +70,7 @@ export function createStoreChecker(
     if (!fixed) {
       reportCreation(
         name,
-        `The maximum of a delay has to be fixed once the patch starts, so it cannot depend on inputs, params, zbufs, delays, timers or "let" variables${hint}`,
+        `The maximum of a delay has to be fixed once the patch starts, so it cannot depend on inputs, params, zbufs, delays, timers, tables or "let" variables${hint}`,
         span,
       )
       return null
@@ -103,43 +107,66 @@ export function createStoreChecker(
   /** A call of a method that is used as a value, which can only be `read`. Null if there was an error. */
   function checkStoreRead(store: Store, { receiver, method, args, span }: MethodCall): IrExpression | null {
     const path = describePath(receiver) ?? store.name
-    const count = store.kind === 'delay' ? 1 : 0
+    const count = store.kind === 'delay' || store.kind === 'table' ? 1 : 0
     if (method !== 'read') {
       report(`"${path}.${method}" gives no value, so it has to be a statement of its own`, span)
     } else if (args.length !== count) {
-      const expected = count === 1 ? 'one value, the time in samples' : 'no values'
+      const expected = count === 0 ? 'no values' : store.kind === 'table' ? 'one value, the position' : 'one value, the time in samples'
       report(`"${path}.read" takes ${expected}, as in "${getReadExample(store.kind, path)}"`, span)
     } else {
       store.isRead = true
       if (store.kind === 'zbuf') return createStateRead(store.state)
       if (store.kind === 'timer') return createStateRead(store.time)
       const time = checkExpression(args[0]!)
-      return time && translateDelayRead(store, time, shareValue)
+      if (!time) return null
+      if (store.kind === 'delay') return translateDelayRead(store, time, shareValue)
+      // Read at this point, because a later statement can change it in the same sample.
+      return current.builder.createLocal(translateTableRead(store, time, shareValue))
     }
     args.forEach(checkExpression)
     return null
   }
 
-  /** A call of a method as a statement, which can only be the one that changes the zbuf, delay or timer. */
+  /** A call of a method as a statement, which can only be the one that changes the zbuf, delay, timer or table. */
   function checkStoreStatement(store: Store, call: MethodCall): void {
     const { receiver, method, args, span } = call
     const path = describePath(receiver) ?? store.name
+    const count = store.kind === 'table' ? 2 : 1
     if (method === 'read') {
       report(`"${path}.read" has no effect as a statement, only as a value, as in "out[0] = ${getReadExample(store.kind, path)};"`, span)
-    } else if (args.length !== 1) {
+    } else if (args.length !== count) {
       const { expected, example } = writers[store.kind]
       report(`"${path}.${method}" takes ${expected}, as in "${path}.${method}(${example});"`, span)
     }
     const write: StoreWrite = { call, builder: current.builder, branch: current.branch, isLeftOut: current.isLeftOut }
-    if (method !== 'read' && args.length === 1) checkRepetition(store, write)
+    if (store.kind === 'table') {
+      store.writes.push(write)
+      if (method === 'read' || args.length !== count) return void args.forEach(checkExpression)
+      return checkTableWrite(store, path, args as [Expression, Expression])
+    }
+    if (method !== 'read' && args.length === count) checkRepetition(store, write)
     const [value] = args.map(checkExpression)
     store.writes.push(write)
     // A condition is not flushed, because tiny values hold as well.
     if (value) translateWrite(store, store.kind === 'timer' ? value : flush(value))
   }
 
+  /** Unlike the others, a table changes at once, and as often as it is written. */
+  function checkTableWrite(table: Table, path: string, [positionExpression, valueExpression]: [Expression, Expression]): void {
+    const position = checkExpression(positionExpression)
+    const value = checkValue(valueExpression)
+    if (value?.kind === 'list') {
+      const advice = `Write its items one after the other, as in "for (let i = 0; i < 4; i++) ${path}.write(i, list[i]);"`
+      return reportMismatch(`"${path}.write" takes a single number, not a list. ${advice}`, valueExpression.span)
+    }
+    const number = requireNumber(value, valueExpression)
+    if (!position || !number) return
+    const index = translateTableIndex(table, position, shareValue)
+    current.builder.block.body.push({ kind: 'writeTable', table: table.table, index, value: flush(number) })
+  }
+
   /** Reports a write if another one can happen in the same sample. */
-  function checkRepetition({ kind, name, list, writes }: Store, next: StoreWrite): void {
+  function checkRepetition({ kind, name, list, writes }: MovingStore, next: StoreWrite): void {
     const { span } = next.call
     const other = writes.find((write) => canBothHappen(write, next))
     if (!other) return
@@ -162,7 +189,7 @@ export function createStoreChecker(
   }
 
   /** Computes the value where the statement stands, because the variables in it can change later, but does not store it until the end. */
-  function translateWrite(store: Store, value: IrExpression): void {
+  function translateWrite(store: MovingStore, value: IrExpression): void {
     const { builder } = current
     // Otherwise, only one of the two gets into the patch.
     if (store.builder !== builder) return
@@ -177,7 +204,7 @@ export function createStoreChecker(
   }
 
   /** Adds what a store does at the end of its block, with the value that it was given. */
-  function updateStore(store: Store, written: IrExpression): void {
+  function updateStore(store: MovingStore, written: IrExpression): void {
     const { stateUpdates } = store.block
     switch (store.kind) {
       case 'zbuf':
@@ -206,7 +233,7 @@ function canBothHappen(write: StoreWrite, next: StoreWrite): boolean {
 }
 
 /** What a store is given if no branch writes it: a zbuf keeps its value, a delay gets silence, and the condition of a timer does not hold. */
-function getValueWithoutWrite(store: Store): IrExpression {
+function getValueWithoutWrite(store: MovingStore): IrExpression {
   return store.kind === 'zbuf' ? createStateRead(store.state) : createConstant(0)
 }
 

@@ -53,7 +53,7 @@ describe('a list', () => {
   })
 })
 
-const unknownIndex = 'The index of an item has to be known while compiling, so it cannot depend on inputs, params, zbufs, delays, timers, the sample rate or "let" variables'
+const unknownIndex = 'The index of an item has to be known while compiling, so it cannot depend on inputs, params, zbufs, delays, timers, tables, the sample rate or "let" variables'
 
 describe('errors', () => {
   test.each([

@@ -38,6 +38,8 @@ import {
   type Value,
 } from './values'
 
+export type CallChecker = ReturnType<typeof createCallChecker>
+
 /** Creates what checks calls, of functions as well as of methods. */
 export function createCallChecker(
   current: Place,
@@ -90,10 +92,10 @@ export function createCallChecker(
     return variable.content
   }
 
-  /** The zbuf, delay or timer whose method is called, or the member of an object. Null if there was an error. */
+  /** The zbuf, delay, timer or table whose method is called, or the member of an object. Null if there was an error. */
   function checkReceiver({ receiver, method, methodSpan }: MethodCall): Store | Value | null {
     const name = receiver.kind === 'reference' ? receiver.name : null
-    const noMethods = name === null ? 'Only a zbuf, a delay or a timer has methods' : `"${name}" is not a zbuf, a delay or a timer, so it has no methods`
+    const noMethods = name === null ? 'Only a zbuf, a delay, a timer or a table has methods' : `"${name}" is not a zbuf, a delay, a timer or a table, so it has no methods`
     if (receiver.kind === 'reference' && languageNames.has(receiver.name)) {
       report(noMethods, receiver.span)
       return null
@@ -176,7 +178,7 @@ export function createCallChecker(
     const { fixed } = languageFunction
     const timing = fixed && values[fixed.index]!
     if (timing && !isFixed(timing) && !isUndecided(timing)) {
-      const reason = 'so it cannot depend on inputs, params, zbufs, delays, timers or "let" variables'
+      const reason = 'so it cannot depend on inputs, params, zbufs, delays, timers, tables or "let" variables'
       reportInCall('does not fit', `${fixed.name} has to be fixed once the patch starts, ${reason}`, args[fixed.index]!.span)
       return null
     }

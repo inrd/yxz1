@@ -13,7 +13,7 @@ out[0] = in[0] * 0.5;
 
 <!-- search: semicolon, ;, = -->
 
-A statement gives a value to an output channel, to a [variable](#variables), to a [zbuf](#zbufs) or to a [delay](#delays), or a condition to a [timer](#timers). It ends with a semicolon, which is required. An [`if`](#running-only-one-side) decides whether other statements run, and a [loop](#loops) repeats them. Here are two statements:
+A statement gives a value to an output channel, to a [variable](#variables), to a [zbuf](#zbufs), to a [delay](#delays) or to a [table](#tables), or a condition to a [timer](#timers). It ends with a semicolon, which is required. An [`if`](#running-only-one-side) decides whether other statements run, and a [loop](#loops) repeats them. Here are two statements:
 
 ```c
 out[0] = in[0];
@@ -111,7 +111,7 @@ out[0] = quiet;
 
 Only the name is fixed, not the value: `quiet` is different for every sample. Use `const` for everything that is assigned once, so that a later statement cannot change it by mistake, and `let` for what is computed in several steps.
 
-Variables are computed anew for every sample and keep nothing from one sample to the next. To keep a value, write it to a [zbuf](#zbufs) or a [delay](#delays). To know how long ago something happened, use a [timer](#timers).
+Variables are computed anew for every sample and keep nothing from one sample to the next. To keep a value, write it to a [zbuf](#zbufs), a [delay](#delays) or a [table](#tables). To know how long ago something happened, use a [timer](#timers).
 
 ### Changing a value
 
@@ -416,7 +416,7 @@ While `isOn` is 0, `phase` keeps its value, and the sound goes on from there whe
 
 <!-- search: if, else, zbuf, delay, timer, pause, freeze, hold, reset -->
 
-What is created in a branch belongs to it, also in the [functions](#memory-of-a-function) that it calls. While the branch does not run, a [zbuf](#zbufs) keeps its value, a [delay](#delays) does not move on, a [timer](#timers) does not count, and [`noise` and `smooth`](#functions-with-memory) stand still. They all go on where they stopped. The same goes for a function in the condition of an `else if`, which is only computed if no condition before it holds.
+What is created in a branch belongs to it, also in the [functions](#memory-of-a-function) that it calls. While the branch does not run, a [zbuf](#zbufs) keeps its value, a [delay](#delays) does not move on, a [timer](#timers) does not count, a [table](#tables) keeps its items, and [`noise` and `smooth`](#functions-with-memory) stand still. They all go on where they stopped. The same goes for a function in the condition of an `else if`, which is only computed if no condition before it holds.
 
 What is created above the `if` goes on in every sample, whatever the branches do. They only decide what it is given:
 
@@ -432,7 +432,7 @@ if (abs(in[0]) > 0.5) held.write(in[0]);
 out[0] = held.read() * 0.2;
 ```
 
-As always, what is written arrives on the next sample. Only [one statement](reference.md#createzbuf) can write to a zbuf or a delay in the same sample, so each branch can have its own.
+As always, what is written arrives on the next sample. Only [one statement](reference.md#createzbuf) can write to a zbuf or a delay in the same sample, so each branch can have its own. A [table](#tables) is different in both ways: it changes at once, and can be written by any number of statements.
 
 ## Times
 
@@ -480,6 +480,8 @@ out[0] = (in[0] + echo.read(msToSamples(ms))) * 0.5;
 `write` takes effect at the end of the sample, as that of a [zbuf](#zbufs) does, so its place makes no difference here either. A time of 1 therefore gives the value of the previous sample, which makes such a delay the same as a zbuf.
 
 A delay can be read more than once, at different times, as in a [ping-pong echo](recipes.md#ping-pong-echo). For an [echo that repeats](recipes.md#echo), a part of what it gives is written to it again.
+
+What a delay holds moves on with every sample. For a recording that stays where it is, use a [table](#tables).
 
 ### Changing times
 
@@ -543,7 +545,7 @@ The result is the same as if the statements stood in the place of each call, dow
 
 <!-- search: state, instances, static -->
 
-Each call in the code has its own [zbufs](#zbufs), [delays](#delays), [timers](#timers) and [functions with memory](#functions-with-memory), and keeps them from one sample to the next. The two calls above are two filters that know nothing of each other. The same goes for calls within functions, so this one contains two filters, and the patch four:
+Each call in the code has its own [zbufs](#zbufs), [delays](#delays), [timers](#timers), [tables](#tables) and [functions with memory](#functions-with-memory), and keeps them from one sample to the next. The two calls above are two filters that know nothing of each other. The same goes for calls within functions, so this one contains two filters, and the patch four:
 
 ```c
 fn lowpass(x, cutoff) {
@@ -619,7 +621,7 @@ out[0] = saturate(in[0]);
 out[1] = saturate(in[1]);
 ```
 
-It cannot use `in`, `out`, or the `let` variables, zbufs, delays and timers of the patch. Whatever else it needs has to be passed in, and all that it does is to return a value. So a call shows everything that goes in and comes out.
+It cannot use `in`, `out`, or the `let` variables, zbufs, delays, timers and tables of the patch. Whatever else it needs has to be passed in, and all that it does is to return a value. So a call shows everything that goes in and comes out.
 
 The arguments and variables of a function exist only inside of it. They can have the same names as others in the patch, so a function can be copied from one patch to another. Inside, such a name stands for that of the function.
 
@@ -669,7 +671,7 @@ out[1] = in[0] * LEVELS.right.low + in[1] * LEVELS.right.high;
 - An object never changes. Its members keep the values that they had when it was created, and none can be added or assigned later. So it can only be declared with `const`, not with `let`.
 - It is not a number itself. To compute something or to assign an output, use its members.
 - A member can have any name except for `let`, `const`, `if`, `else`, `fn`, `return` and `for`, also one that is otherwise taken by the language, such as `min`.
-- A [zbuf](#zbufs), a [delay](#delays) or a [timer](#timers) cannot be a member, only a value that it reads.
+- A [zbuf](#zbufs), a [delay](#delays), a [timer](#timers) or a [table](#tables) cannot be a member, only a value that it reads.
 - Objects cost nothing while a patch plays. The compiler takes them apart, and the result is the same, down to the last digit, as with a variable for each member.
 
 Names in braces declare a variable for each member that is needed:
@@ -800,8 +802,8 @@ out[0] = sum / ratios.length * 0.3;
 `ratios.length` is the number of items, so the last one has the index `ratios.length - 1`.
 
 - An item can be any number, whether it is constant or different for every sample, a [symbol](#symbols), an [object](#objects), a [function](#functions-as-values) or another list. `shapes[0](x)` calls a function in a list, and `bands[1].low` reads a member of an object in one.
-- A [zbuf](#zbufs), a [delay](#delays) or a [timer](#timers) cannot be an item, only a value that it reads. Several zbufs or delays can be [created as a list](#lists-of-zbufs-and-delays) of their own kind, though.
-- The index has to be a [constant expression](#constant-expressions). It cannot come from a param or a signal, so a list is not a table to play from. An index that the list does not have is an error.
+- A [zbuf](#zbufs), a [delay](#delays), a [timer](#timers) or a [table](#tables) cannot be an item, only a value that it reads. Several zbufs or delays can be [created as a list](#lists-of-zbufs-and-delays) of their own kind, though.
+- The index has to be a [constant expression](#constant-expressions). It cannot come from a param or a signal, for which there are [tables](#tables). An index that the list does not have is an error.
 - Like an object, a list never changes: its items keep the values that they had when it was created, and none can be added, removed or assigned. It can only be declared with `const`, and costs nothing while a patch plays.
 - A list can be passed to a function and returned by one, and be an [option](#options) or a member of an object.
 - To do something with every item, go through the list with a [loop](#loops).
@@ -847,7 +849,7 @@ The compiler writes the body out, once for every pass. The result is the same as
 
 <!-- search: state, instances, series, parallel -->
 
-Each pass has its own [zbufs](#zbufs), [delays](#delays), [timers](#timers) and [functions with memory](#functions-with-memory), and keeps them from one sample to the next. They belong to the pass, whether they are created in the body or in a [function that it calls](#memory-of-a-function). That makes the filters in a [bank of resonators](recipes.md#bank-of-resonators) separate ones, side by side. When each pass goes on with the result of the one before it, they are in series instead, as in a [steep lowpass](recipes.md#steep-lowpass).
+Each pass has its own [zbufs](#zbufs), [delays](#delays), [timers](#timers), [tables](#tables) and [functions with memory](#functions-with-memory), and keeps them from one sample to the next. They belong to the pass, whether they are created in the body or in a [function that it calls](#memory-of-a-function). That makes the filters in a [bank of resonators](recipes.md#bank-of-resonators) separate ones, side by side. When each pass goes on with the result of the one before it, they are in series instead, as in a [steep lowpass](recipes.md#steep-lowpass).
 
 What is declared in the body exists only there, and anew in each pass. To carry a value from one pass to the next, declare it with `let` above the loop, like `sum` in the first example. A zbuf cannot do this, because what is written to it arrives on the next sample. One that stands above the loop can be read in every pass, but not written, because only [one statement](reference.md#createzbuf) can do that in a sample, and several passes count as several statements. With a [list of zbufs](#lists-of-zbufs-and-delays), every pass can write its own, and read those of the others.
 
@@ -937,6 +939,86 @@ The first loop adds up what all of them give, and the second one uses that sum f
 [`createZbufs`](reference.md#createzbufs) creates zbufs in the same way. It takes their number, or a list of their initial values. In a [chain of springs](recipes.md#chain-of-springs), every pass reads the zbufs of its neighbors.
 
 Each item is a zbuf or delay like any other, with [one statement](reference.md#createzbuf) that writes it in a sample. In a loop, `lines[i]` is another one in each pass, so a single statement there can write them all. As in other [lists](#lists), the index has to be a [constant expression](#constant-expressions).
+
+## Tables
+
+<!-- search: array, buffer, memory, looper, sampler, sequencer, wavetable, granular, record, lookup -->
+
+A table is a row of values that a patch can read and write at any position, while it plays. [`createTable`](reference.md#createtable) creates one, from a [list](#lists) of the values that it starts with:
+
+```c
+// Plays a melody of eight notes, four per second.
+const notes = createTable([57, 60, 64, 67, 69, 67, 64, 60]);
+const time = createZbuf();
+time.write(time.read() + hzToPhase(4));
+
+const phase = createZbuf();
+phase.write(fract(phase.read() + hzToPhase(noteToHz(notes.read(floor(time.read()))))));
+out[0] = sin(2 * pi * phase.read()) * 0.2;
+```
+
+`notes.read(0)` gives the first item, as the index 0 does for a list. Unlike there, the position does not have to be known while compiling. It can come from a param, a signal or a zbuf, as here.
+
+With a number instead of a list, a table has that many items, which are 0 at first. `write` takes a position and the value to store there:
+
+```c
+// Records the input for two seconds, and then goes on repeating it.
+const loop = createTable(secToSamples(2));
+const time = createZbuf();
+time.write(time.read() + 1);
+if (time.read() < loop.length) loop.write(time.read(), in[0]);
+out[0] = loop.read(time.read());
+```
+
+`loop.length` is the number of items.
+
+### Writing at once
+
+<!-- search: order, read, write, several, overwrite -->
+
+`write` takes effect immediately, as `=` does for a variable. A `read` further down in the code already gives the new value in the same sample, and one further up still the old one. So the order matters, unlike with a [zbuf](#zbufs) or a [delay](#delays).
+
+Any number of statements can write to the same table, also in [loops](#loops). If two of them write to the same position, the later one counts.
+
+What is written stays until something else is written there. It is not saved with the patch: the table [starts over](reference.md#createtable) with its first values when a changed patch is compiled.
+
+### Positions
+
+<!-- search: interpolation, wrap, clamp, ends, range, index, fraction, modulo -->
+
+A position can be any number:
+
+- Between two items, `read` blends them: `notes.read(1.5)` is the average of `notes.read(1)` and `notes.read(2)`. A recording can therefore be played at any speed without steps in the sound. To avoid the blend, round the position with [`floor`](reference.md#floor), as in the melody above.
+- `write` stores the value at the next whole number below, so `loop.write(1.5, x)` does the same as `loop.write(1, x)`.
+- Past the ends, a table goes round: after the last item comes the first one again. This is why the melody and the recording above repeat, although `time` goes on counting.
+
+For a curve, going round is wrong. With the [option](#options) `{ ends: 'clamp' }`, a table stops at its ends instead, so everything below 0 stands for the first item, and everything beyond the last item for that:
+
+```c
+// Bends the level of the input along a curve of five points.
+const shape = createTable([0, 0.5, 0.75, 0.9, 1], { ends: 'clamp' });
+out[0] = shape.read(abs(in[0]) * 4) * (in[0] < 0 ? -1 : 1) * 0.5;
+```
+
+### Computed tables
+
+<!-- search: wavetable, lookup table, fill, function, precompute -->
+
+After the number of items can follow a [function](#functions-as-values), which gives the value for each position. It is called once per item while the patch is compiled, so it takes no time later, however much it computes:
+
+```c
+// A tone with five harmonics.
+const wave = createTable(256, fn(i) {
+  let sum = 0;
+  for (let k = 1; k <= 5; k++) sum += sin(2 * pi * i * k / 256) / k;
+  return sum;
+});
+const phase = createZbuf();
+phase.write(fract(phase.read() + hzToPhase(220)));
+out[0] = wave.read(phase.read() * wave.length) * 0.15;
+```
+
+The number of items and all that the function uses have to be [constant](#constant-expressions). Its own `let` variables, as here, are fine.
 
 ## Functions as values
 
@@ -1073,10 +1155,10 @@ out[LEFT] = in[RIGHT];
 out[LEFT + 1] = in[RIGHT];
 ```
 
-Not constant are inputs, variables declared with `let`, [params](#params), what a [zbuf](#zbufs), a [delay](#delays) or a [timer](#timers) reads, [`samplerate`](reference.md#samplerate) and the [conversions](reference.md#time) with samples, which use it. Neither is a `const` that depends on an input, a param, a zbuf, a delay, a timer, `samplerate` or on a `let` variable, like `quiet` [above](#variables).
+Not constant are inputs, variables declared with `let`, [params](#params), what a [zbuf](#zbufs), a [delay](#delays), a [timer](#timers) or a [table](#tables) reads, [`samplerate`](reference.md#samplerate) and the [conversions](reference.md#time) with samples, which use it. Neither is a `const` that depends on an input, a param, a zbuf, a delay, a timer, a table, `samplerate` or on a `let` variable, like `quiet` [above](#variables).
 
 ### Fixed values
 
-The maximum of a [delay](#delays) does not have to be constant, only fixed once the patch starts. So it can also depend on [`samplerate`](reference.md#samplerate) and the [conversions](reference.md#time) with samples, directly or through a `const` that is computed from nothing else, like `step` in the [ping-pong echo](recipes.md#ping-pong-echo). Everything else that is not constant is not fixed either.
+The maximum of a [delay](#delays) and the number of items of a [table](#tables) do not have to be constant, only fixed once the patch starts. So they can also depend on [`samplerate`](reference.md#samplerate) and the [conversions](reference.md#time) with samples, directly or through a `const` that is computed from nothing else, like `step` in the [ping-pong echo](recipes.md#ping-pong-echo). Everything else that is not constant is not fixed either.
 
-The compiler does not know the sample rate, so it cannot tell whether such a maximum is too long. That shows when the patch [starts](app.md#errors-and-warnings).
+The compiler does not know the sample rate, so it cannot tell whether such a delay or table is too long. That shows when the patch [starts](app.md#errors-and-warnings).

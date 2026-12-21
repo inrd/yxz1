@@ -41,7 +41,7 @@ describe('a loop', () => {
     )
   })
 
-  test('has zbufs, delays, timers and variables of its own in every pass', () => {
+  test('has zbufs, delays, timers, tables and variables of its own in every pass', () => {
     const pass = (i: string) => `
       const z${i} = createZbuf(N);
       z${i}.write(z${i}.read() * 0.5 + in[0]);
@@ -183,7 +183,7 @@ describe('a loop', () => {
 })
 
 const unknownCount =
-  'How often a loop repeats has to be known while compiling, so it cannot depend on inputs, params, zbufs, delays, timers, the sample rate or "let" variables'
+  'How often a loop repeats has to be known while compiling, so it cannot depend on inputs, params, zbufs, delays, timers, tables, the sample rate or "let" variables'
 const ownZbuf = 'Create it inside of the loop, so that every pass has a zbuf of its own'
 
 describe('errors', () => {
