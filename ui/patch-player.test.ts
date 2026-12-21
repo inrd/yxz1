@@ -113,7 +113,7 @@ describe('a patch', () => {
 
   test('is tried again after it could not start', async () => {
     await play(gainCode)
-    player.handleStartError()
+    player.handleStartError('Too long')
     engine.take()
     await player.compile()
     expect(engine.take()).toHaveLength(1)
@@ -141,7 +141,7 @@ describe('the values of params', () => {
     const id = await play(gainCode)
     engine.take()
     patches.update(id, { code: gainCode, params: new Map([['gain', 0.25]]) })
-    expect(player.follow()).toBe(false)
+    expect(player.follow()).toBeNull()
     expect(engine.take()).toEqual(['set 0 to 0.25'])
   })
 })
@@ -150,16 +150,84 @@ test('only new code has to be compiled', async () => {
   const id = await play(gainCode)
   engine.take()
   patches.rename(id, 'Other')
-  expect(player.follow()).toBe(false)
+  expect(player.follow()).toBeNull()
   patches.update(id, { code: 'out[0] = 0;', params: new Map() })
-  expect(player.follow()).toBe(true)
+  expect(player.follow()).toBe('later')
 })
 
-test('a change to a lib is played', async () => {
-  const id = create(libs, 'Gain', 'export const gain = 0.5;')
-  await play("const { gain } = useLib('Gain'); out[0] = in[0] * gain;")
+describe('while a lib is edited', () => {
+  const code = "const { gain } = useLib('Gain'); out[0] = in[0] * gain;"
+  let lib: string
+
+  beforeEach(async () => {
+    lib = create(libs, 'Gain', 'export const gain = 0.5;')
+    await play(code)
+    engine.take()
+  })
+
+  test('plays each change', async () => {
+    writeLib(lib, 'export const gain = 0.25;')
+    await player.compile()
+    expect(engine.take()).toEqual(['swap [] or previous'])
+  })
+
+  test('plays on if the change makes no difference', async () => {
+    writeLib(lib, '// Half\nexport const gain = 1 / 2;\nexport const other = 3;')
+    await player.compile()
+    expect(engine.take()).toEqual([])
+  })
+
+  test('plays on without a restart when an error comes and goes', async () => {
+    for (const broken of ['export const gain = ;', 'export const other = 1;']) {
+      writeLib(lib, broken)
+      await player.compile()
+      expect(player.diagnostics).toHaveLength(1)
+      writeLib(lib, 'export const gain = 0.5;')
+      await player.compile()
+      expect(player.diagnostics).toEqual([])
+    }
+    expect(engine.take()).toEqual([])
+  })
+})
+
+test('a patch that plays goes on when it is opened again', async () => {
+  const id = await play(gainCode)
+  player.setParam(player.params[0]!, 0.75)
   engine.take()
-  writeLib(id, 'export const gain = 0.25;')
+  player.open(id)
   await player.compile()
-  expect(engine.take()).toEqual(['swap [] or previous'])
+  expect(engine.take()).toEqual([])
+  expect(player.paramValues).toEqual(new Map([['gain', 0.75]]))
+})
+
+test('a deleted patch stops, and plays again when it is back', async () => {
+  const id = await play(gainCode, [['gain', 0.25]])
+  const patch = patches.get(id)!
+  engine.take()
+  patches.remove(id)
+  expect(player.follow()).toBeNull()
+  await player.compile()
+  expect(engine.take()).toEqual(['silence'])
+  expect(player.name).toBeUndefined()
+  expect(player.params).toEqual([])
+  patches.restore(patch)
+  expect(player.follow()).toBe('now')
+  await player.compile()
+  expect(engine.take()).toEqual(['swap [[0,0.25]] or silence'])
+})
+
+test('a patch that is deleted while it compiles does not play', async () => {
+  const id = create(patches, 'Patch', gainCode)
+  player.open(id)
+  const compiled = player.compile()
+  patches.remove(id)
+  player.follow()
+  await compiled
+  expect(engine.take()).toEqual(['silence'])
+})
+
+test('nothing plays if the patch to open is gone', async () => {
+  player.open('gone')
+  await player.compile()
+  expect(engine.take()).toEqual(['silence'])
 })

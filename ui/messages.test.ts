@@ -1,0 +1,43 @@
+import { expect, test } from 'bun:test'
+import { compile, diagnoseLib } from '../compiler/compile'
+import { describeLib, describePatch, type CheckedCode, type CheckedPatch } from './messages'
+
+const checkLib = (source: string): CheckedCode => ({ source, diagnostics: diagnoseLib(source) })
+const checkPatch = (source: string, lib = ''): CheckedPatch => ({
+  name: 'Bass',
+  source,
+  diagnostics: compile(source, new Map([['Gain', lib]])).diagnostics,
+  startError: null,
+})
+
+const goodLib = 'export const gain = 0.5;'
+const user = "const { gain } = useLib('Gain');\nout[0] = in[0] * gain;"
+
+test('a patch has a summary, or its errors', () => {
+  expect(describePatch(checkPatch('out[0] = 0;'))).toEqual({ text: 'Compiled', severity: null })
+  expect(describePatch(checkPatch('out[0] = 0;\nconst a = 1;')).text).toMatch(/^Compiled\nWarning in line 2, column 7: /)
+  expect(describePatch(checkPatch('out[0] = a;')).text).toMatch(/^Error in line 1, column 10: /)
+  expect(describePatch({ ...checkPatch('out[0] = 0;'), startError: 'Too long' })).toEqual({ text: 'Error: Too long', severity: 'error' })
+})
+
+test('a lib that works does not mention the patch', () => {
+  expect(describeLib(checkLib(goodLib), checkPatch(user, goodLib))).toEqual({ text: 'No errors', severity: null })
+  expect(describeLib(checkLib(goodLib), { name: undefined, source: '', diagnostics: [], startError: null }).text).toBe('No errors')
+})
+
+test('the errors of a lib hide those that they cause in the patch', () => {
+  const broken = 'export const gain = ;'
+  const { text, severity } = describeLib(checkLib(broken), checkPatch(user, broken))
+  expect(text).toMatch(/^Error in line 1, column 21: .*$/)
+  expect(severity).toBe('error')
+})
+
+test('the errors of the patch name it', () => {
+  const lib = 'export const other = 1;'
+  const [summary, ...errors] = describeLib(checkLib(lib), checkPatch(user, lib)).text.split('\n')
+  expect(summary).toBe('No errors in the lib, but the patch "Bass" does not work with it:')
+  expect(errors).toHaveLength(1)
+  expect(errors[0]).toStartWith('Error in "Bass", line 1, column 9: ')
+  const patch = { ...checkPatch(user, goodLib), startError: 'Too long' }
+  expect(describeLib(checkLib(goodLib), patch)).toEqual({ text: `${summary}\nError in "Bass": Too long`, severity: 'error' })
+})

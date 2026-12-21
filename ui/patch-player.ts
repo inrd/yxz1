@@ -14,11 +14,16 @@ export interface PatchPlayerOptions {
   onParams: () => void
 }
 
-/** The patch that plays, with the values of its params. It always compiles the code that the library has. */
+/**
+ * The patch that plays, with the values of its params. It is the one in the editor, or while a lib
+ * is there, the last one that was. It always compiles the code that the library has.
+ */
 export class PatchPlayer {
   /** What the last compilation had to say about the code. */
   source = ''
   diagnostics: readonly Diagnostic[] = []
+  /** Why the engine could not start that version, or null. */
+  startError: string | null = null
   /** Those of the last version that compiled. */
   params: readonly ParamInfo[] = []
 
@@ -40,6 +45,11 @@ export class PatchPlayer {
 
   constructor(private readonly options: PatchPlayerOptions) {}
 
+  /** The name of the patch. Undefined if there is none, as after it was deleted. */
+  get name(): string | undefined {
+    return this.saved?.name
+  }
+
   get paramValues(): ParamValuesByName {
     return this.values
   }
@@ -51,22 +61,14 @@ export class PatchPlayer {
     if (!this.isOpening) this.play('silence')
   }
 
-  /** Takes a patch of the library, with the values that its params had. It plays once it is compiled. */
+  /**
+   * Takes a patch of the library, with the values that its params had. It plays once it is compiled.
+   * The one that already plays just goes on.
+   */
   open(id: string): void {
+    if (id === this.id && this.saved) return
     this.id = id
-    this.saved = this.options.patches.get(id)
-    this.values = new Map(this.saved?.params)
-    this.isOpening = true
-    this.isChanged = false
-    this.dropResults()
-  }
-
-  /** Nothing plays until the next patch is opened. */
-  close(): void {
-    this.id = ''
-    this.saved = undefined
-    this.dropResults()
-    this.silence()
+    this.load()
   }
 
   /**
@@ -79,6 +81,7 @@ export class PatchPlayer {
     this.source = this.saved.code
     const { patch: compiled, diagnostics } = compile(this.source, this.options.getLibs())
     this.diagnostics = diagnostics
+    this.startError = null
     if (!compiled) {
       if (this.isOpening) this.silence()
       return
@@ -103,18 +106,30 @@ export class PatchPlayer {
   }
 
   /** The engine could not start the patch that it got last. Compiling the same code again tries again. */
-  handleStartError(): void {
+  handleStartError(message: string): void {
+    this.startError = message
     this.latest = undefined
   }
 
-  /** Takes over what changed in the library. Returns whether the patch has to be compiled for that. */
-  follow(): boolean {
+  /**
+   * Takes over what changed in the library. If the patch was deleted, nothing plays until it is back
+   * or another one is opened. Returns whether it has to be compiled, and how soon.
+   */
+  follow(): 'now' | 'later' | null {
     const before = this.saved
     const saved = this.options.patches.get(this.id)
-    if (!saved || !before) return false
+    if (!before) {
+      if (!saved) return null
+      this.load()
+      return 'now'
+    }
+    if (!saved) {
+      this.load()
+      return null
+    }
     this.saved = saved
     // Not after a new name.
-    if (saved.code === before.code && saved.params === before.params) return false
+    if (saved.code === before.code && saved.params === before.params) return null
     this.isChanged = false
     this.values = new Map(saved.params)
     if (!this.isOpening) {
@@ -123,7 +138,7 @@ export class PatchPlayer {
       this.sendParams()
       this.options.onParams()
     }
-    return saved.code !== before.code
+    return saved.code === before.code ? null : 'later'
   }
 
   saveCode(code: string): void {
@@ -166,12 +181,19 @@ export class PatchPlayer {
     for (const [id, value] of this.listSettings()) this.engine?.setParam(id, value)
   }
 
-  /** Whatever was still compiling is from the patch before. */
-  private dropResults(): void {
+  /** Starts over with what the library has. If the patch is not there, nothing plays. */
+  private load(): void {
+    this.saved = this.options.patches.get(this.id)
+    this.values = new Map(this.saved?.params)
+    this.isOpening = true
+    this.isChanged = false
+    // Whatever was still compiling is from the patch before.
     this.compilations++
     this.latest = undefined
     this.source = ''
     this.diagnostics = []
+    this.startError = null
+    if (!this.saved) this.silence()
   }
 
   private silence(): void {

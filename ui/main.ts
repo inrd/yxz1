@@ -1,5 +1,4 @@
 import { diagnoseLib } from '../compiler/compile'
-import { hasErrors, positionAt, type Diagnostic } from '../compiler/diagnostics'
 import { Engine } from '../engine/engine'
 import type { OutputStatus } from '../engine/guard'
 import type { TestSourceSettings } from '../engine/test-source'
@@ -9,6 +8,7 @@ import { createEditor } from './editor'
 import { initialCode } from './initial-code'
 import { setUpKnob } from './knob'
 import { createLevelStrip } from './level-strip'
+import { describeLib, describePatch, type CheckedCode } from './messages'
 import { createOscilloscope } from './oscilloscope'
 import { showParamControls } from './param-controls'
 import { libKind, PatchLibrary } from './patch-library'
@@ -95,7 +95,7 @@ async function main(): Promise<void> {
   ])
   const patches = new PatchLibrary(getStorage())
   const libs = new PatchLibrary(getStorage(), libKind)
-  /** Has the patch or the lib in the editor. */
+  /** Has the patch or the lib in the editor. While that is a lib, the patch from before goes on in the player. */
   let currentLibrary = patches
   let currentId = ''
   const getLibs = () => new Map(libs.list().map(({ name, code }) => [name, code]))
@@ -106,9 +106,9 @@ async function main(): Promise<void> {
     getCurrentId: () => currentId,
     onOpen: open,
     onChange(library) {
-      showPatches()
       if (library === libs) followLibs()
       else followPatch()
+      showPatches()
     },
     onLastLibDeleted: openSomePatch,
   })
@@ -127,6 +127,8 @@ async function main(): Promise<void> {
   let engine: Engine | undefined
   let playing = false
   let compileTimer: ReturnType<typeof setTimeout> | undefined
+  /** What was wrong with the lib in the editor when it was last checked. */
+  let libCheck: CheckedCode = { source: '', diagnostics: [] }
   let dropoutTimer: ReturnType<typeof setInterval> | undefined
 
   function showPatches(): void {
@@ -151,19 +153,29 @@ async function main(): Promise<void> {
 
   /**
    * Puts a patch into the editor and plays it, with the values that its params had. Resolves when it
-   * has compiled. While a lib is open, nothing plays.
+   * has compiled. A lib only goes into the editor, and the patch from before plays on.
    */
-  function open(library: PatchLibrary, id: string): Promise<void> {
+  async function open(library: PatchLibrary, id: string): Promise<void> {
     const { code } = library.get(id)!
     const isLib = library === libs
     currentLibrary = library
     currentId = id
     if (!isLib) saveForTab('currentPatch', id)
     saveForTab('currentLib', isLib ? id : '')
-    if (isLib) player.close()
-    else player.open(id)
+    if (!isLib) player.open(id)
     editor.open(id, code, isLib)
     showPatches()
+    if (!isLib) return compileCode().catch(showError)
+    checkLib()
+    showMessages()
+    // For what was just typed in the patch, or if the lib is new and has a name that the patch uses.
+    compileLater()
+  }
+
+  /** Opens a lib when the page starts, and plays the last patch of this tab. */
+  function startWithLib(id: string): Promise<void> {
+    player.open(loadForTab('currentPatch') ?? '')
+    open(libs, id)
     return compileCode().catch(showError)
   }
 
@@ -177,44 +189,44 @@ async function main(): Promise<void> {
   function followStorage(key: string | null): void {
     const before = currentLibrary.get(currentId)!
     patches.refresh(key)
-    if (libs.refresh(key)) followLibs()
+    const haveLibsChanged = libs.refresh(key)
     const current = currentLibrary.get(currentId)
-    if (!current) {
-      const neighbor = currentLibrary.findNeighbor(before)
-      if (neighbor) open(currentLibrary, neighbor.id)
-      else openSomePatch()
-      return
-    }
-    showPatches()
-    followPatch()
-    if (current === before || current.code === editor.code) return
-    editor.follow(current.code)
-    compileLater()
+    if (current && current !== before && current.code !== editor.code) editor.follow(current.code)
+    // If it was in the editor and is gone, another one takes its place.
+    if (current || currentLibrary === libs) followPatch()
+    if (haveLibsChanged) followLibs()
+    if (current) return showPatches()
+    const neighbor = currentLibrary.findNeighbor(before)
+    if (neighbor) open(currentLibrary, neighbor.id)
+    else openSomePatch()
   }
 
-  /** The patch that plays may have changed in the library. */
+  /** The patch that plays may have changed in the library, or be gone or back. */
   function followPatch(): void {
-    if (player.follow()) compileLater()
+    const urgency = player.follow()
+    if (urgency === 'later') compileLater()
+    // As when a patch is opened.
+    else if (urgency === 'now') compileCode().catch(showError)
+    // They can name the patch.
+    else showMessages()
   }
 
-  /** Libs changed, and the open patch may use them. */
+  /** Libs changed, and the patch that plays may use them. */
   function followLibs(): void {
-    if (currentLibrary === libs) return
     editor.checkAgain()
     compileLater()
   }
 
   /** The patch compiled, but it cannot start at this sample rate, so the previous version keeps playing if there is one. */
   function showPatchError(message: string): void {
-    player.handleStartError()
-    messages.textContent = `Error: ${message}`
-    messages.className = 'error'
+    player.handleStartError(message)
+    showMessages()
   }
 
   function showParams(): void {
     const { params, paramValues } = player
     resetParamsButton.disabled = params.length === 0
-    const emptyNote = currentLibrary === libs ? 'A lib has no params' : 'This patch has no params'
+    const emptyNote = player.name === undefined ? 'No patch is playing' : 'This patch has no params'
     showParamControls(paramControls, params, paramValues, emptyNote, (param, value) => {
       player.setParam(param, value)
       showStorageStatus()
@@ -226,24 +238,24 @@ async function main(): Promise<void> {
     showStorageStatus()
   }
 
-  /** Lists errors and warnings below the code, after a summary if there are no errors. */
-  function showDiagnostics(source: string, diagnostics: readonly Diagnostic[], summary: string): void {
-    const lines = diagnostics.map(({ severity, message, span }) => {
-      const { line, column } = positionAt(source, span.start)
-      return `${severity === 'error' ? 'Error' : 'Warning'} in line ${line}, column ${column}: ${message}`
-    })
-    const isWrong = hasErrors(diagnostics)
-    if (!isWrong) lines.unshift(summary)
-    messages.textContent = lines.join('\n')
-    messages.className = isWrong ? 'error' : diagnostics.length > 0 ? 'warning' : ''
+  /** Lists what was found in the code that was compiled last, below the code. */
+  function showMessages(): void {
+    const { text, severity } = currentLibrary === libs ? describeLib(libCheck, player) : describePatch(player)
+    // Screen readers may announce even the same text again.
+    if (messages.textContent !== text) messages.textContent = text
+    messages.className = severity ?? ''
   }
 
-  /** Compiles what is in the editor, and plays it if it is a patch. A lib is only checked. */
+  function checkLib(): void {
+    libCheck = { source: editor.code, diagnostics: diagnoseLib(editor.code) }
+  }
+
+  /** Compiles and plays the patch in the editor, or checks the lib there and plays the last patch with it. */
   async function compileCode(): Promise<void> {
     clearTimeout(compileTimer)
-    if (currentLibrary === libs) return showDiagnostics(editor.code, diagnoseLib(editor.code), 'No errors')
+    if (currentLibrary === libs) checkLib()
     const compiled = player.compile()
-    showDiagnostics(player.source, player.diagnostics, 'Compiled')
+    showMessages()
     await compiled
     // The values of the params may have been saved.
     showStorageStatus()
@@ -356,7 +368,7 @@ async function main(): Promise<void> {
     if (patches.hasUnsaved || libs.hasUnsaved) event.preventDefault()
   })
   const lib = libs.get(loadForTab('currentLib'))
-  await (lib ? open(libs, lib.id) : openSomePatch())
+  await (lib ? startWithLib(lib.id) : openSomePatch())
   patchPanel.showCurrent()
   dspButton.disabled = false
   compileButton.disabled = false
