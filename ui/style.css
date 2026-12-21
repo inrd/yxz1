@@ -756,6 +756,12 @@ input[type='checkbox'] {
   grid-template: 16px var(--control-height) / auto minmax(0, 1fr);
   gap: 4px 8px;
   width: 132px;
+  font-family: var(--code-font);
+}
+
+/* The letters of this font stand higher in their line. */
+.control > :is(label, .name, input, output, select) {
+  padding-top: 2px;
 }
 
 #test-source .control {
@@ -775,7 +781,7 @@ input[type='checkbox'] {
 .control > select {
   grid-column: 1 / -1;
   /* It adds some of its own. */
-  padding: 0 4px 0 2px;
+  padding: 2px 4px 0 2px;
   text-overflow: ellipsis;
 }
 
