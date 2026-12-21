@@ -10,6 +10,7 @@ import {
 } from '@codemirror/autocomplete'
 import type { Extension } from '@codemirror/state'
 import { keymap, type EditorView } from '@codemirror/view'
+import type { Libs } from '../compiler/compile'
 import type { DocName } from './doc-index'
 import { createNameDescription, createUsages } from './name-description'
 import { findSuggestions, type Suggestion } from './suggestions'
@@ -19,13 +20,14 @@ const minLength = 2
 
 /**
  * Suggests names while typing. None is selected at first, so that Enter still starts a new line. Tab
- * takes the first one, and only moves the focus while there is no list. `isLib` tells whether the
- * code is that of a lib at the moment.
+ * takes the first one, and only moves the focus while there is no list. The entries are all names in
+ * the docs. `getLibs` gives the libs that a patch can use at the moment, and `isLib` tells whether the
+ * code is that of a lib.
  */
-export function completion(languageEntries: readonly DocName[], isLib: () => boolean): Extension {
+export function completion(entries: readonly DocName[], getLibs: () => Libs, isLib: () => boolean): Extension {
   return [
     autocompletion({
-      override: [(context) => complete(context, languageEntries, isLib())],
+      override: [(context) => complete(context, entries, getLibs(), isLib())],
       selectOnOpen: false,
       filterStrict: true,
       icons: false,
@@ -35,37 +37,39 @@ export function completion(languageEntries: readonly DocName[], isLib: () => boo
   ]
 }
 
-function complete({ state, pos, explicit }: CompletionContext, languageEntries: readonly DocName[], isLib: boolean): CompletionResult | null {
-  const suggestions = findSuggestions(state.doc.toString(), pos, languageEntries, isLib)
+function complete({ state, pos, explicit }: CompletionContext, entries: readonly DocName[], libs: Libs, isLib: boolean): CompletionResult | null {
+  const suggestions = findSuggestions(state.doc.toString(), pos, entries, libs, isLib)
   if (!suggestions) return null
-  const { start, typed, isAfterDot, items } = suggestions
-  if (!explicit && !isAfterDot && typed.length < minLength) return null
+  const { start, typed, isShort, items } = suggestions
+  if (!explicit && !isShort && typed.length < minLength) return null
   const lowerCase = (text: string) => text.toLowerCase()
   // A name that is complete needs no list, unless it is the start of others.
   const isUseful = (text: string) => items.some(({ name }) => name !== text && lowerCase(name).startsWith(lowerCase(text)))
   if (!isUseful(typed)) return null
   return {
     from: start,
-    options: items.map((item) => createCompletion(item, isAfterDot)),
+    options: items.map(createCompletion),
     validFor: (text) => /^\w*$/.test(text) && isUseful(text),
   }
 }
 
-function createCompletion({ name, detail, entry }: Suggestion, isAfterDot: boolean): Completion {
+function createCompletion({ name, detail, entry }: Suggestion): Completion {
+  // A method has the entry of what it belongs to, and what a lib exports is not described in the list.
+  const isDescribed = detail === entry?.description
   return {
     label: name,
     detail,
-    info: () => (entry ? createInfo(entry, isAfterDot) : null),
+    info: () => (entry ? createInfo(entry, isDescribed) : null),
     // For its color.
-    type: !entry || isAfterDot ? 'own' : entry.kind === 'keyword' ? 'keyword' : 'language',
+    type: !isDescribed ? 'own' : entry!.kind === 'keyword' ? 'keyword' : 'language',
     // Those of the patch come first, and the methods of a delay before its length.
-    boost: !entry ? 1 : isAfterDot && name === 'length' ? -1 : 0,
+    boost: !isDescribed && !(entry && name === 'length') ? 1 : 0,
   }
 }
 
-/** What stands next to the selected name. The list has its description already, but not that of what a method belongs to. */
-function createInfo(entry: DocName, isMethod: boolean): HTMLElement | null {
-  if (isMethod) return createNameDescription(entry)
+/** What stands next to the selected name, without the description if the list has it already. */
+function createInfo(entry: DocName, isDescribed: boolean): HTMLElement | null {
+  if (!isDescribed) return createNameDescription(entry)
   return entry.usages.length > 0 ? createUsages(entry.usages) : null
 }
 

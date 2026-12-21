@@ -1,6 +1,6 @@
 import { findArgumentNames, getDeclarations } from '../compiler/checker/declarations'
 import { writers } from '../compiler/checker/messages'
-import type { Argument, Branch, Expression, FunctionNode, IfStatement, Loop, Program, Statement } from '../compiler/syntax'
+import type { Argument, Branch, Expression, FunctionNode, IfStatement, Loop, MemberDeclaration, Program, Statement } from '../compiler/syntax'
 
 /** A zbuf, a delay, a timer or a table. */
 export type StoreKind = keyof typeof writers
@@ -11,15 +11,20 @@ export type StoreListKind = 'zbufs' | 'delays'
 /** A table that only its sliders write is a `param table`. */
 export type VisibleKind = 'let' | 'const' | 'param' | 'param table' | StoreKind | StoreListKind | 'function' | 'argument' | 'counter'
 
-/** A name that the patch declares. */
+/** A name that the patch declares, or that something in it has as a member. */
 export interface VisibleName {
   name: string
   kind: VisibleKind
   /** What its declaration gives it, or for an item of a list of zbufs or delays what created the list. Null if that is unknown, as for an argument. */
   value: Expression | FunctionNode | null
-  /** Where this value is computed. */
-  scope: Scope
+  /** Where this value is computed. Null if that is not known, as for what a function returns. */
+  scope: Scope | null
+  /** The lib that exports it. Null for anything else. */
+  lib: string | null
 }
+
+/** Finds what a lib exports by the name of the lib. Empty if there is none. */
+export type FindExports = (lib: string) => readonly VisibleName[]
 
 /** What contains a point of the code. */
 export interface Scope {
@@ -29,6 +34,8 @@ export interface Scope {
   names: Map<string, VisibleName>
   /** The statement right before the point, if there is one in this scope. */
   previous: Statement | null
+  /** The same in all scopes of a patch. */
+  findExports: FindExports
 }
 
 const createdKinds = new Map<string, VisibleKind>([
@@ -45,8 +52,8 @@ const createdKinds = new Map<string, VisibleKind>([
 const itemKinds: Record<StoreListKind, StoreKind> = { zbufs: 'zbuf', delays: 'delay' }
 
 /** Finds the innermost scope around an offset, with what is declared before it. The program has to end there. */
-export function findScope({ statements }: Program, offset: number): Scope {
-  return enter(statements, createScope(null, null), offset)
+export function findScope({ statements }: Program, offset: number, findExports: FindExports = () => []): Scope {
+  return enter(statements, { parent: null, body: null, names: new Map(), previous: null, findExports }, offset)
 }
 
 /** Whether the point can go on with `else`. That may belong to an `if` that ends the statement before it, such as a loop without braces. */
@@ -99,35 +106,35 @@ export function findItem({ kind, value }: VisibleName): { kind: StoreKind; value
   return isStoreList(kind) ? { kind: itemKinds[kind], value } : undefined
 }
 
-/** The names of the members that a path like `object.member` has. Empty if it is no object, or if that cannot be told. */
-export function listMembers(scope: Scope, [first, ...path]: readonly string[]): string[] {
-  const start = listVisibleNames(scope).find(({ name }) => name === first)
-  let members = start?.value && findMembers(start.value, start.scope)
-  for (const name of path) {
-    const value = members?.values.get(name)
-    members = value && findMembers(value, members!.scope)
+/** The members that a path like `object.member` has. Empty if it is no object, or if that cannot be told. */
+export function listMembers(scope: Scope, [first, ...path]: readonly string[]): VisibleName[] {
+  let owner = listVisibleNames(scope).find(({ name }) => name === first)
+  for (const name of path) owner = owner?.value ? findMembers(owner.value, owner.scope)?.get(name) : undefined
+  const members = owner?.value && findMembers(owner.value, owner.scope)
+  return members ? Array.from(members.values()) : []
+}
+
+/**
+ * Only for what is an object as it is written, for calls of functions that return one like that, and
+ * for libs. The scope is where the value is computed.
+ */
+export function findMembers(value: Expression | FunctionNode, scope: Scope | null): ReadonlyMap<string, VisibleName> | null {
+  if (value.kind === 'object') {
+    return new Map(value.members.map(({ name, value }) => [name, { name, kind: findKind(value, 'const'), value, scope, lib: null }]))
   }
-  return members ? Array.from(members.values.keys()) : []
-}
-
-interface Members {
-  values: ReadonlyMap<string, Expression>
-  /** Where the values are computed. Null if that is not known here, as for what a function returns. */
-  scope: Scope | null
-}
-
-/** Only for what is an object as it is written, and for calls of functions that return one like that. */
-function findMembers(value: Expression | FunctionNode, scope: Scope | null): Members | null {
-  if (value.kind === 'object') return { values: new Map(value.members.map(({ name, value }) => [name, value])), scope }
   if (value.kind !== 'call' || !scope) return null
+  if (value.name === 'useLib') {
+    const [lib] = value.args
+    return lib?.kind === 'symbol' ? new Map(scope.findExports(lib.name).map((name) => [name.name, name])) : null
+  }
   const callee = listVisibleNames(scope).find(({ name }) => name === value.name)?.value
   if (callee?.kind !== 'function' && callee?.kind !== 'functionExpression') return null
   const last = callee.body.statements.at(-1)
   return last?.kind === 'return' && last.value?.kind === 'object' ? findMembers(last.value, null) : null
 }
 
-function createScope(parent: Scope | null, body: Scope['body']): Scope {
-  return { parent, body, names: new Map(), previous: null }
+function createScope(parent: Scope, body: Scope['body']): Scope {
+  return { parent, body, names: new Map(), previous: null, findExports: parent.findExports }
 }
 
 function enter(statements: readonly Statement[], scope: Scope, offset: number): Scope {
@@ -195,9 +202,15 @@ function declare(statement: Statement, scope: Scope): void {
         add(scope, name, findKind(statement.value, statement.keyword), statement.value)
         break
       case 'memberDeclaration':
-        add(scope, name, statement.keyword, null)
+        declareMember(name, statement, scope)
     }
   }
+}
+
+function declareMember(name: string, { keyword, value }: MemberDeclaration, scope: Scope): void {
+  const member = findMembers(value, scope)?.get(name)
+  if (!member) add(scope, name, keyword, null)
+  else scope.names.set(name, member.kind === 'const' ? { ...member, kind: keyword } : member)
 }
 
 function findKind(value: Expression, keyword: 'let' | 'const'): VisibleKind {
@@ -206,7 +219,7 @@ function findKind(value: Expression, keyword: 'let' | 'const'): VisibleKind {
 }
 
 function add(scope: Scope, name: string, kind: VisibleKind, value: VisibleName['value']): void {
-  scope.names.set(name, { name, kind, value, scope })
+  scope.names.set(name, { name, kind, value, scope, lib: null })
 }
 
 function isFunction(node: object): node is FunctionNode {

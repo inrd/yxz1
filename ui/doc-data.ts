@@ -8,5 +8,5 @@ import { createDocIndex, listLanguageNames } from './doc-index'
 /** The index of the docs, for its own page. */
 export const docIndex = createDocIndex(referenceHeadings, libHeadings, [languageHeadings, recipeHeadings, appHeadings])
 
-/** What the editor suggests and describes. */
+/** What the editor describes. It suggests what the libs export too. */
 export const languageEntries = listLanguageNames(docIndex)

@@ -4,7 +4,7 @@ import { linter, lintKeymap } from '@codemirror/lint'
 import { EditorState, StateEffect, Transaction } from '@codemirror/state'
 import { EditorView, keymap, lineNumbers, tooltips } from '@codemirror/view'
 import type { Libs } from '../compiler/compile'
-import { languageEntries } from './doc-data'
+import { docIndex, languageEntries } from './doc-data'
 import { docLinks } from './doc-links'
 import { findDocumentedName } from './doc-lookup'
 import { completion } from './editor-completion'
@@ -152,7 +152,7 @@ export function createEditor(
     }),
     EditorView.contentAttributes.of({ 'aria-labelledby': labelId }),
     docLinks(onOpenDocs),
-    completion(languageEntries, () => isLib),
+    completion(docIndex.names, getLibs, () => isLib),
     nameHover(languageEntries),
     keymap.of([
       // First, because the default keymap uses Mod-Enter too.

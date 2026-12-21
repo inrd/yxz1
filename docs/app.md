@@ -135,13 +135,13 @@ What helps is a patch with less to compute for each sample. Functions such as [`
 
 <!-- search: autocomplete, completion, popup, Ctrl+Space, Tab, Enter -->
 
-While you type a name, a list below it suggests those that start the same and can stand there: names of the language, and what the patch declares above. It opens from the second letter on, and right after the dot of a [zbuf](language.md#zbufs), a [delay](language.md#delays), a [timer](language.md#timers), a [table](language.md#tables), an [object](language.md#objects), an item of a [list of zbufs or delays](language.md#lists-of-zbufs-and-delays), or an argument that can be [one of these](language.md#memory-as-an-argument). Ctrl+Space opens it anywhere.
+While you type a name, a list below it suggests those that start the same and can stand there: names of the language, what the patch declares above, and what a [lib](language.md#libs) exports. It opens from the second letter on, and right after the dot of a lib, a [zbuf](language.md#zbufs), a [delay](language.md#delays), a [timer](language.md#timers), a [table](language.md#tables), an [object](language.md#objects), an item of a [list of zbufs or delays](language.md#lists-of-zbufs-and-delays), or an argument that can be [one of these](language.md#memory-as-an-argument). Ctrl+Space opens it anywhere.
 
 - Tab takes the first name. While there is no list, it moves on to the next control as usual.
 - The up and down arrow keys select a name, which also shows how it is written, and then Enter takes it. Without a selection, Enter starts a new line.
 - A click or a tap takes a name too, and Escape closes the list.
 
-Where a new name is declared, nothing is suggested. The members of an object are only known if it is written in braces, or comes from a function that returns one like that.
+Where a new name is declared, nothing is suggested, except between the braces of a declaration like `const { sine } = useLib('std_osc');`. Once the part behind the braces is written, the list opens right away there, with the names that are still missing. The members of an object are only known if it is written in braces, or comes from a function that returns one like that.
 
 ## Looking up a name
 

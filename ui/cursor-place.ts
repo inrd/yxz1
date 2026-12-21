@@ -10,10 +10,22 @@ import { tokenPattern, type Token } from '../compiler/lexer'
  * - `object value`: a value whose members a declaration names in braces.
  * - `level`: a level of `segments`, which is a value too.
  * - `member`: a name in the braces of an object.
+ * - `declared member`: a name in the braces of a declaration, which reads the member that it names.
  * - `after dot`: a method or a member.
  * - `nothing`: no name that exists already, as in a declaration or after a value.
  */
-export type Place = 'statement' | 'exported' | 'header' | 'value' | 'declared value' | 'object value' | 'level' | 'member' | 'after dot' | 'nothing'
+export type Place =
+  | 'statement'
+  | 'exported'
+  | 'header'
+  | 'value'
+  | 'declared value'
+  | 'object value'
+  | 'level'
+  | 'member'
+  | 'declared member'
+  | 'after dot'
+  | 'nothing'
 
 /** What an opening punctuator encloses. A question mark opens what is left of the colon. */
 type Enclosure = 'block' | 'header' | 'condition' | 'arguments' | 'levels' | 'object' | 'names' | 'parentheses' | 'brackets' | 'choice'
@@ -80,6 +92,7 @@ export function findPlace(tokens: readonly Token[]): Place {
   if (previous!.kind !== 'punctuator' || [')', ']', '++', '--'].includes(previous!.text)) return 'nothing'
   if (previous!.text === '{' || previous!.text === ',') {
     if (enclosure === 'object') return 'member'
+    if (enclosure === 'names' && isDeclarationKeyword(tokens[opened.at(-1)!.position - 1])) return 'declared member'
     if (enclosure === 'names' || enclosure === 'arguments') return 'nothing'
   }
   if (previous!.text === '(' && enclosure === 'arguments') return 'nothing'
@@ -88,14 +101,16 @@ export function findPlace(tokens: readonly Token[]): Place {
 
 /** Whether the tokens end like "const { name } =". */
 function isMemberDeclaration(tokens: readonly Token[]): boolean {
-  const keyword = tokens[tokens.findLastIndex(({ text }) => text === '{') - 1]?.text
-  return tokens.at(-2)?.text === '}' && (keyword === 'let' || keyword === 'const')
+  return tokens.at(-2)?.text === '}' && isDeclarationKeyword(tokens[tokens.findLastIndex(({ text }) => text === '{') - 1])
 }
 
 /** Whether the tokens end like "const name =". */
 function isDeclaration(tokens: readonly Token[]): boolean {
-  const keyword = tokens.at(-3)?.text
-  return (keyword === 'let' || keyword === 'const') && tokens.at(-4)?.text !== '('
+  return isDeclarationKeyword(tokens.at(-3)) && tokens.at(-4)?.text !== '('
+}
+
+function isDeclarationKeyword(token: Token | undefined): boolean {
+  return token?.text === 'let' || token?.text === 'const'
 }
 
 /**
@@ -121,6 +136,29 @@ export function completeTokens(tokens: readonly Token[], offset: number): Token[
   const isMethod = tokens.at(-1)?.text === '.' && findPlace(tokens.slice(0, findItemStart(tokens.slice(0, -1)) ?? -2)) === 'statement'
   const given = isMethod ? [punctuate('('), name, punctuate(')')] : []
   return [...tokens, name, ...given, ...closing, punctuate(';'), { kind: 'end', text: '', span: { start: span.end, end: span.end } }]
+}
+
+/**
+ * Splits a declaration like "const { name, | } = value;" with the cursor in its braces into the names
+ * there, and tokens for the parser that have a single other name instead of them. These go on to the
+ * end of the code. Null if the braces are not closed.
+ */
+export function splitMemberDeclaration(before: readonly Token[], after: readonly Token[]): { names: string[]; tokens: Token[] } | null {
+  const opening = before.findLastIndex(({ text }) => text === '{')
+  const closing = after.findIndex(({ kind, text }) => kind !== 'name' && text !== ',')
+  if (after[closing]?.text !== '}') return null
+  const names = [...before.slice(opening + 1), ...after.slice(0, closing)].filter(({ kind }) => kind === 'name').map(({ text }) => text)
+  const { span } = before[opening]!
+  const { end } = after.at(-1)!.span
+  const tokens: Token[] = [
+    ...before.slice(opening - 1, opening + 1),
+    { kind: 'name', text: '_', span },
+    ...after.slice(closing, -1),
+    // The last semicolon may not be there yet.
+    { kind: 'punctuator', text: ';', span: { start: end, end } },
+    { kind: 'end', text: '', span: { start: end, end } },
+  ]
+  return { names, tokens }
 }
 
 /** Where a name with an index starts that ends the tokens, as in "name[...]". Null if they end with anything else. */

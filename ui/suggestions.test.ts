@@ -1,16 +1,19 @@
 import { describe, expect, test } from 'bun:test'
 import { join } from 'node:path'
 import { renderMarkdown } from '../scripts/markdown'
+import type { Libs } from '../compiler/compile'
+import { standardLibs } from '../libs'
 import { createDocIndex } from './doc-index'
 import { findSuggestions } from './suggestions'
 
-const reference = await Bun.file(join(import.meta.dir, '../docs/reference.md')).text()
-const { names: entries } = createDocIndex(renderMarkdown(reference, 'reference').headings, [], [])
+const readDocs = (page: string) => Bun.file(join(import.meta.dir, `../docs/${page}.md`)).text()
+const readHeadings = async (page: string) => renderMarkdown(await readDocs(page), page).headings
+const { names: entries } = createDocIndex(await readHeadings('reference'), await readHeadings('libs'), [])
 
 /** Finds what can stand at the `|`. */
-function find(marked: string, isLib = false) {
+function find(marked: string, isLib = false, libs: Libs = standardLibs) {
   const offset = marked.indexOf('|')
-  return findSuggestions(marked.replace('|', ''), offset, entries, isLib)
+  return findSuggestions(marked.replace('|', ''), offset, entries, libs, isLib)
 }
 
 function listNames(marked: string, isLib = false): string[] {
@@ -89,9 +92,9 @@ test.each([
 })
 
 test('tells which part is typed', () => {
-  expect(find('out[0] = sam|;')).toMatchObject({ start: 9, typed: 'sam', isAfterDot: false })
+  expect(find('out[0] = sam|;')).toMatchObject({ start: 9, typed: 'sam', isShort: false })
   expect(find('out[0] = |;')).toMatchObject({ start: 9, typed: '' })
-  expect(find('z.re|')).toMatchObject({ start: 2, typed: 're', isAfterDot: true })
+  expect(find('z.re|')).toMatchObject({ start: 2, typed: 're', isShort: true })
 })
 
 test('describes a name of the language by its entry', () => {
@@ -351,17 +354,134 @@ test('a method leads to the entry of what it belongs to', () => {
   expect(find('const zs = createZbufs(2); out[0] = zs.|')!.items).toEqual([{ name: 'length', detail: 'zbufs', entry: listEntry }])
 })
 
+describe('of a lib', () => {
+  const own = `
+fn getFactor(hz) { return hz; }
+const HIDDEN = 1;
+fn split(x) { return { low: x, high: 1 }; }
+export const BRIGHT = 4000;
+export const bands = split(2);
+export const curves = { soft: 1, sharp: { knee: 2 } };
+export fn lowpass(x, { hz = 100 }) => getFactor(hz) * x;
+export fn fill(t, x) { t.write(0, x); }`
+  const libs = new Map([...standardLibs, ['My libs (old), 2', own], ['Älter // 2', 'export fn f() => 1;']])
+  const describeAll = (marked: string, all: Libs = libs) => find(marked, false, all)!.items.map(({ name, detail }) => `${name}: ${detail}`)
+  const exported = ['BRIGHT: const', 'bands: const', 'curves: const', 'lowpass: fn(x, { hz })', 'fill: fn(t, x)']
+  const use = "const my = useLib('My libs (old), 2');"
+
+  test('suggests what it exports after the dot, and nothing private', () => {
+    expect(describeAll(`${use} out[0] = my.|`)).toEqual(exported)
+    expect(describeAll(`${use} fn f(x) { return my.lo|`)).toEqual(exported)
+    expect(describeAll("const filters = useLib('std_filters'); out[0] = filters.|")).toEqual([
+      'lpf1: fn(x, hz)', 'hpf1: fn(x, hz)', 'allpass: fn(x, hz)', 'dcBlocker: fn(x)',
+    ])
+    expect(describeAll("const o = { osc: useLib('std_osc') }; out[0] = o.osc.|")).toContain('sine: fn(hz)')
+  })
+
+  test('goes on with the members of an object that it exports', () => {
+    expect(describeAll(`${use} out[0] = my.curves.|`)).toEqual(['soft: ', 'sharp: '])
+    expect(describeAll(`${use} out[0] = my.curves.sharp.|`)).toEqual(['knee: '])
+    expect(describeAll(`${use} out[0] = my.bands.|`)).toEqual(['low: ', 'high: '])
+    expect(describeAll(`${use} out[0] = my.BRIGHT.|`)).toEqual([])
+    expect(describeAll(`${use} out[0] = my.HIDDEN.|`)).toEqual([])
+  })
+
+  const inBraces = (names: string, rest = "useLib('std_filters');") => describeAll(`const { ${names} } = ${rest}`)
+
+  test('suggests in the braces what is not there yet', () => {
+    expect(inBraces('|')).toEqual(['lpf1: fn(x, hz)', 'hpf1: fn(x, hz)', 'allpass: fn(x, hz)', 'dcBlocker: fn(x)'])
+    expect(inBraces('lpf1, | ')).toEqual(['hpf1: fn(x, hz)', 'allpass: fn(x, hz)', 'dcBlocker: fn(x)'])
+    expect(inBraces('lpf1, hp|, allpass')).toEqual(['hpf1: fn(x, hz)', 'dcBlocker: fn(x)'])
+    // Without the comma that has to follow.
+    expect(inBraces('| lpf1')).toEqual(['hpf1: fn(x, hz)', 'allpass: fn(x, hz)', 'dcBlocker: fn(x)'])
+    expect(inBraces('|', "useLib('My libs (old), 2');")).toEqual(exported)
+    expect(inBraces('lpf1 |')).toEqual([])
+  })
+
+  test('finds the lib behind the braces, whatever else is there', () => {
+    expect(inBraces('|', "useLib('std_osc')")).toContain('sine: fn(hz)')
+    expect(inBraces('|', "useLib('std_osc'); out[0] = ; fn f(x) { return")).toContain('sine: fn(hz)')
+    expect(describeAll("fn f(x) { return x; } const { | }\n  = useLib('std_osc');  \n")).toContain('sine: fn(hz)')
+    expect(describeAll("const a = (1 + ; const { | } = useLib('std_osc');")).toContain('sine: fn(hz)')
+  })
+
+  test.each([
+    ['const { |'],
+    ['const { | }'],
+    ['const { | } ='],
+    ['const { | } = useLib('],
+    ["const { | } = useLib('std_fil"],
+    ["const { | } = useLib('Unknown');"],
+    ['const { | } = 1;'],
+    ["const { |\nconst { sine } = useLib('std_osc');"],
+    ["const { | } = ;\nconst { sine } = useLib('std_osc');"],
+    ["fn f({ | }) { } const { sine } = useLib('std_osc');"],
+  ])('suggests nothing in %j', (marked) => {
+    expect(describeAll(marked)).toEqual([])
+  })
+
+  test('what the braces name is a name of the patch then', () => {
+    const code = `const { lowpass, curves, BRIGHT, fill, nothing } = useLib('My libs (old), 2');`
+    const names = ['lowpass: fn(x, { hz })', 'curves: const', 'BRIGHT: const', 'fill: fn(t, x)', 'nothing: const']
+    expect(describeAll(`${code} out[0] = |`)).toEqual(expect.arrayContaining(names))
+    expect(describeAll(`${code} out[0] = curves.|`)).toEqual(['soft: ', 'sharp: '])
+    // Only one that gives no value can be called on its own.
+    expect(listNames(`${code} |`, false)).not.toContain('lowpass')
+    expect(find(`${code} |`, false, libs)!.items.map(({ name }) => name)).toEqual(['fill', 'out', 'let', 'const', 'fn', 'if', 'for'])
+  })
+
+  test('reads what it can of one with an error', () => {
+    const broken = new Map([['Broken', 'export fn a(x) { return x * ; } export const b = ; export fn c(y) => y; export fn d(']])
+    expect(describeAll("const l = useLib('Broken'); out[0] = l.|", broken)).toEqual(['a: fn(x)', 'c: fn(y)'])
+  })
+
+  test('follows its changes, and one of the user counts instead of a standard one', () => {
+    const marked = "const l = useLib('std_osc'); out[0] = l.|"
+    expect(describeAll(marked, new Map([['std_osc', 'export fn a() => 1;']]))).toEqual(['a: fn()'])
+    expect(describeAll(marked, new Map([['std_osc', 'export fn b() => 1;']]))).toEqual(['b: fn()'])
+    expect(describeAll(marked, new Map())).toEqual([])
+    expect(describeAll(marked)).toContain('sine: fn(hz)')
+  })
+
+  test('has the entries of the docs for a standard one only', () => {
+    const entry = entries.find(({ name }) => name === 'sine')!
+    const item = { name: 'sine', detail: 'fn(hz)', entry }
+    const places = ["const o = useLib('std_osc'); out[0] = o.|", "const { | } = useLib('std_osc');", "const { sine } = useLib('std_osc'); out[0] = |"]
+    const replaced = new Map([['std_osc', 'export fn sine(hz) => hz;']])
+    for (const place of places) {
+      expect(find(place)!.items).toContainEqual(item)
+      expect(find(place, false, replaced)!.items).toContainEqual({ ...item, entry: null })
+    }
+    // On its own, it is no name.
+    expect(listNames('out[0] = |')).not.toContain('sine')
+  })
+
+  test('is not there for another lib', () => {
+    expect(find("const o = useLib('std_osc'); const a = o.|", true)!.items).toEqual([])
+    expect(find("const { | } = useLib('std_osc');", true)!.items).toEqual([])
+    expect(find("const o = useLib('|');", true)).toBeNull()
+  })
+})
+
+test('the braces and the names of an object of the patch work the same', () => {
+  const before = 'const o = { low: 1, shape: fn(x) => x }; fn split(x) { return { low: x, high: 1 }; }'
+  expect(listOwn(`${before} out[0] = o.|`)).toEqual(['low: ', 'shape: fn(x)'])
+  expect(listOwn(`${before} const { low, | } = split(1);`)).toEqual(['high: '])
+  expect(listOwn(`const { shape, low } = { low: 1, shape: fn(x) => x }; out[0] = |`)).toEqual(['shape: fn(x)', 'low: const'])
+})
+
 test.each(['language', 'recipes', 'libs', 'reference'])('suggests the names that the examples in %s.md use', async (page) => {
-  const text = await Bun.file(join(import.meta.dir, `../docs/${page}.md`)).text()
+  const blocks = [...(await readDocs(page)).matchAll(/^```c(?: lib (.+))?\n([^]*?)^```$/gm)]
+  const libs = new Map([...standardLibs, ...blocks.flatMap(([, lib, code]) => (lib ? [[lib, code!] as const] : []))])
   const missing: string[] = []
-  for (const [, lib, code] of text.matchAll(/^```c( lib .+)?\n([^]*?)^```$/gm)) {
+  for (const [, lib, code] of blocks) {
     for (const { 0: word, index } of code!.matchAll(/\b[A-Za-z_]\w*\b/g)) {
       const offset = index + word.length
       // The name of a member or an option can be new.
       if (/^\s*:/.test(code!.slice(offset))) continue
-      const suggestions = findSuggestions(code!, offset, entries, lib !== undefined)
+      const suggestions = findSuggestions(code!, offset, entries, libs, lib !== undefined)
       // Whether an argument is an object is not known.
-      if (suggestions?.isAfterDot && suggestions.items.every(({ detail }) => detail === 'argument')) continue
+      if (suggestions?.isShort && suggestions.items.every(({ detail }) => detail === 'argument')) continue
       if (suggestions && suggestions.items.length > 0 && !suggestions.items.some(({ name }) => name === word)) {
         const lineStart = code!.lastIndexOf('\n', index) + 1
         missing.push(`${code!.slice(lineStart, offset)}|`)

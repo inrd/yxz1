@@ -1,16 +1,27 @@
 import { findArgumentNames } from '../compiler/checker/declarations'
 import { writers } from '../compiler/checker/messages'
 import { givesValue } from '../compiler/checker/returns'
+import type { Libs } from '../compiler/compile'
 import { curveName } from '../compiler/language-functions'
 import { languageNames, paramCreators } from '../compiler/language-names'
 import { tokenize, type Token } from '../compiler/lexer'
 import { parse } from '../compiler/parser'
 import type { Argument, FunctionNode } from '../compiler/syntax'
-import { completeTokens, findItemStart, findPlace, findTypedName, type Place } from './cursor-place'
+import { standardLibs } from '../libs'
+import {
+  completeTokens,
+  findItemStart,
+  findPlace,
+  findTypedName,
+  splitMemberDeclaration,
+  type Place,
+} from './cursor-place'
 import type { DocName } from './doc-index'
+import { readExports } from './lib-exports'
 import {
   canFollowElse,
   findItem,
+  findMembers,
   findScope,
   isInFunction,
   isMemory,
@@ -25,9 +36,9 @@ import {
 
 export interface Suggestion {
   name: string
-  /** A few words about it. */
+  /** A few words about it, or the arguments of a function that the patch declares or that a lib exports. */
   detail: string
-  /** Its entry in the reference. Null for what the patch declares. */
+  /** Its entry in the docs. Null for what the patch or a lib of the user declares. */
   entry: DocName | null
 }
 
@@ -35,41 +46,52 @@ export interface Suggestions {
   /** Where the typed part of the name starts, which a suggestion replaces. */
   start: number
   typed: string
-  isAfterDot: boolean
+  /** Whether so little can stand there that all of it is worth showing before anything is typed. */
+  isShort: boolean
   /** Whatever can stand there, also what does not start with the typed part. */
   items: Suggestion[]
 }
 
 /**
- * The names that can stand at an offset of the code of a patch or a lib: those of the language and
- * its own. Leaves out what would be an error there, as far as that can be told, and is empty where
- * a new name is declared.
+ * The names that can stand at an offset of the code of a patch or a lib: those of the language, its
+ * own, and those of the libs that a patch can use. Leaves out what would be an error there, as far as
+ * that can be told, and is empty where a new name is declared. The entries are all names in the docs.
  * Null where no name can be, as in a comment or a number.
  */
-export function findSuggestions(code: string, offset: number, languageEntries: readonly DocName[], isLib = false): Suggestions | null {
+export function findSuggestions(code: string, offset: number, entries: readonly DocName[], libs: Libs = new Map(), isLib = false): Suggestions | null {
   const typedName = findTypedName(code, offset)
   if (!typedName) return null
   const { start, text: typed } = typedName
-  // What comes after cannot be used here anyway.
   const tokens = tokenize(code.slice(0, start), []).slice(0, -1)
   const place = findPlace(tokens)
-  const isAfterDot = place === 'after dot'
-  if (place === 'nothing') return { start, typed, isAfterDot, items: [] }
-  const scope = findScope(parse(completeTokens(tokens, start), []), start)
-  const items = isAfterDot ? suggestAfterDot(tokens, scope, languageEntries) : suggestNames(place, scope, languageEntries, isLib)
-  return { start, typed, isAfterDot, items }
+  const isShort = place === 'after dot' || place === 'declared member'
+  const suggestions = { start, typed, isShort }
+  if (place === 'nothing') return { ...suggestions, items: [] }
+  // What comes after cannot be used here anyway.
+  const scope = findScope(parse(completeTokens(tokens, start), []), start, (lib) => {
+    const libCode = isLib ? undefined : libs.get(lib)
+    return libCode === undefined ? [] : readExports(lib, libCode)
+  })
+  // A lib of the user can have the name of a standard one, whose entries do not describe it then.
+  const validEntries = entries.filter(({ kind, group }) => kind !== 'export' || libs.get(group) === standardLibs.get(group))
+  if (place === 'after dot') return { ...suggestions, items: suggestAfterDot(tokens, scope, validEntries) }
+  if (place === 'declared member') {
+    const following = tokenize(code, []).filter(({ span }) => span.start >= offset)
+    return { ...suggestions, items: suggestDeclaredMembers(tokens, following, scope, validEntries) }
+  }
+  return { ...suggestions, items: suggestNames(place, scope, validEntries, isLib) }
 }
 
-function suggestNames(place: Place, scope: Scope, languageEntries: readonly DocName[], isLib: boolean): Suggestion[] {
+function suggestNames(place: Place, scope: Scope, entries: readonly DocName[], isLib: boolean): Suggestion[] {
   // Outside of its functions, a lib only declares.
   const canUse = !isLib || place !== 'statement' || scope.body !== null
   const own = listVisibleNames(scope)
     // Declaring one that the language has is an error.
     .filter((name) => canUse && !languageNames.has(name.name) && isOwnNameFor(place, name))
-    .map((name) => ({ name: name.name, detail: describe(name), entry: null }))
-  const entries = languageEntries.filter((entry) => isEntryFor(place, scope, entry) && (!isLib || isEntryForLib(scope, entry)))
-  if (isLib) entries.push(...languageEntries.filter((entry) => isEntryOnlyForLib(place, scope, entry)))
-  return [...own, ...entries.map((entry) => ({ name: entry.name, detail: entry.description, entry }))]
+    .map((name) => ({ name: name.name, detail: describe(name), entry: findExportEntry(name, entries) }))
+  const others = entries.filter((entry) => isEntryFor(place, scope, entry) && (!isLib || isEntryForLib(scope, entry)))
+  if (isLib) others.push(...entries.filter((entry) => isEntryOnlyForLib(place, scope, entry)))
+  return [...own, ...others.map((entry) => ({ name: entry.name, detail: entry.description, entry }))]
 }
 
 function isOwnNameFor(place: Place, name: VisibleName): boolean {
@@ -93,7 +115,7 @@ function canGiveNothing({ value, scope }: VisibleName, callers: readonly Visible
   const [statement] = node.body.statements
   const call = node.body.isShort && statement?.kind === 'return' ? statement.value : null
   if (call?.kind === 'methodCall') return Object.values(writers).some(({ method }) => method === call.method)
-  if (call?.kind !== 'call' || findArgumentNames(node).some(({ name }) => name === call.name)) return false
+  if (call?.kind !== 'call' || !scope || findArgumentNames(node).some(({ name }) => name === call.name)) return false
   const callee = listVisibleNames(scope).find(({ name }) => name === call.name)
   return callee?.kind === 'function' && !callers.includes(callee.value) && canGiveNothing(callee, [...callers, value])
 }
@@ -113,6 +135,8 @@ function isEntryFor(place: Place, scope: Scope, { name, kind }: DocName): boolea
     case 'creator':
       if (name === 'useLib') return (place === 'declared value' || place === 'object value') && scope.body === null
       return place === 'declared value' && (!paramCreators.has(name) || scope.body === null)
+    case 'export':
+      return false
     default:
       return name === curveName ? place === 'level' : isValue(place)
   }
@@ -142,14 +166,14 @@ function isValue(place: Place): boolean {
 }
 
 /** The methods or members of what is before the dot, which has to be a name, or one with members or an index. */
-function suggestAfterDot(tokens: readonly Token[], scope: Scope, languageEntries: readonly DocName[]): Suggestion[] {
+function suggestAfterDot(tokens: readonly Token[], scope: Scope, entries: readonly DocName[]): Suggestion[] {
   const find = (text: string | undefined) => listVisibleNames(scope).find(({ name }) => name === text)
   const itemStart = findItemStart(tokens.slice(0, -1))
   if (itemStart !== null) {
     const list = find(tokens[itemStart]!.text)
     if (list?.kind === 'argument') return suggestForArgument(tokens.slice(0, itemStart))
     const item = list && findItem(list)
-    return item ? suggestForStore(item.kind, item.value, tokens.slice(0, itemStart), languageEntries) : []
+    return item ? suggestForStore(item.kind, item.value, tokens.slice(0, itemStart), entries) : []
   }
   const path: string[] = []
   let position = tokens.length
@@ -161,14 +185,38 @@ function suggestAfterDot(tokens: readonly Token[], scope: Scope, languageEntries
   }
   const owner = path.length === 1 ? find(path[0]) : undefined
   if (owner?.kind === 'argument') return suggestForArgument(tokens.slice(0, position))
-  if (owner && (isStore(owner.kind) || owner.kind === 'param table')) return suggestForStore(owner.kind, owner.value, tokens.slice(0, position), languageEntries)
-  if (owner && isStoreList(owner.kind)) return [{ name: 'length', detail: owner.kind, entry: findCreator(owner.value, languageEntries) }]
-  return listMembers(scope, path).map((name) => ({ name, detail: '', entry: null }))
+  if (owner && (isStore(owner.kind) || owner.kind === 'param table')) return suggestForStore(owner.kind, owner.value, tokens.slice(0, position), entries)
+  if (owner && isStoreList(owner.kind)) return [{ name: 'length', detail: owner.kind, entry: findCreator(owner.value, entries) }]
+  return listMembers(scope, path).map((member) => suggestMember(member, entries))
+}
+
+/** What the braces of a declaration can name, apart from what they do already. `following` is what comes after the cursor. */
+function suggestDeclaredMembers(tokens: readonly Token[], following: readonly Token[], scope: Scope, entries: readonly DocName[]): Suggestion[] {
+  const split = splitMemberDeclaration(tokens, following)
+  if (!split) return []
+  const { start } = split.tokens[0]!.span
+  const declaration = parse(split.tokens, []).statements.find(({ span }) => span.start === start)
+  const members = declaration?.kind === 'memberDeclaration' && findMembers(declaration.value, scope)
+  if (!members) return []
+  return Array.from(members.values())
+    .filter(({ name }) => !split.names.includes(name))
+    .map((member) => suggestMember(member, entries))
+}
+
+function suggestMember(member: VisibleName, entries: readonly DocName[]): Suggestion {
+  // Nothing says what the member of an object is, unless it is a function.
+  const detail = member.lib === null && member.kind !== 'function' ? '' : describe(member)
+  return { name: member.name, detail, entry: findExportEntry(member, entries) }
+}
+
+/** The entry of what a standard lib exports. Null for anything else. */
+function findExportEntry({ name, lib }: VisibleName, entries: readonly DocName[]): DocName | null {
+  return entries.find((entry) => entry.kind === 'export' && entry.group === lib && entry.name === name) ?? null
 }
 
 /** The methods of a zbuf, a delay, a timer or a table, and what can be read of it. `before` is what comes before its name. */
-function suggestForStore(kind: StoreKind | 'param table', value: VisibleName['value'], before: readonly Token[], languageEntries: readonly DocName[]): Suggestion[] {
-  const entry = findCreator(value, languageEntries)
+function suggestForStore(kind: StoreKind | 'param table', value: VisibleName['value'], before: readonly Token[], entries: readonly DocName[]): Suggestion[] {
+  const entry = findCreator(value, entries)
   return listMethods(kind, before).map((name) => ({ name, detail: kind, entry }))
 }
 
@@ -186,8 +234,8 @@ function listMethods(kind: StoreKind | 'param table', before: readonly Token[]):
 }
 
 /** The entry of what created something. */
-function findCreator(value: VisibleName['value'], languageEntries: readonly DocName[]): DocName | null {
-  return languageEntries.find(({ name }) => value?.kind === 'call' && name === value.name) ?? null
+function findCreator(value: VisibleName['value'], entries: readonly DocName[]): DocName | null {
+  return entries.find(({ name }) => value?.kind === 'call' && name === value.name) ?? null
 }
 
 function describe({ kind, value }: VisibleName): string {
