@@ -2,7 +2,8 @@
 import { build, preview } from 'vite'
 
 const file = 'screenshot.png'
-const size = { width: 1280, height: 800 }
+// High enough for all lines of the patch.
+const size = { width: 1280, height: 820 }
 
 await build({ logLevel: 'warn' })
 const server = await preview({ logLevel: 'warn' })
@@ -17,14 +18,13 @@ try {
     const check = () => document.querySelector('#dsp').disabled ? requestAnimationFrame(check) : resolve(null)
     check()
   })`)
-  // The docs fill the space that a single param leaves.
-  await view.click('#docs .toggle')
-  // A saw has more to see in the spectrum than a sine.
-  await view.evaluate(`(() => {
-    const source = document.querySelector('#source')
-    source.value = 'sawtooth'
-    source.dispatchEvent(new Event('input', { bubbles: true }))
-  })()`)
+  // A patch with both knobs and rows of sliders. The docs stay closed, since the sliders need the space.
+  await view.evaluate(`new Promise((resolve) => {
+    document.querySelector('[aria-label="Open as new patch: Bassline"]').click()
+    const hasSliders = () => document.querySelector('#param-controls').textContent.includes('pitches')
+    const check = () => hasSliders() ? resolve(null) : requestAnimationFrame(check)
+    check()
+  })`)
   await view.click('#dsp')
   // Until the displays have settled.
   await Bun.sleep(3000)
