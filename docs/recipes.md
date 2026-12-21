@@ -503,7 +503,33 @@ out[0] = sin(2 * pi * phase.read()) * env * 0.3;
 - `time` counts the steps, so its whole part is the current one, and [`fract`](reference.md#fract) tells how much of that is over. The envelope measures its segments in the same way, as parts of a step.
 - While `rec` is at 1, every step that comes by takes the note of the knob. Turn the knob slowly to record a line, and set `rec` back to 0 to keep it.
 - The [table](language.md#tables) can have any number of items. The same works for everything else that a knob can set, such as a cutoff.
-- The melody in the code comes back when the code is changed, because what was recorded is not saved with the patch.
+- The melody in the code comes back when the code is changed, because what was recorded is not saved with the patch. To draw a melody instead, use [sliders](#sequencer-with-sliders).
+
+### Sequencer with sliders
+
+<!-- search: step sequencer, melody, pattern, accents, draw, arpeggio, rhythm, param table -->
+
+A melody of sixteen steps, with a slider for the pitch and one for the level of each:
+
+```c
+const rate = createParam(1, 16, 8);
+const pitches = createParamTable(16, 36, 72, [45, 45, 57, 45, 48, 45, 55, 57, 45, 45, 57, 60, 48, 55, 52, 43], { step: 1 });
+const levels = createParamTable(16, 0, 1, [1, 0.4, 0.7, 0, 1, 0.4, 0.7, 0.5, 1, 0, 0.7, 0.5, 1, 0.4, 0.7, 0.5]);
+
+const time = createZbuf();
+time.write(wrap(time.read() + hzToPhase(rate), 0, pitches.length));
+const step = floor(time.read());
+
+const phase = createZbuf();
+phase.write(fract(phase.read() + hzToPhase(noteToHz(pitches.read(step)))));
+const env = segments(fract(time.read()), 0, 0.03, 1, 0.97, curve(0, 4));
+out[0] = tanh(3 * sin(2 * pi * phase.read())) * env * levels.read(step) * 0.3;
+```
+
+- Drag across a [row of sliders](app.md#sliders) to draw a line. A step with its level at 0 is silent.
+- The sliders are saved with the patch, and stay as they are when the code is changed.
+- For another number of steps, change both 16 and the lists, or give one default for all sliders, as in `createParamTable(32, 0, 1, 0.5)`.
+- Another row can set anything else for each step, such as a cutoff.
 
 ## Triggers
 
