@@ -1,7 +1,7 @@
 import { expect } from 'bun:test'
 import { WasmPatch } from '../engine/patch'
 import type { PatchExports } from '../runtime/abi'
-import { compile } from './compile'
+import { compile, type CompiledPatch } from './compile'
 import { positionAt, type Diagnostic } from './diagnostics'
 
 /** Diagnostics with the line, the column and the piece of source they point to. */
@@ -39,7 +39,10 @@ const signal = (seed: number) => Float32Array.from({ length: blockSize }, (_, i)
 export function start(source: string) {
   const { patch, diagnostics } = compile(source)
   expect(describeDiagnostics(source, diagnostics)).toEqual([])
-  const { bytes, channels, delayNames, tableNames } = patch!
+  return startPatch(patch!)
+}
+
+export function startPatch({ bytes, channels, delayNames, tableNames }: CompiledPatch) {
   const instance = new WasmPatch({ module: new WebAssembly.Module(bytes), channels, delayNames, tableNames }, 48000, blockSize)
   /** The outputs of several blocks, one array per channel. */
   const play = (blocks = 4) => {
