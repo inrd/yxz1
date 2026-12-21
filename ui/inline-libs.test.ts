@@ -1,0 +1,289 @@
+import { describe, expect, test } from 'bun:test'
+import { compile, diagnoseLib, isSamePatch } from '../compiler/compile'
+import { describeDiagnostics, startPatch } from '../compiler/test-utils'
+import { standardLibs } from '../libs'
+import { inlineLibs } from './inline-libs'
+import { readExports } from './lib-exports'
+import { exportPatch, importFile } from './patch-files'
+
+type Contents = Record<string, string>
+
+const osc = `// Free to use.
+
+const top = 0.5; // half
+const unused = samplerate / 3;
+
+// ----
+
+// From 0 to 1.
+export fn phasor(hz) {
+  const state = createZbuf();
+  const phase = state.read();
+  state.write(fract(phase + hzToPhase(hz)));
+  return phase;
+}
+
+// A wave,
+// from phasor.
+export fn sine(hz) => sin(2 * pi * phasor(hz)) * top; // quiet
+export const A4 = 440;
+`
+
+const none = new Map<string, string>()
+
+function compileRight(code: string, libs: Contents = {}) {
+  const { patch, diagnostics } = compile(code, new Map([...standardLibs, ...Object.entries(libs)]))
+  expect(describeDiagnostics(code, diagnostics.filter(({ severity }) => severity === 'error'))).toEqual([])
+  return patch!
+}
+
+/** Inlines the libs, which has to work. */
+function inline(code: string, libs: Contents): string {
+  const result = inlineLibs(code, new Map(Object.entries(libs)), standardLibs)
+  expect(result.problem).toBeNull()
+  return result.code
+}
+
+/** The same, and also checks that the patch compiles to the same module as before. */
+function inlineSame(code: string, libs: Contents): string {
+  const inlined = inline(code, libs)
+  expect(isSamePatch(compileRight(inlined), compileRight(code, libs))).toBe(true)
+  return inlined
+}
+
+describe('the code of a lib', () => {
+  test('stands where the patch uses it, as far as it is needed', () => {
+    expect(inline("const gain = 0.5;\nconst osc = useLib('My osc'); // mine\n\nout[0] = osc.sine(osc.A4) * gain;\n", { 'My osc': osc })).toBe(
+      `const gain = 0.5;
+// From the lib "My osc": sine, A4
+
+// Free to use.
+
+const osc_top = 0.5; // half
+
+// From 0 to 1.
+fn osc_phasor(hz) {
+  const state = createZbuf();
+  const phase = state.read();
+  state.write(fract(phase + hzToPhase(hz)));
+  return phase;
+}
+
+// A wave,
+// from phasor.
+fn osc_sine(hz) => sin(2 * pi * osc_phasor(hz)) * osc_top; // quiet
+const osc_A4 = 440;
+
+const osc = { sine: osc_sine, A4: osc_A4 }; // mine
+// End of the lib "My osc"
+
+out[0] = osc.sine(osc.A4) * gain;
+`,
+    )
+  })
+
+  test('keeps the names that the patch takes out of it', () => {
+    const lib = 'const half = 0.5;\nfn scale(x) => x * half;\nexport fn soft(x) => scale(tanh(x));\nexport fn loud(x) => soft(x) * 4;'
+    expect(inlineSame("const { loud } = useLib('My tools');\nout[0] = loud(in[0]);", { 'My tools': lib })).toBe(
+      `// From the lib "My tools": loud
+const myTools_half = 0.5;
+fn myTools_scale(x) => x * myTools_half;
+fn myTools_soft(x) => myTools_scale(tanh(x));
+fn loud(x) => myTools_soft(x) * 4;
+// End of the lib "My tools"
+out[0] = loud(in[0]);`,
+    )
+  })
+
+  test('is there once, however often the patch uses the lib', () => {
+    const code = `const { a } = useLib('A');
+const lib = useLib('A');
+const { b } = useLib("A"); // the other
+const again = useLib('A');
+out[0] = a(1) + b + lib.a(2) + again.c;`
+    expect(inlineSame(code, { A: 'fn next(x) => x + 1;\nexport fn a(x) => next(x);\nexport const b = 2;\nexport const c = 3;' })).toBe(
+      `// From the lib "A": a, b, c
+fn a_next(x) => x + 1;
+fn a(x) => a_next(x);
+const b = 2;
+const a_c = 3;
+// End of the lib "A"
+const lib = { a };
+// the other
+// From the lib "A" above: b
+const again = { c: a_c };
+out[0] = a(1) + b + lib.a(2) + again.c;`,
+    )
+  })
+
+  test('comes from several libs, and not from the standard ones', () => {
+    const code = "const a = useLib('A'); const b = useLib('B'); const filters = useLib('std_filters'); out[0] = filters.lpf1(a.x + b.x, 100);"
+    const inlined = inlineSame(code, { A: 'const y = 1; export const x = y;', B: 'const y = 2; export const x = y;' })
+    expect(inlined).toBe(`// From the lib "A": x
+const a_y = 1; const a_x = a_y;
+
+const a = { x: a_x };
+// End of the lib "A"
+
+// From the lib "B": x
+const b_y = 2; const b_x = b_y;
+
+const b = { x: b_x };
+// End of the lib "B"
+const filters = useLib('std_filters'); out[0] = filters.lpf1(a.x + b.x, 100);`)
+  })
+
+  test('is that of the own lib if a standard one has the same name', () => {
+    expect(inlineSame("const { sine } = useLib('std_osc'); out[0] = sine;", { std_osc: 'export const sine = 0.25;' })).not.toContain('useLib')
+  })
+
+  test('has long lists of names on several lines', () => {
+    const names = Array.from({ length: 12 }, (_, i) => `someLongName${i}`)
+    const lib = names.map((name, i) => `export const ${name} = ${i};`).join('\n')
+    expect(inlineSame(`const long = useLib('Long'); out[0] = ${names.map((name) => `long.${name}`).join(' + ')};`, { Long: lib })).toContain(
+      'const long = {\n  someLongName0: long_someLongName0,\n',
+    )
+  })
+
+  test('leaves out all if nothing is used', () => {
+    expect(inline("const osc = useLib('My osc');\nout[0] = 1;", { 'My osc': osc })).toBe(
+      '// From the lib "My osc", of which nothing is used\n\nconst osc = {};\n// End of the lib "My osc"\nout[0] = 1;',
+    )
+  })
+
+  test('takes the place of a statement on several lines, whose comments stay', () => {
+    const code = "const {\n  a, // the first\n  // the second\n  b,\n} = useLib('A'); // all\nconst c = useLib( // why\n  'A');\nlet { d } = useLib('A');\nd += 1;\nout[0] = a + b + c.a + d;"
+    const inlined = inlineSame(code, { A: 'export const a = 1;\nexport const b = 2;\nexport const d = 3;' })
+    expect(inlined).toStartWith('// the first\n// the second\n// all\n// From the lib "A": a, b, d\nconst a = 1;')
+    expect(inlined).toContain('// End of the lib "A"\n// why\nconst c = { a };\nlet { d } = { d: a_d };\nd += 1;')
+  })
+})
+
+describe('gives the same patch', () => {
+  test.each<[string, string, string]>([
+    ['arguments and variables with the name of something in the lib', "const l = useLib('L'); out[0] = l.f(in[0], { g: 2 }) + l.h(in[0]);", `
+      const g = 0.5; const k = 0.25; fn x(k) => k * 3;
+      export fn f(k, { g = 1, h = k * 2 }) { const x = g + h; let sum = x; if (sum > 0) { const f = 2; sum *= f; } else { sum = g; } return sum + k; }
+      export fn h(y) { let z = x(y) + k; for (let k = 0; k < 2; k++) { const g = k; z += g; } for (const g of [1, 2]) z += g; return z * g; }`],
+    ['members with the name of something in the lib', "const l = useLib('L'); out[0] = l.f(in[0]).g;", `
+      const g = 2; const o = { g: 3, k: { g } }; fn k(x) => x * o.g + o.k.g; const m = { k: fn(g) => g * 2, g: fn() => g };
+      export fn f(k2) { const { k, g } = m; const r = { g, k: k(k2) }; return { g: r.k + r.g() + m.k(g()) }; }`],
+    ['objects in the short form', "const { f } = useLib('L'); out[0] = f(in[0]);", 'const a = 2; const b = 3; const o = { a, b: { b } }; export fn f(x) { const { a, b } = o; return x * a + b.b; }'],
+    ['lists, and tables that a function gets', "const l = useLib('L'); const t = createTable(4, l.fill); out[0] = l.pick(1) + t.read(in[0]) + l.steps.length;", `
+      export const steps = [1, 2, 4]; const half = fn(x) => x / 2; export fn pick(i) => half(steps[i]) + steps[0]; export fn fill(i) => half(i);`],
+    ['a lib that is passed on', "const l = useLib('L'); fn play(o, x) => o.a(x) + o.b; out[0] = play(l, in[0]);", 'const c = 3; export fn a(x) => x * c; export const b = 1;'],
+    ['a lib with another name', "const l = useLib('L'); const m = l; const { b } = m; out[0] = m.a(in[0]) + b;", 'export fn a(x) => x * 2; export const b = 1;'],
+    ['a lib that is taken apart later', "const l = useLib('L'); const { a } = l; out[0] = a(in[0]);", 'export fn a(x) => x * 2; export const b = 1;'],
+    ['a lib in functions, loops and branches', "const l = useLib('L'); fn f(l) => l.a; fn g(x) { let y = 0; for (let i = 0; i < 2; i++) if (x > 0) y += l.b(x); return y; } out[0] = f({ a: 1 }) + g(in[0]);", 'export const a = 5; export fn b(x) { const z = createZbuf(); z.write(x); return z.read(); }'],
+    ['names that the lib gets out of objects', "const l = useLib('L'); out[0] = l.f(in[0]) + l.high;", 'fn split(x) => { low: x * 0.5, high: x * 2, list: [x] }; const { low, list } = split(samplerate); export const { high } = split(100); export fn f(x) { const o = { low }; return x * low + o.low + list[0] + high; }'],
+    ['names that the lib and the patch get out of objects', "const { high } = useLib('L'); const l = useLib('L'); out[0] = high(in[0]) + l.low;", 'export const { // both\n low, high } = { low: 200, high: fn(x) => x * 2 };'],
+    ['functions that need the sample rate, and keep values in variables', "const l = useLib('L'); out[0] = l.a * l.b(in[0]);", 'fn sum() { let s = samplerate; for (let i = 0; i < 3; i++) s += s * i; return s; } export const a = sum(); export fn b(x) => x * a;'],
+    ['the statement and others on the same line', "const g = 2; const l = useLib('L');   out[0] = l.a * g; // end", 'export const a = 1;'],
+    ['functions with delays, timers and memory as an argument', "const l = useLib('L'); const d = createDelay(100); const z = createZbuf(); l.feed(d, z, in[0]); out[0] = d.read(9) + z.read() + l.age(in[0]);", 'fn put(z, x) { z.write(x); } export fn feed(d, z, x) { d.write(x); put(z, x); } export fn age(x) { const t = createTimer(); t.restart(x > 0); return t.read(); }'],
+  ])('with %s', (_, code, lib) => {
+    // What is wrong here must not look like a problem with the libs.
+    expect(describeDiagnostics(lib, diagnoseLib(lib).filter(({ severity }) => severity === 'error'))).toEqual([])
+    const inlined = inlineSame(code, { L: lib })
+    expect(inlined).not.toContain('useLib')
+    expect(startPatch(compileRight(inlined)).play()).toEqual(startPatch(compileRight(code, { L: lib })).play())
+  })
+
+  test('with params', () => {
+    const inlined = inlineSame("const hz = createParam(20, 2000, 440); const { sine } = useLib('My osc'); const mode = createParam({ choices: ['a', 'b'] }); out[0] = sine(hz) * (mode == 'a' ? 1 : 0);", { 'My osc': osc.replace(/const unused.*\n/, '') })
+    expect(compileRight(inlined).params.map(({ name }) => name)).toEqual(['hz', 'mode'])
+  })
+
+  test('without the values that the patch does not need of the lib', () => {
+    const code = "const osc = useLib('My osc'); out[0] = osc.sine(osc.A4);"
+    const inlined = inline(code, { 'My osc': osc })
+    expect(isSamePatch(compileRight(inlined), compileRight(code, { 'My osc': osc }))).toBe(false)
+    expect(startPatch(compileRight(inlined)).play()).toEqual(startPatch(compileRight(code, { 'My osc': osc })).play())
+  })
+
+  test('with noise', () => {
+    inlineSame("const n = useLib('N'); out[0] = n.hiss() + n.hiss() + noise();", { N: 'fn soft() => noise() * 0.5; export fn hiss() { const a = soft(); return a + noise(); }' })
+    // A call without a value has a starting number that goes by the name of the function, which is another one now.
+    const code = "const n = useLib('N'); const z = createZbuf(); n.hiss(z); out[0] = z.read();"
+    expect(inline(code, { N: 'fn fill(z) { z.write(noise()); } export fn hiss(z) { fill(z); }' })).toContain('n_fill(z);')
+  })
+
+  test.each([...standardLibs])('with all of %s', (name, code) => {
+    const libs = { Own: code }
+    const names = readExports(name, code).map(({ name }) => name)
+    const all = `const { ${names.join(', ')} }`
+    for (const start of [`${all} = useLib('Own');`, `const lib = useLib('Own'); const other = lib; ${all} = other;`]) {
+      // Checks them all without calling them, which depends on the lib.
+      const uses = names.map((name, i) => `const use${i} = { f: ${name} };`).join('\n')
+      expect(inlineSame(`${start}\n${uses}\nout[0] = 0;`, libs)).not.toContain('export')
+    }
+  })
+
+  test.each([
+    ['std_filters', 'out[0] = lib.lpf1(in[0], 300) + lib.hpf1(in[1], 900) + lib.allpass(in[0], 90) + lib.dcBlocker(in[1]);'],
+    ['std_osc', 'const wave = createTable([0, 1, 0, -1]); out[0] = lib.phasor(3) + lib.sine(440) + lib.table(wave, 100);'],
+  ])('with calls of %s', (name, calls) => {
+    inlineSame(`const lib = useLib('Own'); ${calls}`, { Own: standardLibs.get(name)! })
+  })
+})
+
+describe('new names', () => {
+  const lib = 'const a = 2; export fn f(x) => x * a;'
+
+  test.each([
+    ['in the patch', 'const l_a = 5; out[0] = l.f(l_a);', lib, 'l2_'],
+    ['in a function of the patch', 'fn g(l_f, l2_a) => l_f + l2_a; out[0] = g(1, l.f(1));', lib, 'l3_'],
+    ['in the lib', 'out[0] = l.f(1);', 'const a = 2; export fn f(x) { const l_a = 3; return x * a * l_a; }', 'l2_'],
+    ['in the lib, where it is an argument', 'out[0] = l.f(1);', 'const a = 2; export fn f(l_a) => l_a * a;', 'l2_'],
+    ['in the lib, where it is private', 'out[0] = l.f(1);', 'const l_a = 1; const a = 2; export fn f(x) => x * l_a * a;', 'l2_'],
+  ])('are others than those %s', (_, code, lib, prefix) => {
+    expect(inlineSame(`const l = useLib('L'); ${code}`, { L: lib })).toContain(`const l = { f: ${prefix}f };`)
+  })
+
+  test('are others than those of another lib', () => {
+    const inlined = inlineSame("const { f } = useLib('My lib'); const { g } = useLib('my-lib'); out[0] = f(1) + g(1);", { 'My lib': lib, 'my-lib': lib.replace('fn f', 'fn g') })
+    expect(inlined).toContain('const myLib_a = 2; fn f(x) => x * myLib_a;')
+    expect(inlined).toContain('const myLib2_a = 2; fn g(x) => x * myLib2_a;')
+  })
+
+  test('leave the patch its own', () => {
+    expect(inlineSame("const a = 7; fn f(x) => x + a; const l = useLib('L'); out[0] = f(1) + l.f(1);", { L: lib })).toContain('const a = 7; fn f(x) => x + a;')
+  })
+
+  test.each([
+    ['My osc', 'myOsc_'],
+    ['MyOsc', 'myOsc_'],
+    ['FM', 'fm_'],
+    ['808 kit', 'lib808Kit_'],
+    ['Töne (neu)', 'toneNeu_'],
+    ['音', 'lib_'],
+  ])('start with that of the lib %j', (name, prefix) => {
+    expect(inlineSame(`const { f } = useLib('${name}'); out[0] = f(1);`, { [name]: lib })).toContain(`const ${prefix}a = 2;`)
+  })
+})
+
+test.each<[string, Contents, string]>([
+  ["const l = useLib('L'); const m = useLib('M'); out[0] = l.a;", { L: 'export const a = 1;' }, 'there is no lib "M"'],
+  ["const { a } = useLib('L'); out[0] = a;", { L: 'export const a = 1 +;' }, 'the lib "L" has an error'],
+  ["const { a } = useLib('L'); out[0] = a + b;", { L: 'export const a = 1;' }, 'the patch has an error'],
+  ["const { a } = useLib('L'); out[0] = b.;", { L: 'export const a = 1;' }, 'the patch has an error'],
+  ["fn f() { const l = useLib('L'); return l.a; } out[0] = f();", { L: 'export const a = 1;' }, 'the patch has an error'],
+  ["const l = useLib('L'); out[0] = l.b;", { L: 'const b = 1; export const a = 1;' }, 'the patch has an error'],
+])('leaves %j as it is, and tells why', (code, libs, problem) => {
+  expect(inlineLibs(code, new Map(Object.entries(libs)), standardLibs)).toEqual({ code, problem })
+})
+
+test.each(["out[0] = useLib;", '', "// useLib('L')\nout[0] = ;", "const f = useLib('std_osc'); out[0] = f.;"])('has nothing to do for %j', (code) => {
+  expect(inlineLibs(code, none, standardLibs)).toEqual({ code, problem: null })
+})
+
+test('the file of a patch gives back the inlined code and the positions', () => {
+  // The lib has something that looks like positions itself.
+  const lib = '// Param values:\n// hz = 1\nexport fn f(x) => x * 2; // hz = 2\n// Param values:\n// hz = 3\nexport const a = 1;'
+  const code = "const hz = createParam(0, 9, 5);\nconst l = useLib('L');\nout[0] = l.f(hz) + l.a;"
+  const inlined = inlineSame(code, { L: lib })
+  for (const params of [new Map(), new Map([['hz', 7]])]) {
+    const file = exportPatch({ id: '1', name: 'P', code: inlined, params })
+    expect(importFile(file).patches).toEqual([{ name: 'P', code: inlined, params }])
+    expect(isSamePatch(compileRight(file.text), compileRight(code, { L: lib }))).toBe(true)
+  }
+})
