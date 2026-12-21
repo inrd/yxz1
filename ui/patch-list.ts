@@ -1,7 +1,7 @@
 import { initialCode } from './initial-code'
 import { findNext } from './list-keys'
 import { setUpNotice } from './notice'
-import { defaultName, type PatchLibrary, type SavedPatch } from './patch-library'
+import type { PatchLibrary, SavedPatch } from './patch-library'
 
 export interface PatchListOptions {
   library: PatchLibrary
@@ -220,7 +220,7 @@ export function setUpPatchList(
     focusName(undone.at(-1)!.patch.id)
   }
 
-  const createPatch = (name = defaultName, code = initialCode) => library.create(name, { code, params: new Map() })
+  const createPatch = (name = library.kind.defaultName, code = initialCode) => library.create(name, { code, params: new Map() })
 
   function openNew(name?: string, code?: string): void {
     onOpen(createPatch(name, code).id)

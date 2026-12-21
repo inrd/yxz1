@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test'
+import { compile } from '../compiler/compile'
 import type { ParamValue } from './param-values'
-import { PatchLibrary, type KeyValueStorage } from './patch-library'
+import { libKind, PatchLibrary, type KeyValueStorage } from './patch-library'
 
 /** Like `localStorage`, with room for a limited number of characters. */
 class FakeStorage implements KeyValueStorage {
@@ -128,6 +129,54 @@ describe('names', () => {
     expect(library.rename(id, ' ')).toBe('A patch needs a name')
     expect(library.rename(id, 'Drums/Kick')).toBeNull()
     expect(new PatchLibrary(storage).get(id)).toMatchObject({ name: 'Drums/Kick', code: 'a' })
+  })
+})
+
+describe('libs', () => {
+  test('are kept apart from patches, also with the same names', () => {
+    const storage = new FakeStorage()
+    const patches = new PatchLibrary(storage)
+    const libs = new PatchLibrary(storage, libKind)
+    const patch = patches.create('Filters', content('a'))
+    const lib = libs.create('Filters', content('b'))
+    patches.refresh(`yxz1.lib.${lib.id}`)
+    expect(patches.list()).toEqual([patch])
+    expect(new PatchLibrary(storage).list()).toEqual([patch])
+    expect(new PatchLibrary(storage, libKind).list()).toEqual([lib])
+  })
+
+  test('only have names that a patch can use', () => {
+    const libs = new PatchLibrary(null, libKind)
+    const names = ['Filters', ' it\'s "my" \\ lib ', 'a\tb', '"', "' x", 'drums/kick // ü 🎹', '\u2028', 'x'.repeat(200)]
+    for (const name of names) libs.create(name, content('export const LEVEL = 1;'))
+    const saved = new Map(libs.list().map(({ name, code }) => [name, code]))
+    expect(saved.size).toBe(names.length)
+    for (const name of saved.keys()) {
+      expect(compile(`const lib = useLib('${name}'); out[0] = lib.LEVEL;`, saved).diagnostics).toEqual([])
+    }
+  })
+
+  test('say why a name is not possible', () => {
+    const libs = new PatchLibrary(null, libKind)
+    const { id } = libs.create('Filters', content(''))
+    libs.create('Waves', content(''))
+    expect(libs.rename(id, "Bob's")).toBe('The name of a lib cannot contain quotes or backslashes')
+    expect(libs.rename(id, 'waves')).toBe('There already is a lib "Waves"')
+    expect(libs.rename(id, '')).toBe('A lib needs a name')
+    expect(libs.get(id)!.name).toBe('Filters')
+  })
+
+  test('are saved once deleting a patch makes room', () => {
+    const storage = new FakeStorage(200)
+    const patches = new PatchLibrary(storage)
+    const libs = new PatchLibrary(storage, libKind)
+    const { id } = patches.create('Bass', content('x'.repeat(60)))
+    libs.create('Filters', content('y'.repeat(60)))
+    expect(libs.hasUnsaved).toBe(true)
+    patches.remove(id)
+    libs.save()
+    expect(libs.problem).toBeNull()
+    expect(new PatchLibrary(storage, libKind).list()).toHaveLength(1)
   })
 })
 

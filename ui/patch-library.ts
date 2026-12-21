@@ -1,5 +1,5 @@
 import type { ParamValue, ParamValuesByName } from './param-values'
-import { compareNames, findCopyName, findFreeName, isSameName, tidyName } from './patch-names'
+import { compareNames, findCopyName, findFreeName, isSameName, removeQuotes, tidyName } from './patch-names'
 
 /** What makes up a patch, apart from its name. */
 export interface PatchContent {
@@ -18,19 +18,42 @@ export interface SavedPatch extends PatchContent {
 /** The part of `localStorage` that is needed. */
 export type KeyValueStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem' | 'key' | 'length'>
 
-/** The rest of the key is the id. Another kind of saved code can have a prefix of its own. */
-const prefix = 'yxz1.patch.'
-
 /** The same in every tab, so that two that start at once create one patch and not two. */
 const firstId = 'first'
 
-/** For a new patch, and for the one that the first visit starts with. */
-export const defaultName = 'Patch'
+/** What sets patches and libs apart, which are saved alike. */
+export interface SavedKind {
+  noun: string
+  plural: string
+  /** The start of the keys in the storage. The rest of a key is the id. */
+  prefix: string
+  /** For a new one, and for the patch that the first visit starts with. */
+  defaultName: string
+  /** Whether the name stands in quotes in the code of patches, which some characters do not allow. */
+  isNameInCode: boolean
+}
+
+export const patchKind: SavedKind = {
+  noun: 'patch',
+  plural: 'patches',
+  prefix: 'yxz1.patch.',
+  defaultName: 'Patch',
+  isNameInCode: false,
+}
+
+export const libKind: SavedKind = {
+  noun: 'lib',
+  plural: 'libs',
+  prefix: 'yxz1.lib.',
+  defaultName: 'Lib',
+  isNameInCode: true,
+}
 
 /**
- * All patches by name. Each has its own key in the storage, and only changes to that patch write
- * it, so that tabs do not overwrite each other's patches. `localStorage` is written at once, so
- * nothing is lost if the page closes right after a change.
+ * All patches by name, or all libs, which are the same without params. Each has its own key in the
+ * storage, and only changes to that patch write it, so that tabs do not overwrite each other's
+ * patches. `localStorage` is written at once, so nothing is lost if the page closes right after a
+ * change.
  *
  * What cannot be saved stays here, and is tried again with every later change.
  */
@@ -42,7 +65,10 @@ export class PatchLibrary {
   private readonly unreadable = new Set<string>()
 
   /** Reads all patches. Without a storage, as when the browser does not allow one, they only live as long as the page. */
-  constructor(private readonly storage: KeyValueStorage | null) {
+  constructor(
+    private readonly storage: KeyValueStorage | null,
+    readonly kind = patchKind,
+  ) {
     this.refresh(null)
   }
 
@@ -54,7 +80,7 @@ export class PatchLibrary {
     if (this.patches.size > 0) return
     const isFirst = this.unreadable.size === 0
     const code = (isFirst ? earlierCode : null) ?? initialCode
-    this.write({ id: isFirst ? firstId : createId(), name: defaultName, code, params: new Map() })
+    this.write({ id: isFirst ? firstId : createId(), name: this.kind.defaultName, code, params: new Map() })
   }
 
   /** Sorted by name. */
@@ -74,7 +100,9 @@ export class PatchLibrary {
 
   /** Gives the patch the name, or the next free one like it. */
   create(name: string, { code, params }: PatchContent): SavedPatch {
-    return this.write({ id: createId(), name: findFreeName(tidyName(name) || defaultName, this.names()), code, params })
+    const { defaultName, isNameInCode } = this.kind
+    const tidied = tidyName(isNameInCode ? removeQuotes(name) : name)
+    return this.write({ id: createId(), name: findFreeName(tidied || defaultName, this.names()), code, params })
   }
 
   duplicate(id: string): SavedPatch {
@@ -87,9 +115,11 @@ export class PatchLibrary {
     const patch = this.patches.get(id)
     const name = tidyName(newName)
     if (!patch || name === patch.name) return null
-    if (name === '') return 'A patch needs a name'
+    const { noun, isNameInCode } = this.kind
+    if (name === '') return `A ${noun} needs a name`
+    if (isNameInCode && removeQuotes(name) !== name) return `The name of a ${noun} cannot contain quotes or backslashes`
     const other = this.list().find((other) => other.id !== id && isSameName(other.name, name))
-    if (other) return `There already is a patch "${other.name}"`
+    if (other) return `There already is a ${noun} "${other.name}"`
     this.write({ ...patch, name })
     return null
   }
@@ -104,7 +134,7 @@ export class PatchLibrary {
     this.texts.delete(id)
     this.unsaved.delete(id)
     try {
-      this.storage?.removeItem(prefix + id)
+      this.storage?.removeItem(this.kind.prefix + id)
     } catch {
       // It is back after a reload, which is better than losing one.
     }
@@ -119,6 +149,7 @@ export class PatchLibrary {
 
   /** Reads what another tab saved under a key, or everything if it is null. What this tab could not save stays. */
   refresh(key: string | null): void {
+    const { prefix } = this.kind
     if (key !== null) {
       if (key.startsWith(prefix)) this.read(key.slice(prefix.length))
       return
@@ -126,14 +157,15 @@ export class PatchLibrary {
     for (const id of new Set([...this.findIds(), ...this.patches.keys(), ...this.unreadable])) this.read(id)
   }
 
-  /** What the user should know about the storage. Null if all is well. */
+  /** What the user should know about the storage, with a line for each problem. Null if all is well. */
   get problem(): string | null {
     const problems: string[] = []
     if (!this.storage) problems.push('Not saved: the browser does not allow this page to store anything. Export what you want to keep.')
     else if (this.hasUnsaved) problems.push('Not saved: the storage of the browser is full. Export patches, then delete some.')
     if (this.unreadable.size > 0) {
+      const { plural, prefix } = this.kind
       const keys = Array.from(this.unreadable, (id) => prefix + id).join(', ')
-      problems.push(`Some saved patches cannot be read. They are left as they are in the storage, as ${keys}.`)
+      problems.push(`Some saved ${plural} cannot be read. They are left as they are in the storage, as ${keys}.`)
     }
     return problems.length > 0 ? problems.join('\n') : null
   }
@@ -148,6 +180,7 @@ export class PatchLibrary {
   }
 
   private findIds(): string[] {
+    const { prefix } = this.kind
     const ids: string[] = []
     try {
       for (let i = 0; i < (this.storage?.length ?? 0); i++) {
@@ -164,7 +197,7 @@ export class PatchLibrary {
     if (this.unsaved.has(id)) return
     let text: string | null
     try {
-      text = this.storage?.getItem(prefix + id) ?? null
+      text = this.storage?.getItem(this.kind.prefix + id) ?? null
     } catch {
       return
     }
@@ -189,13 +222,14 @@ export class PatchLibrary {
     return patch
   }
 
-  private save(): void {
+  /** Tries to save again what the storage did not take. */
+  save(): void {
     if (!this.storage) return
     for (const id of this.unsaved) {
       const text = formatPatch(this.patches.get(id)!)
       try {
         // The same text again would not harm, but costs time while typing.
-        if (text !== this.texts.get(id)) this.storage.setItem(prefix + id, text)
+        if (text !== this.texts.get(id)) this.storage.setItem(this.kind.prefix + id, text)
         this.texts.set(id, text)
         this.unsaved.delete(id)
       } catch {

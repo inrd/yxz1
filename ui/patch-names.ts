@@ -14,6 +14,11 @@ export function tidyName(name: string): string {
   return Array.from(line).slice(0, maxLength).join('').trim()
 }
 
+/** Without the characters that a name in quotes cannot have in the code. */
+export function removeQuotes(name: string): string {
+  return name.replace(/['"\\]/g, '')
+}
+
 /** Whether two names are too much alike to tell patches apart, or their files on some systems. */
 export function isSameName(a: string, b: string): boolean {
   return a.toLowerCase() === b.toLowerCase()
