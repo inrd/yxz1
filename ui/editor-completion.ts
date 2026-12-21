@@ -19,12 +19,13 @@ const minLength = 2
 
 /**
  * Suggests names while typing. None is selected at first, so that Enter still starts a new line. Tab
- * takes the first one, and only moves the focus while there is no list.
+ * takes the first one, and only moves the focus while there is no list. `isLib` tells whether the
+ * code is that of a lib at the moment.
  */
-export function completion(languageEntries: readonly DocName[]): Extension {
+export function completion(languageEntries: readonly DocName[], isLib: () => boolean): Extension {
   return [
     autocompletion({
-      override: [(context) => complete(context, languageEntries)],
+      override: [(context) => complete(context, languageEntries, isLib())],
       selectOnOpen: false,
       filterStrict: true,
       icons: false,
@@ -34,8 +35,8 @@ export function completion(languageEntries: readonly DocName[]): Extension {
   ]
 }
 
-function complete({ state, pos, explicit }: CompletionContext, languageEntries: readonly DocName[]): CompletionResult | null {
-  const suggestions = findSuggestions(state.doc.toString(), pos, languageEntries)
+function complete({ state, pos, explicit }: CompletionContext, languageEntries: readonly DocName[], isLib: boolean): CompletionResult | null {
+  const suggestions = findSuggestions(state.doc.toString(), pos, languageEntries, isLib)
   if (!suggestions) return null
   const { start, typed, isAfterDot, items } = suggestions
   if (!explicit && !isAfterDot && typed.length < minLength) return null

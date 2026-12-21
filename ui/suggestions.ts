@@ -41,11 +41,12 @@ export interface Suggestions {
 }
 
 /**
- * The names that can stand at an offset of the code: those of the language and of the patch. Leaves
- * out what would be an error there, as far as that can be told, and is empty where a new name is declared.
+ * The names that can stand at an offset of the code of a patch or a lib: those of the language and
+ * its own. Leaves out what would be an error there, as far as that can be told, and is empty where
+ * a new name is declared.
  * Null where no name can be, as in a comment or a number.
  */
-export function findSuggestions(code: string, offset: number, languageEntries: readonly DocName[]): Suggestions | null {
+export function findSuggestions(code: string, offset: number, languageEntries: readonly DocName[], isLib = false): Suggestions | null {
   const typedName = findTypedName(code, offset)
   if (!typedName) return null
   const { start, text: typed } = typedName
@@ -55,16 +56,19 @@ export function findSuggestions(code: string, offset: number, languageEntries: r
   const isAfterDot = place === 'after dot'
   if (place === 'nothing') return { start, typed, isAfterDot, items: [] }
   const scope = findScope(parse(completeTokens(tokens, start), []), start)
-  const items = isAfterDot ? suggestAfterDot(tokens, scope, languageEntries) : suggestNames(place, scope, languageEntries)
+  const items = isAfterDot ? suggestAfterDot(tokens, scope, languageEntries) : suggestNames(place, scope, languageEntries, isLib)
   return { start, typed, isAfterDot, items }
 }
 
-function suggestNames(place: Place, scope: Scope, languageEntries: readonly DocName[]): Suggestion[] {
+function suggestNames(place: Place, scope: Scope, languageEntries: readonly DocName[], isLib: boolean): Suggestion[] {
+  // Outside of its functions, a lib only declares.
+  const canUse = !isLib || place !== 'statement' || scope.body !== null
   const own = listVisibleNames(scope)
     // Declaring one that the language has is an error.
-    .filter((name) => !languageNames.has(name.name) && isOwnNameFor(place, name))
+    .filter((name) => canUse && !languageNames.has(name.name) && isOwnNameFor(place, name))
     .map((name) => ({ name: name.name, detail: describe(name), entry: null }))
-  const entries = languageEntries.filter((entry) => isEntryFor(place, scope, entry))
+  const entries = languageEntries.filter((entry) => isEntryFor(place, scope, entry) && (!isLib || isEntryForLib(scope, entry)))
+  if (isLib) entries.push(...languageEntries.filter((entry) => isEntryOnlyForLib(place, scope, entry)))
   return [...own, ...entries.map((entry) => ({ name: entry.name, detail: entry.description, entry }))]
 }
 
@@ -78,7 +82,7 @@ function isOwnNameFor(place: Place, name: VisibleName): boolean {
     case 'member':
       return !isMemory(kind)
     default:
-      return place !== 'header'
+      return place !== 'header' && place !== 'exported'
   }
 }
 
@@ -100,7 +104,7 @@ function isEntryFor(place: Place, scope: Scope, { name, kind }: DocName): boolea
       if (place === 'header') return name === 'let' || name === 'const'
       if (place !== 'statement') return name === 'fn' && isValue(place)
       if (name === 'else') return canFollowElse(scope)
-      // Only for libs.
+      // `isEntryOnlyForLib` is for this.
       if (name === 'export') return false
       if (name === 'return') return canReturn(scope)
       return name !== 'fn' || scope.body === null
@@ -112,6 +116,20 @@ function isEntryFor(place: Place, scope: Scope, { name, kind }: DocName): boolea
     default:
       return name === curveName ? place === 'level' : isValue(place)
   }
+}
+
+/** Whether a lib can use what a patch could at the same place. */
+function isEntryForLib(scope: Scope, { name, kind }: DocName): boolean {
+  if (name === 'useLib' || paramCreators.has(name)) return false
+  if (isInFunction(scope)) return true
+  // Outside of its functions, it only has constants and no memory, which `noise` needs too.
+  if (kind === 'keyword') return name === 'fn' || name === 'const'
+  return kind !== 'channel' && kind !== 'creator' && name !== 'noise'
+}
+
+function isEntryOnlyForLib(place: Place, scope: Scope, { name }: DocName): boolean {
+  if (scope.body !== null) return false
+  return place === 'exported' ? name === 'fn' || name === 'const' : place === 'statement' && name === 'export'
 }
 
 /** Whether only branches are between a place and the function around it. */

@@ -3,6 +3,7 @@ import { tokenPattern, type Token } from '../compiler/lexer'
 /**
  * What can stand at a point of the code, as far as the tokens before it tell:
  * - `statement`: a statement starts here.
+ * - `exported`: what follows `export`.
  * - `header`: the declaration in the parentheses of a loop.
  * - `value`: any value.
  * - `declared value`: a value that a declaration gives to its variable.
@@ -12,7 +13,7 @@ import { tokenPattern, type Token } from '../compiler/lexer'
  * - `after dot`: a method or a member.
  * - `nothing`: no name that exists already, as in a declaration or after a value.
  */
-export type Place = 'statement' | 'header' | 'value' | 'declared value' | 'object value' | 'level' | 'member' | 'after dot' | 'nothing'
+export type Place = 'statement' | 'exported' | 'header' | 'value' | 'declared value' | 'object value' | 'level' | 'member' | 'after dot' | 'nothing'
 
 /** What an opening punctuator encloses. A question mark opens what is left of the colon. */
 type Enclosure = 'block' | 'header' | 'condition' | 'arguments' | 'levels' | 'object' | 'names' | 'parentheses' | 'brackets' | 'choice'
@@ -57,6 +58,8 @@ export function findPlace(tokens: readonly Token[]): Place {
     case ';':
       // In a header, the name of the counter has to follow.
       return enclosure === 'header' ? 'nothing' : 'statement'
+    case 'export':
+      return 'exported'
     case '.':
       return 'after dot'
     case 'return':

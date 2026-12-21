@@ -146,7 +146,7 @@ export function createEditor(
     }),
     EditorView.contentAttributes.of({ 'aria-labelledby': labelId }),
     docLinks(onOpenDocs),
-    completion(docIndex.names),
+    completion(docIndex.names, () => isLib),
     nameHover(docIndex.names),
     keymap.of([
       // First, because the default keymap uses Mod-Enter too.

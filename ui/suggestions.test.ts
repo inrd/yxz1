@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test'
+import { describe, expect, test } from 'bun:test'
 import { join } from 'node:path'
 import { renderMarkdown } from '../scripts/markdown'
 import { createDocIndex } from './doc-index'
@@ -8,19 +8,45 @@ const reference = await Bun.file(join(import.meta.dir, '../docs/reference.md')).
 const { names: entries } = createDocIndex(renderMarkdown(reference, 'reference').headings, [])
 
 /** Finds what can stand at the `|`. */
-function find(marked: string) {
+function find(marked: string, isLib = false) {
   const offset = marked.indexOf('|')
-  return findSuggestions(marked.replace('|', ''), offset, entries)
+  return findSuggestions(marked.replace('|', ''), offset, entries, isLib)
 }
 
-function listNames(marked: string): string[] {
-  return find(marked)!.items.map(({ name }) => name)
+function listNames(marked: string, isLib = false): string[] {
+  return find(marked, isLib)!.items.map(({ name }) => name)
 }
 
 /** Only what the patch declares, with what is said about it. */
 function listOwn(marked: string): string[] {
   return find(marked)!.items.filter(({ entry }) => !entry).map(({ name, detail }) => `${name}: ${detail}`)
 }
+
+describe('in a lib', () => {
+  test('suggests "export", and what can follow it', () => {
+    expect(listNames('|', true)).toEqual(['const', 'fn', 'export'])
+    expect(listNames('fn f(z) { z.write(1); } ex|', true)).toEqual(['const', 'fn', 'export'])
+    expect(listNames('export |', true)).toEqual(['const', 'fn'])
+    expect(listNames('const a = 1; export fn f() { return a; } export c|', true)).toEqual(['const', 'fn'])
+    expect(listNames('fn f() { |', true)).not.toContain('export')
+    // A patch exports nothing.
+    expect(listNames('export |')).toEqual([])
+  })
+
+  test('leaves out what only a patch has, or a function', () => {
+    const inConstant = listNames('const c = 1; const a = |', true)
+    expect(inConstant).toEqual(expect.arrayContaining(['c', 'fn', 'samplerate', 'sin']))
+    const inFunction = listNames('fn f(x) { const a = |', true)
+    expect(inFunction).toEqual(expect.arrayContaining(['x', 'createZbuf', 'createTable', 'noise', 'sin']))
+    for (const name of ['in', 'createParam', 'createParamTable', 'useLib']) {
+      expect(inConstant).not.toContain(name)
+      expect(inFunction).not.toContain(name)
+    }
+    for (const name of ['createZbuf', 'createDelays', 'createTimer', 'createTable', 'noise']) expect(inConstant).not.toContain(name)
+    expect(listNames('fn f(x) { |', true)).toEqual(expect.arrayContaining(['let', 'const', 'if', 'for', 'return', 'x']))
+    expect(listNames('fn f(x) { |', true)).not.toContain('out')
+  })
+})
 
 test.each([
   ['// in| a comment'],
@@ -328,12 +354,12 @@ test('a method leads to the entry of what it belongs to', () => {
 test.each(['language', 'recipes', 'reference'])('suggests the names that the examples in %s.md use', async (page) => {
   const text = await Bun.file(join(import.meta.dir, `../docs/${page}.md`)).text()
   const missing: string[] = []
-  for (const [, code] of text.matchAll(/^```c\n([^]*?)^```$/gm)) {
+  for (const [, lib, code] of text.matchAll(/^```c( lib .+)?\n([^]*?)^```$/gm)) {
     for (const { 0: word, index } of code!.matchAll(/\b[A-Za-z_]\w*\b/g)) {
       const offset = index + word.length
       // The name of a member or an option can be new.
       if (/^\s*:/.test(code!.slice(offset))) continue
-      const suggestions = findSuggestions(code!, offset, entries)
+      const suggestions = findSuggestions(code!, offset, entries, lib !== undefined)
       // Whether an argument is an object is not known.
       if (suggestions?.isAfterDot && suggestions.items.every(({ detail }) => detail === 'argument')) continue
       if (suggestions && suggestions.items.length > 0 && !suggestions.items.some(({ name }) => name === word)) {
