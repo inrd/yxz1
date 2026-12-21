@@ -8,7 +8,8 @@ export type StoreKind = keyof typeof writers
 /** A list of zbufs or of delays. */
 export type StoreListKind = 'zbufs' | 'delays'
 
-export type VisibleKind = 'let' | 'const' | 'param' | StoreKind | StoreListKind | 'function' | 'argument' | 'counter'
+/** A table that only its sliders write is a `param table`. */
+export type VisibleKind = 'let' | 'const' | 'param' | 'param table' | StoreKind | StoreListKind | 'function' | 'argument' | 'counter'
 
 /** A name that the patch declares. */
 export interface VisibleName {
@@ -32,6 +33,7 @@ export interface Scope {
 
 const createdKinds = new Map<string, VisibleKind>([
   ['createParam', 'param'],
+  ['createParamTable', 'param table'],
   ['createZbuf', 'zbuf'],
   ['createZbufs', 'zbufs'],
   ['createDelay', 'delay'],
@@ -72,7 +74,7 @@ export function listVisibleNames(scope: Scope): VisibleName[] {
   for (let outer: Scope | null = scope; outer; outer = outer.parent) {
     for (const [name, declared] of outer.names) {
       // An inner name hides an outer one, even if it cannot be used itself.
-      if (!names.has(name)) names.set(name, isOutside && (declared.kind === 'let' || isStore(declared.kind) || isStoreList(declared.kind)) ? null : declared)
+      if (!names.has(name)) names.set(name, isOutside && (declared.kind === 'let' || isMemory(declared.kind)) ? null : declared)
     }
     if (outer.body === 'function') isOutside = true
   }
@@ -85,6 +87,11 @@ export function isStore(kind: VisibleKind): kind is StoreKind {
 
 export function isStoreList(kind: VisibleKind): kind is StoreListKind {
   return Object.hasOwn(itemKinds, kind)
+}
+
+/** Whether it is used through its methods or items, and not as a value. */
+export function isMemory(kind: VisibleKind): boolean {
+  return isStore(kind) || isStoreList(kind) || kind === 'param table'
 }
 
 /** What an item of a list of zbufs or delays is. Undefined if the name stands for anything else. */

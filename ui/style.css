@@ -1063,7 +1063,7 @@ input[type='checkbox'] {
 .doc-index.filtered code {
   flex: none;
   /* As wide as the longest name. */
-  width: 12ch;
+  width: 16ch;
 }
 
 .doc-index code.keyword {

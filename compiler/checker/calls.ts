@@ -2,7 +2,7 @@ import type { Memory } from '../../runtime/memory'
 import { isFixed } from '../constants'
 import type { IrExpression } from '../ir'
 import { curveExample, curveName, describeCount, findCountProblem, findCurveProblem } from '../language-functions'
-import { creators, languageNames } from '../language-names'
+import { creators, languageNames, paramCreators } from '../language-names'
 import type { AnyCall, Call, MethodCall } from '../syntax'
 import type { CodeChecker, Place } from './context'
 import { countRequired } from './declarations'
@@ -133,7 +133,8 @@ export function createCallChecker(
       const writer = writers[owner.kind].method
       if (method === 'read' || method === writer) return owner
       if (method === 'length') return findMember(owner, receiver, method, methodSpan)
-      reportUse(`Unknown method "${method}". A ${owner.kind} has "read" and "${writer}"`, methodSpan)
+      const methods = owner.kind === 'table' && owner.isParam ? 'param table only has "read"' : `${owner.kind} has "read" and "${writer}"`
+      reportUse(`Unknown method "${method}". A ${methods}`, methodSpan)
       return null
     }
     if (isStoreList(owner)) return findMember(owner, receiver, method, methodSpan)
@@ -278,14 +279,16 @@ export function createCallChecker(
     const example = creators.get(name)
     const { variable, isDeclared } = findVariable(name)
     const isInFunction = current.scope.declaration !== null
+    const param = paramCreators.get(name)
     const caller = variable ? undefined : findCaller(name)
     if (name === curveName) {
       report(`"${name}" bends a segment, so it can only be a level of "segments", as in "${curveExample}"`, span)
-    } else if (name === 'createParam' && isInFunction) {
-      report(`A function cannot create a param. Create it above ${describeScope(current.scope)}, which can then read it, or pass it in as an argument`, span)
-    } else if (name === 'createParam' && current.scope.block) {
+    } else if (param && isInFunction) {
+      const advice = name === 'createParam' ? 'which can then read it, or' : 'and'
+      report(`A function cannot create ${param}. Create it above ${describeScope(current.scope)}, ${advice} pass it in as an argument`, span)
+    } else if (param && current.scope.block) {
       const [owner, place] = current.scope.block === 'loop' ? ['A loop', 'loop'] : ['A branch of an "if"', '"if"']
-      report(`${owner} cannot create a param. Create it above the ${place}, which can then read it`, span)
+      report(`${owner} cannot create ${param}. Create it above the ${place}, which can then read it`, span)
     } else if (example) {
       report(`"${name}" has to be the whole value of a declaration, as in "${example}"`, span)
     } else if (isDeclared && !variable && isFunctionAround(name)) {

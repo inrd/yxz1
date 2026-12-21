@@ -62,6 +62,8 @@ export interface Table extends StoreBase {
   ends: 'wrap' | 'clamp'
   /** Whether it can start with something else than zeros. */
   hasContent: boolean
+  /** Whether the items are params, which only the sliders set. */
+  isParam: boolean
 }
 
 /** A statement that changes a store: a `write`, or the `restart` of a timer. */

@@ -38,6 +38,16 @@ A number typed into the field applies with Enter or when leaving the field. Outs
 
 When the patch is compiled again, a param keeps its value if there was one with the same name before. The value is limited to the new range, and goes to the nearest step. A new default therefore only shows with the Reset button, which sets all params to their defaults. A param with choices keeps its choice, even if others were added or the order is different. If that name is gone, it goes back to the default.
 
+### Sliders
+
+<!-- search: draw, param table, multislider, sequencer, steps, arrow keys -->
+
+A [table of params](language.md#sliders) is a row of sliders. Drag across them to draw a shape: each slider that the pointer passes takes the value at its height. With Shift held, only one slider moves, for small changes. Next to the name stands the position in the table of the slider under the pointer, counted from 0, and its value.
+
+Tab goes to the row, and the left and right arrow keys from slider to slider. The up and down arrow keys change the value.
+
+When the patch is compiled again, each slider keeps its value like any other param. If the number of sliders is different, those that were there before stay as they are, and new ones start at their default. The values of sliders that go away are kept, also when the patch is saved, and come back with them. Reset forgets them.
+
 ## Saved patches
 
 <!-- search: save, open, rename, delete, undo, presets -->
@@ -62,7 +72,7 @@ If several tabs are open, the list is the same in all of them. If two show the s
 
 The patches are only in this browser, on this device, and are lost if its data for this page is deleted. Export them to keep them elsewhere:
 
-- Export in the menu of a patch saves it as a text file. The values of its params follow the code as comments, so the file is a valid patch as it is:
+- Export in the menu of a patch saves it as a text file. The values of its params follow the code as comments, those of sliders in brackets, so the file is a valid patch as it is:
 
   ```c
   const gain = createParam(0, 1, 0.5);

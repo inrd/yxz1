@@ -180,7 +180,7 @@ out[0] = mono + side;
 out[1] = mono - side;
 ```
 
-The page shows a [knob](app.md#knobs-and-menus) for each of these params.
+The page shows a [knob](app.md#knobs-and-menus) for each of these params. For many values of the same kind, there is a [row of sliders](#sliders) under a single name.
 
 A change applies at once, without smoothing. Such a jump can be heard: changing a gain while a sound plays may crackle.
 
@@ -1066,6 +1066,25 @@ out[0] = wave.read(phase.read() * wave.length) * 0.15;
 ```
 
 The number of items and all that the function uses have to be [constant](#constant-expressions). Its own `let` variables, as here, are fine. The [wavetable](recipes.md#wavetable) recipe mixes two such waves.
+
+### Sliders
+
+<!-- search: param table, step sequencer, multislider, draw, curve, params, several, array -->
+
+[`createParamTable`](reference.md#createparamtable) creates a table that is set from outside, by a [row of sliders](app.md#sliders). It takes their number, the minimum, the maximum and the default, which can be a [list](#lists) with one for each slider:
+
+```c
+// Eight sliders for a melody, from C2 to C6.
+const steps = createParamTable(8, 36, 84, [57, 60, 64, 67, 69, 67, 64, 60], { step: 1 });
+const time = createZbuf();
+time.write(time.read() + hzToPhase(4));
+
+const phase = createZbuf();
+phase.write(fract(phase.read() + hzToPhase(noteToHz(steps.read(floor(time.read()))))));
+out[0] = sin(2 * pi * phase.read()) * 0.2;
+```
+
+A patch reads it as any other table, with the same [positions](#positions). It cannot write to it, because only the sliders set it, as a knob does with a [param](#params). Their values are saved with the patch.
 
 ## Functions as values
 

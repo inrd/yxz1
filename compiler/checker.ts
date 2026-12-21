@@ -15,7 +15,8 @@ import { createNameChecker } from './checker/names'
 import { createObjectChecker } from './checker/objects'
 import { operations } from './checker/operations'
 import { createOwnerChecker } from './checker/owners'
-import { createParamChecker, translateParam } from './checker/params'
+import { createParamTableChecker } from './checker/param-tables'
+import { createParamChecker } from './checker/params'
 import { createReporter } from './checker/reporter'
 import { createReturnChecker } from './checker/returns'
 import { createSeedTracker } from './checker/seeds'
@@ -39,7 +40,7 @@ import {
 import { hasErrors, type Diagnostic } from './diagnostics'
 import { combine, createConstant, createUnary, type IrExpression, type IrPatch } from './ir'
 import { curveExample, curveName } from './language-functions'
-import { creators, languageValues } from './language-names'
+import { creators, languageValues, paramCreators } from './language-names'
 import { PatchBuilder } from './patch-builder'
 import type {
   Assignment,
@@ -55,7 +56,7 @@ import type {
 
 interface CheckedPatch {
   ir: IrPatch
-  /** The id of each is its index in the IR. */
+  /** In the order of the source. */
   params: ParamInfo[]
   /** In the order of the delays in the IR. */
   delayNames: string[]
@@ -113,6 +114,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
   const loops = createLoopChecker(current, reporter, tracker, names, owners, growth, code)
   const calls = createCallChecker(current, reporter, tracker, names, owners, objects, stores, memoryArguments, seeds, functions, code)
   const tables = createTableChecker(current, reporter, tracker, objects, functions, calls, growth, code)
+  const paramTables = createParamTableChecker(reporter, params, tables, code)
   const { report, reportMismatch } = reporter
   const { findUnknown, requireNumber, createContent, combineConditions, combinePassConstants } = tracker
   const { findVariable, checkNewName, checkVariableRead, reportStoreValue, checkAssignedVariable } = names
@@ -125,6 +127,7 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
   const { checkZbuf, checkDelay, checkTimer, checkStoreRead } = stores
   const { checkZbufs, checkDelays } = storeLists
   const { checkTable } = tables
+  const { checkParamTable } = paramTables
   const { checkReturn } = returns
   const { createFunction } = functions
   const { checkLoop } = loops
@@ -161,7 +164,9 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
     name: string,
     value: Expression,
   ): Variable['content'] {
-    if (value.kind === 'call' && value.name === 'createParam' && !current.scope.declaration && !current.scope.block) return checkParam(name, value)
+    const isInPatch = !current.scope.declaration && !current.scope.block
+    // Anywhere else, `checkValue` reports it.
+    if (value.kind === 'call' && paramCreators.has(value.name) && isInPatch) return value.name === 'createParam' ? checkParam(name, value) : checkParamTable(name, value)
     if (value.kind === 'call' && value.name === 'createZbuf') return checkZbuf(name, value)
     if (value.kind === 'call' && value.name === 'createDelay') return checkDelay(name, value)
     if (value.kind === 'call' && value.name === 'createZbufs') return checkZbufs(name, value)
@@ -358,5 +363,5 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
   channels.finishOutputs()
   const { builder } = current
   const { delayNames, tableNames } = builder
-  return { ir: builder.build(channels.counts, params.infos.map(translateParam)), params: params.infos, delayNames, tableNames }
+  return { ir: builder.build(channels.counts, params.irParams), params: params.infos, delayNames, tableNames }
 }

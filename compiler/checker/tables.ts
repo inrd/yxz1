@@ -1,7 +1,7 @@
 import { maxTableItems } from '../../runtime/abi'
 import { evaluateAfter, evaluateConstant } from '../constants'
 import type { Span } from '../diagnostics'
-import { combine, createConstant, createUnary, flushThreshold, type IrExpression, type Share } from '../ir'
+import { combine, createConstant, createUnary, flushThreshold, type IrExpression, type IrTableParams, type Share } from '../ir'
 import { findCountProblem, translateLerp } from '../language-functions'
 import { creators } from '../language-names'
 import { PatchBuilder } from '../patch-builder'
@@ -17,19 +17,21 @@ import type { Reporter } from './reporter'
 import { undecided, type ValueTracker } from './value-tracker'
 import { canBeFunction, isFunction, valueNames, type FunctionValue, type ListValue, type Table, type Value } from './values'
 
-const tableOptions: OptionInfo[] = [{ name: 'ends', isRequired: false, example: "'clamp'" }]
+export const endsOption: OptionInfo = { name: 'ends', isRequired: false, example: "'clamp'" }
 
 const fillExample = 'const wave = createTable(256, fn(i) => sin(2 * pi * i / 256));'
 
 /** What a table starts with. The content is null for zeros. */
-interface Start {
+export interface TableStart {
   length: IrExpression
   content: number[] | null
   /** Whether nothing of it is known yet, because it depends on the call of the function that the table is in. */
   isUndecided: boolean
 }
 
-const undecidedStart: Start = { length: createConstant(1), content: null, isUndecided: true }
+const undecidedStart: TableStart = { length: createConstant(1), content: null, isUndecided: true }
+
+export type TableChecker = ReturnType<typeof createTableChecker>
 
 /** Creates what checks `createTable`. What is done with a table later is up to the stores. */
 export function createTableChecker(
@@ -55,7 +57,7 @@ export function createTableChecker(
       report(`"createTable" takes ${expected}, as in "${creators.get('createTable')}"`, span)
       return null
     }
-    const ends = hasOptions ? checkEnds(last, args.at(-1)!) : 'wrap'
+    const ends = hasOptions ? checkTableOptions(last, args.at(-1)!) : 'wrap'
     const [first, fill] = values
     if (!first || !ends || (count === 2 && !fill)) return null
     const start = first.kind === 'list' && count === 1 ? checkItems(name, first, args[0]!) : checkCount(name, call, first, count === 2 ? fill! : null)
@@ -63,8 +65,12 @@ export function createTableChecker(
   }
 
   /** Null if there was an error. */
-  function checkEnds(options: Value, expression: Expression): Table['ends'] | null {
-    if (!checkOptions('createTable', tableOptions, options, expression)) return null
+  function checkTableOptions(options: Value, expression: Expression): Table['ends'] | null {
+    return checkOptions('createTable', [endsOption], options, expression) ? checkEnds('createTable', options, expression) : null
+  }
+
+  /** The `ends` that are given in the options. Null if there was an error. */
+  function checkEnds(creator: string, options: Value, expression: Expression): Table['ends'] | null {
     const ends = options.kind === 'object' ? options.members.get('ends') : undefined
     // Each call of the function that it is in decides.
     if (ends === undefined) return 'wrap'
@@ -77,12 +83,12 @@ export function createTableChecker(
     if (ends.kind === 'symbol' && (ends.name === 'wrap' || ends.name === 'clamp')) return ends.name
     const actual = ends.kind === 'symbol' ? `'${ends.name}'` : unknown ? describeUse(unknown) : describeKind(ends)
     const hint = ends.kind === 'choice' ? '. To change it while the patch plays, limit the position yourself, with "clamp" or "wrap"' : ''
-    reportMismatch(`The option "ends" of "createTable" has to be 'wrap' or 'clamp', not ${actual}${hint}`, findMemberExpression(expression, 'ends').span)
+    reportMismatch(`The option "ends" of "${creator}" has to be 'wrap' or 'clamp', not ${actual}${hint}`, findMemberExpression(expression, 'ends').span)
     return null
   }
 
   /** Null if there was an error. */
-  function checkItems(name: string, { items, isComplete }: ListValue, list: Expression): Start | null {
+  function checkItems(name: string, { items, isComplete }: ListValue, list: Expression): TableStart | null {
     if (!isComplete) return null
     if (items.length === 0) {
       reportCreationValue(name, '"createTable" needs a list with at least one item', list.span)
@@ -106,7 +112,7 @@ export function createTableChecker(
   }
 
   /** The start of a table that is created with the number of its items. Null if there was an error. */
-  function checkCount(name: string, call: Call, first: Value, fill: Value | null): Start | null {
+  function checkCount(name: string, call: Call, first: Value, fill: Value | null): TableStart | null {
     const [countExpression, fillExpression] = call.args as [Expression, Expression]
     if (first.kind === 'list') {
       reportMismatch('A list already gives the items of a table, so no function can follow it, only options', fillExpression.span)
@@ -222,10 +228,10 @@ export function createTableChecker(
     return isOpen ? undecided : null
   }
 
-  /** Null if there was an error. */
-  function createTable(name: string, { length, content, isUndecided }: Start, ends: Table['ends'], span: Span): Table | null {
+  /** With `params`, the items are params. Null if there was an error. */
+  function createTable(name: string, { length, content, isUndecided }: TableStart, ends: Table['ends'], span: Span, params: IrTableParams | null = null): Table | null {
     const { scope, builder } = current
-    const base = { kind: 'table', name, list: null, declaration: scope.declaration, isRead: false, writes: [], isPassedOn: false, builder, block: builder.block, pending: null, ends } as const
+    const base = { kind: 'table', name, list: null, declaration: scope.declaration, isRead: false, writes: [], isPassedOn: false, builder, block: builder.block, pending: null, ends, isParam: params !== null } as const
     if (isUndecided) {
       const unknown = createUnknown()
       findUnknown(unknown)!.use = 'number'
@@ -236,13 +242,13 @@ export function createTableChecker(
       reportCreationValue(name, `The tables of a patch can have up to ${maxTableItems} items together, and with this one they have more`, span)
       return null
     }
-    // Flushed like what is written, so that a table never holds a tiny value.
-    const flushed = content?.map((value) => (Math.abs(value) < flushThreshold ? 0 : value)) ?? null
-    const table = builder.addTable(scope.name === null ? name : `${name} in ${scope.name}`, length, flushed)
+    // Flushed like what is written, so that a table never holds a tiny value. Params stay as they are.
+    const flushed = content?.map((value) => (Math.abs(value) < flushThreshold && !params ? 0 : value)) ?? null
+    const table = builder.addTable(scope.name === null ? name : `${name} in ${scope.name}`, length, flushed, params)
     return { ...base, writes: [], table, length, hasContent: content !== null }
   }
 
-  return { checkTable }
+  return { checkTable, checkEnds, createTable }
 }
 
 /** Whether a function cannot be called with the position alone. */

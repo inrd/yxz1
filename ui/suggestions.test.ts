@@ -101,7 +101,10 @@ test('a branch can have what the code around it can, except for functions and pa
     expect(listNames(start)).toEqual(['out', 'let', 'const', 'if', 'for'])
   }
   expect(listNames('if (in[0]) { const a = |')).toContain('createZbuf')
-  expect(listNames('if (in[0]) { const a = |')).not.toContain('createParam')
+  for (const name of ['createParam', 'createParamTable']) {
+    expect(listNames('const a = |')).toContain(name)
+    expect(listNames('if (in[0]) { const a = |')).not.toContain(name)
+  }
   expect(listOwn('let a = 1; if (a) { let b = 2; | } let c = 3;')).toEqual(['b: let', 'a: let'])
   expect(listOwn('let a = 1; if (a) { let b = 2; } else { let c = 3; |')).toEqual(['c: let', 'a: let'])
   expect(listOwn('let a = 1; if (a) { let b = 2; } |')).toEqual(['a: let'])
@@ -259,6 +262,8 @@ test.each([
   ['const t = createTimer(); t.|', ['restart']],
   ['const t = createTimer(); out[0] = 1 + t.|', ['read']],
   ['const t = createTable(4); t.|', ['write']],
+  ['const t = createParamTable(4, 0, 1, 0); a = t.|', ['read', 'length']],
+  ['const t = createParamTable(4, 0, 1, 0); t.|', []],
   ['const t = createTable(4); t.write(0, t.|', ['read', 'length']],
   ['const t = createTable(4); fn f(x) { return t.|', []],
   ['fn f(x) { const z = createZbuf(); z.|', ['write']],

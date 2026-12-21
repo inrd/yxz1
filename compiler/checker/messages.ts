@@ -152,6 +152,11 @@ export const writers = {
   table: { method: 'write', done: 'written', expected: 'two values, the position and the value', example: '0, 1' },
 } as const
 
+/** What messages say about a statement that writes a param table. */
+export function getParamWriteProblem(path: string): string {
+  return `"${path}" is a param table, which only its sliders can change, so a patch cannot write to it`
+}
+
 /** How messages introduce the example of a read. */
 export const readHints = {
   zbuf: 'Its value is',

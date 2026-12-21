@@ -171,6 +171,31 @@ describe('a patch with feedback that blew up', () => {
   })
 })
 
+test('sliders reach the patch while it plays, and stay through an unmute and until the next patch', () => {
+  const create3 = (values: string) => {
+    const { patch, diagnostics } = compile(`const t = createParamTable(3, 0, 100, ${values}); const g = createParam(0, 1, 1); out[0] = t.read(1) * g;`)
+    expect(diagnostics).toEqual([])
+    return new WasmPatch({ module: new WebAssembly.Module(patch!.bytes), channels: patch!.channels }, sampleRate, blockSize)
+  }
+  const { player, run } = create()
+  player.swap(create3('[0.1, 0.25, 0.3]'))
+  expect(run().at(-1)).toBe(0.25)
+  player.setParam(0, 0.75)
+  player.setParam(2, 0.75)
+  expect(run(1).at(-1)).toBe(0.25)
+  player.setParam(1, 0.5)
+  expect(run(1).at(-1)).toBe(0.5)
+  player.setParam(1, 100)
+  expect(run().at(-1)).toBe(0)
+  player.setParam(1, 0.125)
+  player.unmute()
+  expect(run().at(-1)).toBe(0.125)
+  // As the page does, before the new patch can be heard.
+  player.swap(create3('0.5'))
+  player.setParam(1, 0.375)
+  expect(run().at(-1)).toBe(0.375)
+})
+
 test('an unmute resets the patch only while the output is muted', () => {
   const { player, run } = create()
   const loud = constant(100)

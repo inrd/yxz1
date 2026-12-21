@@ -7,7 +7,7 @@ import { creators } from '../language-names'
 import type { Call, Expression, MethodCall } from '../syntax'
 import { canFollow } from './branches'
 import type { CodeChecker, Place } from './context'
-import { describePassed, describePath, getReadExample, writers } from './messages'
+import { describePassed, describePath, getParamWriteProblem, getReadExample, writers } from './messages'
 import type { Reporter } from './reporter'
 import { undecided, type ValueTracker } from './value-tracker'
 import { translateTableIndex, translateTableRead } from './tables'
@@ -111,7 +111,9 @@ export function createStoreChecker(
   function checkStoreRead(store: Store, { receiver, method, args, span }: MethodCall): IrExpression | null {
     const path = describePath(receiver) ?? store.name
     const count = store.kind === 'delay' || store.kind === 'table' ? 1 : 0
-    if (method !== 'read') {
+    if (method !== 'read' && isParamTable(store)) {
+      reportUse(getParamWriteProblem(path), span)
+    } else if (method !== 'read') {
       reportUse(`"${path}.${method}" gives no value, so it has to be a statement of its own`, span)
     } else if (args.length !== count) {
       const expected = count === 0 ? 'no values' : store.kind === 'table' ? 'one value, the position' : 'one value, the time in samples'
@@ -137,13 +139,15 @@ export function createStoreChecker(
     const count = store.kind === 'table' ? 2 : 1
     if (method === 'read') {
       reportUse(`"${path}.read" has no effect as a statement, only as a value, as in "out[0] = ${getReadExample(store.kind, path)};"`, span)
+    } else if (isParamTable(store)) {
+      reportUse(getParamWriteProblem(path), span)
     } else if (args.length !== count) {
       const { expected, example } = writers[store.kind]
       reportUse(`"${path}.${method}" takes ${expected}, as in "${path}.${method}(${example});"`, span)
     }
     if (store.kind === 'table') {
       store.writes.push(createWrite(call))
-      if (method === 'read' || args.length !== count) return void args.forEach(checkExpression)
+      if (method === 'read' || store.isParam || args.length !== count) return void args.forEach(checkExpression)
       return checkTableWrite(store, path, args as [Expression, Expression])
     }
     // Before its value, because that can call a function which writes it too.
@@ -236,6 +240,11 @@ export function createStoreChecker(
   }
 
   return { checkZbuf, createZbuf, checkDelay, createDelay, checkTimer, checkStoreRead, checkStoreStatement, addWrite }
+}
+
+/** Whether only the sliders can write it. */
+function isParamTable(store: Store): boolean {
+  return store.kind === 'table' && store.isParam
 }
 
 /** Whether two statements that change the same store can run in the same sample. */

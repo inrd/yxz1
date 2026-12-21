@@ -43,6 +43,8 @@ function findMissingUse({ content, isUsed }: Variable): string | null {
   if (content.isPassedOn) return null
   const { done } = writers[content.kind]
   const isWritten = content.writes.length > 0
+  // Only its sliders write it.
+  if (content.kind === 'table' && content.isParam) return content.isRead ? null : 'never read'
   if (!content.isRead) return isWritten ? 'never read' : `never read or ${done}`
   // One that already starts with its values can be there only to be read.
   if (content.kind === 'table' && content.hasContent) return null

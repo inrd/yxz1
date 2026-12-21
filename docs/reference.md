@@ -221,6 +221,32 @@ out[1] = tape.read(-time.read());
 - What is said about [zbufs](#createzbuf) and tiny values, infinities and NaN goes for tables as well. So does what is said there about names.
 - It is not a [list](language.md#lists): an item is read with `tape.read(3)`, not with `tape[3]`. Like a zbuf, it can be [passed to a function](language.md#memory-as-an-argument).
 
+### `createParamTable`
+
+<!-- search: sliders, multislider, param, knobs, draw, sequencer, steps, curve, read, length, mid, step, ends, wrap, clamp -->
+
+`createParamTable(count, minimum, maximum, default, { mid, step, ends })`
+
+Creates a [table set by sliders](language.md#sliders). They can be changed while the patch plays, and the patch only reads them.
+
+```c
+// A wave to draw with 16 sliders. It is silent at first.
+const shape = createParamTable(16, -1, 1, 0);
+const phase = createZbuf();
+phase.write(fract(phase.read() + hzToPhase(110)));
+out[0] = shape.read(phase.read() * shape.length) * 0.3;
+```
+
+- `shape.read(position)` is a value. It does the same as for a [table](#createtable), also between two items.
+- `shape.length` is the number of sliders, a [constant expression](language.md#constant-expressions).
+- There is no `write`. A function that writes to its argument cannot be given a param table either.
+- `count` is the number of sliders, a whole number from 1 to 64. There can be any number of such tables.
+- `minimum` and `maximum` are the same for all of the sliders. What is said about [params](#createparam) goes for them and the default too.
+- `default` is a number for all of the sliders, or a [list](language.md#lists) with one for each. The list has to have as many items as there are sliders.
+- `mid` and `step` are [options](language.md#options) that do the same as for a [param](#createparam).
+- `ends` is an option too, and tells what a position [past the ends](language.md#positions) stands for, as for a [table](#createtable): `'wrap'`, which is the default, or `'clamp'`.
+- It takes the name of the variable, and has to be created where a [param](#createparam) can be: outside of functions, loops and branches. A function only reads it as an [argument](language.md#memory-as-an-argument).
+
 ## Keywords
 
 ### `let`

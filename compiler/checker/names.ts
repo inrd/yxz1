@@ -2,7 +2,7 @@ import type { Span } from '../diagnostics'
 import { languageNames } from '../language-names'
 import type { Assignment, Expression, Reference } from '../syntax'
 import type { Place } from './context'
-import { describeIndex, describeKind, describePassed, describePath, describeStoreList, getReadExample, readHints, writers } from './messages'
+import { describeIndex, describeKind, describePassed, describePath, describeStoreList, getParamWriteProblem, getReadExample, readHints, writers } from './messages'
 import type { Reporter } from './reporter'
 import { isMemory, isNumber, isParam, isStore, isStoreList, type Scope, type Store, type StoreList, type Value, type Variable } from './values'
 
@@ -61,7 +61,10 @@ export function createNameChecker(current: Place, { report, reportUse }: Reporte
       const canBeList = content?.kind === 'list' || (role === 'argument' && content !== null && !isStore(content) && isNumber(content))
       if (content?.kind === 'table') {
         const position = describeIndex(index)
-        reportUse(`"${name}" is a table, not a list. Its items are read with "${name}.read(${position})", and written with "${name}.write(${position}, 1);"`, span)
+        const write = content.isParam ? '' : `, and written with "${name}.write(${position}, 1);"`
+        // Only its sliders write it.
+        const problem = isAssigned && content.isParam ? getParamWriteProblem(name) : `"${name}" is a table, not a list. Its items are read with "${name}.read(${position})"${write}`
+        reportUse(problem, span)
         return null
       }
       const kind = isStore(content) ? `a ${content.kind}` : content ? describeKind(content) : 'a variable'
@@ -143,6 +146,10 @@ export function createNameChecker(current: Place, { report, reportUse }: Reporte
     if (isStoreList(content) && !target.index) {
       const { itemKind } = content
       report(`"${target.name}" is a list of ${itemKind}s, so it cannot be assigned. Write to one of its items, as in "${target.name}[0].write(1);"`, target.span)
+      return null
+    }
+    if (content?.kind === 'table' && content.isParam) {
+      report(getParamWriteProblem(target.name), target.span)
       return null
     }
     if (isStore(content) || isStoreList(content)) {

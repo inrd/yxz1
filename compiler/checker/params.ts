@@ -1,4 +1,4 @@
-import type { ChoiceParam, RangeParam } from '../../runtime/abi'
+import type { ParamInfo, RangeParam } from '../../runtime/abi'
 import { countSteps, getStepValue, isOnStep } from '../../runtime/params'
 import type { Span } from '../diagnostics'
 import type { IrParam } from '../ir'
@@ -26,13 +26,22 @@ const choiceOptions: OptionInfo[] = [
 
 export const choiceExample = "const wave = createParam({ choices: ['sine', 'saw'] });"
 
-/** The value of an option that has to be a constant number. */
-interface OptionValue {
+/** A constant number that a param is created with. */
+export interface ParamNumber {
   value: number
   span: Span
+  /** For the end of messages about it, if the span does not tell which number it is. */
+  hint?: string
 }
 
-const noOptions: ReadonlyMap<string, OptionValue> = new Map()
+/** The options that are numbers, by name. */
+type ParamNumbers = ReadonlyMap<string, ParamNumber>
+
+export type ParamRange = Pick<RangeParam, 'min' | 'max' | 'mid' | 'step'>
+
+export const noOptions: ParamNumbers = new Map()
+
+export type ParamChecker = ReturnType<typeof createParamChecker>
 
 /** Creates what checks the params of the patch, and collects them. */
 export function createParamChecker(
@@ -41,8 +50,10 @@ export function createParamChecker(
   { checkOptions }: ObjectChecker,
   { checkValue }: CodeChecker,
 ) {
-  /** The id of each is its index. */
-  const infos: Array<RangeParam | ChoiceParam> = []
+  const infos: ParamInfo[] = []
+  /** Those that are not in tables. */
+  const irParams: IrParam[] = []
+  let nextId = 0
 
   /** Null if there was an error. */
   function checkParam(name: string, { args, span }: Call): SimpleExpression | ChoiceValue | null {
@@ -68,51 +79,68 @@ export function createParamChecker(
       report(`"createParam" takes the minimum, the maximum and the default, as in "${creators.get('createParam')}"${hint}`, span)
       return null
     }
-    const numbers = [min, max, initial].map((expression, i) => {
-      const number = requireNumber(values[i]!, expression)
-      return number && evaluateCreatorValue('createParam', name, number, expression.span)
-    })
-    const optionValues = options ? checkRangeOptions(name, values[3]!, options) : noOptions
-    if (!numbers.every((value) => typeof value === 'number')) return null
-    const [minValue, maxValue, defaultValue] = numbers as [number, number, number]
-    if (minValue >= maxValue) {
-      report(
-        `The minimum of a param has to be less than its maximum, but ${minValue} is not less than ${maxValue}`,
-        { start: min.span.start, end: max.span.end },
-      )
-      return null
-    }
-    if (defaultValue < minValue || defaultValue > maxValue) {
-      report(`The default of a param has to be from ${minValue} to ${maxValue}, not ${defaultValue}`, initial.span)
-      return null
-    }
-    if (!optionValues) return null
-    const id = infos.length
-    const param: RangeParam = { id, name, min: minValue, max: maxValue, default: defaultValue }
-    const mid = optionValues.get('mid')
-    const midProblem = mid && findMidProblem(param, mid.value)
-    if (midProblem) report(midProblem, mid.span)
-    const step = optionValues.get('step')
-    const stepProblem = step && findStepProblem(param, step.value)
-    if (stepProblem) report(stepProblem, step.span)
-    if (midProblem || stepProblem) return null
-    if (mid) param.mid = mid.value
-    if (step) param.step = step.value
-    infos.push(param)
-    return { kind: 'param', type: 'sample', param: id }
+    const numbers = [min, max, initial].map((expression, i) => evaluateNumber('createParam', name, values[i]!, expression))
+    const optionValues = options ? checkRangeOptions('createParam', name, values[3]!, options) : noOptions
+    if (!numbers.every((number) => number !== null)) return null
+    const [minValue, maxValue, defaultValue] = numbers as [ParamNumber, ParamNumber, ParamNumber]
+    const range = checkRange('param', minValue, maxValue, [defaultValue], optionValues)
+    if (!range) return null
+    const { min: low, max: high, ...curve } = range
+    const id = takeIds(1)
+    infos.push({ id, name, min: low, max: high, default: defaultValue.value, ...curve })
+    return addIrParam({ id, min: low, max: high, default: defaultValue.value })
   }
 
-  /** The values of the options of a param that are given, and where. Null if there was an error. */
-  function checkRangeOptions(name: string, options: Value | null, expression: Expression): ReadonlyMap<string, OptionValue> | null {
-    if (!options || !checkOptions('createParam', rangeOptions, options, expression) || options.kind !== 'object') return null
-    const values = new Map<string, OptionValue>()
-    for (const [option, member] of options.members) {
-      const memberExpression = findMemberExpression(expression, option)
-      const number = requireNumber(member, memberExpression)
-      const value = number && evaluateCreatorValue('createParam', name, number, memberExpression.span)
-      if (typeof value === 'number') values.set(option, { value, span: memberExpression.span })
+  /** A value that has to be a constant number, and where it is given. Null if there was an error. */
+  function evaluateNumber(creator: string, name: string, checked: Value | null, expression: Expression, hint?: string): ParamNumber | null {
+    const number = requireNumber(checked, expression)
+    const value = number && evaluateCreatorValue(creator, name, number, expression.span, hint)
+    return typeof value === 'number' ? { value, span: expression.span, hint } : null
+  }
+
+  /** The values of `mid` and `step` that are given in the options. Null if there was an error. Leaves out the other options, of which `others` tells what they can be. */
+  function checkRangeOptions(creator: string, name: string, options: Value | null, expression: Expression, others: OptionInfo[] = []): ParamNumbers | null {
+    if (!options || !checkOptions(creator, [...rangeOptions, ...others], options, expression) || options.kind !== 'object') return null
+    const values = new Map<string, ParamNumber>()
+    const members = [...options.members].filter(([option]) => rangeOptions.some(({ name }) => name === option))
+    for (const [option, member] of members) {
+      const value = evaluateNumber(creator, name, member, findMemberExpression(expression, option))
+      if (value) values.set(option, value)
     }
-    return values.size === options.members.size ? values : null
+    return values.size === members.length ? values : null
+  }
+
+  /** Checks whether all numbers of a param fit together. `kind` is how messages name it. Null if there was an error, also if the options had one. */
+  function checkRange(kind: string, { value: min, span: minSpan }: ParamNumber, { value: max, span: maxSpan }: ParamNumber, defaults: ParamNumber[], options: ParamNumbers | null): ParamRange | null {
+    if (min >= max) {
+      report(`The minimum of a ${kind} has to be less than its maximum, but ${min} is not less than ${max}`, { start: minSpan.start, end: maxSpan.end })
+      return null
+    }
+    const outside = defaults.find(({ value }) => value < min || value > max)
+    if (outside) {
+      report(`The default of a ${kind} has to be from ${min} to ${max}, not ${outside.value}${outside.hint ?? ''}`, outside.span)
+      return null
+    }
+    if (!options) return null
+    const mid = options.get('mid')
+    const midProblem = mid && findMidProblem(kind, min, max, mid.value)
+    if (midProblem) report(midProblem, mid.span)
+    const step = options.get('step')
+    const stepProblem = step && findStepProblem(kind, min, max, defaults, step.value)
+    if (stepProblem) report(stepProblem, step.span)
+    if (midProblem || stepProblem) return null
+    return { min, max, ...(mid && { mid: mid.value }), ...(step && { step: step.value }) }
+  }
+
+  /** The first of as many ids in a row as are needed, for `setParam`. */
+  function takeIds(count: number): number {
+    const id = nextId
+    nextId += count
+    return id
+  }
+
+  function addIrParam(param: IrParam): SimpleExpression {
+    return { kind: 'param', type: 'sample', param: irParams.push(param) - 1 }
   }
 
   /** Null if there was an error. */
@@ -155,40 +183,34 @@ export function createParamChecker(
       report(`The default of a param with choices has to be one of them, not ${actual}. ${describeChoices(choices)}`, span)
       return null
     }
-    const id = infos.length
+    const id = takeIds(1)
     infos.push({ id, name, choices, default: number })
-    return { kind: 'choice', name, choices, number: { kind: 'param', type: 'sample', param: id } }
+    return { kind: 'choice', name, choices, number: addIrParam({ id, min: 0, max: choices.length - 1, default: number }) }
   }
 
-  return { infos, checkParam }
-}
-
-export function translateParam(param: RangeParam | ChoiceParam): IrParam {
-  const { id, default: initial } = param
-  return param.choices
-    ? { id, min: 0, max: param.choices.length - 1, default: initial }
-    : { id, min: param.min, max: param.max, default: initial }
+  return { infos, irParams, checkParam, evaluateNumber, checkRangeOptions, checkRange, takeIds }
 }
 
 /** What is wrong with the `mid` of a param. Null if it is right. */
-function findMidProblem({ min, max }: RangeParam, mid: number): string | null {
+function findMidProblem(kind: string, min: number, max: number, mid: number): string | null {
   if (mid > min && mid < max) return null
-  return `The mid of a param has to be between its minimum and its maximum, so above ${min} and below ${max}, not ${mid}`
+  return `The mid of a ${kind} has to be between its minimum and its maximum, so above ${min} and below ${max}, not ${mid}`
 }
 
 /** What is wrong with the `step` of a param. Null if it is right. */
-function findStepProblem({ min, max, default: initial }: RangeParam, step: number): string | null {
+function findStepProblem(kind: string, min: number, max: number, defaults: readonly ParamNumber[], step: number): string | null {
   const range = max - min
   // Both can have rounding errors.
   if (!(step > 0 && step <= range * (1 + 1e-9))) {
-    return `The step of a param has to be above 0 and at most ${Number(range.toPrecision(12))}, the distance from its minimum to its maximum, not ${step}`
+    return `The step of a ${kind} has to be above 0 and at most ${Number(range.toPrecision(12))}, the distance from its minimum to its maximum, not ${step}`
   }
   if (range / step > Number.MAX_SAFE_INTEGER) return `A step of ${step} is too small for a range from ${min} to ${max}`
-  for (const [name, value] of [['maximum', max], ['default', initial]] as const) {
+  const values = [{ name: 'maximum', value: max, hint: '' }, ...defaults.map(({ value, hint = '' }) => ({ name: 'default', value, hint }))]
+  for (const { name, value, hint } of values) {
     if (isOnStep(min, max, step, value)) continue
     const index = Math.floor(countSteps(min, step, value))
     const [below, above] = [getStepValue(min, step, index), getStepValue(min, step, index + 1)]
-    return `With a step of ${step}, the ${name} of the param has to be ${below} or ${above}, not ${value}`
+    return `With a step of ${step}, the ${name} of the ${kind} has to be ${below} or ${above}, not ${value}${hint}`
   }
   return null
 }

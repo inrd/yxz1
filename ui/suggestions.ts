@@ -2,7 +2,7 @@ import { findArgumentNames } from '../compiler/checker/declarations'
 import { writers } from '../compiler/checker/messages'
 import { givesValue } from '../compiler/checker/returns'
 import { curveName } from '../compiler/language-functions'
-import { languageNames } from '../compiler/language-names'
+import { languageNames, paramCreators } from '../compiler/language-names'
 import { tokenize, type Token } from '../compiler/lexer'
 import { parse } from '../compiler/parser'
 import type { Argument, FunctionNode } from '../compiler/syntax'
@@ -13,6 +13,7 @@ import {
   findItem,
   findScope,
   isInFunction,
+  isMemory,
   isStore,
   isStoreList,
   listMembers,
@@ -75,7 +76,7 @@ function isOwnNameFor(place: Place, name: VisibleName): boolean {
       if (kind === 'function') return canGiveNothing(name)
       return kind === 'let' || kind === 'argument' || isStore(kind) || isStoreList(kind)
     case 'member':
-      return !isStore(kind) && !isStoreList(kind)
+      return !isMemory(kind)
     default:
       return place !== 'header'
   }
@@ -104,7 +105,7 @@ function isEntryFor(place: Place, scope: Scope, { name, kind }: DocName): boolea
     case 'channel':
       return !isInFunction(scope) && (name === 'out' ? place === 'statement' : isValue(place))
     case 'creator':
-      return place === 'declared value' && (name !== 'createParam' || scope.body === null)
+      return place === 'declared value' && (!paramCreators.has(name) || scope.body === null)
     default:
       return name === curveName ? place === 'level' : isValue(place)
   }
@@ -139,13 +140,13 @@ function suggestAfterDot(tokens: readonly Token[], scope: Scope, languageEntries
   }
   const owner = path.length === 1 ? find(path[0]) : undefined
   if (owner?.kind === 'argument') return suggestForArgument(tokens.slice(0, position))
-  if (owner && isStore(owner.kind)) return suggestForStore(owner.kind, owner.value, tokens.slice(0, position), languageEntries)
+  if (owner && (isStore(owner.kind) || owner.kind === 'param table')) return suggestForStore(owner.kind, owner.value, tokens.slice(0, position), languageEntries)
   if (owner && isStoreList(owner.kind)) return [{ name: 'length', detail: owner.kind, entry: findCreator(owner.value, languageEntries) }]
   return listMembers(scope, path).map((name) => ({ name, detail: '', entry: null }))
 }
 
 /** The methods of a zbuf, a delay, a timer or a table, and what can be read of it. `before` is what comes before its name. */
-function suggestForStore(kind: StoreKind, value: VisibleName['value'], before: readonly Token[], languageEntries: readonly DocName[]): Suggestion[] {
+function suggestForStore(kind: StoreKind | 'param table', value: VisibleName['value'], before: readonly Token[], languageEntries: readonly DocName[]): Suggestion[] {
   const entry = findCreator(value, languageEntries)
   return listMethods(kind, before).map((name) => ({ name, detail: kind, entry }))
 }
@@ -157,10 +158,10 @@ function suggestForArgument(before: readonly Token[]): Suggestion[] {
   return Array.from(names, (name) => ({ name, detail: 'argument', entry: null }))
 }
 
-function listMethods(kind: StoreKind, before: readonly Token[]): string[] {
+function listMethods(kind: StoreKind | 'param table', before: readonly Token[]): string[] {
   // What changes it gives no value, and reading it does nothing as a statement.
-  if (findPlace(before) === 'statement') return [writers[kind].method]
-  return kind === 'delay' || kind === 'table' ? ['read', 'length'] : ['read']
+  if (findPlace(before) === 'statement') return kind === 'param table' ? [] : [writers[kind].method]
+  return kind === 'delay' || kind === 'table' || kind === 'param table' ? ['read', 'length'] : ['read']
 }
 
 /** The entry of what created something. */
