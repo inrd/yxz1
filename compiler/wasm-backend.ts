@@ -263,10 +263,11 @@ function getTable(table: number, { firstOfTables }: Globals): { start: number[];
   return { start: encodeUnsigned(first), last: encodeUnsigned(first + 1) }
 }
 
-/** Copies what the tables start with to their memory. */
-function generateContents(patch: IrPatch, globals: Globals, code: number[]): void {
+/** Copies what the tables start with to their memory. A reset leaves out those with params. */
+function generateContents(patch: IrPatch, globals: Globals, code: number[], isReset = false): void {
   const [init, memory] = longOpcode.memoryInit
   for (const [data, { table, content }] of findContents(patch).entries()) {
+    if (isReset && patch.tables[table]!.params) continue
     code.push(opcode.globalGet, ...getTable(table, globals).start, opcode.i32Const, 0)
     code.push(opcode.i32Const, ...encodeSigned(content.length * sampleBytes), ...init, ...encodeUnsigned(data), ...memory)
   }
@@ -289,7 +290,7 @@ function generateReset(patch: IrPatch, globals: Globals): number[] {
     const { start, last } = getTable(index, globals)
     if (!content) clear(start, last)
   }
-  generateContents(patch, globals, code)
+  generateContents(patch, globals, code, true)
   return code
 }
 
@@ -299,19 +300,30 @@ function generateStateReset({ states }: IrPatch, globals: Globals, code: number[
   }
 }
 
-function generateSetParam({ params }: IrPatch, globals: Globals): number[] {
-  const { encodeConstant, notEqual, min, max } = types.sample
+function generateSetParam({ params, tables }: IrPatch, globals: Globals): number[] {
+  const { encodeConstant, notEqual, min, max, store } = types.sample
   const id = 0
   const value = 1
   // Only NaN differs from itself.
   const code: number[] = [opcode.localGet, value, opcode.localGet, value, notEqual]
   code.push(opcode.if, emptyBlock, opcode.return, opcode.end)
+  const pushLimited = (range: { min: number; max: number }) =>
+    code.push(opcode.localGet, value, ...encodeConstant(range.min), max, ...encodeConstant(range.max), min)
   for (const [index, param] of params.entries()) {
-    code.push(opcode.localGet, id, opcode.i32Const, ...encodeSigned(index), opcode.i32Eq)
+    code.push(opcode.localGet, id, opcode.i32Const, ...encodeSigned(param.id), opcode.i32Eq)
     code.push(opcode.if, emptyBlock)
-    code.push(opcode.localGet, value)
-    code.push(...encodeConstant(param.min), max, ...encodeConstant(param.max), min)
+    pushLimited(param)
     code.push(opcode.globalSet, ...encodeUnsigned(globals.firstOfParams + index), opcode.end)
+  }
+  for (const [table, { params }] of tables.entries()) {
+    if (!params) continue
+    const { start, last } = getTable(table, globals)
+    const index = [opcode.localGet, id, opcode.i32Const, ...encodeSigned(params.firstId), opcode.i32Sub]
+    // Without a sign, a lower id gives a very large index.
+    code.push(...index, opcode.globalGet, ...last, opcode.i32LeU, opcode.if, emptyBlock)
+    code.push(...index, opcode.i32Const, sampleShift, opcode.i32Shl, opcode.globalGet, ...start, opcode.i32Add)
+    pushLimited(params)
+    code.push(store, ...sampleAccess, opcode.end)
   }
   return code
 }

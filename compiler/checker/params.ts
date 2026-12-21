@@ -1,4 +1,4 @@
-import type { ParamInfo, RangeParam } from '../../runtime/abi'
+import type { ChoiceParam, RangeParam } from '../../runtime/abi'
 import { countSteps, getStepValue, isOnStep } from '../../runtime/params'
 import type { Span } from '../diagnostics'
 import type { IrParam } from '../ir'
@@ -42,7 +42,7 @@ export function createParamChecker(
   { checkValue }: CodeChecker,
 ) {
   /** The id of each is its index. */
-  const infos: ParamInfo[] = []
+  const infos: Array<RangeParam | ChoiceParam> = []
 
   /** Null if there was an error. */
   function checkParam(name: string, { args, span }: Call): SimpleExpression | ChoiceValue | null {
@@ -163,10 +163,11 @@ export function createParamChecker(
   return { infos, checkParam }
 }
 
-export function translateParam(param: ParamInfo): IrParam {
+export function translateParam(param: RangeParam | ChoiceParam): IrParam {
+  const { id, default: initial } = param
   return param.choices
-    ? { min: 0, max: param.choices.length - 1, default: param.default }
-    : { min: param.min, max: param.max, default: param.default }
+    ? { id, min: 0, max: param.choices.length - 1, default: initial }
+    : { id, min: param.min, max: param.max, default: initial }
 }
 
 /** What is wrong with the `mid` of a param. Null if it is right. */

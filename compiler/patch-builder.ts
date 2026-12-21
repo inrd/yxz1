@@ -1,5 +1,5 @@
 import { evaluateConstant, isFixed } from './constants'
-import { type IrDelay, type IrExpression, type IrPatch, type IrState, type IrStatement, type IrTable, type IrType } from './ir'
+import { type IrDelay, type IrExpression, type IrPatch, type IrState, type IrStatement, type IrTable, type IrTableParams, type IrType } from './ir'
 
 /** What gives a value without computing anything. */
 export type SimpleExpression = Extract<IrExpression, { kind: 'constant' | 'sampleRate' | 'fixed' | 'param' | 'local' }>
@@ -73,9 +73,9 @@ export class PatchBuilder {
   }
 
   /** Returns its index. */
-  addTable(name: string, length: IrExpression, content: IrTable['content']): number {
+  addTable(name: string, length: IrExpression, content: IrTable['content'], params: IrTableParams | null = null): number {
     this.tableNames.push(name)
-    return this.tables.push({ type: 'sample', length, content }) - 1
+    return this.tables.push({ type: 'sample', length, content, params }) - 1
   }
 
   /** Starts a block for what is added from here on. Returns the one before, which `closeBlock` goes back to. */

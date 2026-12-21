@@ -11,8 +11,8 @@ export type IrType = 'sample'
 export interface IrPatch {
   channels: ChannelCounts
   /**
-   * The id of each is its index. `init` sets them to their defaults. `setParam`
-   * limits values to the range, and ignores NaN and unknown ids.
+   * `init` sets them to their defaults. `setParam` limits values to the range, and ignores NaN and
+   * unknown ids. The items of a table can be params too, see `IrTable`.
    */
   params: IrParam[]
   /**
@@ -32,6 +32,8 @@ export interface IrPatch {
 
 /** All finite, with `min` below `max` and `default` within them. A param with choices is the number of one. */
 export interface IrParam {
+  /** What `setParam` takes for it. No two params have the same one, those in tables included. */
+  id: number
   min: number
   max: number
   default: number
@@ -67,6 +69,18 @@ export interface IrTable {
    * then. Null for zeros.
    */
   content: readonly number[] | null
+  /**
+   * Null for an ordinary table. Otherwise, only `setParam` changes the items, and no statement writes
+   * them. `init` sets them to the content, which is there then, and `reset` leaves them as they are.
+   */
+  params: IrTableParams | null
+}
+
+/** What turns the items of a table into params. The first one has the id `firstId`, and each of the others the next one. */
+export interface IrTableParams {
+  firstId: number
+  min: number
+  max: number
 }
 
 /** See the IR operation `flush`. */

@@ -279,7 +279,7 @@ test('keeps many params apart', () => {
   const ids = Array.from({ length: 200 }, (_, id) => id)
   const patch: IrPatch = {
     channels: { inputs: 0, outputs: ids.length },
-    params: ids.map((id) => ({ min: 0, max: 1000, default: id })),
+    params: ids.map((id) => ({ id, min: 0, max: 1000, default: id })),
     fixedValues: [],
     locals: [],
     states: [],
@@ -301,7 +301,7 @@ test('keeps many states between samples, apart from each other and from the para
   const param: IrExpression = { kind: 'param', type: 'sample', param: 0 }
   const patch: IrPatch = {
     channels: { inputs: 0, outputs: ids.length },
-    params: [{ min: 0, max: 1, default: 1 }],
+    params: [{ id: 0, min: 0, max: 1, default: 1 }],
     fixedValues: [],
     locals: [],
     states: ids.map((id) => ({ type: 'sample', initial: -id })),
@@ -328,7 +328,7 @@ test('computes fixed values from the sample rate and from each other', () => {
   const sampleRate: IrExpression = { kind: 'sampleRate', type: 'sample' }
   const patch: IrPatch = {
     channels: { inputs: 0, outputs: 3 },
-    params: [{ min: 0, max: 1, default: 1 }],
+    params: [{ id: 0, min: 0, max: 1, default: 1 }],
     fixedValues: [
       operation('divide', sampleRate, constant(1000)),
       operation('multiply', fixed(0), fixed(0)),
@@ -399,7 +399,7 @@ describe('a branch', () => {
 describe('a table', () => {
   const read = (table: number, index: IrExpression): IrExpression => ({ kind: 'readTable', type: 'sample', table, index })
   const write = (table: number, index: IrExpression, value: IrExpression): IrStatement => ({ kind: 'writeTable', table, index, value })
-  const table = (length: number, content: number[] | null = null) => ({ type: 'sample', length: constant(length), content }) as const
+  const table = (length: number, content: number[] | null = null) => ({ type: 'sample', length: constant(length), content, params: null }) as const
   const startPatch = (patch: IrPatch) => new WasmPatch({ module: new WebAssembly.Module(generateWasm(patch)), channels: patch.channels }, 48000, 1)
   const play = (instance: WasmPatch) => instance.process([]).map((samples) => samples[0]!)
 
@@ -444,9 +444,32 @@ describe('a table', () => {
     expect(play(instance)).toEqual([-0, 0, 0])
   })
 
+  test('with params only changes by their ids, and stays through a reset', () => {
+    const withParams = (firstId: number, content: number[]) => ({ ...table(content.length, content), params: { firstId, min: -1, max: 5 } })
+    const tables = [table(1, [9]), withParams(1, [1, 2, 3]), table(2), withParams(5, [0, 0])]
+    const items = tables.flatMap(({ length }, i) => Array.from({ length: (length as { value: number }).value }, (_, item) => read(i, constant(item))))
+    const params = [0, 4].map((id) => ({ id, min: -1, max: 5, default: 0.5 }))
+    const values = [0, 1].map((param): IrExpression => ({ kind: 'param', type: 'sample', param }))
+    const instance = startPatch({ ...createPatch(0, [...items, ...values]), params, tables })
+    const initial = [9, 1, 2, 3, 0, 0, 0, 0, 0.5, 0.5]
+    expect(play(instance)).toEqual(initial)
+    for (const id of [-1, 7, 2 ** 31 - 1, -(2 ** 31)]) instance.setParam(id, 4)
+    for (let id = 0; id < 7; id++) instance.setParam(id, NaN)
+    expect(play(instance)).toEqual(initial)
+    const expected = initial.slice()
+    // Where the output of each id is.
+    for (const [id, output] of [8, 1, 2, 3, 9, 6, 7].entries()) {
+      instance.setParam(id, id === 2 ? -7 : id === 3 ? Infinity : id / 4)
+      expected[output] = id === 2 ? -1 : id === 3 ? 5 : id / 4
+      expect(play(instance)).toEqual(expected)
+    }
+    instance.reset()
+    expect(play(instance)).toEqual(expected)
+  })
+
   test('has as many items as the sample rate asks for', () => {
     const length = operation('multiply', { kind: 'sampleRate', type: 'sample' }, constant(2))
-    const patch: IrPatch = { ...createPatch(0, [read(1, constant(1e9))]), tables: [table(1), { type: 'sample', length, content: null }] }
+    const patch: IrPatch = { ...createPatch(0, [read(1, constant(1e9))]), tables: [table(1), { type: 'sample', length, content: null, params: null }] }
     patch.body.push(write(1, constant(95999), constant(7)))
     const instance = startPatch(patch)
     expect([play(instance), play(instance)]).toEqual([[0], [7]])
