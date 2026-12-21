@@ -106,7 +106,9 @@ The patches are only in this browser, on this device, and are lost if its data f
 
 Neither of them contains [libs](#libs). To keep a lib elsewhere, copy its code.
 
-Import takes both kinds, also several files at once, and adds what they contain. It never replaces a patch. The comments with the values can be edited, and lines among them that make no sense are ignored. They have to be the last lines of the file to be taken out of the code again.
+Import takes both kinds, also several files at once, and adds what they contain. It never replaces a patch or a lib. If you already have a lib with the same name and the same code, that one is used. If the code is different, the imported lib gets a number after its name, and the patches from the same file use it under the new name.
+
+The comments with the values can be edited, and lines among them that make no sense are ignored. They have to be the last lines of the text file to be taken out of the code again.
 
 ## Loud output
 

@@ -26,11 +26,15 @@ export function isSameName(a: string, b: string): boolean {
 
 /** The name itself if it is free, or else with the next number that is: `Bass`, `Bass 2`, `Bass 3`. */
 export function findFreeName(name: string, taken: readonly string[]): string {
-  const isFree = (name: string) => !taken.some((other) => isSameName(name, other))
-  if (isFree(name)) return name
+  return findNumberedName(name, (candidate) => !taken.some((other) => isSameName(candidate, other)))
+}
+
+/** The name itself if it fits, or else with the next number that does. */
+export function findNumberedName(name: string, fits: (name: string) => boolean): string {
+  if (fits(name)) return name
   const [, base = name, number = '1'] = /^(.+) (\d{1,9})$/.exec(name) ?? []
   for (let next = Number(number) + 1; ; next++) {
-    if (isFree(`${base} ${next}`)) return `${base} ${next}`
+    if (fits(`${base} ${next}`)) return `${base} ${next}`
   }
 }
 

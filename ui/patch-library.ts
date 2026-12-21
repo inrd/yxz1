@@ -113,9 +113,13 @@ export class PatchLibrary {
 
   /** Gives the patch the name, or the next free one like it. */
   create(name: string, { code, params }: PatchContent): SavedPatch {
+    return this.write({ id: createId(), name: findFreeName(this.tidyName(name), this.names()), code, params })
+  }
+
+  /** Makes any text a possible name, whether that is free or not. */
+  tidyName(name: string): string {
     const { defaultName, isNameInCode } = this.kind
-    const tidied = tidyName(isNameInCode ? removeQuotes(name) : name)
-    return this.write({ id: createId(), name: findFreeName(tidied || defaultName, this.names()), code, params })
+    return tidyName(isNameInCode ? removeQuotes(name) : name) || defaultName
   }
 
   duplicate(id: string): SavedPatch {

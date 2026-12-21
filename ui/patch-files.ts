@@ -10,10 +10,23 @@ export interface PatchFile {
 /** A patch from a file. The library gives it a free name. */
 export type ImportedPatch = Omit<SavedPatch, 'id'>
 
+export interface ImportedLib {
+  name: string
+  code: string
+}
+
 export interface Import {
   patches: ImportedPatch[]
-  /** How many more the file has that make no sense. */
-  skipped: number
+  libs: ImportedLib[]
+  /** How many more of each the file has that make no sense. */
+  skippedPatches: number
+  skippedLibs: number
+}
+
+/** The entries of a file with everything, before they are checked. */
+interface Backup {
+  patches: unknown[]
+  libs: unknown[]
 }
 
 const header = '// Param values:'
@@ -21,7 +34,7 @@ const headerPattern = /^[ \t]*\/\/[ \t]*param values:?[ \t]*$/i
 /** A number, a choice in quotes, or a list of numbers in brackets, as the language writes them. */
 const valuePattern = /^\s*\/\/\s*([A-Za-z_]\w*)\s*[=:]\s*(?:'([^']*)'|"([^"]*)"|\[([^\]]*)\]|([^\s'";[\]]+))\s*;?\s*$/
 
-/** Marks the file with all patches. */
+/** Marks the file with all patches and libs. It is older than the libs, which such a file need not have. */
 const backupFormat = 'yxz1 patches'
 
 /**
@@ -106,22 +119,29 @@ export function exportAll(patches: readonly SavedPatch[], date: Date): PatchFile
 export function importFile({ name, text }: PatchFile): Import {
   const backup = parseBackup(text)
   if (backup) {
-    const patches = backup.map(parsePatchData).filter((patch) => patch !== null)
-    return { patches, skipped: backup.length - patches.length }
+    const patches = backup.patches.map(parsePatchData).filter((patch) => patch !== null)
+    const libs = backup.libs.map(parsePatchData).filter((lib) => lib !== null)
+    return {
+      patches,
+      libs: libs.map(({ name, code }) => ({ name, code })),
+      skippedPatches: backup.patches.length - patches.length,
+      skippedLibs: backup.libs.length - libs.length,
+    }
   }
   if (/\.json$/i.test(name)) throw new Error(`"${name}" is not a file with patches, or it is damaged`)
   // What takes the place of bytes that are not text.
   if (/[\0\ufffd]/.test(text)) throw new Error(`"${name}" is not a text file`)
   const patchName = replaceChars(name.normalize('NFC').replace(/\.txt$/i, ''), originals)
-  return { patches: [{ name: patchName, ...parsePatchText(text) }], skipped: 0 }
+  return { patches: [{ name: patchName, ...parsePatchText(text) }], libs: [], skippedPatches: 0, skippedLibs: 0 }
 }
 
-/** The entries of a file with all patches. Null if it is another kind of file. */
-function parseBackup(text: string): unknown[] | null {
+/** Null if it is another kind of file. */
+function parseBackup(text: string): Backup | null {
   try {
     const data: unknown = JSON.parse(text)
-    const { format, patches } = data as Record<string, unknown>
-    return format === backupFormat && Array.isArray(patches) ? patches : null
+    const { format, patches, libs } = data as Record<string, unknown>
+    if (format !== backupFormat || !Array.isArray(patches)) return null
+    return { patches, libs: Array.isArray(libs) ? libs : [] }
   } catch {
     return null
   }

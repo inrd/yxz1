@@ -1,0 +1,160 @@
+import { describe, expect, test } from 'bun:test'
+import { compile } from '../compiler/compile'
+import { standardLibs } from '../libs'
+import type { Import } from './patch-files'
+import { addImport, describeImport, describeSkipped } from './patch-import'
+import { libKind, PatchLibrary, patchKind, type KeyValueStorage } from './patch-library'
+
+type Contents = Record<string, string>
+
+const standard = Array.from(standardLibs, ([name, code]) => ({ id: `standard.${name}`, name, code, params: new Map() }))
+
+/** A storage with libs, as they were saved. */
+function createStorage(contents: Contents): KeyValueStorage {
+  const items = new Map(Object.entries(contents).map(([name, code], i) => [`yxz1.lib.${i}`, JSON.stringify({ name, code })]))
+  return {
+    get length() {
+      return items.size
+    },
+    key: (index) => [...items.keys()][index] ?? null,
+    getItem: (key) => items.get(key) ?? null,
+    setItem: (key, value) => items.set(key, value),
+    removeItem: (key) => items.delete(key),
+  }
+}
+
+const createLibraries = (libs: Contents = {}) => ({
+  patches: new PatchLibrary(null, patchKind),
+  libs: new PatchLibrary(createStorage(libs), libKind, standard),
+})
+
+const createFile = (libs: Array<[name: string, code: string]>, patches: Contents = {}): Import => ({
+  patches: Object.entries(patches).map(([name, code]) => ({ name, code, params: new Map() })),
+  libs: libs.map(([name, code]) => ({ name, code })),
+  skippedPatches: 0,
+  skippedLibs: 0,
+})
+
+const getContents = (library: PatchLibrary) => Object.fromEntries(library.list().map(({ name, code }) => [name, code]))
+
+/** A lib with a constant that tells which one it is. */
+const lib = (value: number) => `export const VALUE = ${value};`
+const use = (name: string) => `const { VALUE } = useLib('${name}'); out[0] = VALUE;`
+
+describe('the libs of a file', () => {
+  test.each<[string, { existing: Contents; file: Array<[string, string]>; added: Contents; uses: Contents }]>([
+    ['are added', { existing: {}, file: [['A', lib(1)]], added: { A: lib(1) }, uses: { A: 'A' } }],
+    ['are used if they are there', { existing: { A: lib(1) }, file: [['A', lib(1)]], added: {}, uses: { A: 'A' } }],
+    ['get another name if theirs is taken', { existing: { A: lib(0) }, file: [['A', lib(1)]], added: { 'A 2': lib(1) }, uses: { A: 'A 2' } }],
+    [
+      'are the same with another case',
+      { existing: { a: lib(1), b: lib(0) }, file: [['A', lib(1)], ['B', lib(2)]], added: { 'B 2': lib(2) }, uses: { A: 'a', B: 'B 2' } },
+    ],
+    [
+      'do not take the names of standard ones',
+      { existing: {}, file: [['std_osc', lib(1)]], added: { 'std_osc 2': lib(1) }, uses: { std_osc: 'std_osc 2' } },
+    ],
+    [
+      'are not needed if they are standard ones',
+      { existing: {}, file: [['std_osc', standardLibs.get('std_osc')!]], added: {}, uses: { std_osc: 'std_osc' } },
+    ],
+    [
+      'can differ from an own one with the name of a standard one',
+      {
+        existing: { std_osc: lib(0) },
+        file: [['std_osc', standardLibs.get('std_osc')!]],
+        added: { 'std_osc 2': standardLibs.get('std_osc')! },
+        uses: { std_osc: 'std_osc 2' },
+      },
+    ],
+    [
+      'can clash with each other',
+      { existing: {}, file: [['a', lib(1)], ['A', lib(2)]], added: { a: lib(1), 'A 2': lib(2) }, uses: { a: 'a', A: 'A 2' } },
+    ],
+    [
+      'leave names to each other',
+      {
+        existing: { A: lib(0) },
+        file: [['A', lib(1)], ['A 2', lib(2)]],
+        added: { 'A 2': lib(2), 'A 3': lib(1) },
+        uses: { A: 'A 3', 'A 2': 'A 2' },
+      },
+    ],
+    [
+      'can swap names with others',
+      {
+        existing: { A: lib(0), 'A 2': lib(1) },
+        file: [['A', lib(1)], ['A 2', lib(2)]],
+        added: { 'A 3': lib(2) },
+        uses: { A: 'A 2', 'A 2': 'A 3' },
+      },
+    ],
+    ['get names that patches can use', { existing: {}, file: [[' it\'s "', lib(1)]], added: { its: lib(1) }, uses: {} }],
+  ])('%s', (_, { existing, file, added, uses }) => {
+    const { patches, libs } = createLibraries(existing)
+    const content = createFile(file, Object.fromEntries(Object.keys(uses).map((name) => [name, use(name)])))
+    const result = addImport(content, patches, libs)
+    expect(getContents(libs)).toEqual({ ...existing, ...added })
+    expect(new Set(result.libs.map(({ name }) => name))).toEqual(new Set(Object.keys(added)))
+    // Exact, though names of patches that only differ in case get a number.
+    expect(result.patches.map(({ code }) => code)).toEqual(Object.values(uses).map(use))
+
+    // What a patch gets from its lib is what it got from the one in the file.
+    const codes = new Map(file)
+    const used = result.patches.map(({ code }) => compile(code, libs.getCode()).patch?.bytes)
+    expect(used).toEqual(content.patches.map(({ code }) => compile(code, codes).patch?.bytes))
+
+    const before = libs.list()
+    expect(addImport(content, patches, libs).libs).toEqual([])
+    expect(libs.list()).toEqual(before)
+  })
+
+  test('are not found with another case, as before', () => {
+    const { patches, libs } = createLibraries({ A: lib(0) })
+    const result = addImport(createFile([['A', lib(1)]], { p: use('a') }), patches, libs)
+    expect(result.patches[0]!.code).toBe(use('a'))
+  })
+
+  test('do not change the patches that are there', () => {
+    const { patches, libs } = createLibraries({ A: lib(0) })
+    const existing = patches.create('p', { code: use('A'), params: new Map() })
+    const [imported] = addImport(createFile([['A', lib(1)]], { p: use('A') }), patches, libs).patches
+    expect(patches.get(existing.id)).toBe(existing)
+    expect(imported).toMatchObject({ name: 'p 2', code: use('A 2') })
+  })
+})
+
+describe('the message', () => {
+  const create = (patchCount: number, libs: Array<[originalName: string, name: string]>) => {
+    const { patches } = createLibraries()
+    const code = { code: '', params: new Map() }
+    return {
+      patches: Array.from({ length: patchCount }, () => patches.create('Bass', code)),
+      libs: libs.map(([originalName, name]) => ({ originalName, name })),
+    }
+  }
+
+  test.each([
+    [create(1, []), 'Imported "Bass"'],
+    [create(12, []), 'Imported 12 patches'],
+    [create(1, [['A', 'A']]), 'Imported "Bass" and 1 lib'],
+    [create(0, [['A', 'A'], ['B', 'B']]), 'Imported 2 libs'],
+    [create(0, []), 'Nothing new to import'],
+    [create(2, [['A', 'A 2'], ['B', 'B'], ['C', 'C 2']]), 'Imported 2 patches and 3 libs. Libs with a new name: "A" as "A 2", "C" as "C 2"'],
+    [
+      create(2, ['A', 'B', 'C', 'D', 'E'].map((name) => [name, `${name} 2`])),
+      'Imported 2 patches and 5 libs. Libs with a new name: "A" as "A 2", "B" as "B 2", "C" as "C 2" and 2 more',
+    ],
+  ])('says what came in', (added, text) => {
+    expect(describeImport(added, [])).toBe(text)
+  })
+
+  test('says what went wrong', () => {
+    const file = { ...createFile([]), skippedPatches: 1, skippedLibs: 2 }
+    expect(describeSkipped(file, 'a.json')).toBe('1 patch and 2 libs in "a.json" could not be read')
+    expect(describeSkipped({ ...file, skippedLibs: 0 }, 'a.json')).toBe('1 patch in "a.json" could not be read')
+    expect(describeSkipped(createFile([]), 'a.json')).toBeNull()
+    expect(describeImport(create(0, []), ['This is wrong'])).toBe('This is wrong')
+    expect(describeImport(create(1, []), ['This is wrong', 'That too'])).toBe('Imported "Bass". This is wrong. That too')
+  })
+})

@@ -97,18 +97,42 @@ describe('the file of a patch', () => {
   })
 })
 
-describe('the file of all patches', () => {
+describe('the file of all patches and libs', () => {
   const patches = [create('A', `a\n\n// Param values:\n// x = 1\n`, knobs), create('drums/kick', '"\\ü\u2028', [['__proto__', 1]]), create('C', '')]
 
   test('gives back every patch', () => {
     const file = exportAll(patches, new Date(2026, 0, 5))
     expect(file.name).toBe('yxz1 patches 2026-01-05.json')
-    expect(importFile(file)).toEqual({ patches: patches.map(({ name, code, params }) => ({ name, code, params })), skipped: 0 })
+    expect(importFile(file)).toEqual({
+      patches: patches.map(({ name, code, params }) => ({ name, code, params })),
+      libs: [],
+      skippedPatches: 0,
+      skippedLibs: 0,
+    })
   })
 
   test('is read as far as it makes sense', () => {
-    const text = JSON.stringify({ format: 'yxz1 patches', patches: [null, { name: 'A', code: 'a' }, { name: 'B' }] })
-    expect(importFile({ name: 'backup.txt', text })).toEqual({ patches: [{ name: 'A', code: 'a', params: new Map() }], skipped: 2 })
+    const text = JSON.stringify({
+      format: 'yxz1 patches',
+      patches: [null, { name: 'A', code: 'a' }, { name: 'B' }],
+      libs: [{ name: 'L', code: 'l' }, { code: 'l' }],
+    })
+    expect(importFile({ name: 'backup.txt', text })).toEqual({
+      patches: [{ name: 'A', code: 'a', params: new Map() }],
+      libs: [{ name: 'L', code: 'l' }],
+      skippedPatches: 2,
+      skippedLibs: 1,
+    })
+  })
+
+  test('need not have libs, as before there were any', () => {
+    const text = JSON.stringify({ format: 'yxz1 patches', patches: [{ name: 'A', code: 'a', params: { x: 1 } }] })
+    expect(importFile({ name: 'yxz1 patches 2026-01-05.json', text })).toEqual({
+      patches: [{ name: 'A', code: 'a', params: new Map([['x', 1]]) }],
+      libs: [],
+      skippedPatches: 0,
+      skippedLibs: 0,
+    })
   })
 })
 

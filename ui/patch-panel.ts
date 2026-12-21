@@ -1,6 +1,7 @@
 import { initialCode, initialLibCode } from './initial-code'
 import { exportAll, exportPatch, importFile, type PatchFile } from './patch-files'
-import type { PatchLibrary, SavedPatch } from './patch-library'
+import { addImport, describeImport, describeSkipped, type Added } from './patch-import'
+import type { PatchLibrary } from './patch-library'
 import { setUpPatchList, type PatchList, type PatchListOptions } from './patch-list'
 import { load, save } from './storage'
 import { setUpTabs, type Page } from './tabs'
@@ -104,24 +105,27 @@ export function setUpPatchPanel(
   }
 
   async function importFiles(files: readonly File[]): Promise<void> {
-    const imported: SavedPatch[] = []
+    const added: Added = { patches: [], libs: [] }
     const problems: string[] = []
     for (const file of files) {
       try {
-        const { patches: found, skipped } = importFile({ name: file.name, text: await file.text() })
-        for (const patch of found) imported.push(patches.create(patch.name, patch))
-        if (skipped > 0) problems.push(`${skipped} of the patches in "${file.name}" could not be read`)
+        const content = importFile({ name: file.name, text: await file.text() })
+        const { patches: addedPatches, libs: addedLibs } = addImport(content, patches, libs)
+        added.patches.push(...addedPatches)
+        added.libs.push(...addedLibs)
+        const skipped = describeSkipped(content, file.name)
+        if (skipped) problems.push(skipped)
       } catch (error) {
         problems.push(error instanceof Error ? error.message : String(error))
       }
     }
+    if (added.libs.length > 0) onChange(libs)
     // Only a single one is surely meant to be played.
-    const [first] = imported
-    if (first && imported.length === 1) onOpen(patches, first.id)
+    const [first] = added.patches
+    if (first && added.patches.length === 1) onOpen(patches, first.id)
     else onChange(patches)
     if (first) patchPage.list.reveal(first.id)
-    const summary = imported.length === 1 ? `Imported "${first!.name}"` : `Imported ${imported.length} patches`
-    patchPage.list.showMessage([...(first || problems.length === 0 ? [summary] : []), ...problems].join('. '))
+    patchPage.list.showMessage(describeImport(added, problems))
   }
 
   toggle.addEventListener('click', () => setOpen(panel.hidden !== false))
