@@ -26,11 +26,12 @@ Chromium is the primary target.
 
 - `compiler/`: lexer, parser, checker, IR and backends. No DOM or Web Audio, so it can be tested headlessly. `checker.ts` goes through the statements and expressions, and leaves the rest to its parts in `checker/`. The parameters of each part say what it uses of the others, and `Place` is the state that all of them share.
 - `runtime/`: math approximations, shared ABI definitions, and how controls map to the values of params.
+- `libs/`: the standard libs, which every patch can use, written in the language itself. They only grow: patches always follow their libs, so a function that is there keeps its name and arguments, and does not change how it sounds.
 - `engine/`: AudioWorklet processor, module host, routing, ring buffers. The hand-written patches in `engine/patches/` are for tests only.
 - `ui/`: editor, scopes, sample library, patch manager.
 - `docs/`: the documentation, which the app shows in a panel. See [Docs](#docs) for what belongs to which page. The plugin in `scripts/markdown.ts` renders it at build time. The same plugin collects the data of the index of names, which the editor uses too, for its suggestions and on hover: the first sentence of an entry is its description there, so it has to be short, and further search words stand below a heading in a comment, `<!-- search: ... -->`.
 
-`compiler/` and `engine/` must not depend on `ui/`.
+`compiler/`, `engine/` and `libs/` must not depend on `ui/`. The compiler only knows the libs that are passed to it, so apart from its tests, it does not depend on `libs/` either.
 
 ## Docs
 

@@ -1,0 +1,34 @@
+// The lowpass that all but the dcBlocker are made of.
+// "g" is prewarped, so that hz is exact at any sample rate.
+fn onePole(x, hz) {
+  const state = createZbuf();
+  const w = hzToRadians(clamp(hz, 0, samplerate * 0.49)) / 2;
+  const g = sin(w) / (sin(w) + cos(w));
+  const last = state.read();
+  const step = g * (x - last);
+  const y = last + step;
+  state.write(y + step);
+  return y;
+}
+
+// Lowpass, 6 dB per octave, at -3 dB at hz.
+export fn lpf1(x, hz) => onePole(x, hz);
+
+// Highpass, 6 dB per octave, at -3 dB at hz.
+export fn hpf1(x, hz) => x - onePole(x, hz);
+
+// Keeps the level and turns the phase, by -90 degrees at hz.
+export fn allpass(x, hz) => 2 * onePole(x, hz) - x;
+
+// Removes a constant offset. A highpass at 10 Hz.
+export fn dcBlocker(x) {
+  const lastX = createZbuf();
+  const lastY = createZbuf();
+  const x1 = lastX.read();
+  const y1 = lastY.read();
+  const r = 1 - hzToRadians(10);
+  const y = x - x1 + r * y1;
+  lastX.write(x);
+  lastY.write(y);
+  return y;
+}

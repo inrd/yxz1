@@ -1,0 +1,12 @@
+import type { Libs } from '../compiler/compile'
+import filters from './std_filters.yxz1?raw'
+import osc from './std_osc.yxz1?raw'
+
+/**
+ * The standard libs, by name. Every patch can use them, and always gets their current version, so
+ * they only grow: a function that is there keeps its name and arguments, and sounds the same.
+ */
+export const standardLibs: Libs = new Map([
+  ['std_filters', filters],
+  ['std_osc', osc],
+])

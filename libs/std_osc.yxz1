@@ -1,0 +1,20 @@
+// Goes from 0 to 1, hz times per second.
+// Runs backwards if hz is negative.
+export fn phasor(hz) {
+  const state = createZbuf();
+  const phase = state.read();
+  state.write(fract(phase + hzToPhase(hz)));
+  return phase;
+}
+
+// A sine wave from -1 to 1.
+export fn sine(hz) {
+  const phase = phasor(hz);
+  return sin(2 * pi * phase);
+}
+
+// Plays a table as one cycle of a wave.
+export fn table(wave, hz) {
+  const position = phasor(hz) * wave.length;
+  return wave.read(position);
+}
