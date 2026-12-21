@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { WasmPatch } from '../engine/patch'
-import type { PatchExports } from '../runtime/abi'
+import { maxDelaySamples, maxTableItems, startStatus, type PatchExports } from '../runtime/abi'
 import type { IrBinaryOperation, IrExpression, IrPatch, IrStatement, IrUnaryOperation } from './ir'
 import { generateWasm } from './wasm-backend'
 import { encodeSigned, encodeSigned64, encodeUnsigned } from './wasm-format'
@@ -42,6 +42,7 @@ function createPatch(inputs: number, values: IrExpression[]): IrPatch {
     locals: [],
     states: [],
     delays: [],
+    tables: [],
     body: values.map((value, channel) => ({ kind: 'setOutput', channel, value })),
   }
 }
@@ -181,6 +182,7 @@ describe.each(Object.entries(patches))('%s patch', (_, patch) => {
         case 'local':
         case 'state':
         case 'readDelay':
+        case 'readTable':
           throw new Error('Not in these patches')
         case 'flush': {
           const operand = evaluate(expression.operand, i)
@@ -259,6 +261,7 @@ test('keeps the locals of a patch apart from its own', () => {
     locals: Array.from({ length: count }, () => 'sample'),
     states: [],
     delays: [],
+    tables: [],
     body: [
       ...Array.from({ length: count }, (_, i) => ({ kind: 'setLocal', local: i, value: constant(i) }) as const),
       ...Array.from({ length: count }, (_, i) => ({ kind: 'setOutput', channel: i, value: local(i) }) as const),
@@ -281,6 +284,7 @@ test('keeps many params apart', () => {
     locals: [],
     states: [],
     delays: [],
+    tables: [],
     body: ids.map((id) => ({ kind: 'setOutput', channel: id, value: { kind: 'param', type: 'sample', param: id } })),
   }
   const module = new WebAssembly.Module(generateWasm(patch))
@@ -302,6 +306,7 @@ test('keeps many states between samples, apart from each other and from the para
     locals: [],
     states: ids.map((id) => ({ type: 'sample', initial: -id })),
     delays: [],
+    tables: [],
     body: [
       ...ids.map((id) => ({ kind: 'setOutput', channel: id, value: state(id) }) as const),
       ...ids.map((id) => {
@@ -332,6 +337,7 @@ test('computes fixed values from the sample rate and from each other', () => {
     locals: [],
     states: [{ type: 'sample', initial: 5 }],
     delays: [],
+    tables: [],
     body: [0, 1, 2].map((index) => ({ kind: 'setOutput', channel: index, value: fixed(index) })),
   }
   const module = new WebAssembly.Module(generateWasm(patch))
@@ -374,6 +380,7 @@ describe('a branch', () => {
     const patch: IrPatch = {
       ...createPatch(2, [readDelay(0), readDelay(1), readDelay(2)]),
       delays: [0, 1, 2].map(() => ({ type: 'sample', maximum: constant(3) })),
+      tables: [],
     }
     patch.body.push(writeDelay(0), branch(input(1), [writeDelay(1)], [writeDelay(2)]))
     const instance = new WasmPatch({ module: new WebAssembly.Module(generateWasm(patch)), channels: patch.channels }, 48000, 10)
@@ -386,6 +393,75 @@ describe('a branch', () => {
     expect(instance.process(inputs).map((samples) => Array.from(samples))).toEqual(expected)
     instance.reset()
     expect(instance.process(inputs).map((samples) => Array.from(samples))).toEqual(expected)
+  })
+})
+
+describe('a table', () => {
+  const read = (table: number, index: IrExpression): IrExpression => ({ kind: 'readTable', type: 'sample', table, index })
+  const write = (table: number, index: IrExpression, value: IrExpression): IrStatement => ({ kind: 'writeTable', table, index, value })
+  const table = (length: number, content: number[] | null = null) => ({ type: 'sample', length: constant(length), content }) as const
+  const startPatch = (patch: IrPatch) => new WasmPatch({ module: new WebAssembly.Module(generateWasm(patch)), channels: patch.channels }, 48000, 1)
+  const play = (instance: WasmPatch) => instance.process([]).map((samples) => samples[0]!)
+
+  test.each([
+    [0, 1], [-0, 1], [0.99, 1], [1, 2], [2.5, 3], [3, 3], [1e9, 3], [2 ** 32, 3], [2 ** 32 + 1, 3], [1e300, 3], [Infinity, 3],
+    [-0.5, 1], [-1, 1], [-(2 ** 32) + 1, 1], [-1e300, 1], [-Infinity, 1], [NaN, 1],
+  ])('limits the index %p, for reading and writing', (index, item) => {
+    // Others in front and behind, which stay as they are.
+    const tables = [table(3), table(3, [1, 2, 3]), table(3)]
+    const reading: IrPatch = { ...createPatch(0, [read(1, constant(index))]), tables }
+    expect(play(startPatch(reading))).toEqual([item])
+    const writing: IrPatch = { ...createPatch(0, [0, 1, 2].flatMap((table) => [0, 1, 2].map((i) => read(table, constant(i))))), tables }
+    writing.body.unshift(write(1, constant(index), constant(9)))
+    expect(play(startPatch(writing))).toEqual([0, 0, 0, ...[1, 2, 3].map((value) => (value === item ? 9 : value)), 0, 0, 0])
+  })
+
+  test('takes a write at once, and any number of them', () => {
+    const at = constant(2)
+    const output = (channel: number): IrStatement => ({ kind: 'setOutput', channel, value: read(0, at) })
+    const patch: IrPatch = { ...createPatch(0, []), channels: { inputs: 0, outputs: 3 }, tables: [table(4)] }
+    patch.body.push(output(0), write(0, at, operation('add', read(0, at), constant(1))), output(1), write(0, at, operation('multiply', read(0, at), constant(2))), output(2))
+    const instance = startPatch(patch)
+    expect([play(instance), play(instance)]).toEqual([[0, 1, 2], [2, 3, 6]])
+  })
+
+  test('can take an index from a table, itself included', () => {
+    const tables = [table(3, [2, 0, 1]), table(3, [1, 2, 0])]
+    const patch = createPatch(0, [0, 1, 2].map((i) => read(0, read(1, read(0, constant(i))))))
+    expect(play(startPatch({ ...patch, tables }))).toEqual([2, 0, 1].map((i) => [2, 0, 1][[1, 2, 0][i]!]!))
+  })
+
+  test('starts over with a reset, next to delays', () => {
+    const patch: IrPatch = {
+      ...createPatch(0, [read(0, constant(1)), read(1, constant(1)), { kind: 'readDelay', type: 'sample', delay: 0, time: constant(1) }]),
+      delays: [{ type: 'sample', maximum: constant(5) }],
+      tables: [table(2, [0.1, -0]), table(2)],
+    }
+    patch.body.push(write(0, constant(1), constant(4)), write(1, constant(1), constant(5)), { kind: 'writeDelay', delay: 0, value: constant(6) })
+    const instance = startPatch(patch)
+    expect([play(instance), play(instance)]).toEqual([[-0, 0, 0], [4, 5, 6]])
+    instance.reset()
+    expect(play(instance)).toEqual([-0, 0, 0])
+  })
+
+  test('has as many items as the sample rate asks for', () => {
+    const length = operation('multiply', { kind: 'sampleRate', type: 'sample' }, constant(2))
+    const patch: IrPatch = { ...createPatch(0, [read(1, constant(1e9))]), tables: [table(1), { type: 'sample', length, content: null }] }
+    patch.body.push(write(1, constant(95999), constant(7)))
+    const instance = startPatch(patch)
+    expect([play(instance), play(instance)]).toEqual([[0], [7]])
+  })
+
+  test('has a limited number of items', () => {
+    const getStatus = (...lengths: number[]) => {
+      const delays = [{ type: 'sample', maximum: constant(maxDelaySamples) } as const]
+      const patch: IrPatch = { ...createPatch(0, []), delays, tables: lengths.map((length) => table(length)) }
+      const { exports } = new WebAssembly.Instance(new WebAssembly.Module(generateWasm(patch)))
+      return (exports as unknown as PatchExports).init(48000)
+    }
+    expect(getStatus(maxTableItems)).toBe(startStatus.ok)
+    expect(getStatus(maxTableItems, 1)).toBe(startStatus.tablesTooLong)
+    for (const length of [0, -1, NaN, Infinity, maxTableItems + 1]) expect(getStatus(1, length)).toBe(3)
   })
 })
 

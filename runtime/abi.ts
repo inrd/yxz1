@@ -12,14 +12,14 @@ export interface PatchExports {
   memory: WebAssembly.Memory
   /**
    * Called once, before anything else. Sets the params to their defaults. Returns a
-   * `startStatus`, or n if the nth delay, counted from 1, has a maximum outside of its limits.
-   * Nothing else may be called unless it is `ok`.
+   * `startStatus`, or n if the nth delay or table, counted from 1 with the delays first, has a
+   * maximum or a length outside of its limits. Nothing else may be called unless it is `ok`.
    */
   init(sampleRate: number): number
   process(inPtr: number, outPtr: number, n: number): void
   /** Unknown ids are ignored. Compiled patches also ignore NaN and limit the value to the param's range, or the numbers of its choices. */
   setParam(id: number, value: number): void
-  /** Clears the signal state and keeps the params. */
+  /** Clears the signal state, puts back what the tables started with, and keeps the params. */
   reset(): void
 }
 
@@ -79,6 +79,8 @@ export const startStatus = {
   /** The delays are longer than `maxDelaySamples` together. */
   delaysTooLong: -1,
   outOfMemory: -2,
+  /** The tables have more than `maxTableItems` together. */
+  tablesTooLong: -3,
 } as const
 
 /**
@@ -86,6 +88,9 @@ export const startStatus = {
  * if the lengths of the buffers are rounded up to powers of two. At 48000 Hz it is about 3.5 minutes.
  */
 export const maxDelaySamples = 10_000_000
+
+/** How many items the tables of a patch can have together. Takes 80 MB. */
+export const maxTableItems = 10_000_000
 
 const functionNames = ['init', 'process', 'setParam', 'reset'] as const
 

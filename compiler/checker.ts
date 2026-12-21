@@ -56,6 +56,8 @@ interface CheckedPatch {
   params: ParamInfo[]
   /** In the order of the delays in the IR. */
   delayNames: string[]
+  /** In the order of the tables in the IR. */
+  tableNames: string[]
 }
 
 /**
@@ -326,5 +328,6 @@ export function check(program: Program, diagnostics: Diagnostic[]): CheckedPatch
   if (!hasErrors(diagnostics)) diagnostics.push(...findUnusedNames(program, patchScope, functions.checkedFunctions, loops.checkedLoops, branches.checkedBranches))
   channels.finishOutputs()
   const { builder } = current
-  return { ir: builder.build(channels.counts, params.infos.map(translateParam)), params: params.infos, delayNames: builder.delayNames }
+  const { delayNames, tableNames } = builder
+  return { ir: builder.build(channels.counts, params.infos.map(translateParam)), params: params.infos, delayNames, tableNames }
 }

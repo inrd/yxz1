@@ -39,8 +39,8 @@ const signal = (seed: number) => Float32Array.from({ length: blockSize }, (_, i)
 export function start(source: string) {
   const { patch, diagnostics } = compile(source)
   expect(describeDiagnostics(source, diagnostics)).toEqual([])
-  const { bytes, channels, delayNames } = patch!
-  const instance = new WasmPatch({ module: new WebAssembly.Module(bytes), channels, delayNames }, 48000, blockSize)
+  const { bytes, channels, delayNames, tableNames } = patch!
+  const instance = new WasmPatch({ module: new WebAssembly.Module(bytes), channels, delayNames, tableNames }, 48000, blockSize)
   /** The outputs of several blocks, one array per channel. */
   const play = (blocks = 4) => {
     const outputs = Array.from({ length: channels.outputs }, () => [] as number[])

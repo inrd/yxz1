@@ -1,13 +1,15 @@
-import { maxDelaySamples, startStatus } from '../runtime/abi'
+import { maxDelaySamples, maxTableItems, startStatus } from '../runtime/abi'
 import { flushThreshold, type IrExpression, type IrPatch, type IrStatement, type IrType } from './ir'
 import {
   emptyBlock,
   encodeBody,
+  encodeDataCount,
   encodeF64,
   encodeFunctionType,
   encodeModule,
   encodeMutableGlobal,
   encodeName,
+  encodePassiveData,
   encodeSection,
   encodeSigned,
   encodeSigned64,
@@ -46,6 +48,8 @@ const types = {
     greaterOrEqual: opcode.f64Ge,
     convertCondition: opcode.f64ConvertI32U,
     toInteger: longOpcode.i32TruncSatF64S,
+    // 0 below 0 as well.
+    toIndex: longOpcode.i32TruncSatF64U,
     // From 2^52 to 2^53, the lowest bits of an f64 are those of a whole number. Adding 2^52 + 1023
     // therefore puts the exponent there, and the shift moves it to its place and everything else out.
     powerOfTwo: [
@@ -75,7 +79,8 @@ const pageBytes = 65536
 /** The alignment (2^3 bytes) and offset that loads and stores of samples carry. */
 const sampleAccess = [sampleShift, 0]
 
-// The locals of `process`. The first three are its parameters. Those of the patch come last.
+// The locals of `process`. The first three are its parameters. Those of the patch come last, only
+// followed by the `Globals.indexLocal`.
 const local = { in: 0, out: 1, n: 2, channelBytes: 3, flushed: 4, position: 5, firstOfPatch: 6 } as const
 
 // The locals of `init`. The first one is its parameter.
@@ -106,10 +111,18 @@ interface Globals {
    * that it was given, because it stands still while the branch does not run.
    */
   ownPositions: ReadonlyMap<number, number>
+  /** Two for each table, set once by `init`: its address, and the index of its last item. */
+  firstOfTables: number
   count: number
 }
 
-function layOutGlobals({ params, fixedValues, states, delays, body }: IrPatch): Globals {
+/** What the code of a patch refers to. */
+interface Layout extends Globals {
+  /** The local of `process` for an index while it is limited to a table. Only there if the patch has any. */
+  indexLocal: number
+}
+
+function layOut({ params, fixedValues, states, delays, tables, body, locals }: IrPatch): Layout {
   const firstOfParams = 1
   const firstOfStates = firstOfParams + params.length
   const firstOfFixed = firstOfStates + states.length
@@ -117,8 +130,10 @@ function layOutGlobals({ params, fixedValues, states, delays, body }: IrPatch): 
   const firstOfRings = position + 1
   const firstOfOwnPositions = firstOfRings + 2 * delays.length
   const ownPositions = new Map(findBranchDelays(body).map((delay, i) => [delay, firstOfOwnPositions + i]))
-  const count = firstOfOwnPositions + ownPositions.size
-  return { sampleRate: 0, firstOfParams, firstOfStates, firstOfFixed, position, firstOfRings, ownPositions, count }
+  const firstOfTables = firstOfOwnPositions + ownPositions.size
+  const count = firstOfTables + 2 * tables.length
+  const indexLocal = local.firstOfPatch + locals.length
+  return { sampleRate: 0, firstOfParams, firstOfStates, firstOfFixed, position, firstOfRings, ownPositions, firstOfTables, count, indexLocal }
 }
 
 /** The delays that are written in a branch. */
@@ -131,8 +146,10 @@ function findBranchDelays(body: IrStatement[], isBranch = false): number[] {
 
 /** Writes a module with the interface in `runtime/abi.ts`. */
 export function generateWasm(patch: IrPatch): Uint8Array<ArrayBuffer> {
-  const globals = layOutGlobals(patch)
+  const globals = layOut(patch)
   const locals = [i32, types.sample.valueType, i32, ...patch.locals.map((type) => types[type].valueType)]
+  if (patch.tables.length > 0) locals.push(i32)
+  const data = findContents(patch).map(({ content }) => encodePassiveData(content.flatMap(encodeF64)))
   const functions = [
     { name: 'init', params: [f64], results: [i32], body: encodeBody([f64, f64, i32, i32], generateInit(patch, globals)) },
     { name: 'process', params: [i32, i32, i32], results: [], body: encodeBody(locals, generateProcess(patch, globals)) },
@@ -142,7 +159,7 @@ export function generateWasm(patch: IrPatch): Uint8Array<ArrayBuffer> {
   const { valueType, encodeConstant } = types.sample
   const sampleGlobals = Array.from({ length: globals.position }, () => encodeMutableGlobal(valueType, encodeConstant(0)))
   const integerGlobals = Array.from({ length: globals.count - globals.position }, () => encodeMutableGlobal(i32, [opcode.i32Const, 0]))
-  // No pages of its own, and no maximum, because `init` adds those for the delays and the host those for the signals.
+  // No pages of its own, and no maximum, because `init` adds those for the delays and tables, and the host those for the signals.
   const memory = [0x00, 0]
   return encodeModule([
     encodeSection('type', functions.map(({ params, results }) => encodeFunctionType(params, results))),
@@ -153,11 +170,18 @@ export function generateWasm(patch: IrPatch): Uint8Array<ArrayBuffer> {
       [...encodeName('memory'), exportKind.memory, 0],
       ...functions.map(({ name }, index) => [...encodeName(name), exportKind.function, index]),
     ]),
+    ...(data.length > 0 ? [encodeDataCount(data.length)] : []),
     encodeSection('code', functions.map(({ body }) => body)),
+    ...(data.length > 0 ? [encodeSection('data', data)] : []),
   ])
 }
 
-function generateInit(patch: IrPatch, globals: Globals): number[] {
+/** The tables that start with something else than zeros. Each of them has the data with its index in this list. */
+function findContents({ tables }: IrPatch): { table: number; content: readonly number[] }[] {
+  return tables.flatMap(({ content }, table) => (content ? { table, content } : []))
+}
+
+function generateInit(patch: IrPatch, globals: Layout): number[] {
   const code: number[] = [opcode.localGet, 0, opcode.globalSet, ...encodeUnsigned(globals.sampleRate)]
   for (const [id, param] of patch.params.entries()) {
     code.push(...types.sample.encodeConstant(param.default))
@@ -167,42 +191,59 @@ function generateInit(patch: IrPatch, globals: Globals): number[] {
     generateExpression(value, globals, code)
     code.push(opcode.globalSet, ...encodeUnsigned(globals.firstOfFixed + index))
   }
-  if (patch.delays.length > 0) generateAllocation(patch, globals, code)
+  if (patch.delays.length + patch.tables.length > 0) generateAllocation(patch, globals, code)
+  generateContents(patch, globals, code)
   generateStateReset(patch, globals, code)
   code.push(opcode.i32Const, ...encodeSigned(startStatus.ok))
   return code
 }
 
 /**
- * Adds the memory for the delays, or returns from `init` with what is wrong. New memory is 0
- * already. Every sample reads before it writes, so a buffer needs no room beyond the longest time.
+ * Adds the memory for the delays and the tables, or returns from `init` with what is wrong. New memory
+ * is 0 already. Every sample reads a delay before it writes, so that needs no room beyond the longest time.
  */
-function generateAllocation({ delays }: IrPatch, globals: Globals, code: number[]): void {
+function generateAllocation({ delays, tables }: IrPatch, globals: Layout, code: number[]): void {
   const { add, lessOrEqual, greaterThan, greaterOrEqual, toInteger, encodeConstant } = types.sample
   const { maximum, total, length, end } = initLocal
   const returnIf = (status: number) =>
     code.push(opcode.if, emptyBlock, opcode.i32Const, ...encodeSigned(status), opcode.return, opcode.end)
+  /** Leaves the size, rounded up, in the local `maximum`. `number` counts the delays and tables from 1. */
+  const checkSize = (size: IrExpression, number: number, limit: number, isOverLimit: number) => {
+    generateExpression(size, globals, code)
+    // Neither comparison holds for NaN.
+    code.push(opcode.localTee, maximum, ...encodeConstant(1), greaterOrEqual)
+    code.push(opcode.localGet, maximum, ...encodeConstant(limit), lessOrEqual, opcode.i32And, opcode.i32Eqz)
+    returnIf(number)
+    code.push(opcode.localGet, maximum, opcode.f64Ceil, opcode.localTee, maximum)
+    code.push(opcode.localGet, total, add, opcode.localTee, total, ...encodeConstant(limit), greaterThan)
+    returnIf(isOverLimit)
+  }
+  /** Moves the end on by as many samples as are in the local `length`. */
+  const reserve = () => {
+    code.push(opcode.localGet, length, opcode.i32Const, sampleShift, opcode.i32Shl)
+    code.push(opcode.localGet, end, opcode.i32Add, opcode.localSet, end)
+  }
   const pageShift = [opcode.i32Const, ...encodeSigned(Math.log2(pageBytes))]
 
   code.push(...longOpcode.memorySize, ...pageShift, opcode.i32Shl, opcode.localSet, end)
   for (const [index, delay] of delays.entries()) {
-    generateExpression(delay.maximum, globals, code)
-    // Neither comparison holds for NaN.
-    code.push(opcode.localTee, maximum, ...encodeConstant(1), greaterOrEqual)
-    code.push(opcode.localGet, maximum, ...encodeConstant(maxDelaySamples), lessOrEqual, opcode.i32And, opcode.i32Eqz)
-    returnIf(index + 1)
-    code.push(opcode.localGet, maximum, opcode.f64Ceil, opcode.localTee, maximum)
-    code.push(opcode.localGet, total, add, opcode.localTee, total, ...encodeConstant(maxDelaySamples), greaterThan)
-    returnIf(startStatus.delaysTooLong)
-
+    checkSize(delay.maximum, index + 1, maxDelaySamples, startStatus.delaysTooLong)
     // The next power of two: 1 << (32 - clz(maximum - 1)). For 1, a shift by 0.
     code.push(opcode.i32Const, 1, opcode.i32Const, 32, opcode.localGet, maximum, ...toInteger)
     code.push(opcode.i32Const, 1, opcode.i32Sub, opcode.i32Clz, opcode.i32Sub, opcode.i32Shl, opcode.localSet, length)
     const { start, mask } = getRing(index, globals)
     code.push(opcode.localGet, end, opcode.globalSet, ...start)
     code.push(opcode.localGet, length, opcode.i32Const, 1, opcode.i32Sub, opcode.globalSet, ...mask)
-    code.push(opcode.localGet, length, opcode.i32Const, sampleShift, opcode.i32Shl)
-    code.push(opcode.localGet, end, opcode.i32Add, opcode.localSet, end)
+    reserve()
+  }
+  if (tables.length > 0 && delays.length > 0) code.push(...encodeConstant(0), opcode.localSet, total)
+  for (const [index, table] of tables.entries()) {
+    checkSize(table.length, delays.length + index + 1, maxTableItems, startStatus.tablesTooLong)
+    const { start, last } = getTable(index, globals)
+    code.push(opcode.localGet, end, opcode.globalSet, ...start)
+    code.push(opcode.localGet, maximum, ...toInteger, opcode.localTee, length)
+    code.push(opcode.i32Const, 1, opcode.i32Sub, opcode.globalSet, ...last)
+    reserve()
   }
   code.push(opcode.localGet, end, opcode.i32Const, ...encodeSigned(pageBytes - 1), opcode.i32Add, ...pageShift, opcode.i32ShrU)
   code.push(...longOpcode.memorySize, opcode.i32Sub, ...longOpcode.memoryGrow)
@@ -216,15 +257,39 @@ function getRing(delay: number, { firstOfRings }: Globals): { start: number[]; m
   return { start: encodeUnsigned(first), mask: encodeUnsigned(first + 1) }
 }
 
+/** The encoded indices of the globals of a table. */
+function getTable(table: number, { firstOfTables }: Globals): { start: number[]; last: number[] } {
+  const first = firstOfTables + 2 * table
+  return { start: encodeUnsigned(first), last: encodeUnsigned(first + 1) }
+}
+
+/** Copies what the tables start with to their memory. */
+function generateContents(patch: IrPatch, globals: Globals, code: number[]): void {
+  const [init, memory] = longOpcode.memoryInit
+  for (const [data, { table, content }] of findContents(patch).entries()) {
+    code.push(opcode.globalGet, ...getTable(table, globals).start, opcode.i32Const, 0)
+    code.push(opcode.i32Const, ...encodeSigned(content.length * sampleBytes), ...init, ...encodeUnsigned(data), ...memory)
+  }
+}
+
 function generateReset(patch: IrPatch, globals: Globals): number[] {
   const code: number[] = []
   generateStateReset(patch, globals, code)
-  for (const index of patch.delays.keys()) {
-    const { start, mask } = getRing(index, globals)
+  /** The second global holds the number of samples minus 1. */
+  const clear = (start: number[], last: number[]) => {
     code.push(opcode.globalGet, ...start, opcode.i32Const, 0)
-    code.push(opcode.globalGet, ...mask, opcode.i32Const, 1, opcode.i32Add, opcode.i32Const, sampleShift, opcode.i32Shl)
+    code.push(opcode.globalGet, ...last, opcode.i32Const, 1, opcode.i32Add, opcode.i32Const, sampleShift, opcode.i32Shl)
     code.push(...longOpcode.memoryFill)
   }
+  for (const index of patch.delays.keys()) {
+    const { start, mask } = getRing(index, globals)
+    clear(start, mask)
+  }
+  for (const [index, { content }] of patch.tables.entries()) {
+    const { start, last } = getTable(index, globals)
+    if (!content) clear(start, last)
+  }
+  generateContents(patch, globals, code)
   return code
 }
 
@@ -255,7 +320,7 @@ function generateSetParam({ params }: IrPatch, globals: Globals): number[] {
  * A loop over the samples. `in` and `out` advance with it and point to the
  * current sample of channel 0, while `n` counts down.
  */
-function generateProcess({ body }: IrPatch, globals: Globals): number[] {
+function generateProcess({ body }: IrPatch, globals: Layout): number[] {
   const positionGlobal = encodeUnsigned(globals.position)
   const code: number[] = []
   code.push(opcode.localGet, local.n, opcode.i32Const, ...encodeSigned(sampleBytes), opcode.i32Mul)
@@ -274,7 +339,7 @@ function generateProcess({ body }: IrPatch, globals: Globals): number[] {
   return code
 }
 
-function generateStatement(statement: IrStatement, globals: Globals, code: number[]): void {
+function generateStatement(statement: IrStatement, globals: Layout, code: number[]): void {
   switch (statement.kind) {
     case 'setOutput':
       generateAddress(local.out, statement.channel, code)
@@ -300,6 +365,11 @@ function generateStatement(statement: IrStatement, globals: Globals, code: numbe
       code.push(opcode.i32Const, 1, opcode.i32Add, opcode.globalSet, ...encodeUnsigned(ownPosition))
       break
     }
+    case 'writeTable':
+      generateItemAddress(statement.table, statement.index, globals, code)
+      generateExpression(statement.value, globals, code)
+      code.push(types[statement.value.type].store, ...sampleAccess)
+      break
     case 'if':
       generateCondition(statement.condition, globals, code)
       code.push(opcode.if, emptyBlock)
@@ -325,7 +395,18 @@ function generateRingAddress(delay: number, globals: Globals, code: number[]): v
   code.push(opcode.globalGet, ...start, opcode.i32Add)
 }
 
-function generateExpression(expression: IrExpression, globals: Globals, code: number[]): void {
+/** The address of an item of a table. Whatever the index is, it is limited to those that the table has. */
+function generateItemAddress(table: number, index: IrExpression, globals: Layout, code: number[]): void {
+  const { start, last } = getTable(table, globals)
+  const indexLocal = encodeUnsigned(globals.indexLocal)
+  generateExpression(index, globals, code)
+  // The lesser one of the index and the last one.
+  code.push(...types[index.type].toIndex, opcode.localTee, ...indexLocal, opcode.globalGet, ...last)
+  code.push(opcode.localGet, ...indexLocal, opcode.globalGet, ...last, opcode.i32LeU, opcode.select)
+  code.push(opcode.i32Const, sampleShift, opcode.i32Shl, opcode.globalGet, ...start, opcode.i32Add)
+}
+
+function generateExpression(expression: IrExpression, globals: Layout, code: number[]): void {
   const type = types[expression.type]
   switch (expression.kind) {
     case 'constant':
@@ -358,6 +439,10 @@ function generateExpression(expression: IrExpression, globals: Globals, code: nu
       code.push(type.load, ...sampleAccess)
       break
     }
+    case 'readTable':
+      generateItemAddress(expression.table, expression.index, globals, code)
+      code.push(type.load, ...sampleAccess)
+      break
     case 'flush':
       // Selects the first value if the comparison holds, which it never does for NaN.
       code.push(...type.encodeConstant(0))
@@ -409,7 +494,7 @@ function generateExpression(expression: IrExpression, globals: Globals, code: nu
 }
 
 /** Gives an i32: 0 if the expression is 0 or -0, otherwise 1. */
-function generateCondition(expression: IrExpression, globals: Globals, code: number[]): void {
+function generateCondition(expression: IrExpression, globals: Layout, code: number[]): void {
   switch (expression.kind) {
     case 'equal':
     case 'notEqual':

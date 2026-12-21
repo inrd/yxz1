@@ -1,5 +1,5 @@
 import { evaluateConstant, isFixed } from './constants'
-import { type IrDelay, type IrExpression, type IrPatch, type IrState, type IrStatement, type IrType } from './ir'
+import { type IrDelay, type IrExpression, type IrPatch, type IrState, type IrStatement, type IrTable, type IrType } from './ir'
 
 /** What gives a value without computing anything. */
 export type SimpleExpression = Extract<IrExpression, { kind: 'constant' | 'sampleRate' | 'fixed' | 'param' | 'local' }>
@@ -24,6 +24,11 @@ export class PatchBuilder {
   readonly delayNames: string[] = []
   /** How long the delays are together at least, each rounded up to whole samples. */
   delaySamples = 0
+  readonly tables: IrTable[] = []
+  /** In the order of the tables. */
+  readonly tableNames: string[] = []
+  /** How many items the tables have together at least. */
+  tableItems = 0
 
   /** The value without the work of computing it on every sample. Null if it is not fixed once the patch has started. */
   createFixed(value: IrExpression): SimpleExpression | null {
@@ -47,7 +52,7 @@ export class PatchBuilder {
   share(value: IrExpression): IrExpression {
     const fixed = this.createFixed(value)
     if (fixed) return fixed
-    const isComputed = 'operand' in value || 'left' in value || 'condition' in value || 'time' in value
+    const isComputed = 'operand' in value || 'left' in value || 'condition' in value || 'time' in value || 'index' in value
     return isComputed ? this.createLocal(value) : value
   }
 
@@ -67,6 +72,12 @@ export class PatchBuilder {
     return this.delays.push({ type: 'sample', maximum }) - 1
   }
 
+  /** Returns its index. */
+  addTable(name: string, length: IrExpression, content: IrTable['content']): number {
+    this.tableNames.push(name)
+    return this.tables.push({ type: 'sample', length, content }) - 1
+  }
+
   /** Starts a block for what is added from here on. Returns the one before, which `closeBlock` goes back to. */
   openBlock(): Block {
     const outer = this.block
@@ -82,8 +93,8 @@ export class PatchBuilder {
   }
 
   build(channels: IrPatch['channels'], params: IrPatch['params']): IrPatch {
-    const { fixedValues, main, locals, states, delays } = this
-    return { channels, params, fixedValues, body: finishBlock(main), locals, states, delays }
+    const { fixedValues, main, locals, states, delays, tables } = this
+    return { channels, params, fixedValues, body: finishBlock(main), locals, states, delays, tables }
   }
 }
 

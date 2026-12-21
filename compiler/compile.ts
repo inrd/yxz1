@@ -10,8 +10,9 @@ export interface CompiledPatch {
   bytes: Uint8Array<ArrayBuffer>
   channels: ChannelCounts
   params: ParamInfo[]
-  /** For messages about a delay that cannot be created when the patch starts. */
+  /** For messages about a delay or a table that cannot be created when the patch starts. */
   delayNames: string[]
+  tableNames: string[]
 }
 
 export interface CompileResult {
@@ -40,7 +41,7 @@ export function compile(source: string): CompileResult {
   if (hasErrors(diagnostics)) return { patch: null, diagnostics }
   const program = parse(tokens, diagnostics)
   if (hasErrors(diagnostics)) return { patch: null, diagnostics }
-  const { ir, params, delayNames } = check(program, diagnostics)
+  const { ir, params, delayNames, tableNames } = check(program, diagnostics)
   if (hasErrors(diagnostics)) return { patch: null, diagnostics }
-  return { patch: { bytes: generateWasm(ir), channels: ir.channels, params, delayNames }, diagnostics }
+  return { patch: { bytes: generateWasm(ir), channels: ir.channels, params, delayNames, tableNames }, diagnostics }
 }

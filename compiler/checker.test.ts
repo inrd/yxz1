@@ -28,6 +28,7 @@ test('translates an assignment to the IR', () => {
     locals: [],
     states: [],
     delays: [],
+    tables: [],
     body: [
       {
         kind: 'setOutput',

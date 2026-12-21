@@ -30,6 +30,7 @@ export const opcode = {
   i32Eqz: 0x45,
   i32Eq: 0x46,
   i32LeS: 0x4c,
+  i32LeU: 0x4d,
   f64Eq: 0x61,
   f64Ne: 0x62,
   f64Lt: 0x63,
@@ -69,13 +70,16 @@ export const opcode = {
 export const longOpcode = {
   /** Gives 0 for NaN and the nearest end of the range for what is outside of it, instead of trapping. */
   i32TruncSatF64S: [0xfc, 0x02],
+  i32TruncSatF64U: [0xfc, 0x03],
   // The last byte is the index of the memory.
   memorySize: [0x3f, 0x00],
   memoryGrow: [0x40, 0x00],
   memoryFill: [0xfc, 0x0b, 0x00],
+  /** The index of the data goes in between. */
+  memoryInit: [[0xfc, 0x08], [0x00]],
 } as const
 
-const sectionId = { type: 1, function: 3, memory: 5, global: 6, export: 7, code: 10 } as const
+const sectionId = { type: 1, function: 3, memory: 5, global: 6, export: 7, code: 10, data: 11 } as const
 
 /** LEB128, the variable-length encoding of integers. */
 export function encodeUnsigned(value: number): number[] {
@@ -143,10 +147,21 @@ export function encodeBody(locals: readonly number[], code: readonly number[]): 
   return [...encodeUnsigned(body.length), ...body]
 }
 
-/** Sections have to be in the order of `sectionId`. */
+/** Sections have to be in the order of `sectionId`, with the data count before the code. */
 export function encodeSection(name: keyof typeof sectionId, items: readonly number[][]): number[] {
   const content = encodeVector(items)
   return [sectionId[name], ...encodeUnsigned(content.length), ...content]
+}
+
+/** The number of items in the data section, which `memory.init` needs to be known before the code. */
+export function encodeDataCount(count: number): number[] {
+  const content = encodeUnsigned(count)
+  return [12, ...encodeUnsigned(content.length), ...content]
+}
+
+/** An item of the data section that is only copied to the memory by `memory.init`. */
+export function encodePassiveData(bytes: readonly number[]): number[] {
+  return [0x01, ...encodeUnsigned(bytes.length), ...bytes]
 }
 
 export function encodeModule(sections: readonly number[][]): Uint8Array<ArrayBuffer> {

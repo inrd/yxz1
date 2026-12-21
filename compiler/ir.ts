@@ -27,6 +27,7 @@ export interface IrPatch {
   /** The values that are kept between samples. */
   states: IrState[]
   delays: IrDelay[]
+  tables: IrTable[]
 }
 
 /** All finite, with `min` below `max` and `default` within them. A param with choices is the number of one. */
@@ -53,6 +54,21 @@ export interface IrDelay {
   maximum: IrExpression
 }
 
+/** Memory that can be read and written anywhere, at any time. */
+export interface IrTable {
+  type: IrType
+  /**
+   * How many items it has, a whole number. Consists of the same as the `fixedValues`. `init` checks
+   * the limits in `runtime/abi.ts`, because it can depend on the sample rate.
+   */
+  length: IrExpression
+  /**
+   * What `init` and `reset` set the items to. All finite, and as many as the length, which is constant
+   * then. Null for zeros.
+   */
+  content: readonly number[] | null
+}
+
 /** See the IR operation `flush`. */
 export const flushThreshold = 1e-30
 
@@ -68,6 +84,8 @@ export type IrStatement =
    * stands still in the samples in which that does not run. Without any, it always reads as 0.
    */
   | { kind: 'writeDelay'; delay: number; value: IrExpression }
+  /** Takes effect immediately. The index is that of `readTable`, and the value is stored as it is, without flushing it. */
+  | { kind: 'writeTable'; table: number; index: IrExpression; value: IrExpression }
   /**
    * Runs `whenFalse` if the condition is 0 or -0, otherwise `whenTrue`, also for NaN. Either can be
    * empty. Unlike with a `select`, the other one takes no time.
@@ -93,6 +111,13 @@ export type IrExpression =
    * undefined in C, so it needs a check there.
    */
   | { kind: 'readDelay'; type: IrType; delay: number; time: IrExpression }
+  /**
+   * An item of a table, counted from 0. The index is rounded down, and limited to what the table has:
+   * below 0 stands for the first item, and so does NaN, and too large a one for the last item. Every
+   * backend has to do this itself, so that nothing outside of the table is ever accessed. In C, only
+   * convert an index that was compared before. The value can change between two statements.
+   */
+  | { kind: 'readTable'; type: IrType; table: number; index: IrExpression }
   /**
    * 0 if the magnitude is below `flushThreshold`, otherwise the value itself,
    * infinities and NaN included. Keeps feedback from decaying into denormals, which are slow.

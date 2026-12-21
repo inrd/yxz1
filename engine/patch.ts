@@ -1,4 +1,4 @@
-import { checkPatchExports, maxDelaySamples, startStatus, type ChannelCounts, type PatchExports } from '../runtime/abi'
+import { checkPatchExports, maxDelaySamples, maxTableItems, startStatus, type ChannelCounts, type PatchExports } from '../runtime/abi'
 
 /** Pairs of parameter id and value. */
 export type ParamValues = ReadonlyArray<readonly [id: number, value: number]>
@@ -9,6 +9,7 @@ export interface PatchModule {
   channels: ChannelCounts
   /** In the order of the patch, for messages about one that cannot be created. */
   delayNames?: readonly string[]
+  tableNames?: readonly string[]
 }
 
 /** A signal source the crossfader can run. Signals are arrays of channels. */
@@ -29,15 +30,19 @@ const noOutputs: readonly Float64Array[] = []
 
 const pageSize = 65536
 
-function checkStart(status: number, sampleRate: number, delayNames: readonly string[] = []): void {
+function checkStart(status: number, sampleRate: number, delayNames: readonly string[] = [], tableNames: readonly string[] = []): void {
   switch (status) {
     case startStatus.ok:
       return
     case startStatus.delaysTooLong:
       throw new Error(`At ${sampleRate} Hz, the delays are longer together than the ${maxDelaySamples} samples that a patch can have`)
+    case startStatus.tablesTooLong:
+      throw new Error(`At ${sampleRate} Hz, the tables have more items together than the ${maxTableItems} that a patch can have`)
     case startStatus.outOfMemory:
-      throw new Error('There is not enough memory for the delays')
+      throw new Error('There is not enough memory for the delays and tables')
     default: {
+      const table = tableNames[status - 1 - delayNames.length]
+      if (table !== undefined) throw new Error(`At ${sampleRate} Hz, the number of items of the table "${table}" is not from 1 to ${maxTableItems}`)
       const name = delayNames[status - 1] ?? status
       throw new Error(`At ${sampleRate} Hz, the maximum of the delay "${name}" is not from 1 to ${maxDelaySamples} samples`)
     }
@@ -54,13 +59,13 @@ export class WasmPatch implements Patch {
 
   /** Throws if the patch cannot start, with a message for the user. */
   constructor(
-    { module, channels, delayNames }: PatchModule,
+    { module, channels, delayNames, tableNames }: PatchModule,
     sampleRate: number,
     private readonly blockSize: number,
     params: ParamValues = [],
   ) {
     this.exports = checkPatchExports(new WebAssembly.Instance(module).exports)
-    checkStart(this.exports.init(sampleRate), sampleRate, delayNames)
+    checkStart(this.exports.init(sampleRate), sampleRate, delayNames, tableNames)
     for (const [id, value] of params) this.exports.setParam(id, value)
 
     // Growing detaches existing views, so this comes after init.

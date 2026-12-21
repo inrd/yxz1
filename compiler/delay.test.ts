@@ -234,6 +234,7 @@ test('no time that the IR can contain leads outside of the buffer', () => {
     states: [],
     // The ones around it are full of other values.
     delays: [16, 16, 16].map((maximum) => ({ type: 'sample', maximum: constant(maximum) })),
+    tables: [],
     body: [
       ...times.map((time, channel) => {
         const value: IrExpression = { kind: 'readDelay', type: 'sample', delay: 1, time: constant(time) }
@@ -338,7 +339,7 @@ describe('a maximum that depends on the sample rate', () => {
     expect(exports.init(48000)).toBe(startStatus.outOfMemory)
     expect(exports.init(8000)).toBe(startStatus.ok)
     expect(() => new WasmPatch({ module, channels: { inputs: 1, outputs: 1 } }, 48000, blockSize)).toThrow(
-      'There is not enough memory for the delays',
+      'There is not enough memory for the delays and tables',
     )
   })
 

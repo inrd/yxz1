@@ -243,7 +243,7 @@ async function main(): Promise<void> {
 
   /**
    * Swaps in the patch in the editor. Keeps the old one if there are errors, or if
-   * the new one is the same, because a swap restarts the zbufs, delays and timers.
+   * the new one is the same, because a swap restarts the zbufs, delays, timers and tables.
    */
   async function compileCode(): Promise<void> {
     clearTimeout(compileTimer)
@@ -268,7 +268,8 @@ async function main(): Promise<void> {
     const module = await WebAssembly.compile(compiled.bytes)
     // A later one may have finished first.
     if (compilation !== compilations) return
-    patch = { module, channels: compiled.channels, delayNames: compiled.delayNames }
+    const { channels, delayNames, tableNames } = compiled
+    patch = { module, channels, delayNames, tableNames }
     params = compiled.params
     paramValues = carryOver(params, paramValues)
     showParams()

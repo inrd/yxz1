@@ -15,6 +15,7 @@ export function evaluateConstant(expression: IrExpression): number | null {
     case 'local':
     case 'state':
     case 'readDelay':
+    case 'readTable':
       return null
     case 'negate':
     case 'absolute':
@@ -77,6 +78,7 @@ export function isFixed(expression: IrExpression, assumed = noExpressions): bool
     case 'local':
     case 'state':
     case 'readDelay':
+    case 'readTable':
       return false
     case 'select':
       return isFixed(expression.condition, assumed) && isFixed(expression.whenTrue, assumed) && isFixed(expression.whenFalse, assumed)
