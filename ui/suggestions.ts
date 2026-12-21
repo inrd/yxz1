@@ -12,6 +12,7 @@ import {
   completeTokens,
   findItemStart,
   findPlace,
+  findQuotes,
   findTypedName,
   splitMemberDeclaration,
   type Place,
@@ -38,14 +39,18 @@ export interface Suggestion {
   name: string
   /** A few words about it, or the arguments of a function that the patch declares or that a lib exports. */
   detail: string
-  /** Its entry in the docs. Null for what the patch or a lib of the user declares. */
+  /** Its entry in the docs. Null for what the patch or a lib of the user declares, and for libs. */
   entry: DocName | null
 }
 
 export interface Suggestions {
-  /** Where the typed part of the name starts, which a suggestion replaces. */
+  /** Where the typed part of the name starts. */
   start: number
+  /** Where the part ends that a suggestion replaces. In quotes, that is behind the cursor. */
+  end: number
   typed: string
+  /** What has to follow the name, which is the closing quote for a lib. */
+  suffix: string
   /** Whether so little can stand there that all of it is worth showing before anything is typed. */
   isShort: boolean
   /** Whatever can stand there, also what does not start with the typed part. */
@@ -60,12 +65,12 @@ export interface Suggestions {
  */
 export function findSuggestions(code: string, offset: number, entries: readonly DocName[], libs: Libs = new Map(), isLib = false): Suggestions | null {
   const typedName = findTypedName(code, offset)
-  if (!typedName) return null
+  if (!typedName) return isLib ? null : findLibSuggestions(code, offset, libs)
   const { start, text: typed } = typedName
   const tokens = tokenize(code.slice(0, start), []).slice(0, -1)
   const place = findPlace(tokens)
   const isShort = place === 'after dot' || place === 'declared member'
-  const suggestions = { start, typed, isShort }
+  const suggestions = { start, end: offset, typed, suffix: '', isShort }
   if (place === 'nothing') return { ...suggestions, items: [] }
   // What comes after cannot be used here anyway.
   const scope = findScope(parse(completeTokens(tokens, start), []), start, (lib) => {
@@ -80,6 +85,21 @@ export function findSuggestions(code: string, offset: number, entries: readonly 
     return { ...suggestions, items: suggestDeclaredMembers(tokens, following, scope, validEntries) }
   }
   return { ...suggestions, items: suggestNames(place, scope, validEntries, isLib) }
+}
+
+/** The names of the libs, in the quotes of `useLib`. Null anywhere else. */
+function findLibSuggestions(code: string, offset: number, libs: Libs): Suggestions | null {
+  const quotes = findQuotes(code, offset)
+  if (!quotes) return null
+  const [callee, opening] = tokenize(code.slice(0, quotes.start), []).slice(-3, -1)
+  if (callee?.text !== 'useLib' || opening?.text !== '(') return null
+  const start = quotes.start + 1
+  const items = Array.from(libs, ([name, libCode]) => ({
+    name,
+    detail: standardLibs.get(name) === libCode ? 'standard lib' : 'lib',
+    entry: null,
+  }))
+  return { start, end: quotes.end, typed: code.slice(start, offset), suffix: code[quotes.start]!, isShort: true, items }
 }
 
 function suggestNames(place: Place, scope: Scope, entries: readonly DocName[], isLib: boolean): Suggestion[] {

@@ -2,6 +2,8 @@ import {
   acceptCompletion,
   autocompletion,
   completionStatus,
+  insertCompletionText,
+  pickedCompletion,
   selectedCompletionIndex,
   setSelectedCompletion,
   type Completion,
@@ -40,7 +42,7 @@ export function completion(entries: readonly DocName[], getLibs: () => Libs, isL
 function complete({ state, pos, explicit }: CompletionContext, entries: readonly DocName[], libs: Libs, isLib: boolean): CompletionResult | null {
   const suggestions = findSuggestions(state.doc.toString(), pos, entries, libs, isLib)
   if (!suggestions) return null
-  const { start, typed, isShort, items } = suggestions
+  const { start, end, typed, suffix, isShort, items } = suggestions
   if (!explicit && !isShort && typed.length < minLength) return null
   const lowerCase = (text: string) => text.toLowerCase()
   // A name that is complete needs no list, unless it is the start of others.
@@ -48,16 +50,24 @@ function complete({ state, pos, explicit }: CompletionContext, entries: readonly
   if (!isUseful(typed)) return null
   return {
     from: start,
-    options: items.map(createCompletion),
-    validFor: (text) => /^\w*$/.test(text) && isUseful(text),
+    options: items.map((item) => createCompletion(item, suffix, end - pos)),
+    // The name of a lib can have other characters too.
+    validFor: (text) => (suffix !== '' || /^\w*$/.test(text)) && isUseful(text),
   }
 }
 
-function createCompletion({ name, detail, entry }: Suggestion): Completion {
+/** `rest` is how much behind the cursor it replaces, which does not change while the typed part does. */
+function createCompletion({ name, detail, entry }: Suggestion, suffix: string, rest: number): Completion {
   // A method has the entry of what it belongs to, and what a lib exports is not described in the list.
   const isDescribed = detail === entry?.description
   return {
     label: name,
+    apply(view, completion, from, to) {
+      view.dispatch({
+        ...insertCompletionText(view.state, name + suffix, from, to + rest),
+        annotations: pickedCompletion.of(completion),
+      })
+    },
     detail,
     info: () => (entry ? createInfo(entry, isDescribed) : null),
     // For its color.

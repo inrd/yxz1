@@ -37,14 +37,9 @@ interface Opened {
 
 /** The part of a name before the cursor, which is empty between other tokens. Null inside of anything else, such as a comment. */
 export function findTypedName(code: string, offset: number): { start: number; text: string } | null {
-  const lineStart = code.lastIndexOf('\n', offset - 1) + 1
-  const [line] = code.slice(lineStart).split('\n', 1)
-  // No token goes past the end of a line.
-  for (const match of line!.matchAll(tokenPattern)) {
-    const start = lineStart + match.index
-    const end = start + match[0].length
+  for (const { start, end, groups } of matchLine(code, offset)) {
     if (start >= offset) break
-    const { skipped, name, number, invalidNumber, openSymbol } = match.groups!
+    const { skipped, name, number, invalidNumber, openSymbol } = groups
     // The symbol may go on after its first word.
     if (openSymbol !== undefined) return null
     if (end < offset) continue
@@ -54,6 +49,29 @@ export function findTypedName(code: string, offset: number): { start: number; te
     if (end > offset ? skipped === undefined || isOpenEnd : isOpenEnd) return null
   }
   return { start: offset, text: '' }
+}
+
+/**
+ * The quotes around the cursor. Without a closing one, they end with the word at the cursor, because
+ * what follows rather belongs to the code. Null outside of quotes.
+ */
+export function findQuotes(code: string, offset: number): { start: number; end: number } | null {
+  for (const { start, end, groups } of matchLine(code, offset)) {
+    if (start >= offset) break
+    if (groups.openSymbol !== undefined) return { start, end: Math.max(end, offset) }
+    if (groups.symbol !== undefined && end > offset) return { start, end }
+  }
+  return null
+}
+
+/** Goes through the tokens of the line that an offset is in, and what is between them. No token goes past the end of a line. */
+function* matchLine(code: string, offset: number) {
+  const lineStart = code.lastIndexOf('\n', offset - 1) + 1
+  const [line] = code.slice(lineStart).split('\n', 1)
+  for (const match of line!.matchAll(tokenPattern)) {
+    const start = lineStart + match.index
+    yield { start, end: start + match[0].length, groups: match.groups! }
+  }
 }
 
 /** What can come after these tokens, of which the last one is right before the cursor. */

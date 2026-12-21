@@ -463,6 +463,46 @@ export fn fill(t, x) { t.write(0, x); }`
   })
 })
 
+describe('the name of a lib', () => {
+  const libs = new Map([['std_osc', 'export fn a() => 1;'], ['std_filters', standardLibs.get('std_filters')!], ['Älter // (2)', '']])
+  const findName = (marked: string) => find(marked, false, libs)
+
+  test('is suggested in the quotes of "useLib"', () => {
+    expect(findName("const a = useLib('|');")!.items).toEqual([
+      { name: 'std_osc', detail: 'lib', entry: null },
+      { name: 'std_filters', detail: 'standard lib', entry: null },
+      { name: 'Älter // (2)', detail: 'lib', entry: null },
+    ])
+  })
+
+  /** The code once the name is taken. */
+  function take(marked: string, name: string): string {
+    const code = marked.replace('|', '')
+    const { start, end, suffix } = findName(marked)!
+    return code.slice(0, start) + name + suffix + code.slice(end)
+  }
+
+  test.each([
+    ["const a = useLib('|');", "const a = useLib('New lib');", ''],
+    ["const a = useLib('std|');", "const a = useLib('New lib');", 'std'],
+    ["const a = useLib('Älter /|/ (2)'); // It's", "const a = useLib('New lib'); // It's", 'Älter /'],
+    ['const a = useLib("st|d");', 'const a = useLib("New lib");', 'st'],
+    // Without the closing quote.
+    ["const a = useLib('|", "const a = useLib('New lib'", ''],
+    ["const a = useLib('|);\nb = 'c';", "const a = useLib('New lib');\nb = 'c';", ''],
+    ["const a = useLib('st|d);", "const a = useLib('New lib');", 'st'],
+    ["const a = useLib('Älter // (|", "const a = useLib('New lib'", 'Älter // ('],
+    ["const { a } = useLib(\n  '|'\n);", "const { a } = useLib(\n  'New lib'\n);", ''],
+  ])('replaces what is in the quotes in %j', (marked, code, typed) => {
+    expect(take(marked, 'New lib')).toBe(code)
+    expect(findName(marked)!.typed).toBe(typed)
+  })
+
+  test.each([["a = '|';"], ["a = b('|');"], ["const a = useLib(1, '|');"], ["// useLib('|');"], ["const a = 'useLib(' + '|"]])('is not suggested in %j', (marked) => {
+    expect(findName(marked)).toBeNull()
+  })
+})
+
 test('the braces and the names of an object of the patch work the same', () => {
   const before = 'const o = { low: 1, shape: fn(x) => x }; fn split(x) { return { low: x, high: 1 }; }'
   expect(listOwn(`${before} out[0] = o.|`)).toEqual(['low: ', 'shape: fn(x)'])
