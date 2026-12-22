@@ -9,6 +9,7 @@ import { docLinks } from './doc-links'
 import { completion } from './editor-completion'
 import { findDiagnostics } from './editor-diagnostics'
 import { nameHover } from './editor-hover'
+import { editorSearch } from './editor-search'
 import { highlightStyle, language } from './language'
 import { findName } from './name-lookup'
 
@@ -140,7 +141,10 @@ export function createEditor(
   const wrapping = new Compartment()
   let wrapsLines = false
   const show = (state: EditorState) => {
+    const focused = document.activeElement
     view.setState(state)
+    // An open search bar is created again, and takes the focus.
+    if (focused instanceof HTMLElement && focused.isConnected) focused.focus()
     // The setting may have changed since this state was shown the last time.
     view.dispatch({ effects: wrapping.reconfigure(wrapsLines ? EditorView.lineWrapping : []) })
   }
@@ -174,6 +178,7 @@ export function createEditor(
     docLinks(findNameIn, onOpenDocs),
     completion(docIndex.names, getLibs, () => isLib),
     nameHover(findNameIn),
+    editorSearch,
     keymap.of([
       // First, because the default keymap uses Mod-Enter too.
       { key: 'Ctrl-Enter', run: compileCommand },

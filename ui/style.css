@@ -479,6 +479,8 @@ input[type='checkbox'] {
 
 #code {
   flex: 1;
+  /* Keeps the search bar below the panel, where that slides over the code. */
+  isolation: isolate;
   min-width: 0;
 }
 

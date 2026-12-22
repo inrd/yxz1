@@ -145,6 +145,19 @@ While you type a name, a list below it suggests those that start the same and ca
 
 Where a new name is declared, nothing is suggested, except between the braces of a declaration like `const { sine } = useLib('std_osc');`. Once the part behind the braces is written, the list opens right away there, with the names that are still missing. The members of an object are only known if it is written in braces, or comes from a function that returns one like that.
 
+## Find and replace
+
+<!-- search: search, Ctrl+F, Cmd+F, F3, regexp, regular expression -->
+
+Ctrl+F (Cmd+F on a Mac) in the editor opens a bar above the code, which marks everything that matches. If text is selected, it looks for that. The search of the browser can miss a part of the code, because only the lines around the visible ones are on the page.
+
+- Enter in the field goes to the next match, and Shift+Enter to the previous one. F3 and Shift+F3 do the same, also while the cursor is in the code.
+- Enter in the second field replaces the match, and goes to the next one. "Replace all" replaces every match at once, and a single undo takes that back.
+- With "Regexp", the text is a regular expression as in JavaScript, and `$1` in the replacement stands for what its first group matched.
+- Escape closes the bar.
+
+Each patch and lib has a search of its own. A [standard lib](libs.md) is read-only, so there is nothing to replace with.
+
 ## Editor settings
 
 <!-- search: line wrapping, word wrap, long lines, font size, text size, zoom, preferences, options -->
