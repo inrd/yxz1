@@ -145,6 +145,17 @@ While you type a name, a list below it suggests those that start the same and ca
 
 Where a new name is declared, nothing is suggested, except between the braces of a declaration like `const { sine } = useLib('std_osc');`. Once the part behind the braces is written, the list opens right away there, with the names that are still missing. The members of an object are only known if it is written in braces, or comes from a function that returns one like that.
 
+## Editor settings
+
+<!-- search: line wrapping, word wrap, long lines, font size, text size, zoom, preferences, options -->
+
+The button at the right end of the bar above the code opens the settings of the editor:
+
+- "Text wrap" continues a line that is too long in the next row. Otherwise, the code scrolls sideways.
+- "Text size" is that of the code. To make everything on the page larger or smaller, use the zoom of the browser.
+
+They count for all patches and libs, and the browser remembers them when you close or reload the page.
+
 ## Looking up a name
 
 <!-- search: help, docs, index, F1, Shift+F1, shortcut, hover, tooltip -->

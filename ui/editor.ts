@@ -1,7 +1,7 @@
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
 import { indentOnInput, syntaxHighlighting } from '@codemirror/language'
 import { linter, lintKeymap } from '@codemirror/lint'
-import { EditorState, StateEffect, Transaction } from '@codemirror/state'
+import { Compartment, EditorState, StateEffect, Transaction } from '@codemirror/state'
 import { EditorView, keymap, lineNumbers, tooltips } from '@codemirror/view'
 import type { Libs } from '../compiler/compile'
 import { docIndex } from './doc-data'
@@ -17,10 +17,10 @@ const checkDelay = 300
 
 const theme = EditorView.theme(
   {
-    '&': { height: '100%', backgroundColor: 'var(--screen)', color: 'var(--text)', fontSize: '13px' },
+    '&': { height: '100%', backgroundColor: 'var(--screen)', color: 'var(--text)', fontSize: 'var(--code-size)' },
     // The whole area shows the focus, inside because the container clips it.
     '&.cm-focused': { outline: '1px solid var(--focus)', outlineOffset: '-1px' },
-    '.cm-scroller': { fontFamily: 'var(--code-font)', lineHeight: '20px' },
+    '.cm-scroller': { fontFamily: 'var(--code-font)', lineHeight: 'calc(var(--code-size) + 7px)' },
     '.cm-content': { padding: '8px 0', caretColor: 'var(--accent)' },
     '.cm-line': { padding: '0 12px' },
     '.cm-gutters': { backgroundColor: 'var(--chassis-dark)', color: 'var(--text-dim)', borderRight: '1px solid var(--edge)' },
@@ -78,6 +78,15 @@ export interface Editor {
   follow: (code: string) => void
   /** Checks the code again, because the libs changed. */
   checkAgain: () => void
+  /** Changes how every text is shown. */
+  applySettings: (settings: EditorSettings) => void
+}
+
+export interface EditorSettings {
+  /** Whether long lines continue in the next row, instead of scrolling sideways. */
+  wrapsLines: boolean
+  /** In pixels. */
+  textSize: number
 }
 
 export interface CodeOptions {
@@ -128,6 +137,14 @@ export function createEditor(
     return true
   }
 
+  const wrapping = new Compartment()
+  let wrapsLines = false
+  const show = (state: EditorState) => {
+    view.setState(state)
+    // The setting may have changed since this state was shown the last time.
+    view.dispatch({ effects: wrapping.reconfigure(wrapsLines ? EditorView.lineWrapping : []) })
+  }
+
   let isLib = false
   // A lib cannot use another one.
   const findNameIn = (code: string, offset: number) => findName(code, offset, docIndex.names, isLib ? new Map() : getLibs())
@@ -148,6 +165,7 @@ export function createEditor(
       needsRefresh: ({ transactions }) => transactions.some(({ effects }) => effects.some((effect) => effect.is(checkEffect))),
     }),
     theme,
+    wrapping.of([]),
     tooltips({ parent: tooltipParent, tooltipSpace: getTooltipSpace }),
     EditorView.updateListener.of(({ docChanged, transactions }) => {
       if (docChanged && !transactions.some((transaction) => transaction.isUserEvent(followEvent))) onChange()
@@ -180,10 +198,10 @@ export function createEditor(
       isLib = options.isLib
       const previous = background.get(id)
       if (previous?.state.doc.toString() === code) {
-        view.setState(previous.state)
+        show(previous.state)
         view.dispatch({ effects: previous.scroll })
       } else {
-        view.setState(EditorState.create({ doc: code, extensions: [extensions, EditorState.readOnly.of(options.isReadOnly)] }))
+        show(EditorState.create({ doc: code, extensions: [extensions, EditorState.readOnly.of(options.isReadOnly)] }))
         // The new state leaves the element scrolled as it was for the text before.
         view.scrollDOM.scrollTo(0, 0)
       }
@@ -194,6 +212,14 @@ export function createEditor(
     },
     checkAgain() {
       view.dispatch({ effects: checkEffect.of(null) })
+    },
+    applySettings(settings) {
+      const scroll = view.scrollSnapshot()
+      container.style.setProperty('--code-size', `${settings.textSize}px`)
+      wrapsLines = settings.wrapsLines
+      // Also for a new text size alone, after which the line numbers would otherwise stay where they were.
+      show(view.state)
+      view.dispatch({ effects: scroll })
     },
   }
 }

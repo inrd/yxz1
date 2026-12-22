@@ -6,6 +6,7 @@ import { standardLibs } from '../libs'
 import { setUpDocPanel } from './doc-panel'
 import { DropoutDetector } from './dropouts'
 import { createEditor } from './editor'
+import { setUpEditorSettings } from './editor-settings'
 import { initialCode } from './initial-code'
 import { setUpKnob } from './knob'
 import { createLevelStrip } from './level-strip'
@@ -46,6 +47,7 @@ const patchName = document.querySelector<HTMLElement>('#patch-name')!
 const codeContainer = document.querySelector<HTMLElement>('#code')!
 const compileButton = document.querySelector<HTMLButtonElement>('#compile')!
 const compileWhileTypingBox = document.querySelector<HTMLInputElement>('#compile-while-typing')!
+const editorSettings = document.querySelector<HTMLElement>('#editor-settings')!
 const outputSection = document.querySelector<HTMLElement>('#output')!
 const outputTabs = document.querySelector<HTMLElement>('#output-tabs')!
 const spectrumTab = document.querySelector<HTMLElement>('#spectrum-tab')!
@@ -125,6 +127,7 @@ async function main(): Promise<void> {
     onCompile: () => compileCode().catch(showError),
     onOpenDocs: docs.open,
   })
+  setUpEditorSettings(editorSettings, editor.applySettings)
   const visualizer = createVisualizer([
     createLevelStrip(levelStripCanvas),
     createSpectrum(spectrumPlot.querySelector('canvas')!),

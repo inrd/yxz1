@@ -40,9 +40,16 @@
           <label>
             <!-- Otherwise the browser may restore an older state over the saved one. -->
             <input id="compile-while-typing" type="checkbox" autocomplete="off" />
-            Compile while typing
+            <span><span class="compile-word">Compile</span> while typing</span>
           </label>
           <button id="compile" disabled>Compile <kbd>Ctrl/Cmd+Enter</kbd></button>
+          <button id="editor-settings-toggle" popovertarget="editor-settings" title="Editor settings" aria-label="Editor settings">
+            <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+              <path d="M1 4.5h7M12 4.5h3M1 11.5h3M8 11.5h7" />
+              <circle cx="10" cy="4.5" r="2" />
+              <circle cx="6" cy="11.5" r="2" />
+            </svg>
+          </button>
         </div>
         <div id="workspace">
           <section id="patches" aria-label="Patches" hidden>
@@ -98,6 +105,21 @@
         </div>
         <div id="standard-lib-menu" class="patch-menu" role="menu" aria-label="Actions" popover>
           <button role="menuitem" data-action="duplicate" autofocus>Duplicate</button>
+        </div>
+        <div id="editor-settings" role="group" aria-label="Editor settings" popover>
+          <label for="wrap-lines">Text wrap</label>
+          <input id="wrap-lines" type="checkbox" autocomplete="off" />
+          <label for="text-size">Text size</label>
+          <select id="text-size" autocomplete="off">
+            <option value="11">11 px</option>
+            <option value="12">12 px</option>
+            <option value="13">13 px</option>
+            <option value="14">14 px</option>
+            <option value="16">16 px</option>
+            <option value="18">18 px</option>
+            <option value="20">20 px</option>
+            <option value="24">24 px</option>
+          </select>
         </div>
         <pre id="messages" role="status"></pre>
       </section>

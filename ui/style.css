@@ -482,6 +482,35 @@ input[type='checkbox'] {
   min-width: 0;
 }
 
+#editor-settings-toggle {
+  width: 28px;
+  padding: 0;
+
+  > svg {
+    display: block;
+    margin: auto;
+    fill: none;
+    stroke: currentcolor;
+    stroke-width: 1.5;
+  }
+}
+
+#editor-settings {
+  grid-template-columns: auto auto;
+  align-items: center;
+  gap: 8px 16px;
+  width: max-content;
+  padding: 8px var(--inset);
+
+  > input {
+    justify-self: start;
+  }
+}
+
+#editor-settings:popover-open {
+  display: grid;
+}
+
 #patches {
   flex: none;
   display: flex;
@@ -615,18 +644,23 @@ input[type='checkbox'] {
   box-shadow: 0 -5px var(--text-dim), 0 5px var(--text-dim);
 }
 
-.patch-menu {
+/* What opens next to a button. */
+.patch-menu,
+#editor-settings {
   position-area: bottom span-left;
   position-try-fallbacks: flip-block;
-  flex-direction: column;
-  min-width: 112px;
   margin: 0;
-  padding: 4px 0;
   background: var(--chassis-dark);
   border: 1px solid var(--edge);
   border-radius: 3px;
   box-shadow: 0 4px 12px #000a;
   color: var(--text);
+}
+
+.patch-menu {
+  flex-direction: column;
+  min-width: 112px;
+  padding: 4px 0;
 }
 
 .patch-menu:popover-open {
@@ -692,6 +726,14 @@ input[type='checkbox'] {
     @starting-style {
       translate: -100%;
     }
+  }
+}
+
+/* Keeps the header in one row. The button next to it has the same word. */
+@container (width < 400px) {
+  .compile-word {
+    position: absolute;
+    clip-path: inset(50%);
   }
 }
 
