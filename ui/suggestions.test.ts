@@ -376,6 +376,7 @@ export fn fill(t, x) { t.write(0, x); }`
       'lpf1: fn(x, hz)', 'hpf1: fn(x, hz)', 'allpass: fn(x, hz)', 'dcBlocker: fn(x)',
     ])
     expect(describeAll("const o = { osc: useLib('std_osc') }; out[0] = o.osc.|")).toContain('sine: fn(hz)')
+    expect(describeAll("const osc = useLib('std_osc'); const o = osc; out[0] = o.|")).toContain('sine: fn(hz)')
   })
 
   test('goes on with the members of an object that it exports', () => {

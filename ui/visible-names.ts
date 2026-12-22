@@ -116,21 +116,36 @@ export function listMembers(scope: Scope, [first, ...path]: readonly string[]): 
 
 /**
  * Only for what is an object as it is written, for calls of functions that return one like that, and
- * for libs. The scope is where the value is computed.
+ * for libs, also under another name. The scope is where the value is computed.
  */
 export function findMembers(value: Expression | FunctionNode, scope: Scope | null): ReadonlyMap<string, VisibleName> | null {
   if (value.kind === 'object') {
     return new Map(value.members.map(({ name, value }) => [name, { name, kind: findKind(value, 'const'), value, scope, lib: null }]))
   }
-  if (value.kind !== 'call' || !scope) return null
-  if (value.name === 'useLib') {
-    const [lib] = value.args
-    return lib?.kind === 'symbol' ? new Map(scope.findExports(lib.name).map((name) => [name.name, name])) : null
-  }
+  if (!scope) return null
+  const lib = findLib(value, scope)
+  if (lib !== null) return new Map(scope.findExports(lib).map((name) => [name.name, name]))
+  if (value.kind !== 'call') return null
   const callee = listVisibleNames(scope).find(({ name }) => name === value.name)?.value
   if (callee?.kind !== 'function' && callee?.kind !== 'functionExpression') return null
   const last = callee.body.statements.at(-1)
   return last?.kind === 'return' && last.value?.kind === 'object' ? findMembers(last.value, null) : null
+}
+
+/** The name of the lib that a value stands for, as in "useLib('Name')" or a variable with that. Null if it is anything else. */
+function findLib(value: Expression | FunctionNode, scope: Scope): string | null {
+  // Code with errors can have variables that stand for each other.
+  const seen = new Set<Expression | FunctionNode>()
+  while (value.kind === 'reference' && !value.index && !seen.has(value)) {
+    seen.add(value)
+    const { name } = value
+    const variable = listVisibleNames(scope).find((visible) => visible.name === name)
+    if (!variable?.value || !variable.scope) return null
+    value = variable.value
+    scope = variable.scope
+  }
+  const lib = value.kind === 'call' && value.name === 'useLib' ? value.args[0] : undefined
+  return lib?.kind === 'symbol' ? lib.name : null
 }
 
 /** The arguments of a function as they are written, without the defaults of options. Null for anything else. */

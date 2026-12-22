@@ -58,6 +58,11 @@ test.each([
   [`${taken} const o = { low: |lpf1 };`],
   // Only the inner one is another variable.
   [`${taken} fn f(lpf1) => lpf1 * 2; out[0] = lp|f1(in[0], 9);`],
+  // The lib under another name.
+  [`${filters} const f = filters; const g = f; out[0] = g.lp|f1(in[0], 9);`],
+  [`${filters} const { lp|f1 } = filters;`],
+  [`${filters} const { lpf1 } = filters; out[0] = lp|f1(in[0], 9);`],
+  [`${filters} const libs = { filters }; out[0] = libs.filters.lp|f1(in[0], 9);`],
   // Errors, as while typing.
   [`${filters} out[0] = filters.lp|f1`],
   [`${filters} out[0] = filters.lp|f1(in[0], (`],
@@ -96,6 +101,9 @@ test.each([
   ["const { lp|f1 } = useLib('Unknown');"],
   ["const { lp|f1 } = useLib('std_osc'); const { lpf1 } = useLib('std_filters');"],
   ['const { lp|f1 } = { lpf1: 1 };'],
+  // Variables that stand for each other.
+  ['const a = a; out[0] = a.lp|f1;'],
+  ['const a = b; const b = a; out[0] = a.lp|f1;'],
 ])('finds nothing in %j', (marked) => {
   expect(find(marked)).toBeNull()
 })
