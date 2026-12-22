@@ -109,12 +109,70 @@ test('names of the language stay what they are', () => {
 
 const places = [`${filters} out[0] = filters.lp|f1(in[0]);`, "const { lp|f1 } = useLib('std_filters');", `${taken} out[0] = lp|f1(in[0]);`]
 
-test.each(places)('a lib of the user that replaces a standard one does not get its entries in %j', (marked) => {
+test.each(places)('a lib of the user that replaces a standard one is described by its own code in %j', (marked) => {
   expect(findId(marked)).toBe('doc-libs-lpf1')
-  expect(findId(marked, new Map([['std_filters', 'export fn lpf1(x) => x;']]))).toBeNull()
+  const replaced = new Map([['std_filters', '// Does nothing.\nexport fn lpf1(x) => x;']])
+  expect(find(marked, replaced)?.entry).toEqual({ id: null, name: 'lpf1', usages: ['lpf1(x)'], description: 'Does nothing.' })
 })
 
-test('an export of a lib that is called like a method is none', () => {
-  const libs = new Map([['My tape', 'export fn read(x) => x;']])
-  expect(findId("const tape = useLib('My tape'); out[0] = tape.re|ad(1);", libs)).toBeNull()
+describe('a lib of the user', () => {
+  const own = `// My favorites.
+
+// Private.
+fn getFactor(hz) { return hz; }
+// Makes it darker.
+//   hz: the cutoff
+//
+// Sounds best below 1000.
+export fn lowpass(x, { hz = 100, q }) => getFactor(hz) * x; // Not this.
+export const BRIGHT = 4000;
+
+// Further up.
+
+export const soften = fn(x) => tanh(x);
+  // Both of them.
+  export const { low, high } = { low: 1, high: 2 };
+// Called like a method.
+export fn read(x) => x;`
+  const libs = new Map([...standardLibs, ['Mine', own]])
+
+  /** What the hover shows for an export, with the lib as it is. */
+  function describeExport(name: string, code = own): string[] | null {
+    const all = new Map([['Mine', code]])
+    const { entry } = find(`const my = useLib('Mine'); out[0] = my.|${name};`, all) ?? {}
+    return entry ? [...entry.usages, entry.description] : null
+  }
+
+  test('shows how an export is written and the comment right above it', () => {
+    expect(describeExport('lowpass')).toEqual(['lowpass(x, { hz, q })', 'Makes it darker.\n  hz: the cutoff\n\nSounds best below 1000.'])
+    expect(describeExport('BRIGHT')).toEqual(['BRIGHT', ''])
+    expect(describeExport('soften')).toEqual(['soften(x)', ''])
+    expect(describeExport('high')).toEqual(['high', 'Both of them.'])
+    expect(describeExport('read')).toEqual(['read(x)', 'Called like a method.'])
+  })
+
+  test('is described wherever the name stands, without an entry in the docs', () => {
+    const entry = { id: null, name: 'read', usages: ['read(x)'], description: 'Called like a method.' }
+    expect(find("const { re|ad } = useLib('Mine');", libs)?.entry).toEqual(entry)
+    expect(find("const { read } = useLib('Mine'); out[0] = re|ad(1);", libs)?.entry).toEqual(entry)
+    expect(find("const my = useLib('Mine'); out[0] = my.re|ad(1", libs)?.entry).toEqual(entry)
+  })
+
+  test('shows nothing for what is private or not there', () => {
+    expect(describeExport('getFactor')).toBeNull()
+    expect(describeExport('unknown')).toBeNull()
+    expect(find("const my = useLib('Mine'); out[0] = my.lo|wpass(1);", standardLibs)).toBeNull()
+  })
+
+  test('follows the changes of its code', () => {
+    expect(describeExport('a', '// One.\nexport fn a() => 1;')).toEqual(['a()', 'One.'])
+    expect(describeExport('a', '// Two.\nexport fn a(x) => x;')).toEqual(['a(x)', 'Two.'])
+    expect(describeExport('a', 'fn a(x) => x;')).toBeNull()
+  })
+
+  test('reads what it can of one with an error', () => {
+    const broken = '// First.\nexport fn a(x) { return x * ; }\nexport const b = ;\n// Third.\nexport fn c(y) => y;\nexport fn d('
+    expect(describeExport('a', broken)).toEqual(['a(x)', 'First.'])
+    expect(describeExport('c', broken)).toEqual(['c(y)', 'Third.'])
+  })
 })

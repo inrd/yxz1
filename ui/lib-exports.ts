@@ -5,6 +5,7 @@ import { tokenize } from '../compiler/lexer'
 import { parse } from '../compiler/parser'
 import { standardLibs } from '../libs'
 import type { DocName } from './doc-index'
+import { findCommentText } from './statement-comments'
 import { findScope, type VisibleName } from './visible-names'
 
 interface ReadLib {
@@ -29,6 +30,13 @@ function findExports(lib: string, code: string): VisibleName[] {
   const { names } = findScope(program, Infinity)
   const exported = new Set(program.statements.filter(isExported).flatMap(getDeclarations).map(({ name }) => name))
   return Array.from(exported, (name) => ({ ...names.get(name)!, lib }))
+}
+
+/** The comment right above what a lib exports. Empty if there is none. */
+export function findExportComment(name: string, code: string): string {
+  const { statements } = parse(tokenize(code, []), [])
+  const index = statements.findLastIndex((statement) => isExported(statement) && getDeclarations(statement).some((declared) => declared.name === name))
+  return index < 0 ? '' : findCommentText(code, statements, index)
 }
 
 /**

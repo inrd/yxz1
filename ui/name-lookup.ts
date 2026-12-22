@@ -5,29 +5,39 @@ import { findPlace } from './cursor-place'
 import { findDeclarableMembers, findPath, findScopeAt } from './cursor-scope'
 import type { DocName } from './doc-index'
 import { findDocumentedName } from './doc-lookup'
-import { findExportEntry, listValidEntries } from './lib-exports'
+import { findExportComment, findExportEntry, listValidEntries } from './lib-exports'
 import { isMemberName } from './member-names'
-import { listMembers, listVisibleNames, type VisibleName } from './visible-names'
+import type { Description } from './name-description'
+import { listArguments, listMembers, listVisibleNames, type VisibleName } from './visible-names'
 
 export interface FoundName {
-  entry: DocName
+  entry: Description
   span: Span
 }
 
 /**
  * Finds what describes the name at an offset of the code of a patch: a name of the language, or what
- * a standard lib exports. The entries are all names in the docs. Null if there is none.
+ * a lib exports. The entries are all names in the docs, which has none for the libs of the user.
+ * Null if there is nothing.
  */
 export function findName(code: string, offset: number, entries: readonly DocName[], libs: Libs): FoundName | null {
   // First, because an export can be called like a method.
   const exported = findExport(code, offset, libs)
   if (exported) {
-    const entry = findExportEntry(exported.name, listValidEntries(entries, libs))
-    return entry && { entry, span: exported.span }
+    const { name, span } = exported
+    return { entry: findExportEntry(name, listValidEntries(entries, libs)) ?? describeExport(name, libs), span }
   }
   const found = findDocumentedName(code, offset)
   const entry = found && entries.find(({ kind, name }) => kind !== 'export' && name === found.entry)
   return entry ? { entry, span: found.span } : null
+}
+
+/** Describes an export by the code of its lib. */
+function describeExport(exported: VisibleName, libs: Libs): Description {
+  const { name, lib } = exported
+  const args = listArguments(exported)
+  const usage = args === null ? name : `${name}(${args})`
+  return { id: null, name, usages: [usage], description: findExportComment(name, libs.get(lib!)!) }
 }
 
 /** The name at an offset if it stands for what a lib exports. */

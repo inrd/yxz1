@@ -5,7 +5,7 @@ import type { Libs } from '../compiler/compile'
 import { curveName } from '../compiler/language-functions'
 import { languageNames, paramCreators } from '../compiler/language-names'
 import { tokenize, type Token } from '../compiler/lexer'
-import type { Argument, FunctionNode } from '../compiler/syntax'
+import type { FunctionNode } from '../compiler/syntax'
 import { standardLibs } from '../libs'
 import { findItemStart, findPlace, findQuotes, findTypedName, type Place } from './cursor-place'
 import { findDeclarableMembers, findPath, findScopeAt } from './cursor-scope'
@@ -18,6 +18,7 @@ import {
   isMemory,
   isStore,
   isStoreList,
+  listArguments,
   listMembers,
   listVisibleNames,
   type Scope,
@@ -227,12 +228,7 @@ function findCreator(value: VisibleName['value'], entries: readonly DocName[]): 
   return entries.find(({ name }) => value?.kind === 'call' && name === value.name) ?? null
 }
 
-function describe({ kind, value }: VisibleName): string {
-  const isFunction = value?.kind === 'function' || value?.kind === 'functionExpression'
-  return isFunction ? `fn(${value.args.map(describeArgument).join(', ')})` : kind
-}
-
-function describeArgument(argument: Argument): string {
-  if (argument.kind === 'name') return argument.name
-  return `{ ${argument.options.map(({ name }) => name).join(', ')} }`
+function describe(name: VisibleName): string {
+  const args = listArguments(name)
+  return args === null ? name.kind : `fn(${args})`
 }

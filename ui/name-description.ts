@@ -1,8 +1,15 @@
 import type { DocName } from './doc-index'
 
-/** Shows how a name of the language is written, and what it is. */
-export function createNameDescription({ name, usages, description }: DocName): HTMLElement {
+/** What describes a name: its entry in the docs, or what the code says about it. */
+export interface Description extends Pick<DocName, 'name' | 'usages' | 'description'> {
+  /** The id of the entry. Null without one. */
+  id: string | null
+}
+
+/** Shows how a name is written, and what it is if that is known. */
+export function createNameDescription({ name, usages, description }: Description): HTMLElement {
   const element = createUsages(usages.length > 0 ? usages : [name])
+  if (description === '') return element
   const text = document.createElement('p')
   text.textContent = description
   element.append(text)

@@ -26,7 +26,7 @@ export function docLinks(findName: FindName, onOpen: (entryId: string) => void):
     if (event.button !== 0 || !event[modifier]) return false
     const name = findNameAt(view, event, findName)
     if (!name) return false
-    onOpen(name.entry.id)
+    onOpen(name.id)
     return true
   }
 }
@@ -87,12 +87,15 @@ const createLinkTracker = (findName: FindName) => ViewPlugin.define((view) => {
   return { destroy: () => listeners.abort() }
 })
 
-/** The name with an entry in the docs that is drawn at a point. */
-function findNameAt(view: EditorView, { x, y }: Point, findName: FindName): FoundName | null {
+/** The name with an entry in the docs that is drawn at a point, and the id of the entry. */
+function findNameAt(view: EditorView, { x, y }: Point, findName: FindName): { id: string; span: Span } | null {
   const offset = view.posAtCoords({ x, y })
   const place = offset === null ? null : view.coordsAtPos(offset)
   // The nearest offset can be far away, as in the space after a line.
   if (offset === null || !place || Math.abs(x - place.left) > view.defaultCharacterWidth) return null
   if (y < place.top || y > place.bottom) return null
-  return findName(view.state.doc.toString(), offset)
+  const found = findName(view.state.doc.toString(), offset)
+  // What a lib of the user exports has none.
+  const id = found?.entry.id ?? null
+  return found && id !== null ? { id, span: found.span } : null
 }

@@ -8,6 +8,7 @@ import { parse } from '../compiler/parser'
 import type { Declaration, Expression, MemberDeclaration, Statement } from '../compiler/syntax'
 import { findLibUses } from './lib-uses'
 import { findNameUses } from './name-uses'
+import { findCodeAbove, getStart } from './statement-comments'
 
 export interface InlinedCode {
   /** The code as it was if there is a problem. */
@@ -218,11 +219,6 @@ function createPrefix(lib: string): string {
   return /^[a-z]/.test(prefix) ? prefix : `lib${prefix}`
 }
 
-/** Where a statement of a lib starts, with `export`. */
-function getStart(statement: Statement): number {
-  return ('exportSpan' in statement ? statement.exportSpan : undefined)?.start ?? statement.span.start
-}
-
 /** A statement of a lib with the new names, and without `export`. */
 function renameStatement({ code, tokens }: ParsedCode, statement: Statement, newNames: ReadonlyMap<string, string>, partsName: string | undefined): string {
   const start = getStart(statement)
@@ -257,17 +253,14 @@ function copyStatements({ code, statements }: ParsedCode, needed: readonly State
   let text = needed.length > 0 ? findIntroduction(code) : ''
   let hasGap = text !== ''
   for (const [i, statement] of statements.entries()) {
-    const start = getStart(statement)
     const previous = statements[i - 1]
-    // The first line between two statements can end with a comment for the one before.
-    const lines = code.slice(previous?.span.end ?? 0, start).split('\n')
-    const linesAbove = lines.slice(previous ? 1 : 0, -1)
-    const emptyLine = linesAbove.findLastIndex((line) => line.trim() === '')
-    if (emptyLine >= 0) hasGap = true
+    const above = findCodeAbove(code, statements, i)
+    const { lines } = above
+    if (above.hasGap) hasGap = true
     if (!needed.includes(statement)) continue
     const isOnSameLine = previous !== undefined && lines.length === 1
     const separator = text === '' ? '' : hasGap ? '\n\n' : isOnSameLine && needed.includes(previous) ? ' ' : '\n'
-    const comments = linesAbove.slice(emptyLine + 1).map((line) => `${line}\n`).join('')
+    const comments = above.comments.map((line) => `${line}\n`).join('')
     const indentation = isOnSameLine ? '' : lines.at(-1)!
     const rest = code.slice(statement.span.end, findLineEnd(code, statement.span.end))
     text += separator + comments + indentation + copy(statement) + (rest.trim().startsWith('//') ? rest : '')

@@ -149,6 +149,6 @@ Where a new name is declared, nothing is suggested, except between the braces of
 
 <!-- search: help, docs, index, F1, Shift+F1, shortcut, hover, tooltip -->
 
-Point at a name of the language in the code, or tap it, to see how it is written and what it is. This also works for what a [standard lib](libs.md) exports.
+Point at a name of the language in the code, or tap it, to see how it is written and what it is. This also works for what a [lib](language.md#libs) exports. For libs of your own, it shows the comment right above the function or constant.
 
 To open the entry of a name in the docs from the editor, press F1 with the cursor on it, or click it with Ctrl held (Cmd on a Mac). Shift+F1 leads to the index of all names, and to the field that filters them.

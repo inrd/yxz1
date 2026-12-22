@@ -133,6 +133,17 @@ export function findMembers(value: Expression | FunctionNode, scope: Scope | nul
   return last?.kind === 'return' && last.value?.kind === 'object' ? findMembers(last.value, null) : null
 }
 
+/** The arguments of a function as they are written, without the defaults of options. Null for anything else. */
+export function listArguments({ value }: VisibleName): string | null {
+  const isFunction = value?.kind === 'function' || value?.kind === 'functionExpression'
+  return isFunction ? value.args.map(describeArgument).join(', ') : null
+}
+
+function describeArgument(argument: Argument): string {
+  if (argument.kind === 'name') return argument.name
+  return `{ ${argument.options.map(({ name }) => name).join(', ')} }`
+}
+
 function createScope(parent: Scope, body: Scope['body']): Scope {
   return { parent, body, names: new Map(), previous: null, findExports: parent.findExports }
 }
