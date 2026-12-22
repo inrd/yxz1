@@ -1,22 +1,20 @@
 import type { Extension } from '@codemirror/state'
 import { closeHoverTooltips, hasHoverTooltips, hoverTooltip, keymap } from '@codemirror/view'
-import type { DocName } from './doc-index'
-import { findDocumentedName } from './doc-lookup'
 import { createNameDescription } from './name-description'
+import type { FoundName } from './name-lookup'
 
 /**
- * Describes the name of the language that the mouse points at. The editor puts this into the same box
- * as errors and warnings at that place.
+ * Describes the name that the mouse points at, if `findName` finds one there. The editor puts this
+ * into the same box as errors and warnings at that place.
  */
-export function nameHover(languageEntries: readonly DocName[]): Extension {
-  const entries = new Map(languageEntries.map((entry) => [entry.name, entry]))
+export function nameHover(findName: (code: string, offset: number) => FoundName | null): Extension {
   return [
     hoverTooltip(
       ({ state }, position, side) => {
-        const found = findDocumentedName(state.doc.toString(), position)
-        const entry = found && entries.get(found.entry)
-        if (!entry) return null
-        const { start, end } = found.span
+        const found = findName(state.doc.toString(), position)
+        if (!found) return null
+        const { entry, span } = found
+        const { start, end } = span
         // Right before or after the name, the mouse points at something else.
         if ((position === start && side < 0) || (position === end && side > 0)) return null
         return { pos: start, end, above: true, create: () => ({ dom: createNameDescription(entry) }) }

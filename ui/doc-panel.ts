@@ -8,15 +8,14 @@ import { setUpDocContents, type DocContents } from './doc-contents'
 import { docIndex } from './doc-data'
 import type { DocHeading } from './doc-heading'
 import { setUpIndexPage } from './doc-index-page'
-import { getEntryId } from './doc-lookup'
 import { addOpenButtons } from './doc-recipes'
 import { highlightStyle, language as codeLanguage } from './language'
 import { setUpSection } from './section'
 import { setUpTabs, type Page } from './tabs'
 
 export interface DocPanel {
-  /** Opens the section, at the entry of a name of the language if there is one. */
-  open: (name: string | null) => void
+  /** Opens the section, at the entry with an id if there is one. */
+  open: (entryId: string | null) => void
 }
 
 interface DocPage extends Page {
@@ -135,10 +134,10 @@ export function setUpDocPanel(element: HTMLElement, onOpenRecipe: (name: string,
   })
 
   return {
-    open(name) {
+    open(entryId) {
       section.open()
-      if (name !== null) {
-        const entry = document.getElementById(getEntryId(name))
+      if (entryId !== null) {
+        const entry = document.getElementById(entryId)
         selectPageOf(entry)
         entry?.scrollIntoView()
       }

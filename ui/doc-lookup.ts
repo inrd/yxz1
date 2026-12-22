@@ -81,8 +81,3 @@ function findCreator(tokens: readonly Token[], index: number, name: string | und
   if (source < 0) return undefined
   return isLoopOf(tokens, source) ? findCreator(tokens, source, tokens[source + 1]?.text) : tokens[source]!.text
 }
-
-/** The id that the entry has in the app, from the plugin in `scripts/markdown.ts`. */
-export function getEntryId(name: string): string {
-  return `doc-reference-${name.toLowerCase()}`
-}

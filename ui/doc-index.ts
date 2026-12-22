@@ -65,11 +65,6 @@ function listNames(headings: readonly DocHeading[], findKind: (name: string) => 
   return names
 }
 
-/** The names that code can use by themselves. What a lib exports can only be found in there. */
-export function listLanguageNames({ names }: DocIndex): DocName[] {
-  return names.filter(({ kind }) => kind !== 'export')
-}
-
 function findKind(name: string): NameKind {
   if (keywords.has(name)) return 'keyword'
   if (creators.has(name)) return 'creator'

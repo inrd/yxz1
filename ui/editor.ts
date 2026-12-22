@@ -4,13 +4,13 @@ import { linter, lintKeymap } from '@codemirror/lint'
 import { EditorState, StateEffect, Transaction } from '@codemirror/state'
 import { EditorView, keymap, lineNumbers, tooltips } from '@codemirror/view'
 import type { Libs } from '../compiler/compile'
-import { docIndex, languageEntries } from './doc-data'
+import { docIndex } from './doc-data'
 import { docLinks } from './doc-links'
-import { findDocumentedName } from './doc-lookup'
 import { completion } from './editor-completion'
 import { findDiagnostics } from './editor-diagnostics'
 import { nameHover } from './editor-hover'
 import { highlightStyle, language } from './language'
+import { findName } from './name-lookup'
 
 /** The pause in typing after which the code is checked, in milliseconds. */
 const checkDelay = 300
@@ -96,8 +96,8 @@ export interface EditorOptions {
   onChange: () => void
   /** Called on Ctrl+Enter and Cmd+Enter. */
   onCompile: () => void
-  /** Called to look up a name of the language, or with null to show the docs in general. */
-  onOpenDocs: (name: string | null) => void
+  /** Called with the id of an entry to look it up, or with null to show the docs in general. */
+  onOpenDocs: (entryId: string | null) => void
 }
 
 /** An editor with a text that is not shown at the moment. */
@@ -124,11 +124,13 @@ export function createEditor(
     return true
   }
   const openDocsAtCursor = ({ state }: EditorView) => {
-    onOpenDocs(findDocumentedName(state.doc.toString(), state.selection.main.head)?.entry ?? null)
+    onOpenDocs(findNameIn(state.doc.toString(), state.selection.main.head)?.entry.id ?? null)
     return true
   }
 
   let isLib = false
+  // A lib cannot use another one.
+  const findNameIn = (code: string, offset: number) => findName(code, offset, docIndex.names, isLib ? new Map() : getLibs())
 
   // Outside of everything that clips what reaches beyond the editor.
   const tooltipParent = document.createElement('div')
@@ -151,9 +153,9 @@ export function createEditor(
       if (docChanged && !transactions.some((transaction) => transaction.isUserEvent(followEvent))) onChange()
     }),
     EditorView.contentAttributes.of({ 'aria-labelledby': labelId }),
-    docLinks(onOpenDocs),
+    docLinks(findNameIn, onOpenDocs),
     completion(docIndex.names, getLibs, () => isLib),
-    nameHover(languageEntries),
+    nameHover(findNameIn),
     keymap.of([
       // First, because the default keymap uses Mod-Enter too.
       { key: 'Ctrl-Enter', run: compileCommand },

@@ -1,9 +1,5 @@
 import { expect, test } from 'bun:test'
-import { join } from 'node:path'
-import { languageNames } from '../compiler/language-names'
-import { keywords } from '../compiler/lexer'
-import { renderMarkdown } from '../scripts/markdown'
-import { findDocumentedName, getEntryId } from './doc-lookup'
+import { findDocumentedName } from './doc-lookup'
 
 /** The `|` marks the offset. */
 test.each([
@@ -85,9 +81,4 @@ test.each([
 
 test('tells where the name is', () => {
   expect(findDocumentedName('out[0] = z.read();', 13)).toEqual({ entry: 'createZbuf', span: { start: 11, end: 15 } })
-})
-
-test('every name leads to its entry', async () => {
-  const { html } = renderMarkdown(await Bun.file(join(import.meta.dir, '../docs/reference.md')).text(), 'reference')
-  for (const name of [...keywords, ...languageNames]) expect(html).toContain(`<h3 id="${getEntryId(name)}">`)
 })
