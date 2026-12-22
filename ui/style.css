@@ -425,7 +425,8 @@ input[type='checkbox'] {
   gap: 4px;
 }
 
-[role='tab'][aria-selected='true'] {
+/* ":enabled" so that it wins over the hovered and the pressed button. */
+[role='tab'][aria-selected='true']:enabled {
   background: linear-gradient(#ffd070, #dc9a1c);
   color: #241a05;
   text-shadow: none;
