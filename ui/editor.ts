@@ -184,6 +184,8 @@ export function createEditor(
         view.dispatch({ effects: previous.scroll })
       } else {
         view.setState(EditorState.create({ doc: code, extensions: [extensions, EditorState.readOnly.of(options.isReadOnly)] }))
+        // The new state leaves the element scrolled as it was for the text before.
+        view.scrollDOM.scrollTo(0, 0)
       }
     },
     follow(code) {
