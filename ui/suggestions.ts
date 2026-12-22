@@ -5,25 +5,15 @@ import type { Libs } from '../compiler/compile'
 import { curveName } from '../compiler/language-functions'
 import { languageNames, paramCreators } from '../compiler/language-names'
 import { tokenize, type Token } from '../compiler/lexer'
-import { parse } from '../compiler/parser'
 import type { Argument, FunctionNode } from '../compiler/syntax'
 import { standardLibs } from '../libs'
-import {
-  completeTokens,
-  findItemStart,
-  findPlace,
-  findQuotes,
-  findTypedName,
-  splitMemberDeclaration,
-  type Place,
-} from './cursor-place'
+import { findItemStart, findPlace, findQuotes, findTypedName, type Place } from './cursor-place'
+import { findDeclarableMembers, findPath, findScopeAt } from './cursor-scope'
 import type { DocName } from './doc-index'
-import { readExports } from './lib-exports'
+import { findExportEntry, listValidEntries } from './lib-exports'
 import {
   canFollowElse,
   findItem,
-  findMembers,
-  findScope,
   isInFunction,
   isMemory,
   isStore,
@@ -73,12 +63,8 @@ export function findSuggestions(code: string, offset: number, entries: readonly 
   const suggestions = { start, end: offset, typed, suffix: '', isShort }
   if (place === 'nothing') return { ...suggestions, items: [] }
   // What comes after cannot be used here anyway.
-  const scope = findScope(parse(completeTokens(tokens, start), []), start, (lib) => {
-    const libCode = isLib ? undefined : libs.get(lib)
-    return libCode === undefined ? [] : readExports(lib, libCode)
-  })
-  // A lib of the user can have the name of a standard one, whose entries do not describe it then.
-  const validEntries = entries.filter(({ kind, group }) => kind !== 'export' || libs.get(group) === standardLibs.get(group))
+  const scope = findScopeAt(tokens, start, isLib ? new Map() : libs)
+  const validEntries = listValidEntries(entries, libs)
   if (place === 'after dot') return { ...suggestions, items: suggestAfterDot(tokens, scope, validEntries) }
   if (place === 'declared member') {
     const following = tokenize(code, []).filter(({ span }) => span.start >= offset)
@@ -195,14 +181,9 @@ function suggestAfterDot(tokens: readonly Token[], scope: Scope, entries: readon
     const item = list && findItem(list)
     return item ? suggestForStore(item.kind, item.value, tokens.slice(0, itemStart), entries) : []
   }
-  const path: string[] = []
-  let position = tokens.length
-  while (tokens[position - 1]?.text === '.') {
-    const token = tokens[position - 2]
-    if (token?.kind !== 'name') return []
-    path.unshift(token.text)
-    position -= 2
-  }
+  const found = findPath(tokens)
+  if (!found) return []
+  const { path, position } = found
   const owner = path.length === 1 ? find(path[0]) : undefined
   if (owner?.kind === 'argument') return suggestForArgument(tokens.slice(0, position))
   if (owner && (isStore(owner.kind) || owner.kind === 'param table')) return suggestForStore(owner.kind, owner.value, tokens.slice(0, position), entries)
@@ -212,26 +193,14 @@ function suggestAfterDot(tokens: readonly Token[], scope: Scope, entries: readon
 
 /** What the braces of a declaration can name, apart from what they do already. `following` is what comes after the cursor. */
 function suggestDeclaredMembers(tokens: readonly Token[], following: readonly Token[], scope: Scope, entries: readonly DocName[]): Suggestion[] {
-  const split = splitMemberDeclaration(tokens, following)
-  if (!split) return []
-  const { start } = split.tokens[0]!.span
-  const declaration = parse(split.tokens, []).statements.find(({ span }) => span.start === start)
-  const members = declaration?.kind === 'memberDeclaration' && findMembers(declaration.value, scope)
-  if (!members) return []
-  return Array.from(members.values())
-    .filter(({ name }) => !split.names.includes(name))
-    .map((member) => suggestMember(member, entries))
+  const { members, names } = findDeclarableMembers(tokens, following, scope) ?? { members: [], names: [] }
+  return members.filter(({ name }) => !names.includes(name)).map((member) => suggestMember(member, entries))
 }
 
 function suggestMember(member: VisibleName, entries: readonly DocName[]): Suggestion {
   // Nothing says what the member of an object is, unless it is a function.
   const detail = member.lib === null && member.kind !== 'function' ? '' : describe(member)
   return { name: member.name, detail, entry: findExportEntry(member, entries) }
-}
-
-/** The entry of what a standard lib exports. Null for anything else. */
-function findExportEntry({ name, lib }: VisibleName, entries: readonly DocName[]): DocName | null {
-  return entries.find((entry) => entry.kind === 'export' && entry.group === lib && entry.name === name) ?? null
 }
 
 /** The methods of a zbuf, a delay, a timer or a table, and what can be read of it. `before` is what comes before its name. */
