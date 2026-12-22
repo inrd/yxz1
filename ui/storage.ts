@@ -2,7 +2,7 @@
  * What the browser remembers between visits, apart from the patches and libs. `code` is from before
  * there were several patches, and only read. `currentLib` is empty while a patch is open.
  */
-type Key = 'code' | 'compileWhileTyping' | 'wrapLines' | 'textSize' | 'currentPatch' | 'currentLib' | `open.${string}`
+type Key = 'code' | 'compileWhileTyping' | 'wrapLines' | 'textSize' | 'closeBrackets' | 'indentWithTab' | 'currentPatch' | 'currentLib' | `open.${string}`
 
 const prefix = 'yxz1.'
 

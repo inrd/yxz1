@@ -1,7 +1,8 @@
-import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
-import { indentOnInput, syntaxHighlighting } from '@codemirror/language'
+import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete'
+import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands'
+import { bracketMatching, indentOnInput, syntaxHighlighting } from '@codemirror/language'
 import { linter, lintKeymap } from '@codemirror/lint'
-import { Compartment, EditorState, StateEffect, Transaction } from '@codemirror/state'
+import { Compartment, EditorState, StateEffect, Transaction, type Extension } from '@codemirror/state'
 import { EditorView, keymap, lineNumbers, tooltips } from '@codemirror/view'
 import type { Libs } from '../compiler/compile'
 import { docIndex } from './doc-data'
@@ -24,6 +25,9 @@ const theme = EditorView.theme(
     '.cm-scroller': { fontFamily: 'var(--code-font)', lineHeight: 'calc(var(--code-size) + 7px)' },
     '.cm-content': { padding: '8px 0', caretColor: 'var(--accent)' },
     '.cm-line': { padding: '0 12px' },
+    '&.cm-focused .cm-matchingBracket': { backgroundColor: 'transparent', outline: '1px solid var(--text-dim)' },
+    // Most of them are only not closed yet, and the others are errors, which are marked anyway.
+    '&.cm-focused .cm-nonmatchingBracket': { backgroundColor: 'transparent' },
     '.cm-gutters': { backgroundColor: 'var(--chassis-dark)', color: 'var(--text-dim)', borderRight: '1px solid var(--edge)' },
     '.cm-tooltip': {
       backgroundColor: 'var(--chassis-dark)',
@@ -79,13 +83,17 @@ export interface Editor {
   follow: (code: string) => void
   /** Checks the code again, because the libs changed. */
   checkAgain: () => void
-  /** Changes how every text is shown. */
+  /** Changes how every text is shown and edited. */
   applySettings: (settings: EditorSettings) => void
 }
 
 export interface EditorSettings {
   /** Whether long lines continue in the next row, instead of scrolling sideways. */
   wrapsLines: boolean
+  /** Whether typing an opening bracket or quote adds the closing one. */
+  closesBrackets: boolean
+  /** Whether Tab indents the line, instead of moving the focus. After Escape, it still moves the focus. */
+  indentsWithTab: boolean
   /** In pixels. */
   textSize: number
 }
@@ -124,7 +132,7 @@ const followEvent = 'follow'
 
 const checkEffect = StateEffect.define()
 
-/** Adds an empty code editor to the container. Tab is left alone, so that it still moves the focus. */
+/** Adds an empty code editor to the container. Tab is left alone without a setting for it, so that it still moves the focus. */
 export function createEditor(
   container: HTMLElement,
   { labelId, getLibs, onChange, onCompile, onOpenDocs }: EditorOptions,
@@ -138,15 +146,15 @@ export function createEditor(
     return true
   }
 
-  const wrapping = new Compartment()
-  let wrapsLines = false
+  const settingsPart = new Compartment()
+  let settingsExtension: Extension = []
   const show = (state: EditorState) => {
     const focused = document.activeElement
     view.setState(state)
     // An open search bar is created again, and takes the focus.
     if (focused instanceof HTMLElement && focused.isConnected) focused.focus()
-    // The setting may have changed since this state was shown the last time.
-    view.dispatch({ effects: wrapping.reconfigure(wrapsLines ? EditorView.lineWrapping : []) })
+    // The settings may have changed since this state was shown the last time.
+    view.dispatch({ effects: settingsPart.reconfigure(settingsExtension) })
   }
 
   let isLib = false
@@ -164,12 +172,12 @@ export function createEditor(
     language,
     syntaxHighlighting(highlightStyle),
     indentOnInput(),
+    bracketMatching(),
     linter((view) => findDiagnostics(view.state.doc.toString(), getLibs(), isLib), {
       delay: checkDelay,
       needsRefresh: ({ transactions }) => transactions.some(({ effects }) => effects.some((effect) => effect.is(checkEffect))),
     }),
     theme,
-    wrapping.of([]),
     tooltips({ parent: tooltipParent, tooltipSpace: getTooltipSpace }),
     EditorView.updateListener.of(({ docChanged, transactions }) => {
       if (docChanged && !transactions.some((transaction) => transaction.isUserEvent(followEvent))) onChange()
@@ -179,6 +187,8 @@ export function createEditor(
     completion(docIndex.names, getLibs, () => isLib),
     nameHover(findNameIn),
     editorSearch,
+    // After the suggestions, which use Tab first, and before the default keymap, which uses Backspace too.
+    settingsPart.of([]),
     keymap.of([
       // First, because the default keymap uses Mod-Enter too.
       { key: 'Ctrl-Enter', run: compileCommand },
@@ -221,12 +231,20 @@ export function createEditor(
     applySettings(settings) {
       const scroll = view.scrollSnapshot()
       container.style.setProperty('--code-size', `${settings.textSize}px`)
-      wrapsLines = settings.wrapsLines
+      settingsExtension = createSettingsExtension(settings)
       // Also for a new text size alone, after which the line numbers would otherwise stay where they were.
       show(view.state)
       view.dispatch({ effects: scroll })
     },
   }
+}
+
+function createSettingsExtension({ wrapsLines, closesBrackets, indentsWithTab }: EditorSettings): Extension {
+  return [
+    wrapsLines ? EditorView.lineWrapping : [],
+    closesBrackets ? [closeBrackets(), keymap.of(closeBracketsKeymap)] : [],
+    indentsWithTab ? keymap.of([indentWithTab]) : [],
+  ]
 }
 
 function getTooltipSpace(): { top: number; left: number; bottom: number; right: number } {
