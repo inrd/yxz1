@@ -25,6 +25,11 @@ export function createNameChecker(current: Place, { report, reportUse }: Reporte
     return { variable: null, isDeclared: false, isOutside: false }
   }
 
+  /** Also for one that the call of a machine sets. */
+  function isAnyParam(content: Variable['content'] | undefined): boolean {
+    return isParam(content) || (!!content && current.paramLocals.has(content))
+  }
+
   /** The names of the functions that contain this point. */
   function findFunctionsAround(): string[] {
     const names: string[] = []
@@ -78,7 +83,7 @@ export function createNameChecker(current: Place, { report, reportUse }: Reporte
       reportUse(`"${name}" is ${describePassed(content)} outside of the function, which cannot use it. Pass it in as an argument instead`, span)
       return null
     }
-    if (isOutside && role === 'let' && content && !isParam(content)) {
+    if (isOutside && role === 'let' && content && !isAnyParam(content)) {
       const problem = isAssigned ? 'change it. Return the new value instead' : 'read it. Pass it in as an argument instead'
       report(`"${name}" is declared with let outside of the function, which cannot ${problem}`, span)
       return null
@@ -141,7 +146,7 @@ export function createNameChecker(current: Place, { report, reportUse }: Reporte
       report(`"${target.name}" counts the passes of the loop, so it cannot be changed inside of it. Declare a variable for another value, as in "let next = ${target.name};"`, target.span)
       return null
     }
-    if (isParam(variable?.content)) {
+    if (isAnyParam(variable?.content)) {
       report(`"${target.name}" is a param, so it cannot be assigned`, target.span)
       return null
     }

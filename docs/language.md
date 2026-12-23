@@ -1555,6 +1555,23 @@ A single input or output is a number, and several are a [list](#lists), so what 
 
 The params of a machine become params of the patch, with the name of the variable in front: `bass.pitch`, `bass.decay` and `wide.ms`.
 
+### Setting params
+
+The patch can also set params of a machine itself, in braces at the end of the call. They can change with every sample, and are no knobs any more. The others stay as they are, here `bass.decay` and `wide.ms`:
+
+```c
+const NOTES = [45, 45, 57, 48];
+
+const bass = useMachine('Pulse');
+const wide = useMachine('Wide');
+
+const wet = wide(bass({ pitch: NOTES[floor(beats)] }));
+out[0] = wet[0] * 0.5;
+out[1] = wet[1] * 0.5;
+```
+
+The value is limited to what the knob could have: to the range of the param, and to its steps. If it is constant and does not fit, that is an error. A [button](#buttons) is held as long as its value is not 0, so a condition can press it, as in `kick({ play: isHit })`.
+
 ### Several instances
 
 Each `useMachine` is an instance of its own, with its own memory and its own params, and can only be called once. One that is never called makes no sound and has no params, and there is a warning. To play the same machine twice, declare two:

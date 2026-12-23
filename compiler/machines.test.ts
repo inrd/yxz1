@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test'
+import { limitValue } from '../runtime/params'
 import { compile, type CompileOptions } from './compile'
 import { describeDiagnostics, startPatch } from './test-utils'
 
@@ -139,6 +140,91 @@ test('warns about an instance that is never called, which has no knobs', () => {
   expect(check("const m = useMachine('Count'); const n = m; out[0] = m();")).toEqual([])
 })
 
+describe('params that the call sets', () => {
+  const wrap = (params: string, output: string) => ({ M: `${params} out[0] = ${output};` })
+  const decay = wrap('const decay = createParam(100, 800, 350); const tone = createParam(1, 2, 1);', 'decay * tone')
+
+  test('are no knobs, while the others are', () => {
+    const { params } = getPatch("const m = useMachine('M'); out[0] = m({ decay: in[0] });", decay)
+    expect(params).toMatchObject([{ id: 0, name: 'm.tone' }])
+    expect(getNames("const m = useMachine('M'); out[0] = m({});", decay)).toEqual(['m.decay', 'm.tone'])
+  })
+
+  test('come after the inputs', () => {
+    const gain = { M: 'const gain = createParam(0, 9, 1); out[0] = in[0] * gain; out[1] = in[1];' }
+    expect(play("const m = useMachine('M'); const y = m([in[0], in[1]], { gain: 3 }); out[0] = y[0]; out[1] = y[1];", gain)).toEqual(playAlone('out[0] = in[0] * 3; out[1] = in[1];'))
+  })
+
+  test('are limited to their range while they play', () => {
+    const [output] = play("const m = useMachine('M'); const n = createZbuf(-200); n.write(n.read() + 200); out[0] = m({ decay: n.read() });", decay)
+    expect(output!.slice(0, 7)).toEqual([100, 100, 200, 400, 600, 800, 800])
+  })
+
+  test.each([
+    [0, 1, 0.1],
+    [-1, 1, 0.25],
+    [0.3, 0.9, 0.3],
+    [20, 80, 1],
+    [-3, 9, 2],
+    [0, 1, 1 / 3],
+    [1e-20, 1, 0.5],
+  ])('are on the same steps as a knob from %d to %d by %d', (min, max, step) => {
+    const values = Array.from({ length: 40 }, (_, i) => min - step + (i * (max - min + 2 * step)) / 39)
+    const machine = wrap(`const p = createParam(${min}, ${max}, ${min}, { step: ${step} });`, 'p')
+    const [output] = play(`const m = useMachine('M'); const t = createTable([${values}]); const n = createZbuf(); n.write(n.read() + 1); out[0] = m({ p: t.read(n.read()) });`, machine)
+    const expected = values.map((value) => limitValue({ min, max, default: min, step }, value))
+    for (const [i, value] of expected.entries()) {
+      // Nothing can be exact with so many decimals.
+      if (step === 1 / 3 || min === 1e-20) expect(output![i]!).toBeCloseTo(value, 12)
+      else expect(output![i]!).toBe(value)
+    }
+  })
+
+  test('can be a constant, which the machine still takes as one that can change', () => {
+    const all = wrap('const LIST = [5, 6, 7]; const p = createParam(0, 9, 0); const q = createParam(0, 1, 0, { step: 0.1 });', 'LIST[p] + q')
+    expect(play("const m = useMachine('M'); out[0] = m({ p: 4, q: 0.1 + 0.2 });", all)[0]![0]).toBe(6.3)
+  })
+
+  test('can be read in functions, also if they are declared with let', () => {
+    expect(play("const m = useMachine('M'); out[0] = m({ p: in[0] });", { M: 'let p = createParam(-9, 9, 0); fn f() => p * 2; out[0] = f();' })).toEqual(playAlone('out[0] = in[0] * 2;'))
+    const assign = "const m = useMachine('M'); out[0] = m({ p: 1 });"
+    expect(check(assign, { M: 'let p = createParam(-9, 9, 0); p = 2; out[0] = p;' })).toEqual([expect.stringContaining('"p" is a param, so it cannot be assigned')])
+  })
+
+  test('can be buttons, which are held while a condition holds', () => {
+    const button = wrap('const play = createButton();', 'play')
+    const source = "const m = useMachine('M'); out[0] = m({ play: in[0] * 5 }); out[1] = in[0] != 0;"
+    const [output, expected] = play(source, button)
+    expect(output).toEqual(expected!)
+    expect(getNames(source, button)).toEqual([])
+  })
+
+  const all = {
+    M: `const hz = createParam(1, 9, 1); const st = createParam(0, 9, 1, { step: 1 }); const play = createButton(); const steps = createParamTable(4, 0, 1, 0);
+      const mix = createParamMatrix(['a'], ['b'], 0, 1, 0); out[0] = hz + st + play + steps.read(0) + mix.read('a', 'b');`,
+    Broken: 'out[0] = ;',
+  }
+  test.each([
+    ['{ hz: 10 }', '[10] "hz" of "m" goes from 1 to 9, so it cannot be 10'],
+    ['{ hz: 0 / 0 }', '[0 / 0] "hz" of "m" goes from 1 to 9, so it cannot be NaN'],
+    ['{ st: 2.5 }', '[2.5] "st" of "m" has a step of 1, so it has to be 2 or 3, not 2.5'],
+    ["{ hz: 'a' }", `['a'] "hz" of "m" has to be a number, not a symbol`],
+    ['{ play: [1] }', '[[1]] "play" of "m" is a button, so it has to be a number or a condition, not a list'],
+    ['{ steps: [1, 2, 3, 4] }', '[steps] "steps" of "m" is a param table, whose sliders can only be set on the page'],
+    ['{ mix: 1 }', '[mix] "mix" of "m" is a matrix, whose amounts can only be set on the page'],
+    ['{ Hz: 1 }', '[Hz] "m" has no param "Hz". It has "hz", "st" and "play"'],
+    ['{ hz: x }', '[x] Unknown name "x"'],
+    ['1, 2, { hz: 1 }', '[m(1, 2, { hz: 1 })] "m" takes its inputs as a single value, which is a list if there are several, and after that its params in braces, as in "m([in[0], in[1]], { ... })"'],
+    ['{ hz: 1 }, 1', '[m({ hz: 1 }, 1)] "m" takes its inputs as a single value, which is a list if there are several, and after that its params in braces, as in "m([in[0], in[1]], { ... })"'],
+  ])('cannot be %s', (options, expected) => {
+    expect(check(`const m = useMachine('M'); out[0] = m(${options});`, all).map((message) => message.replace(/^error \S+ /, ''))).toEqual([expected])
+  })
+
+  test('are not checked if the machine has an error', () => {
+    expect(check("const m = useMachine('Broken'); out[0] = m({ hz: 1 });", all)).toEqual([expect.stringContaining('The machine "Broken" has an error')])
+  })
+})
+
 const start = "const m = useMachine('Count');"
 
 test.each([
@@ -169,7 +255,7 @@ test.each([
   ["const m = useMachine('Half'); out[0] = m([in[0], in[1]]);", '[m([in[0], in[1]])] "m" takes 1 input, as in "m(in[0])", not 2'],
   ["const m = useMachine('Half'); out[0] = m();", '[m()] "m" takes 1 input, as in "m(in[0])", not 0'],
   ["const m = useMachine('Swap'); out[0] = m(in[0])[0];", '[m(in[0])] "m" takes 2 inputs, as in "m([in[0], in[1]])", not 1'],
-  ["const m = useMachine('Swap'); out[0] = m(in[0], in[1])[0];", '[m(in[0], in[1])] "m" takes its inputs as a single value, which is a list if there are several, as in "m([in[0], in[1]])"'],
+  ["const m = useMachine('Swap'); out[0] = m(in[0], in[1])[0];", '[m(in[0], in[1])] "m" takes its inputs as a single value, which is a list if there are several, and after that its params in braces, as in "m([in[0], in[1]], { ... })"'],
   ["const m = useMachine('Half'); out[0] = m('a');", `['a'] 'a' is a symbol, not a number. It can be compared, as in "mode == 'a'"`],
   // What it gives
   ["const m = useMachine('Swap'); out[0] = m([1, 2]);", '[m([1, 2])] "m(...)" is a list, not a number. Use one of its items, as in "m(...)[0]"'],

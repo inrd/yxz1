@@ -4,6 +4,9 @@
  */
 import type { RangeParam } from './abi'
 
+/** What decides which values a param can have. */
+export type Range = Pick<RangeParam, 'min' | 'max' | 'default' | 'step'>
+
 /**
  * How strongly the travel is bent. 0 is a straight line, and above 0 the low values get more room.
  * Limited to what `expm1` can take, which only moves a `mid` closer than 1e-150 of the range to an end.
@@ -57,7 +60,7 @@ export function getSlope(param: RangeParam, value: number): number {
  * step if it has steps. The ends and the default stay as the code has them, even if they only fall
  * on a step apart from a rounding error.
  */
-export function limitValue(param: RangeParam, value: number): number {
+export function limitValue(param: Range, value: number): number {
   const { min, max, step } = param
   if (step === undefined || value <= min || value >= max) return limitToRange(param, value)
   const index = Math.round(countSteps(min, step, value))
@@ -87,6 +90,19 @@ export function getStepValue(min: number, step: number, index: number): number {
   return Number((min + index * step).toFixed(Math.min(decimals, 100))) + 0
 }
 
+/**
+ * What makes the minimum and the step whole numbers if they are multiplied by it, so that a value on a step can be
+ * computed without rounding errors: as a whole number, which is divided by this in the end. Null if there is no such
+ * number, because they have too many decimals.
+ */
+export function getStepScale(min: number, max: number, step: number): number | null {
+  const decimals = Math.max(countDecimals(min), countDecimals(step))
+  // As a text, because a power of 10 can have a rounding error.
+  const scale = Number(`1e${decimals}`)
+  const isExact = decimals <= 22 && Math.max(Math.abs(min), Math.abs(max)) * scale <= Number.MAX_SAFE_INTEGER
+  return isExact ? scale : null
+}
+
 /** Whether a value within a range falls on a step, apart from what numbers such as 0.1 are off in binary. */
 export function isOnStep(min: number, max: number, step: number, value: number): boolean {
   const count = countSteps(min, step, value)
@@ -101,6 +117,6 @@ function countDecimals(value: number): number {
   return Math.max(0, length - Number(exponent ?? 0))
 }
 
-export function limitToRange({ min, max }: RangeParam, value: number): number {
+export function limitToRange({ min, max }: Range, value: number): number {
   return Math.min(Math.max(value, min), max)
 }

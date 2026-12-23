@@ -2,7 +2,7 @@ import { maxTableParamItems, type RangeParam } from '../../runtime/abi'
 import { createConstant } from '../ir'
 import { creators } from '../language-names'
 import type { Call, Expression } from '../syntax'
-import type { CodeChecker } from './context'
+import type { CodeChecker, Place } from './context'
 import { describeItemCount, describeKind } from './messages'
 import { noOptions, type ParamChecker, type ParamNumber } from './params'
 import type { Reporter } from './reporter'
@@ -19,6 +19,7 @@ const kind = 'param table'
  * outside, each item is a param of its own.
  */
 export function createParamTableChecker(
+  current: Place,
   { report }: Reporter,
   { infos, getFullName, evaluateNumber, evaluateNumbers, checkRangeOptions, checkRange, takeIds }: ParamChecker,
   { checkEnds, createTable }: TableChecker,
@@ -45,6 +46,7 @@ export function createParamTableChecker(
     const numbers = Array.from({ length }, (_, i) => defaults[defaults.length === 1 ? 0 : i]!.value)
     const { min: low, max: high, ...curve } = range
     const firstId = takeIds(length)
+    current.settings?.fixedNames.set(name, 'a param table, whose sliders')
     const fullName = getFullName(name)
     const items = numbers.map((value, i): RangeParam => ({ id: firstId + i, name: `${fullName} ${i}`, min: low, max: high, default: value, ...curve }))
     infos.push({ name: fullName, items })

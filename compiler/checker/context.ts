@@ -3,6 +3,7 @@ import type { IrExpression } from '../ir'
 import { PatchBuilder } from '../patch-builder'
 import type { Expression, Loop, Statement } from '../syntax'
 import type { Returns } from './returns'
+import type { Settings } from './settings'
 import type { CallResult, Scope, Value } from './values'
 
 /** One time that the body of a loop is written out. */
@@ -50,6 +51,10 @@ export interface Place {
   scope: Scope
   /** What the names of params, delays and tables start with outside of the source, as in "kick.". Empty in the code of the patch. */
   namePrefix: string
+  /** What the call of the machine sets whose code is being checked. Null in the code of the patch. */
+  settings: Settings | null
+  /** What stands for the params that the call of a machine sets. */
+  readonly paramLocals: Set<object>
   /**
    * Where the function is called whose body is being inserted. For calls inside of functions, the
    * outermost one. Null in the code of the patch or of a machine, and while a function is checked by itself.

@@ -3,7 +3,7 @@ import { createConstant } from '../ir'
 import { creators } from '../language-names'
 import { keywords } from '../lexer'
 import type { Call, Expression } from '../syntax'
-import type { CodeChecker } from './context'
+import type { CodeChecker, Place } from './context'
 import { describeItemCount, describeKind } from './messages'
 import { findItemExpression, noOptions, type ParamChecker, type ParamNumber } from './params'
 import type { Reporter } from './reporter'
@@ -17,6 +17,7 @@ const creator = 'createParamMatrix'
  * `createParamTable`. How a patch reads it is up to `matrices.ts`.
  */
 export function createParamMatrixChecker(
+  current: Place,
   { report }: Reporter,
   { infos, getFullName, evaluateNumber, evaluateNumbers, checkNames, checkRangeOptions, checkRange, takeIds }: ParamChecker,
   { createTable }: TableChecker,
@@ -43,6 +44,7 @@ export function createParamMatrixChecker(
     const pairs = rows.names.flatMap((row) => columns.names.map((column) => `${row} ${column}`))
     const numbers = pairs.map((_, i) => defaults[defaults.length === 1 ? 0 : i]!.value)
     const firstId = takeIds(pairs.length)
+    current.settings?.fixedNames.set(name, 'a matrix, whose amounts')
     const fullName = getFullName(name)
     const items = pairs.map((pair, i): RangeParam => ({ id: firstId + i, name: `${fullName} ${pair}`, min: low, max: high, default: numbers[i]!, ...curve }))
     infos.push({ name: fullName, rows: rows.names, columns: columns.names, items })

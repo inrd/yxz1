@@ -26,6 +26,7 @@ import { createReporter } from './checker/reporter'
 import { createReturnChecker } from './checker/returns'
 import { createSeedTracker } from './checker/seeds'
 import { createSelectorChecker } from './checker/selectors'
+import { createSettingChecker } from './checker/settings'
 import { createShapeChecker } from './checker/shapes'
 import { createStoreListChecker } from './checker/store-lists'
 import { createStoreChecker } from './checker/stores'
@@ -104,6 +105,8 @@ function createChecker(program: Program, diagnostics: Diagnostic[], { findLib = 
     source: { kind: 'patch', statements: program.statements, diagnostics },
     scope: patchScope,
     namePrefix: '',
+    settings: null,
+    paramLocals: new Set(),
     callSpan: null,
     passes: [],
     branch: null,
@@ -125,7 +128,8 @@ function createChecker(program: Program, diagnostics: Diagnostic[], { findLib = 
   const channels = createChannelChecker(current, reporter, tracker, code)
   const owners = createOwnerChecker(reporter, tracker, names, code)
   const objects = createObjectChecker(reporter, tracker, names, owners, code)
-  const params = createParamChecker(current, reporter, tracker, objects, code)
+  const settings = createSettingChecker(current)
+  const params = createParamChecker(current, reporter, tracker, objects, settings, code)
   const growth = createGrowthChecker(current)
   const shapes = createShapeChecker(current, reporter, tracker, growth)
   const selectors = createSelectorChecker(reporter, tracker, objects, params)
@@ -145,8 +149,8 @@ function createChecker(program: Program, diagnostics: Diagnostic[], { findLib = 
   const machines = createMachineChecker(current, reporter, tracker, channels, growth, seeds, libs, findMachine, code)
   const calls = createCallChecker(current, reporter, tracker, names, owners, objects, stores, memoryArguments, seeds, functions, crossfades, matrices, machines, code)
   const tables = createTableChecker(current, reporter, tracker, objects, functions, calls, growth, code)
-  const paramTables = createParamTableChecker(reporter, params, tables, code)
-  const paramMatrices = createParamMatrixChecker(reporter, params, tables, code)
+  const paramTables = createParamTableChecker(current, reporter, params, tables, code)
+  const paramMatrices = createParamMatrixChecker(current, reporter, params, tables, code)
   const { report, reportMismatch } = reporter
   const { findUnknown, requireNumber, createContent, combineConditions, combinePassConstants } = tracker
   const { findVariable, checkNewName, checkVariableRead, reportStoreValue, checkAssignedVariable } = names

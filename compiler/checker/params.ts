@@ -9,6 +9,7 @@ import type { CodeChecker, Place } from './context'
 import { describeChoices, describeKind, describePath } from './messages'
 import { findMemberExpression, type ObjectChecker, type OptionInfo } from './objects'
 import type { Reporter } from './reporter'
+import type { SettingChecker } from './settings'
 import type { ValueTracker } from './value-tracker'
 import type { ChoiceValue, ListValue, ObjectValue, Value } from './values'
 
@@ -43,12 +44,13 @@ export const noOptions: ParamNumbers = new Map()
 
 export type ParamChecker = ReturnType<typeof createParamChecker>
 
-/** Creates what checks the params of the patch and its machines, and collects them. */
+/** Creates what checks the params of the patch and its machines, and collects those that the call of a machine does not set. */
 export function createParamChecker(
   current: Place,
   { report }: Reporter,
   { requireNumber, evaluateCreatorValue }: ValueTracker,
   { checkOptions }: ObjectChecker,
+  { findSetting, setRange, setButton }: SettingChecker,
   { checkValue }: CodeChecker,
 ) {
   /** With the name of the instance in front for those of a machine. */
@@ -80,6 +82,8 @@ export function createParamChecker(
       report(`"createButton" takes no values, as in "${creators.get('createButton')}"`, span)
       return null
     }
+    const setting = findSetting(name)
+    if (setting) return setButton(name, setting)
     const id = takeIds(1)
     infos.push({ id, name: getFullName(name), isButton: true })
     return addIrParam({ id, min: 0, max: 1, default: 0 })
@@ -100,8 +104,11 @@ export function createParamChecker(
     const range = checkRange('param', minValue, maxValue, [defaultValue], optionValues)
     if (!range) return null
     const { min: low, max: high, ...curve } = range
+    const info = { name: getFullName(name), min: low, max: high, default: defaultValue.value, ...curve }
+    const setting = findSetting(name)
+    if (setting) return setRange(name, info, setting)
     const id = takeIds(1)
-    infos.push({ id, name: getFullName(name), min: low, max: high, default: defaultValue.value, ...curve })
+    infos.push({ id, ...info })
     return addIrParam({ id, min: low, max: high, default: defaultValue.value })
   }
 
@@ -249,6 +256,12 @@ function findMidProblem(kind: string, min: number, max: number, mid: number): st
   return `The mid of a ${kind} has to be between its minimum and its maximum, so above ${min} and below ${max}, not ${mid}`
 }
 
+/** The values on the steps below and above another one. */
+export function findStepsAround(min: number, step: number, value: number): [number, number] {
+  const index = Math.floor(countSteps(min, step, value))
+  return [getStepValue(min, step, index), getStepValue(min, step, index + 1)]
+}
+
 /** What is wrong with the `step` of a param. Null if it is right. */
 function findStepProblem(kind: string, min: number, max: number, defaults: readonly ParamNumber[], step: number): string | null {
   const range = max - min
@@ -260,8 +273,7 @@ function findStepProblem(kind: string, min: number, max: number, defaults: reado
   const values = [{ name: 'maximum', value: max, hint: '' }, ...defaults.map(({ value, hint = '' }) => ({ name: 'default', value, hint }))]
   for (const { name, value, hint } of values) {
     if (isOnStep(min, max, step, value)) continue
-    const index = Math.floor(countSteps(min, step, value))
-    const [below, above] = [getStepValue(min, step, index), getStepValue(min, step, index + 1)]
+    const [below, above] = findStepsAround(min, step, value)
     return `With a step of ${step}, the ${name} of the ${kind} has to be ${below} or ${above}, not ${value}${hint}`
   }
   return null

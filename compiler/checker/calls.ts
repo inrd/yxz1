@@ -193,7 +193,7 @@ export function createCallChecker(
   function checkValueCall(callee: Value, call: AnyCall, use: CallUse = 'value'): CallResult {
     if (callee.kind === 'languageFunction') return { value: checkLanguageFunctionCall(callee, call), givesValue: true }
     if (callee.kind === 'function') return checkPatchFunctionCall(callee, call, use)
-    if (callee.kind === 'machine') return { value: checkMachineCall(callee, call.args, call.span, describeCallee(call) ?? callee.name, use === 'statement'), givesValue: true }
+    if (callee.kind === 'machine') return { value: checkMachineCall(callee, call, describeCallee(call) ?? callee.name, use === 'statement'), givesValue: true }
     const unknown = findUnknown(callee)
     if (unknown && canBeFunction(unknown)) {
       unknown.use = 'function'
