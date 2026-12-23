@@ -42,6 +42,7 @@ export interface Scope {
 
 const createdKinds = new Map<string, VisibleKind>([
   ['createParam', 'param'],
+  ['createButton', 'param'],
   ['createParamTable', 'param table'],
   ['createParamMatrix', 'matrix'],
   ['createZbuf', 'zbuf'],

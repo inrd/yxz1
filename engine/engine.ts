@@ -11,6 +11,7 @@ export class Engine {
   private suspendTimer: ReturnType<typeof setTimeout> | undefined
   /** How many patches were swapped in so far. */
   private swaps = 0
+  private isStarted = false
 
   private constructor(
     private readonly context: AudioContext,
@@ -67,12 +68,14 @@ export class Engine {
 
   async start(): Promise<void> {
     clearTimeout(this.suspendTimer)
+    this.isStarted = true
     await this.context.resume()
     rampTo(this.fade.gain, 1, this.context)
   }
 
   stop(): void {
     clearTimeout(this.suspendTimer)
+    this.isStarted = false
     rampTo(this.fade.gain, 0, this.context)
     this.suspendTimer = setTimeout(() => this.context.suspend(), rampSeconds * 10 * 1000)
   }
@@ -94,6 +97,14 @@ export class Engine {
   /** Sets a parameter of the patch most recently swapped in. Has no effect if that one cannot start. */
   setParam(id: number, value: number): void {
     this.post({ type: 'setParam', id, value })
+  }
+
+  /**
+   * Presses or releases a button of the same patch. A press has no effect while the engine is stopped,
+   * or it would be heard on the next start.
+   */
+  setButton(id: number, isHeld: boolean): void {
+    if (this.isStarted || !isHeld) this.post({ type: 'setButton', id, isHeld })
   }
 
   /** Clears the signal state of the patch and brings the sound back after a mute, unless the output is still too loud. */

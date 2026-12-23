@@ -13,6 +13,7 @@ import { createLevelStrip } from './level-strip'
 import { describeLib, describePatch, type CheckedCode } from './messages'
 import { createOscilloscope } from './oscilloscope'
 import { showParamControls } from './param-controls'
+import { hasValue } from './param-values'
 import { libKind, PatchLibrary } from './patch-library'
 import { setUpPatchPanel } from './patch-panel'
 import { PatchPlayer } from './patch-player'
@@ -240,16 +241,26 @@ async function main(): Promise<void> {
 
   function showParams(): void {
     const { params, paramValues } = player
-    resetParamsButton.disabled = params.length === 0
+    resetParamsButton.disabled = !params.some(hasValue)
     const emptyNote = player.name === undefined ? 'No patch is playing' : 'This patch has no params'
     const version = ++paramControlsVersion
-    showParamControls(paramControls, params, paramValues, emptyNote, (param, value) => {
-      // A field in which a number is being typed still reports it while it is replaced. The new one does not
-      // show it, and the param may not be there any more.
-      if (version !== paramControlsVersion) return
-      player.setParam(param, value)
-      showStorageStatus()
-    })
+    showParamControls(
+      paramControls,
+      params,
+      paramValues,
+      emptyNote,
+      (param, value) => {
+        // A field in which a number is being typed still reports it while it is replaced. The new one does not
+        // show it, and the param may not be there any more.
+        if (version !== paramControlsVersion) return
+        player.setParam(param, value)
+        showStorageStatus()
+      },
+      (param, isHeld) => {
+        // One that is held still reports its release while it is replaced.
+        if (version === paramControlsVersion) player.setButton(param, isHeld)
+      },
+    )
   }
 
   function resetParams(): void {

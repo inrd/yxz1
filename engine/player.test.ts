@@ -104,7 +104,7 @@ test('unmutes the patch that caused the mute, and mutes it again if it is still 
   const { player, reports, run } = create()
   let level = 100
   const output = [new Float64Array(blockSize)]
-  player.swap({ process: () => (output[0]!.fill(level), output), setParam: () => {}, reset: () => {} })
+  player.swap({ process: () => (output[0]!.fill(level), output), setParam: () => {}, setButton: () => {}, reset: () => {} })
   run()
   player.unmute()
   expect(run().every((sample) => sample === 0)).toBe(true)

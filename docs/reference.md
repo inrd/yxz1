@@ -74,6 +74,24 @@ out[0] = in[0] * gain;
   - `choices` is a [list](language.md#lists) of at least two different [symbols](language.md#symbols), such as `['sine', 'saw']`.
   - `default` is the one that it starts with. Without it, that is the first one.
 
+### `createButton`
+
+<!-- search: push, press, hold, momentary, trigger, gate, play, control -->
+
+`createButton()`
+
+Creates a [button](language.md#buttons), which gives 1 while it is held. Otherwise, it gives 0.
+
+```c
+const play = createButton();
+out[0] = in[0] * smooth(play, msToSamples(10));
+```
+
+- The button takes the name of the variable. It reads as a number, and cannot be assigned.
+- Like a [param](#createparam), it has to be created outside of [functions](language.md#what-a-function-can-use), [loops](language.md#loops) and the branches of an [`if`](#if), which can all read it.
+- A press is never missed: the button gives 1 for at least 128 samples, however short the press is, and 0 for at least as many before the next one.
+- It is released when the patch starts, also if it was held in the version before.
+
 ### `createZbuf`
 
 <!-- search: read, write, unit delay, z-1, history, state, feedback, static -->

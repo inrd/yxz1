@@ -146,7 +146,7 @@ function createChecker(program: Program, diagnostics: Diagnostic[], findLib: Fin
   const { checkObject, checkMember, findMember } = objects
   const { checkList, checkItem } = lists
   const { checkEquality, checkConditional } = conditions
-  const { checkParam } = params
+  const { checkParam, checkButton } = params
   const { checkZbuf, checkDelay, checkTimer } = stores
   const { checkZbufs, checkDelays } = storeLists
   const { checkTable } = tables
@@ -202,6 +202,7 @@ function createChecker(program: Program, diagnostics: Diagnostic[], findLib: Fin
     // Anywhere else, `checkValue` reports it.
     if (value.kind === 'call' && paramCreators.has(value.name) && isInPatch()) {
       if (value.name === 'createParam') return checkParam(name, value)
+      if (value.name === 'createButton') return checkButton(name, value)
       return value.name === 'createParamTable' ? checkParamTable(name, value) : checkParamMatrix(name, value)
     }
     if (value.kind === 'call' && value.name === 'createZbuf') return checkZbuf(name, value)

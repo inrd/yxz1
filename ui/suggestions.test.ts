@@ -41,7 +41,7 @@ describe('in a lib', () => {
     expect(inConstant).toEqual(expect.arrayContaining(['c', 'fn', 'samplerate', 'sin']))
     const inFunction = listNames('fn f(x) { const a = |', true)
     expect(inFunction).toEqual(expect.arrayContaining(['x', 'createZbuf', 'createTable', 'noise', 'sin']))
-    for (const name of ['in', 'createParam', 'createParamTable', 'createParamMatrix', 'useLib']) {
+    for (const name of ['in', 'createParam', 'createButton', 'createParamTable', 'createParamMatrix', 'useLib']) {
       expect(inConstant).not.toContain(name)
       expect(inFunction).not.toContain(name)
     }
@@ -132,7 +132,7 @@ test('a branch can have what the code around it can, except for functions and pa
     expect(listNames(start)).toEqual(['out', 'let', 'const', 'if', 'for'])
   }
   expect(listNames('if (in[0]) { const a = |')).toContain('createZbuf')
-  for (const name of ['createParam', 'createParamTable', 'createParamMatrix']) {
+  for (const name of ['createParam', 'createButton', 'createParamTable', 'createParamMatrix']) {
     expect(listNames('const a = |')).toContain(name)
     expect(listNames('if (in[0]) { const a = |')).not.toContain(name)
   }

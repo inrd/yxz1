@@ -38,6 +38,14 @@ A number typed into the field applies with Enter or when leaving the field. Outs
 
 When the patch is compiled again, a param keeps its value if there was one with the same name before. The value is limited to the new range, and goes to the nearest step. A new default therefore only shows with the Reset button, which sets all params to their defaults. A param with choices keeps its choice, even if others were added or the order is different. If that name is gone, it goes back to the default.
 
+### Buttons
+
+<!-- search: push, press, hold, trigger, gate, space, enter -->
+
+A [button](language.md#buttons) is pressed for as long as you hold it, wherever the pointer goes meanwhile. With the keyboard, go to it with Tab and hold Space or Enter.
+
+A button has no value that could be saved. It is released when the patch is compiled again, and by Reset if there are other params. While DSP is off, it does nothing.
+
 ### Sliders
 
 <!-- search: draw, param table, multislider, sequencer, steps, arrow keys -->

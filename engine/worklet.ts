@@ -50,6 +50,9 @@ class PatchHost extends AudioWorkletProcessor {
       case 'setParam':
         if (this.hasStarted) this.player.setParam(message.id, message.value)
         break
+      case 'setButton':
+        if (this.hasStarted) this.player.setButton(message.id, message.isHeld)
+        break
       case 'unmute':
         this.player.unmute()
         break

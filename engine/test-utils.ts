@@ -27,6 +27,10 @@ export class ConstantPatch implements Patch {
     this.params.push([id, value])
   }
 
+  setButton(id: number, isHeld: boolean): void {
+    this.setParam(id, isHeld ? 1 : 0)
+  }
+
   reset(): void {
     this.resets++
   }

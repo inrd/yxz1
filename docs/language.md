@@ -518,6 +518,30 @@ Any condition can be a trigger, so one that looks at a slow phase makes a steady
 
 `timer.read() == 0` holds for a single sample after each trigger. This helps to do something once, such as [keeping a value](recipes.md#sample-and-hold).
 
+### Buttons
+
+<!-- search: press, hold, gate, push, momentary, play, by hand -->
+
+[`createButton`](reference.md#createbutton) puts a [button](app.md#buttons) on the page. It gives 1 for as long as the button is held, and 0 otherwise. This is a condition like any other, so a press is a [trigger](#triggers):
+
+```c
+// Lets the input through for 200 ms after each press.
+const play = createButton();
+const timer = createTimer();
+timer.restart(play);
+out[0] = in[0] * (timer.read() < msToSamples(200));
+```
+
+The button also tells how long it is held, so it can keep something going until it is released:
+
+```c
+// Lets the input through while the button is held, without clicks.
+const play = createButton();
+out[0] = in[0] * smooth(play, msToSamples(10));
+```
+
+For something that stays on without being held, use a [param with choices](#choices) instead, such as `'off'` and `'on'`.
+
 ## Your own functions
 
 <!-- search: fn, define, subroutine, macro -->

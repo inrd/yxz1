@@ -71,6 +71,18 @@ export function createParamChecker(
     return checkRangeParam(name, args, values, span)
   }
 
+  /** A number that is 1 while the button is held, and 0 otherwise. Null if there was an error. */
+  function checkButton(name: string, { args, span }: Call): SimpleExpression | null {
+    args.forEach(checkValue)
+    if (args.length > 0) {
+      report(`"createButton" takes no values, as in "${creators.get('createButton')}"`, span)
+      return null
+    }
+    const id = takeIds(1)
+    infos.push({ id, name, isButton: true })
+    return addIrParam({ id, min: 0, max: 1, default: 0 })
+  }
+
   /** Null if there was an error. */
   function checkRangeParam(name: string, args: Expression[], values: (Value | null)[], span: Span): SimpleExpression | null {
     const [min, max, initial, options] = args
@@ -214,7 +226,7 @@ export function createParamChecker(
     return { kind: 'choice', name, choices, number: addIrParam({ id, min: 0, max: choices.length - 1, default: number }) }
   }
 
-  return { infos, irParams, checkParam, findParam, evaluateNumber, evaluateNumbers, checkNames, checkRangeOptions, checkRange, takeIds }
+  return { infos, irParams, checkParam, checkButton, findParam, evaluateNumber, evaluateNumbers, checkNames, checkRangeOptions, checkRange, takeIds }
 }
 
 /** What gives an item of a list: its own expression if that is there in brackets, otherwise one that reads it. */

@@ -1,22 +1,23 @@
-import type { ChoiceParam, ParamInfo, RangeParam } from '../runtime/abi'
+import type { ButtonParam, ChoiceParam, ParamInfo, RangeParam } from '../runtime/abi'
 import { getPosition } from '../runtime/params'
 import { setUpKnob } from './knob'
 import { createMatrixGrid } from './matrix-grid'
-import { listAmounts, moveByKey, parseEntry, setAmounts, turnTo, type ParamValue, type ParamValuesByName } from './param-values'
+import { listAmounts, moveByKey, parseEntry, setAmounts, turnTo, type ParamValue, type ParamValuesByName, type ValueParam } from './param-values'
 import { createSliderRow } from './slider-row'
 
 /**
  * Fills the container with a control for each param, in place of what it held, or with a note if
  * there are none, which is `emptyNote`: a menu for one with choices, a row of sliders for a table, a grid for a
- * matrix, otherwise a knob and a number field. `onChange` gets every value the user sets, always one of the choices, or within the
- * range and on a step.
+ * matrix, a button for a button, otherwise a knob and a number field. `onChange` gets every value the user sets, always one of the choices, or within the
+ * range and on a step. `onButton` gets each press and release.
  */
 export function showParamControls(
   container: HTMLElement,
   params: readonly ParamInfo[],
   values: ParamValuesByName,
   emptyNote: string,
-  onChange: (param: ParamInfo, value: ParamValue) => void,
+  onChange: (param: ValueParam, value: ParamValue) => void,
+  onButton: (param: ButtonParam, isHeld: boolean) => void,
 ): void {
   if (params.length === 0) {
     const note = document.createElement('p')
@@ -27,6 +28,7 @@ export function showParamControls(
   }
   container.replaceChildren(
     ...params.map((param) => {
+      if (param.isButton) return createButton(param, (isHeld) => onButton(param, isHeld))
       const value = values.get(param.name)!
       if (param.rows) return createMatrixGrid(param, listAmounts(param, value), (amounts) => onChange(param, setAmounts(param, value, amounts)))
       if (param.items) return createSliderRow(param, value as readonly number[], (values) => onChange(param, values))
@@ -35,6 +37,55 @@ export function showParamControls(
         : createKnob(param, Number(value), (value) => onChange(param, value))
     }),
   )
+}
+
+function createButton(param: ButtonParam, onChange: (isHeld: boolean) => void): HTMLElement {
+  const button = document.createElement('button')
+  button.type = 'button'
+  button.className = 'push'
+  button.textContent = param.name
+  // For a name that is cut off.
+  button.title = param.name
+
+  function hold(isHeld: boolean): void {
+    button.classList.toggle('held', isHeld)
+    onChange(isHeld)
+  }
+
+  button.addEventListener('pointerdown', (event) => {
+    if (event.button !== 0) return
+    // So that the release arrives wherever the pointer is then.
+    button.setPointerCapture(event.pointerId)
+    hold(true)
+  })
+  // Also comes after a release, and when the pointer is taken away.
+  button.addEventListener('lostpointercapture', () => hold(false))
+  // A long touch would open one, and take the pointer away.
+  button.addEventListener('contextmenu', (event) => event.preventDefault())
+  button.addEventListener('keydown', (event) => {
+    if (!isPushKey(event) || event.altKey || event.ctrlKey || event.metaKey) return
+    // Otherwise there is a click too.
+    event.preventDefault()
+    if (!event.repeat) hold(true)
+  })
+  button.addEventListener('keyup', (event) => {
+    if (!isPushKey(event)) return
+    event.preventDefault()
+    hold(false)
+  })
+  // The key may be released elsewhere.
+  button.addEventListener('blur', () => hold(false))
+  // One without a pointer or a key, as from a screen reader, has no length.
+  button.addEventListener('click', ({ detail }) => {
+    if (detail !== 0) return
+    hold(true)
+    hold(false)
+  })
+  return createControl(button)
+}
+
+function isPushKey({ key }: KeyboardEvent): boolean {
+  return key === ' ' || key === 'Enter'
 }
 
 function createMenu(param: ChoiceParam, initial: string, onChange: (value: string) => void): HTMLElement {

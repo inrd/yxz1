@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, test } from 'bun:test'
 import type { PatchModule } from '../engine/patch'
-import type { ParamValue } from './param-values'
+import type { ButtonParam } from '../runtime/abi'
+import type { ParamValue, ValueParam } from './param-values'
 import { libKind, PatchLibrary } from './patch-library'
 import { PatchPlayer } from './patch-player'
 
@@ -18,6 +19,10 @@ class FakeEngine {
 
   setParam(id: number, value: number): void {
     this.calls.push(`set ${id} to ${value}`)
+  }
+
+  setButton(id: number, isHeld: boolean): void {
+    this.calls.push(`${isHeld ? 'press' : 'release'} ${id}`)
   }
 
   /** What happened since the last time. */
@@ -124,7 +129,7 @@ describe('the values of params', () => {
   test('are saved when they are set', async () => {
     const id = await play(gainCode)
     engine.take()
-    player.setParam(player.params[0]!, 0.75)
+    player.setParam(player.params[0] as ValueParam, 0.75)
     expect(engine.take()).toEqual(['set 0 to 0.75'])
     expect(patches.get(id)).toMatchObject({ code: gainCode, params: new Map([['gain', 0.75]]) })
     player.resetParams()
@@ -136,7 +141,7 @@ describe('the values of params', () => {
     const getCode = (rows: string) => `const m = createParamMatrix([${rows}], ['x'], 0, 1, 0); out[0] = m.read('a', 'x');`
     const id = await play(getCode("'a', 'b'"), [['m', { 'a x': 0.25 }]])
     expect(engine.take()).toEqual(['swap [[0,0.25],[1,0]] or silence'])
-    player.setParam(player.params[0]!, { 'a x': 0.25, 'b x': 0.5 })
+    player.setParam(player.params[0] as ValueParam, { 'a x': 0.25, 'b x': 0.5 })
     expect(engine.take()).toEqual(['set 1 to 0.5'])
     player.saveCode(getCode("'new', 'b', 'a'"))
     await player.compile()
@@ -155,6 +160,55 @@ describe('the values of params', () => {
     patches.update(id, { code: gainCode, params: new Map([['gain', 0.25]]) })
     expect(player.follow()).toBeNull()
     expect(engine.take()).toEqual(['set 0 to 0.25'])
+  })
+})
+
+describe('a button', () => {
+  const code = `const play = createButton(); ${gainCode.replace('in[0]', 'play')}`
+
+  function getButton(): ButtonParam {
+    const button = player.params[0]!
+    if (!button.isButton) throw new Error('Not a button')
+    return button
+  }
+
+  test('is neither set when the patch starts nor saved', async () => {
+    const id = await play(code)
+    expect(engine.take()).toEqual(['swap [[1,0.5]] or silence'])
+    player.setButton(getButton(), true)
+    player.setButton(getButton(), false)
+    // It may be reported more than once.
+    player.setButton(getButton(), false)
+    expect(engine.take()).toEqual(['press 0', 'release 0'])
+    expect(patches.get(id)!.params).toEqual(new Map())
+    player.setParam(player.params[1] as ValueParam, 0.75)
+    expect(patches.get(id)!.params).toEqual(new Map([['gain', 0.75]]))
+  })
+
+  test('is released before another version takes over', async () => {
+    await play(code)
+    player.setButton(getButton(), true)
+    engine.take()
+    player.saveCode(code.replace('0.5', '0.25'))
+    await player.compile()
+    expect(engine.take()).toEqual(['release 0', 'swap [[1,0.5]] or previous'])
+  })
+
+  test('stays held if the patch goes on', async () => {
+    await play(code)
+    player.setButton(getButton(), true)
+    engine.take()
+    player.saveCode(`${code} // Same`)
+    await player.compile()
+    expect(engine.take()).toEqual([])
+  })
+
+  test('is released by a reset of the params', async () => {
+    await play(code)
+    player.setButton(getButton(), true)
+    engine.take()
+    player.resetParams()
+    expect(engine.take()).toContain('release 0')
   })
 })
 
@@ -204,7 +258,7 @@ describe('while a lib is edited', () => {
 
 test('a patch that plays goes on when it is opened again', async () => {
   const id = await play(gainCode)
-  player.setParam(player.params[0]!, 0.75)
+  player.setParam(player.params[0] as ValueParam, 0.75)
   engine.take()
   player.open(id)
   await player.compile()

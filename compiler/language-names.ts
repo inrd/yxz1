@@ -7,6 +7,7 @@ export const libExample = "const filters = useLib('Filters');"
 /** What can only be the whole value of a declaration, with an example of each. */
 export const creators = new Map([
   ['createParam', 'const gain = createParam(0, 1, 0.5);'],
+  ['createButton', 'const play = createButton();'],
   ['createParamTable', 'const levels = createParamTable(8, 0, 1, 0.5);'],
   ['createParamMatrix', "const amounts = createParamMatrix(['dry', 'drive'], ['left', 'right'], 0, 1, 0);"],
   ['createZbuf', 'const z = createZbuf();'],
@@ -21,6 +22,7 @@ export const creators = new Map([
 /** Those of the creators that only the patch itself can call, not its functions, loops and branches, with what each creates. */
 export const paramCreators = new Map([
   ['createParam', 'a param'],
+  ['createButton', 'a button'],
   ['createParamTable', 'a param table'],
   ['createParamMatrix', 'a matrix'],
 ])

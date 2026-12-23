@@ -1,4 +1,4 @@
-import type { MatrixParam, ParamInfo, RangeParam } from '../runtime/abi'
+import type { ButtonParam, MatrixParam, ParamInfo, RangeParam } from '../runtime/abi'
 import { getPosition, getSlope, getValueAt, limitToRange, limitValue, moveBySteps } from '../runtime/params'
 
 /**
@@ -14,6 +14,13 @@ export type ParamValue = number | string | readonly number[] | MatrixValue
  */
 export type MatrixValue = Readonly<Record<string, number>>
 
+/** A param with a value to keep and to save, so any but a button. */
+export type ValueParam = Exclude<ParamInfo, ButtonParam>
+
+export function hasValue(param: ParamInfo): param is ValueParam {
+  return !param.isButton
+}
+
 /** The values of a patch's params, by name. */
 export type ParamValuesByName = ReadonlyMap<string, ParamValue>
 
@@ -24,12 +31,13 @@ export type ParamValuesByName = ReadonlyMap<string, ParamValue>
  * If a table has fewer items than before, the values of the others stay behind them. So typing 12 in the
  * place of 16 loses none, although the patch has a single item in between. Each amount of a matrix stays with
  * the names of its row and its column, and those of other names stay behind them in the same way.
+ * Buttons have none.
  */
 export function carryOver(params: readonly ParamInfo[], previous: ParamValuesByName): Map<string, ParamValue> {
-  return new Map(params.map((param) => [param.name, adapt(param, previous.get(param.name))]))
+  return new Map(params.filter(hasValue).map((param) => [param.name, adapt(param, previous.get(param.name))]))
 }
 
-function adapt(param: ParamInfo, value: ParamValue | undefined): ParamValue {
+function adapt(param: ValueParam, value: ParamValue | undefined): ParamValue {
   if (param.rows) return adaptMatrix(param, isMatrixValue(value) ? value : {})
   if (param.items) {
     const values = isList(value) ? value : []
@@ -75,7 +83,7 @@ export function setAmounts(param: MatrixParam, value: ParamValue, amounts: reado
  * What a patch has to be set to for a value of one of its params: a number for each id. If the value
  * before is given, leaves out the items of a table or a matrix that still have the same number.
  */
-export function listSettings(param: ParamInfo, value: ParamValue, previous?: ParamValue): Array<[id: number, number: number]> {
+export function listSettings(param: ValueParam, value: ParamValue, previous?: ParamValue): Array<[id: number, number: number]> {
   if (param.items) {
     const [values, before] = [value, previous].map((value) => (isList(value) ? value : param.rows && isMatrixValue(value) ? listAmounts(param, value) : []))
     return param.items.flatMap(({ id }, i) => (values![i] === undefined || values![i] === before![i] ? [] : [[id, values![i]!]]))

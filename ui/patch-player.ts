@@ -2,17 +2,22 @@ import { compile, isSamePatch, type CompiledPatch, type Libs } from '../compiler
 import type { Diagnostic } from '../compiler/diagnostics'
 import type { Engine } from '../engine/engine'
 import type { PatchModule } from '../engine/patch'
-import type { ParamInfo } from '../runtime/abi'
-import { carryOver, listSettings, type ParamValue, type ParamValuesByName } from './param-values'
+import type { ButtonParam, ParamInfo } from '../runtime/abi'
+import { carryOver, hasValue, listSettings, type ParamValue, type ParamValuesByName, type ValueParam } from './param-values'
 import type { PatchLibrary, SavedPatch } from './patch-library'
 
 export interface PatchPlayerOptions {
   patches: PatchLibrary
   /** The libs that the patch can use at the moment. */
   getLibs: () => Libs
-  /** Called when there are other params, or when values changed that `setParam` did not set. */
+  /**
+   * Called when there are other params, or when values changed that `setParam` did not set. No button is
+   * held any more then, so that new controls can take the place of the old ones.
+   */
   onParams: () => void
 }
+
+type PlayingEngine = Pick<Engine, 'swap' | 'silence' | 'setParam' | 'setButton'>
 
 /**
  * The patch that plays, with the values of its params. It is the one in the editor, or while a lib
@@ -27,7 +32,7 @@ export class PatchPlayer {
   /** Those of the last version that compiled. */
   params: readonly ParamInfo[] = []
 
-  private engine: Pick<Engine, 'swap' | 'silence' | 'setParam'> | undefined
+  private engine: PlayingEngine | undefined
   private id = ''
   /** The patch as it was last seen in the library. */
   private saved: SavedPatch | undefined
@@ -42,6 +47,8 @@ export class PatchPlayer {
   /** Whether the patch was changed here since it was opened. Only then does it get saved. */
   private isChanged = false
   private compilations = 0
+  /** The ids of the buttons that are held in the patch that plays. */
+  private readonly heldButtons = new Set<number>()
 
   constructor(private readonly options: PatchPlayerOptions) {}
 
@@ -55,7 +62,7 @@ export class PatchPlayer {
   }
 
   /** From now on, patches play on this engine. */
-  start(engine: Pick<Engine, 'swap' | 'silence' | 'setParam'>): void {
+  start(engine: PlayingEngine): void {
     this.engine = engine
     // Otherwise it follows once it has compiled.
     if (!this.isOpening) this.play('silence')
@@ -98,7 +105,7 @@ export class PatchPlayer {
     this.module = { module, channels, delayNames, tableNames }
     this.params = compiled.params
     this.values = carryOver(this.params, this.values)
-    this.options.onParams()
+    this.announceParams()
     this.play(this.isOpening ? 'silence' : 'previous')
     this.isOpening = false
     // Otherwise a new default in the code would replace a value that was never set by hand.
@@ -136,7 +143,7 @@ export class PatchPlayer {
       // The others are of params that only the new code has, and wait until it is compiled.
       for (const [name, value] of carryOver(this.params, saved.params)) this.values.set(name, value)
       this.sendParams()
-      this.options.onParams()
+      this.announceParams()
     }
     return saved.code === before.code ? null : 'later'
   }
@@ -146,7 +153,7 @@ export class PatchPlayer {
     this.save(code)
   }
 
-  setParam(param: ParamInfo, value: ParamValue): void {
+  setParam(param: ValueParam, value: ParamValue): void {
     if (this.isOpening) return
     for (const [id, number] of listSettings(param, value, this.values.get(param.name))) this.engine?.setParam(id, number)
     this.values.set(param.name, value)
@@ -154,11 +161,19 @@ export class PatchPlayer {
     this.save()
   }
 
+  /** Presses or releases a button. This is never saved. */
+  setButton({ id }: ButtonParam, isHeld: boolean): void {
+    if (this.heldButtons.has(id) === isHeld) return
+    if (isHeld) this.heldButtons.add(id)
+    else this.heldButtons.delete(id)
+    this.engine?.setButton(id, isHeld)
+  }
+
   resetParams(): void {
     if (this.isOpening) return
     this.values = carryOver(this.params, new Map())
     this.sendParams()
-    this.options.onParams()
+    this.announceParams()
     this.isChanged = true
     this.save()
   }
@@ -174,11 +189,18 @@ export class PatchPlayer {
   }
 
   private listSettings(): Array<[id: number, value: number]> {
-    return this.params.flatMap((param) => listSettings(param, this.values.get(param.name)!))
+    return this.params.filter(hasValue).flatMap((param) => listSettings(param, this.values.get(param.name)!))
   }
 
   private sendParams(): void {
     for (const [id, value] of this.listSettings()) this.engine?.setParam(id, value)
+  }
+
+  /** Before a swap, so that a button that is held is let go in the patch that it belongs to. */
+  private announceParams(): void {
+    for (const id of this.heldButtons) this.engine?.setButton(id, false)
+    this.heldButtons.clear()
+    this.options.onParams()
   }
 
   /** Starts over with what the library has. If the patch is not there, nothing plays. */
@@ -200,7 +222,7 @@ export class PatchPlayer {
     this.isOpening = false
     this.module = undefined
     this.params = []
-    this.options.onParams()
+    this.announceParams()
     this.engine?.silence()
   }
 }

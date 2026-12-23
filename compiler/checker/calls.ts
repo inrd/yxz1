@@ -329,7 +329,7 @@ export function createCallChecker(
     } else if (param && current.source.kind === 'lib') {
       report(noParams, span)
     } else if (param && isInFunction) {
-      const advice = name === 'createParam' ? 'which can then read it, or' : 'and'
+      const advice = name === 'createParam' || name === 'createButton' ? 'which can then read it, or' : 'and'
       report(`A function cannot create ${param}. Create it above ${describeScope(current.scope)}, ${advice} pass it in as an argument`, span)
     } else if (param && current.scope.block) {
       const [owner, place] = current.scope.block === 'loop' ? ['A loop', 'loop'] : ['A branch of an "if"', '"if"']

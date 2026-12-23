@@ -53,6 +53,11 @@ export class Crossfader {
     this.latest.setParam(id, value)
   }
 
+  /** Presses or releases a button of the latest patch in the same way. */
+  setButton(id: number, isHeld: boolean): void {
+    this.latest.setButton(id, isHeld)
+  }
+
   /** Clears the signal state of the latest patch. Only for when the output is not heard. */
   reset(): void {
     this.latest.reset()

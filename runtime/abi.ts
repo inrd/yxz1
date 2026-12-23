@@ -33,10 +33,11 @@ export interface ChannelCounts {
 }
 
 /** A value that can be set from outside while the patch runs. Travels next to the module too. */
-export type ParamInfo = RangeParam | ChoiceParam | TableParam | MatrixParam
+export type ParamInfo = RangeParam | ChoiceParam | ButtonParam | TableParam | MatrixParam
 
 /** A table whose items are set from outside, each like a param of its own. */
 export interface TableParam {
+  isButton?: undefined
   choices?: undefined
   rows?: undefined
   /** Unique within the patch. */
@@ -50,6 +51,7 @@ export interface TableParam {
 
 /** An amount for each pair of a row and a column, each set from outside like a param of its own. The rows are what is mixed, and the columns where it goes. */
 export interface MatrixParam {
+  isButton?: undefined
   choices?: undefined
   /** Unique within the patch. */
   name: string
@@ -81,6 +83,7 @@ interface ParamBase {
 
 /** One of a few names. The patch only knows their numbers, which count from 0 in this order. */
 export interface ChoiceParam extends ParamBase {
+  isButton?: undefined
   /** At least two, all different and not empty. Another version of the patch may have them in another order. */
   choices: readonly string[]
   /**
@@ -91,10 +94,20 @@ export interface ChoiceParam extends ParamBase {
 }
 
 /**
+ * A button, which `setParam` sets to 1 when it is pressed and to 0 when it is released. The patch starts with it
+ * released. It only sees what is set when `process` is called, so the host has to call that between two changes.
+ */
+export interface ButtonParam extends ParamBase {
+  isButton: true
+  choices?: undefined
+}
+
+/**
  * A number. All of these are finite, `min` is below `max` and `default` within them. `params.ts`
  * computes what `mid` and `step` stand for.
  */
 export interface RangeParam extends ParamBase {
+  isButton?: undefined
   choices?: undefined
   min: number
   max: number

@@ -38,6 +38,11 @@ export class PatchPlayer {
     this.crossfader.setParam(id, value)
   }
 
+  /** Presses or releases a button of the latest patch in the same way. */
+  setButton(id: number, isHeld: boolean): void {
+    this.crossfader.setButton(id, isHeld)
+  }
+
   /**
    * Brings the sound back if the output is muted. The patch starts over with
    * its parameters kept, so that it recovers from infinities and NaN in its state.

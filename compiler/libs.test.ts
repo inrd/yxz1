@@ -182,6 +182,7 @@ describe('a lib by itself', () => {
     ['out[0] = 1;', 'error 1:1 [out[0]] A lib has no outputs. Return the value from a function instead'],
     ['const p = createParam(0, 1, 0); export fn f() { return p; }', `error 1:11 [createParam(0, 1, 0)] ${noParams}`],
     ['const p = createParamTable(8, 0, 1, 0);', `error 1:11 [createParamTable(8, 0, 1, 0)] ${noParams}`],
+    ['const p = createButton();', `error 1:11 [createButton()] ${noParams}`],
     ['export fn f() { const p = createParam(0, 1, 0); return p; }', `error 1:27 [createParam(0, 1, 0)] ${noParams}`],
     ['let a = 1; export fn f() { return a; }', 'error 1:5 [a] A lib has no "let" variables. Declare it with const, or inside of a function'],
     ['export let a = 1;', 'error 1:8 [let] A "let" variable cannot be exported. Use const instead'],

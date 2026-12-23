@@ -22,6 +22,7 @@ export type HostMessage =
   /** Fades out the patch, until the next swap. */
   | { type: 'silence' }
   | { type: 'setParam'; id: number; value: number }
+  | { type: 'setButton'; id: number; isHeld: boolean }
   | { type: 'unmute' }
 
 /** Sent from the worklet to the main thread. */

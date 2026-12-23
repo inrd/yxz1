@@ -1,4 +1,5 @@
 import { checkPatchExports, maxDelaySamples, maxTableItems, startStatus, type ChannelCounts, type PatchExports } from '../runtime/abi'
+import { ButtonQueue } from './buttons'
 
 /** Pairs of parameter id and value. */
 export type ParamValues = ReadonlyArray<readonly [id: number, value: number]>
@@ -20,12 +21,14 @@ export interface Patch {
    */
   process(input: readonly Float32Array[]): readonly Float64Array[]
   setParam(id: number, value: number): void
+  /** Presses or releases a button. The patch notices each press, even if the release follows before the next block. */
+  setButton(id: number, isHeld: boolean): void
   /** Clears the signal state and keeps the parameters. */
   reset(): void
 }
 
 /** Has no outputs, so it plays nothing. */
-export const silentPatch: Patch = { process: () => noOutputs, setParam: () => {}, reset: () => {} }
+export const silentPatch: Patch = { process: () => noOutputs, setParam: () => {}, setButton: () => {}, reset: () => {} }
 const noOutputs: readonly Float64Array[] = []
 
 const pageSize = 65536
@@ -56,6 +59,7 @@ export class WasmPatch implements Patch {
   private readonly outPtr: number
   private readonly inputs: readonly Float64Array[]
   private readonly outputs: readonly Float64Array[]
+  private readonly buttons = new ButtonQueue((id, value) => this.setParam(id, value))
 
   /** Throws if the patch cannot start, with a message for the user. */
   constructor(
@@ -90,11 +94,16 @@ export class WasmPatch implements Patch {
       else this.inputs[channel]!.fill(0)
     }
     this.exports.process(this.inPtr, this.outPtr, this.blockSize)
+    this.buttons.finishBlock()
     return this.outputs
   }
 
   setParam(id: number, value: number): void {
     this.exports.setParam(id, value)
+  }
+
+  setButton(id: number, isHeld: boolean): void {
+    this.buttons.set(id, isHeld)
   }
 
   reset(): void {

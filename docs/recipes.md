@@ -886,6 +886,33 @@ out[0] = in[0] * env;
 - The condition compares the timers instead of using `gate`, because they restart one sample after the gate changes. For that one sample, `gate` would choose a timer that still has its old time.
 - `held` is only written while the gate is open. After that it keeps the last level, so the fade starts there, even if the gate closes before `sustain` is reached. It starts at 0, so nothing is heard if the gate is closed at first.
 
+### Held note
+
+<!-- search: button, play, gate, attack, release, synth, by hand, envelope -->
+
+Plays a note for as long as a [button](language.md#buttons) is held:
+
+```c
+// Fades in while the button is held, and out once it is released.
+const play = createButton();
+const note = createParam(36, 84, 57, { step: 1 });
+const attackMs = createParam(1, 1000, 20, { mid: 100 });
+const releaseMs = createParam(1, 4000, 300, { mid: 300 });
+
+const last = createZbuf();
+const ms = play ? attackMs : releaseMs;
+const env = lerp(play, last.read(), exp(-1 / msToSamples(ms)));
+last.write(env);
+
+const phase = createZbuf();
+phase.write(fract(phase.read() + hzToPhase(noteToHz(note))));
+out[0] = sin(2 * pi * phase.read()) * env * 0.3;
+```
+
+- `play` is 1 or 0, and the envelope moves towards it, by the same part of the remaining way on every sample. After `attackMs` or `releaseMs`, about a third of the way is left.
+- The envelope always goes on from where it is. A press during the release therefore makes no click.
+- For a level that falls to `sustain` after the attack, use the button as the `gate` of the [envelope above](#sustain-and-release).
+
 ### Retriggering without a click
 
 <!-- search: retrigger, current level, legato, envelope -->
