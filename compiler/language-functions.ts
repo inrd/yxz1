@@ -25,8 +25,9 @@ export interface LanguageFunction {
    * Translates a call with the right number of values. One that the result uses more than once has to
    * go through `share`. The amounts are for the values given as a `curve`, which only `segments` can have.
    * Only functions that keep values from one sample to the next use `memory`, which gives each call its own.
+   * Null for `crossfade`, whose values are not only numbers, so that the checker translates it itself.
    */
-  translate: (values: IrExpression[], share: Share, amounts: Amounts, memory: Memory) => IrExpression
+  translate: ((values: IrExpression[], share: Share, amounts: Amounts, memory: Memory) => IrExpression) | null
   /** A value that has to be fixed once the patch starts, by its index, and how messages name it. */
   fixed?: { index: number; name: string }
 }
@@ -87,6 +88,12 @@ export const languageFunctions = new Map<string, LanguageFunction>([
     // A value that does not change is followed at once.
     translate: ([value, time], share, _, memory) => (isFixed(value!) ? value! : translateSmooth(value!, time!, share, memory)),
     fixed: { index: 1, name: 'The time of "smooth"' },
+  }],
+  ['crossfade', {
+    count: 3,
+    example: 'crossfade(signals, source, msToSamples(20))',
+    translate: null,
+    fixed: { index: 2, name: 'The time of "crossfade"' },
   }],
 ])
 

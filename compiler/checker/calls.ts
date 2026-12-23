@@ -1,10 +1,11 @@
 import type { Memory } from '../../runtime/memory'
 import { isFixed } from '../constants'
 import type { IrExpression } from '../ir'
-import { curveExample, curveName, describeCount, findCountProblem, findCurveProblem } from '../language-functions'
+import { curveExample, curveName, describeCount, findCountProblem, findCurveProblem, type LanguageFunction } from '../language-functions'
 import { creators, languageNames, paramCreators } from '../language-names'
-import type { AnyCall, Call, MethodCall } from '../syntax'
+import type { AnyCall, Call, Expression, MethodCall } from '../syntax'
 import type { CodeChecker, Place } from './context'
+import type { CrossfadeChecker } from './crossfades'
 import { countRequired } from './declarations'
 import { failedCall, type FunctionChecker } from './functions'
 import { noParams } from './libs'
@@ -60,6 +61,7 @@ export function createCallChecker(
   { checkMethod }: MemoryArgumentChecker,
   { getSeed }: SeedTracker,
   { insertBody, findCaller }: FunctionChecker,
+  { checkCrossfade }: CrossfadeChecker,
   { checkValue, checkExpression }: CodeChecker,
 ) {
   /** A call that is used as a value. Null if there was an error. */
@@ -220,11 +222,17 @@ export function createCallChecker(
   }
 
   /** Null if there was an error. */
-  function checkLanguageFunctionCall(callee: LanguageFunctionValue, call: AnyCall): IrExpression | null {
+  function checkLanguageFunctionCall(callee: LanguageFunctionValue, call: AnyCall): Value | null {
     const { name, languageFunction } = callee
     const { args } = call
     const problem = findCountProblem(languageFunction.count, args.length)
     if (problem) reportCount(callee, call, problem.expected, problem.hint)
+    const { translate } = languageFunction
+    if (!translate) {
+      if (!problem) return checkCrossfade(args, memory, (time) => checkTiming(languageFunction, args, time))
+      args.forEach(checkValue)
+      return null
+    }
     const amounts = new Map<number, IrExpression>()
     const values = args.map((arg, i) => {
       if (name !== 'segments' || arg.kind !== 'call' || arg.name !== curveName) return checkExpression(arg)
@@ -237,13 +245,16 @@ export function createCallChecker(
     })
     if (problem || !values.every((value) => value !== null)) return null
     const { fixed } = languageFunction
-    const timing = fixed && values[fixed.index]!
-    if (timing && !isFixed(timing) && !isUndecided(timing)) {
-      const reason = 'so it cannot depend on inputs, params, zbufs, delays, timers, tables or "let" variables'
-      reportInCall('does not fit', `${fixed.name} has to be fixed once the patch starts, ${reason}`, args[fixed.index]!.span)
-      return null
-    }
-    return combinePassConstants(languageFunction.translate(values, shareValue, amounts, memory), ...values)
+    if (fixed && !checkTiming(languageFunction, args, values[fixed.index]!)) return null
+    return combinePassConstants(translate(values, shareValue, amounts, memory), ...values)
+  }
+
+  /** Whether the value of a function that has to be fixed is that. */
+  function checkTiming({ fixed }: LanguageFunction, args: readonly Expression[], timing: IrExpression): boolean {
+    if (isFixed(timing) || isUndecided(timing)) return true
+    const reason = 'so it cannot depend on inputs, params, zbufs, delays, timers, tables or "let" variables'
+    reportInCall('does not fit', `${fixed!.name} has to be fixed once the patch starts, ${reason}`, args[fixed!.index]!.span)
+    return false
   }
 
   /** What a call of a function with memory keeps, in the block where it stands, so that it stands still while that does not run. */

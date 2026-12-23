@@ -54,10 +54,17 @@ export const smoothThreshold = 1e-30
  * the result, or the distance is below `smoothThreshold`. A time of 0 or less follows at once.
  * NaN and infinities stay until `reset`, because nothing computed with them gives a number again.
  */
-export function translateSmooth(value: IrExpression, time: IrExpression, share: Share, { createState }: Memory): IrExpression {
-  // The fraction of the distance that is left after each sample, 0.01^(1 / time).
+export function translateSmooth(value: IrExpression, time: IrExpression, share: Share, memory: Memory): IrExpression {
+  return translateFollow(value, translateKeep(time, share), share, memory)
+}
+
+/** The fraction of the distance that `smooth` leaves after each sample, 0.01^(1 / time). */
+function translateKeep(time: IrExpression, share: Share): IrExpression {
   const exponent = combine('divide', createConstant(Math.log(smoothRemainder)), combine('max', time, createConstant(0)))
-  const keep = share(translateExp(exponent, share))
+  return share(translateExp(exponent, share))
+}
+
+function translateFollow(value: IrExpression, keep: IrExpression, share: Share, { createState }: Memory): IrExpression {
   const target = share(value)
   const current = createState(0)
   const isStarted = createState(0)
@@ -72,4 +79,25 @@ export function translateSmooth(value: IrExpression, time: IrExpression, share: 
   current.write(result)
   isStarted.write(createConstant(1))
   return result
+}
+
+/**
+ * How much of each signal `crossfade` gives: 1 for the one whose number is the position, and 0 for
+ * the others, each followed as with `smooth`. All go the same fraction of their way in each sample,
+ * so they add up to 1 at any time, apart from rounding. The position has to be shared.
+ */
+export function translateAmounts(position: IrExpression, count: number, time: IrExpression, share: Share, memory: Memory): IrExpression[] {
+  const keep = translateKeep(time, share)
+  return Array.from({ length: count }, (_, i) => translateFollow(combine('equal', position, createConstant(i)), keep, share, memory))
+}
+
+/**
+ * The sum of the signals times their amounts. One with an amount of 0 is left out, because an infinity
+ * or NaN times 0 would be NaN. What takes its place is -0, which changes nothing that it is added to,
+ * not even another -0. Added in pairs, so that the expression for many signals is not nested deeply.
+ */
+export function translateMix(signals: readonly IrExpression[], amounts: readonly IrExpression[]): IrExpression {
+  if (signals.length === 1) return choose(amounts[0]!, combine('multiply', signals[0]!, amounts[0]!), createConstant(-0))
+  const half = Math.ceil(signals.length / 2)
+  return combine('add', translateMix(signals.slice(0, half), amounts.slice(0, half)), translateMix(signals.slice(half), amounts.slice(half)))
 }

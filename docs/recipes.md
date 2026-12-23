@@ -478,7 +478,7 @@ out[0] = (clean + drive + echo) * 0.5;
 - [`smooth`](reference.md#smooth) fades from one place to the next within 20 ms. Without it, as in `in[0] * (target == 'clean')`, the input switches at once, which can click.
 - The router stands in front of the effects, so the echoes fade away on their own after the input has gone elsewhere.
 
-To do the opposite, and listen to one of several signals, [pick it by name](language.md#picking-by-name).
+To do the opposite, and listen to one of several signals, use the [selector](#selector).
 
 ### Router by number
 
@@ -513,7 +513,37 @@ out[0] = sum;
 - With [`{ step: 1 }`](language.md#steps), the param only has whole numbers. Between two of them, none of the comparisons would hold, and the input would go nowhere.
 - What a resonator has got rings on after the input has gone to another one. How they work is explained at the [bank of resonators](#bank-of-resonators).
 
-To do the opposite, and listen to one of several signals, [pick it by number](language.md#picking-by-number).
+To do the opposite, and listen to one of several signals, use the [selector](#selector) with a list.
+
+### Selector
+
+<!-- search: route, routing, switch, source, select, multiplexer, bus, effects, fade, crossfade, compare, listen, stereo -->
+
+Listens to one of three signals, which a menu chooses by name:
+
+```c
+const source = createParam({ choices: ['input', 'drive', 'echo'] });
+
+const time = msToSamples(300);
+const line = createDelay(time);
+const late = line.read(time);
+line.write((in[0] + in[1]) * 0.5 + late * 0.5);
+
+const signals = {
+  input: { left: in[0], right: in[1] },
+  drive: { left: tanh(in[0] * 8) * 0.3, right: tanh(in[1] * 8) * 0.3 },
+  echo: { left: in[0] + late * 0.5, right: in[1] - late * 0.5 },
+};
+
+const { left, right } = crossfade(signals, source, msToSamples(20));
+out[0] = left * 0.5;
+out[1] = right * 0.5;
+```
+
+- [`crossfade`](reference.md#crossfade) fades from one signal to the next within 20 ms. With `signals[source]` instead, it switches at once, which can click. A longer time makes a slow transition.
+- Each signal is an [object](language.md#picking-objects-and-lists) with both sides, which fade together. For a mono signal, each can be a number, as in `{ input: in[0], drive: tanh(in[0] * 8) * 0.3 }`.
+- All signals are computed all the time, so the echo goes on while it is not heard. When you come back to it, the last repeats are still there. With the [router](#router), only the chosen effect gets the input.
+- To choose with a number, such as a step of a sequence, put the signals into a list, and [pick by number](language.md#picking-by-number).
 
 ## Loops and sequences
 

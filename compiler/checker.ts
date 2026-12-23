@@ -5,6 +5,7 @@ import { createChannelChecker } from './checker/channels'
 import { createConditionChecker } from './checker/conditions'
 import type { CodeChecker, Place } from './checker/context'
 import { findDeclaredNames } from './checker/declarations'
+import { createCrossfadeChecker } from './checker/crossfades'
 import { createFunctionChecker } from './checker/functions'
 import { createGrowthChecker } from './checker/growth'
 import { createLibChecker, type FindLib } from './checker/libs'
@@ -117,8 +118,8 @@ function createChecker(program: Program, diagnostics: Diagnostic[], findLib: Fin
   const params = createParamChecker(reporter, tracker, objects, code)
   const growth = createGrowthChecker(current)
   const shapes = createShapeChecker(current, reporter, tracker, growth)
-  const selectors = createSelectorChecker(reporter, tracker, objects, params, shapes)
-  const lists = createListChecker(reporter, tracker, names, owners, selectors, code)
+  const selectors = createSelectorChecker(reporter, tracker, objects, params)
+  const lists = createListChecker(reporter, tracker, names, owners, selectors, shapes, code)
   const conditions = createConditionChecker(current, reporter, tracker, names, shapes, code)
   const stores = createStoreChecker(current, reporter, tracker, code)
   const storeLists = createStoreListChecker(current, reporter, tracker, stores, code)
@@ -128,7 +129,8 @@ function createChecker(program: Program, diagnostics: Diagnostic[], findLib: Fin
   const memoryArguments = createMemoryArgumentChecker(current, reporter, tracker, stores)
   const functions = createFunctionChecker(current, reporter, tracker, names, memoryArguments, growth, seeds, returns, branches, code)
   const loops = createLoopChecker(current, reporter, tracker, names, owners, growth, code)
-  const calls = createCallChecker(current, reporter, tracker, names, owners, objects, stores, memoryArguments, seeds, functions, code)
+  const crossfades = createCrossfadeChecker(current, tracker, lists, shapes, code)
+  const calls = createCallChecker(current, reporter, tracker, names, owners, objects, stores, memoryArguments, seeds, functions, crossfades, code)
   const tables = createTableChecker(current, reporter, tracker, objects, functions, calls, growth, code)
   const paramTables = createParamTableChecker(reporter, params, tables, code)
   const libs = createLibChecker(current, reporter, names, seeds, findLib, code)

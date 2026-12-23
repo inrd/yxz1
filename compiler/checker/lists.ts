@@ -7,7 +7,8 @@ import { describeKind, describePath, describeUse } from './messages'
 import type { NameChecker } from './names'
 import type { OwnerChecker } from './owners'
 import type { Reporter } from './reporter'
-import type { SelectorChecker } from './selectors'
+import type { Selector, SelectorChecker } from './selectors'
+import type { ShapeChecker } from './shapes'
 import type { ValueTracker } from './value-tracker'
 import { isComplete, type ListValue, type Store, type Value } from './values'
 
@@ -18,6 +19,8 @@ const storeCreators = new Map<string, Store['kind']>([
   ['createTable', 'table'],
 ])
 
+export type ListChecker = ReturnType<typeof createListChecker>
+
 /** Creates what checks lists and their items. */
 export function createListChecker(
   { report, reportMismatch }: Reporter,
@@ -25,6 +28,7 @@ export function createListChecker(
   { rejectMemory }: NameChecker,
   { checkPosition }: OwnerChecker,
   { selectMember, selectByNumber }: SelectorChecker,
+  { pickValue }: ShapeChecker,
   { checkValue }: CodeChecker,
 ) {
   function checkList({ items }: ListExpression): ListValue {
@@ -52,18 +56,25 @@ export function createListChecker(
   /** The item of what an expression gives, or the member if that is an object. Null if there was an error. */
   function checkItem(owner: Value | null, expression: Expression, index: Expression, span: Span): Value | null {
     const indexValue = checkValue(index)
-    if (!owner) return null
+    return owner && pickItem(owner, expression, index, indexValue, span, ({ picker, candidates }) => pickValue(picker, candidates))
+  }
+
+  /**
+   * Like `checkItem`, for an index that was checked already, and has the value null if it has an error.
+   * Which item it is can change while the patch plays, and `pick` gives the value then.
+   */
+  function pickItem(owner: Value, expression: Expression, index: Expression, indexValue: Value | null, span: Span, pick: Selector): Value | null {
     const [kind, indexKind] = [findKind(owner), indexValue && findKind(indexValue)]
     const unknown = findUnknown(owner)
     // Without the index, it could be a list or an object.
     if (kind === null && !indexValue) return null
     if (unknown && indexValue && (kind === null || kind === 'memory')) {
       // An unknown value with methods can still be an object.
-      if (indexKind === 'symbol') return selectMember(owner, expression, index, indexValue)
+      if (indexKind === 'symbol') return selectMember(owner, expression, index, indexValue, pick)
       // It can be a list or an object, and each call decides.
       if (indexKind === null && kind === null) return createUnknown()
     }
-    if (kind === 'object') return indexValue && selectMember(owner, expression, index, indexValue)
+    if (kind === 'object') return indexValue && selectMember(owner, expression, index, indexValue, pick)
     const path = describePath(expression)
     const subject = path === null ? 'This' : `"${path}"`
     if (kind !== 'list' && !(unknown && kind === null)) {
@@ -82,11 +93,11 @@ export function createListChecker(
     if (isUndecided(checkedIndex)) return createUnknown()
     const value = evaluateConstant(checkedIndex)
     // Of an unknown list, each call decides whether such an index can pick its items.
-    if (value === null) return owner.kind === 'list' ? selectByNumber(owner, expression, index, checkedIndex) : createUnknown()
+    if (value === null) return owner.kind === 'list' ? selectByNumber(owner, expression, index, checkedIndex, pick) : createUnknown()
     const position = checkPosition(owner.kind === 'list' ? owner.items.length : null, path, index, value)
     if (position === null) return null
     return owner.kind === 'list' ? owner.items[position]! : useItem(unknown!, position)
   }
 
-  return { checkList, checkItem }
+  return { checkList, checkItem, pickItem }
 }

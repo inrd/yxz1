@@ -285,9 +285,9 @@ After the input falls silent, feedback goes on with smaller and smaller values. 
 
 ### Functions with memory
 
-<!-- search: noise, smooth, random, glide, state -->
+<!-- search: noise, smooth, crossfade, random, glide, state -->
 
-Two built-in functions keep values from one sample to the next by themselves, as if they had a zbuf inside. [`smooth`](reference.md#smooth) follows a value gradually, which keeps a knob from crackling, and [`noise`](reference.md#noise) gives a new random number on every sample. Each call has memory of its own, so two calls give two different noises:
+A few built-in functions keep values from one sample to the next by themselves, as if they had a zbuf inside. [`smooth`](reference.md#smooth) follows a value gradually, which keeps a knob from crackling, and [`noise`](reference.md#noise) gives a new random number on every sample. [`crossfade`](reference.md#crossfade) fades between signals, which comes up [later](#picking-by-name). Each call has memory of its own, so two calls give two different noises:
 
 ```c
 // Noise with a level that changes without crackling, different on each side.
@@ -416,7 +416,7 @@ While `isOn` is 0, `phase` keeps its value, and the sound goes on from there whe
 
 <!-- search: if, else, zbuf, delay, timer, pause, freeze, hold, reset -->
 
-What is created in a branch belongs to it, also in the [functions](#memory-of-a-function) that it calls. While the branch does not run, a [zbuf](#zbufs) keeps its value, a [delay](#delays) does not move on, a [timer](#timers) does not count, a [table](#tables) keeps its items, and [`noise` and `smooth`](#functions-with-memory) stand still. They all go on where they stopped. The same goes for a function in the condition of an `else if`, which is only computed if no condition before it holds.
+What is created in a branch belongs to it, also in the [functions](#memory-of-a-function) that it calls. While the branch does not run, a [zbuf](#zbufs) keeps its value, a [delay](#delays) does not move on, a [timer](#timers) does not count, a [table](#tables) keeps its items, and [`noise`, `smooth` and `crossfade`](#functions-with-memory) stand still. They all go on where they stopped. The same goes for a function in the condition of an `else if`, which is only computed if no condition before it holds.
 
 What is created above the `if` goes on in every sample, whatever the branches do. They only decide what it is given:
 
@@ -826,7 +826,7 @@ out[0] = signals[source];
 
 - Every choice has to be a member of the object, or it is an error. The object can have other members too.
 - The members that the param picks from have to be numbers, or [objects or lists of the same shape](#picking-objects-and-lists).
-- It switches at once, as any param does, which can click. For a fade, give each signal a level that follows with [`smooth`](reference.md#smooth), as the [router](recipes.md#router) does.
+- It switches at once, as any param does, which can click. For a fade, write [`crossfade(signals, source, msToSamples(20))`](reference.md#crossfade) instead of `signals[source]`, as the [selector](recipes.md#selector) does.
 - All members are computed in every sample, whichever is picked, as with [`?` and `:`](#choosing-between-two-values). So a filter goes on running while it is not heard.
 
 A symbol can stand in the brackets too: `signals['low']` is the same as `signals.low`, for any kind of member. This way, an [option](#options) can name a value in a table of constants:
@@ -897,7 +897,7 @@ out[0] = waves[time.read()] * 0.2;
 - Fractions round down, so the index 1.9 reads the same item as 1. Nothing is blended.
 - Past the ends, it goes round: after the last item comes the first one again, and the index -1 reads the last one. This is why the waves above repeat, although `time` goes on counting. An index that is not a number, such as `0 / 0`, or that is infinite, reads the first item.
 - The items have to be numbers, or [objects or lists of the same shape](#picking-objects-and-lists).
-- As when [picking by name](#picking-by-name), it switches at once, which can click, and all items are computed in every sample.
+- As when [picking by name](#picking-by-name), it switches at once, which can click, and all items are computed in every sample. [`crossfade(waves, time.read(), msToSamples(5))`](reference.md#crossfade) picks the same items, but fades.
 
 To stop at the ends instead of going round, limit the index with [`clamp`](reference.md#clamp):
 
@@ -965,6 +965,7 @@ out[0] = tanh(in[0] * drive) * level;
 
 - All that can be picked needs the same shape: objects with the same members, in any order, or lists of the same length. They can contain other objects and lists, for which the same goes, so `BANKS[bank][slot].drive` works as well.
 - In the end, there have to be numbers. [Symbols](#symbols) and [functions](#functions-as-values) cannot be picked while the patch plays, also not inside of an object. For functions, [choose between the results](#choosing-between-functions) instead.
+- [`crossfade`](reference.md#crossfade) takes them too, and fades all of their numbers together.
 - What is picked is a value like any other, so it keeps its numbers even if the index changes further down.
 
 ## Loops

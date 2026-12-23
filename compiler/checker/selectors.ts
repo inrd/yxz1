@@ -4,10 +4,27 @@ import { describeItemCount, describeMembers, describePath, describeSubject, desc
 import { findMemberExpression, type ObjectChecker } from './objects'
 import type { ParamChecker } from './params'
 import type { Reporter } from './reporter'
-import type { Candidate, Picker, ShapeChecker } from './shapes'
+import type { Candidate, Picker } from './shapes'
 import { translateTableIndex } from './tables'
 import type { ValueTracker } from './value-tracker'
 import type { ChoiceValue, ListValue, ObjectValue, Value } from './values'
+
+/** Several values, and what tells which one of them is picked while the patch plays. */
+export interface Selection {
+  /** What picks at once. */
+  picker: Picker
+  /** At least one. */
+  candidates: readonly Candidate[]
+  /** What the choice depends on. If it is fixed, the same one is always picked. */
+  position: IrExpression
+  /** The number of the one that is picked, which can be used any number of times. */
+  getNumber: () => IrExpression
+  /** What the code of a selection from the results of functions would have for the values and the index, for messages. The call is as in `Picker`. */
+  getResultParts: (call: string, position: number) => { values: string; index: string }
+}
+
+/** Gives the value for a selection. Null if there was an error. */
+export type Selector = (selection: Selection) => Value | null
 
 export type SelectorChecker = ReturnType<typeof createSelectorChecker>
 
@@ -17,10 +34,9 @@ export function createSelectorChecker(
   { createUnknown, findUnknown, findKind, useMember, shareValue, describeActual }: ValueTracker,
   { findMember }: ObjectChecker,
   { findParam }: ParamChecker,
-  { pickValue }: ShapeChecker,
 ) {
   /** The member of an object, or of an unknown value that can be one, that an index stands for. Null if there was an error. */
-  function selectMember(owner: Value, expression: Expression, index: Expression, name: Value): Value | null {
+  function selectMember(owner: Value, expression: Expression, index: Expression, name: Value, pick: Selector): Value | null {
     const kind = findKind(name)
     if (kind !== null && kind !== 'symbol') {
       const object = findUnknown(owner) ? 'also used as an object' : 'an object'
@@ -28,7 +44,7 @@ export function createSelectorChecker(
       return null
     }
     const unknown = findUnknown(owner)
-    if (name.kind === 'choice') return selectByChoice(owner, expression, index, name)
+    if (name.kind === 'choice') return selectByChoice(owner, expression, index, name, pick)
     if (name.kind === 'symbol') return unknown ? useMember(unknown, name.name) : findMember(owner, expression, name.name, index.span)
     // Each call of the function decides which one it is.
     findUnknown(name)!.use = 'symbol'
@@ -37,7 +53,7 @@ export function createSelectorChecker(
   }
 
   /** Null if there was an error. */
-  function selectByChoice(owner: Value, expression: Expression, index: Expression, choice: ChoiceValue): Value | null {
+  function selectByChoice(owner: Value, expression: Expression, index: Expression, choice: ChoiceValue, pick: Selector): Value | null {
     const { choices, number } = choice
     const unknown = findUnknown(owner)
     if (!unknown && !checkChoices(owner as ObjectValue, expression, index, choice)) return null
@@ -51,17 +67,18 @@ export function createSelectorChecker(
         span: literal?.span ?? index.span,
       }
     })
+    const getResultParts: Selection['getResultParts'] = (call, i) => ({ values: `{ ${choices[i]}: ${call}, ... }`, index: describePath(index) ?? choice.name })
     const picker: Picker = {
       start: 'A param with choices can only pick',
-      getResultExample: (call, i) => `{ ${choices[i]}: ${call}, ... }[${describePath(index) ?? choice.name}]`,
+      getResultExample: (call, i) => getIndexExample(getResultParts(call, i)),
       // The param is always one of its choices, so the last one needs no comparison.
       pickNumber: (numbers) => numbers.reduceRight((others, member, i) => choose(combine('equal', number, createConstant(i)), member, others)),
     }
-    return pickValue(picker, candidates)
+    return pick({ picker, candidates, position: number, getNumber: () => number, getResultParts })
   }
 
   /** The item of a list that a number stands for which is not constant. Null if there was an error. */
-  function selectByNumber({ items }: ListValue, expression: Expression, index: Expression, number: IrExpression): Value | null {
+  function selectByNumber({ items }: ListValue, expression: Expression, index: Expression, number: IrExpression, pick: Selector): Value | null {
     if (!checkCount(items.length, expression, index, number)) return null
     const candidates = items.map((value, i): Candidate => {
       const literal = expression.kind === 'list' ? expression.items[i]! : null
@@ -76,12 +93,15 @@ export function createSelectorChecker(
     })
     // A param stays within its range, which fits.
     const position = findParam(number) ? number : shareValue(translateTableIndex({ length: createConstant(items.length), ends: 'wrap' }, number, shareValue))
+    const getResultParts: Selection['getResultParts'] = (call) => ({ values: `[${call}, ...]`, index: describePath(index) ?? 'i' })
     const picker: Picker = {
       start: 'An index that is not constant can only pick',
-      getResultExample: (call) => `[${call}, ...][${describePath(index) ?? 'i'}]`,
+      getResultExample: (call, i) => getIndexExample(getResultParts(call, i)),
       pickNumber: (numbers) => chooseItem(numbers, position),
     }
-    return pickValue(picker, candidates)
+    // Chosen like an item, so that it is always the number of the same one, also for NaN and beyond 2^53.
+    const getNumber = () => shareValue(chooseItem(items.map((_, i) => createConstant(i)), position))
+    return pick({ picker, candidates, position, getNumber, getResultParts })
   }
 
   /** Whether a list has items to pick from, as many as the range of a param needs that is used as the index. */
@@ -115,6 +135,10 @@ export function createSelectorChecker(
   }
 
   return { selectMember, selectByNumber }
+}
+
+function getIndexExample({ values, index }: ReturnType<Selection['getResultParts']>): string {
+  return `${values}[${index}]`
 }
 
 /**

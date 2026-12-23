@@ -815,6 +815,29 @@ out[0] = in[0] * smooth(gain, msToSamples(20));
 - A value that never changes, such as a constant, is the result as it is.
 - After a value of NaN or an infinity, the result is NaN until the patch starts over, which the [output protection](app.md#loud-output) needs anyway.
 
+### `crossfade`
+
+<!-- search: fade, switch, select, selector, source, route, routing, blend, mix, click, equal gain -->
+
+`crossfade(signals, source, time)`
+
+Picks one of several signals, with a fade. It takes an object with a param with choices, or a list with a number, and picks as `signals[source]` does [by name](language.md#picking-by-name) or [by number](language.md#picking-by-number), with the same rules for the index.
+
+```c
+const source = createParam({ choices: ['input', 'drive'] });
+const signals = { input: in[0], drive: tanh(in[0] * 8) * 0.3 };
+out[0] = crossfade(signals, source, msToSamples(20));
+```
+
+- Each signal has an amount, which is 1 for the one that is picked and 0 for the others, and follows as with [`smooth(..., time)`](#smooth). So after `time` samples, 99% of a fade is done. The result is the sum of the signals, each times its amount.
+- The amounts always add up to 1, also if the pick changes again during a fade. So similar signals keep their level, and a value such as a cutoff never goes past the ones that it fades between. The level of very different signals dips a little in the middle.
+- It starts at the picked signal, without a fade. After about 15 times `time`, a fade is over, and the result is exactly the picked signal.
+- `time` has to be [fixed](language.md#fixed-values). With 0 or less, it switches at once.
+- The signals can be [objects or lists of the same shape](language.md#picking-objects-and-lists), such as stereo signals. All of their numbers fade together.
+- A signal with an amount of 0 is left out, so one that is NaN or infinite only matters while it is picked, and until the fade away from it is over.
+- Each call has memory of its own, which works as that of [`smooth`](#smooth).
+- If the pick never changes, as with a [symbol](language.md#symbols) or a constant index, the result is the signal as it is, and there is no memory.
+
 ## Limits
 
 ### `min`

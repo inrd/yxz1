@@ -16,6 +16,7 @@ const sources: Record<string, (depth: number) => string> = {
   operators: (depth) => `out[0] = ${repeat('1 || 1 && 1 == 1 < 1 + 1 * (', '1', ')', depth)};`,
   calls: (depth) => `out[0] = ${repeat('max(1, ', '1', ')', depth)};`,
   segments: (depth) => `out[0] = ${repeat('segments(1, 1, 1, curve(1, ', '1', '))', depth)};`,
+  crossfades: (depth) => `out[0] = ${repeat('crossfade([1, ', '1', '], in[0], 1)', depth)};`,
   methods: (depth) => `out[0] = ${repeat('a.f(', '1', ')', depth)};`,
   objects: (depth) => `const a = ${repeat('{ a: ', '1', ' }', depth)};`,
   // These nest to the left, so that each level holds the one before.
