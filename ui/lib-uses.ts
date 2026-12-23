@@ -28,3 +28,25 @@ export function renameLibUses(code: string, newNames: ReadonlyMap<string, string
   }
   return renamed + code.slice(end)
 }
+
+/**
+ * Puts each lib behind those that it uses, and leaves the others in their order. Starts with some of
+ * the libs, or with all, and leaves out those that none of these need. In a circle, which is an error in
+ * all of its libs, one of them comes before what it uses.
+ */
+export function sortByUse<Lib extends { name: string; code: string }>(libs: readonly Lib[], start = libs): Lib[] {
+  const libsByName = new Map(libs.map((lib) => [lib.name, lib]))
+  const visited = new Set<Lib>()
+  const sorted: Lib[] = []
+  function visit(lib: Lib): void {
+    if (visited.has(lib)) return
+    visited.add(lib)
+    for (const { name } of findLibUses(lib.code)) {
+      const used = libsByName.get(name)
+      if (used) visit(used)
+    }
+    sorted.push(lib)
+  }
+  start.forEach(visit)
+  return sorted
+}

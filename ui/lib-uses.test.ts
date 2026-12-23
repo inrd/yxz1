@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { findLibUses, renameLibUses } from './lib-uses'
+import { findLibUses, renameLibUses, sortByUse } from './lib-uses'
 
 const newNames = new Map([
   ['A', 'A 2'],
@@ -41,4 +41,12 @@ test.each([
   '',
 ])('leaves %j as it is', (code) => {
   expect(renameLibUses(code, newNames)).toBe(code)
+})
+
+test('sorts libs behind those that they use, and leaves out what is not needed', () => {
+  const libs = Object.entries({ A: "useLib('C')", B: '', C: "useLib('B'); useLib('std_osc')", D: "useLib('A')" }).map(([name, code]) => ({ name, code }))
+  const getNames = (sorted: typeof libs) => sorted.map(({ name }) => name).join('')
+  expect(getNames(sortByUse(libs))).toBe('BCAD')
+  expect(getNames(sortByUse(libs, [libs[2]!]))).toBe('BC')
+  expect(getNames(sortByUse(libs, []))).toBe('')
 })
