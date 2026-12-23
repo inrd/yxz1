@@ -10,7 +10,8 @@
     "preview": "vite preview",
     "typecheck": "tsc",
     "test": "bun test",
-    "screenshot": "bun scripts/screenshot.ts"
+    "screenshot": "bun scripts/screenshot.ts",
+    "preversion": "bun run typecheck && bun run test && bun run build"
   },
   "dependencies": {
     "@codemirror/autocomplete": "^6.20.4",

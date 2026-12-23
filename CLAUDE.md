@@ -21,6 +21,7 @@ Chromium is the primary target.
 - `bun run typecheck`
 - `bun run test`
 - `bun run screenshot`: takes the screenshot in the readme, `screenshot.png`, with an installed Chrome or Chromium. Run it after a visible change to the UI, look at the result, and commit it with the change. Skip it if the change is not visible in it: the audio is on, so no two images are identical.
+- `bun pm version minor -m "Release %s"`: raises the version, commits it and tags the commit. The `preversion` script runs the checks and the build first, and stops it if one fails.
 
 ## Layout
 
