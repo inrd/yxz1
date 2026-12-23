@@ -1553,7 +1553,7 @@ out[1] = wet[1] * 0.5;
 
 A single input or output is a number, and several are a [list](#lists), so what one machine gives fits into the next. The number of inputs has to match. For a machine with two inputs, two signals go into brackets, as in `reverb([left, right])`.
 
-The params of a machine become params of the patch, with the name of the variable in front: `bass.pitch`, `bass.decay` and `wide.ms`.
+The params of a machine become params of the patch, with the name of the variable in front: `bass.pitch`, `bass.decay` and `wide.ms`. The page shows them in a [group for each machine](app.md#params-of-machines).
 
 ### Setting params
 

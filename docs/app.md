@@ -64,9 +64,11 @@ When the patch is compiled again, a param keeps its value if there was one with 
 
 ### Params of machines
 
-<!-- search: instance, start values, nested -->
+<!-- search: group, collapse, instance, start values, nested -->
 
-In a patch, a [machine](language.md#machines) starts with the values that are saved with it in the [Machines tab](#machines). From then on, the patch keeps its own values: turning a knob in the machine does not change the patch. Reset takes over what the machine has now.
+If a patch uses [machines](language.md#machines), the params that its code does not set stand in a group for each of them, below those of the patch itself. The title has the name of the variable and that of the machine, and opens and closes the group. A machine that another one uses has a group in the group of that one, as in `drums.kick`. All of them start closed. The ones that you open stay open while you change the code and after reloading the page, but only in this tab of the browser.
+
+A machine starts with the values that are saved with it in the [Machines tab](#machines). From then on, the patch keeps its own values: turning a knob in the machine does not change the patch. Reset takes over what the machine has now.
 
 - If the variable gets another name, it is a new machine for the patch, which starts with the saved values again.
 - The same goes for a single param that is new in the code of the machine, or that the patch does not set any more.
