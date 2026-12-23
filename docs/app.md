@@ -337,6 +337,8 @@ They count for all patches, machines and libs, and the browser remembers them wh
 
 Point at a name of the language in the code, or tap it, to see how it is written and what it is. This also works for what a [lib](language.md#libs) exports. For libs of your own, it shows the comment right above the function or constant.
 
+For a [machine](language.md#machines), point at its name in quotes, or at its variable where that is used. This shows how to call it, how many inputs and outputs it has, and the first sentence of the comment at the top of its code. A param in the braces of the call shows its range or choices, and the comment right above it in the machine.
+
 To open the entry of a name in the docs from the editor, press F1 with the cursor on it, or click it with Ctrl held (Cmd on a Mac). Shift+F1 leads to the index of all names, and to the field that filters them.
 
 ## Version

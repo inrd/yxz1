@@ -208,7 +208,8 @@ function describeInputs(count: number, path: string, given: number): string {
   return `takes ${count} input${count === 1 ? '' : 's'}, as in "${getInputExample(path, count)}", not ${given}`
 }
 
-function getInputExample(path: string, count: number, options = ''): string {
+/** How to call a machine with inputs. `options` is what follows them. */
+export function getInputExample(path: string, count: number, options = ''): string {
   // With many of them, the first ones are enough to show how it goes.
   const inputs = Array.from({ length: Math.min(count, 2) }, (_, i) => `in[${i}]`).join(', ')
   return `${path}(${count === 1 ? inputs : `[${inputs}${count > 2 ? ', ...' : ''}]`}${options})`

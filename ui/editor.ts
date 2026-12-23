@@ -158,7 +158,7 @@ export function createEditor(
     view.dispatch({ effects: settingsPart.reconfigure(settingsExtension) })
   }
 
-  const findNameIn = (code: string, offset: number) => findName(code, offset, docIndex.names, getSources().libs)
+  const findNameIn = (code: string, offset: number) => findName(code, offset, docIndex.names, getSources())
 
   // Outside of everything that clips what reaches beyond the editor.
   const tooltipParent = document.createElement('div')

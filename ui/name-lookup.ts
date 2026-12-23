@@ -1,11 +1,13 @@
 import type { Libs } from '../compiler/compile'
 import type { Span } from '../compiler/diagnostics'
-import { tokenize } from '../compiler/lexer'
-import { findPlace } from './cursor-place'
-import { findDeclarableMembers, findPath, findScopeAt } from './cursor-scope'
+import { tokenize, type Token } from '../compiler/lexer'
+import type { CodeSources } from './code-sources'
+import { findCallBraces, findPlace } from './cursor-place'
+import { findCalledMachine, findDeclarableMembers, findPath, findScopeAt } from './cursor-scope'
 import type { DocName } from './doc-index'
 import { findDocumentedName } from './doc-lookup'
 import { findExportComment, findExportEntry, listValidEntries } from './lib-exports'
+import { describeMachine, describeMachineParam, readMachine } from './machine-info'
 import { isMemberName } from './member-names'
 import type { Description } from './name-description'
 import { listArguments, listMembers, listVisibleNames, type VisibleName } from './visible-names'
@@ -16,11 +18,15 @@ export interface FoundName {
 }
 
 /**
- * Finds what describes the name at an offset of the code of a patch or a lib: a name of the language, or what
- * a lib exports. The entries are all names in the docs, which has none for the libs of the user.
+ * Finds what describes the name at an offset of the code of a patch, a machine or a lib: a name of the language,
+ * what a lib exports, a machine, or a param that its call sets. The entries are all names in the docs, which has
+ * none for machines and the libs of the user.
  * Null if there is nothing.
  */
-export function findName(code: string, offset: number, entries: readonly DocName[], libs: Libs): FoundName | null {
+export function findName(code: string, offset: number, entries: readonly DocName[], sources: CodeSources): FoundName | null {
+  const { libs } = sources
+  const machine = findMachine(code, offset, sources)
+  if (machine) return machine
   // First, because an export can be called like a method.
   const exported = findExport(code, offset, libs)
   if (exported) {
@@ -30,6 +36,36 @@ export function findName(code: string, offset: number, entries: readonly DocName
   const found = findDocumentedName(code, offset)
   const entry = found && entries.find(({ kind, name }) => kind !== 'export' && name === found.entry)
   return entry ? { entry, span: found.span } : null
+}
+
+/** Describes a machine where its name stands in quotes or its variable is used, or one of its params in the braces of its call. */
+function findMachine(code: string, offset: number, sources: CodeSources): FoundName | null {
+  const tokens = tokenize(code, [])
+  const index = tokens.findIndex(({ kind, span }) => (kind === 'name' || kind === 'symbol') && span.start <= offset && offset <= span.end)
+  const token = tokens[index]
+  if (!token) return null
+  const entry = describe(token, tokens.slice(0, index))
+  return entry && { entry, span: token.span }
+
+  function describe({ kind, text, span }: Token, before: readonly Token[]): Description | null {
+    if (kind === 'symbol') {
+      const [variable, equals, creator, opening] = before.slice(-4)
+      const isUse = variable?.kind === 'name' && equals?.text === '=' && creator?.text === 'useMachine' && opening?.text === '('
+      return isUse ? describeMachine(text.slice(1, -1), variable.text, sources) : null
+    }
+    const place = findPlace(before)
+    if (place === 'nothing' || place === 'declared member') return null
+    const scope = findScopeAt(before, span.start, sources.libs)
+    const braces = place === 'member' ? findCallBraces(before) : null
+    const called = braces && findCalledMachine(before, braces.callee, scope)
+    if (called !== null) {
+      const param = readMachine(called, sources)?.params.find(({ name }) => name === text)
+      return param ? describeMachineParam(param) : null
+    }
+    if (place !== 'after dot' && isMemberName(before.at(-1)?.text, code.slice(span.end))) return null
+    const machine = findCalledMachine(tokens, index, scope)
+    return machine === null ? null : describeMachine(machine, text, sources)
+  }
 }
 
 /** Describes an export by the code of its lib. */

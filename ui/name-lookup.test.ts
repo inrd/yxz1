@@ -1,8 +1,9 @@
 import { describe, expect, test } from 'bun:test'
 import { join } from 'node:path'
-import type { Libs } from '../compiler/compile'
+import type { Libs, Machines } from '../compiler/compile'
 import { standardLibs } from '../libs'
 import { renderMarkdown } from '../scripts/markdown'
+import { standardSources } from './code-sources'
 import { createDocIndex } from './doc-index'
 import { readExports } from './lib-exports'
 import { findName } from './name-lookup'
@@ -12,8 +13,8 @@ const readHeadings = async (page: string) =>
 const { names: entries } = createDocIndex(await readHeadings('reference'), await readHeadings('libs'), [])
 
 /** Finds what describes the name at the `|`. */
-function find(marked: string, libs: Libs = standardLibs) {
-  return findName(marked.replace('|', ''), marked.indexOf('|'), entries, libs)
+function find(marked: string, libs: Libs = standardLibs, machines: Machines = standardSources.machines) {
+  return findName(marked.replace('|', ''), marked.indexOf('|'), entries, { libs, machines })
 }
 
 const findId = (marked: string, libs?: Libs) => find(marked, libs)?.entry.id ?? null
@@ -190,5 +191,54 @@ export fn read(x) => x;`
     const broken = '// First.\nexport fn a(x) { return x * ; }\nexport const b = ;\n// Third.\nexport fn c(y) => y;\nexport fn d('
     expect(describeExport('a', broken)).toEqual(['a(x)', 'First.'])
     expect(describeExport('c', broken)).toEqual(['c(y)', 'Third.'])
+  })
+})
+
+describe('a machine', () => {
+  const kick = '// A deep kick. Best below 60 Hz.\n\n// Starts a hit.\nconst play = createButton();\nconst hz = createParam(30, 90, 50, { step: 5 });\nout[0] = play * hz;'
+  const echo = '// Repeats what comes in,\n// darker each time\nout[0] = in[0]; out[1] = in[1];'
+  const machines: Machines = new Map([...standardSources.machines, ['Kick', kick], ['Echo', echo], ['Plain', 'out[0] = in[0] * createParam;'], ['Pad', 'out[0] = 1;']])
+  const use = "const k = useMachine('Kick'); const e = useMachine('Echo');"
+  const describeAt = (marked: string) => {
+    const { entry } = find(marked, standardLibs, machines) ?? {}
+    return entry ? [...entry.usages, entry.description] : null
+  }
+  const aboutKick = ['k({ ... })', 'Kick, a machine with no inputs and 1 output. A deep kick.']
+  const aboutEcho = ['e([in[0], in[1]])', 'Echo, a machine with 2 inputs and 2 outputs. Repeats what comes in, darker each time']
+
+  test('is described by its call, its channels and the first sentence about it', () => {
+    expect(describeAt(`${use} out[0] = |k({ play: 1 });`)).toEqual(aboutKick)
+    expect(describeAt(`${use} out[0] = e|(1);`)).toEqual(aboutEcho)
+    expect(describeAt("const k = useMachine('Ki|ck');")).toEqual(aboutKick)
+    expect(describeAt("const k = useMachine(|'Kick'")).toEqual(aboutKick)
+    expect(describeAt(`${use} const o = { m: k }; out[0] = o.|m();`)).toEqual(['m({ ... })', aboutKick[1]!])
+    expect(find(`${use} out[0] = |k();`, standardLibs, machines)).toMatchObject({ entry: { id: null }, span: { start: 69, end: 70 } })
+    expect(describeAt("const drums = useMachine('|Beat');")).toEqual([
+      'drums({ ... })',
+      'Beat, a machine with no inputs and 1 output. Plays a loop of four bars on four FM drums: a kick, a snare, a metal and a blip.',
+    ])
+  })
+
+  test('of the user counts before a standard one', () => {
+    expect(describeAt("const p = useMachine('P|ad');")).toEqual(['p()', 'Pad, a machine with no inputs and 1 output.'])
+  })
+
+  test('is still described with an error, but not without a machine of that name', () => {
+    expect(describeAt("const p = useMachine('P|lain');")).toEqual(['p', 'Plain, a machine with errors.'])
+    expect(describeAt("const p = useMachine('No|ne');")).toBeNull()
+    expect(describeAt("const p = 'Ki|ck';")).toBeNull()
+  })
+
+  test('has params that are described in the braces of its call', () => {
+    expect(describeAt(`${use} out[0] = k({ pl|ay: 1 });`)).toEqual(['play', 'Button. Starts a hit.'])
+    expect(describeAt(`${use} out[0] = k({ play: 1, h|z: 50 });`)).toEqual(['hz', '30 to 90, step 5'])
+    expect(describeAt(`${use} out[0] = k({ un|known: 1 });`)).toBeNull()
+    expect(describeAt(`${use} const o = { h|z: 1 };`)).toBeNull()
+    expect(describeAt(`${use} out[0] = k({ play: m|ax(1, 2) });`)?.[0]).toStartWith('max(')
+  })
+
+  test('has nothing to do with a member that is called the same', () => {
+    expect(describeAt(`${use} const o = { |k: 1 };`)).toBeNull()
+    expect(describeAt(`${use} const o = { k: 1 }; out[0] = o.|k;`)).toBeNull()
   })
 })
