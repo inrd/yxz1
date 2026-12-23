@@ -97,6 +97,34 @@ test.each<{ beat: string; expected: number[] }>([
   expect(levels.flatMap((level, step) => (level > -25 ? [step] : []))).toEqual(expected)
 })
 
+test('the pad holds the notes of its chord', () => {
+  const { params, play } = prepare(machines.pad)
+  const settings = {
+    chordSec: 12, root: 45, scale: 'major', chords: 1, voicing: 'close', tops: 0, spread: 0.3, attack: 0.15, release: 0.2,
+    wave: 'fm', detune: 0, ratio: 1, depth: 0.3, brightness: 7, motion: 0.1,
+  }
+  const samples = play(applySettings(params, settings), 5).subarray(3 * 48000)
+  const notes = Array.from({ length: 24 }, (_, i) => 47 + i)
+  const levels = notes.map((note) => getNoteLevel(samples, note))
+  const loudest = Math.max(...levels)
+  // B minor with a seventh, the chord on the second note of A major, over its root an octave below.
+  expect(notes.filter((_, i) => levels[i]! > loudest - 20)).toEqual([47, 59, 62, 66, 69])
+})
+
+/** How loud a note is within the samples, in dB. */
+function getNoteLevel(samples: Float64Array, note: number): number {
+  const w = (2 * Math.PI * 440 * 2 ** ((note - 69) / 12)) / 48000
+  let re = 0
+  let im = 0
+  samples.forEach((sample, i) => {
+    // A window, so that loud notes do not leak into others.
+    const x = sample * (1 - Math.cos((2 * Math.PI * i) / samples.length))
+    re += x * Math.cos(w * i)
+    im += x * Math.sin(w * i)
+  })
+  return 20 * Math.log10(Math.hypot(re, im) / samples.length)
+}
+
 /** The note whose period fits best, from C2 to C6. */
 function findNote(samples: Float64Array): number {
   let best = { note: 0, difference: Infinity }

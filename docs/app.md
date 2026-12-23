@@ -86,18 +86,18 @@ When the patch is compiled again, each amount stays with its two names. A signal
 
 ## Test source
 
-<!-- search: input, signal, sine, saw, square, white noise, oscillator, arpeggio, beat, drums, rhythm, machine, melody, randomize, generative, random, level, frequency -->
+<!-- search: input, signal, sine, saw, square, white noise, oscillator, arpeggio, beat, drums, rhythm, pad, ambient, chords, drone, machine, melody, randomize, generative, random, level, frequency -->
 
 What feeds the [input](language.md#channels) of the patch: a generated signal, or an [audio file](#audio-files). The level goes for both.
 
-In the Synthesis tab, "Signal" chooses between an arpeggio, a beat, steady waves and white noise, and "Off" is silence. Each time the page is loaded, it starts with either the arpeggio or the beat, at random. They play on both channels alike. The level is that of the peaks, below full scale.
+In the Synthesis tab, "Signal" chooses between an arpeggio, a beat, a pad, steady waves and white noise, and "Off" is silence. Each time the page is loaded, it starts with the arpeggio, the beat or the pad, at random. They play on both channels alike. The level is that of the peaks, below full scale.
 
-The arpeggio and the beat are little machines that play by themselves: one plays melodies, and the other a loop of four bars on FM drums. The hits of the beat show what steady tones cannot, such as how a compressor, a delay or a reverb reacts. The machines have no frequency, but a button:
+The arpeggio, the beat and the pad are little machines that play by themselves. The arpeggio plays melodies, the beat a loop of four bars on FM drums, and the pad slow chords whose notes swell and fade. The hits of the beat show what steady tones cannot, such as how a compressor, a delay or a reverb reacts, while the pad suits what changes a sound slowly or adds to it, such as a filter, a chorus or a distortion. The machines have no frequency, but a button:
 
-- Randomize generates both another sound and another pattern, and fades over to them. The arpeggio gets other chords, notes and rests in another scale, and the beat other drums, hits and rolls at another tempo.
+- Randomize generates both another sound and another pattern, and fades over to them. The arpeggio gets other chords, notes and rests in another scale, the beat other drums, hits and rolls at another tempo, and the pad other chords in another scale.
 - The browser remembers the last result of each machine, so it is still the same one when you choose it after reloading the page. The results before it do not come back. A [link](#links) with a machine replaces its result too.
 - They have no echo or reverb, so any that you hear comes from your patch. A [recipe](recipes.md#arpeggio) has the same arpeggio as a patch to change, with an echo.
-- A machine plays on while you change the patch, and starts from its beginning when you choose it again, so that two versions of a patch can be compared with the same melody or beat.
+- A machine plays on while you change the patch, and starts from its beginning when you choose it again, so that two versions of a patch can be compared with the same melody, beat or chords.
 
 ### Audio files
 
@@ -182,7 +182,7 @@ The comments with the values can be edited, and lines among them that make no se
 
 "Copy link" in the menu of a patch copies an address that opens the app with this patch. The link contains the patch itself, so it works for anyone, and later changes to your patch do not change it. It has the same content as an exported [file](#files): the code, the values of the params, and what the patch needs of your own libs.
 
-The current [test source](#test-source) goes along, with its level and frequency, and an arpeggio or a beat with its sound and pattern. An audio file does not, because it is only on your computer. The page says so to whoever opens the link, and keeps the test source that was there.
+The current [test source](#test-source) goes along, with its level and frequency, and an arpeggio, a beat or a pad with its sound and pattern. An audio file does not, because it is only on your computer. The page says so to whoever opens the link, and keeps the test source that was there.
 
 - Following a link adds the patch to the list and opens it. It never replaces another one. If you already have a patch with the same code and the same values, that one is opened instead.
 - The sound starts once you [turn the audio on](#turning-the-audio-on).
@@ -194,10 +194,10 @@ Other pages can make such links too, as the address of the app with a `#` and th
 
 - `code` is the text of the patch, which can end with the values of its params as in a [file](#files).
 - `name` is the name of the patch. If it is taken, the patch gets a number after it.
-- `source` is the test source: `arpeggio`, `beat`, `sine`, `sawtooth`, `square`, `noise` or `off`. With `file`, the page says that an audio file is missing. Without this field, the test source stays as it is.
+- `source` is the test source: `arpeggio`, `beat`, `pad`, `sine`, `sawtooth`, `square`, `noise` or `off`. With `file`, the page says that an audio file is missing. Without this field, the test source stays as it is.
 - `level` is the level of the source in dB, from -60 to 0.
 - `frequency` is that of the sine, the saw and the square in Hz, from 20 to 20000. It becomes the nearest one that the knob has.
-- `seed` is the number that an arpeggio or a beat is generated from, a whole number from 0 to 4294967295.
+- `seed` is the number that an arpeggio, a beat or a pad is generated from, a whole number from 0 to 4294967295.
 - `length` is the length of `code` before it is encoded, as `length` of a string in JavaScript. With it in front of `code`, the page can tell when the end of the link is missing.
 
 ## Loud output

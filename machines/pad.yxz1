@@ -1,0 +1,103 @@
+// Holds four chords one after the other, again and again, with notes that swell and fade.
+// Randomize picks the values of all params, so each range only has what sounds good.
+// Without an echo or a reverb, which could be mistaken for what the patch behind it does.
+const { SCALES, stepToNote } = useLib('std_scales');
+
+// The notes
+const chordSec = createParam(5, 12, 8);
+const root = createParam(36, 47, 41, { step: 1 });
+const scale = createParam({ choices: ['major', 'minor', 'dorian', 'lydian', 'mixolydian', 'majorPentatonic', 'minorPentatonic'] });
+const chords = createParamTable(4, 0, 5, [0, 3, 5, 4], { step: 1 });
+const voicing = createParam({ choices: ['open', 'close', 'fourths', 'wide'] });
+// Moves the highest note of each chord, for a slow melody.
+const tops = createParamTable(4, 0, 2, [0, 1, 2, 1], { step: 1 });
+// How far apart the notes of a chord come in, and which part of the time they swell and fade.
+const spread = createParam(0.3, 0.8, 0.5);
+const attack = createParam(0.15, 0.4, 0.3);
+const release = createParam(0.2, 0.5, 0.4);
+
+// The sound
+const wave = createParam({ choices: ['saw', 'pulse', 'fm'] });
+const detune = createParam(0.04, 0.18, 0.1);
+const ratio = createParam(1, 4, 2, { step: 1 });
+const depth = createParam(0.3, 1.8, 0.9);
+const brightness = createParam(1.5, 7, 3, { mid: 3 });
+const resonance = createParam(0.6, 1.8, 0.9);
+const motionHz = createParam(0.04, 0.3, 0.1, { mid: 0.12 });
+const motion = createParam(0.1, 0.6, 0.3);
+
+// Steps of the scale above the note of the chord, from the lowest voice to the highest.
+const VOICINGS = {
+  open: [0, 4, 9, 11, 13],
+  close: [0, 7, 9, 11, 13],
+  fourths: [0, 4, 7, 10, 13],
+  wide: [0, 4, 9, 13, 15],
+};
+const LEVELS = [1, 0.8, 0.7, 0.6, 0.5];
+
+fn phasor(hz) {
+  const state = createZbuf();
+  state.write(fract(state.read() + hzToPhase(hz)));
+  return state.read();
+}
+
+// Rounds the jump of a saw, which would have aliasing.
+fn saw(phase, hz) {
+  const d = hzToPhase(hz);
+  const a = min(phase / d, 1) - 1;
+  const b = max((phase - 1) / d, -1) + 1;
+  return 2 * phase - 1 + a * a - b * b;
+}
+
+// "move" goes slowly from -1 to 1 and back.
+fn oscillator(hz, env, move) {
+  const phase = phasor(hz);
+  if (wave == 'saw') return saw(phase, hz);
+  if (wave == 'pulse') return saw(phase, hz) - saw(fract(phase + 0.5 + 0.5 * motion * move), hz);
+  return sin(2 * pi * phase + depth * env * (1 + motion * move) * sin(2 * pi * fract(phase * ratio)));
+}
+
+fn lowpass(x, hz, q) {
+  const a = createZbuf();
+  const b = createZbuf();
+  const w = hzToRadians(min(hz, samplerate * 0.4)) / 2;
+  const g = sin(w) / cos(w);
+  const band = (a.read() + g * (x - b.read())) / (1 + g * (g + 1 / q));
+  const low = b.read() + g * band;
+  a.write(2 * band - a.read());
+  b.write(2 * low - b.read());
+  return low;
+}
+
+// Counts the chords. Each voice is somewhat ahead of the one before, and changes its note while it is silent.
+const time = createZbuf();
+time.write(wrap(time.read() + 1 / secToSamples(chordSec), 0, chords.length));
+
+const sides = pow(2, detune / 24);
+let sum = 0;
+for (let i = 0; i < LEVELS.length; i++) {
+  const position = wrap(time.read() + spread * i / LEVELS.length + attack, 0, chords.length);
+  const chord = floor(position);
+  const t = position - chord;
+  const line = segments(t, 0, attack, 1, 1 - attack - release, 1, release, 0);
+  // Without corners, so that the swell is even.
+  const env = line * line * (3 - 2 * line);
+
+  const top = i == LEVELS.length - 1 ? tops.read(chord) : 0;
+  const hz = noteToHz(stepToNote(chords.read(chord) + VOICINGS[voicing][i] + top, { root, scale: SCALES[scale] }));
+  const move = sin(2 * pi * phasor(motionHz * (1 + 0.23 * i)));
+  // The second one is quieter, so that they never cancel each other out while a note lasts.
+  const x = oscillator(hz * sides, env, move) + 0.6 * oscillator(hz / sides, env, move);
+  const cutoff = hz * brightness * (0.4 + 0.6 * env) * pow(2, motion * move);
+  sum += lowpass(x, cutoff, resonance) * env * LEVELS[i] * (1 + 0.4 * motion * move);
+}
+
+// Makes all waves about equally loud.
+const GAINS = { saw: 0.12, pulse: 0.075, fm: 0.108 };
+const gain = GAINS[wave] / sqrt(max(resonance, 1));
+// The start fades in, because some notes are already there.
+const fadeIn = createZbuf();
+fadeIn.write(min(fadeIn.read() + 1 / msToSamples(400), 1));
+
+// The gain keeps the peaks below full scale, so this is only a safeguard, and does not color the sound.
+out[0] = clamp(sum * gain * fadeIn.read(), -1, 1);
