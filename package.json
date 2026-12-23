@@ -11,7 +11,9 @@
     "typecheck": "tsc",
     "test": "bun test",
     "screenshot": "bun scripts/screenshot.ts",
-    "preversion": "bun run typecheck && bun run test && bun run build"
+    "release": "bun pm version -m \"Release %s\"",
+    "preversion": "bun run typecheck && bun run test && bun run build",
+    "postversion": "git push --follow-tags"
   },
   "dependencies": {
     "@codemirror/autocomplete": "^6.20.4",
