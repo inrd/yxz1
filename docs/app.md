@@ -24,7 +24,7 @@ The Tempo knob at the top goes from 40 to 240 beats per minute. A patch that use
 - Play starts the beats from the beginning, or stops them where they are. The audio goes on either way, so an effect still works, while a sequencer that follows the beats stays at its step. The arpeggio, the beat and the pad start no more notes, and fade out. Play is on when the page is opened.
 - The beats go on while you change the patch, so that a new version of it continues at the same place in the bar.
 - While DSP is off, the beats stand still too, and go on from there.
-- The browser remembers the tempo when you reload the page. It belongs to the page and not to a patch, so opening another patch leaves it as it is.
+- The browser remembers the tempo when you reload the page. It belongs to the page and not to a patch, so opening another patch leaves it as it is. Only a [link](#links) can bring another one.
 
 ## Compiling
 
@@ -202,7 +202,7 @@ The comments with the values can be edited, and lines among them that make no se
 
 "Copy link" in the menu of a patch copies an address that opens the app with this patch. The link contains the patch itself, so it works for anyone, and later changes to your patch do not change it. It has the same content as an exported [file](#files): the code, the values of the params, and what the patch needs of your own libs.
 
-The current [test source](#test-source) goes along, with its level and frequency, and an arpeggio, a beat or a pad with its sound and pattern. An audio file does not, because it is only on your computer. The page says so to whoever opens the link, and keeps the test source that was there.
+The current [test source](#test-source) goes along, with its level and frequency, and an arpeggio, a beat or a pad with its sound and pattern. An audio file does not, because it is only on your computer. The page says so to whoever opens the link, and keeps the test source that was there. The current [tempo](#tempo) goes along too, but not whether Play is on.
 
 - Following a link adds the patch to the list and opens it. It never replaces another one. If you already have a patch with the same code and the same values, that one is opened instead.
 - The sound starts once you [turn the audio on](#turning-the-audio-on).
@@ -218,6 +218,7 @@ Other pages can make such links too, as the address of the app with a `#` and th
 - `level` is the level of the source in dB, from -60 to 0.
 - `frequency` is that of the sine, the saw and the square in Hz, from 20 to 20000. It becomes the nearest one that the knob has.
 - `seed` is the number that an arpeggio, a beat or a pad is generated from, a whole number from 0 to 4294967295.
+- `tempo` is the tempo in beats per minute, from 40 to 240. It becomes the nearest whole number in this range. Without this field, the tempo stays as it is.
 - `length` is the length of `code` before it is encoded, as `length` of a string in JavaScript. With it in front of `code`, the page can tell when the end of the link is missing.
 
 ## Loud output

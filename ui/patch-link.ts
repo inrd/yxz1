@@ -20,6 +20,8 @@ export interface PatchLink {
   content: PatchContent
   /** Null if the link does not say what feeds the patch. */
   source: LinkSource | null
+  /** In bpm, and not yet limited to what the page has. Undefined if the link does not say it. */
+  tempo?: number
 }
 
 /** Stands for an audio file, which a link cannot contain. */
@@ -39,12 +41,13 @@ const maxLength = 1_000_000
  * Links are out there for good, and `docs/app.md` tells others how to make them, so each one that could
  * be made so far has to keep its meaning.
  */
-export function formatPatchLink(page: string, name: string, content: PatchContent, source: LinkSource): string {
+export function formatPatchLink(page: string, name: string, content: PatchContent, source: LinkSource, tempo: number): string {
   const text = formatPatchText(content)
   const fields = new URLSearchParams({ name, source: source.name })
   for (const key of ['frequency', 'level', 'seed'] as const) {
     if (source[key] !== undefined) fields.set(key, String(source[key]))
   }
+  fields.set('tempo', String(tempo))
   fields.set('length', String(text.length))
   fields.set('code', text)
   return `${page.replace(/#.*$/s, '')}#${fields}`
@@ -80,7 +83,7 @@ export function parsePatchLink(hash: string): PatchLink | null {
     level: parseNumber(fields.get('level')),
     seed: parseSeed(fields.get('seed')) ?? undefined,
   }
-  return { name: fields.get('name') ?? '', content: parsePatchText(text), source }
+  return { name: fields.get('name') ?? '', content: parsePatchText(text), source, tempo: parseNumber(fields.get('tempo')) }
 }
 
 /** Whether two patches have the same code and the same values. */

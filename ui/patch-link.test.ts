@@ -10,23 +10,24 @@ const content = {
 const getHash = (link: string) => new URL(link).hash
 
 describe('a link', () => {
-  test('brings back the patch and its source', () => {
-    const link = formatPatchLink(page, 'Bass & <b>drum</b> #2', content, { name: 'sine', frequency: 440, level: -18 })
+  test('brings back the patch, its source and the tempo', () => {
+    const link = formatPatchLink(page, 'Bass & <b>drum</b> #2', content, { name: 'sine', frequency: 440, level: -18 }, 96)
     expect(link).toStartWith(`${page}#`)
     expect(parsePatchLink(getHash(link))).toEqual({
       name: 'Bass & <b>drum</b> #2',
       content,
       source: { name: 'sine', frequency: 440, level: -18, seed: undefined },
+      tempo: 96,
     })
   })
 
   test('brings back the number of a machine', () => {
-    const link = formatPatchLink(page, 'a', content, { name: 'arpeggio', level: 0, seed: 4294967295 })
+    const link = formatPatchLink(page, 'a', content, { name: 'arpeggio', level: 0, seed: 4294967295 }, 120)
     expect(parsePatchLink(getHash(link))!.source).toEqual({ name: 'arpeggio', frequency: undefined, level: 0, seed: 4294967295 })
   })
 
   test('takes the place of the hash that the page has', () => {
-    expect(formatPatchLink(`${page}?a=1#reference-sin`, 'a', content, { name: 'off' })).toStartWith(`${page}?a=1#name=a&`)
+    expect(formatPatchLink(`${page}?a=1#reference-sin`, 'a', content, { name: 'off' }, 120)).toStartWith(`${page}?a=1#name=a&`)
   })
 
   // The form in the docs. Links like these are out there, so this must not change.
@@ -42,6 +43,20 @@ describe('a link', () => {
       source: { name: 'noise', frequency: undefined, level: undefined, seed: undefined },
     })
   })
+
+  // What "Copy link" made before there was a tempo.
+  test('leaves the tempo open if it has none', () => {
+    const link = parsePatchLink('#name=Half&source=sine&frequency=440&level=-18&length=7&code=out%5B0%5D%3B')!
+    expect(link.content.code).toBe('out[0];')
+    expect(link.source).toMatchObject({ name: 'sine', frequency: 440, level: -18 })
+    expect(link.tempo).toBeUndefined()
+  })
+
+  test('can have a tempo without a source, and ignores one that is not a number', () => {
+    const parseTempo = (tempo: string) => parsePatchLink(`#tempo=${tempo}&code=`)!.tempo
+    expect(parsePatchLink('#tempo=90&code=')).toMatchObject({ source: null, tempo: 90 })
+    for (const tempo of ['', '+', 'fast', '120bpm', 'NaN', 'Infinity']) expect(parseTempo(tempo)).toBeUndefined()
+  })
 })
 
 test('leaves other hashes alone', () => {
@@ -49,7 +64,7 @@ test('leaves other hashes alone', () => {
 })
 
 test('finds out when any part of the end is missing', () => {
-  const hash = getHash(formatPatchLink(page, 'Bass', content, { name: 'sine', frequency: 440, level: -18 }))
+  const hash = getHash(formatPatchLink(page, 'Bass', content, { name: 'sine', frequency: 440, level: -18 }, 120))
   for (let end = '#name='.length; end < hash.length; end++) expect(() => parsePatchLink(hash.slice(0, end))).toThrow('incomplete')
 })
 

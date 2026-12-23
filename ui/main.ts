@@ -183,6 +183,7 @@ async function main(): Promise<void> {
     libs,
     getCurrentId: () => currentId,
     getSource,
+    getTempo: () => tempoSlider.valueAsNumber,
     onOpen: open,
     onChange(library) {
       if (library === libs) followLibs()
@@ -290,9 +291,10 @@ async function main(): Promise<void> {
     }
     if (!link) return false
     forgetLink()
-    const { name, content, source } = link
+    const { name, content, source, tempo } = link
     const patch = patches.list().find((patch) => isSameContent(patch, content)) ?? patches.create(name, content)
     if (source) setSource(source)
+    if (tempo !== undefined) moveSlider(tempoSlider, tempo)
     const opened = open(patches, patch.id)
     patchPanel.showCurrent()
     // The browser only allows audio after a click.

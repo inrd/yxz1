@@ -16,6 +16,8 @@ export interface PatchPanelOptions {
   getCurrentId: () => string
   /** The test source, for a link to a patch. */
   getSource: () => LinkSource
+  /** In bpm, for a link too. */
+  getTempo: () => number
   /** Called to put a patch or a lib into the editor. */
   onOpen: (library: PatchLibrary, id: string) => void
   /** Called after every other change to a library. */
@@ -42,7 +44,7 @@ export interface PatchPanel {
 /** Makes the panel with the lists of patches and libs work. */
 export function setUpPatchPanel(
   module: HTMLElement,
-  { patches, libs, getCurrentId, getSource, onOpen, onChange, onLastLibDeleted }: PatchPanelOptions,
+  { patches, libs, getCurrentId, getSource, getTempo, onOpen, onChange, onLastLibDeleted }: PatchPanelOptions,
 ): PatchPanel {
   const toggle = module.querySelector<HTMLButtonElement>('#patches-toggle')!
   const panel = module.querySelector<HTMLElement>('#patches')!
@@ -92,7 +94,7 @@ export function setUpPatchPanel(
   async function copyLink(patch: SavedPatch): Promise<void> {
     const { code, problem } = addLibs(patch)
     const source = getSource()
-    const link = formatPatchLink(location.href, patch.name, { code, params: patch.params }, source)
+    const link = formatPatchLink(location.href, patch.name, { code, params: patch.params }, source, getTempo())
     const lengthCheck = checkLinkLength(link)
     if (lengthCheck && !lengthCheck.canOpen) return patchPage.list.showMessage(lengthCheck.problem)
     try {
