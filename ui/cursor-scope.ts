@@ -3,7 +3,7 @@ import type { Token } from '../compiler/lexer'
 import { parse } from '../compiler/parser'
 import { completeTokens, splitMemberDeclaration } from './cursor-place'
 import { readExports } from './lib-exports'
-import { findMembers, findScope, type Scope, type VisibleName } from './visible-names'
+import { findMachineName, findMembers, findScope, type Scope, type VisibleName } from './visible-names'
 
 /** Finds the scope at an offset from the tokens before it, whatever is still open there. The libs are those that the code can use. */
 export function findScopeAt(tokens: readonly Token[], offset: number, libs: Libs): Scope {
@@ -27,6 +27,12 @@ export function findPath(tokens: readonly Token[]): { path: string[]; position: 
     position -= 2
   }
   return { path, position }
+}
+
+/** The name of the machine that the name at a position of the tokens stands for, also as the member of an object. Null if it is anything else. */
+export function findCalledMachine(tokens: readonly Token[], position: number, scope: Scope): string | null {
+  const found = findPath(tokens.slice(0, position))
+  return found && findMachineName(scope, [...found.path, tokens[position]!.text])
 }
 
 /**

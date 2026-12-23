@@ -7,11 +7,11 @@ import { tokenize, type Token } from '../compiler/lexer'
 import type { FunctionNode } from '../compiler/syntax'
 import { standardLibs } from '../libs'
 import { standardSources, type CodeSources } from './code-sources'
-import { findItemStart, findPlace, findQuotes, findTypedName, isExported, type Place } from './cursor-place'
-import { findDeclarableMembers, findPath, findScopeAt } from './cursor-scope'
+import { findCallBraces, findItemStart, findPlace, findQuotes, findTypedName, isExported, listObjectNames, type Place } from './cursor-place'
+import { findCalledMachine, findDeclarableMembers, findPath, findScopeAt } from './cursor-scope'
 import type { DocName } from './doc-index'
 import { findExportEntry, listValidEntries } from './lib-exports'
-import { isStandardMachine } from './machine-info'
+import { isStandardMachine, readMachine } from './machine-info'
 import {
   canFollowElse,
   findItem,
@@ -33,7 +33,7 @@ export interface Suggestion {
   name: string
   /** A few words about it, or the arguments of a function that the patch declares or that a lib exports. */
   detail: string
-  /** Its entry in the docs. Null for what the patch or a lib of the user declares, for libs and for machines. */
+  /** Its entry in the docs. Null for what the patch or a lib of the user declares, for libs, and for machines and their params. */
   entry: DocName | null
 }
 
@@ -78,6 +78,8 @@ export function findSuggestions(code: string, offset: number, entries: readonly 
   // What comes after cannot be used here anyway.
   const scope = findScopeAt(tokens, start, libs)
   const listFollowing = () => tokenize(code, []).filter(({ span }) => span.start >= offset)
+  const params = place === 'member' ? suggestMachineParams(tokens, listFollowing, scope, sources) : null
+  if (params) return { ...suggestions, isShort: true, items: params }
   const validEntries = listValidEntries(entries, libs)
   if (place === 'after dot') return { ...suggestions, items: suggestAfterDot(tokens, scope, validEntries) }
   if (place === 'declared member') {
@@ -106,6 +108,16 @@ function suggestSources(creator: string | undefined, { libs, machines }: CodeSou
   if (creator !== 'useMachine' || libName !== null) return null
   const describeMachine = (name: string, code: string) => (isStandardMachine(name, code) ? 'standard machine' : 'machine')
   return Array.from(machines, ([name, code]) => ({ name, detail: describeMachine(name, code), entry: null })).filter(({ name }) => name !== machineName)
+}
+
+/** The params that the call of a machine does not set yet, in its braces. Null anywhere else. */
+function suggestMachineParams(tokens: readonly Token[], listFollowing: () => Token[], scope: Scope, sources: CodeSources): Suggestion[] | null {
+  const braces = findCallBraces(tokens)
+  const machine = braces && findCalledMachine(tokens, braces.callee, scope)
+  if (!braces || machine === null) return null
+  const names = listObjectNames([...tokens, ...listFollowing()], braces.opening)
+  const params = readMachine(machine, sources)?.params ?? []
+  return params.filter(({ name }) => !names.includes(name)).map(({ name, values }) => ({ name, detail: values, entry: null }))
 }
 
 function suggestNames(place: Place, scope: Scope, entries: readonly DocName[], isLib: boolean, isExported: boolean): Suggestion[] {

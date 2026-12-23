@@ -548,6 +548,8 @@ out[0] = play * hz * steps * levels.read(0) * routes.mix({ a: 1 }).b * beat() + 
   const list = (marked: string, all: Machines = machines, name?: string) =>
     find(marked, false, standardLibs, all, name)?.items.map(({ name, detail }) => `${name}: ${detail}`) ?? null
   const use = "const kick = useMachine('Drum'); const echo = useMachine('Dub Echo');"
+  const allOfDrum = ['play: button', 'hz: 40 to 80.3', 'steps: 0 to 12, step 1', "wave: 'sine', 'saw'"]
+  const allOfEcho = ['feedback: 0 to 0.9', 'mix: 0 to 1']
 
   test('is suggested by its name in the quotes', () => {
     const all = ['Arpeggio: standard machine', 'Beat: standard machine', 'Pad: standard machine', 'Drum: machine', 'Dub Echo: machine', 'Broken: machine']
@@ -574,6 +576,41 @@ out[0] = play * hz * steps * levels.read(0) * routes.mix({ a: 1 }).b * beat() + 
     expect(listOwn(`${use} if (tempo > 1) { out[0] = |`)).toEqual(['kick: machine', 'echo: machine'])
     expect(listOwn(`${use} fn f(x) { return |`)).toEqual(['x: argument'])
     expect(listOwn(`${use} for (let i = 0; i < 2; i++) { out[i] = |`)).toEqual(['i: counter'])
+  })
+
+  test('suggests what its call can set, right away', () => {
+    expect(list(`${use} out[0] = kick({ | });`)).toEqual(allOfDrum)
+    expect(list(`${use} out[0] = kick({|`)).toEqual(allOfDrum)
+    expect(list(`${use} out[0] = echo(in[0], { | });`)).toEqual(allOfEcho)
+    expect(list(`${use} out[0] = echo(kick({ play: 1 }), { | });`)).toEqual(allOfEcho)
+    expect(list(`${use} out[0] = echo(kick({ | }), { mix: 1 });`)).toEqual(allOfDrum)
+    expect(list(`${use} if (tempo > 1) { out[0] = kick({ | }); }`)).toEqual(allOfDrum)
+    expect(list(`${use} const k = kick; const o = { k }; out[0] = o.k({ | });`)).toEqual(allOfDrum)
+    expect(find(`${use} out[0] = kick({ | });`)).toMatchObject({ isShort: true, suffix: '' })
+  })
+
+  test('leaves out what the call sets already, before and after the cursor', () => {
+    expect(list(`${use} out[0] = kick({ hz: max(1, tempo), |, wave: 'saw' });`)).toEqual(['play: button', 'steps: 0 to 12, step 1'])
+    expect(list(`${use} const mix = 1; out[0] = echo(in[0], { mix, f| });`)).toEqual(['feedback: 0 to 0.9'])
+    expect(list(`${use} const steps = 1; out[0] = kick({ hz: { steps }, | });`)).toEqual(['play: button', 'steps: 0 to 12, step 1', "wave: 'sine', 'saw'"])
+    // What belongs to other code.
+    expect(list(`${use} out[0] = kick({ |;\nconst o = { hz: 1, play: 2 };`)).toEqual(allOfDrum)
+  })
+
+  test('suggests names of the patch for the values', () => {
+    expect(listNames(`${use} const hit = 1; out[0] = kick({ play: | });`)).toEqual(expect.arrayContaining(['hit', 'sin']))
+    expect(listNames(`${use} const hit = 1; out[0] = kick({ play: | });`)).not.toContain('hz')
+    expect(listNames(`${use} fn f(o) => 1; const hit = 1; out[0] = f({ | });`)).toContain('hit')
+  })
+
+  test('without a known param, suggests none', () => {
+    for (const name of ['Unknown', 'Broken']) expect(list(`const a = 1; const m = useMachine('${name}'); out[0] = m({ | });`)).toEqual([])
+  })
+
+  test('follows the changes of its code', () => {
+    const listOf = (code: string) => list("const m = useMachine('M'); out[0] = m({ | });", new Map([['M', code]]))
+    expect(listOf('const a = createParam(0, 1, 0); out[0] = a;')).toEqual(['a: 0 to 1'])
+    expect(listOf('const b = createParam(-1, 1, 0); out[0] = b;')).toEqual(['b: -1 to 1'])
   })
 })
 

@@ -117,6 +117,36 @@ export function findPlace(tokens: readonly Token[]): Place {
   return enclosure === 'levels' && (previous!.text === '(' || previous!.text === ',') ? 'level' : 'value'
 }
 
+/**
+ * Where the name of a function or a machine stands whose call gets the braces of an object that the tokens end in,
+ * and where these open. Null if they do not end in an object, or in one that belongs to anything else.
+ */
+export function findCallBraces(tokens: readonly Token[]): { callee: number; opening: number } | null {
+  const { opened } = findOpened(tokens)
+  const [call, braces] = opened.slice(-2)
+  if (call?.enclosure !== 'parentheses' || braces?.enclosure !== 'object') return null
+  const { position } = braces
+  const isArgument = position === call.position + 1 || tokens[position - 1]!.text === ','
+  const callee = call.position - 1
+  return isArgument && tokens[callee]?.kind === 'name' ? { callee, opening: position } : null
+}
+
+/** The names of the members of an object, from the position of its opening brace on. Also of one that is not closed. */
+export function listObjectNames(tokens: readonly Token[], opening: number): string[] {
+  const names: string[] = []
+  let depth = 0
+  for (const [i, { kind, text }] of tokens.entries()) {
+    if (i < opening) continue
+    if (kind === 'name' && depth === 1 && [',', '{'].includes(tokens[i - 1]!.text)) names.push(text)
+    if (kind !== 'punctuator') continue
+    if ('([{'.includes(text)) depth++
+    if (')]}'.includes(text)) depth--
+    // Behind a semicolon, there is other code.
+    if (depth === 0 || text === ';') break
+  }
+  return names
+}
+
 /** Whether the tokens end like "const { name } =". */
 function isMemberDeclaration(tokens: readonly Token[]): boolean {
   return tokens.at(-2)?.text === '}' && isDeclarationKeyword(tokens[tokens.findLastIndex(({ text }) => text === '{') - 1])

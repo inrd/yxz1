@@ -124,11 +124,22 @@ export function findItem({ kind, value }: VisibleName): { kind: StoreKind; value
 }
 
 /** The members that a path like `object.member` has. Empty if it is no object, or if that cannot be told. */
-export function listMembers(scope: Scope, [first, ...path]: readonly string[]): VisibleName[] {
-  let owner = listVisibleNames(scope).find(({ name }) => name === first)
-  for (const name of path) owner = owner?.value ? findMembers(owner.value, owner.scope)?.get(name) : undefined
+export function listMembers(scope: Scope, path: readonly string[]): VisibleName[] {
+  const owner = findByPath(scope, path)
   const members = owner?.value && findMembers(owner.value, owner.scope)
   return members ? Array.from(members.values()) : []
+}
+
+/** The name of the machine that a path like `name` or `object.member` stands for. Null if it is anything else. */
+export function findMachineName(scope: Scope, path: readonly string[]): string | null {
+  const found = findByPath(scope, path)
+  return found?.value && found.scope ? findUsed('useMachine', found.value, found.scope) : null
+}
+
+function findByPath(scope: Scope, [first, ...path]: readonly string[]): VisibleName | undefined {
+  let found = listVisibleNames(scope).find(({ name }) => name === first)
+  for (const name of path) found = found?.value ? findMembers(found.value, found.scope)?.get(name) : undefined
+  return found
 }
 
 /**
@@ -140,7 +151,7 @@ export function findMembers(value: Expression | FunctionNode, scope: Scope | nul
     return new Map(value.members.map(({ name, value }) => [name, { name, kind: findKind(value, 'const'), value, scope, lib: null }]))
   }
   if (!scope) return null
-  const lib = findLib(value, scope)
+  const lib = findUsed('useLib', value, scope)
   if (lib !== null) return new Map(scope.findExports(lib).map((name) => [name.name, name]))
   if (value.kind !== 'call') return null
   const callee = listVisibleNames(scope).find(({ name }) => name === value.name)?.value
@@ -149,8 +160,8 @@ export function findMembers(value: Expression | FunctionNode, scope: Scope | nul
   return last?.kind === 'return' && last.value?.kind === 'object' ? findMembers(last.value, null) : null
 }
 
-/** The name of the lib that a value stands for, as in "useLib('Name')" or a variable with that. Null if it is anything else. */
-function findLib(value: Expression | FunctionNode, scope: Scope): string | null {
+/** The name of the lib or the machine that a value stands for, as in "useLib('Name')" or a variable with that. Null if it is anything else. */
+function findUsed(creator: 'useLib' | 'useMachine', value: Expression | FunctionNode, scope: Scope): string | null {
   // Code with errors can have variables that stand for each other.
   const seen = new Set<Expression | FunctionNode>()
   while (value.kind === 'reference' && !value.index && !seen.has(value)) {
@@ -161,8 +172,8 @@ function findLib(value: Expression | FunctionNode, scope: Scope): string | null 
     value = variable.value
     scope = variable.scope
   }
-  const lib = value.kind === 'call' && value.name === 'useLib' ? value.args[0] : undefined
-  return lib?.kind === 'symbol' ? lib.name : null
+  const title = value.kind === 'call' && value.name === creator ? value.args[0] : undefined
+  return title?.kind === 'symbol' ? title.name : null
 }
 
 /** The arguments of a function as they are written, without the defaults of options. Null for anything else. */
