@@ -1,4 +1,4 @@
-/** The patch that the editor starts with. */
+/** The patch that the first visit starts with. Those that are added later start empty. */
 export const initialCode = `const cutoff = createParam(20, 20000, 1000);
 const z = createZbuf();
 

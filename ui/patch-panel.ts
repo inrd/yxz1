@@ -1,5 +1,5 @@
 import type { Libs } from '../compiler/compile'
-import { initialCode, initialLibCode } from './initial-code'
+import { initialLibCode } from './initial-code'
 import { inlineLibs } from './inline-libs'
 import { exportAll, exportPatch, importFile, type PatchFile } from './patch-files'
 import { addImport, describeImport, describeSkipped, type Added } from './patch-import'
@@ -47,7 +47,7 @@ export function setUpPatchPanel(
   const importInput = panel.querySelector<HTMLInputElement>('#import-files')!
   const exportAllButton = panel.querySelector<HTMLButtonElement>('#export-all')!
   const patchPage = createPage(patches, 'patch', {
-    initialCode,
+    initialCode: '',
     onExport: exportWithLibs,
   })
   const libPage = createPage(libs, 'lib', {

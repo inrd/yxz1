@@ -55,7 +55,7 @@ When the patch is compiled again, each slider keeps its value like any other par
 The browser keeps every patch under a name, with its code and the values of its [params](#knobs-and-menus). What a patch has recorded into a [table](language.md#tables) is not saved. It saves each change at once, so there is no button for it. The name of the current patch stands above the code, and the Patches button next to it shows or hides the list of all of them.
 
 - Click a patch to open it. It is compiled at once, even if "Compile while typing" is off, and its params take the values that were saved with it, or else their defaults.
-- New adds a patch with a short example, and opens it.
+- New adds an empty patch, and opens it. To start from a patch that is there, choose Duplicate in its menu instead.
 - "Open as new patch" above the code of a [recipe](recipes.md) adds that recipe under its title, and opens it. The patch that was open before is still in the list.
 - The menu next to each name renames, duplicates, exports or deletes the patch. After deleting one, Undo brings it back as long as the button is shown.
 - No two patches can have the same name, even if upper and lower case differ. What gets a taken name, such as a copy, gets a number after it.
