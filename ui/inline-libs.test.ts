@@ -440,7 +440,6 @@ test.each<[string, Contents, string]>([
   ["const l = useLib('L'); out[0] = l.a;", { L: "const { b } = useLib('M'); export const a = b * 2;", M: 'export const b = ;' }, 'the lib "M" has an error'],
   ["const l = useLib('L'); out[0] = l.a;", { L: "const m = useLib('M'); export const a = 1;", M: "const l = useLib('L'); export const b = 1;" }, 'the lib "M" has an error'],
   ["const l = useLib('L'); out[0] = l.b;", { L: 'const b = 1; export const a = 1;' }, 'the patch has an error'],
-  ["const m = useMachine('M'); const { a } = useLib('L'); out[0] = m() * a;", { L: 'export const a = 1;' }, 'the patch uses machines of your own'],
 ])('leaves %j as it is, and tells why', (code, libs, problem) => {
   expect(inlineLibs(code, new Map(Object.entries(libs)), standardLibs)).toEqual({ code, problem })
 })

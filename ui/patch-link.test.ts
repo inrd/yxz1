@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import type { ParamValue } from './param-values'
+import { noSources } from './patch-files'
 import { checkLinkLength, formatPatchLink, isSameContent, parsePatchLink } from './patch-link'
 
 const page = 'https://example.com/app/'
@@ -16,9 +17,16 @@ describe('a link', () => {
     expect(parsePatchLink(getHash(link))).toEqual({
       name: 'Bass & <b>drum</b> #2',
       content,
+      sources: noSources,
       source: { name: 'sine', frequency: 440, level: -18, seed: undefined },
       tempo: 96,
     })
+  })
+
+  test('brings back the machines and libs that go along', () => {
+    const sources = { machines: [{ name: 'Drum & bass', code: 'out[0] = 1;', params: new Map([['x', 1]]) }], libs: [{ name: 'L', code: 'export const A = 1;' }] }
+    const link = formatPatchLink(page, 'a', content, { name: 'off' }, 120, sources)
+    expect(parsePatchLink(getHash(link))).toMatchObject({ content, sources })
   })
 
   test('brings back the number of a machine', () => {
@@ -35,11 +43,13 @@ describe('a link', () => {
     expect(parsePatchLink(`#code=${encodeURIComponent('out[0] = 1 + 1;')}`)).toEqual({
       name: '',
       content: { code: 'out[0] = 1 + 1;', params: new Map() },
+      sources: noSources,
       source: null,
     })
     expect(parsePatchLink('#name=A+b&source=noise&level=x&seed=-1&code=')).toEqual({
       name: 'A b',
       content: { code: '', params: new Map() },
+      sources: noSources,
       source: { name: 'noise', frequency: undefined, level: undefined, seed: undefined },
     })
   })

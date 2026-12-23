@@ -1,5 +1,5 @@
 import { parseSeed } from '../machines/pick-params'
-import { formatPatchText, parsePatchText } from './patch-files'
+import { formatPatchFile, formatPatchText, noSources, parsePatchFile, type FileSources } from './patch-files'
 import type { PatchContent } from './patch-library'
 
 /** The test source in a link. What is not there stays as it is on the page that opens the link. */
@@ -18,6 +18,8 @@ export interface PatchLink {
   /** As it is in the link. The library makes it a possible one. */
   name: string
   content: PatchContent
+  /** The machines and libs that the patch needs, by the names that it uses. */
+  sources: FileSources
   /** Null if the link does not say what feeds the patch. */
   source: LinkSource | null
   /** In bpm, and not yet limited to what the page has. Undefined if the link does not say it. */
@@ -41,8 +43,8 @@ const maxLength = 1_000_000
  * Links are out there for good, and `docs/app.md` tells others how to make them, so each one that could
  * be made so far has to keep its meaning.
  */
-export function formatPatchLink(page: string, name: string, content: PatchContent, source: LinkSource, tempo: number): string {
-  const text = formatPatchText(content)
+export function formatPatchLink(page: string, name: string, content: PatchContent, source: LinkSource, tempo: number, sources = noSources): string {
+  const text = formatPatchFile(content, sources)
   const fields = new URLSearchParams({ name, source: source.name })
   for (const key of ['frequency', 'level', 'seed'] as const) {
     if (source[key] !== undefined) fields.set(key, String(source[key]))
@@ -83,7 +85,7 @@ export function parsePatchLink(hash: string): PatchLink | null {
     level: parseNumber(fields.get('level')),
     seed: parseSeed(fields.get('seed')) ?? undefined,
   }
-  return { name: fields.get('name') ?? '', content: parsePatchText(text), source, tempo: parseNumber(fields.get('tempo')) }
+  return { name: fields.get('name') ?? '', ...parsePatchFile(text), source, tempo: parseNumber(fields.get('tempo')) }
 }
 
 /** Whether two patches have the same code and the same values. */

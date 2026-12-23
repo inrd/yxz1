@@ -1,11 +1,9 @@
-import type { Machines } from '../compiler/compile'
 import { initialLibCode, initialMachineCode, newPatchCode } from './initial-code'
-import { inlineLibs } from './inline-libs'
-import { findMachineUses } from './lib-uses'
+import { bundlePatch } from './patch-bundle'
 import { exportAll, exportPatch, importFile, type PatchFile } from './patch-files'
 import { addImport, describeImport, describeSkipped, type Added } from './patch-import'
 import type { ParamValuesByName } from './param-values'
-import type { PatchContent, PatchLibrary, SavedPatch } from './patch-library'
+import type { PatchLibrary, SavedPatch } from './patch-library'
 import { checkLinkLength, fileSource, formatPatchLink, type LinkSource } from './patch-link'
 import { setUpPatchList, type PatchList, type PatchListOptions } from './patch-list'
 import { load, save } from './storage'
@@ -61,7 +59,7 @@ export function setUpPatchPanel(
   const standardMenu = module.querySelector<HTMLElement>('#standard-menu')!
   const patchPage = createPage(patches, 'patch', {
     initialCode: newPatchCode,
-    onExport: exportWithLibs,
+    onExport: exportSingle,
     onCopyLink: (patch) => void copyLink(patch),
     onMove: (id) => move(id, patchPage, machinePage),
   })
@@ -111,34 +109,16 @@ export function setUpPatchPanel(
     page.list.showMessage(`Moved "${name}" to the ${to.library.kind.plural}${moved.name === name ? '' : ` as "${moved.name}"`}`)
   }
 
-  /** The standard libs and machines are everywhere, so only the user's own have to go along with a patch. */
-  const addLibs = ({ code }: PatchContent) => inlineLibs(code, getCodeByName(libs.list()), getCodeByName(libs.standard), getStandardMachines())
-
-  /** The standard machines, without those that one of the user with the same name counts instead of. */
-  function getStandardMachines(): Machines {
-    const own = getCodeByName(machines.list())
-    return getCodeByName(machines.standard.filter(({ name }) => !own.has(name)))
-  }
-
-  /** Whether a patch uses machines of the user. A file or a link does not have them yet. */
-  function usesOwnMachines({ code }: PatchContent): boolean {
-    const own = getCodeByName(machines.list())
-    return findMachineUses(code).some(({ name }) => own.has(name))
-  }
-
-  function exportWithLibs(patch: SavedPatch): void {
-    const { code, problem } = addLibs(patch)
-    downloadFile(exportPatch({ ...patch, code }), 'text/plain')
-    const sentences: string[] = []
-    if (problem) sentences.push(`Exported without the libs, because ${problem}`)
-    if (usesOwnMachines(patch)) sentences.push('The file does not contain the machines that the patch uses')
-    if (sentences.length > 0) patchPage.list.showMessage(sentences.join('. '))
+  function exportSingle(patch: SavedPatch): void {
+    const { content, sources, problem } = bundlePatch(patch, machines, libs)
+    downloadFile(exportPatch({ ...patch, ...content }, sources), 'text/plain')
+    if (problem) patchPage.list.showMessage(`Exported "${patch.name}". ${problem}`)
   }
 
   async function copyLink(patch: SavedPatch): Promise<void> {
-    const { code, problem } = addLibs(patch)
+    const { content, sources, problem } = bundlePatch(patch, machines, libs)
     const source = getSource()
-    const link = formatPatchLink(location.href, patch.name, { code, params: patch.params }, source, getTempo())
+    const link = formatPatchLink(location.href, patch.name, content, source, getTempo(), sources)
     const lengthCheck = checkLinkLength(link)
     if (lengthCheck && !lengthCheck.canOpen) return patchPage.list.showMessage(lengthCheck.problem)
     try {
@@ -147,8 +127,7 @@ export function setUpPatchPanel(
       return patchPage.list.showMessage('The browser did not allow the page to copy the link')
     }
     const sentences = [`Copied a link to "${patch.name}"`]
-    if (problem) sentences.push(`It is without the libs, because ${problem}`)
-    if (usesOwnMachines(patch)) sentences.push('It does not contain the machines that the patch uses')
+    if (problem) sentences.push(problem)
     if (source.name === fileSource) sentences.push('The audio file is not part of it')
     if (lengthCheck) sentences.push(lengthCheck.problem)
     patchPage.list.showMessage(sentences.join('. '))
@@ -240,10 +219,6 @@ export function setUpPatchPanel(
       patchPage.list.openNew(name, code)
     },
   }
-}
-
-function getCodeByName(patches: readonly SavedPatch[]): ReadonlyMap<string, string> {
-  return new Map(patches.map(({ name, code }) => [name, code]))
 }
 
 function downloadFile({ name, text }: PatchFile, type: string): void {

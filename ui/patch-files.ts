@@ -22,6 +22,8 @@ export interface FileSources {
   libs: readonly ImportedLib[]
 }
 
+export const noSources: FileSources = { machines: [], libs: [] }
+
 export interface Import extends FileSources {
   patches: ImportedPatch[]
   /** How many more of each the file has that make no sense. */
@@ -42,6 +44,9 @@ const headerPattern = /^[ \t]*\/\/[ \t]*param values:?[ \t]*$/i
 /** A number, a choice in quotes, or a list of numbers in brackets, as the language writes them. The amounts of a matrix stand in braces. The name of a param of a machine has those of the instances in front, as in "kick.decay". */
 const valuePattern = /^\s*\/\/\s*([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)\s*[=:]\s*(?:'([^']*)'|"([^"]*)"|\[([^\]]*)\]|\{([^}]*)\}|([^\s'";[\]{}]+))\s*;?\s*$/
 
+/** The line above each machine and lib that follows a patch. Exact, so that no other comment is taken for one. */
+const sectionPattern = /^\/\/ ={5} (Machine|Lib): (.*) ={5}$/
+
 /** Marks the file with everything. It is older than the libs and the machines, which such a file need not have. */
 const backupFormat = 'yxz1 patches'
 
@@ -54,6 +59,42 @@ export function formatPatchText({ code, params }: PatchContent): string {
   if (params.size === 0 && !findValues(code)) return code
   const lines = Array.from(params, ([name, value]) => `// ${name} = ${formatValue(value)}`)
   return [code, header, ...lines, ''].join('\n')
+}
+
+/**
+ * A patch as above, followed by a section for each machine and lib that it needs. A section starts after a
+ * line break of its own, which `parsePatchFile` removes with its heading.
+ */
+export function formatPatchFile(patch: PatchContent, { machines, libs }: FileSources): string {
+  const formatSection = (kind: string, name: string, text: string) => `// ===== ${kind}: ${name} =====\n${text}`
+  const formatContent = ({ code, params }: PatchContent) => formatPatchText({ code: hideHeadings(code), params })
+  return [
+    formatContent(patch),
+    ...machines.map((machine) => formatSection('Machine', machine.name, formatContent(machine))),
+    ...libs.map(({ name, code }) => formatSection('Lib', name, hideHeadings(code))),
+  ].join('\n')
+}
+
+/** Code can have a comment that looks like the heading of a section, as after pasting a file. One more space makes it any other comment. */
+function hideHeadings(code: string): string {
+  return code.split('\n').map((line) => (sectionPattern.test(line.trimEnd()) ? line.replace('//', '// ') : line)).join('\n')
+}
+
+/** The other way round, also after somebody edited the file. */
+export function parsePatchFile(text: string): { content: PatchContent; sources: FileSources } {
+  const lines = text.replace(/\r\n?/g, '\n').split('\n')
+  const headings = lines.flatMap((line, i) => {
+    const [, kind, name] = sectionPattern.exec(line.trimEnd()) ?? []
+    return name === undefined ? [] : [{ line: i, kind, name }]
+  })
+  const sections = headings.map(({ line, kind, name }, i) => ({ kind, name, text: lines.slice(line + 1, headings[i + 1]?.line).join('\n') }))
+  return {
+    content: parsePatchText(lines.slice(0, headings[0]?.line).join('\n')),
+    sources: {
+      machines: sections.filter(({ kind }) => kind === 'Machine').map(({ name, text }) => ({ name, ...parsePatchText(text) })),
+      libs: sections.filter(({ kind }) => kind === 'Lib').map(({ name, text }) => ({ name, code: text })),
+    },
+  }
 }
 
 function formatValue(value: ParamValue): string {
@@ -132,9 +173,9 @@ const originals = new Map(Array.from(replacements, ([original, replacement]) => 
 
 const replaceChars = (text: string, map: ReadonlyMap<string, string>) => Array.from(text, (char) => map.get(char) ?? char).join('')
 
-/** A file for a single patch, named after it. */
-export function exportPatch(patch: SavedPatch): PatchFile {
-  return { name: `${replaceChars(patch.name, replacements)}.txt`, text: formatPatchText(patch) }
+/** A file for a single patch, named after it, with the machines and libs that it needs. */
+export function exportPatch(patch: SavedPatch, sources = noSources): PatchFile {
+  return { name: `${replaceChars(patch.name, replacements)}.txt`, text: formatPatchFile(patch, sources) }
 }
 
 /** A file for all patches and the user's own machines and libs, named after the day. */
@@ -163,7 +204,8 @@ export function importFile({ name, text }: PatchFile): Import {
   // What takes the place of bytes that are not text.
   if (/[\0\ufffd]/.test(text)) throw new Error(`"${name}" is not a text file`)
   const patchName = replaceChars(name.normalize('NFC').replace(/\.txt$/i, ''), originals)
-  return { patches: [{ name: patchName, ...parsePatchText(text) }], machines: [], libs: [], skippedPatches: 0, skippedMachines: 0, skippedLibs: 0 }
+  const { content, sources } = parsePatchFile(text)
+  return { patches: [{ name: patchName, ...content }], ...sources, skippedPatches: 0, skippedMachines: 0, skippedLibs: 0 }
 }
 
 /** Null if it is another kind of file. */

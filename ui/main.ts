@@ -32,6 +32,7 @@ import { createOpenGroups } from './open-groups'
 import { showParamControls } from './param-controls'
 import { groupParams } from './param-groups'
 import { hasValue } from './param-values'
+import { addSources, describeSources } from './patch-import'
 import { libKind, machineKind, PatchLibrary } from './patch-library'
 import { fileSource, isSameContent, parsePatchLink, type LinkSource } from './patch-link'
 import { setUpPatchPanel } from './patch-panel'
@@ -319,7 +320,9 @@ async function main(): Promise<void> {
     }
     if (!link) return false
     forgetLink()
-    const { name, content, source, tempo } = link
+    const { name, source, tempo } = link
+    const added = addSources(link.sources, { machines, libs })
+    const content = { ...link.content, code: added.rename(link.content.code) }
     const patch = patches.list().find((patch) => isSameContent(patch, content)) ?? patches.create(name, content)
     if (source) setSource(source)
     if (tempo !== undefined) moveSlider(tempoSlider, tempo)
@@ -327,7 +330,9 @@ async function main(): Promise<void> {
     patchPanel.showCurrent()
     // The browser only allows audio after a click.
     const isAwaited = !playing && !findAudioProblem()
-    if (!playing) showLinkStatus(`Opened "${patch.name}" from a link.${isAwaited ? ' Press DSP to hear it.' : ''}`)
+    const sources = describeSources(added)
+    const sourceText = sources && ` Added ${sources} that it needs.`
+    if (!playing || sources) showLinkStatus(`Opened "${patch.name}" from a link.${sourceText}${isAwaited ? ' Press DSP to hear it.' : ''}`)
     dspButton.classList.toggle('awaited', isAwaited)
     await opened
     return true

@@ -235,33 +235,34 @@ The patches, [machines](#machines) and [libs](#libs) are only in this browser, o
 
   If the patch uses libs of your own, the file contains what it needs of them in the place of `useLib`, between comments with the name of the lib, so that it works by itself. That includes the [libs that these use](language.md#libs-that-use-other-libs), and each stands there once, in front of what uses it. Most of their names get a prefix there, as in `osc_phasor`, so that none is the same as one of the patch. [Standard libs](libs.md) stay as `useLib`. If the patch or a lib has an error, the file contains the patch as it is, and a message says why.
 
-  Your own [machines](#machines) are not in the file yet, and a message says so if the patch uses some. It then only works where they are. It is also without your own libs then, because the machines could need the same ones.
+  If the patch uses [machines](#machines) of your own, they follow it in the file, with the values of their params. So do the machines that these use, and your own libs that any of them needs, which then stay as `useLib` in the code. Each starts with a heading, `// ===== Machine: Drum =====` or `// ===== Lib: Filters =====`. Such a file only works after an import, which puts each part into its own tab again.
 
 - Export all saves all patches and all of your own machines and libs in a single file, as a backup. The standard [machines](#machines) and [libs](libs.md) are not in it, because they are always there. The file also says which [version](#version) wrote it.
 
 Import takes both kinds, also several files at once, and adds what they contain. It never replaces anything. If you already have a lib with the same name and the same code, that one is used. If the code is different, the imported lib gets a number after its name, and all that uses it in the same file does so under the new name.
 
-The same goes for machines, but the values of their params have to be the same too. If you only turned a knob in your machine since the export, the import therefore adds a second one with the same code.
+The same goes for machines, but the values of their params have to be the same too. If you only turned a knob in your machine since the export, the import therefore adds a second one with the same code. In return, an exported patch is a copy that always sounds as it did, whatever you change in your machines and libs later.
 
-The comments with the values can be edited, and lines among them that make no sense are ignored. They have to be the last lines of the text file to be taken out of the code again.
+The comments with the values can be edited, and lines among them that make no sense are ignored. They have to be the last lines of the text file, or of their section, to be taken out of the code again.
 
 ### Links
 
 <!-- search: share, send, URL, address, copy link, hash, play link -->
 
-"Copy link" in the menu of a patch copies an address that opens the app with this patch. The link contains the patch itself, so it works for anyone, and later changes to your patch do not change it. It has the same content as an exported [file](#files): the code, the values of the params, and what the patch needs of your own libs. Your own machines are not in it either.
+"Copy link" in the menu of a patch copies an address that opens the app with this patch. The link contains the patch itself, so it works for anyone, and later changes to your patch do not change it. It has the same content as an exported [file](#files): the code, the values of the params, and what the patch needs of your own machines and libs.
 
 The current [test source](#test-source) goes along, with its level and frequency, and an arpeggio, a beat or a pad with its sound and pattern. An audio file does not, because it is only on your computer. The page says so to whoever opens the link, and keeps the test source that was there. The current [tempo](#tempo) goes along too, but not whether Play is on.
 
 - Following a link adds the patch to the list and opens it. It never replaces another one. If you already have a patch with the same code and the same values, that one is opened instead.
+- The machines and libs in the link are added to their tabs, by the same rules as those of a file, and the page says how many.
 - The sound starts once you [turn the audio on](#turning-the-audio-on).
 - What is in the link is not sent to the server of the app, because it stands behind the `#`.
-- A long patch makes a long link. "Copy link" warns from 2000 characters on, because some chat and mail programs cut such links off. If a part is missing, the page says so instead of opening the patch. If the patch does not fit into a link at all, export it as a file.
+- A long patch makes a long link, and so do machines. "Copy link" warns from 2000 characters on, because some chat and mail programs cut such links off. If a part is missing, the page says so instead of opening the patch. If the patch does not fit into a link at all, export it as a file.
 - As long as the [version](#version) starts with 0, a patch from an old link may have to be adapted.
 
 Other pages can make such links too, as the address of the app with a `#` and these fields behind it, like `#name=Half&source=noise&code=out%5B0%5D%20%3D%20in%5B0%5D%20*%200.5%3B`. Only `code` has to be there. Each value is encoded as by `encodeURIComponent` in JavaScript, and the fields are separated by `&`.
 
-- `code` is the text of the patch, which can end with the values of its params as in a [file](#files).
+- `code` is the text of the patch, which can end with the values of its params, and go on with sections for machines and libs, as in a [file](#files).
 - `name` is the name of the patch. If it is taken, the patch gets a number after it.
 - `source` is the test source: `arpeggio`, `beat`, `pad`, `sine`, `sawtooth`, `square`, `noise` or `off`. With `file`, the page says that an audio file is missing. Without this field, the test source stays as it is.
 - `level` is the level of the source in dB, from -60 to 0.

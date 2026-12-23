@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { compile } from '../compiler/compile'
 import { initialCode } from './initial-code'
-import { exportAll, exportPatch, formatPatchText, importFile, parsePatchText } from './patch-files'
+import { exportAll, exportPatch, formatPatchFile, formatPatchText, importFile, parsePatchFile, parsePatchText } from './patch-files'
 import type { ParamValue } from './param-values'
 import type { SavedPatch } from './patch-library'
 import { version } from './version'
@@ -101,6 +101,47 @@ describe('the file of a patch', () => {
     expect(file.name).not.toMatch(/[/\\:*?"<>|]/)
     expect(importFile(file).patches).toEqual([{ name: patch.name, code: 'a', params: new Map() }])
     expect(exportPatch(create('Bass v1.2', '')).name).toBe('Bass v1.2.txt')
+  })
+})
+
+describe('the file of a patch with machines and libs', () => {
+  const sources = {
+    machines: [
+      { name: 'Drum = 1', code: 'out[0] = 1;\n', params: new Map(knobs) },
+      { name: 'Pad', code: 'out[0] = 2;', params: new Map() },
+    ],
+    // One has something that looks like positions, which it does not have.
+    libs: [{ name: 'Shapes', code: '\nexport const A = 1;\n// Param values:\n// x = 1' }, { name: 'empty', code: '' }],
+  }
+
+  test('has a section for each', () => {
+    const text = formatPatchFile(create('a', 'out[0] = 0;\n', [['kick.decay', 2]]), {
+      machines: [{ name: 'Drum', code: 'out[0] = 1;\n', params: new Map([['decay', 1]]) }],
+      libs: [{ name: 'Shapes', code: 'export const A = 1;\n' }],
+    })
+    expect(text).toBe(
+      'out[0] = 0;\n\n// Param values:\n// kick.decay = 2\n\n' +
+        '// ===== Machine: Drum =====\nout[0] = 1;\n\n// Param values:\n// decay = 1\n\n' +
+        '// ===== Lib: Shapes =====\nexport const A = 1;\n',
+    )
+  })
+
+  test.each(['', 'out[0] = 0;', 'out[0] = 0;\n\n'])('gives back all of them after %j', (code) => {
+    for (const params of [[], knobs]) {
+      const patch = create('a', code, params)
+      const file = exportPatch(patch, sources)
+      const imported = { patches: [{ name: 'a', code, params: patch.params }], ...sources, skippedPatches: 0, skippedMachines: 0, skippedLibs: 0 }
+      expect(importFile(file)).toEqual(imported)
+      expect(importFile({ ...file, text: file.text.replaceAll('\n', '\r\n') })).toEqual(imported)
+    }
+  })
+
+  test('is not taken apart at the comments of its own code', () => {
+    const code = 'out[0] = 0;\n// ===== Lib: A =====\n// ==== Lib: A ====\n// Lib: A'
+    const { content, sources: found } = parsePatchFile(formatPatchFile(create('a', code), { machines: [], libs: [{ name: 'L', code }] }))
+    const kept = code.replace('// =====', '//  =====')
+    expect(content.code).toBe(kept)
+    expect(found).toEqual({ machines: [], libs: [{ name: 'L', code: kept }] })
   })
 })
 

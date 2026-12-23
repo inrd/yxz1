@@ -6,7 +6,7 @@ import { languageNames } from '../compiler/language-names'
 import { tokenize, type Token } from '../compiler/lexer'
 import { parse } from '../compiler/parser'
 import type { Declaration, Expression, MemberDeclaration, Statement } from '../compiler/syntax'
-import { findLibUses, findMachineUses, sortByUse } from './lib-uses'
+import { findLibUses, sortByUse } from './lib-uses'
 import { findNameUses } from './name-uses'
 import { findCodeAbove, getStart } from './statement-comments'
 
@@ -34,8 +34,6 @@ export function inlineLibs(code: string, ownLibs: Libs, otherLibs: Libs, otherMa
     if (!ownLibs.has(name) && !otherLibs.has(name)) return fail(`there is no lib "${name}"`)
   }
   if (usedLibs.length === 0) return { code, problem: null }
-  // One of the user can need the same libs, which would not be there any more.
-  if (findMachineUses(code).some(({ name }) => !otherMachines.has(name))) return fail('the patch uses machines of your own')
   const allLibs = new Map([...otherLibs, ...ownLibs])
   const options = { standardLibs: otherLibs, machines: otherMachines, standardMachines: otherMachines }
   // An error is also one of the libs further back that use the lib, so this finds the one that has it.
