@@ -651,7 +651,7 @@ out[0] = (in[0] + played) * 0.5;
 A melody of eight steps, which can be changed while it plays:
 
 ```c
-const rec = createParam(0, 1, 0, { step: 1 });
+const rec = createButton();
 const note = createParam(36, 84, 60, { step: 1 });
 const rate = createParam(1, 12, 6);
 const notes = createTable([57, 60, 64, 67, 69, 67, 64, 60]);
@@ -659,7 +659,7 @@ const notes = createTable([57, 60, 64, 67, 69, 67, 64, 60]);
 const time = createZbuf();
 time.write(wrap(time.read() + hzToPhase(rate), 0, notes.length));
 const step = floor(time.read());
-if (rec == 1) notes.write(step, note);
+if (rec) notes.write(step, note);
 
 const phase = createZbuf();
 phase.write(fract(phase.read() + hzToPhase(noteToHz(notes.read(step)))));
@@ -668,7 +668,7 @@ out[0] = sin(2 * pi * phase.read()) * env * 0.3;
 ```
 
 - `time` counts the steps, so its whole part is the current one, and [`fract`](reference.md#fract) tells how much of that is over. The envelope measures its segments in the same way, as parts of a step.
-- While `rec` is at 1, every step that comes by takes the note of the knob. Turn the knob slowly to record a line, and set `rec` back to 0 to keep it.
+- While the [button](language.md#buttons) `rec` is held, every step that comes by takes the note of the knob. Press it briefly to change a single step, or hold it and turn the knob slowly to record a line.
 - The [table](language.md#tables) can have any number of items. The same works for everything else that a knob can set, such as a cutoff.
 - The melody in the code comes back when the code is changed, because what was recorded is not saved with the patch. To draw a melody instead, use [sliders](#sequencer-with-sliders).
 
