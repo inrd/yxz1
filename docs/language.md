@@ -548,22 +548,29 @@ For something that stays on without being held, use a [param with choices](#choi
 
 The page has a [tempo](app.md#tempo), and counts beats at that. [`beats`](reference.md#beats) is the position in them, and [`tempo`](reference.md#tempo) how many there are per minute. What follows from `beats` stays in time by itself, however long it runs and whenever the tempo changes.
 
-`fract(beats * 4)` is a phase that runs from 0 to 1 with every sixteenth note, and `floor(beats * 4)` the number of that note. A new number is a [trigger](#triggers):
+`fract(beats * 4)` is a phase that runs from 0 to 1 with every sixteenth note, and `floor(beats * 4)` the number of that note. To repeat a pattern, wrap the number: `wrap(floor(beats * 4), 0, 16)` starts over after 16 steps, which is a bar of four beats.
+
+### Steps in time
+
+<!-- search: trigger, new step, note on, metronome, sequencer, play, stop, clock -->
+
+What a sequencer plays starts with a [trigger](#triggers) at each new step. That is when the time goes past the number of the step:
 
 ```c
 // Lets the input through at the start of every sixteenth note.
-const step = floor(beats * 4);
-const last = createZbuf(-1);
-last.write(step);
+const time = beats * 4;
+const step = floor(time);
+const last = createZbuf(1e9);
+last.write(time);
 
 const timer = createTimer();
-timer.restart(step != last.read());
+timer.restart(last.read() <= step && step < time);
 out[0] = in[0] * (timer.read() < msToSamples(50));
 ```
 
-`last` holds the number from the sample before. It starts with -1, which no step has, so the first step is a trigger too. This also works when the position jumps back to 0.
+`last` holds the time of the sample before. If that was not past `step` yet, and `time` is, the step has just begun. At first, `last` is higher than any step, so a patch that starts in the middle of one waits for the next.
 
-To repeat a pattern, wrap the number: `wrap(step, 0, 16)` starts over after 16 steps, which is a bar of four beats.
+While [Play](app.md#tempo) is off, the beats stand still. The time does not go past any number then, so no step starts, and what follows from the timer comes to its end: an [envelope](recipes.md#envelopes) fades out, and the patch is silent. What follows from `beats` itself stops where it is, so a level such as `fract(beats * 4)` would let a note go on without end. When Play is switched on again, the beats start from 0, and the first step is a trigger again.
 
 ### Lengths in beats
 

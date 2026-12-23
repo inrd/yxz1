@@ -48,19 +48,49 @@ test('the maximum of a delay cannot follow the tempo, and the message tells what
   expect(diagnose('const d = createDelay(in[0]); d.write(1); out[0] = d.read(1);')[0]).not.toContain(hint)
 })
 
+/** The docs teach this. */
+const stepTrigger = `
+  const time = beats * 4;
+  const step = floor(time);
+  const last = createZbuf(1e9);
+  last.write(time);
+  const timer = createTimer();
+  timer.restart(last.read() <= step && step < time);
+  out[0] = timer.read() == 0;`
+
 test('a new step is a trigger', () => {
   // The first step lasts 6000 samples.
-  const { play } = start(`
-    const step = floor(beats * 4);
-    const last = createZbuf(-1);
-    last.write(step);
-    const timer = createTimer();
-    timer.restart(step != last.read());
-    out[0] = timer.read() == 0;`)
+  const { play } = start(stepTrigger)
   const triggers = play(100)[0]!.flatMap((value, i) => (value ? [i] : []))
   expect(triggers).toHaveLength(3)
-  // A timer restarts on the sample after the trigger, and rounding can shift the step by another one.
+  // The time goes past the step on the sample after its start, and a timer restarts one later.
   for (const [i, sample] of triggers.entries()) expect([1, 2]).toContain(sample - 6000 * i)
+})
+
+test('no step starts while the beats stand still, and the first one does whenever they start over', () => {
+  const transport = { tempo: 120, beats: 0, isPlaying: false }
+  const { play } = start(stepTrigger, transport)
+  const countTriggers = (beats: number, isPlaying: boolean) => {
+    Object.assign(transport, { beats, isPlaying })
+    return play(1)[0]!.filter(Boolean).length
+  }
+  expect(countTriggers(0, false)).toBe(0)
+  expect(countTriggers(0, true)).toBe(1)
+  // Stops within the first step, and starts over.
+  expect(countTriggers(0.1, true)).toBe(0)
+  expect(countTriggers(0.1, false)).toBe(0)
+  expect(countTriggers(0, true)).toBe(1)
+  // Stops in a later step, and on the start of one.
+  for (const beats of [1.3, 2]) {
+    countTriggers(beats, false)
+    expect(countTriggers(beats, false)).toBe(0)
+    expect(countTriggers(0, true)).toBe(1)
+  }
+})
+
+test('a patch that starts in the middle of a step waits for the next one', () => {
+  const { play } = start(stepTrigger, { tempo: 120, beats: 0.1, isPlaying: true })
+  expect(play(1)[0]!.some(Boolean)).toBe(false)
 })
 
 test('neither name can be declared, nor used where a value has to be fixed', () => {

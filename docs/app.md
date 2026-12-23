@@ -21,7 +21,7 @@ If you still hear nothing with DSP on:
 
 The Tempo knob at the top goes from 40 to 240 beats per minute. A patch that uses [beats](language.md#beats) follows it, and so do the arpeggio, the beat and the pad of the [test source](#test-source). Nothing else does: patches with a tempo or a rate of their own keep that.
 
-- Play starts the beats from the beginning, or stops them where they are. The audio goes on either way, so an effect still works, while a sequencer that follows the beats stays at its step. The arpeggio, the beat and the pad start no more notes, and fade out. Play is on when the page is opened.
+- Play starts the beats from the beginning, or stops them where they are. The audio goes on either way, so an effect still works, while a sequencer that follows the beats [starts no more notes](language.md#steps-in-time). The same goes for the arpeggio, the beat and the pad, which fade out. Play is on when the page is opened.
 - The beats go on while you change the patch, so that a new version of it continues at the same place in the bar.
 - While DSP is off, the beats stand still too, and go on from there.
 - The browser remembers the tempo when you reload the page. It belongs to the page and not to a patch, so opening another patch leaves it as it is. Only a [link](#links) can bring another one.
