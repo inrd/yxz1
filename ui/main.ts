@@ -3,7 +3,7 @@ import { Engine } from '../engine/engine'
 import type { OutputStatus } from '../engine/guard'
 import type { TestSourceSettings } from '../engine/test-source'
 import { standardLibs } from '../libs'
-import { isMachine } from '../machines'
+import { isMachine, pickMachine } from '../machines'
 import { setUpDocPanel } from './doc-panel'
 import { DropoutDetector } from './dropouts'
 import { createEditor } from './editor'
@@ -556,6 +556,8 @@ async function main(): Promise<void> {
   for (const slider of [volumeSlider, frequencySlider, levelSlider]) setUpKnob(slider)
   compileWhileTypingBox.checked = load('compileWhileTyping') !== 'false'
   updateVolume()
+  // Something to hear at once, and not always the same. A link can bring another source.
+  sourceSelect.value = pickMachine()
   const filePage: Page = { tab: fileTab, content: fileControls }
   const synthesisPage: Page = { tab: synthesisTab, content: synthesisControls }
   const selectSource = setUpTabs(sourceTabs, [synthesisPage, filePage], updateTestSource)

@@ -25,6 +25,12 @@ try {
     const check = () => hasSliders() ? resolve(null) : requestAnimationFrame(check)
     check()
   })`)
+  // The page starts with a random one.
+  await view.evaluate(`(() => {
+    const source = document.querySelector('#source')
+    source.value = 'arpeggio'
+    source.dispatchEvent(new Event('input'))
+  })()`)
   await view.click('#docs .toggle')
   await view.click('#dsp')
   // Until the displays have settled.

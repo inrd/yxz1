@@ -10,6 +10,11 @@ export const machines = { arpeggio, beat }
 
 export type MachineName = keyof typeof machines
 
+export function pickMachine(): MachineName {
+  const names = Object.keys(machines) as MachineName[]
+  return names[Math.floor(Math.random() * names.length)]!
+}
+
 export function isMachine(name: string): name is MachineName {
   return Object.hasOwn(machines, name)
 }

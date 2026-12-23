@@ -143,13 +143,14 @@
             <div class="control">
               <label for="source">Signal</label>
               <select id="source">
-                <option value="off">Off</option>
-                <option value="sine" selected>Sine</option>
+                <!-- The page starts with one of the machines, which come first. -->
+                <option value="arpeggio">Arpeggio</option>
+                <option value="beat">Beat</option>
+                <option value="sine">Sine</option>
                 <option value="sawtooth">Saw</option>
                 <option value="square">Square</option>
                 <option value="noise">White noise</option>
-                <option value="arpeggio">Arpeggio</option>
-                <option value="beat">Beat</option>
+                <option value="off">Off</option>
               </select>
             </div>
             <div id="frequency-control" class="control">

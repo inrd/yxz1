@@ -90,7 +90,7 @@ When the patch is compiled again, each amount stays with its two names. A signal
 
 What feeds the [input](language.md#channels) of the patch: a generated signal, or an [audio file](#audio-files). The level goes for both.
 
-In the Synthesis tab, "Signal" chooses between steady waves, white noise, an arpeggio and a beat, and "Off" is silence. They play on both channels alike. The level is that of the peaks, below full scale.
+In the Synthesis tab, "Signal" chooses between an arpeggio, a beat, steady waves and white noise, and "Off" is silence. Each time the page is loaded, it starts with either the arpeggio or the beat, at random. They play on both channels alike. The level is that of the peaks, below full scale.
 
 The arpeggio and the beat are little machines that play by themselves: one plays melodies, and the other a loop of four bars on FM drums. The hits of the beat show what steady tones cannot, such as how a compressor, a delay or a reverb reacts. The machines have no frequency, but a button:
 
@@ -194,7 +194,7 @@ Other pages can make such links too, as the address of the app with a `#` and th
 
 - `code` is the text of the patch, which can end with the values of its params as in a [file](#files).
 - `name` is the name of the patch. If it is taken, the patch gets a number after it.
-- `source` is the test source: `off`, `sine`, `sawtooth`, `square`, `noise`, `arpeggio` or `beat`. With `file`, the page says that an audio file is missing. Without this field, the test source stays as it is.
+- `source` is the test source: `arpeggio`, `beat`, `sine`, `sawtooth`, `square`, `noise` or `off`. With `file`, the page says that an audio file is missing. Without this field, the test source stays as it is.
 - `level` is the level of the source in dB, from -60 to 0.
 - `frequency` is that of the sine, the saw and the square in Hz, from 20 to 20000. It becomes the nearest one that the knob has.
 - `seed` is the number that an arpeggio or a beat is generated from, a whole number from 0 to 4294967295.
