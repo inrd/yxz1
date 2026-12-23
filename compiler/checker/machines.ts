@@ -7,7 +7,7 @@ import { findDeclaredNames } from './declarations'
 import { createFailureTracker } from './failures'
 import { maxDepth } from './functions'
 import type { GrowthChecker } from './growth'
-import type { LibChecker, ParsedSource } from './libs'
+import type { LibChecker, ParsedSource, User } from './libs'
 import { describeMembers } from './messages'
 import { findMemberExpression } from './objects'
 import { findItemExpression } from './params'
@@ -17,12 +17,17 @@ import { createSettings, type Settings } from './settings'
 import type { ValueTracker } from './value-tracker'
 import { isComplete, type Machine, type Scope, type Value } from './values'
 
+export interface ParsedMachine extends ParsedSource {
+  /** Whether it comes with the app. Such a machine only gets libs and other machines that do. */
+  isStandard: boolean
+}
+
 /**
- * Finds a machine by its name. Null if there is none. Gives another object with a syntax tree of its own each
+ * Finds a machine by its name, for the patch or for the machine that uses it. Null if there is none. Gives another object with a syntax tree of its own each
  * time, because the checker keeps what it knows about a function or a loop by its place in the tree, and that can
  * differ between two instances.
  */
-export type FindMachine = (name: string) => ParsedSource | null
+export type FindMachine = (name: string, user: User) => ParsedMachine | null
 
 /** How much of the stack each machine takes that another one uses, in nested expressions, see `maxDepth`. */
 const machineDepth = 10
@@ -48,8 +53,8 @@ export function createMachineChecker(
 ) {
   const { report, reportMismatch } = reporter
   const { createFailure, createCircle, reportFailure } = createFailureTracker('machine', reporter)
-  /** The names of the machines whose code is being checked, each used by the one before. */
-  const openMachines: string[] = []
+  /** The machines whose code is being checked, each used by the one before. */
+  const openMachines: Array<{ title: string; isStandard: boolean }> = []
 
   /** The value of a declaration with `useMachine`. Null if there was an error. */
   function checkMachineUse(name: string, { args, span }: Call): Machine | null {
@@ -58,15 +63,17 @@ export function createMachineChecker(
       report(`"useMachine" takes the name of a machine in quotes, as in "${machineExample}"`, span)
       return null
     }
-    const start = openMachines.indexOf(title.name)
-    if (start >= 0) {
-      reportFailure(createCircle(title.name, openMachines.slice(start)), span)
+    const parsed = findMachine(title.name, openMachines.at(-1) ?? null)
+    if (!parsed) {
+      report(`There is no machine "${title.name}" in the Machines tab`, span)
       return null
     }
-    const parsed = findMachine(title.name)
-    if (parsed) return { kind: 'machine', name, title: title.name, parsed, span, isCalled: false }
-    report(`There is no machine "${title.name}" in the Machines tab`, span)
-    return null
+    const start = openMachines.findIndex((open) => open.title === title.name && open.isStandard === parsed.isStandard)
+    if (start >= 0) {
+      reportFailure(createCircle(title.name, openMachines.slice(start).map(({ title }) => title)), span)
+      return null
+    }
+    return { kind: 'machine', name, title: title.name, parsed, span, isCalled: false }
   }
 
   /** What a machine gives: a number for a single output, or a list. `path` is how messages name it. Null if there was an error. */
@@ -134,7 +141,7 @@ export function createMachineChecker(
   function insertMachine({ name, title, parsed, span: useSpan }: Machine, inputs: IrExpression[], settings: Settings, { args, span }: AnyCall): IrExpression[] | null {
     const { path } = settings
     const { source, program, diagnostics } = parsed
-    openMachines.push(title)
+    openMachines.push({ title, isStandard: parsed.isStandard })
     current.depth += machineDepth
     const channels = program && checkMachine(name, parsed, program, inputs, settings)
     current.depth -= machineDepth
@@ -156,12 +163,12 @@ export function createMachineChecker(
   }
 
   /** Checks the statements of a machine, in the place of its call. */
-  function checkMachine(name: string, { diagnostics }: ParsedSource, { statements }: Program, inputs: IrExpression[], settings: Settings) {
+  function checkMachine(name: string, { diagnostics, isStandard }: ParsedMachine, { statements }: Program, inputs: IrExpression[], settings: Settings) {
     const { source, scope, namePrefix, settings: outerSettings, isLeftOut } = current
     const outer = { source, scope, namePrefix, settings: outerSettings, isLeftOut }
     const ownScope: Scope = { parent: null, block: null, declaration: null, name: null, variables: new Map(), declaredNames: findDeclaredNames(statements) }
     const leaveChannels = enterChannels(inputs.map((input) => current.builder.createLocal(input)))
-    const leaveOthers = [enterSeeds(name), enterLibs()]
+    const leaveOthers = [enterSeeds(name), enterLibs({ isStandard })]
     Object.assign(current, {
       source: { kind: 'machine', statements, diagnostics },
       scope: ownScope,

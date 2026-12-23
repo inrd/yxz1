@@ -1,6 +1,7 @@
 import type { ChannelCounts, ParamInfo } from '../runtime/abi'
 import { check, checkLib } from './checker'
 import type { FindLib, ParsedLib, ParsedSource } from './checker/libs'
+import type { FindMachine } from './checker/machines'
 import { hasErrors, type Diagnostic } from './diagnostics'
 import { tokenize } from './lexer'
 import { parse } from './parser'
@@ -37,6 +38,9 @@ export function isSamePatch(a: CompiledPatch, b: CompiledPatch): boolean {
 /** The source text of the libs that a patch or a lib can use, by their names. */
 export type Libs = ReadonlyMap<string, string>
 
+/** The same for the machines that a patch can use. */
+export type Machines = ReadonlyMap<string, string>
+
 export interface LibOptions {
   /**
    * The libs that come with the app. Each only gets others of these, also if there is another lib with
@@ -46,8 +50,10 @@ export interface LibOptions {
 }
 
 export interface CompileOptions extends LibOptions {
-  /** The source text of the machines that a patch can use, by their names. They get the same libs as the patch. */
-  machines?: ReadonlyMap<string, string>
+  /** They get the same libs and machines as the patch. */
+  machines?: Machines
+  /** The machines that come with the app. As with libs, each only gets others of these, and only the standard libs. */
+  standardMachines?: Machines
   /**
    * Gives all calls of `noise` the same starting number, which otherwise follows from the names around
    * the call. Only to compare two patches that differ in such names.
@@ -56,13 +62,10 @@ export interface CompileOptions extends LibOptions {
 }
 
 /** Compiles the source text of a patch. Never throws because of what the source, a lib or a machine contains. */
-export function compile(source: string, libs: Libs = new Map(), { hasEqualSeeds, standardLibs, machines }: CompileOptions = {}): CompileResult {
+export function compile(source: string, libs: Libs = new Map(), { hasEqualSeeds, standardLibs, machines, standardMachines }: CompileOptions = {}): CompileResult {
   const { program, diagnostics } = parseSource(source)
   if (!program) return { patch: null, diagnostics }
-  const findMachine = (name: string) => {
-    const machine = machines?.get(name)
-    return machine === undefined ? null : parseSource(machine)
-  }
+  const findMachine = createMachineFinder(machines, standardMachines)
   const { ir, params, delayNames, tableNames } = check(program, diagnostics, { findLib: createLibFinder(libs, standardLibs), findMachine, hasEqualSeeds })
   if (hasErrors(diagnostics)) return { patch: null, diagnostics }
   return { patch: { bytes: generateWasm(ir), channels: ir.channels, params, delayNames, tableNames }, diagnostics }
@@ -94,6 +97,14 @@ function createLibFinder(libs: Libs, standardLibs: Libs = new Map()): FindLib {
     const lib = parsed.get(name) ?? { ...parseSource(source), name, isStandard }
     parsed.set(name, lib)
     return lib
+  }
+}
+
+/** Parses a machine again for each instance. One with the name and the code of a standard machine counts as that. */
+function createMachineFinder(machines: Machines = new Map(), standardMachines: Machines = new Map()): FindMachine {
+  return (name, user) => {
+    const source = (user?.isStandard ? standardMachines : machines).get(name)
+    return source === undefined ? null : { ...parseSource(source), isStandard: source === standardMachines.get(name) }
   }
 }
 

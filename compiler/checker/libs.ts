@@ -24,8 +24,11 @@ export interface ParsedLib extends ParsedSource {
   isStandard: boolean
 }
 
-/** Finds a lib by its name, for the patch or for the lib that uses it. Always the same object for the same lib. Null if there is none. */
-export type FindLib = (name: string, user: ParsedLib | null) => ParsedLib | null
+/** What uses a lib or a machine. If it comes with the app, it only gets those that do too. Null for the patch. */
+export type User = { readonly isStandard: boolean } | null
+
+/** Finds a lib by its name, for the patch, or for the lib or the machine that uses it. Always the same object for the same lib. Null if there is none. */
+export type FindLib = (name: string, user: User) => ParsedLib | null
 
 export type LibChecker = ReturnType<typeof createLibChecker>
 
@@ -47,15 +50,18 @@ export function createLibChecker(
   let usedLibs = new Map<ParsedLib, ObjectValue | Failure>()
   /** The libs that are being checked, each used by the one before. */
   const openLibs: ParsedLib[] = []
+  /** The machine that is being checked. Null for the patch. */
+  let openMachine: User = null
 
   /**
    * Lets the libs of a machine be checked anew. What a constant of a lib is computed from stands where the lib was
    * first used, and in a branch, that only runs in some samples. Returns what goes back to those from before.
    */
-  function enterMachine(): () => void {
-    const outerLibs = usedLibs
+  function enterMachine(machine: User): () => void {
+    const outer = { usedLibs, openMachine }
     usedLibs = new Map()
-    return () => void (usedLibs = outerLibs)
+    openMachine = machine
+    return () => void ({ usedLibs, openMachine } = outer)
   }
 
   /** The object with what a lib exports. Null if there was an error. */
@@ -65,7 +71,7 @@ export function createLibChecker(
       report(`"useLib" takes the name of a lib in quotes, as in "${libExample}"`, span)
       return null
     }
-    const lib = findLib(name.name, openLibs.at(-1) ?? null)
+    const lib = findLib(name.name, openLibs.at(-1) ?? openMachine)
     if (!lib) {
       report(`There is no lib "${name.name}" in the Libs tab`, span)
       return null

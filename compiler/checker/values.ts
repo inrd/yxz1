@@ -3,7 +3,7 @@ import { languageFunctions, type LanguageFunction } from '../language-functions'
 import type { Block, PatchBuilder, SimpleExpression } from '../patch-builder'
 import type { Span } from '../diagnostics'
 import type { Branch, Pass } from './context'
-import type { ParsedSource } from './libs'
+import type { ParsedMachine } from './machines'
 import type { Declaration, FunctionNode, MethodCall } from '../syntax'
 
 interface StoreBase {
@@ -162,7 +162,7 @@ export interface Machine {
   name: string
   /** The name of the machine itself. */
   title: string
-  parsed: ParsedSource
+  parsed: ParsedMachine
   /** Where `useMachine` stands. */
   span: Span
   isCalled: boolean

@@ -364,3 +364,39 @@ test('the patch cannot get too large with them', () => {
   const source = `${numbers.map((i) => `const m${i} = useMachine('Large');`).join(' ')} out[0] = ${numbers.map((i) => `m${i}(1)`).join(' + ')};`
   expect(check(source, { Large: large })).toEqual([expect.stringContaining('too large')])
 })
+
+describe('if it is a standard one', () => {
+  const standardLibs = new Map([['std_a', 'export const a = 1;']])
+  const standardMachines = new Map([
+    ['Inner', 'out[0] = 1;'],
+    ['Outer', "const { a } = useLib('std_a'); const inner = useMachine('Inner'); out[0] = inner() * 10 + a;"],
+  ])
+  const ownLibs = new Map([...standardLibs, ['std_a', 'export const a = 2;'], ['Mine', 'export const b = 3;']])
+  const options = { standardLibs, standardMachines }
+  const compileOwn = (source: string, own: Record<string, string>) =>
+    compile(source, ownLibs, { machines: new Map([...standardMachines, ...Object.entries(own)]), ...options })
+  const playFirst = (source: string, own: Record<string, string> = {}) => {
+    const { patch, diagnostics } = compileOwn(source, own)
+    expect(describeDiagnostics(source, diagnostics)).toEqual([])
+    return startPatch(patch!).play()[0]![0]
+  }
+
+  test('only gets standard libs and machines, while the patch and other machines get those of the user first', () => {
+    const own = { Inner: 'out[0] = 2;', Mine: "const { a } = useLib('std_a'); const inner = useMachine('Inner'); out[0] = inner() * 10 + a;" }
+    expect(playFirst("const m = useMachine('Outer'); out[0] = m();", own)).toBe(11)
+    expect(playFirst("const m = useMachine('Inner'); out[0] = m();", own)).toBe(2)
+    expect(playFirst("const m = useMachine('Mine'); out[0] = m();", own)).toBe(22)
+    // The patch gets its own again after the machine.
+    expect(playFirst("const m = useMachine('Outer'); const y = m(); const { a } = useLib('std_a'); out[0] = y * 100 + a;", own)).toBe(1102)
+  })
+
+  test('is replaced by one of the user with the same name, which is like any other then', () => {
+    const own = { Outer: "const { b } = useLib('Mine'); out[0] = b;" }
+    expect(playFirst("const m = useMachine('Outer'); out[0] = m();", own)).toBe(3)
+  })
+
+  test('is no circle with one of the user that has the name of one that it uses', () => {
+    const own = { Inner: "const m = useMachine('Outer'); out[0] = m() + 1;" }
+    expect(playFirst("const m = useMachine('Inner'); out[0] = m();", own)).toBe(12)
+  })
+})
