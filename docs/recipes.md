@@ -283,13 +283,14 @@ fn lowpass(x, hz) {
   return y;
 }
 
-const rate = createParam(1, 16, 8);
 const decayMs = createParam(10, 300, 40, { mid: 60 });
 
-const clock = createZbuf();
-clock.write(fract(clock.read() + hzToPhase(rate)));
+const time = beats * 4;
+const step = floor(time);
+const last = createZbuf(1e9);
+last.write(time);
 const timer = createTimer();
-timer.restart(clock.read() < 0.5);
+timer.restart(last.read() <= step && step < time);
 
 const hiss = noise();
 const metal = lowpass(hiss - lowpass(hiss, 6000), 12000);
@@ -297,7 +298,7 @@ out[0] = metal * exp(-timer.read() / msToSamples(decayMs)) * 0.5;
 ```
 
 - What is left after taking away a [lowpass](#lowpass) at 6000 Hz is a [highpass](#highpass). The second lowpass takes away some of the very high frequencies. Each call of `lowpass` is a filter of [its own](language.md#memory-of-a-function).
-- The [clock](#clock) triggers `rate` times per second, and the level then [decays](#exponential-decay) quickly. A `decayMs` of 200 or more sounds like an open hi-hat.
+- The [clock](#clock) triggers four times per beat, and the level then [decays](#exponential-decay) quickly. A `decayMs` of 200 or more sounds like an open hi-hat.
 - With lower cutoffs, such as 1000 and 4000 Hz, and a longer decay, it gets closer to a snare without its body.
 
 ## Level and pitch
@@ -653,23 +654,26 @@ A melody of eight steps, which can be changed while it plays:
 ```c
 const rec = createButton();
 const note = createParam(36, 84, 60, { step: 1 });
-const rate = createParam(1, 12, 6);
 const notes = createTable([57, 60, 64, 67, 69, 67, 64, 60]);
 
-const time = createZbuf();
-time.write(wrap(time.read() + hzToPhase(rate), 0, notes.length));
-const step = floor(time.read());
+const time = beats * 2;
+const step = floor(time);
+const last = createZbuf(1e9);
+last.write(time);
+const timer = createTimer();
+timer.restart(last.read() <= step && step < time);
 if (rec) notes.write(step, note);
 
 const phase = createZbuf();
 phase.write(fract(phase.read() + hzToPhase(noteToHz(notes.read(step)))));
-const env = segments(fract(time.read()), 0, 0.03, 1, 0.97, curve(0, 4));
+const env = segments(timer.read(), 0, msToSamples(5), 1, beatsToSamples(0.4), curve(0, 4));
 out[0] = sin(2 * pi * phase.read()) * env * 0.3;
 ```
 
-- `time` counts the steps, so its whole part is the current one, and [`fract`](reference.md#fract) tells how much of that is over. The envelope measures its segments in the same way, as parts of a step.
+- `time` counts the steps, two per [beat](language.md#beats), and each one [starts a note](language.md#steps-in-time). For sixteenth notes, change the 2 to 4, and the 0.4 to 0.2.
+- The [envelope](#plucked-sound) falls for 0.4 beats, so at any tempo it ends shortly before the next note. While Play is off, the last note fades out.
 - While the [button](language.md#buttons) `rec` is held, every step that comes by takes the note of the knob. Press it briefly to change a single step, or hold it and turn the knob slowly to record a line.
-- The [table](language.md#tables) can have any number of items. The same works for everything else that a knob can set, such as a cutoff.
+- The [table](language.md#tables) can have any number of items, and starts again after the last one, however far `step` counts. The same works for everything else that a knob can set, such as a cutoff.
 - The melody in the code comes back when the code is changed, because what was recorded is not saved with the patch. To draw a melody instead, use [sliders](#sequencer-with-sliders).
 
 ### Sequencer with sliders
@@ -679,21 +683,24 @@ out[0] = sin(2 * pi * phase.read()) * env * 0.3;
 A melody of sixteen steps, with a slider for the pitch and one for the level of each:
 
 ```c
-const rate = createParam(1, 16, 8);
 const pitches = createParamTable(16, 36, 72, [45, 45, 57, 45, 48, 45, 55, 57, 45, 45, 57, 60, 48, 55, 52, 43], { step: 1 });
 const levels = createParamTable(16, 0, 1, [1, 0.4, 0.7, 0, 1, 0.4, 0.7, 0.5, 1, 0, 0.7, 0.5, 1, 0.4, 0.7, 0.5]);
 
-const time = createZbuf();
-time.write(wrap(time.read() + hzToPhase(rate), 0, pitches.length));
-const step = floor(time.read());
+const time = beats * 4;
+const step = floor(time);
+const last = createZbuf(1e9);
+last.write(time);
+const timer = createTimer();
+timer.restart(last.read() <= step && step < time);
 
 const phase = createZbuf();
 phase.write(fract(phase.read() + hzToPhase(noteToHz(pitches.read(step)))));
-const env = segments(fract(time.read()), 0, 0.03, 1, 0.97, curve(0, 4));
+const env = segments(timer.read(), 0, msToSamples(5), 1, beatsToSamples(0.2), curve(0, 4));
 out[0] = tanh(3 * sin(2 * pi * phase.read())) * env * levels.read(step) * 0.3;
 ```
 
 - Drag across a [row of sliders](app.md#sliders) to draw a line. A step with its level at 0 is silent.
+- The steps are sixteenth notes, and work as in the [step sequencer](#step-sequencer).
 - The sliders are saved with the patch, and stay as they are when the code is changed.
 - For another number of steps, change both 16 and the lists, or give one default for all sliders, as in `createParamTable(32, 0, 1, 0.5)`.
 - Another row can set anything else for each step, such as a cutoff.
@@ -705,7 +712,6 @@ out[0] = tanh(3 * sin(2 * pi * phase.read())) * env * levels.read(step) * 0.3;
 A saw through a resonant filter, with eight steps that open the filter more or less:
 
 ```c
-const rate = createParam(1, 16, 8);
 const cutoff = createParam(50, 2000, 300, { mid: 400 });
 const resonance = createParam(0.5, 10, 4, { mid: 2.2 });
 const drive = createParam(0.5, 10, 2, { mid: 2.5 });
@@ -723,10 +729,14 @@ fn lowpass(x, hz, q) {
   return low;
 }
 
-const time = createZbuf();
-time.write(wrap(time.read() + hzToPhase(rate), 0, pitches.length));
-const step = floor(time.read());
-const env = segments(fract(time.read()), 0, 0.03, 1, 0.97, curve(0, 4));
+const time = beats * 4;
+const step = floor(time);
+const last = createZbuf(1e9);
+last.write(time);
+const timer = createTimer();
+timer.restart(last.read() <= step && step < time);
+const env = segments(timer.read(), 0, msToSamples(5), 1, beatsToSamples(0.2), curve(0, 4));
+
 const phase = createZbuf();
 phase.write(fract(phase.read() + hzToPhase(noteToHz(pitches.read(step)))));
 const y = lowpass(phase.read() * 2 - 1, cutoff * (1 + 6 * env * accents.read(step)), resonance);
@@ -746,25 +756,27 @@ Random notes that stay in a scale:
 
 ```c
 const { SCALES, stepToNote } = useLib('std_scales');
-const { phasor, sine } = useLib('std_osc');
-const rate = createParam(1, 12, 5);
+const { sine } = useLib('std_osc');
 const root = createParam(36, 72, 57, { step: 1 });
 const range = createParam(1, 21, 10, { step: 1 });
 const name = createParam({ choices: ['minorPentatonic', 'major', 'minor', 'dorian', 'hiraJoshi', 'wholeTone'] });
 
-const time = phasor(rate);
+const time = beats * 2;
+const step = floor(time);
+const last = createZbuf(1e9);
+last.write(time);
 const timer = createTimer();
-timer.restart(time < 0.5);
+timer.restart(last.read() <= step && step < time);
 
 const random = createZbuf();
 if (timer.read() == 0) random.write(noise() * 0.5 + 0.5);
 
 const note = stepToNote(random.read() * range, { root, scale: SCALES[name] });
-const env = segments(time, 0, 0.03, 1, 0.97, curve(0, 4));
+const env = segments(timer.read(), 0, msToSamples(5), 1, beatsToSamples(0.4), curve(0, 4));
 out[0] = sine(noteToHz(note)) * env * 0.3;
 ```
 
-- The [clock](#clock) takes a new number from [`noise`](reference.md#noise) at the start of each note and holds it, as in [sample and hold](#sample-and-hold). [`stepToNote`](libs.md#steptonote) turns it into a note.
+- The [clock](#clock), with two steps per beat, takes a new number from [`noise`](reference.md#noise) at the start of each note and holds it, as in [sample and hold](#sample-and-hold). [`stepToNote`](libs.md#steptonote) turns it into a note.
 - `range` is how many different notes there are, counted along the scale from `root` upwards.
 - The number is held instead of the note, so the knobs also change the note that is playing.
 - [`SCALES`](libs.md#scales) has more scales to add to the menu. For one of your own, write a list such as `[0, 3, 7, 10]` instead of `SCALES[name]`.
@@ -879,21 +891,26 @@ out[0] = tanh(tone + delayed * echoLevel) * 0.5;
 
 ### Clock
 
-<!-- search: metronome, pulse, rhythm, tempo, BPM, LFO, sequencer -->
+<!-- search: metronome, pulse, rhythm, tempo, BPM, gate, sequencer -->
 
-Cuts the input into pieces of 50 ms, two per second:
+Cuts the input into pieces of 50 ms, in time with the [tempo](app.md#tempo):
 
 ```c
-const rate = createParam(0.5, 8, 2);
-const clock = createZbuf();
-clock.write(fract(clock.read() + hzToPhase(rate)));
+const perBeat = createParam(1, 8, 2, { step: 1 });
 
+const time = beats * perBeat;
+const step = floor(time);
+const last = createZbuf(1e9);
+last.write(time);
 const timer = createTimer();
-timer.restart(clock.read() < 0.5);
+timer.restart(last.read() <= step && step < time);
+
 out[0] = in[0] * (timer.read() < msToSamples(50));
 ```
 
-`clock` is a phase that runs from 0 to 1, like that of an [oscillator](#sine), only much slower. `clock.read() < 0.5` holds during the first half of each period, so it [triggers](language.md#triggers) whenever a period begins. This makes a steady clock, with `rate` triggers per second. The first one comes at once, because `clock` starts at 0.
+`time` counts the steps, and the timer restarts [whenever a new one begins](language.md#steps-in-time). What follows from `timer` then happens once per step, `perBeat` times in each [beat](language.md#beats). For steps that are longer than a beat, divide: with `beats / 4`, there is one per bar.
+
+For a clock that has nothing to do with the tempo, use a phase, as in [sample and hold](#sample-and-hold).
 
 ### Trigger from the input
 
@@ -934,7 +951,8 @@ if (timer.read() == 0) held.write(in[0]);
 out[0] = held.read();
 ```
 
-On the [first sample](language.md#triggers) after each trigger of the [clock](#clock), `held` takes the level of the input. [Without a `write`](language.md#memory-and-branches), it keeps it.
+- `clock` is a phase that runs from 0 to 1, like that of an [oscillator](#sine). `clock.read() < 0.5` holds during the first half of each period, so it [triggers](language.md#triggers) whenever a period begins. This makes a steady clock of any frequency, which does not follow the tempo.
+- On the [first sample](language.md#triggers) after each trigger, `held` takes the level of the input. [Without a `write`](language.md#memory-and-branches), it keeps it.
 
 ## Envelopes
 
@@ -947,14 +965,15 @@ An envelope is a shape that a sound follows after each [trigger](language.md#tri
 Turns the input into a series of plucked sounds. [`segments`](reference.md#segments) makes the envelope from the time since the trigger and a list of levels with the lengths between them:
 
 ```c
-const rate = createParam(0.5, 8, 2);
 const attackMs = createParam(0, 100, 5, { mid: 10 });
 const decayMs = createParam(10, 1000, 300, { mid: 100 });
 
-const clock = createZbuf();
-clock.write(fract(clock.read() + hzToPhase(rate)));
+const time = beats * 2;
+const step = floor(time);
+const last = createZbuf(1e9);
+last.write(time);
 const timer = createTimer();
-timer.restart(clock.read() < 0.5);
+timer.restart(last.read() <= step && step < time);
 
 const env = segments(timer.read(), 0,
   msToSamples(attackMs), 1,
@@ -962,7 +981,7 @@ const env = segments(timer.read(), 0,
 out[0] = in[0] * env;
 ```
 
-- The envelope starts at 0, takes `attackMs` to get to 1 and then `decayMs` to get back to 0. There it stays until the next trigger of the [clock](#clock). More segments make longer shapes.
+- The envelope starts at 0, takes `attackMs` to get to 1 and then `decayMs` to get back to 0. There it stays until the next trigger of the [clock](#clock), which comes twice per beat. More segments make longer shapes.
 - It is 0 before the first trigger too, because `segments` gives the last level for the [infinite time](reference.md#createtimer) that the timer reads until then.
 - A segment is a straight line, unless [`curve`](reference.md#curve) bends it. Here, the sound falls quickly at first and then more and more slowly, which is closer to how plucked strings and drums fade. A negative amount does the opposite: the sound stays loud for longer and then ends suddenly.
 
@@ -974,13 +993,14 @@ Many sounds fade by losing the same part of their level again and again, so that
 
 ```c
 // Turns the input into a series of sounds that ring out.
-const rate = createParam(0.5, 8, 2);
 const decayMs = createParam(10, 1000, 100, { mid: 100 });
 
-const clock = createZbuf();
-clock.write(fract(clock.read() + hzToPhase(rate)));
+const time = beats * 2;
+const step = floor(time);
+const last = createZbuf(1e9);
+last.write(time);
 const timer = createTimer();
-timer.restart(clock.read() < 0.5);
+timer.restart(last.read() <= step && step < time);
 
 out[0] = in[0] * exp(-timer.read() / msToSamples(decayMs));
 ```
@@ -995,13 +1015,11 @@ Some envelopes also depend on when something ends, like a sound that lasts as lo
 
 ```c
 // Rises and falls to a steady level while the gate is open, and fades out once it closes.
-const rate = createParam(0.5, 8, 1);
 const width = createParam(0.05, 0.95, 0.5);
 const sustain = createParam(0, 1, 0.4);
 
-const clock = createZbuf();
-clock.write(fract(clock.read() + hzToPhase(rate)));
-const gate = clock.read() < width;
+// Opens every two beats.
+const gate = fract(beats / 2) < width;
 
 const opened = createTimer();
 opened.restart(gate);
@@ -1019,6 +1037,7 @@ if (opened.read() < closed.read()) {
 out[0] = in[0] * env;
 ```
 
+- `width` is the part of the two [beats](language.md#beats) for which the gate is open. While Play is off, the gate stays as it is.
 - While the gate is open, the envelope stays at `sustain` after the last segment, however long that takes.
 - The condition compares the timers instead of using `gate`, because they restart one sample after the gate changes. For that one sample, `gate` would choose a timer that still has its old time.
 - `held` is only written while the gate is open. After that it keeps the last level, so the fade starts there, even if the gate closes before `sustain` is reached. It starts at 0, so nothing is heard if the gate is closed at first.
@@ -1054,7 +1073,7 @@ out[0] = sin(2 * pi * phase.read()) * env * 0.3;
 
 <!-- search: retrigger, current level, legato, envelope -->
 
-If a trigger comes while an envelope is still above 0, a shape that starts at 0 jumps down, which can be heard as a click. The [gate above](#sustain-and-release) does this at a high `rate`. This [function](language.md#your-own-functions) starts the shape from the level reached so far instead:
+If a trigger comes while an envelope is still above 0, a shape that starts at 0 jumps down, which can be heard as a click. The [gate above](#sustain-and-release) does this if it closes for a short time only. This [function](language.md#your-own-functions) starts the shape from the level reached so far instead:
 
 ```c
 fn envelope(trigger, attackMs, decayMs) {
@@ -1071,11 +1090,13 @@ fn envelope(trigger, attackMs, decayMs) {
   return env;
 }
 
-const clock = createZbuf();
-clock.write(fract(clock.read() + hzToPhase(4)));
+const time = beats * 2;
+const step = floor(time);
+const lastTime = createZbuf(1e9);
+lastTime.write(time);
 
 // The decay is longer than the time between two triggers.
-out[0] = in[0] * envelope(clock.read() < 0.5, 20, 600);
+out[0] = in[0] * envelope(lastTime.read() <= step && step < time, 20, 800);
 ```
 
 `last` holds the envelope of the previous sample. Right after a trigger, `from` takes that level, and `start` keeps it until the next trigger.

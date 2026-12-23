@@ -514,7 +514,7 @@ out[0] = in[0] * (timer.read() < msToSamples(50));
 
 What restarts a timer is a trigger: the moment when a [condition](#conditions) that did not hold begins to hold. There is nothing special to create for it. How long it goes on to hold does not matter. It has to stop holding before it can trigger again.
 
-Any condition can be a trigger, so one that looks at a slow phase makes a steady [clock](recipes.md#clock), and one that looks at the level of the input [reacts to a sound](recipes.md#trigger-from-the-input). What follows a trigger is often an [envelope](recipes.md#envelopes).
+Any condition can be a trigger, so one that looks at the [beats](#beats) makes a steady [clock](recipes.md#clock), and one that looks at the level of the input [reacts to a sound](recipes.md#trigger-from-the-input). What follows a trigger is often an [envelope](recipes.md#envelopes).
 
 `timer.read() == 0` holds for a single sample after each trigger. This helps to do something once, such as [keeping a value](recipes.md#sample-and-hold).
 
