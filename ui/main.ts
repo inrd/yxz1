@@ -21,6 +21,7 @@ import { setUpSection } from './section'
 import { createSpectrum } from './spectrum'
 import { getStorage, load, loadForTab, save, saveForTab } from './storage'
 import { setUpTabs } from './tabs'
+import { describeVersion, version } from './version'
 import { createVisualizer } from './visualizer'
 
 /** The pause in typing after which the code is compiled, in milliseconds. */
@@ -29,6 +30,7 @@ const compileDelay = 400
 /** The time between two checks for dropouts, in milliseconds. */
 const dropoutInterval = 500
 
+const versionLabel = document.querySelector<HTMLElement>('#version')!
 const dspButton = document.querySelector<HTMLButtonElement>('#dsp')!
 const volumeSlider = document.querySelector<HTMLInputElement>('#volume')!
 const volumeValue = document.querySelector<HTMLOutputElement>('#volume-value')!
@@ -61,6 +63,9 @@ const paramsOwner = document.querySelector<HTMLElement>('#params-owner')!
 const resetParamsButton = document.querySelector<HTMLButtonElement>('#reset-params')!
 const messages = document.querySelector<HTMLElement>('#messages')!
 const errorMessage = document.querySelector<HTMLElement>('#error')!
+
+versionLabel.textContent = version
+versionLabel.title = describeVersion()
 
 function showError(error: unknown): void {
   errorMessage.textContent = String(error)

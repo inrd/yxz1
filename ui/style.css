@@ -143,6 +143,12 @@ h1 img {
   filter: brightness(0) invert(1) drop-shadow(0 1px 1px #000);
 }
 
+#version {
+  /* Closer to the logo than to the button. */
+  margin-left: -8px;
+  color: var(--text-dim);
+}
+
 /* Buttons and fields */
 
 button,

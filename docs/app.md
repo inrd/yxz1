@@ -130,7 +130,7 @@ The patches and [libs](#libs) are only in this browser, on this device, and are 
 
   If the patch uses libs of your own, the file contains what it needs of them in the place of `useLib`, between comments with the name of the lib, so that it works by itself. Most of their names get a prefix there, as in `osc_phasor`, so that none is the same as one of the patch. [Standard libs](libs.md) stay as `useLib`. If the patch or a lib has an error, the file contains the patch as it is, and a message says so.
 
-- Export all saves all patches and all of your own libs in a single file, as a backup. The [standard libs](libs.md) are not in it, because they are always there.
+- Export all saves all patches and all of your own libs in a single file, as a backup. The [standard libs](libs.md) are not in it, because they are always there. The file also says which [version](#version) wrote it.
 
 Import takes both kinds, also several files at once, and adds what they contain. It never replaces a patch or a lib. If you already have a lib with the same name and the same code, that one is used. If the code is different, the imported lib gets a number after its name, and the patches from the same file use it under the new name.
 
@@ -204,3 +204,11 @@ They count for all patches and libs, and the browser remembers them when you clo
 Point at a name of the language in the code, or tap it, to see how it is written and what it is. This also works for what a [lib](language.md#libs) exports. For libs of your own, it shows the comment right above the function or constant.
 
 To open the entry of a name in the docs from the editor, press F1 with the cursor on it, or click it with Ctrl held (Cmd on a Mac). Shift+F1 leads to the index of all names, and to the field that filters them.
+
+## Version
+
+<!-- search: release, commit, build, bug report -->
+
+The number next to the logo is the version of the app. The language and the [standard libs](libs.md) share it. Point at it to see the exact commit that it was built from, which helps when you report a problem.
+
+As long as the version starts with 0, a new one can change the language so that a patch has to be adapted.

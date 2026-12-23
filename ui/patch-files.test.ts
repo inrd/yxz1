@@ -4,6 +4,7 @@ import { initialCode } from './initial-code'
 import { exportAll, exportPatch, formatPatchText, importFile, parsePatchText } from './patch-files'
 import type { ParamValue } from './param-values'
 import type { SavedPatch } from './patch-library'
+import { version } from './version'
 
 const create = (name: string, code: string, params: Array<[string, ParamValue]> = []): SavedPatch => ({
   id: name,
@@ -110,6 +111,7 @@ describe('the file of all patches and libs', () => {
   test('gives back every patch and lib', () => {
     const file = exportAll(patches, libs, new Date(2026, 0, 5))
     expect(file.name).toBe('yxz1 backup 2026-01-05.json')
+    expect(JSON.parse(file.text).version).toBe(version)
     expect(importFile(file)).toEqual({
       patches: patches.map(({ name, code, params }) => ({ name, code, params })),
       libs: libs.map(({ name, code }) => ({ name, code })),

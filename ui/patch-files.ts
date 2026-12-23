@@ -1,5 +1,6 @@
 import { isMatrixValue, type MatrixValue, type ParamValue, type ParamValuesByName } from './param-values'
 import { parsePatchData, type PatchContent, type SavedPatch } from './patch-library'
+import { version } from './version'
 
 /** The content of a file to export. */
 export interface PatchFile {
@@ -108,6 +109,8 @@ function parseAmounts(text: string): MatrixValue | null {
 function formatBackup(patches: readonly SavedPatch[], libs: readonly SavedPatch[]): string {
   const data = {
     format: backupFormat,
+    // What wrote the file. Reading it does not depend on this.
+    version,
     patches: patches.map(({ name, code, params }) => ({ name, code, params: Object.fromEntries(params) })),
     libs: libs.map(({ name, code }) => ({ name, code })),
   }

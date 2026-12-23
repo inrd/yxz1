@@ -45,6 +45,10 @@ Each page is a file and a tab of the panel, and each fact stands on one of them 
 
 A block that starts with ```` ```c lib Name ```` is a lib, which the patches on the same page can use, next to the standard ones. The tests compile every code block without warnings, and check that no entry is missing, neither for a name of the language nor for what a standard lib exports, and that every link leads to a heading. The links also have to work in the files themselves, as in `[zbuf](language.md#zbufs)`.
 
+## Version
+
+The app, the language and the standard libs share the `version` in `package.json`. The app shows it with the commit of the build, and the backup file contains it. Patches do not name a version. While it is 0.x, a change to the language can break patches. From 1.0 on, those that compile have to keep compiling.
+
 ## Audio engine
 
 - All patch processing runs in WebAssembly, never in JS on the audio thread. The host itself is JS: it converts and routes the channels, mixes the crossfade and guards the output.
