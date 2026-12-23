@@ -950,7 +950,7 @@ describe('errors', () => {
   test('never throw, however deep the nesting of brackets', () => {
     const nested = (depth: number) => `out[0] = ${'in['.repeat(depth)}0${']'.repeat(depth)};`
     const tooDeep = 'Statement has more than 1000 operators, parentheses and brackets'
-    const notConstant = 'A channel has to be constant, so it cannot depend on inputs, params, zbufs, delays, timers, tables, the sample rate or "let" variables'
+    const notConstant = 'A channel has to be constant, so it cannot depend on inputs, params, zbufs, delays, timers, tables, matrices, the sample rate or "let" variables'
     expect(compile(nested(499)).diagnostics.map(({ message }) => message)).toEqual([notConstant])
     expect(compile(nested(100000)).diagnostics.map(({ message }) => message)).toEqual([tooDeep])
   })

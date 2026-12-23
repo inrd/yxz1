@@ -191,7 +191,7 @@ describe('errors', () => {
     ['fn twice(x) { return x * 2; }\nout[0] = twice({ low: 1 });', ['error 5:10 [twice({ low: 1 })] This call does not fit "twice". "x" is an object, not a number. Use one of its members, as in "x.low"']],
     ['fn step(x) { let y = x; y += 1; return y; }\nout[0] = step({ low: 1 });', ['error 5:10 [step({ low: 1 })] This call does not fit "step". "y" is declared with let, so it cannot be an object, which never changes. Use const instead']],
     ['fn late(o) { const d = createDelay(o.max); d.write(o.x); return d.read(1); }\nout[0] = late({ x: 1, max: 9 }) + late({ x: 1, max: in[0] });', [
-      'error 5:35 [late({ x: 1, max: in[0] })] This call cannot create "d" in "late". The maximum of a delay has to be fixed once the patch starts, so it cannot depend on inputs, params, zbufs, delays, timers, tables or "let" variables',
+      'error 5:35 [late({ x: 1, max: in[0] })] This call cannot create "d" in "late". The maximum of a delay has to be fixed once the patch starts, so it cannot depend on inputs, params, zbufs, delays, timers, tables, matrices or "let" variables',
     ]],
   ])('that depend on the call are reported there: %j', (source, errors) => {
     // Every function is used, so that the errors are all there is.

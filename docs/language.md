@@ -1435,7 +1435,7 @@ out[LEFT] = in[RIGHT];
 out[LEFT + 1] = in[RIGHT];
 ```
 
-Not constant are inputs, variables declared with `let`, [params](#params), what a [zbuf](#zbufs), a [delay](#delays), a [timer](#timers), a [table](#tables) or a [matrix](#matrices) reads, [`samplerate`](reference.md#samplerate) and the [conversions](reference.md#time) with samples, which use it. Neither is a `const` that depends on an input, a param, a zbuf, a delay, a timer, a table, `samplerate` or on a `let` variable, like `quiet` [above](#variables).
+Not constant are inputs, variables declared with `let`, [params](#params), what a [zbuf](#zbufs), a [delay](#delays), a [timer](#timers), a [table](#tables) or a [matrix](#matrices) reads, [`samplerate`](reference.md#samplerate) and the [conversions](reference.md#time) with samples, which use it. Neither is a `const` that depends on an input, a param, a zbuf, a delay, a timer, a table, a matrix, `samplerate` or on a `let` variable, like `quiet` [above](#variables).
 
 ### Fixed values
 

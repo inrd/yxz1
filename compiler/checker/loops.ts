@@ -197,7 +197,7 @@ export function createLoopChecker(
     if (value !== null && Number.isFinite(value)) return value
     if (value === null) {
       reportMismatch(
-        'How often a loop repeats has to be known while compiling, so it cannot depend on inputs, params, zbufs, delays, timers, tables, the sample rate or "let" variables',
+        'How often a loop repeats has to be known while compiling, so it cannot depend on inputs, params, zbufs, delays, timers, tables, matrices, the sample rate or "let" variables',
         expression.span,
       )
     } else {

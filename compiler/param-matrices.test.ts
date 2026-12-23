@@ -249,7 +249,7 @@ describe('messages', () => {
     ['m.mix()', '[m.mix()] "m.mix" takes the signals, and a time in samples if the amounts should change smoothly, as in "m.mix({ dry: in[0], drive: in[1] })"'],
     ["m.mix({ dry: 1, drive: 'x' })", `['x'] "m.mix" can only mix numbers, or objects and lists of numbers, but the signal for 'drive' is a symbol`],
     ['m.mix({ dry: 1, drive: { a: 1 } })', `[{ a: 1 }] "m.mix" can only mix values of the same shape, but the signal for 'drive' is an object, and the signal for 'dry' is a number`],
-    ['m.mix({ dry: 1, drive: 2 }, in[0])', '[in[0]] The time of "mix" has to be fixed once the patch starts, so it cannot depend on inputs, params, zbufs, delays, timers, tables or "let" variables'],
+    ['m.mix({ dry: 1, drive: 2 }, in[0])', '[in[0]] The time of "mix" has to be fixed once the patch starts, so it cannot depend on inputs, params, zbufs, delays, timers, tables, matrices or "let" variables'],
     ["m.read('dry')", `[m.read('dry')] "m.read" takes two values, the row and the column, as in "m.read('dry', 'left')"`],
     ["m.read('wet', 'left')", `['wet'] "m" has no row 'wet'. ${has}`],
     ["m.read(0, 'left')", `[0] The row of "m.read" has to be one of its names, not a number. ${has}`],

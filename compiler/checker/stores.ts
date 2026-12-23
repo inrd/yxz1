@@ -73,7 +73,7 @@ export function createStoreChecker(
     if (!fixed) {
       reportCreation(
         name,
-        `The maximum of a delay has to be fixed once the patch starts, so it cannot depend on inputs, params, zbufs, delays, timers, tables or "let" variables${hint}`,
+        `The maximum of a delay has to be fixed once the patch starts, so it cannot depend on inputs, params, zbufs, delays, timers, tables, matrices or "let" variables${hint}`,
         span,
       )
       return null

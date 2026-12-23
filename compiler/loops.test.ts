@@ -183,7 +183,7 @@ describe('a loop', () => {
 })
 
 const unknownCount =
-  'How often a loop repeats has to be known while compiling, so it cannot depend on inputs, params, zbufs, delays, timers, tables, the sample rate or "let" variables'
+  'How often a loop repeats has to be known while compiling, so it cannot depend on inputs, params, zbufs, delays, timers, tables, matrices, the sample rate or "let" variables'
 const ownZbuf = 'Create it inside of the loop, so that every pass has a zbuf of its own'
 
 describe('errors', () => {

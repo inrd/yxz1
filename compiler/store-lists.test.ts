@@ -167,7 +167,7 @@ describe('writing', () => {
 })
 
 const lines = 'const lines = createDelays([10, 20, 30]);\n'
-const inputs = 'inputs, params, zbufs, delays, timers, tables'
+const inputs = 'inputs, params, zbufs, delays, timers, tables, matrices'
 
 describe('errors', () => {
   test.each([
@@ -215,7 +215,7 @@ describe('errors', () => {
     ['const ds = createDelays(4);', 'error 2:25 [4] "createDelays" takes a list with the maximum time of each delay in samples, as in "const lines = createDelays([1031, 1327]);"'],
     ['const ds = createDelays([5, 0]);', 'error 2:29 [0] The maximum of a delay has to be from 1 to 10000000 samples, not 0'],
     ['const a = [5, 0]; const ds = createDelays(a);', 'error 2:43 [a] The maximum of a delay has to be from 1 to 10000000 samples, not 0. This happens at "a[1]"'],
-    ['const ds = createDelays([5, in[0]]);', 'error 2:29 [in[0]] The maximum of a delay has to be fixed once the patch starts, so it cannot depend on inputs, params, zbufs, delays, timers, tables or "let" variables'],
+    ['const ds = createDelays([5, in[0]]);', 'error 2:29 [in[0]] The maximum of a delay has to be fixed once the patch starts, so it cannot depend on inputs, params, zbufs, delays, timers, tables, matrices or "let" variables'],
     ['const ds = createDelays([5e6, 4e6, 2e6]);', 'error 2:36 [2e6] The delays of a patch can be up to 10000000 samples long together, and with this one they are longer'],
     ["const ds = createDelays([5, 'a']);", `error 2:29 ['a'] 'a' is a symbol, not a number. It can be compared, as in "mode == 'a'"`],
     ['const ds = createDelays([5, foo]);', 'error 2:29 [foo] Unknown name "foo"'],

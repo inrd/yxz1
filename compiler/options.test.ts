@@ -97,7 +97,7 @@ describe('options', () => {
 })
 
 describe('errors', () => {
-  const longHint = 'has to be fixed once the patch starts, so it cannot depend on inputs, params, zbufs, delays, timers, tables or "let" variables'
+  const longHint = 'has to be fixed once the patch starts, so it cannot depend on inputs, params, zbufs, delays, timers, tables, matrices or "let" variables'
 
   test.each([
     // Calling.

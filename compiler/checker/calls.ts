@@ -278,7 +278,7 @@ export function createCallChecker(
   /** Whether a value that has to be fixed is that. The name is how messages start. */
   function checkTiming(name: string, timing: IrExpression, span: Span): boolean {
     if (isFixed(timing) || isUndecided(timing)) return true
-    const reason = 'so it cannot depend on inputs, params, zbufs, delays, timers, tables or "let" variables'
+    const reason = 'so it cannot depend on inputs, params, zbufs, delays, timers, tables, matrices or "let" variables'
     reportInCall('does not fit', `${name} has to be fixed once the patch starts, ${reason}`, span)
     return false
   }
