@@ -262,6 +262,7 @@ describe('removing', () => {
     const [a, b, c] = ['A', 'B', 'C'].map((name) => library.create(name, content('')))
     expect(library.findNeighbor(b!)).toBe(c!)
     expect(library.findNeighbor(c!)).toBe(b!)
+    expect(library.findNeighbor(a!, ({ name }) => name !== 'B')).toBe(c!)
     library.remove(a!.id)
     expect(library.findNeighbor(a!)).toBe(b!)
     library.remove(b!.id)

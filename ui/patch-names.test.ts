@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { compareNames, findCopyName, findFreeName, tidyName } from './patch-names'
+import { compareNames, findCopyName, findFreeName, matchesName, tidyName } from './patch-names'
 
 test('sorts names as people do', () => {
   const names = ['patch 10', 'Patch 2', 'drums/snare', 'Bass', 'drums/kick', 'acid']
@@ -18,6 +18,28 @@ describe('tidyName', () => {
 
   test('limits the length without splitting a character', () => {
     expect(tidyName('🎹'.repeat(200))).toBe('🎹'.repeat(100))
+  })
+})
+
+describe('matchesName', () => {
+  test('finds a part of a name, whatever its case', () => {
+    expect(matchesName('Acid Bass', 'bas')).toBe(true)
+    expect(matchesName('acid bass', 'ACID')).toBe(true)
+    expect(matchesName('Acid Bass', 'kick')).toBe(false)
+  })
+
+  test('needs every word, in any order', () => {
+    expect(matchesName('Acid Bass 2', ' 2  acid ')).toBe(true)
+    expect(matchesName('Acid Bass 2', 'acid 3')).toBe(false)
+  })
+
+  test('finds everything without a word', () => {
+    expect(matchesName('Bass', '')).toBe(true)
+    expect(matchesName('Bass', '  ')).toBe(true)
+  })
+
+  test('finds letters that were typed as several characters', () => {
+    expect(matchesName('Fl\u00fcte', 'u\u0308')).toBe(true)
   })
 })
 

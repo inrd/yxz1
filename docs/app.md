@@ -160,7 +160,7 @@ Without Sync, the knobs are where you left them.
 
 ## Saved patches
 
-<!-- search: save, open, rename, delete, undo, presets -->
+<!-- search: save, open, rename, delete, undo, presets, filter, find a patch -->
 
 The browser keeps every patch under a name, with its code and the values of its [params](#knobs-and-menus). What a patch has recorded into a [table](language.md#tables) is not saved. It saves each change at once, so there is no button for it. The name of the current patch stands above the code, and the Patches button next to it shows or hides the list of all of them.
 
@@ -170,7 +170,9 @@ The browser keeps every patch under a name, with its code and the values of its 
 - The menu next to each name renames, duplicates, [exports](#files) or deletes the patch, copies a [link](#links) to it, or moves it to the [machines](#machines). After deleting one, Undo brings it back as long as the button is shown.
 - No two patches can have the same name, even if upper and lower case differ. What gets a taken name, such as a copy, gets a number after it.
 
-In the list, the up and down arrow keys go from patch to patch, and Tab reaches the menu of each. The left and right arrow keys switch between the tabs above it.
+The field above the list only leaves the patches whose names contain what you type, or each word of it, in any order. Enter opens the first one, and Escape shows all of them again. So does everything that opens or adds a patch that would be hidden, such as New. The [machines](#machines) and the [libs](#libs) have such a field too, which also filters the standard ones.
+
+In the list, the up and down arrow keys go from patch to patch, and Tab reaches the menu of each. The up arrow key goes from the first patch to the field, and the down arrow key back. The left and right arrow keys switch between the tabs above it.
 
 The undo history of the editor belongs to a patch too. It is kept until the page is closed.
 

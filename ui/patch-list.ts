@@ -2,6 +2,7 @@ import { findNext } from './list-keys'
 import { setUpNotice } from './notice'
 import type { ParamValuesByName } from './param-values'
 import type { PatchLibrary, SavedPatch } from './patch-library'
+import { matchesName } from './patch-names'
 
 export interface PatchListOptions {
   /** Has the patches, the machines or the libs. All that follows is the same for each. */
@@ -37,7 +38,7 @@ export interface PatchList {
   update: () => void
   /** Adds a patch to the library and opens it. If the name is taken, it gets the next free one like it. */
   openNew: (name: string, code: string) => void
-  /** Scrolls to a patch, if it is in the list. */
+  /** Scrolls to a patch, if it is in the list. Ends the filter if that hides it. */
   reveal: (id: string) => void
   /** The same, and gives it the focus. */
   focus: (id: string) => void
@@ -61,6 +62,8 @@ export function setUpPatchList(
   const list = lists.querySelector<HTMLElement>('.patch-list')!
   const standardList = lists.querySelector<HTMLElement>('.standard-list')
   const menus = standardMenu ? [menu, standardMenu] : [menu]
+  const filter = page.querySelector<HTMLInputElement>('.patch-filter input')!
+  const matches = page.querySelector<HTMLElement>('.patch-matches')!
   const newButton = page.querySelector<HTMLButtonElement>('.new-patch')!
   const message = setUpNotice(page.querySelector<HTMLElement>('.patch-message')!)
   const undoNotice = setUpNotice(page.querySelector<HTMLElement>('.undo-notice')!, () => (deletions = []))
@@ -78,9 +81,26 @@ export function setUpPatchList(
   /** Of both lists, which work like a single one. */
   const getRows = () => Array.from(lists.querySelectorAll('li'))
   const findRow = (id: string) => getRows().find((row) => row.dataset.id === id)
-  const reveal = (id: string) => findRow(id)?.scrollIntoView({ block: 'nearest' })
+  const fitsFilter = ({ name }: SavedPatch) => matchesName(name, filter.value)
+
+  function reveal(id: string): void {
+    endFilterFor(id)
+    findRow(id)?.scrollIntoView({ block: 'nearest' })
+  }
+
+  /** Shows everything again if the filter hides this patch. */
+  function endFilterFor(id: string): void {
+    const patch = library.get(id)
+    if (!patch || fitsFilter(patch)) return
+    filter.value = ''
+    update()
+  }
+
+  /** The one to go to when a patch goes away. One that the filter hides only counts if no other is left. */
+  const findNeighbor = (patch: SavedPatch) => library.findNeighbor(patch, fitsFilter) ?? library.findNeighbor(patch)
 
   function focusName(id: string): void {
+    endFilterFor(id)
     setTabStop(id)
     findRow(id)?.querySelector<HTMLElement>('.patch-name')?.focus()
   }
@@ -100,22 +120,40 @@ export function setUpPatchList(
     if (renamedId !== null && library.get(renamedId)) return
     renamedId = null
     const currentId = getCurrentId()
-    const patches = library.list()
+    const patches = library.list().filter(fitsFilter)
+    const standard = standardMenu ? library.standard.filter(fitsFilter) : []
     // Other tabs can save often, which must not close the menu.
-    const next = JSON.stringify([currentId, ...patches.map(({ id, name }) => [id, name])])
+    const next = JSON.stringify([currentId, filter.value, ...patches.map(({ id, name }) => [id, name])])
     if (next === shown) return
     shown = next
     for (const menu of menus) menu.hidePopover()
     const focused = lists.contains(document.activeElement) ? document.activeElement : null
     const focusedId = focused?.closest('li')?.dataset.id
     list.replaceChildren(...patches.map((patch) => createRow(patch, menu)))
-    if (standardMenu) standardList?.replaceChildren(...library.standard.map((patch) => createRow(patch, standardMenu)))
+    if (standardMenu) standardList?.replaceChildren(...standard.map((patch) => createRow(patch, standardMenu)))
+    showMatches(patches.length + standard.length)
     const focusedRow = focusedId === undefined ? undefined : findRow(focusedId)
     setTabStop(focusedRow ? focusedId! : currentId)
     // After renaming, the field that had it is gone.
     if (focusedRow && focused instanceof HTMLButtonElement) focusedRow.querySelector<HTMLElement>(`.${focused.className}`)?.focus()
-    if (currentId !== shownId) reveal(currentId)
+    const isOther = currentId !== shownId
     shownId = currentId
+    if (isOther) reveal(currentId)
+  }
+
+  function showMatches(count: number): void {
+    const text = filter.value.trim()
+    lists.classList.toggle('filtered', text !== '')
+    if (text === '') matches.textContent = ''
+    else matches.textContent = count === 0 ? `Nothing matches "${text}"` : `${count} ${count === 1 ? 'match' : 'matches'}`
+    // The number is only for those who do not see the list.
+    matches.classList.toggle('visually-hidden', count > 0)
+  }
+
+  function applyFilter(): void {
+    update()
+    if (filter.value.trim() === '') reveal(getCurrentId())
+    else lists.scrollTop = 0
   }
 
   function createRow({ id, name }: SavedPatch, menu: HTMLElement): HTMLElement {
@@ -213,7 +251,7 @@ export function setUpPatchList(
     const patch = library.get(id)
     if (!patch) return
     const wasCurrent = id === getCurrentId()
-    const neighbor = library.findNeighbor(patch)
+    const neighbor = findNeighbor(patch)
     // Before the other is gone, so that other tabs never see an empty list.
     const substitute = neighbor || onEmpty ? undefined : createPatch()
     library.remove(id)
@@ -228,7 +266,7 @@ export function setUpPatchList(
   }
 
   function move(id: string): void {
-    const neighbor = library.findNeighbor(library.get(id)!)
+    const neighbor = findNeighbor(library.get(id)!)
     // As with deleting.
     const next = neighbor ?? (onEmpty ? undefined : createPatch())
     onMove!(id)
@@ -275,13 +313,33 @@ export function setUpPatchList(
 
   newButton.addEventListener('click', () => openNew())
   page.querySelector('.undo-notice button')!.addEventListener('click', undoDeletions)
+  filter.addEventListener('input', applyFilter)
+  filter.addEventListener('keydown', (event) => {
+    // Enter can also end the input of a character that takes several keys.
+    if (event.isComposing) return
+    const [first] = getRows()
+    if (event.key === 'ArrowDown' && first) {
+      focusName(first.dataset.id!)
+    } else if (event.key === 'Enter' && filter.value.trim() !== '') {
+      first?.querySelector<HTMLElement>('.patch-name')!.click()
+    } else if (event.key === 'Escape' && filter.value !== '') {
+      // The panel stays open.
+      event.stopPropagation()
+      filter.value = ''
+      applyFilter()
+    } else {
+      return
+    }
+    event.preventDefault()
+  })
   lists.addEventListener('keydown', (event) => {
     const row = (event.target as HTMLElement).closest('li')
     if (!row || event.target instanceof HTMLInputElement) return
     const next = findNext(getRows(), row, event.key)
-    if (!next) return
+    if (!next && event.key !== 'ArrowUp') return
     event.preventDefault()
-    focusName(next.dataset.id!)
+    if (next) focusName(next.dataset.id!)
+    else filter.focus()
   })
   for (const menu of menus) {
     menu.addEventListener('keydown', (event) => {

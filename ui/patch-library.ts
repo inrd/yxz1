@@ -124,9 +124,9 @@ export class PatchLibrary {
     return new Map(this.listUsable().map(({ name, code }) => [name, code]))
   }
 
-  /** The patch that comes after this one in the list, or the one before if it is the last. It need not be in the list any more. */
-  findNeighbor({ id, name }: SavedPatch): SavedPatch | undefined {
-    const others = this.list().filter((other) => other.id !== id)
+  /** The patch that comes after this one in the list, or the one before if it is the last. It need not be in the list any more. Only those that fit count. */
+  findNeighbor({ id, name }: SavedPatch, fits: (patch: SavedPatch) => boolean = () => true): SavedPatch | undefined {
+    const others = this.list().filter((other) => other.id !== id && fits(other))
     return others.find((other) => compareNames(other.name, name) > 0) ?? others.at(-1)
   }
 

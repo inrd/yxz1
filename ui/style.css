@@ -587,12 +587,26 @@ input[type='checkbox'] {
   display: flex;
   gap: 4px;
   padding: 4px;
-  border-bottom: 1px solid var(--edge);
 }
 
 .patch-tools button {
   flex: auto;
   padding: 0 8px;
+}
+
+.patch-filter {
+  padding: 0 4px 4px;
+  border-bottom: 1px solid var(--edge);
+}
+
+.patch-matches {
+  margin: 0;
+}
+
+.patch-matches:not(:empty, .visually-hidden) {
+  padding: 8px var(--inset);
+  line-height: 16px;
+  overflow-wrap: anywhere;
 }
 
 .patch-lists {
@@ -622,6 +636,12 @@ input[type='checkbox'] {
 }
 
 .patch-list:not(:empty) + .empty {
+  display: none;
+}
+
+/* There are some, or the title has nothing below it, but the filter leaves them out. */
+.patch-lists.filtered > .empty,
+.patch-lists > h3:has(+ .patch-list:empty) {
   display: none;
 }
 

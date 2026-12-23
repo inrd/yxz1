@@ -24,6 +24,13 @@ export function isSameName(a: string, b: string): boolean {
   return a.toLowerCase() === b.toLowerCase()
 }
 
+/** Whether a name has every word of a text in it, in any order. An empty text fits every name. */
+export function matchesName(name: string, text: string): boolean {
+  const lowerName = name.toLowerCase()
+  const words = text.normalize('NFC').toLowerCase().split(/\s+/)
+  return words.every((word) => lowerName.includes(word))
+}
+
 /** The name itself if it is free, or else with the next number that is: `Bass`, `Bass 2`, `Bass 3`. */
 export function findFreeName(name: string, taken: readonly string[]): string {
   return findNumberedName(name, (candidate) => !taken.some((other) => isSameName(candidate, other)))

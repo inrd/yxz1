@@ -74,6 +74,10 @@
                 <input id="import-files" type="file" accept=".txt,.json" multiple hidden />
                 <button id="export-all" title="Export all patches, machines and libs into one file">Export all</button>
               </div>
+              <div class="patch-filter">
+                <input type="search" placeholder="Find a patch" aria-label="Find a patch" autocomplete="off" spellcheck="false" />
+              </div>
+              <p class="patch-matches" role="status"></p>
               <div class="patch-lists">
                 <ul class="patch-list"></ul>
               </div>
@@ -87,6 +91,10 @@
               <div class="patch-tools">
                 <button class="new-patch">New</button>
               </div>
+              <div class="patch-filter">
+                <input type="search" placeholder="Find a machine" aria-label="Find a machine" autocomplete="off" spellcheck="false" />
+              </div>
+              <p class="patch-matches" role="status"></p>
               <div class="patch-lists">
                 <ul class="patch-list" aria-label="Your machines"></ul>
                 <p class="empty">A machine is a whole patch that other patches can use as a part.</p>
@@ -103,6 +111,10 @@
               <div class="patch-tools">
                 <button class="new-patch">New</button>
               </div>
+              <div class="patch-filter">
+                <input type="search" placeholder="Find a lib" aria-label="Find a lib" autocomplete="off" spellcheck="false" />
+              </div>
+              <p class="patch-matches" role="status"></p>
               <div class="patch-lists">
                 <ul class="patch-list" aria-label="Your libs"></ul>
                 <p class="empty">A lib has functions that several patches can use.</p>
