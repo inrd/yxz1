@@ -93,6 +93,7 @@ The arpeggio is a little machine that plays melodies by itself. It has no freque
 
 Drop an audio file anywhere on the page, or choose one with Open in the "Audio file" tab, and it plays into the patch in a loop.
 
+- The waveform of the whole file stands next to the level, and a line in it shows where it plays, unless it is shorter than a second. The waveform is always as high as its peak allows, whatever the level.
 - A stereo file keeps its two channels, as `in[0]` and `in[1]`. A mono file plays on both alike.
 - At a level of 0 dB, the file plays as it is. Lower levels make it quieter by that amount.
 - It plays on while you change the patch, and starts from its beginning when you come back from the Synthesis tab.

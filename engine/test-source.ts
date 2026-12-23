@@ -32,7 +32,7 @@ export class TestSource {
   private readonly machine: AudioWorkletNode
   /** Every file has a gain of its own that leads here, to crossfade from one to the next. */
   private readonly files: GainNode
-  private file: { player: AudioBufferSourceNode; fade: GainNode } | null = null
+  private file: { player: AudioBufferSourceNode; fade: GainNode; startTime: number; duration: number } | null = null
 
   constructor(
     private readonly context: BaseAudioContext,
@@ -92,7 +92,15 @@ export class TestSource {
     player.connect(fade).connect(this.files)
     rampTo(fade.gain, 1, context)
     player.start()
-    this.file = { player, fade }
+    this.file = { player, fade, startTime: context.currentTime, duration: buffer.duration }
+  }
+
+  /** Where the file is in its loop, in seconds. Null without a file. */
+  get filePosition(): number | null {
+    if (!this.file) return null
+    const { startTime, duration } = this.file
+    // The time of the context stands still while it is suspended, and so does the file.
+    return (this.context.currentTime - startTime) % duration
   }
 
   private add(name: Source, node: AudioNode): void {

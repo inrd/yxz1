@@ -132,6 +132,11 @@ export class Engine {
     this.testSource.setFile(buffer)
   }
 
+  /** Where the file is in its loop, in seconds. Null if none was set. */
+  get filePosition(): number | null {
+    return this.testSource.filePosition
+  }
+
   private post(message: HostMessage): void {
     this.host.port.postMessage(message)
   }

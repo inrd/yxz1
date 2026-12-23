@@ -167,6 +167,10 @@
               <output id="file-name" aria-labelledby="file-label">Drop a file here</output>
               <input id="file-input" type="file" accept="audio/*,video/*" hidden />
             </div>
+            <div id="file-waveform" hidden>
+              <canvas role="img" aria-label="Waveform of the file"></canvas>
+              <div class="playhead" hidden></div>
+            </div>
           </div>
           <div class="control">
             <span class="knob"><input id="level" type="range" min="-60" max="0" value="-18" /></span>

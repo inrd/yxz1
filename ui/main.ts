@@ -11,6 +11,7 @@ import { setUpEditorSettings } from './editor-settings'
 import { initialCode } from './initial-code'
 import { setUpFileDrop } from './file-drop'
 import { FilePlayer } from './file-player'
+import { createFileView } from './file-view'
 import { setUpKnob } from './knob'
 import { createLevelStrip } from './level-strip'
 import { MachinePlayer } from './machine-player'
@@ -54,6 +55,7 @@ const fileControls = document.querySelector<HTMLElement>('#audio-file')!
 const openFileButton = document.querySelector<HTMLButtonElement>('#open-file')!
 const fileInput = document.querySelector<HTMLInputElement>('#file-input')!
 const fileName = document.querySelector<HTMLOutputElement>('#file-name')!
+const fileWaveform = document.querySelector<HTMLElement>('#file-waveform')!
 const fileNotice = document.querySelector<HTMLElement>('#file-notice')!
 const sourceSelect = document.querySelector<HTMLSelectElement>('#source')!
 const frequencyControl = document.querySelector<HTMLElement>('#frequency-control')!
@@ -154,6 +156,7 @@ async function main(): Promise<void> {
     saveSeed: (name, seed) => saveForTab(`machine.${name}`, seed),
   })
   const filePlayer = new FilePlayer({ decode: decodeFile })
+  const fileView = createFileView(fileWaveform)
   const fileMessage = setUpNotice(fileNotice)
   const patchPanel = setUpPatchPanel(patchModule, {
     patches,
@@ -179,6 +182,7 @@ async function main(): Promise<void> {
     createLevelStrip(levelStripCanvas),
     createSpectrum(spectrumPlot.querySelector('canvas')!),
     createOscilloscope(oscilloscopePlot.querySelector('canvas')!),
+    { show: movePlayhead },
   ])
   let engine: Engine | undefined
   let playing = false
@@ -376,6 +380,11 @@ async function main(): Promise<void> {
     engine?.setTestSource({ source, frequency, level })
     machinePlayer.select(isFile ? null : machine).catch(showError)
     filePlayer.select(isFile)
+    movePlayhead()
+  }
+
+  function movePlayhead(): void {
+    fileView.movePlayhead(engine?.filePosition ?? null)
   }
 
   /** At the sample rate of the engine, also before there is one, so that it plays without another conversion. */
@@ -389,7 +398,10 @@ async function main(): Promise<void> {
     fileMessage.hide()
     selectSource(filePage)
     try {
-      if (!(await filePlayer.load(file))) return
+      const audio = await filePlayer.load(file)
+      if (!audio) return
+      fileView.show(audio)
+      movePlayhead()
       fileName.value = file.name
       fileName.title = file.name
     } catch (error) {
