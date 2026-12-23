@@ -1517,7 +1517,7 @@ Libs cannot use each other in a circle. If there is one, the error names all lib
 
 <!-- search: instrument, voice, synth, effect, module, patch in a patch, compose, song, useMachine -->
 
-A whole patch can be a part of another one, as a machine. Unlike a function of a [lib](#libs), it brings its own inputs, outputs, [params](#params) and memory along. This one is called `Pulse`:
+A whole patch can be a part of another one, as a machine. Unlike a function of a [lib](#libs), it brings its own inputs, outputs, [params](#params) and memory along. Machines have a [tab of their own](app.md#machines) in the list of patches, and only what is there can be used. This one is called `Pulse`:
 
 ```c machine Pulse
 const pitch = createParam(30, 80, 45);

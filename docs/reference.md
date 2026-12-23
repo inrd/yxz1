@@ -529,7 +529,7 @@ const vibrato = useMachine('Vibrato');
 out[0] = vibrato(in[0]);
 ```
 
-- The name of the machine stands in quotes, and cannot be a variable.
+- The name is that of a machine in the [Machines tab](app.md#machines). It stands in quotes, and cannot be a variable.
 - It can only be the whole value of a `const`, outside of functions, loops and branches, and not in a lib.
 - `vibrato(inputs, { name: value })` takes the inputs: nothing if the machine has none, a number for one, and a [list](language.md#lists) for several. As many as the machine reads have to be there. After them, or alone if there are none, the braces can [set params](language.md#setting-params).
 - The call gives the outputs: a number for one, and a list for several.
@@ -537,7 +537,7 @@ out[0] = vibrato(in[0]);
 - A value for a param is limited to its range and its steps, and one for a [button](#createbutton) holds it as long as it is not 0. A constant that does not fit is an error. [Param tables](#createparamtable) and [matrices](#createparammatrix) cannot be set.
 - The other [params](#createparam) of the machine are params of the patch, with the name of the variable in front, as in `vibrato.rate`.
 - It can be used for any number of machines, also [in a machine](language.md#machines-that-use-other-machines), but not in a circle.
-- A machine can use the same [libs](language.md#libs) as the patch.
+- A machine can use the same [libs](language.md#libs) as the patch. A [standard machine](app.md#machines) only gets the standard ones, even if you have a lib with the same name.
 - An error in a machine is shown at `useMachine`, with its line in the machine.
 
 ## Time

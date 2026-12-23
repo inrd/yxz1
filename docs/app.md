@@ -60,7 +60,7 @@ The page shows a knob and a number field for each [param](language.md#params) th
 
 A number typed into the field applies with Enter or when leaving the field. Outside the range, it becomes the nearest end of it, and between two steps the nearest one.
 
-When the patch is compiled again, a param keeps its value if there was one with the same name before. The value is limited to the new range, and goes to the nearest step. A new default therefore only shows with the Reset button, which sets all params to their defaults. A param with choices keeps its choice, even if others were added or the order is different. If that name is gone, it goes back to the default.
+When the patch is compiled again, a param keeps its value if there was one with the same name before. The value is limited to the new range, and goes to the nearest step. A new default therefore only shows with the Reset button, which sets all params to their defaults, or in a [standard machine](#machines) to the values that it starts with. A param with choices keeps its choice, even if others were added or the order is different. If that name is gone, it goes back to the default.
 
 ### Buttons
 
@@ -104,7 +104,7 @@ What feeds the [input](language.md#channels) of the patch: a generated signal, o
 
 In the Synthesis tab, "Signal" chooses between an arpeggio, a beat, a pad, steady waves and white noise, and "Off" is silence. Each time the page is loaded, it starts with the arpeggio, the beat or the pad, at random. They play on both channels alike. The level is that of the peaks, below full scale.
 
-The arpeggio, the beat and the pad are little machines that play by themselves. The arpeggio plays melodies, the beat a loop of four bars on FM drums, and the pad slow chords whose notes swell and fade. The hits of the beat show what steady tones cannot, such as how a compressor, a delay or a reverb reacts, while the pad suits what changes a sound slowly or adds to it, such as a filter, a chorus or a distortion. The machines have no frequency, but follow the [tempo](#tempo), and have a button:
+The arpeggio, the beat and the pad are little machines that play by themselves. They are among the [standard machines](#machines) too, where their params can be seen and turned. The arpeggio plays melodies, the beat a loop of four bars on FM drums, and the pad slow chords whose notes swell and fade. The hits of the beat show what steady tones cannot, such as how a compressor, a delay or a reverb reacts, while the pad suits what changes a sound slowly or adds to it, such as a filter, a chorus or a distortion. The machines have no frequency, but follow the [tempo](#tempo), and have a button:
 
 - Randomize generates both another sound and another pattern, and fades over to them. The arpeggio gets other chords, notes and rests in another scale, the beat other drums, hits and rolls, and the pad other chords in another scale. The tempo stays as it is.
 - The browser remembers the last result of each machine, so it is still the same one when you choose it after reloading the page. The results before it do not come back. A [link](#links) with a machine replaces its result too.
@@ -155,7 +155,7 @@ The browser keeps every patch under a name, with its code and the values of its 
 - Click a patch to open it. It is compiled at once, even if "Compile while typing" is off, and its params take the values that were saved with it, or else their defaults.
 - New adds a patch that plays its input as it is, and opens it. To start from a patch that is there, choose Duplicate in its menu instead.
 - "Open as new patch" above the code of a [recipe](recipes.md) adds that recipe under its title, and opens it. The patch that was open before is still in the list.
-- The menu next to each name renames, duplicates, [exports](#files) or deletes the patch, or copies a [link](#links) to it. After deleting one, Undo brings it back as long as the button is shown.
+- The menu next to each name renames, duplicates, [exports](#files) or deletes the patch, copies a [link](#links) to it, or moves it to the [machines](#machines). After deleting one, Undo brings it back as long as the button is shown.
 - No two patches can have the same name, even if upper and lower case differ. What gets a taken name, such as a copy, gets a number after it.
 
 In the list, the up and down arrow keys go from patch to patch, and Tab reaches the menu of each. The left and right arrow keys switch between the tabs above it.
@@ -164,13 +164,32 @@ The undo history of the editor belongs to a patch too. It is kept until the page
 
 If several tabs are open, the list is the same in all of them. If two show the same patch, each follows what is typed and turned in the other, and the last change counts.
 
+### Machines
+
+<!-- search: instrument, voice, synth, effect, module, standard machines, built-in, arpeggio, beat, pad, move to machines, move to patches, useMachine, Machines tab -->
+
+The list has a second tab for [machines](language.md#machines), which are patches that others can use as a part. Only what is in this tab can be used with [`useMachine`](reference.md#usemachine). A machine is written, played and saved like a patch, with the values of its params. A new one starts with a short example.
+
+While a machine is open, its name has "Machine" in front of it, and it plays by itself. It gets the [test source](#test-source) as its input, so an effect can be heard too. To hear a machine as a part of a patch while you change it, open the patch in another tab of the browser and turn the audio on there. It follows each change, also to machines that other machines use.
+
+"Move to machines" in the menu of a patch turns it into a machine, and "Move to patches" does the opposite. The code, the values of the params and the undo history go along. What is open stays open and plays on. If the name is taken there, it gets a number after it, and a message says so.
+
+- The name of a machine cannot contain quotes or backslashes, because it stands in quotes in `useMachine`. "Move to machines" leaves them out. A patch, a machine and a lib can have the same name.
+- All patches use the current version of a machine. To keep a version for some patches, duplicate the machine and let them use the copy.
+- Patches and other machines find a machine by its name. After it is renamed, deleted or moved to the patches, `useMachine` with the old name is an error.
+- In a patch, the params of a machine start with the defaults in its code, not with the values that are saved with the machine. The patch saves its own values for them.
+
+Below your own machines stand the standard ones, which are the arpeggio, the beat and the pad of the [test source](#test-source) with all of their params. They can be opened like the others, but they are read-only, and start with values that were picked for them. Their params can be changed, but that is not saved, and Reset brings back the picked values. To keep a change, choose Duplicate in the menu, which makes a machine of your own with the same code and the current values.
+
+A machine of your own cannot get the name of a standard one. If you had one with exactly this name before, your patches still use yours. The standard ones themselves only use standard libs and machines.
+
 ### Libs
 
 <!-- search: library, module, share, reuse, functions, useLib, Libs tab -->
 
-The list has a second tab for [libs](language.md#libs), whose functions several patches can use. They are saved, renamed, duplicated and deleted like patches. A new one starts with a short example.
+The list has a third tab for [libs](language.md#libs), whose functions several patches and machines can use. They are saved, renamed, duplicated and deleted like patches. A new one starts with a short example.
 
-While a lib is open, its name has "Lib" in front of it, and the patch that was open before plays on. If that patch uses the lib, directly or through another lib, you hear each change to it, by the same rules as for [changes to a patch](#compiling). So open the patch first, and then the lib. Next to the title of the [params](#knobs-and-menus) stands the name of the patch. They work as usual, and their values are saved with it.
+While a lib is open, its name has "Lib" in front of it, and the patch or the machine that was open before plays on. If that uses the lib, directly or through another lib, you hear each change to it, by the same rules as for [changes to a patch](#compiling). So open the patch first, and then the lib. Next to the title of the [params](#knobs-and-menus) stands the name of the patch. They work as usual, and their values are saved with it.
 
 The lib is checked together with the [libs that it uses](language.md#libs-that-use-other-libs), whether a patch uses it or not, with its [errors and warnings](#errors-and-warnings) in the same places as those of a patch. If the lib has no errors, but the patch does not work with it any more, for example because a function is gone, the errors of the patch are listed below the code with its name. In both cases, the last version that worked plays on.
 
@@ -185,7 +204,7 @@ Below your own libs stand the [standard ones](libs.md). They can be opened like 
 
 <!-- search: import, export, backup, download -->
 
-The patches and [libs](#libs) are only in this browser, on this device, and are lost if its data for this page is deleted. They also stay behind if the app moves to another domain. Export them to keep them elsewhere:
+The patches, [machines](#machines) and [libs](#libs) are only in this browser, on this device, and are lost if its data for this page is deleted. They also stay behind if the app moves to another domain. Export them to keep them elsewhere:
 
 - Export in the menu of a patch saves it as a text file. The values of its params follow the code as comments, those of sliders in brackets and those of a [matrix](#matrices) in braces with their names, so the file is a valid patch as it is:
 
@@ -204,7 +223,9 @@ The patches and [libs](#libs) are only in this browser, on this device, and are 
 
   If the patch uses libs of your own, the file contains what it needs of them in the place of `useLib`, between comments with the name of the lib, so that it works by itself. That includes the [libs that these use](language.md#libs-that-use-other-libs), and each stands there once, in front of what uses it. Most of their names get a prefix there, as in `osc_phasor`, so that none is the same as one of the patch. [Standard libs](libs.md) stay as `useLib`. If the patch or a lib has an error, the file contains the patch as it is, and a message says why.
 
-- Export all saves all patches and all of your own libs in a single file, as a backup. The [standard libs](libs.md) are not in it, because they are always there. The file also says which [version](#version) wrote it.
+  Your own [machines](#machines) are not in the file yet, and a message says so if the patch uses some. It then only works where they are. It is also without your own libs then, because the machines could need the same ones.
+
+- Export all saves all patches and all of your own libs in a single file, as a backup. Your own [machines](#machines) are not in it yet. To back one up, move it to the patches for the export, and back afterwards. The [standard libs](libs.md) are not in it, because they are always there. The file also says which [version](#version) wrote it.
 
 Import takes both kinds, also several files at once, and adds what they contain. It never replaces a patch or a lib. If you already have a lib with the same name and the same code, that one is used. If the code is different, the imported lib gets a number after its name, and the patches and other libs from the same file use it under the new name.
 
@@ -214,7 +235,7 @@ The comments with the values can be edited, and lines among them that make no se
 
 <!-- search: share, send, URL, address, copy link, hash, play link -->
 
-"Copy link" in the menu of a patch copies an address that opens the app with this patch. The link contains the patch itself, so it works for anyone, and later changes to your patch do not change it. It has the same content as an exported [file](#files): the code, the values of the params, and what the patch needs of your own libs.
+"Copy link" in the menu of a patch copies an address that opens the app with this patch. The link contains the patch itself, so it works for anyone, and later changes to your patch do not change it. It has the same content as an exported [file](#files): the code, the values of the params, and what the patch needs of your own libs. Your own machines are not in it either.
 
 The current [test source](#test-source) goes along, with its level and frequency, and an arpeggio, a beat or a pad with its sound and pattern. An audio file does not, because it is only on your computer. The page says so to whoever opens the link, and keeps the test source that was there. The current [tempo](#tempo) goes along too, but not whether Play is on.
 
@@ -281,7 +302,7 @@ Ctrl+F (Cmd+F on a Mac) in the editor opens a bar above the code, which marks ev
 - With "Regexp", the text is a regular expression as in JavaScript, and `$1` in the replacement stands for what its first group matched.
 - Escape closes the bar.
 
-Each patch and lib has a search of its own. A [standard lib](libs.md) is read-only, so there is nothing to replace with.
+Each patch, machine and lib has a search of its own. A [standard machine](#machines) or [lib](libs.md) is read-only, so there is nothing to replace with.
 
 ## Editor settings
 
@@ -294,7 +315,7 @@ The button at the right end of the bar above the code opens the settings of the 
 - "Indent with Tab" lets Tab indent the line, or all selected ones, and Shift+Tab does the opposite. While there is a list of [suggestions](#suggestions), Tab still takes a name. To leave the editor with the keyboard, press Escape and then Tab. Without this setting, Tab moves on to the next control.
 - "Text size" is that of the code. To make everything on the page larger or smaller, use the zoom of the browser.
 
-They count for all patches and libs, and the browser remembers them when you close or reload the page.
+They count for all patches, machines and libs, and the browser remembers them when you close or reload the page.
 
 ## Looking up a name
 

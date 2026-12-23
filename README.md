@@ -33,4 +33,4 @@ For Apache, the build contains a `.htaccess` with these headers, which needs `mo
 - `index.html`: `Cache-Control: no-cache`, so that a new version shows at once.
 - `assets/`: `Cache-Control: public, max-age=31536000, immutable`, because the names of these files change with their content.
 
-Browsers keep the saved patches for each domain. Before the app moves to another one, export them there with "Export all", and import them at the new address.
+Browsers keep the saved patches for each domain. Before the app moves to another one, export them there with "Export all", and import them at the new address. Machines are not in that file yet, so move them to the patches first.
