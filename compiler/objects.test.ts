@@ -136,6 +136,10 @@ describe('errors', () => {
     ['const o = {}; out[0] = o;', ['error 1:24 [o] "o" is an object, not a number']],
     // Reading members.
     ['const o = { a: 1, b: 2, c: 3 }; out[0] = o.d;', ['error 1:44 [d] "o" has no member "d". It has "a", "b" and "c"']],
+    // Not a list of all, if there are many.
+    [`const o = { ${Array.from({ length: 31 }, (_, i) => `a${i}: ${i}`).join(', ')} }; out[0] = o.b;`, [
+      expect.stringMatching(/"o" has no member "b"\. It has 31 others, such as "a0", "a1" and "a2"$/),
+    ]],
     ['const o = {}; out[0] = o.a;', ['error 1:26 [a] "o" has no member "a". It has none']],
     ['const a = 1; out[0] = a.b;', ['error 1:25 [b] "a" is a number, so it has no member "b"']],
     ['out[0] = (1 + 2).b;', ['error 1:18 [b] This is a number, so it has no member "b"']],

@@ -212,8 +212,13 @@ export function describeSymbols(names: readonly string[]): string {
   return joinNames(names.map((name) => `'${name}'`), 'and')
 }
 
+/** How many names a message lists at most. */
+const maxNames = 30
+
 function describeNames(quoted: string[]): string {
-  return quoted.length === 0 ? 'It has none' : `It has ${joinNames(quoted, 'and')}`
+  if (quoted.length === 0) return 'It has none'
+  if (quoted.length <= maxNames) return `It has ${joinNames(quoted, 'and')}`
+  return `It has ${quoted.length} others, such as ${joinNames(quoted.slice(0, 3), 'and')}`
 }
 
 function joinNames(names: readonly string[], conjunction: 'and' | 'or'): string {
