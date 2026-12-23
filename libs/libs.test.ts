@@ -164,4 +164,23 @@ describe('scales', () => {
       expect(run(`${lib} ${menu} out[0] = ${call('scales.SCALES[name]')};`, notes)).toEqual(run(`${lib} out[0] = ${call(`scales.SCALES.${name}`)};`, notes))
     })
   })
+
+  test('NOTES has every note from c0 to g9, with sharps and flats', () => {
+    const [, text] = /export const NOTES = (\{[^}]*\});/.exec(standardLibs.get('std_scales')!)!
+    const semitones = { c: 0, d: 2, e: 4, f: 5, g: 7, a: 9, b: 11 }
+    const expected = Array.from({ length: 10 }, (_, octave) =>
+      Object.entries(semitones).flatMap(([letter, semitone]) => {
+        const note = 12 * (octave + 1) + semitone
+        const others = [...('cdfga'.includes(letter) ? [[`${letter}s${octave}`, note + 1]] : []), ...('degab'.includes(letter) ? [[`${letter}b${octave}`, note - 1]] : [])]
+        return [[`${letter}${octave}`, note], ...others] as [string, number][]
+      }),
+    ).flat().filter(([, note]) => note <= 127)
+    expect(new Function(`return ${text}`)()).toEqual(Object.fromEntries(expected))
+  })
+
+  test('NOTES can be used where a value has to be constant', () => {
+    const source = `const { NOTES } = useLib('std_scales'); const { a3, eb4 } = NOTES;
+      const note = createParam(NOTES.c2, NOTES.c5, a3, { step: 1 }); const notes = createTable([a3, eb4]); out[0] = note + 1000 * notes.read(1);`
+    expect(run(source, new Float32Array(1))[0]).toBe(63057)
+  })
 })

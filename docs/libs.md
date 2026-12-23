@@ -145,7 +145,7 @@ out[0] = osc.table(wave, 110) * 0.3;
 
 <!-- search: standard library, music, key, mode, notes, melody, chord -->
 
-Musical scales, for melodies from noise, an LFO or a knob. The results are note numbers, for [`noteToHz`](reference.md#notetohz).
+Musical scales, for melodies from noise, an LFO or a knob, and names for the notes. All notes are numbers, for [`noteToHz`](reference.md#notetohz).
 
 ### `quantize`
 
@@ -215,3 +215,26 @@ out[0] = osc.sine(noteToHz(note)) * 0.2;
 - Less common ones: `pyramidHexatonic`, `kung`, `hiraJoshi`, `ritsu`, `melaCitrambari`, `ragaBilwadala`, `maqamHijaz` and `gnossiennes`.
 - A scale of your own is a list with the semitones of its notes above the root, going up from 0 and below 12, as in `[0, 3, 5, 7, 10]`. `[0, 4, 7]` only leaves the notes of a major chord.
 - To [pick](language.md#picking-objects-and-lists) between scales of your own while the patch plays, fill the shorter ones up with 12, so that all have the same length. Those in `SCALES` are filled up to 12 items in this way.
+
+### `NOTES`
+
+<!-- search: note names, note numbers, pitch, MIDI, sharp, flat, middle C, c4, a4 -->
+
+`NOTES.a3`
+
+An object with the numbers of the notes.
+
+```c
+// An arpeggio in C minor, one note after the other.
+const { NOTES } = useLib('std_scales');
+const { phasor, sine } = useLib('std_osc');
+const { c4, eb4, g4, bb4 } = NOTES;
+const notes = [c4, eb4, g4, bb4];
+const note = notes[phasor(1.5) * notes.length];
+out[0] = sine(noteToHz(note)) * 0.2;
+```
+
+- They go from `c0`, which is 12, to `g9`, which is 127. The middle C is `c4`, which is 60, and `a4` is the A at 440 Hz. A new octave starts with each C.
+- An `s` makes a note sharp and a `b` makes it flat, so `cs4` and `db4` are both 61.
+- They are [constant expressions](language.md#constant-expressions), so they can also be the range of a knob, as in `createParam(NOTES.c2, NOTES.c5, NOTES.a3, { step: 1 })`, or the items of a [table](reference.md#createtable).
+- They can be the `root` of [`quantize`](#quantize) and [`stepToNote`](#steptonote) too.

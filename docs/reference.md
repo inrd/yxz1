@@ -658,6 +658,7 @@ out[0] = sin(2 * pi * phase.read()) * 0.2;
 
 - It is `440 * 2^((note - 69) / 12)`. Whole octaves from 69 are exact: 57 gives 220 Hz and 81 gives 880 Hz.
 - A fraction lies between semitones, for detuning: 0.01 is a cent.
+- The standard lib `std_scales` has [names for the notes](libs.md#notes), such as `NOTES.a3` for 57.
 - Unlike the conversions with samples, it gives a [constant expression](language.md#constant-expressions) for one.
 - The error is below `5e-16` of the result. Far below the range of hearing it becomes 0, and far above it an infinity. NaN gives NaN.
 
