@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { getStretchRatio, limitStretchRatio, maxStretchedDuration, stretchChannel } from './file-stretch'
+import { findLoopLength, getStretchRatio, getTimedStretch, limitStretchRatio, loopLengths, maxStretchedDuration, stretchChannel } from './file-stretch'
 
 function stretch(input: Float32Array, length: number, grain: number, fade: number): Float32Array {
   const output = new Float32Array(length)
@@ -50,4 +50,20 @@ test('a long file stretches up to the longest result, and one beyond it only get
   expect(limitStretchRatio(4, maxStretchedDuration / 2)).toBe(2)
   expect(limitStretchRatio(4, maxStretchedDuration * 2)).toBe(1)
   expect(limitStretchRatio(0.5, maxStretchedDuration * 2)).toBe(0.5)
+})
+
+test('a file in time lasts its beats, with grains of a 32nd note', () => {
+  expect(getTimedStretch({ beats: 4, tempo: 120 }, 2.5)).toEqual({ ratio: 0.8, grain: 0.0625 })
+  expect(getTimedStretch({ beats: 1, tempo: 60 }, 0.5)).toEqual({ ratio: 2, grain: 0.125 })
+  // At the slowest tempo.
+  expect((Math.max(...loopLengths) * 60) / 40).toBeLessThan(maxStretchedDuration)
+})
+
+test('the first length of a file in time is the one that changes it the least', () => {
+  expect(findLoopLength(2, 120)).toBe(4)
+  // 5.6 and 5.7 beats, on both sides of the geometric mean of 4 and 8.
+  expect(findLoopLength(2.8, 120)).toBe(4)
+  expect(findLoopLength(2.85, 120)).toBe(8)
+  expect(findLoopLength(0.01, 120)).toBe(1)
+  expect(findLoopLength(1000, 120)).toBe(128)
 })

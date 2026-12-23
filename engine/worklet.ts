@@ -1,12 +1,9 @@
 import { Crossfader } from './crossfader'
-import { hostChannels, machineProcessorName, processorName, type HostMessage, type HostOptions, type HostReport, type MachineMessage } from './messages'
+import { blockSize, hostChannels, machineProcessorName, processorName, type HostMessage, type HostOptions, type HostReport, type MachineMessage } from './messages'
 import { silentPatch, WasmPatch } from './patch'
 import { fadeSeconds, PatchPlayer } from './player'
 import { SignalWriter } from './signal-ring'
 import { Transport } from './transport'
-
-/** The default Web Audio render quantum. */
-const blockSize = 128
 
 /** Shared by the processors, so that the patch and the machine are in time. */
 const transport = new Transport(sampleRate)
@@ -62,7 +59,7 @@ class PatchHost extends AudioWorkletProcessor {
         this.player.unmute()
         break
       case 'setTransport':
-        transport.set(message.settings, currentFrame)
+        transport.schedule(message.settings, message.frame)
         break
     }
   }

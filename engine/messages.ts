@@ -10,6 +10,9 @@ export const machineProcessorName = 'machine-host'
 /** The host is stereo. */
 export const hostChannels = 2
 
+/** The default Web Audio render quantum, in samples. */
+export const blockSize = 128
+
 /** Given to the worklet when it is created. */
 export interface HostOptions {
   /** The memory of the ring buffer that the output is written to, for display. */
@@ -28,8 +31,8 @@ export type HostMessage =
   | { type: 'setParam'; id: number; value: number }
   | { type: 'setButton'; id: number; isHeld: boolean }
   | { type: 'unmute' }
-  /** For the machines too. */
-  | { type: 'setTransport'; settings: TransportSettings }
+  /** For the machines too. Applies from this sample on. */
+  | { type: 'setTransport'; settings: TransportSettings; frame: number }
 
 /** Sent to the worklet that plays machines. The message back, if one cannot start, is a string that says why. */
 export type MachineMessage =

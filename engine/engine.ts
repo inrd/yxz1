@@ -1,4 +1,5 @@
 import type { OutputStatus } from './guard'
+import type { LoopTiming } from './file-loop'
 import { hostChannels, processorName, type HostMessage, type HostOptions, type HostReport } from './messages'
 import type { ParamValues, PatchModule } from './patch'
 import { rampSeconds, rampTo } from './ramp'
@@ -113,9 +114,12 @@ export class Engine {
     this.post({ type: 'unmute' })
   }
 
-  /** Changes the tempo and whether the position moves, for the patch and the machines. Until this is set, it stands still. */
+  /**
+   * Changes the tempo and whether the position moves, for the patch, the machines and a file in time. Until
+   * this is set, it stands still.
+   */
   setTransport(settings: TransportSettings): void {
-    this.post({ type: 'setTransport', settings })
+    this.post({ type: 'setTransport', settings, frame: this.testSource.setTransport(settings) })
   }
 
   /** In dB, at most 0. The output is silent until this is set. */
@@ -135,13 +139,15 @@ export class Engine {
 
   /**
    * Changes what the source "file" plays, in a loop, with a crossfade. It starts from its beginning, or
-   * with `goesOn` at the same relative place as the one before, for another version of the same file.
+   * with `goesOn` at the same relative place as the one before, for another version of the same file. With a
+   * timing, it plays along with the transport instead: its beginning falls on the multiples of its beats,
+   * and it is silent while the position stands still.
    */
-  setFile(buffer: AudioBuffer | null, goesOn = false): void {
-    this.testSource.setFile(buffer, goesOn)
+  setFile(buffer: AudioBuffer | null, goesOn = false, timing: LoopTiming | null = null): void {
+    this.testSource.setFile(buffer, goesOn, timing)
   }
 
-  /** Where the file is in its loop, in seconds. Null if none was set. */
+  /** Where the file is in its loop, in seconds, also while it waits for the transport. Null if none was set. */
   get filePosition(): number | null {
     return this.testSource.filePosition
   }

@@ -1,9 +1,17 @@
 import type { Engine } from '../engine/engine'
+import type { LoopTiming } from '../engine/file-loop'
 import type { StretchSettings } from './file-stretch'
+
+export interface FileSettings extends StretchSettings {
+  /** Makes the file play along with the transport. The ratio has to suit it. */
+  timing: LoopTiming | null
+}
 
 export interface FilePlayerOptions {
   /** Rejects if the file has no audio that the browser can read. */
   decode: (file: File) => Promise<AudioBuffer>
+  /** Returns the settings for a new file of this duration, in seconds. */
+  chooseSettings: (duration: number) => FileSettings
   /** Returns the same audio if there is nothing to stretch. */
   stretch: (audio: AudioBuffer, settings: StretchSettings) => AudioBuffer
 }
@@ -18,7 +26,7 @@ export class FilePlayer {
   private original: AudioBuffer | null = null
   /** Stretched, as it plays. */
   private audio: AudioBuffer | null = null
-  private settings: StretchSettings = { ratio: 1, grain: 0.062 }
+  private timing: LoopTiming | null = null
   /** Counts the files that were loaded, or failed to. */
   private loads = 0
 
@@ -56,26 +64,33 @@ export class FilePlayer {
       if (load !== this.loads) return null
       throw new Error(`${file.name} cannot be read as audio`)
     }
-    this.audio = this.options.stretch(this.original, this.settings)
+    const settings = this.options.chooseSettings(this.original.duration)
+    this.audio = this.options.stretch(this.original, settings)
+    this.timing = settings.timing
     this.play()
     return this.audio
   }
 
   /**
-   * Stretches the file, and those that are loaded later. If it plays, it goes on at the same place.
+   * Stretches the file. If it plays, it goes on at the same place, or where the transport is if it has a timing.
    * Returns its audio as it plays, or null without a file.
    */
-  stretch(settings: StretchSettings): AudioBuffer | null {
-    this.settings = settings
+  stretch(settings: FileSettings): AudioBuffer | null {
     if (!this.original) return null
     const audio = this.options.stretch(this.original, settings)
-    if (audio === this.audio) return audio
+    const { timing } = settings
+    if (audio === this.audio && isSameTiming(timing, this.timing)) return audio
     this.audio = audio
-    if (this.isSelected) this.engine?.setFile(audio, true)
+    this.timing = timing
+    if (this.isSelected) this.engine?.setFile(audio, true, timing)
     return audio
   }
 
   private play(): void {
-    this.engine?.setFile(this.isSelected ? this.audio : null)
+    this.engine?.setFile(this.isSelected ? this.audio : null, false, this.timing)
   }
+}
+
+function isSameTiming(a: LoopTiming | null, b: LoopTiming | null): boolean {
+  return a?.beats === b?.beats && a?.tempo === b?.tempo
 }

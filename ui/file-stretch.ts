@@ -1,3 +1,5 @@
+import type { LoopTiming } from '../engine/file-loop'
+
 export interface StretchSettings {
   /** The duration of the result, relative to that of the file. */
   ratio: number
@@ -11,6 +13,12 @@ export const maxStretchedDuration = 600
 /** The length of the crossfades between the grains, in seconds. */
 const fadeSeconds = 0.003
 
+/** The lengths that a file can have in time, in beats. Even the longest is far below that limit at any tempo. */
+export const loopLengths = [1, 2, 4, 8, 16, 32, 64, 128]
+
+/** The length of the grains of a file in time, in beats: a 32nd note. */
+const grainBeats = 0.125
+
 /** The ratio for a position of the knob, which is an exponent of 2. In whole percent, as the page shows it. */
 export function getStretchRatio(position: number): number {
   return Math.round(100 * 2 ** position) / 100
@@ -19,6 +27,18 @@ export function getStretchRatio(position: number): number {
 /** The part of a ratio that a file of this duration can have. One that is too long already can still get shorter. */
 export function limitStretchRatio(ratio: number, duration: number): number {
   return Math.min(ratio, Math.max(maxStretchedDuration / duration, 1))
+}
+
+/** What makes a file of this duration last its beats. */
+export function getTimedStretch({ beats, tempo }: LoopTiming, duration: number): StretchSettings {
+  const beatSeconds = 60 / tempo
+  return { ratio: (beats * beatSeconds) / duration, grain: grainBeats * beatSeconds }
+}
+
+/** The length in beats that changes a file of this duration the least. */
+export function findLoopLength(duration: number, tempo: number): number {
+  const change = (beats: number) => Math.abs(Math.log(getTimedStretch({ beats, tempo }, duration).ratio))
+  return loopLengths.reduce((best, beats) => (change(beats) < change(best) ? beats : best))
 }
 
 /**

@@ -202,15 +202,21 @@ kbd {
 
 /* The light is off or on, and that of the audio is red if it is on but muted. */
 #dsp,
-#play {
+#play,
+#sync {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+#dsp,
+#play {
   height: 32px;
 }
 
 #dsp::before,
-#play::before {
+#play::before,
+#sync::before {
   content: '';
   width: 8px;
   height: 8px;
@@ -220,7 +226,8 @@ kbd {
 }
 
 #dsp[aria-pressed='true'],
-#play[aria-pressed='true'] {
+#play[aria-pressed='true'],
+#sync[aria-pressed='true'] {
   --light: var(--ok);
 
   color: var(--light);
@@ -231,7 +238,8 @@ kbd {
 }
 
 #dsp[aria-pressed='true']::before,
-#play[aria-pressed='true']::before {
+#play[aria-pressed='true']::before,
+#sync[aria-pressed='true']::before {
   background: var(--light);
   box-shadow: 0 0 6px var(--light);
 }
@@ -875,13 +883,26 @@ input[type='checkbox'] {
 }
 
 /* The knobs of the stretch stand in a second row, with this one below the level. */
-#audio-file > #grain-control {
+#audio-file > :is(#grain-control, #length-control) {
   grid-column: auto;
 }
 
 #stretch-control,
-#grain-control {
+#grain-control,
+#length-control {
   order: 1;
+}
+
+#stretch-control {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+
+#stretch-value {
+  grid-area: 2 / 2;
+}
+
+#sync {
+  grid-area: 2 / 3;
 }
 
 #file-label {
@@ -1019,6 +1040,10 @@ input[type='checkbox'] {
   box-shadow: 0 2px 4px #0009;
 }
 
+.knob:has(:disabled) {
+  opacity: 0.4;
+}
+
 .knob:has(:focus-visible) {
   outline: 2px solid var(--focus);
   outline-offset: 1px;
@@ -1035,6 +1060,10 @@ input[type='checkbox'] {
   opacity: 0;
   cursor: ns-resize;
   touch-action: none;
+}
+
+.knob input:disabled {
+  pointer-events: none;
 }
 
 /* A table: its sliders below the name, as high as two knobs with the gap between them. */

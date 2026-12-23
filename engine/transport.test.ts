@@ -29,6 +29,32 @@ test('goes on from the same position at another tempo', () => {
   expect(transport.beats).toBe(6)
 })
 
+test('scheduled settings apply from their sample on, in their order, and count from there if they are late', () => {
+  const transport = new Transport(sampleRate)
+  const ahead = new Transport(sampleRate)
+  const changes = [
+    [{ tempo: 90, isPlaying: true }, 1280],
+    [{ tempo: 60, isPlaying: false }, 5120],
+    [{ tempo: 60, isPlaying: true }, 5120],
+    [{ tempo: 200, isPlaying: true }, 6400],
+  ] as const
+  for (const [settings, frame] of changes) {
+    transport.schedule(settings, frame)
+    ahead.set(settings, frame)
+  }
+  transport.moveTo(1152)
+  expect(transport.isPlaying).toBe(false)
+  transport.moveTo(1280)
+  expect(transport.isPlaying).toBe(true)
+  expect(transport.beats).toBe(0)
+  transport.moveTo(5120 + 128)
+  expect(transport.beats).toBe(128 / sampleRate)
+  transport.moveTo(48000)
+  ahead.moveTo(48000)
+  expect(transport.beats).toBe(ahead.beats)
+  expect(transport.tempo).toBe(200)
+})
+
 test('a patch reads the tempo and the position, and a new one continues at the same place', () => {
   const { patch } = compile('out[0] = beats; out[1] = tempo;')
   const transport = new Transport(sampleRate)

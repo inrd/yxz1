@@ -188,11 +188,17 @@
               <span class="knob"><input id="stretch" type="range" min="-2" max="2" step="0.01" value="0" /></span>
               <label for="stretch">Stretch</label>
               <output id="stretch-value" for="stretch"></output>
+              <button id="sync" aria-pressed="false" title="Let the file last a number of beats, with grains of a 32nd note, and play along with the beats">Sync</button>
             </div>
             <div id="grain-control" class="control" hidden>
               <span class="knob"><input id="grain" type="range" min="10" max="200" value="62" /></span>
               <label for="grain">Grain</label>
               <output id="grain-value" for="grain"></output>
+            </div>
+            <!-- In the place of the grain, which follows from the tempo then. -->
+            <div id="length-control" class="control" hidden>
+              <label for="length">Length</label>
+              <select id="length"></select>
             </div>
           </div>
           <div class="control">

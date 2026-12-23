@@ -10,8 +10,16 @@ import { createEditor } from './editor'
 import { setUpEditorSettings } from './editor-settings'
 import { initialCode } from './initial-code'
 import { setUpFileDrop } from './file-drop'
-import { FilePlayer } from './file-player'
-import { getStretchRatio, limitStretchRatio, maxStretchedDuration, stretchFile } from './file-stretch'
+import { FilePlayer, type FileSettings } from './file-player'
+import {
+  findLoopLength,
+  getStretchRatio,
+  getTimedStretch,
+  limitStretchRatio,
+  loopLengths,
+  maxStretchedDuration,
+  stretchFile,
+} from './file-stretch'
 import { createFileView } from './file-view'
 import { getFrequency, getFrequencyPosition } from './frequency-scale'
 import { setUpKnob } from './knob'
@@ -69,9 +77,12 @@ const fileWaveform = document.querySelector<HTMLElement>('#file-waveform')!
 const stretchControl = document.querySelector<HTMLElement>('#stretch-control')!
 const stretchSlider = document.querySelector<HTMLInputElement>('#stretch')!
 const stretchValue = document.querySelector<HTMLOutputElement>('#stretch-value')!
+const syncButton = document.querySelector<HTMLButtonElement>('#sync')!
 const grainControl = document.querySelector<HTMLElement>('#grain-control')!
 const grainSlider = document.querySelector<HTMLInputElement>('#grain')!
 const grainValue = document.querySelector<HTMLOutputElement>('#grain-value')!
+const lengthControl = document.querySelector<HTMLElement>('#length-control')!
+const lengthSelect = document.querySelector<HTMLSelectElement>('#length')!
 const fileNotice = document.querySelector<HTMLElement>('#file-notice')!
 const sourceSelect = document.querySelector<HTMLSelectElement>('#source')!
 const frequencyControl = document.querySelector<HTMLElement>('#frequency-control')!
@@ -175,7 +186,7 @@ async function main(): Promise<void> {
     loadSeed: (name) => loadForTab(`machine.${name}`),
     saveSeed: (name, seed) => saveForTab(`machine.${name}`, seed),
   })
-  const filePlayer = new FilePlayer({ decode: decodeFile, stretch: stretchFile })
+  const filePlayer = new FilePlayer({ decode: decodeFile, chooseSettings: chooseFileSettings, stretch: stretchFile })
   const fileView = createFileView(fileWaveform)
   const fileMessage = setUpNotice(fileNotice)
   const patchPanel = setUpPatchPanel(patchModule, {
@@ -213,6 +224,8 @@ async function main(): Promise<void> {
   let libCheck: CheckedCode = { source: '', diagnostics: [] }
   /** Whether the beats are counted, which only matters while the audio is on. */
   let isPlaying = true
+  /** Whether the file lasts a number of beats, and plays along with them. */
+  let isSynced = false
   let stretchTimer: ReturnType<typeof setTimeout> | undefined
   let dropoutTimer: ReturnType<typeof setInterval> | undefined
 
@@ -511,7 +524,6 @@ async function main(): Promise<void> {
       const audio = await filePlayer.load(file)
       if (!audio) return
       stretchControl.hidden = false
-      grainControl.hidden = false
       showFile(audio)
       showStretch()
       fileName.value = file.name
@@ -531,10 +543,30 @@ async function main(): Promise<void> {
     fileMessage.show(`The stretch of this file ends at ${formatPercent(limited)}, because the result can last ${minutes} minutes at most.`)
   }
 
-  /** The ratio that the knob has, and what the file allows of it. */
+  /** What the controls say, for a file of this duration. */
+  function getFileSettings(duration: number): FileSettings {
+    if (!isSynced) {
+      return { ratio: getStretchRatio(stretchSlider.valueAsNumber), grain: grainSlider.valueAsNumber / 1000, timing: null }
+    }
+    const timing = { beats: Number(lengthSelect.value), tempo: tempoSlider.valueAsNumber }
+    return { ...getTimedStretch(timing, duration), timing }
+  }
+
+  /** Sets the length in beats to the one closest to this duration. */
+  function resetLength(duration: number): void {
+    lengthSelect.value = String(findLoopLength(duration, tempoSlider.valueAsNumber))
+  }
+
+  /** Another file can have another length. */
+  function chooseFileSettings(duration: number): FileSettings {
+    resetLength(duration)
+    return getFileSettings(duration)
+  }
+
+  /** The ratio that was chosen, and what the file allows of it. */
   function getStretch(): { ratio: number; limited: number; duration: number } {
-    const ratio = getStretchRatio(stretchSlider.valueAsNumber)
     const duration = filePlayer.originalDuration
+    const { ratio } = getFileSettings(duration)
     return { ratio, limited: limitStretchRatio(ratio, duration), duration }
   }
 
@@ -542,6 +574,17 @@ async function main(): Promise<void> {
     const { limited, duration } = getStretch()
     stretchValue.value = `${formatPercent(limited)}, ${(limited * duration).toFixed(2)} s`
     grainValue.value = `${grainSlider.value} ms`
+    stretchSlider.disabled = isSynced
+    grainControl.hidden = isSynced
+    lengthControl.hidden = !isSynced
+  }
+
+  function toggleSync(): void {
+    isSynced = !isSynced
+    syncButton.ariaPressed = String(isSynced)
+    // The tempo may have changed since the file was loaded.
+    if (isSynced) resetLength(filePlayer.originalDuration)
+    stretchLater()
   }
 
   function stretchLater(): void {
@@ -551,7 +594,7 @@ async function main(): Promise<void> {
   }
 
   function updateStretch(): void {
-    const audio = filePlayer.stretch({ ratio: getStretch().ratio, grain: grainSlider.valueAsNumber / 1000 })
+    const audio = filePlayer.stretch(getFileSettings(filePlayer.originalDuration))
     if (!audio) return
     fileMessage.hide()
     showFile(audio)
@@ -625,13 +668,17 @@ async function main(): Promise<void> {
   volumeSlider.addEventListener('input', updateVolume)
   tempoSlider.addEventListener('input', () => {
     updateTransport()
+    // Until then, the file goes on as it is.
+    if (isSynced) stretchLater()
     saveForTab('tempo', tempoSlider.value)
   })
   for (const control of [sourceSelect, frequencySlider, levelSlider]) {
     control.addEventListener('input', updateTestSource)
   }
 
-  for (const control of [stretchSlider, grainSlider]) control.addEventListener('input', stretchLater)
+  lengthSelect.append(...loopLengths.map((beats) => new Option(beats === 1 ? '1 beat' : `${beats} beats`, String(beats))))
+  for (const control of [stretchSlider, grainSlider, lengthSelect]) control.addEventListener('input', stretchLater)
+  syncButton.addEventListener('click', toggleSync)
 
   const savedTempo = loadForTab('tempo')
   if (savedTempo !== null) tempoSlider.value = savedTempo
@@ -639,8 +686,6 @@ async function main(): Promise<void> {
   compileWhileTypingBox.checked = load('compileWhileTyping') !== 'false'
   updateVolume()
   updateTransport()
-  // The browser can have kept the knobs from before a reload.
-  updateStretch()
   // Something to hear at once, and not always the same. A link can bring another source.
   sourceSelect.value = pickMachine()
   const filePage: Page = { tab: fileTab, content: fileControls }

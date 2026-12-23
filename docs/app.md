@@ -11,7 +11,7 @@ The DSP button at the top turns the audio on and off. It is off whenever the pag
 If you still hear nothing with DSP on:
 
 - The [test source](#test-source) can be "Off", or its level or the main volume too low.
-- [Play](#tempo) can be off, so that the arpeggio, the beat or the pad is silent.
+- [Play](#tempo) can be off, so that the arpeggio, the beat, the pad or a [file in time](#files-in-time) is silent.
 - The patch can have [errors](#errors-and-warnings), which are listed below the code.
 - The audio can be impossible on this page, because of how its server is set up. Then the button is disabled, and the reason stands next to it.
 
@@ -19,9 +19,9 @@ If you still hear nothing with DSP on:
 
 <!-- search: bpm, beats, transport, play, stop, position, knob, sync, sequencer -->
 
-The Tempo knob at the top goes from 40 to 240 beats per minute. A patch that uses [beats](language.md#beats) follows it, and so do the arpeggio, the beat and the pad of the [test source](#test-source). Nothing else does: patches with a tempo or a rate of their own keep that.
+The Tempo knob at the top goes from 40 to 240 beats per minute. A patch that uses [beats](language.md#beats) follows it, and so do the arpeggio, the beat and the pad of the [test source](#test-source), and an audio file with [Sync](#files-in-time) on. Nothing else does: patches with a tempo or a rate of their own keep that.
 
-- Play starts the beats from the beginning, or stops them where they are. The audio goes on either way, so an effect still works, while a sequencer that follows the beats [starts no more notes](language.md#steps-in-time). The same goes for the arpeggio, the beat and the pad, which fade out. Play is on when the page is opened.
+- Play starts the beats from the beginning, or stops them where they are. The audio goes on either way, so an effect still works, while a sequencer that follows the beats [starts no more notes](language.md#steps-in-time). The same goes for the arpeggio, the beat and the pad, which fade out. A file in time stops at once, and starts over with Play. Play is on when the page is opened.
 - The beats go on while you change the patch, so that a new version of it continues at the same place in the bar.
 - While DSP is off, the beats stand still too, and go on from there.
 - The browser remembers the tempo when you reload the page. It belongs to the page and not to a patch, so opening another patch leaves it as it is. Only a [link](#links) can bring another one.
@@ -121,7 +121,7 @@ Drop an audio file anywhere on the page, or choose one with Open in the "Audio f
 - The waveform of the whole file stands next to the level, and a line in it shows where it plays, unless it is shorter than a second. The waveform is always as high as its peak allows, whatever the level.
 - A stereo file keeps its two channels, as `in[0]` and `in[1]`. A mono file plays on both alike.
 - At a level of 0 dB, the file plays as it is. Lower levels make it quieter by that amount.
-- It plays on while you change the patch, and starts from its beginning when you come back from the Synthesis tab.
+- It plays on while you change the patch, and starts from its beginning when you come back from the Synthesis tab, unless it is [in time](#files-in-time).
 - It can have any format that the browser can read, such as WAV, MP3 or FLAC, and is converted to the sample rate of the audio output.
 - The file stays on your computer, and the page forgets it when it is reloaded.
 
@@ -131,6 +131,20 @@ Two knobs appear with the file, which make it longer or shorter without changing
 - Grain is the length of the grains, from 10 to 200 ms, and decides the sound: short ones buzz, and long ones stutter. It makes no difference at 100%.
 - After a change, the file goes on at the same place in it. The waveform shows the stretched file.
 - The result can last 10 minutes at most, so a long file cannot be stretched as far. A file that is longer than that can only be made shorter.
+
+### Files in time
+
+<!-- search: sync, length, beats, bars, tempo, break, drum loop, bpm, match, transport, 32nd -->
+
+The Sync button next to Stretch makes the file last a number of beats at the global [tempo](#tempo), so that a drum loop fits a patch that follows the beats. It is off at first.
+
+- Length is the number of beats, as in [lengths in beats](language.md#lengths-in-beats), from 1 to 128. It starts with the one that changes the duration of the file the least, also when you open another file. If a loop then plays at half or twice its speed, choose the next one.
+- Stretch follows from the length and the tempo, so its knob rests, and the field next to it shows the result. It can go beyond what the knob allows.
+- The grains are a 32nd note long, which is 62.5 ms at 120 beats per minute. The Grain knob only counts without Sync.
+- The file plays along with the beats: its beginning falls on the first one, and on every multiple of its length after that. With Play off, it is silent.
+- After a change of the tempo, the file goes on as it was until you stop turning, and is then stretched again and back in time.
+
+Without Sync, the knobs are where you left them.
 
 ## Saved patches
 
