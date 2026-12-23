@@ -1,0 +1,110 @@
+// Plays the notes of four chords one after the other, again and again.
+// Randomize picks the values of all params, so each range only has what sounds good.
+// Without an echo or a reverb, which could be mistaken for what the patch behind it does.
+const { SCALES, stepToNote } = useLib('std_scales');
+
+// The pattern
+const bpm = createParam(84, 132, 108, { step: 1 });
+const stepsPerBeat = createParam(2, 4, 4, { step: 1 });
+const root = createParam(43, 54, 48, { step: 1 });
+const scale = createParam({ choices: ['major', 'minor', 'dorian', 'lydian', 'mixolydian', 'harmonicMinor', 'majorPentatonic', 'minorPentatonic', 'hiraJoshi'] });
+const chords = createParamTable(4, 0, 5, [0, 5, 3, 4], { step: 1 });
+const stepsPerChord = createParam(8, 16, 16, { step: 4 });
+const direction = createParam({ choices: ['up', 'down', 'upDown', 'mixed'] });
+const size = createParam(3, 6, 4, { step: 1 });
+const mixed = createParamTable(16, 0, 1, 0.5);
+const density = createParam(0.6, 1, 0.8);
+const rests = createParamTable(16, 0, 1, 0.5);
+const accents = createParamTable(16, 0.5, 1, 0.8);
+
+// The sound
+const wave = createParam({ choices: ['saw', 'pulse', 'fm'] });
+const detune = createParam(0, 0.12, 0.05);
+const width = createParam(0.2, 0.5, 0.3);
+const ratio = createParam(1, 4, 2, { step: 1 });
+const depth = createParam(0.5, 3, 1.5);
+const brightness = createParam(1.5, 6, 3);
+const sweep = createParam(0, 10, 4);
+const resonance = createParam(0.7, 3, 1.5);
+const decayMs = createParam(150, 700, 300, { mid: 300 });
+
+fn phasor(hz) {
+  const state = createZbuf();
+  state.write(fract(state.read() + hzToPhase(hz)));
+  return state.read();
+}
+
+// Rounds the jump of a saw, which would have aliasing.
+fn saw(phase, hz) {
+  const d = hzToPhase(hz);
+  const a = min(phase / d, 1) - 1;
+  const b = max((phase - 1) / d, -1) + 1;
+  return 2 * phase - 1 + a * a - b * b;
+}
+
+fn oscillator(hz, env) {
+  const phase = phasor(hz);
+  if (wave == 'saw') return saw(phase, hz);
+  if (wave == 'pulse') return saw(phase, hz) - saw(fract(phase + width), hz);
+  return sin(2 * pi * phase + depth * env * sin(2 * pi * fract(phase * ratio)));
+}
+
+fn lowpass(x, hz, q) {
+  const a = createZbuf();
+  const b = createZbuf();
+  const w = hzToRadians(min(hz, samplerate * 0.4)) / 2;
+  const g = sin(w) / cos(w);
+  const band = (a.read() + g * (x - b.read())) / (1 + g * (g + 1 / q));
+  const low = b.read() + g * band;
+  a.write(2 * band - a.read());
+  b.write(2 * low - b.read());
+  return low;
+}
+
+// Which note of the chord a step plays, counted from the lowest.
+fn pickNote(step, mixed) {
+  if (direction == 'up') return wrap(step, 0, size);
+  if (direction == 'down') return size - 1 - wrap(step, 0, size);
+  if (direction == 'upDown') return size - 1 - abs(wrap(step, 0, 2 * size - 2) - (size - 1));
+  return min(floor(mixed.read(step) * size), size - 1);
+}
+
+const stepHz = bpm / 60 * stepsPerBeat;
+const time = createZbuf();
+time.write(wrap(time.read() + hzToPhase(stepHz), 0, chords.length * stepsPerChord));
+const position = floor(time.read());
+const chord = floor(position / stepsPerChord);
+const step = position - chord * stepsPerChord;
+
+// Each chord starts with a note, so that it can be heard.
+const isPlayed = step == 0 || rests.read(step) < density;
+const timer = createTimer();
+timer.restart(isPlayed && fract(time.read()) < 0.5);
+
+// The last note goes on where there is a rest.
+const pitch = createZbuf(440);
+const level = createZbuf();
+const start = createZbuf();
+const last = createZbuf();
+if (timer.read() == 0) {
+  // Every other note of the scale is a chord.
+  const note = stepToNote(chords.read(chord) + 2 * pickNote(step, mixed), { root, scale: SCALES[scale] });
+  pitch.write(noteToHz(note));
+  level.write(accents.read(step));
+  start.write(last.read());
+}
+
+// Starts from where the last note has got to, so that it does not click.
+const env = segments(timer.read(), start.read(), msToSamples(4), level.read(), msToSamples(decayMs), curve(0, 4));
+last.write(env);
+
+const hz = pitch.read();
+const sides = pow(2, detune / 12);
+const voices = oscillator(hz * sides, env) + oscillator(hz / sides, env);
+// The narrower the pulse, the higher its peaks.
+const peak = wave == 'pulse' ? 2 - 2 * width : 1;
+const gain = 0.33 / (peak * sqrt(resonance));
+const tone = lowpass(voices * gain, hz * (brightness + sweep * env * env), resonance) * env;
+
+// The gain keeps the peaks below full scale, so this is only a safeguard, and does not color the sound.
+out[0] = clamp(tone, -1, 1);
