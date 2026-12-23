@@ -484,34 +484,29 @@ To do the opposite, and listen to one of several signals, use the [selector](#se
 
 <!-- search: route, send, switch, destination, target, demultiplexer, bus, index, loop, fade, crossfade -->
 
-Sends the input to one of four resonators, which a knob chooses by number:
+Sends the input to one of four tremolos, which a knob chooses by number:
 
 ```c
-fn resonator(x, hz) {
-  const last = createZbuf();
-  const before = createZbuf();
-  const ring = 0.9995;
-  const w = hzToRadians(hz);
-  const y = x * (1 - ring) * sin(w) + 2 * ring * cos(w) * last.read() - ring * ring * before.read();
-  before.write(last.read());
-  last.write(y);
-  return y;
+fn tremolo(x, hz) {
+  const phase = createZbuf();
+  phase.write(fract(phase.read() + hzToPhase(hz)));
+  return x * (0.5 + 0.5 * cos(2 * pi * phase.read()));
 }
 
 const target = createParam(0, 3, 0, { step: 1 });
-const freqs = [220, 330, 440, 660];
+const rates = [1, 3, 6, 12];
 
 let sum = 0;
-for (let i = 0; i < freqs.length; i++) {
+for (let i = 0; i < rates.length; i++) {
   const level = smooth(target == i, msToSamples(20));
-  sum += resonator(in[0] * level, freqs[i]);
+  sum += tremolo(in[0] * level, rates[i]);
 }
 out[0] = sum;
 ```
 
 - This works as the [router](#router) by name. Each pass of the [loop](language.md#loops) compares `target` with its own number, so the places need no names, and there can be any number of them. The maximum of `target` has to fit.
 - With [`{ step: 1 }`](language.md#steps), the param only has whole numbers. Between two of them, none of the comparisons would hold, and the input would go nowhere.
-- What a resonator has got rings on after the input has gone to another one. How they work is explained at the [bank of resonators](#bank-of-resonators).
+- `rates` has the speed of each [tremolo](#tremolo), in swings per second. Any other effect can take their place, also one with an echo or a tail, which then fades away on its own.
 
 To do the opposite, and listen to one of several signals, use the [selector](#selector) with a list.
 
