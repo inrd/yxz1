@@ -378,7 +378,32 @@ out[0] = (in[0] + delayed) * 0.5;
 
 What is written to the [delay](language.md#delays) is the input plus a part of what came out of it, so it goes round as in a [zbuf with feedback](language.md#feedback). Each echo is followed by a quieter one. The same care is needed: with `feedback` at 1 or above, the echoes would never fade.
 
-For longer times, raise the maximum of `ms` and that of the delay.
+For longer times, raise the maximum of `ms` and that of the delay. For an echo that follows the tempo, use the [next recipe](#echo-in-time).
+
+### Echo in time
+
+<!-- search: delay, sync, tempo, bpm, division, note length, quarter, eighth, sixteenth, dotted, triplet, feedback, repeats -->
+
+An [echo](#echo) that follows the [tempo](app.md#tempo), with a menu for the length of the note between two repeats:
+
+```c
+const note = createParam({ choices: ['quarter', 'dotted', 'eighth', 'triplet', 'sixteenth'], default: 'dotted' });
+const feedback = createParam(0, 0.95, 0.5);
+
+// In beats. The longest one takes 1.5 seconds at the slowest tempo.
+const LENGTHS = { quarter: 1, dotted: 0.75, eighth: 0.5, triplet: 1 / 3, sixteenth: 0.25 };
+const echo = createDelay(secToSamples(1.5));
+
+const time = smooth(beatsToSamples(LENGTHS[note]), msToSamples(200));
+const delayed = echo.read(time);
+echo.write(in[0] + delayed * feedback);
+out[0] = (in[0] + delayed) * 0.5;
+```
+
+- `note` [picks a length](language.md#picking-by-name) from the object, in [beats](language.md#lengths-in-beats). The dotted note and the triplet are eighth notes. For another length, add a member and a choice with the same name.
+- A length above one beat needs a longer delay, with 1.5 seconds for each beat.
+- [`smooth`](reference.md#smooth) lets the time glide when the note or the tempo changes, which bends the pitch like a tape that changes its speed. Without it, the time jumps, which can click.
+- The echo stays in time while Play is off too, because it needs only the tempo and not the beats.
 
 ### Ping-pong echo
 

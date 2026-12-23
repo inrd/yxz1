@@ -589,6 +589,8 @@ Notes are plain numbers. A quarter note is one beat, so an eighth note is 0.5 an
 
 The maximum of a delay has to be [fixed](#fixed-values), but these lengths change with the tempo. Choose it for the slowest tempo, which is 40: one beat takes 1.5 seconds there, so a delay of up to two beats needs `secToSamples(3)`.
 
+The [echo in time](recipes.md#echo-in-time) has a menu for the length.
+
 ## Your own functions
 
 <!-- search: fn, define, subroutine, macro -->
