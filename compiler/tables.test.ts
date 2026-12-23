@@ -174,7 +174,7 @@ describe('reading', () => {
       'error 1:53 [t.read(0)] A value for "createZbuf" has to be constant, so it cannot depend on inputs, params, zbufs, delays, timers, tables, the sample rate or "let" variables',
     ])
     expect(check(`${table}const d = createDelay(t.read(0)); d.write(1); out[0] = d.read(1);`)).toHaveLength(1)
-    expect(check(`${table}out[0] = [1, 2][t.read(0)];`)).toHaveLength(1)
+    expect(check(`${table}out[0] = in[t.read(0)];`)).toHaveLength(1)
   })
 })
 

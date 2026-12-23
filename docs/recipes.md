@@ -513,6 +513,8 @@ out[0] = sum;
 - With [`{ step: 1 }`](language.md#steps), the param only has whole numbers. Between two of them, none of the comparisons would hold, and the input would go nowhere.
 - What a resonator has got rings on after the input has gone to another one. How they work is explained at the [bank of resonators](#bank-of-resonators).
 
+To do the opposite, and listen to one of several signals, [pick it by number](language.md#picking-by-number).
+
 ## Loops and sequences
 
 ### Looper

@@ -1,3 +1,4 @@
+import { evaluateConstant } from '../constants'
 import type { Span } from '../diagnostics'
 import { creators } from '../language-names'
 import type { Expression, ListExpression } from '../syntax'
@@ -7,7 +8,7 @@ import type { NameChecker } from './names'
 import type { OwnerChecker } from './owners'
 import type { Reporter } from './reporter'
 import type { SelectorChecker } from './selectors'
-import { undecided, type ValueTracker } from './value-tracker'
+import type { ValueTracker } from './value-tracker'
 import { isComplete, type ListValue, type Store, type Value } from './values'
 
 const storeCreators = new Map<string, Store['kind']>([
@@ -20,10 +21,10 @@ const storeCreators = new Map<string, Store['kind']>([
 /** Creates what checks lists and their items. */
 export function createListChecker(
   { report, reportMismatch }: Reporter,
-  { createUnknown, findUnknown, findKind, requireNumber, useItem, settleValue }: ValueTracker,
+  { createUnknown, findUnknown, findKind, requireNumber, isUndecided, useItem, settleValue }: ValueTracker,
   { rejectMemory }: NameChecker,
-  { evaluateIndex }: OwnerChecker,
-  { selectMember, describeActual }: SelectorChecker,
+  { checkPosition }: OwnerChecker,
+  { selectMember, selectByNumber, describeActual }: SelectorChecker,
   { checkValue }: CodeChecker,
 ) {
   function checkList({ items }: ListExpression): ListValue {
@@ -77,9 +78,13 @@ export function createListChecker(
       return null
     }
     const checkedIndex = requireNumber(indexValue, index)
-    const position = checkedIndex && evaluateIndex(owner.kind === 'list' ? owner.items.length : null, path, index, checkedIndex)
+    if (!checkedIndex) return null
+    if (isUndecided(checkedIndex)) return createUnknown()
+    const value = evaluateConstant(checkedIndex)
+    // Of an unknown list, each call decides whether such an index can pick its items.
+    if (value === null) return owner.kind === 'list' ? selectByNumber(owner, expression, index, checkedIndex) : createUnknown()
+    const position = checkPosition(owner.kind === 'list' ? owner.items.length : null, path, index, value)
     if (position === null) return null
-    if (position === undecided) return createUnknown()
     return owner.kind === 'list' ? owner.items[position]! : useItem(unknown!, position)
   }
 

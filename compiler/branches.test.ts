@@ -189,7 +189,7 @@ describe('a condition that is known while compiling', () => {
 
 describe('what is known of a value', () => {
   test('does not include what a branch may have assigned', () => {
-    expect(check('let k = 1; if (in[0] > 0) k = 2; out[0] = [1, 2, 3][k];')).toEqual([expect.stringContaining('[k] The index of an item has to be known while compiling')])
+    expect(check('let k = 1; if (in[0] > 0) k = 2; out[0] = in[k];')).toEqual([expect.stringContaining('[k] A channel has to be constant')])
     expect(check('let k = 1; if (in[0] > 0) k = 2; const d = createDelay(k); d.write(1); out[0] = d.read(1);')).toEqual([expect.stringContaining('[k] The maximum of a delay has to be fixed')])
     // Objects and lists keep what a variable was when they were created.
     expect(count('let x = 1; const a = { x }; const b = [x]; if (n == 1) x = 5; out[0] = a.x * 100 + b[0] * 10 + x;', 3)).toEqual([samples('111 115 111')])

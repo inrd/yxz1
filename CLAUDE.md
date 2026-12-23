@@ -79,7 +79,7 @@ Each patch has its own number of input and output channels, either of which can 
 ## Compiler
 
 - Backends consume the IR only, never the syntax tree.
-- The IR has no objects, no lists and no symbols. The checker takes objects and lists apart, so that each member or item is a value of its own, and turns comparisons of symbols into numbers. A member that a param with choices picks is a chain of `select`s.
+- The IR has no objects, no lists and no symbols. The checker takes objects and lists apart, so that each member or item is a value of its own, and turns comparisons of symbols into numbers. A member that a param with choices picks is a chain of `select`s, and an item that a changing index picks is a tree of them.
 - The IR has no lists of zbufs or delays either, only the items, as zbufs and delays of their own. The checker finds out which one an index means, and checks for each that only one statement writes it.
 - A table is a block of memory in the IR, with a single operation to read an item and a statement to write one, both limited to the table by the backend. The checker does the blending and wrapping with other operations. A write takes effect where it stands, so unlike a zbuf or a delay, a table can have any number of them, and the checker keeps what is read in a local. What a table starts with is computed while compiling.
 - The items of a param table are params to the outside, each with an id of its own for `setParam`, which writes them into a table of the IR. No statement writes them, and `reset` leaves them as they are.

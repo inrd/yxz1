@@ -1,7 +1,7 @@
 import type { ParamInfo, RangeParam } from '../../runtime/abi'
 import { countSteps, getStepValue, isOnStep } from '../../runtime/params'
 import type { Span } from '../diagnostics'
-import type { IrParam } from '../ir'
+import type { IrExpression, IrParam } from '../ir'
 import { creators } from '../language-names'
 import type { SimpleExpression } from '../patch-builder'
 import type { Call, Expression } from '../syntax'
@@ -143,6 +143,13 @@ export function createParamChecker(
     return { kind: 'param', type: 'sample', param: irParams.push(param) - 1 }
   }
 
+  /** The param that an expression is, with nothing computed from it. Null if it is something else. */
+  function findParam(expression: IrExpression): Pick<IrParam, 'min' | 'max'> & { name: string } | null {
+    if (expression.kind !== 'param') return null
+    const { id, min, max } = irParams[expression.param]!
+    return { name: infos.find((info) => 'id' in info && info.id === id)!.name, min, max }
+  }
+
   /** Null if there was an error. */
   function checkChoiceParam(name: string, options: ObjectValue, expression: Expression): ChoiceValue | null {
     const misplaced = rangeOptions.find(({ name }) => options.members.has(name))
@@ -188,7 +195,7 @@ export function createParamChecker(
     return { kind: 'choice', name, choices, number: addIrParam({ id, min: 0, max: choices.length - 1, default: number }) }
   }
 
-  return { infos, irParams, checkParam, evaluateNumber, checkRangeOptions, checkRange, takeIds }
+  return { infos, irParams, checkParam, findParam, evaluateNumber, checkRangeOptions, checkRange, takeIds }
 }
 
 /** What is wrong with the `mid` of a param. Null if it is right. */

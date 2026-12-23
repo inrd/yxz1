@@ -53,8 +53,6 @@ describe('a list', () => {
   })
 })
 
-const unknownIndex = 'The index of an item has to be known while compiling, so it cannot depend on inputs, params, zbufs, delays, timers, tables, the sample rate or "let" variables'
-
 describe('errors', () => {
   test.each([
     // The index.
@@ -63,8 +61,6 @@ describe('errors', () => {
       'error 2:12 [-1] "a" has 2 items, so the index has to be a whole number from 0 to 1, not -1',
       'error 2:20 [0.5] "a" has 2 items, so the index has to be a whole number from 0 to 1, not 0.5',
     ]],
-    ['out[0] = a[in[0]];', [`error 2:12 [in[0]] ${unknownIndex}`]],
-    ['let i = 1; out[0] = a[i];', [`error 2:23 [i] ${unknownIndex}`]],
     ['out[0] = [][0] + [5][1];', [
       'error 2:13 [0] This list has no items, so there is none to read',
       'error 2:22 [1] This list has only one item, so the index has to be 0, not 1',
@@ -106,10 +102,9 @@ describe('errors', () => {
     // In functions.
     ['fn f(x) { return x[0] + x; } out[0] = f(a);', ['error 2:25 [x] "x" is also used as a list, so it cannot be a number']],
     ['fn f(x) { return x * 2 + x[0]; } out[0] = f(a);', ['error 2:26 [x[0]] "x" is also used as a number, so it has no items']],
-    ['fn f(x, i) { return x[i]; } out[0] = f(a, 1) + f(a, 2) + f(a, in[0]) + f(3, 0);', [
+    ['fn f(x, i) { return x[i]; } out[0] = f(a, 1) + f(a, 2) + f(3, 0);', [
       'error 2:48 [f(a, 2)] This call does not fit "f". "x" has 2 items, so the index has to be a whole number from 0 to 1, not 2',
-      `error 2:58 [f(a, in[0])] This call does not fit "f". ${unknownIndex}`,
-      'error 2:72 [f(3, 0)] This call does not fit "f". "x" is a number, not a list, so it has no items',
+      'error 2:58 [f(3, 0)] This call does not fit "f". "x" is a number, not a list, so it has no items',
     ]],
     ['fn f({ list = [1] }) { return list[0]; } out[0] = f([1]);', ['error 2:53 [[1]] The options of "f" have to be in braces, as in "{ list: [1, 2] }"']],
   ])('%j', (source, errors) => {

@@ -844,6 +844,8 @@ out[1] = drive(in[1], { type: 'hard' });
 
 Unlike in a comparison, a misspelled name is an error here. A function can take the object, the name or both as arguments, and the name can be a symbol in one call and a param with choices in another.
 
+To pick with a number instead of a name, use a [list](#picking-by-number).
+
 ## Lists
 
 <!-- search: arrays, items, length, index, [] -->
@@ -869,10 +871,59 @@ out[0] = sum / ratios.length * 0.3;
 
 - An item can be any number, whether it is constant or different for every sample, a [symbol](#symbols), an [object](#objects), a [function](#functions-as-values) or another list. `shapes[0](x)` calls a function in a list, and `bands[1].low` reads a member of an object in one.
 - A [zbuf](#zbufs), a [delay](#delays), a [timer](#timers) or a [table](#tables) cannot be an item, only a value that it reads. Several zbufs or delays can be [created as a list](#lists-of-zbufs-and-delays) of their own kind, though.
-- The index has to be a [constant expression](#constant-expressions). It cannot come from a param or a signal, for which there are [tables](#tables). An index that the list does not have is an error.
+- The index can change while the patch plays, and then [picks one of several numbers](#picking-by-number). If it is a [constant expression](#constant-expressions), it can read any kind of item, and one that the list does not have is an error.
 - Like an object, a list never changes: its items keep the values that they had when it was created, and none can be added, removed or assigned. It can only be declared with `const`, and costs nothing while a patch plays.
 - A list can be passed to a function and returned by one, and be an [option](#options) or a member of an object.
 - To do something with every item, go through the list with a [loop](#loops).
+
+### Picking by number
+
+<!-- search: selector, select, switch, source, route, routing, index, [], wrap, clamp, ends, range, modulo, sequence -->
+
+The index can come from a param, a signal or anything else that changes. This goes through four waves, one after the other:
+
+```c
+const phase = createZbuf();
+phase.write(fract(phase.read() + hzToPhase(110)));
+const p = phase.read();
+
+const time = createZbuf();
+time.write(time.read() + hzToPhase(2));
+
+const waves = [sin(2 * pi * p), 1 - 4 * abs(p - 0.5), 2 * p - 1, p < 0.5 ? 1 : -1];
+out[0] = waves[time.read()] * 0.2;
+```
+
+- Fractions round down, so the index 1.9 reads the same item as 1. Nothing is blended.
+- Past the ends, it goes round: after the last item comes the first one again, and the index -1 reads the last one. This is why the waves above repeat, although `time` goes on counting. An index that is not a number, such as `0 / 0`, or that is infinite, reads the first item.
+- The items have to be numbers.
+- As when [picking by name](#picking-by-name), it switches at once, which can click, and all items are computed in every sample.
+
+To stop at the ends instead of going round, limit the index with [`clamp`](reference.md#clamp):
+
+```c
+// The louder the input, the more it is distorted.
+const x = in[0];
+const stages = [x, tanh(x * 2), tanh(x * 5), sin(x * 9)];
+const i = abs(x) * 8;
+out[0] = stages[clamp(i, 0, stages.length - 1)] * 0.4;
+```
+
+A param that is the index itself has to fit the list, or it is an error. For four items, that is a range from 0 to 3, best with [`{ step: 1 }`](#steps):
+
+```c
+const which = createParam(0, 3, 0, { step: 1 });
+const cutoffs = [200, 800, 3000, 12000];
+
+const last = createZbuf();
+const low = lerp(last.read(), in[0], 1 - exp(-hzToRadians(cutoffs[which])));
+last.write(low);
+out[0] = low;
+```
+
+What is computed from a param goes round like any other index, as in `cutoffs[which + 1]`.
+
+A [table](#tables) can be read at a changing position as well. It is the better choice for many constant values, because it only reads one of them, for a blend between them, and for values that the patch writes.
 
 ## Loops
 
@@ -923,7 +974,7 @@ What is declared in the body exists only there, and anew in each pass. To carry 
 
 <!-- search: index, iterator -->
 
-The counter of a loop, such as `i`, is a [constant expression](#constant-expressions). It can select a channel or an item, and set the length of a delay:
+The counter of a loop, such as `i`, is a [constant expression](#constant-expressions). It can select a channel or any kind of item, and set the length of a delay:
 
 ```c
 // Echoes that alternate between left and right, each quieter than the one before.
@@ -1004,7 +1055,7 @@ The first loop adds up what all of them give, and the second one uses that sum f
 
 [`createZbufs`](reference.md#createzbufs) creates zbufs in the same way. It takes their number, or a list of their initial values. In a [chain of springs](recipes.md#chain-of-springs), every pass reads the zbufs of its neighbors.
 
-Each item is a zbuf or delay like any other, with [one statement](reference.md#createzbuf) that writes it in a sample. In a loop, `lines[i]` is another one in each pass, so a single statement there can write them all. As in other [lists](#lists), the index has to be a [constant expression](#constant-expressions).
+Each item is a zbuf or delay like any other, with [one statement](reference.md#createzbuf) that writes it in a sample. In a loop, `lines[i]` is another one in each pass, so a single statement there can write them all. Unlike in a list of numbers, the index has to be a [constant expression](#constant-expressions), so a param or a signal [cannot pick](#picking-by-number) one of them.
 
 ## Tables
 
@@ -1023,7 +1074,7 @@ phase.write(fract(phase.read() + hzToPhase(noteToHz(notes.read(floor(time.read()
 out[0] = sin(2 * pi * phase.read()) * 0.2;
 ```
 
-`notes.read(0)` gives the first item, as the index 0 does for a list. Unlike there, the position does not have to be known while compiling. It can come from a param, a signal or a zbuf, as here.
+`notes.read(0)` gives the first item, as the index 0 does for a list. The position can come from a param, a signal or a zbuf, as here.
 
 With a number instead of a list, a table has that many items, which are 0 at first. `write` takes a position and the value to store there:
 
@@ -1073,7 +1124,7 @@ A position can be any number:
 
 - Between two items, `read` blends them: `notes.read(1.5)` is the average of `notes.read(1)` and `notes.read(2)`. A recording can therefore be played at any speed without steps in the sound. To avoid the blend, round the position with [`floor`](reference.md#floor), as in the melody above.
 - `write` stores the value at the next whole number below, so `loop.write(1.5, x)` does the same as `loop.write(1, x)`.
-- Past the ends, a table goes round: after the last item comes the first one again. This is why the melody and the recording above repeat, although `time` goes on counting.
+- Past the ends, a table goes round, as a [list](#picking-by-number) does: after the last item comes the first one again. This is why the melody and the recording above repeat, although `time` goes on counting.
 
 For a curve, going round is wrong. With the [option](#options) `{ ends: 'clamp' }`, a table stops at its ends instead, so everything below 0 stands for the first item, and everything beyond the last item for that:
 
@@ -1292,7 +1343,7 @@ An error in a lib is shown at the `useLib` of the patch, with the name of the li
 
 <!-- search: compile time -->
 
-A constant expression consists only of numbers, `pi`, comparisons of [symbols](#symbols), operators, parentheses, calls of [functions](#built-in-functions) other than [`noise`](reference.md#noise), [counters of loops](#the-counter) and names declared with `const` whose own value is a constant expression. A member of an [object](#objects) and an item of a [list](#lists) count by their own value, whatever the others are, and the length of a list is always constant. What a function is called with has to be constant too. [Your own functions](#your-own-functions) count as well, under [a few conditions](reference.md#fn). The compiler computes it once, with the same result as if the patch did.
+A constant expression consists only of numbers, `pi`, comparisons of [symbols](#symbols), operators, parentheses, calls of [functions](#built-in-functions) other than [`noise`](reference.md#noise), [counters of loops](#the-counter) and names declared with `const` whose own value is a constant expression. A member of an [object](#objects) and an item of a [list](#lists), if its index is constant, count by their own value, whatever the others are, and the length of a list is always constant. What a function is called with has to be constant too. [Your own functions](#your-own-functions) count as well, under [a few conditions](reference.md#fn). The compiler computes it once, with the same result as if the patch did.
 
 One is required where a value has to be known before the patch starts: for channels, for the values that [`createParam`](reference.md#createparam) takes and for the initial value of a zbuf. Here, they give the channels names:
 

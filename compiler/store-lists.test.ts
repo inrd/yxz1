@@ -198,7 +198,9 @@ describe('errors', () => {
     // The index.
     ['out[0] = lines[3].read(1);', 'error 2:16 [3] "lines" has 3 items, so the index has to be a whole number from 0 to 2, not 3'],
     ['for (let i = 0; i < 3; i++) lines[i].write(lines[i + 1].read(1));', 'error 2:50 [i + 1] "lines" has 3 items, so the index has to be a whole number from 0 to 2, not 3. This happens at i = 2'],
-    ['out[0] = lines[in[0]].read(1);', `error 2:16 [in[0]] The index of an item has to be known while compiling, so it cannot depend on ${inputs}, the sample rate or "let" variables`],
+    ['out[0] = lines[in[0]].read(1);', `error 2:16 [in[0]] Which delay of a list is meant has to be known while compiling, so the index cannot depend on ${inputs}, the sample rate or "let" variables. Only a list of numbers can have an index that changes`],
+    ['fn f(list, i) { return list[i].read(1); } out[0] = f(lines, 1) + f(lines, in[0]);', `error 2:66 [f(lines, in[0])] This call does not fit "f". Which delay of a list is meant has to be known while compiling, so the index cannot depend on ${inputs}, the sample rate or "let" variables. Only a list of numbers can have an index that changes`],
+    ['fn f(list) { let i = 1; return list[i].read(1); } out[0] = f(lines);', `error 2:60 [f(lines)] This call does not fit "f". Which delay of a list is meant has to be known while compiling, so the index cannot depend on ${inputs}, the sample rate or "let" variables. Only a list of numbers can have an index that changes`],
     ['const z = createZbuf(); for (const x of z) out[0] = 1;', 'error 2:41 [z] "z" is a zbuf, not a list, so a loop cannot go through it'],
     // Creating.
     ['const zs = createZbufs();', 'error 2:12 [createZbufs()] "createZbufs" takes one value, the number of zbufs or a list of their initial values, as in "const zs = createZbufs(4);"'],

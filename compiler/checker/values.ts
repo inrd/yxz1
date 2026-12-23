@@ -177,7 +177,7 @@ export interface ChoiceValue {
   number: SimpleExpression
 }
 
-/** Values in a fixed order. Like an object, it only exists while compiling, so an index has to be known by then. */
+/** Values in a fixed order. Like an object, it only exists while compiling. */
 export interface ListValue {
   kind: 'list'
   /** Null for one that has an error. */

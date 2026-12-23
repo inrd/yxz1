@@ -84,6 +84,96 @@ describe('an object with a symbol as its index', () => {
   })
 })
 
+describe('a list with an index that is not constant', () => {
+  /** What the first output gives for each value of `i`. */
+  function computeAt(code: string, values: (number | string)[]): number[] {
+    return values.map((value) => compute(`let i = ${value}; ${code}`)!)
+  }
+
+  test('gives the item, rounds down and goes round past the ends', () => {
+    const pick = 'const list = [10, 20, 30]; out[0] = list[i];'
+    expect(computeAt(pick, [0, 1, 2])).toEqual([10, 20, 30])
+    expect(computeAt(pick, [0.9, 1.5, 2.9999999999999996])).toEqual([10, 20, 30])
+    expect(computeAt(pick, [3, 4, 5.5, 300, 302])).toEqual([10, 20, 30, 10, 30])
+    expect(computeAt(pick, ['-1', '-3', '-4', '-0.1', '-2.5', '-1e-20', '-0'])).toEqual([30, 10, 30, 30, 10, 30, 10])
+  })
+
+  test('gives the first item for NaN and infinities, as a table does', () => {
+    for (const value of ['0 / 0', '1 / 0', '-1 / 0']) {
+      expect(computeAt('out[0] = [10, 20, 30][i];', [value])).toEqual([10])
+      expect(computeAt('const t = createTable([10, 20, 30]); out[0] = t.read(floor(i));', [value])).toEqual([10])
+    }
+  })
+
+  test.each([1, 2, 3, 4, 5, 7, 8, 100])('gives the same as a table with %d items', (count) => {
+    const items = Array.from({ length: count }, (_, i) => i * 3 + 1).join(', ')
+    const index = 'const x = in[0] * 300;'
+    expect(play(`${index} out[0] = [${items}][x];`)).toEqual(play(`${index} const t = createTable([${items}]); out[0] = t.read(floor(x));`))
+  })
+
+  test('stops at the ends with clamp', () => {
+    expect(computeAt('const list = [10, 20, 30]; out[0] = list[clamp(i, 0, list.length - 1)];', [-5, 1, 7])).toEqual([10, 20, 30])
+  })
+
+  test('can be chosen by a param, a signal, a timer and the sample rate', () => {
+    const which = 'const which = createParam(0, 2, 1, { step: 1 });'
+    expect(computeFor(`${which} const list = [in[0] + 1, 2, 3]; out[0] = list[which];`)).toEqual([1, 2, 3])
+    // A range that is only used up to a fraction.
+    expect(computeFor('const which = createParam(0, 2.5, 0); out[0] = [1, 2, 3][which];', [0.5, 2, 2.5])).toEqual([1, 3, 3])
+    // What is computed from a param goes round.
+    expect(computeFor('const which = createParam(-2, 9, 0); out[0] = [1, 2, 3][which + 0];', [-1, 1, 5])).toEqual([3, 2, 3])
+    expect(play('const z = createZbuf(); z.write(z.read() + 0.5); out[0] = [1, 2, 3][z.read()];')[0]!.slice(0, 8)).toEqual([1, 1, 2, 2, 3, 3, 1, 1])
+    expect(play('const time = createTimer(); time.restart(time.read() >= 5); out[0] = [1, 2, 3][time.read()];')[0]!.slice(1, 8)).toEqual([1, 2, 3, 1, 2, 3, 1])
+    expect(compute('out[0] = [1, 2, 3][samplerate + 1];')).toBe(2)
+  })
+
+  test('a param that fits needs no rounding', () => {
+    const size = (index: string) => compile(`const p = createParam(0, 2, 0); out[0] = [in[0], in[1], in[2]][${index}];`).patch!.bytes.length
+    expect(size('p')).toBeLessThan(size('p + 0'))
+  })
+
+  test('works in functions, whichever of the two they are given', () => {
+    const p = 'const p = createParam(0, 2, 1, { step: 1 });'
+    expect(computeFor(`${p} fn pick(list, i) { return list[i]; } out[0] = pick([1, 2, 3], p) + pick([10, 20, 30], 1) + pick({ a: 100 }, 'a');`)).toEqual([121, 122, 123])
+    expect(computeFor(`${p} fn pick(list) => list[p] * 2; out[0] = pick([1, 2, 3]);`)).toEqual([2, 4, 6])
+    expect(computeFor(`${p} const list = [1, 2, 3]; fn pick(i) => list[i + 1]; out[0] = pick(p);`)).toEqual([2, 3, 1])
+    expect(computeFor(`${p} fn pick(list) { let i = p; i += 1; return list[i] + list.length * 10; } fn pass(list) => pick(list); out[0] = pass([1, 2, 3]) + pass([4, 5, 6, 7]) * 100;`)).toEqual([4532, 4633, 4731])
+    expect(computeFor(`${p} fn pick({ from = [7, 8, 9], at = 0 }) { return from[at]; } out[0] = pick({ at: p }) * 10 + pick();`)).toEqual([77, 87, 97])
+    expect(computeFor(`${p} fn mix(a, b, i) { return [a, b, a + b][i]; } out[0] = mix(1, 2, p);`)).toEqual([1, 2, 3])
+  })
+
+  test('works in loops and branches', () => {
+    expect(computeFor('const p = createParam(0, 9, 0); const list = [1, 20, 300]; let y = 0; for (let i = 0; i < 2; i++) y += list[p + i]; out[0] = y;')).toEqual([21, 320, 301])
+    expect(computeFor('const p = createParam(0, 1, 0); let y = 0; for (const list of [[1, 2], [30, 40, 50]]) y += list[p]; out[0] = y;', [0, 1])).toEqual([31, 42])
+    expect(computeFor('const p = createParam(0, 1, 0); let y = 5; if (p > 0.5) { const list = [1, y]; y = list[p] * 2; } out[0] = y;', [0, 1])).toEqual([5, 10])
+  })
+
+  test('works for the items that a function computes for a table', () => {
+    expect(play('const t = createTable(4, fn(n) { let i = n; i += 1; return [1, 2, 3][i]; }); const z = createZbuf(); z.write(z.read() + 1); out[0] = t.read(z.read());')[0]!.slice(0, 4)).toEqual([2, 3, 1, 2])
+  })
+
+  test('computes all items in every sample, and the index once', () => {
+    const { instance } = start(`const p = createParam(0, 1, 0);
+      fn count() { const z = createZbuf(); z.write(z.read() + 1); return z.read(); }
+      out[0] = [0, count()][p];`)
+    instance.process([])
+    instance.setParam(0, 1)
+    expect(instance.process([])[0]![0]).toBe(128)
+    const size = (index: string) => compile(`out[0] = [in[0], in[1], in[2], in[3]][${index}];`).patch!.bytes.length
+    const sine = compile('out[0] = sin(in[0]);').patch!.bytes.length
+    expect(size('sin(in[0])') - size('in[0]')).toBeLessThan(sine)
+  })
+
+  test('can be long', () => {
+    const items = Array.from({ length: 5000 }, (_, i) => i).join(', ')
+    expect(computeAt(`const list = [${items}]; out[0] = list[i];`, [0, 2499, 2500, 4999, 5001])).toEqual([0, 2499, 2500, 4999, 1])
+    // Each of the passes inserts a selection from the whole list.
+    expect(check(`const list = [${items}]; let y = 0; for (let i = 0; i < 1000; i++) y += list[in[0] + i]; out[0] = y;`)).toEqual([
+      expect.stringContaining('The patch gets too large with this loop'),
+    ])
+  })
+})
+
 test('a zbuf that is passed for a list or an object is an error', () => {
   expect(check('fn at(x, i) { return x[i].read(); } const z = createZbuf(); z.write(1); out[0] = at(z, 0);')).toEqual([
     'error 1:82 [at(z, 0)] This call does not fit "at". "x" is a zbuf, not a list, so it has no items',
@@ -140,6 +230,38 @@ describe('errors', () => {
     ['const o = { low: 1 }; fn f(name) { return name * o[name]; } out[0] = f(1);', [`2:52 [name] ${isObject} a number`]],
   ])('%j', (code, errors) => {
     expect(check(source + code)).toEqual(errors.map((error) => `error ${error}`))
+  })
+
+  const onlyByNumber = 'An index that is not constant can only pick numbers, but'
+  const fits = 'so a param as the index has to stay within 0 to 1, unlike'
+
+  test.each([
+    // The range of a param.
+    ['const p = createParam(0, 2, 0); out[0] = a[p];', [`2:44 [p] "a" has 2 items, ${fits} "p", which goes from 0 to 2`]],
+    ['const p = createParam(-1, 1, 0); const o = { p }; out[0] = [1, 2][o.p];', [`2:67 [o.p] This list has 2 items, ${fits} "o.p", which goes from -1 to 1`]],
+    ['const p = createParam(1, 2, 1); out[0] = [5][p];', ['2:46 [p] This list has only one item, so a param has nothing to pick there, such as "p", which goes from 1 to 2']],
+    ['const p = createParam(0, 2, 0); fn f(x, i) => x[i]; out[0] = f(a, p) + f([1, 2, 3], p);', [`2:62 [f(a, p)] This call does not fit "f". "x" has 2 items, ${fits} "i", which goes from 0 to 2`]],
+    // Not the kind of items that can be picked.
+    ["const b = [1, 'x']; out[0] = b[in[0]];", [`2:32 [in[0]] ${onlyByNumber} "b[1]" is a symbol`]],
+    ['out[0] = [tanh, sin][in[0]](1);', [`2:11 [tanh] ${onlyByNumber} the item 0 is a function`]],
+    ['const b = [{ x: 1 }, { x: 2 }]; out[0] = b[in[0]].x;', [`2:44 [in[0]] ${onlyByNumber} "b[0]" is an object`]],
+    ['const b = [[1], [2]]; fn f(x, i) => x[i][0]; out[0] = f(b, 1) + f(b, in[0]);', [`2:65 [f(b, in[0])] This call does not fit "f". ${onlyByNumber} "x[0]" is a list`]],
+    // Nothing to pick from.
+    ['const b = []; out[0] = b[in[0]];', ['2:26 [in[0]] "b" has no items, so there is none to read']],
+    ['const x = 1; out[0] = x[in[0]];', ['2:23 [x[in[0]]] "x" is a number, not a list, so it has no items']],
+    // An error in an item or the index is not reported again.
+    ['const b = [1, foo]; out[0] = b[in[0]] + a[bar];', ['2:15 [foo] Unknown name "foo"', '2:43 [bar] Unknown name "bar"']],
+    // Still constant.
+    ['out[0] = a[2] + a[0.5] + a[-1];', [
+      '2:12 [2] "a" has 2 items, so the index has to be a whole number from 0 to 1, not 2',
+      '2:19 [0.5] "a" has 2 items, so the index has to be a whole number from 0 to 1, not 0.5',
+      '2:28 [-1] "a" has 2 items, so the index has to be a whole number from 0 to 1, not -1',
+    ]],
+    // What it gives is not constant.
+    ['const d = createDelay(a[in[0]]); d.write(1); out[0] = d.read(1);', [expect.stringContaining('The maximum of a delay has to be fixed')]],
+    ['fn f(x) { let i = 1; const d = createDelay(x[i]); d.write(1); return d.read(1); } out[0] = f(a);', [expect.stringContaining('[f(a)] This call cannot create "d" in "f". The maximum of a delay has to be fixed')]],
+  ])('by number: %j', (code, errors) => {
+    expect(check(`const a = [1, 2];\n${code}`)).toEqual(errors.map((error) => (typeof error === 'string' ? `error ${error}` : error)))
   })
 
   const misfit = 'This call does not fit "f".'

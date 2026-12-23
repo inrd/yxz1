@@ -1,11 +1,10 @@
 import { evaluateConstant } from '../constants'
-import type { IrExpression } from '../ir'
 import type { Expression } from '../syntax'
 import type { CodeChecker } from './context'
 import { describeItemCount } from './messages'
 import type { NameChecker } from './names'
 import type { Reporter } from './reporter'
-import { undecided, type ValueTracker } from './value-tracker'
+import type { ValueTracker } from './value-tracker'
 import { isMemory, isStoreList, type PassedValue, type Store, type StoreList } from './values'
 
 export type OwnerChecker = ReturnType<typeof createOwnerChecker>
@@ -34,9 +33,19 @@ export function createOwnerChecker(
   /** Null if there was an error. */
   function checkStoreItem(list: StoreList, name: string, index: Expression): Store | null {
     const checkedIndex = checkExpression(index)
-    const position = checkedIndex && evaluateIndex(list.items?.length ?? null, name, index, checkedIndex)
+    if (!checkedIndex) return null
+    if (isUndecided(checkedIndex)) return createStandIn(list)
+    const value = evaluateConstant(checkedIndex)
+    if (value === null) {
+      reportMismatch(
+        `Which ${list.itemKind} of a list is meant has to be known while compiling, so the index cannot depend on inputs, params, zbufs, delays, timers, tables, the sample rate or "let" variables. Only a list of numbers can have an index that changes`,
+        index.span,
+      )
+      return null
+    }
+    const position = checkPosition(list.items?.length ?? null, name, index, value)
     if (position === null) return null
-    return position === undecided || !list.items ? createStandIn(list) : list.items[position]!
+    return list.items ? list.items[position]! : createStandIn(list)
   }
 
   /**
@@ -59,19 +68,10 @@ export function createOwnerChecker(
   }
 
   /**
-   * The position of the item that an index stands for. `count` is null if the number of items is not
-   * known yet, and `path` is how messages name the list, if it has a name. Null if there was an error.
+   * The position of the item that a constant index stands for. `count` is null if the number of items
+   * is not known yet, and `path` is how messages name the list, if it has a name. Null if there was an error.
    */
-  function evaluateIndex(count: number | null, path: string | null, index: Expression, checkedIndex: IrExpression): number | typeof undecided | null {
-    if (isUndecided(checkedIndex)) return undecided
-    const position = evaluateConstant(checkedIndex)
-    if (position === null) {
-      reportMismatch(
-        'The index of an item has to be known while compiling, so it cannot depend on inputs, params, zbufs, delays, timers, tables, the sample rate or "let" variables',
-        index.span,
-      )
-      return null
-    }
+  function checkPosition(count: number | null, path: string | null, index: Expression, position: number): number | null {
     // Turns -0 into 0.
     if (Number.isInteger(position) && position >= 0 && position < (count ?? Infinity)) return Math.abs(position)
     const range = count === 1 ? '0' : `a whole number from 0${count === null ? '' : ` to ${count - 1}`}`
@@ -81,5 +81,5 @@ export function createOwnerChecker(
     return null
   }
 
-  return { checkOwner, createStandIn, evaluateIndex }
+  return { checkOwner, createStandIn, checkPosition }
 }
