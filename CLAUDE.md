@@ -1,6 +1,6 @@
 # yxz1
 
-A browser-based environment for prototyping audio DSP algorithms. A small C-like language is compiled to WebAssembly on each edit and runs in realtime in an AudioWorklet. The same source is meant to be compiled to C/C++ for use in native plugins.
+A language and development environment for audio DSP, in the browser. The small C-like language is compiled to WebAssembly on each edit and runs in realtime in an AudioWorklet. The same source is meant to be compiled to C/C++ for use in native plugins.
 
 This file describes the intended design. Check the code for what exists.
 

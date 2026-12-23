@@ -1,6 +1,6 @@
 # Language
 
-This page explains how the language works, from the first steps to what only larger patches need. Up to the [zbufs](#zbufs), it covers what a first filter takes. The [reference](reference.md) describes each name of the language, and the [recipes](recipes.md) are complete patches to start from.
+This page explains how the yxz1 language works, from the first steps to what only larger patches need. Up to the [zbufs](#zbufs), it covers what a first filter takes. The [reference](reference.md) describes each name of the language, and the [recipes](recipes.md) are complete patches to start from.
 
 A patch is a list of statements that compute its outputs from its inputs. The whole list runs once for every sample, from top to bottom.
 

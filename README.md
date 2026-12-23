@@ -1,6 +1,6 @@
 <h1><img src="ui/logo.svg" alt="yxz1" width="306" height="60"></h1>
 
-A browser-based environment for prototyping audio DSP algorithms. Code written in a small C-like language is compiled to WebAssembly and runs in realtime in an AudioWorklet.
+A language and development environment for audio DSP, in the browser. Code in the small C-like language is compiled to WebAssembly and runs in realtime in an AudioWorklet.
 
 ![The app, with a bassline in the editor, and next to it the index of the docs, the spectrum of the output, four knobs, and rows of sliders for the pitches and accents of the steps](screenshot.png)
 
