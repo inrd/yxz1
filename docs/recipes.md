@@ -327,21 +327,31 @@ out[0] = sin(2 * pi * phase.read()) * gain;
 
 ### Tremolo
 
-<!-- search: LFO, modulation, amplitude modulation, AM, volume -->
+<!-- search: LFO, modulation, amplitude modulation, AM, volume, sync, tempo, free, rate, auto-pan, sweep -->
 
-Lets the level of the input swing up and down:
+Lets the level of the input swing up and down, at a rate of its own or in time with the [tempo](app.md#tempo):
 
 ```c
+const mode = createParam({ choices: ['free', 'sync'] });
 const rate = createParam(0.1, 20, 5, { mid: 1.5 });
+const note = createParam({ choices: ['bar', 'half', 'quarter', 'eighth', 'triplet', 'sixteenth'], default: 'eighth' });
 const depth = createParam(0, 1, 0.5);
-const phase = createZbuf();
-phase.write(fract(phase.read() + hzToPhase(rate)));
 
-const swing = 0.5 - 0.5 * cos(2 * pi * phase.read());
-out[0] = in[0] * (1 - depth * swing);
+const LENGTHS = { bar: 4, half: 2, quarter: 1, eighth: 0.5, triplet: 1 / 3, sixteenth: 0.25 };
+const own = createZbuf();
+own.write(fract(own.read() + hzToPhase(rate)));
+const phase = mode == 'sync' ? fract(beats / LENGTHS[note]) : own.read();
+
+const swing = 0.5 - 0.5 * cos(2 * pi * phase);
+out[0] = in[0] * smooth(1 - depth * swing, msToSamples(5));
 ```
 
-`swing` goes from 0 to 1 and back, `rate` times per second. It uses the same `phase` as a [sine](#sine), only much slower. With a `depth` of 1, the sound gets all the way to silence. Any other value can swing in the same way, such as the cutoff of a filter.
+- `swing` goes from 0 to 1 and back, once per period of `phase`. With a `depth` of 1, the sound gets all the way to silence.
+- With `'free'`, there are `rate` swings per second. The phase is that of a [sine](#sine), only much slower. It goes on whether Play is on or off.
+- With `'sync'`, each swing takes the length of `note`, in [beats](language.md#beats). The phase comes from the position, so the sound is loudest right on the beat. While Play is off, the swing stands still with the beats, and the level stays where it is.
+- [`smooth`](reference.md#smooth) takes the edge off the jumps when the mode or the note changes, or the beats start over.
+
+Anything else can swing in the same way, such as the cutoff of a filter or the balance between left and right. Take `phase` as it is, and use `swing` for that.
 
 ### Saturation
 
@@ -517,7 +527,7 @@ out[0] = sum;
 
 - This works as the [router](#router) by name. Each pass of the [loop](language.md#loops) compares `target` with its own number, so the places need no names, and there can be any number of them. The maximum of `target` has to fit.
 - With [`{ step: 1 }`](language.md#steps), the param only has whole numbers. Between two of them, none of the comparisons would hold, and the input would go nowhere.
-- `rates` has the speed of each tremolo, in swings per second. Any other effect can take their place, also one with an echo or a tail, which then fades away on its own.
+- `rates` has the speed of each tremolo, in swings per second. They are free, but can also be [in time](#tremolo). Any other effect can take their place, also one with an echo or a tail, which then fades away on its own.
 
 To do the opposite, and listen to one of several signals, use the [selector](#selector) with a list.
 
