@@ -19,7 +19,7 @@ import {
 /** What computes a value from others. */
 export interface LanguageFunction {
   /** How many values it takes, or what checks that if it can take different numbers of them. */
-  count: 0 | 1 | 2 | 3 | CountCheck
+  count: 0 | 1 | 2 | 3 | 5 | CountCheck
   example: string
   /**
    * Translates a call with the right number of values. One that the result uses more than once has to
@@ -57,6 +57,7 @@ export const languageFunctions = new Map<string, LanguageFunction>([
   ['fract', { count: 1, example: 'fract(in[0])', translate: translateFract }],
   ['wrap', { count: 3, example: 'wrap(in[0], -0.5, 0.5)', translate: translateWrap }],
   ['lerp', { count: 3, example: 'lerp(in[0], in[1], 0.5)', translate: translateLerp }],
+  ['mapRange', { count: 5, example: 'mapRange(in[0], -1, 1, 0, 1)', translate: translateMapRange }],
   ['segments', {
     count: {
       description: 'a time, the first level, and a length and a level for each segment',
@@ -152,6 +153,13 @@ export function translateLerp([a, b, t]: IrExpression[], share: Share): IrExpres
   const position = share(t!)
   const rest = combine('subtract', createConstant(1), position)
   return combine('add', combine('multiply', a!, rest), combine('multiply', b!, position))
+}
+
+/** Exactly at both ends of the second range for those of the first, because `translateLerp` is. */
+function translateMapRange([value, fromStart, fromEnd, toStart, toEnd]: IrExpression[], share: Share): IrExpression {
+  const start = share(fromStart!)
+  const position = combine('divide', combine('subtract', value!, start), combine('subtract', fromEnd!, start))
+  return translateLerp([toStart!, toEnd!, position], share)
 }
 
 function findMissingOfSegments(count: number): string | null {

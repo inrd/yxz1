@@ -114,6 +114,7 @@ test.each([
   ['mod', 'wrap'],
   ['%', 'wrap'],
   ['mix', 'lerp'],
+  ['remap', 'mapRange'],
   ['zbuf', 'createZbuf'],
   ['echo', 'createDelay'],
   ['while', 'for'],

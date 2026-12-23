@@ -328,6 +328,8 @@ test.each([
   ['wrap(in[0], in[1], samplerate)', 1],
   ['lerp(in[0] * 2, in[1] * 2, in[0])', 0],
   ['lerp(in[0], in[1], in[0] * 2)', 1],
+  ['mapRange(in[0], -1, 1, 5, 20)', 1],
+  ['mapRange(in[0], in[1] * 2, 1, 5, 20)', 2],
   ['fract(2.5)', 0],
   ['sin(in[0])', 3],
   ['sin(in[0] * 2)', 4],
@@ -344,10 +346,10 @@ test.each([
   expect(ir.body.map(({ kind }) => kind)).toEqual([...Array<'setLocal'>(count).fill('setLocal'), 'setOutput'])
 })
 
-test('treats a call of fract, wrap or lerp with constant values as a constant expression', () => {
-  const { ir, diagnostics } = checkSource('out[wrap(5, 0, 4)] = in[fract(1.5) * 4]; out[lerp(0, 4, 0.5)] = 1;')
+test('treats a call of fract, wrap, lerp or mapRange with constant values as a constant expression', () => {
+  const { ir, diagnostics } = checkSource('out[wrap(5, 0, 4)] = in[fract(1.5) * 4]; out[lerp(0, 4, 0.5)] = 1; out[mapRange(0, -1, 1, 0, 6)] = 1;')
   expect(diagnostics).toEqual([])
-  expect(ir.channels).toEqual({ inputs: 3, outputs: 3 })
+  expect(ir.channels).toEqual({ inputs: 3, outputs: 4 })
 })
 
 test('treats a call of sin or cos with a constant value as a constant expression', () => {
@@ -492,6 +494,7 @@ describe('errors', () => {
     ['out[0] = fract(1, 2);', 'error 1:10 [fract(1, 2)] "fract" takes one value, as in "fract(in[0])"'],
     ['out[0] = wrap(1, 2);', 'error 1:10 [wrap(1, 2)] "wrap" takes three values, as in "wrap(in[0], -0.5, 0.5)"'],
     ['out[0] = lerp(1, 2);', 'error 1:10 [lerp(1, 2)] "lerp" takes three values, as in "lerp(in[0], in[1], 0.5)"'],
+    ['out[0] = mapRange(1, 2, 3);', 'error 1:10 [mapRange(1, 2, 3)] "mapRange" takes 5 values, as in "mapRange(in[0], -1, 1, 0, 1)"'],
     ['let lerp = 1;', 'error 1:5 [lerp] "lerp" is part of the language, so it cannot be declared'],
     ['out[0] = segments();', 'error 1:10 [segments()] "segments" takes a time, the first level, and a length and a level for each segment, as in "segments(timer.read(), 0, 100, 1, 2000, 0)". Here, the time is missing'],
     ['out[0] = segments(1);', 'error 1:10 [segments(1)] "segments" takes a time, the first level, and a length and a level for each segment, as in "segments(timer.read(), 0, 100, 1, 2000, 0)". Here, the first level is missing'],

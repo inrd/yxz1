@@ -161,6 +161,31 @@ describe('a compiled patch', () => {
     ])
   })
 
+  test('computes mapRange, exactly at both ends and on beyond them', () => {
+    const map = (x: number, fromStart: number, fromEnd: number, toStart: number, toEnd: number) => {
+      const position = (x - fromStart) / (fromEnd - fromStart)
+      return toStart * (1 - position) + toEnd * position
+    }
+    expect(run('out[0] = mapRange(in[0], -1, 1, 5, 20); out[1] = mapRange(in[0], in[1] - 1, in[1] + 2, in[1], 0.3);')).toEqual([
+      Array.from(left, (sample) => map(sample, -1, 1, 5, 20)),
+      Array.from(left, (sample, i) => map(sample, right[i]! - 1, right[i]! + 2, right[i]!, 0.3)),
+    ])
+    expect(computeCalls('mapRange', [0.1, 0.7, 0.4, 1, -0.2], ...[0.1, 0.7, 0.3, 1.1].map((value) => Array(5).fill(value)))).toEqual([
+      0.3,
+      1.1,
+      expect.closeTo(0.7, 12),
+      expect.closeTo(1.5, 12),
+      expect.closeTo(-0.1, 12),
+    ])
+    // Either range can go down.
+    expect(run('out[0] = mapRange(0.25, 0, 1, 8, 4); out[1] = mapRange(3, 4, 0, 0, 8); out[2] = mapRange(1, 2, 2, 0, 1); out[3] = mapRange(2, 2, 2, 0, 1);')).toEqual([
+      constant(7),
+      constant(2),
+      constant(NaN),
+      constant(NaN),
+    ])
+  })
+
   describe('computes sin and cos', () => {
     const compute = (name: 'sin' | 'cos', values: number[]) => computeCalls(name, values)
 
@@ -381,6 +406,7 @@ describe('a compiled patch', () => {
     for (const value of ['2.75', '-0.25', '-0', '1 / 0', '0 / 0']) expressions.push(`fract(${value})`)
     for (const values of ['5, 1, 4', '-0, 0, 1', '5, 4, 1', '1, 2, 2', '0.1, -pi, pi']) expressions.push(`wrap(${values})`)
     for (const values of ['2, 4, 0.1', '2, 4, 1', '-0, -0, 0', '1 / 0, 1, 1']) expressions.push(`lerp(${values})`)
+    for (const values of ['0.3, -1, 1, 5, 20', '0.7, 0.1, 0.7, 0.3, 1.1', '1, 2, 2, 0, 1', '1 / 0, 0, 1, 0, 1']) expressions.push(`mapRange(${values})`)
     for (const operator of ['<', '<=', '>', '>=', '==', '!=']) {
       for (const [a, b] of [['1', '2'], ['2', '1'], ['-0', '0'], ['0 / 0', '0 / 0'], ['0.1 + 0.2', '0.3']]) expressions.push(`${a} ${operator} ${b}`)
     }
@@ -956,7 +982,7 @@ describe('errors', () => {
   })
 
   test('never throw, whatever the source', () => {
-    const pieces = ['out', 'in', '[', ']', '0', '31', '1e999', '=', '*', '+', '-', '/', '<', '<=', '==', '!=', '&&', '||', '!', '?', ':', '(', ')', ',', 'let', 'const', 'a', 'pi', 'samplerate', 'createParam', 'createParam(0, 1, 0)', 'createZbuf', 'createZbuf()', 'createZbuf(1)', 'createDelay', 'createDelay(', 'createDelay(9)', 'abs', 'abs(', 'floor(1.5)', 'min(', 'max(1, 2)', 'clamp(', 'clamp(1, 2, 3)', 'fract(', 'wrap(', 'lerp(', 'sin(', 'cos(2)', 'exp(', 'tanh(1)', 'log(0)', 'pow(', 'pow(2, 3)', 'msToSamples(', 'samplesToSec(1)', 'hzToPhase(', 'hzToRadians(1)', '.', 'a.read()', 'a.read(', 'a.write(', '{', '}', '{ a: 1 }', 'a:', '.a', 'fn f(a) {', 'fn f({ a = 1 }) {', 'fn(a) {', 'fn(a) =>', '=>', '[1, a]', 'a[0]', '.length', 'for (let a = 0; a < 2; a++)', 'for (const a of [1, 2]) {', 'for (', 'a < 2;', 'a++', 'of', 'f(1)(', 'a.f(tanh)', 'const a = fn(a) { return a; };', 'f(', 'return', ';', '\n', '//', '\ud800', '🎵', ' ']
+    const pieces = ['out', 'in', '[', ']', '0', '31', '1e999', '=', '*', '+', '-', '/', '<', '<=', '==', '!=', '&&', '||', '!', '?', ':', '(', ')', ',', 'let', 'const', 'a', 'pi', 'samplerate', 'createParam', 'createParam(0, 1, 0)', 'createZbuf', 'createZbuf()', 'createZbuf(1)', 'createDelay', 'createDelay(', 'createDelay(9)', 'abs', 'abs(', 'floor(1.5)', 'min(', 'max(1, 2)', 'clamp(', 'clamp(1, 2, 3)', 'fract(', 'wrap(', 'lerp(', 'mapRange(', 'sin(', 'cos(2)', 'exp(', 'tanh(1)', 'log(0)', 'pow(', 'pow(2, 3)', 'msToSamples(', 'samplesToSec(1)', 'hzToPhase(', 'hzToRadians(1)', '.', 'a.read()', 'a.read(', 'a.write(', '{', '}', '{ a: 1 }', 'a:', '.a', 'fn f(a) {', 'fn f({ a = 1 }) {', 'fn(a) {', 'fn(a) =>', '=>', '[1, a]', 'a[0]', '.length', 'for (let a = 0; a < 2; a++)', 'for (const a of [1, 2]) {', 'for (', 'a < 2;', 'a++', 'of', 'f(1)(', 'a.f(tanh)', 'const a = fn(a) { return a; };', 'f(', 'return', ';', '\n', '//', '\ud800', '🎵', ' ']
     let seed = 1
     for (let i = 0; i < 20000; i++) {
       let source = ''

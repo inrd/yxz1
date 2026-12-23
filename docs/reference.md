@@ -795,6 +795,29 @@ out[0] = lerp(in[0], distorted, mix);
 - It is the same as `a * (1 - t) + b * t`, which is exact at both ends.
 - `t` is not limited. Below 0 or above 1, the result goes on past `a` or `b` along the same line.
 
+### `mapRange`
+
+<!-- search: remap, scale, rescale, normalize, convert, linear -->
+
+`mapRange(x, fromStart, fromEnd, toStart, toEnd)`
+
+Maps `x` from one range to another. The result is `toStart` if `x` is `fromStart`, `toEnd` if `x` is `fromEnd`, and lies on a straight line between them.
+
+```c
+// A slow sine from -1 to 1 becomes a delay time from 5 to 20 ms.
+const echo = createDelay(msToSamples(20));
+echo.write(in[0]);
+const phase = createZbuf();
+phase.write(fract(phase.read() + hzToPhase(0.3)));
+const ms = mapRange(sin(2 * pi * phase.read()), -1, 1, 5, 20);
+out[0] = (in[0] + echo.read(msToSamples(ms))) * 0.5;
+```
+
+- It is the same as [`lerp(toStart, toEnd, t)`](#lerp) with `(x - fromStart) / (fromEnd - fromStart)` for `t`, which is exact at both ends.
+- `x` is not limited. Outside the first range, the result goes on past the second one along the same line. For a limit, [clamp](#clamp) `x` first: `mapRange(clamp(x, 0, 1), 0, 1, 5, 20)`.
+- Either range can go down: `mapRange(x, 0, 1, 1, 0)` turns `x` around.
+- The ranges can be different for every sample. If `fromStart` and `fromEnd` are equal, the result is NaN or an infinity, which [mutes the sound](app.md#loud-output) if it reaches an output.
+
 ### `segments`
 
 <!-- search: envelope, adsr, attack, decay, release, breakpoints, line, ramp, fade -->
