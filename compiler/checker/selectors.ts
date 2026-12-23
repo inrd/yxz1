@@ -56,7 +56,11 @@ export function createSelectorChecker(
   function selectByChoice(owner: Value, expression: Expression, index: Expression, choice: ChoiceValue, pick: Selector): Value | null {
     const { choices, number } = choice
     const unknown = findUnknown(owner)
-    if (!unknown && !checkChoices(owner as ObjectValue, expression, index, choice)) return null
+    if (!unknown) {
+      const { members, privateNames } = owner as ObjectValue
+      const names = [...members.keys()].filter((name) => !privateNames?.has(name))
+      if (!checkChoices(describeSubject(expression), 'member', names, index, choice, describeMembers(names))) return null
+    }
     const candidates = choices.map((name): Candidate => {
       const literal = expression.kind === 'object' ? findMemberExpression(expression, name) : null
       return {
@@ -71,8 +75,7 @@ export function createSelectorChecker(
     const picker: Picker = {
       start: 'A param with choices can only pick',
       getResultExample: (call, i) => getIndexExample(getResultParts(call, i)),
-      // The param is always one of its choices, so the last one needs no comparison.
-      pickNumber: (numbers) => numbers.reduceRight((others, member, i) => choose(combine('equal', number, createConstant(i)), member, others)),
+      pickNumber: (numbers) => chooseByChoice(number, numbers),
     }
     return pick({ picker, candidates, position: number, getNumber: () => number, getResultParts })
   }
@@ -106,35 +109,44 @@ export function createSelectorChecker(
 
   /** Whether a list has items to pick from, as many as the range of a param needs that is used as the index. */
   function checkCount(count: number, expression: Expression, index: Expression, number: IrExpression): boolean {
-    const param = findParam(number)
-    if (count > 0 && (!param || (param.min >= 0 && param.max < count))) return true
     const path = describePath(expression)
     const start = `${path === null ? 'This list' : `"${path}"`} has ${describeItemCount(count)}, so`
     if (count === 0) {
       reportValue(`${start} there is none to read`, index.span)
       return false
     }
-    const { name, min, max } = param!
-    const range = `"${describePath(index) ?? name}", which goes from ${min} to ${max}`
-    const problem = count === 1 ? `a param has nothing to pick there, such as ${range}` : `a param as the index has to stay within 0 to ${count - 1}, unlike ${range}`
-    reportValue(`${start} ${problem}`, index.span)
+    return checkParamRange(start, 'index', count, index, number)
+  }
+
+  /**
+   * Whether the range of a param that is used as a position fits what there is, of which there is at least
+   * one. Anything else than a param fits, because it goes round. The `start` of the message tells how many there are.
+   */
+  function checkParamRange(start: string, kind: 'index' | 'row' | 'column', count: number, expression: Expression, number: IrExpression): boolean {
+    const param = findParam(number)
+    if (!param || (param.min >= 0 && param.max < count)) return true
+    const range = `"${describePath(expression) ?? param.name}", which goes from ${param.min} to ${param.max}`
+    const problem = count === 1 ? `the ${kind} can only be 0` : `a param as the ${kind} has to stay within 0 to ${count - 1}`
+    reportValue(`${start} ${problem}, unlike ${range}`, expression.span)
     return false
   }
 
-  /** Whether an object has a member for every choice of a param. */
-  function checkChoices({ members, privateNames }: ObjectValue, expression: Expression, index: Expression, { name, choices }: ChoiceValue): boolean {
-    const names = [...members.keys()].filter((name) => !privateNames?.has(name))
+  /** Whether there is a member, a row or a column for every choice of a param. The `end` of the message lists those that there are. */
+  function checkChoices(subject: string, kind: 'member' | 'row' | 'column', names: readonly string[], expression: Expression, { name, choices }: ChoiceValue, end: string): boolean {
     const missing = choices.filter((choice) => !names.includes(choice))
     if (missing.length === 0) return true
-    const param = describePath(index) ?? name
-    reportMismatch(
-      `${describeSubject(expression)} needs a member for every choice of "${param}", but has none for ${describeSymbols(missing)}. ${describeMembers(names)}`,
-      index.span,
-    )
+    const param = describePath(expression) ?? name
+    reportMismatch(`${subject} needs a ${kind} for every choice of "${param}", but has none for ${describeSymbols(missing)}. ${end}`, expression.span)
     return false
   }
 
-  return { selectMember, selectByNumber }
+  return { selectMember, selectByNumber, checkParamRange, checkChoices }
+}
+
+/** The number for the current choice of a param, in the order of the choices. */
+export function chooseByChoice(choice: IrExpression, numbers: readonly IrExpression[]): IrExpression {
+  // The param is always one of its choices, so the last one needs no comparison.
+  return numbers.reduceRight((others, number, i) => choose(combine('equal', choice, createConstant(i)), number, others))
 }
 
 function getIndexExample({ values, index }: ReturnType<Selection['getResultParts']>): string {

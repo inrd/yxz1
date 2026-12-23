@@ -132,7 +132,7 @@ function createChecker(program: Program, diagnostics: Diagnostic[], findLib: Fin
   const functions = createFunctionChecker(current, reporter, tracker, names, memoryArguments, growth, seeds, returns, branches, code)
   const loops = createLoopChecker(current, reporter, tracker, names, owners, growth, code)
   const crossfades = createCrossfadeChecker(current, tracker, lists, shapes, code)
-  const matrices = createMatrixChecker(current, reporter, tracker, params, shapes, code)
+  const matrices = createMatrixChecker(current, reporter, tracker, selectors, shapes, code)
   const calls = createCallChecker(current, reporter, tracker, names, owners, objects, stores, memoryArguments, seeds, functions, crossfades, matrices, code)
   const tables = createTableChecker(current, reporter, tracker, objects, functions, calls, growth, code)
   const paramTables = createParamTableChecker(reporter, params, tables, code)

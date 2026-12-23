@@ -6,8 +6,8 @@ import type { Expression, MethodCall } from '../syntax'
 import type { CodeChecker, Place } from './context'
 import { describeChoices, describeItemCount, describePath, describeSymbols } from './messages'
 import { findMemberExpression } from './objects'
-import type { ParamChecker } from './params'
 import type { Reporter } from './reporter'
+import { chooseByChoice, type SelectorChecker } from './selectors'
 import type { Candidate, Picker, ShapeChecker } from './shapes'
 import { translateTableIndex } from './tables'
 import type { ValueTracker } from './value-tracker'
@@ -23,7 +23,7 @@ export function createMatrixChecker(
   current: Place,
   { reportUse, reportValue, reportMismatch }: Reporter,
   { requireNumber, shareValue, settleValue, describeActual }: ValueTracker,
-  { findParam }: ParamChecker,
+  { checkParamRange, checkChoices }: SelectorChecker,
   { pickValue }: ShapeChecker,
   { checkValue, checkExpression }: CodeChecker,
 ) {
@@ -65,7 +65,7 @@ export function createMatrixChecker(
     return side.isNumbered ? findNumber(path, kind, side, expression, value) : findName(path, kind, side, expression, value)
   }
 
-  function findName(path: string, kind: string, { names }: MatrixSide, expression: Expression, value: Value): IrExpression | null {
+  function findName(path: string, kind: 'row' | 'column', { names }: MatrixSide, expression: Expression, value: Value): IrExpression | null {
     if (value.kind === 'symbol') {
       const position = names.indexOf(value.name)
       if (position >= 0) return createConstant(position)
@@ -73,24 +73,15 @@ export function createMatrixChecker(
       return null
     }
     if (value.kind === 'choice') {
-      const { choices, number } = value
-      const missing = choices.filter((choice) => !names.includes(choice))
-      if (missing.length === 0) {
-        // The param is always one of its choices, so the last one needs no comparison.
-        return shareValue(choices.map((choice) => createConstant(names.indexOf(choice))).reduceRight((others, position, i) => choose(combine('equal', number, createConstant(i)), position, others)))
-      }
-      reportMismatch(
-        `"${path}" needs a ${kind} for every choice of "${describePath(expression) ?? value.name}", but has none for ${describeSymbols(missing)}. ${describeChoices(names)}`,
-        expression.span,
-      )
-      return null
+      if (!checkChoices(`"${path}"`, kind, names, expression, value, describeChoices(names))) return null
+      return shareValue(chooseByChoice(value.number, value.choices.map((choice) => createConstant(names.indexOf(choice)))))
     }
     reportMismatch(`The ${kind} of "${path}.read" has to be one of its names, not ${describeActual(value)}. ${describeChoices(names)}`, expression.span)
     return null
   }
 
   /** The rules are those for the index of a list. */
-  function findNumber(path: string, kind: string, { names }: MatrixSide, expression: Expression, value: Value): IrExpression | null {
+  function findNumber(path: string, kind: 'row' | 'column', { names }: MatrixSide, expression: Expression, value: Value): IrExpression | null {
     const number = requireNumber(value, expression)
     if (!number) return null
     const count = names.length
@@ -102,12 +93,7 @@ export function createMatrixChecker(
       reportValue(`${start} the ${kind} has to be ${count === 1 ? '0' : `a whole number from 0 to ${count - 1}`}, not ${constant}`, expression.span)
       return null
     }
-    const param = findParam(number)
-    if (param && !(param.min >= 0 && param.max < count)) {
-      const range = `"${describePath(expression) ?? param.name}", which goes from ${param.min} to ${param.max}`
-      reportValue(count === 1 ? `${start} the ${kind} can only be 0, unlike ${range}` : `${start} a param as the ${kind} has to stay within 0 to ${count - 1}, unlike ${range}`, expression.span)
-      return null
-    }
+    if (!checkParamRange(start, kind, count, expression, number)) return null
     const index = shareValue(translateTableIndex({ length: createConstant(count), ends: 'wrap' }, number, shareValue))
     // NaN stands for the first one, and what is rounded beyond 2^53 stays within the row too.
     const positive = choose(combine('greaterThan', index, createConstant(0)), index, createConstant(0))

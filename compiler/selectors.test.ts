@@ -239,7 +239,7 @@ describe('errors', () => {
     // The range of a param.
     ['const p = createParam(0, 2, 0); out[0] = a[p];', [`2:44 [p] "a" has 2 items, ${fits} "p", which goes from 0 to 2`]],
     ['const p = createParam(-1, 1, 0); const o = { p }; out[0] = [1, 2][o.p];', [`2:67 [o.p] This list has 2 items, ${fits} "o.p", which goes from -1 to 1`]],
-    ['const p = createParam(1, 2, 1); out[0] = [5][p];', ['2:46 [p] This list has only one item, so a param has nothing to pick there, such as "p", which goes from 1 to 2']],
+    ['const p = createParam(1, 2, 1); out[0] = [5][p];', ['2:46 [p] This list has only one item, so the index can only be 0, unlike "p", which goes from 1 to 2']],
     ['const p = createParam(0, 2, 0); fn f(x, i) => x[i]; out[0] = f(a, p) + f([1, 2, 3], p);', [`2:62 [f(a, p)] This call does not fit "f". "x" has 2 items, ${fits} "i", which goes from 0 to 2`]],
     // Not the kind of items that can be picked.
     ["const b = [1, 'x']; out[0] = b[in[0]];", [`2:32 [in[0]] ${onlyByNumber} "b[1]" is a symbol`]],
