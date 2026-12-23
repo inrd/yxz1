@@ -21,7 +21,7 @@ Chromium is the primary target.
 - `bun run typecheck`
 - `bun run test`
 - `bun run screenshot`: takes the screenshot in the readme, `screenshot.png`, with an installed Chrome or Chromium. Run it after a visible change to the UI, look at the result, and commit it with the change. Skip it if the change is not visible in it: the audio is on, so no two images are identical.
-- `bun run release minor`: raises the version, commits it, tags the commit and pushes both. Instead of `minor`, it takes `patch`, `major`, `prerelease` or an exact version, and without any it only lists them. The `preversion` script runs the checks and the build first, and stops it if one fails. The `postversion` script builds again, so that `dist/` has the new version and commit, and does the push.
+- `bun run release minor`: raises the version, commits it, tags the commit and pushes both. Instead of `minor`, it takes `patch`, `major`, `prerelease` or an exact version, and without any it only lists them. The `preversion` script runs the checks and the build first, and stops it if one fails. The `version` script then takes the screenshot again, so that the tagged commit has one with the new version, and stages it, because the commit takes what is staged. A release therefore needs Chrome or Chromium too. If the screenshot fails, nothing is committed, but `package.json` already has the new version: restore it before trying again. The `postversion` script builds again, so that `dist/` has the new version and commit, and does the push.
 
 ## Layout
 

@@ -13,6 +13,7 @@
     "screenshot": "bun scripts/screenshot.ts",
     "release": "bun pm version -m \"Release %s\"",
     "preversion": "bun run typecheck && bun run test && bun run build",
+    "version": "bun run screenshot && git add screenshot.png",
     "postversion": "bun run build && git push --follow-tags"
   },
   "dependencies": {
