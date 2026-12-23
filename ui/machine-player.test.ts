@@ -34,6 +34,22 @@ test('brings back the same result after a reload', async () => {
   expect(first.calls.at(-1)!.params).not.toEqual(first.calls.at(-2)!.params)
 })
 
+test('recalls a result from its number', async () => {
+  const { player, engine, calls, storage } = setUp('1')
+  await player.start(engine)
+  await player.recall('arpeggio', 2)
+  await player.select('arpeggio')
+  expect(player.getSeed('arpeggio')).toBe(2)
+  expect(storage.seed).toBe('2')
+  const count = calls.length
+  // It just goes on.
+  await player.recall('arpeggio', 2)
+  expect(calls).toHaveLength(count)
+  await player.recall('arpeggio', 3)
+  expect(calls).toHaveLength(count + 1)
+  expect(calls.at(-1)!.params).not.toEqual(calls.at(-2)!.params)
+})
+
 test('replaces a saved number that makes no sense', async () => {
   const { player, engine, storage } = setUp('x')
   await player.start(engine)

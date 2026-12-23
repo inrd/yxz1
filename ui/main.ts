@@ -12,6 +12,7 @@ import { initialCode } from './initial-code'
 import { setUpFileDrop } from './file-drop'
 import { FilePlayer } from './file-player'
 import { createFileView } from './file-view'
+import { getFrequency, getFrequencyPosition } from './frequency-scale'
 import { setUpKnob } from './knob'
 import { createLevelStrip } from './level-strip'
 import { MachinePlayer } from './machine-player'
@@ -21,6 +22,7 @@ import { setUpNotice } from './notice'
 import { showParamControls } from './param-controls'
 import { hasValue } from './param-values'
 import { libKind, PatchLibrary } from './patch-library'
+import { fileSource, isSameContent, parsePatchLink, type LinkSource } from './patch-link'
 import { setUpPatchPanel } from './patch-panel'
 import { PatchPlayer } from './patch-player'
 import { setUpSection } from './section'
@@ -45,6 +47,7 @@ const levelStripCanvas = document.querySelector<HTMLCanvasElement>('#level-strip
 const outputStatus = document.querySelector<HTMLElement>('#output-status')!
 const dropoutStatus = document.querySelector<HTMLElement>('#dropout-status')!
 const storageStatus = document.querySelector<HTMLElement>('#storage-status')!
+const linkStatus = document.querySelector<HTMLElement>('#link-status')!
 const unmuteButton = document.querySelector<HTMLButtonElement>('#unmute')!
 const testSourceSection = document.querySelector<HTMLElement>('#test-source')!
 const sourceTabs = document.querySelector<HTMLElement>('#source-tabs')!
@@ -162,6 +165,7 @@ async function main(): Promise<void> {
     patches,
     libs,
     getCurrentId: () => currentId,
+    getSource,
     onOpen: open,
     onChange(library) {
       if (library === libs) followLibs()
@@ -224,6 +228,7 @@ async function main(): Promise<void> {
     const isLib = library === libs
     currentLibrary = library
     currentId = id
+    showLinkStatus('')
     if (!isLib) saveForTab('currentPatch', id)
     saveForTab('currentLib', isLib ? id : '')
     if (!isLib) player.open(id)
@@ -247,6 +252,46 @@ async function main(): Promise<void> {
   function openSomePatch(): Promise<void> {
     patches.ensurePatch(initialCode, load('code'))
     return open(patches, (patches.get(loadForTab('currentPatch')) ?? patches.list()[0]!).id)
+  }
+
+  /**
+   * Opens the patch that the address of the page contains, if there is one, as a new one. If the same is there
+   * already, as after following a link twice, that one is opened. Returns whether there was a link that works.
+   */
+  async function openLink(): Promise<boolean> {
+    const { hash } = location
+    let link
+    try {
+      link = parsePatchLink(hash)
+    } catch (error) {
+      forgetLink()
+      showLinkStatus(error instanceof Error ? error.message : String(error), true)
+      return false
+    }
+    if (!link) return false
+    forgetLink()
+    const { name, content, source } = link
+    const patch = patches.list().find((patch) => isSameContent(patch, content)) ?? patches.create(name, content)
+    if (source) setSource(source)
+    const opened = open(patches, patch.id)
+    patchPanel.showCurrent()
+    // The browser only allows audio after a click.
+    const isAwaited = !playing && !findAudioProblem()
+    if (!playing) showLinkStatus(`Opened "${patch.name}" from a link.${isAwaited ? ' Press DSP to hear it.' : ''}`)
+    dspButton.classList.toggle('awaited', isAwaited)
+    await opened
+    return true
+  }
+
+  /** Otherwise a reload would open the link again, also after the patch was changed. */
+  function forgetLink(): void {
+    history.replaceState(null, '', location.pathname + location.search)
+  }
+
+  function showLinkStatus(text: string, isError = false): void {
+    linkStatus.textContent = text
+    linkStatus.classList.toggle('error', isError)
+    dspButton.classList.remove('awaited')
   }
 
   /** Takes over what another tab saved. If both have the same patch or lib open, both show the last change. */
@@ -371,7 +416,7 @@ async function main(): Promise<void> {
     const isFile = !fileControls.hidden
     const machine = isMachine(value) ? value : null
     const source = isFile ? 'file' : machine ? 'machine' : (value as TestSourceSettings['source'])
-    const frequency = Math.round(20 * 1000 ** frequencySlider.valueAsNumber)
+    const frequency = getFrequency(frequencySlider.valueAsNumber)
     const level = levelSlider.valueAsNumber
     frequencyValue.value = `${frequency} Hz`
     levelValue.value = `${level} dB`
@@ -381,6 +426,37 @@ async function main(): Promise<void> {
     machinePlayer.select(isFile ? null : machine).catch(showError)
     filePlayer.select(isFile)
     movePlayhead()
+  }
+
+  /** For a link. Only has what makes a difference to the source. */
+  function getSource(): LinkSource {
+    const { value } = sourceSelect
+    if (!fileControls.hidden) return { name: fileSource }
+    if (value === 'off') return { name: value }
+    const level = levelSlider.valueAsNumber
+    if (isMachine(value)) return { name: value, level, seed: machinePlayer.getSeed(value) }
+    if (value === 'noise') return { name: value, level }
+    return { name: value, frequency: getFrequency(frequencySlider.valueAsNumber), level }
+  }
+
+  /** Takes over the source of a link, as far as this page has it. */
+  function setSource({ name, frequency, level, seed }: LinkSource): void {
+    if (!Array.from(sourceSelect.options).some(({ value }) => value === name)) {
+      const reason = name === fileSource ? 'was made with an audio file, which it cannot contain' : 'has a test source that this version does not know'
+      return fileMessage.show(`The link ${reason}. The test source is still the one from before.`)
+    }
+    fileMessage.hide()
+    sourceSelect.value = name
+    if (seed !== undefined && isMachine(name)) machinePlayer.recall(name, seed).catch(showError)
+    if (frequency !== undefined && frequency > 0) moveSlider(frequencySlider, getFrequencyPosition(frequency))
+    if (level !== undefined) moveSlider(levelSlider, level)
+    selectSource(synthesisPage)
+  }
+
+  /** As if the user did. The slider limits the value to its range. */
+  function moveSlider(slider: HTMLInputElement, value: number): void {
+    slider.value = String(value)
+    slider.dispatchEvent(new Event('input'))
   }
 
   function movePlayhead(): void {
@@ -447,6 +523,7 @@ async function main(): Promise<void> {
       watchDropouts(engine)
     }
     playing = !playing
+    showLinkStatus('')
     dspButton.ariaPressed = String(playing)
   }
 
@@ -480,7 +557,8 @@ async function main(): Promise<void> {
   compileWhileTypingBox.checked = load('compileWhileTyping') !== 'false'
   updateVolume()
   const filePage: Page = { tab: fileTab, content: fileControls }
-  const selectSource = setUpTabs(sourceTabs, [{ tab: synthesisTab, content: synthesisControls }, filePage], updateTestSource)
+  const synthesisPage: Page = { tab: synthesisTab, content: synthesisControls }
+  const selectSource = setUpTabs(sourceTabs, [synthesisPage, filePage], updateTestSource)
   window.addEventListener('storage', ({ storageArea, key }) => {
     if (storageArea === getStorage()) followStorage(key)
   })
@@ -491,8 +569,17 @@ async function main(): Promise<void> {
   window.addEventListener('beforeunload', (event) => {
     if (patches.hasUnsaved || libs.hasUnsaved) event.preventDefault()
   })
-  const lib = libs.get(loadForTab('currentLib'))
-  await (lib ? startWithLib(lib.id) : openSomePatch())
+  // For a link that is followed while the page is open. The docs take care of theirs.
+  window.addEventListener('hashchange', () => openLink().catch(showError))
+  // Also with a link, since it brings over what is from before there were several patches.
+  patches.ensurePatch(initialCode, load('code'))
+  if (!(await openLink())) {
+    const status = linkStatus.textContent
+    const lib = libs.get(loadForTab('currentLib'))
+    await (lib ? startWithLib(lib.id) : openSomePatch())
+    // Opening another patch hides why the link does not work.
+    if (status) showLinkStatus(status, true)
+  }
   patchPanel.showCurrent()
   // Everything else works without audio.
   const audioProblem = findAudioProblem()

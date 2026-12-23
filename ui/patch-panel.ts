@@ -3,7 +3,8 @@ import { initialLibCode } from './initial-code'
 import { inlineLibs } from './inline-libs'
 import { exportAll, exportPatch, importFile, type PatchFile } from './patch-files'
 import { addImport, describeImport, describeSkipped, type Added } from './patch-import'
-import type { PatchLibrary, SavedPatch } from './patch-library'
+import type { PatchContent, PatchLibrary, SavedPatch } from './patch-library'
+import { checkLinkLength, fileSource, formatPatchLink, type LinkSource } from './patch-link'
 import { setUpPatchList, type PatchList, type PatchListOptions } from './patch-list'
 import { load, save } from './storage'
 import { setUpTabs, type Page } from './tabs'
@@ -13,6 +14,8 @@ export interface PatchPanelOptions {
   libs: PatchLibrary
   /** The id of the patch or lib in the editor. */
   getCurrentId: () => string
+  /** The test source, for a link to a patch. */
+  getSource: () => LinkSource
   /** Called to put a patch or a lib into the editor. */
   onOpen: (library: PatchLibrary, id: string) => void
   /** Called after every other change to a library. */
@@ -39,7 +42,7 @@ export interface PatchPanel {
 /** Makes the panel with the lists of patches and libs work. */
 export function setUpPatchPanel(
   module: HTMLElement,
-  { patches, libs, getCurrentId, onOpen, onChange, onLastLibDeleted }: PatchPanelOptions,
+  { patches, libs, getCurrentId, getSource, onOpen, onChange, onLastLibDeleted }: PatchPanelOptions,
 ): PatchPanel {
   const toggle = module.querySelector<HTMLButtonElement>('#patches-toggle')!
   const panel = module.querySelector<HTMLElement>('#patches')!
@@ -49,6 +52,7 @@ export function setUpPatchPanel(
   const patchPage = createPage(patches, 'patch', {
     initialCode: '',
     onExport: exportWithLibs,
+    onCopyLink: (patch) => void copyLink(patch),
   })
   const libPage = createPage(libs, 'lib', {
     initialCode: initialLibCode,
@@ -61,7 +65,7 @@ export function setUpPatchPanel(
   function createPage(
     library: PatchLibrary,
     name: string,
-    options: Pick<PatchListOptions, 'initialCode' | 'standardMenu' | 'onExport' | 'onEmpty'>,
+    options: Pick<PatchListOptions, 'initialCode' | 'standardMenu' | 'onExport' | 'onCopyLink' | 'onEmpty'>,
   ): PatchPage {
     const content = panel.querySelector<HTMLElement>(`#${name}-page`)!
     const list = setUpPatchList(content, {
@@ -76,11 +80,31 @@ export function setUpPatchPanel(
     return { library, tab: panel.querySelector<HTMLElement>(`#${name}-tab`)!, content, list }
   }
 
-  /** The standard libs are everywhere, so only the user's own have to be in the file. */
+  /** The standard libs are everywhere, so only the user's own have to go along with a patch. */
+  const addLibs = ({ code }: PatchContent) => inlineLibs(code, getCodeByName(libs.list()), getCodeByName(libs.standard))
+
   function exportWithLibs(patch: SavedPatch): void {
-    const { code, problem } = inlineLibs(patch.code, getCodeByName(libs.list()), getCodeByName(libs.standard))
+    const { code, problem } = addLibs(patch)
     downloadFile(exportPatch({ ...patch, code }), 'text/plain')
     if (problem) patchPage.list.showMessage(`Exported without the libs, because ${problem}`)
+  }
+
+  async function copyLink(patch: SavedPatch): Promise<void> {
+    const { code, problem } = addLibs(patch)
+    const source = getSource()
+    const link = formatPatchLink(location.href, patch.name, { code, params: patch.params }, source)
+    const lengthCheck = checkLinkLength(link)
+    if (lengthCheck && !lengthCheck.canOpen) return patchPage.list.showMessage(lengthCheck.problem)
+    try {
+      await navigator.clipboard.writeText(link)
+    } catch {
+      return patchPage.list.showMessage('The browser did not allow the page to copy the link')
+    }
+    const sentences = [`Copied a link to "${patch.name}"`]
+    if (problem) sentences.push(`It is without the libs, because ${problem}`)
+    if (source.name === fileSource) sentences.push('The audio file is not part of it')
+    if (lengthCheck) sentences.push(lengthCheck.problem)
+    patchPage.list.showMessage(sentences.join('. '))
   }
 
   function showCurrent(): void {

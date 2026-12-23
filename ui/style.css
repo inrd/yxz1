@@ -194,6 +194,12 @@ kbd {
   color: #ffffffb8;
 }
 
+/* For someone who comes from a link and may not know the app. */
+#dsp.awaited {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 /* Its light is off, on, or red if the audio is on but muted. */
 #dsp {
   display: flex;
@@ -295,7 +301,8 @@ input[type='checkbox'] {
 #error,
 #output-status,
 #dropout-status,
-#storage-status {
+#storage-status,
+#link-status {
   grid-column: 1;
   /* Two lines end above the meter. */
   padding: 2px var(--inset);
@@ -305,12 +312,18 @@ input[type='checkbox'] {
 #error:empty,
 #output-status:empty,
 #dropout-status:empty,
-#storage-status:empty {
+#storage-status:empty,
+#link-status:empty {
   padding: 0;
 }
 
+/* Not a problem, unless the link is damaged. */
+#link-status:not(.error) {
+  color: var(--text);
+}
+
 #unmute {
-  grid-area: 1 / 2 / span 4;
+  grid-area: 1 / 2 / span 5;
   height: 18px;
   margin-right: var(--inset);
   padding: 0 8px;

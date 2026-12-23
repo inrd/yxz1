@@ -95,7 +95,7 @@ In the Synthesis tab, "Signal" chooses between steady waves, white noise and an 
 The arpeggio is a little machine that plays melodies by itself. It has no frequency, but a button:
 
 - Randomize generates both another sound and another pattern, with other chords, notes and rests in another scale, and fades over to them.
-- The browser remembers the last result, so the arpeggio is still the same one when you choose it after reloading the page. The results before it do not come back.
+- The browser remembers the last result, so the arpeggio is still the same one when you choose it after reloading the page. The results before it do not come back. A [link](#links) with an arpeggio replaces it too.
 - It has no echo or reverb, so any that you hear comes from your patch. A [recipe](recipes.md#arpeggio) has the same arpeggio as a patch to change, with an echo.
 - It plays on while you change the patch, and starts from its beginning when you choose it again, so that two versions of a patch can be compared with the same melody.
 
@@ -121,7 +121,7 @@ The browser keeps every patch under a name, with its code and the values of its 
 - Click a patch to open it. It is compiled at once, even if "Compile while typing" is off, and its params take the values that were saved with it, or else their defaults.
 - New adds an empty patch, and opens it. To start from a patch that is there, choose Duplicate in its menu instead.
 - "Open as new patch" above the code of a [recipe](recipes.md) adds that recipe under its title, and opens it. The patch that was open before is still in the list.
-- The menu next to each name renames, duplicates, exports or deletes the patch. After deleting one, Undo brings it back as long as the button is shown.
+- The menu next to each name renames, duplicates, [exports](#files) or deletes the patch, or copies a [link](#links) to it. After deleting one, Undo brings it back as long as the button is shown.
 - No two patches can have the same name, even if upper and lower case differ. What gets a taken name, such as a copy, gets a number after it.
 
 In the list, the up and down arrow keys go from patch to patch, and Tab reaches the menu of each. The left and right arrow keys switch between the tabs above it.
@@ -175,6 +175,30 @@ The patches and [libs](#libs) are only in this browser, on this device, and are 
 Import takes both kinds, also several files at once, and adds what they contain. It never replaces a patch or a lib. If you already have a lib with the same name and the same code, that one is used. If the code is different, the imported lib gets a number after its name, and the patches from the same file use it under the new name.
 
 The comments with the values can be edited, and lines among them that make no sense are ignored. They have to be the last lines of the text file to be taken out of the code again.
+
+### Links
+
+<!-- search: share, send, URL, address, copy link, hash, play link -->
+
+"Copy link" in the menu of a patch copies an address that opens the app with this patch. The link contains the patch itself, so it works for anyone, and later changes to your patch do not change it. It has the same content as an exported [file](#files): the code, the values of the params, and what the patch needs of your own libs.
+
+The current [test source](#test-source) goes along, with its level and frequency, and an arpeggio with its sound and pattern. An audio file does not, because it is only on your computer. The page says so to whoever opens the link, and keeps the test source that was there.
+
+- Following a link adds the patch to the list and opens it. It never replaces another one. If you already have a patch with the same code and the same values, that one is opened instead.
+- The sound starts once you [turn the audio on](#turning-the-audio-on).
+- What is in the link is not sent to the server of the app, because it stands behind the `#`.
+- A long patch makes a long link. "Copy link" warns from 2000 characters on, because some chat and mail programs cut such links off. If a part is missing, the page says so instead of opening the patch. If the patch does not fit into a link at all, export it as a file.
+- As long as the [version](#version) starts with 0, a patch from an old link may have to be adapted.
+
+Other pages can make such links too, as the address of the app with a `#` and these fields behind it, like `#name=Half&source=noise&code=out%5B0%5D%20%3D%20in%5B0%5D%20*%200.5%3B`. Only `code` has to be there. Each value is encoded as by `encodeURIComponent` in JavaScript, and the fields are separated by `&`.
+
+- `code` is the text of the patch, which can end with the values of its params as in a [file](#files).
+- `name` is the name of the patch. If it is taken, the patch gets a number after it.
+- `source` is the test source: `off`, `sine`, `sawtooth`, `square`, `noise` or `arpeggio`. With `file`, the page says that an audio file is missing. Without this field, the test source stays as it is.
+- `level` is the level of the source in dB, from -60 to 0.
+- `frequency` is that of the sine, the saw and the square in Hz, from 20 to 20000. It becomes the nearest one that the knob has.
+- `seed` is the number that an arpeggio is generated from, a whole number from 0 to 4294967295.
+- `length` is the length of `code` before it is encoded, as `length` of a string in JavaScript. With it in front of `code`, the page can tell when the end of the link is missing.
 
 ## Loud output
 

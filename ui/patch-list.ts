@@ -19,6 +19,8 @@ export interface PatchListOptions {
   onChange: () => void
   /** Called to save a patch as a file, if the menu offers that. */
   onExport?: (patch: SavedPatch) => void
+  /** Called to copy a link to a patch, if the menu offers that. */
+  onCopyLink?: (patch: SavedPatch) => void
   /** Called when the user is done with the list, because a patch was chosen. */
   onLeave: () => void
   /** Called after the one in the editor was deleted, if no other is left. Without this, a new one takes its place. */
@@ -46,7 +48,7 @@ interface Deletion {
 /** Makes a list of patches work, with the actions for each and the button for a new one. */
 export function setUpPatchList(
   page: HTMLElement,
-  { library, initialCode, menu, standardMenu, getCurrentId, onOpen, onChange, onExport, onLeave, onEmpty }: PatchListOptions,
+  { library, initialCode, menu, standardMenu, getCurrentId, onOpen, onChange, onExport, onCopyLink, onLeave, onEmpty }: PatchListOptions,
 ): PatchList {
   const lists = page.querySelector<HTMLElement>('.patch-lists')!
   const list = lists.querySelector<HTMLElement>('.patch-list')!
@@ -248,6 +250,7 @@ export function setUpPatchList(
     rename: startRenaming,
     duplicate,
     export: (id) => onExport?.(library.get(id)!),
+    'copy-link': (id) => onCopyLink?.(library.get(id)!),
     delete: deletePatch,
   }
 

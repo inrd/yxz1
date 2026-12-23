@@ -1,0 +1,95 @@
+import { parseSeed } from '../machines/pick-params'
+import { formatPatchText, parsePatchText } from './patch-files'
+import type { PatchContent } from './patch-library'
+
+/** The test source in a link. What is not there stays as it is on the page that opens the link. */
+export interface LinkSource {
+  /** A signal or a machine, as in the menu of the page, or `fileSource`. A link from a later version can have others. */
+  name: string
+  /** In Hz. */
+  frequency?: number
+  /** In dB. */
+  level?: number
+  /** What the result of a machine is generated from. */
+  seed?: number
+}
+
+export interface PatchLink {
+  /** As it is in the link. The library makes it a possible one. */
+  name: string
+  content: PatchContent
+  /** Null if the link does not say what feeds the patch. */
+  source: LinkSource | null
+}
+
+/** Stands for an audio file, which a link cannot contain. */
+export const fileSource = 'file'
+
+/** From this length on, some programs through which people send links cut them off or refuse them. */
+const safeLength = 2000
+
+/** Some browsers do not open longer ones. */
+const maxLength = 1_000_000
+
+/**
+ * A link that opens a patch. Everything stands behind the `#`, so it is not sent to the server. The text
+ * is that of an exported file. `length` tells whether all of it has arrived, and stands in front of it, so
+ * that it is still there if the end of the link is missing.
+ *
+ * Links are out there for good, and `docs/app.md` tells others how to make them, so each one that could
+ * be made so far has to keep its meaning.
+ */
+export function formatPatchLink(page: string, name: string, content: PatchContent, source: LinkSource): string {
+  const text = formatPatchText(content)
+  const fields = new URLSearchParams({ name, source: source.name })
+  for (const key of ['frequency', 'level', 'seed'] as const) {
+    if (source[key] !== undefined) fields.set(key, String(source[key]))
+  }
+  fields.set('length', String(text.length))
+  fields.set('code', text)
+  return `${page.replace(/#.*$/s, '')}#${fields}`
+}
+
+/** What to tell about the length of a link, as a sentence without a period. Null if it is fine. */
+export function checkLinkLength(link: string): { problem: string; canOpen: boolean } | null {
+  if (link.length > maxLength) return { problem: 'The patch is too long for a link. Export it as a file instead', canOpen: false }
+  if (link.length <= safeLength) return null
+  return { problem: `It is long, with ${link.length} characters, so some chat and mail programs may cut it off. A file from Export always works`, canOpen: true }
+}
+
+/**
+ * Reads the hash of an address. Null if it is not for a patch: the headings of the docs have ids without
+ * a `=`. Throws with a message for the user if the link is damaged.
+ */
+export function parsePatchLink(hash: string): PatchLink | null {
+  if (!hash.includes('=')) return null
+  const fields = new URLSearchParams(hash.replace(/^#/, ''))
+  const text = fields.get('code')
+  const length = fields.get('length')
+  // The end can also be missing in the middle of an encoded character.
+  const isCutOff = /%(?![\da-f]{2})/i.test(hash) || (length !== null && Number(length) !== text?.length)
+  if (text === null || isCutOff) {
+    throw new Error('This link to a patch is incomplete. It may have been cut off on its way, so ask for it again, or for the patch as a file.')
+  }
+  // What takes the place of bytes that are not text.
+  if (/[\0\ufffd]/.test(text)) throw new Error('This link to a patch is damaged, so it cannot be opened.')
+  const sourceName = fields.get('source')
+  const source: LinkSource | null = sourceName === null ? null : {
+    name: sourceName,
+    frequency: parseNumber(fields.get('frequency')),
+    level: parseNumber(fields.get('level')),
+    seed: parseSeed(fields.get('seed')) ?? undefined,
+  }
+  return { name: fields.get('name') ?? '', content: parsePatchText(text), source }
+}
+
+/** Whether two patches have the same code and the same values. */
+export function isSameContent(a: PatchContent, b: PatchContent): boolean {
+  return a.code === b.code && formatPatchText(a) === formatPatchText(b)
+}
+
+/** Undefined if it is not a finite number. */
+function parseNumber(text: string | null): number | undefined {
+  const value = Number(text)
+  return text !== null && text.trim() !== '' && Number.isFinite(value) ? value : undefined
+}

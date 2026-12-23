@@ -49,6 +49,13 @@ export class MachinePlayer {
     await this.play()
   }
 
+  /** Brings back a result from its number. Plays it if the machine is selected. */
+  async recall(name: MachineName, seed: number): Promise<void> {
+    if (this.seeds.get(name) === seed) return
+    this.setSeed(name, seed)
+    if (this.selected === name) await this.play()
+  }
+
   private async play(): Promise<void> {
     const { engine, selected } = this
     if (!engine) return
@@ -59,7 +66,8 @@ export class MachinePlayer {
     if (this.selected === selected && this.getSeed(selected) === seed) engine.setMachine(module, pickParams(params, seed))
   }
 
-  private getSeed(name: MachineName): number {
+  /** The number that the last result of a machine is generated from. */
+  getSeed(name: MachineName): number {
     return this.seeds.get(name) ?? this.setSeed(name, parseSeed(this.options.loadSeed(name)) ?? createSeed())
   }
 
