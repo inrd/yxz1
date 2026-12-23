@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { compile } from '../compiler/compile'
 import { describeDiagnostics } from '../compiler/test-utils'
 import { WasmPatch, type ParamValues } from '../engine/patch'
+import { Transport, type TransportSettings } from '../engine/transport'
 import { standardLibs } from '../libs'
 import type { ParamInfo } from '../runtime/abi'
 import { machines } from '.'
@@ -9,15 +10,28 @@ import { pickParams } from './pick-params'
 
 const blockSize = 128
 
+/** What to set the transport to, and from which second on. */
+type Change = readonly [seconds: number, settings: TransportSettings]
+
+const playAt = (tempo: number, seconds = 0): Change => [seconds, { tempo, isPlaying: true }]
+const stopAt = (seconds: number): Change => [seconds, { tempo: 120, isPlaying: false }]
+
 function prepare(source: string) {
   const { patch, diagnostics } = compile(source, standardLibs)
   expect(describeDiagnostics(source, diagnostics)).toEqual([])
   const { bytes, params, ...rest } = patch!
   const module = { module: new WebAssembly.Module(bytes), ...rest }
-  const play = (values: ParamValues, seconds: number, sampleRate = 48000) => {
-    const instance = new WasmPatch(module, sampleRate, blockSize, values)
+  /** Plays from the first beat on at 120 bpm, unless the changes say something else. */
+  const play = (values: ParamValues, seconds: number, { sampleRate = 48000, changes = [playAt(120)] }: { sampleRate?: number; changes?: Change[] } = {}) => {
+    const transport = new Transport(sampleRate)
+    const instance = new WasmPatch(module, sampleRate, blockSize, values, transport)
     const samples = new Float64Array(Math.ceil((seconds * sampleRate) / blockSize) * blockSize)
-    for (let i = 0; i < samples.length; i += blockSize) samples.set(instance.process([])[0]!, i)
+    let done = 0
+    for (let i = 0; i < samples.length; i += blockSize) {
+      for (; done < changes.length && changes[done]![0] * sampleRate <= i; done++) transport.set(changes[done]![1], i)
+      transport.moveTo(i)
+      samples.set(instance.process([])[0]!, i)
+    }
     return samples
   }
   return { params, channels: patch!.channels, play }
@@ -47,7 +61,21 @@ describe.each(Object.entries(machines))('%s', (_, source) => {
 
   test('starts and stays within full scale at any usual sample rate', () => {
     for (const sampleRate of [22050, 44100, 96000, 192000]) {
-      for (let seed = 0; seed < 10; seed++) expect(getPeak(play(pickParams(params, seed), 2, sampleRate))).toBeLessThanOrEqual(1)
+      for (let seed = 0; seed < 10; seed++) expect(getPeak(play(pickParams(params, seed), 2, { sampleRate }))).toBeLessThanOrEqual(1)
+    }
+  })
+
+  test.each([40, 240])('stays within full scale at %d bpm', (tempo) => {
+    for (let seed = 0; seed < 10; seed++) expect(getPeak(play(pickParams(params, seed), 4, { changes: [playAt(tempo)] })), `seed ${seed}`).toBeLessThan(1)
+  })
+
+  test('is silent until the beats start, and fades out when they stop', () => {
+    for (let seed = 0; seed < 5; seed++) {
+      const samples = play(pickParams(params, seed), 6, { changes: [playAt(120, 1), stopAt(3.1)] })
+      expect(getPeak(samples.subarray(0, 48000)), `seed ${seed}`).toBe(0)
+      expect(getPeak(samples.subarray(48000, 3 * 48000)), `seed ${seed}`).toBeGreaterThan(0.01)
+      // The longest sound is a metal that rings.
+      expect(getPeak(samples.subarray(5.5 * 48000)), `seed ${seed}`).toBeLessThan(1e-4)
     }
   })
 
@@ -71,8 +99,8 @@ function applySettings(params: readonly ParamInfo[], settings: Record<string, st
 test('the arpeggio plays the notes of its chords', () => {
   const { params, play } = prepare(machines.arpeggio)
   const settings: Record<string, string | number> = {
-    // Two steps per second.
-    bpm: 120, stepsPerBeat: 2, stepsPerChord: 8, root: 48, scale: 'major', chords: 1, direction: 'upDown', size: 3,
+    // Four steps per second.
+    stepsPerBeat: 2, beatsPerChord: 4, root: 48, scale: 'major', chords: 1, direction: 'upDown', size: 3,
     density: 1, wave: 'saw', detune: 0, resonance: 0.7, decayMs: 700,
   }
   const samples = play(applySettings(params, settings), 1.5)
@@ -89,7 +117,7 @@ test.each<{ beat: string; expected: number[] }>([
   const { params, play } = prepare(machines.beat)
   // The highest numbers leave out every hit that is up to chance. A step takes 6000 samples.
   const settings = {
-    bpm: 120, swing: 0, kicks: 1, snares: 1, metals: 1, blips: 1, rolls: 1, beat,
+    swing: 0, kicks: 1, snares: 1, metals: 1, blips: 1, rolls: 1, beat,
     kickDensity: 0.3, snareDensity: 0.2, metalDensity: 0.4, blipDensity: 0.15, kickDecayMs: 60, snareDecayMs: 25,
   }
   const samples = play(applySettings(params, settings), 4)
@@ -100,15 +128,124 @@ test.each<{ beat: string; expected: number[] }>([
 test('the pad holds the notes of its chord', () => {
   const { params, play } = prepare(machines.pad)
   const settings = {
-    chordSec: 12, root: 45, scale: 'major', chords: 1, voicing: 'close', tops: 0, spread: 0.3, attack: 0.15, release: 0.2,
+    barsPerChord: 4, root: 45, scale: 'major', chords: 1, voicing: 'close', tops: 0, spread: 0.3, attack: 0.15, release: 0.2,
     wave: 'fm', detune: 0, ratio: 1, depth: 0.3, brightness: 7, motion: 0.1,
   }
-  const samples = play(applySettings(params, settings), 5).subarray(3 * 48000)
+  const samples = play(applySettings(params, settings), 4).subarray(2 * 48000)
   const notes = Array.from({ length: 24 }, (_, i) => 47 + i)
   const levels = notes.map((note) => getNoteLevel(samples, note))
   const loudest = Math.max(...levels)
   // B minor with a seventh, the chord on the second note of A major, over its root an octave below.
   expect(notes.filter((_, i) => levels[i]! > loudest - 20)).toEqual([47, 59, 62, 66, 69])
+})
+
+/** Where hits start in the samples, in seconds: where a sound comes after a silence. */
+function findStarts(samples: Float64Array): number[] {
+  const starts: number[] = []
+  let lastLoud = -Infinity
+  samples.forEach((sample, i) => {
+    if (Math.abs(sample) < 0.002) return
+    if (i - lastLoud > 480) starts.push(i / 48000)
+    lastLoud = i
+  })
+  return starts
+}
+
+function expectStarts(samples: Float64Array, expected: number[]): void {
+  const starts = findStarts(samples)
+  expect(starts).toHaveLength(expected.length)
+  // A sound takes a moment to get above the threshold, and the transport changes with the next block.
+  for (const [i, start] of starts.entries()) expect(Math.abs(start - expected[i]!)).toBeLessThan(0.006)
+}
+
+describe('the steps of the arpeggio', () => {
+  const { params, play } = prepare(machines.arpeggio)
+  const values = applySettings(params, { stepsPerBeat: 2, density: 1, decayMs: 150, wave: 'fm' })
+
+  test('follow the tempo, also when it changes', () => {
+    // Eighth notes at 60 bpm, and from the third beat on at 120.
+    expectStarts(play(values, 3, { changes: [playAt(60), playAt(120, 2)] }), [0, 0.5, 1, 1.5, 2, 2.25, 2.5, 2.75])
+  })
+
+  test('start again at the first one, also when the beats have not got any further', () => {
+    const changes = [playAt(60), stopAt(0.3), playAt(60, 1), stopAt(1.7), playAt(60, 2.2)]
+    expectStarts(play(values, 2.5, { changes }), [0, 1, 1.5, 2.2])
+  })
+})
+
+describe('the hits of the beat', () => {
+  const { params, play } = prepare(machines.beat)
+  // Only the metal plays, on every step.
+  const settings = { beat: 'half', kickDecayMs: 60, kicks: 1, snares: 1, blips: 1, metals: 0.2, rolls: 1, kickDensity: 0.3, snareDensity: 0.2, metalDensity: 1, blipDensity: 0.15, metalDecayMs: 6, metalHiss: 0 }
+  /** The seconds of some steps without the main hits of the kick and the snare, which would cover the metal. */
+  const listen = (values: Record<string, number>, tempo: number) =>
+    findStarts(play(applySettings(params, { ...settings, ...values }), 1.9 * (60 / tempo), { changes: [playAt(tempo)] }))
+
+  test.each([60, 100])('swing in time at %d bpm', (tempo) => {
+    const starts = listen({ swing: 0.3 }, tempo)
+    const stepSeconds = 60 / tempo / 4
+    for (const step of [3, 4, 5, 6, 7]) {
+      const expected = (step + (step % 2) * 0.3) * stepSeconds
+      expect(starts.some((start) => Math.abs(start - expected) < 0.003), `step ${step}`).toBe(true)
+    }
+  })
+
+  test('divide a step evenly in a roll', () => {
+    const starts = listen({ swing: 0, rolls: 0, rollSizes: 1, rollSlope: 0 }, 40)
+    // Three hits per step, which takes 0.375 s.
+    for (let hit = 9; hit < 21; hit++) {
+      expect(starts.some((start) => Math.abs(start - hit * 0.125) < 0.003), `hit ${hit}`).toBe(true)
+    }
+  })
+
+  // The metal repeats after five steps and leaves out one of them, so its place in the pattern can be heard.
+  const table = params.find((param) => param.name === 'metals')!
+  const unevenValues = [...applySettings(params, { ...settings, swing: 0.2, metalLength: 5 }), [table.items![2]!.id, 1] as const]
+  /** The hits in the first two seconds from the given one on, which are two beats. */
+  const findUnevenStarts = (from: number, changes: Change[]) => findStarts(play(unevenValues, from + 1.9, { changes }).subarray(from * 48000))
+  const firstStarts = findUnevenStarts(0, [playAt(60)])
+
+  test.each<{ title: string; from: number; changes: Change[] }>([
+    { title: 'start again at the first one', from: 4, changes: [playAt(60), stopAt(2.4), playAt(60, 4)] },
+    { title: 'repeat after four bars', from: 16, changes: [playAt(60)] },
+  ])('$title', ({ from, changes }) => {
+    const starts = findUnevenStarts(from, changes)
+    expect(starts.length).toBeGreaterThan(3)
+    expect(starts).toHaveLength(firstStarts.length)
+    for (const [i, start] of starts.entries()) expect(Math.abs(start - firstStarts[i]!)).toBeLessThan(0.004)
+  })
+})
+
+describe('the pad', () => {
+  const { params, play } = prepare(machines.pad)
+  // A low sine, so that a click would stand out as a jump between two samples.
+  const settings = { root: 36, scale: 'major', chords: 0, tops: 0, voicing: 'open', wave: 'fm', depth: 0.3, ratio: 1, detune: 0.04, brightness: 7 }
+  const getLargestStep = (samples: Float64Array) => samples.reduce((largest, sample, i) => (i ? Math.max(largest, Math.abs(sample - samples[i - 1]!)) : 0), 0)
+
+  test('does not click when the beats stop, start again or change their tempo', () => {
+    const values = applySettings(params, settings)
+    const smooth = getLargestStep(play(values, 5))
+    // Starting again right after a stop is the hardest, because the notes have not faded out yet.
+    const samples = play(values, 5, { changes: [playAt(120), stopAt(1.5), playAt(120, 1.6), playAt(240, 3), playAt(40, 3.5), stopAt(4), playAt(120, 4.05)] })
+    expect(getLargestStep(samples)).toBeLessThan(smooth * 1.5)
+  })
+
+  test('changes its chord after whole bars', () => {
+    // The first chord is on C and all others on E, so that the lowest note tells them apart.
+    const values = applySettings(params, { ...settings, barsPerChord: 2, attack: 0.15, release: 0.2, spread: 0.3 })
+    const table = params.find((param) => param.name === 'chords')!
+    const chords = [0, 2, 2, 2].map((step, i): [number, number] => [table.items![i]!.id, step])
+    const listen = (tempo: number, bars: number) => {
+      const barSeconds = 240 / tempo
+      const samples = play([...values, ...chords], (bars + 0.5) * barSeconds, { changes: [playAt(tempo)] }).subarray((bars - 0.5) * barSeconds * 48000)
+      return getNoteLevel(samples, 36) - getNoteLevel(samples, 40)
+    }
+    for (const tempo of [120, 240]) {
+      expect(listen(tempo, 1), `${tempo} bpm`).toBeGreaterThan(10)
+      expect(listen(tempo, 3), `${tempo} bpm`).toBeLessThan(-10)
+      expect(listen(tempo, 9), `${tempo} bpm`).toBeGreaterThan(10)
+    }
+  })
 })
 
 /** How loud a note is within the samples, in dB. */

@@ -11,6 +11,7 @@ The DSP button at the top turns the audio on and off. It is off whenever the pag
 If you still hear nothing with DSP on:
 
 - The [test source](#test-source) can be "Off", or its level or the main volume too low.
+- [Play](#tempo) can be off, so that the arpeggio, the beat or the pad is silent.
 - The patch can have [errors](#errors-and-warnings), which are listed below the code.
 - The audio can be impossible on this page, because of how its server is set up. Then the button is disabled, and the reason stands next to it.
 
@@ -18,9 +19,9 @@ If you still hear nothing with DSP on:
 
 <!-- search: bpm, beats, transport, play, stop, position, knob, sync, sequencer -->
 
-The Tempo knob at the top goes from 40 to 240 beats per minute. A patch that uses [beats](language.md#beats) follows it. Nothing else does: patches with a tempo or a rate of their own keep that, and so does the [test source](#test-source).
+The Tempo knob at the top goes from 40 to 240 beats per minute. A patch that uses [beats](language.md#beats) follows it, and so do the arpeggio, the beat and the pad of the [test source](#test-source). Nothing else does: patches with a tempo or a rate of their own keep that.
 
-- Play starts the beats from the beginning, or stops them where they are. The audio goes on either way, so an effect still works, while a sequencer that follows the beats stays at its step. Play is on when the page is opened.
+- Play starts the beats from the beginning, or stops them where they are. The audio goes on either way, so an effect still works, while a sequencer that follows the beats stays at its step. The arpeggio, the beat and the pad start no more notes, and fade out. Play is on when the page is opened.
 - The beats go on while you change the patch, so that a new version of it continues at the same place in the bar.
 - While DSP is off, the beats stand still too, and go on from there.
 - The browser remembers the tempo when you reload the page. It belongs to the page and not to a patch, so opening another patch leaves it as it is.
@@ -103,12 +104,13 @@ What feeds the [input](language.md#channels) of the patch: a generated signal, o
 
 In the Synthesis tab, "Signal" chooses between an arpeggio, a beat, a pad, steady waves and white noise, and "Off" is silence. Each time the page is loaded, it starts with the arpeggio, the beat or the pad, at random. They play on both channels alike. The level is that of the peaks, below full scale.
 
-The arpeggio, the beat and the pad are little machines that play by themselves. The arpeggio plays melodies, the beat a loop of four bars on FM drums, and the pad slow chords whose notes swell and fade. The hits of the beat show what steady tones cannot, such as how a compressor, a delay or a reverb reacts, while the pad suits what changes a sound slowly or adds to it, such as a filter, a chorus or a distortion. The machines have no frequency, but a button:
+The arpeggio, the beat and the pad are little machines that play by themselves. The arpeggio plays melodies, the beat a loop of four bars on FM drums, and the pad slow chords whose notes swell and fade. The hits of the beat show what steady tones cannot, such as how a compressor, a delay or a reverb reacts, while the pad suits what changes a sound slowly or adds to it, such as a filter, a chorus or a distortion. The machines have no frequency, but follow the [tempo](#tempo), and have a button:
 
-- Randomize generates both another sound and another pattern, and fades over to them. The arpeggio gets other chords, notes and rests in another scale, the beat other drums, hits and rolls at another tempo, and the pad other chords in another scale.
+- Randomize generates both another sound and another pattern, and fades over to them. The arpeggio gets other chords, notes and rests in another scale, the beat other drums, hits and rolls, and the pad other chords in another scale. The tempo stays as it is.
 - The browser remembers the last result of each machine, so it is still the same one when you choose it after reloading the page. The results before it do not come back. A [link](#links) with a machine replaces its result too.
 - They have no echo or reverb, so any that you hear comes from your patch. A [recipe](recipes.md#arpeggio) has the same arpeggio as a patch to change, with an echo.
-- A machine plays on while you change the patch, and starts from its beginning when you choose it again, so that two versions of a patch can be compared with the same melody, beat or chords.
+- A chord of the arpeggio lasts two or four beats, and one of the pad two or four bars.
+- A machine plays on while you change the patch. To compare two versions of a patch with the same melody, beat or chords, switch [Play](#tempo) off and on again, which starts the machine from its beginning.
 
 ### Audio files
 

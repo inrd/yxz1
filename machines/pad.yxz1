@@ -4,7 +4,7 @@
 const { SCALES, stepToNote } = useLib('std_scales');
 
 // The notes
-const chordSec = createParam(5, 12, 8);
+const barsPerChord = createParam(2, 4, 2, { step: 2 });
 const root = createParam(36, 47, 41, { step: 1 });
 const scale = createParam({ choices: ['major', 'minor', 'dorian', 'lydian', 'mixolydian', 'majorPentatonic', 'minorPentatonic'] });
 const chords = createParamTable(4, 0, 5, [0, 3, 5, 4], { step: 1 });
@@ -69,14 +69,27 @@ fn lowpass(x, hz, q) {
   return low;
 }
 
-// Counts the chords. Each voice is somewhat ahead of the one before, and changes its note while it is silent.
-const time = createZbuf();
-time.write(wrap(time.read() + 1 / secToSamples(chordSec), 0, chords.length));
+// The levels of the notes follow from the beats. All of them therefore fade out while these stand still,
+// and in again afterwards, because some notes are already there. When the beats jump, the notes stay
+// where they were until they have faded out, so that they do not click.
+const lastBeats = createZbuf(1e9);
+lastBeats.write(beats);
+const heldBeats = createZbuf();
+const fade = createZbuf();
+const isInTime = fade.read() == 0 || (heldBeats.read() == lastBeats.read() && beats >= lastBeats.read());
+const place = isInTime ? beats : heldBeats.read();
+heldBeats.write(place);
+const isPlaying = isInTime && beats > lastBeats.read();
+fade.write(clamp(fade.read() + (isPlaying ? 1 : -1) / msToSamples(400), 0, 1));
+
+// Counts the chords, in bars of four beats. Each voice is somewhat ahead of the one before, and changes its
+// note while it is silent.
+const time = place / (4 * barsPerChord);
 
 const sides = pow(2, detune / 24);
 let sum = 0;
 for (let i = 0; i < LEVELS.length; i++) {
-  const position = wrap(time.read() + spread * i / LEVELS.length + attack, 0, chords.length);
+  const position = wrap(time + spread * i / LEVELS.length + attack, 0, chords.length);
   const chord = floor(position);
   const t = position - chord;
   const line = segments(t, 0, attack, 1, 1 - attack - release, 1, release, 0);
@@ -95,9 +108,6 @@ for (let i = 0; i < LEVELS.length; i++) {
 // Makes all waves about equally loud.
 const GAINS = { saw: 0.12, pulse: 0.075, fm: 0.108 };
 const gain = GAINS[wave] / sqrt(max(resonance, 1));
-// The start fades in, because some notes are already there.
-const fadeIn = createZbuf();
-fadeIn.write(min(fadeIn.read() + 1 / msToSamples(400), 1));
 
 // The gain keeps the peaks below full scale, so this is only a safeguard, and does not color the sound.
-out[0] = clamp(sum * gain * fadeIn.read(), -1, 1);
+out[0] = clamp(sum * gain * fade.read(), -1, 1);

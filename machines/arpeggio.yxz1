@@ -4,12 +4,11 @@
 const { SCALES, stepToNote } = useLib('std_scales');
 
 // The pattern
-const bpm = createParam(84, 132, 108, { step: 1 });
 const stepsPerBeat = createParam(2, 4, 4, { step: 1 });
 const root = createParam(43, 54, 48, { step: 1 });
 const scale = createParam({ choices: ['major', 'minor', 'dorian', 'lydian', 'mixolydian', 'harmonicMinor', 'majorPentatonic', 'minorPentatonic', 'hiraJoshi'] });
 const chords = createParamTable(4, 0, 5, [0, 5, 3, 4], { step: 1 });
-const stepsPerChord = createParam(8, 16, 16, { step: 4 });
+const beatsPerChord = createParam(2, 4, 4, { step: 2 });
 const direction = createParam({ choices: ['up', 'down', 'upDown', 'mixed'] });
 const size = createParam(3, 6, 4, { step: 1 });
 const mixed = createParamTable(16, 0, 1, 0.5);
@@ -69,17 +68,23 @@ fn pickNote(step, mixed) {
   return min(floor(mixed.read(step) * size), size - 1);
 }
 
-const stepHz = bpm / 60 * stepsPerBeat;
-const time = createZbuf();
-time.write(wrap(time.read() + hzToPhase(stepHz), 0, chords.length * stepsPerChord));
-const position = floor(time.read());
-const chord = floor(position / stepsPerChord);
-const step = position - chord * stepsPerChord;
+// The place in the pattern, which starts over with the first chord.
+const stepsPerChord = beatsPerChord * stepsPerBeat;
+const time = beats * stepsPerBeat;
+const count = floor(time);
+const chord = wrap(floor(count / stepsPerChord), 0, chords.length);
+const step = wrap(count, 0, stepsPerChord);
+
+// A step starts when the time goes past its number, so none does while the beats stand still. The high
+// start value makes a patch that comes in later wait for the next step.
+const lastTime = createZbuf(1e9);
+lastTime.write(time);
+const isStart = lastTime.read() <= count && count < time;
 
 // Each chord starts with a note, so that it can be heard.
 const isPlayed = step == 0 || rests.read(step) < density;
 const timer = createTimer();
-timer.restart(isPlayed && fract(time.read()) < 0.5);
+timer.restart(isPlayed && isStart);
 
 // The last note goes on where there is a rest.
 const pitch = createZbuf(440);
