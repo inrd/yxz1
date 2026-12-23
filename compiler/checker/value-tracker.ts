@@ -28,6 +28,8 @@ export function createValueTracker(current: Place, { reportCreation, reportCreat
   const passConstants = new Set<IrExpression>()
   /** What reads the variables that can be assigned again. */
   const changing = new Set<IrExpression>()
+  /** What reads the variables that were computed from the tempo. */
+  const tempoReads = new Set<IrExpression>()
 
   /** What stands for a value that each call of the function decides about. */
   function createUnknown(): IrExpression {
@@ -118,7 +120,7 @@ export function createValueTracker(current: Place, { reportCreation, reportCreat
     if (value === null) {
       reportCreation(
         name,
-        `A value for "${creator}" has to be constant, so it cannot depend on inputs, params, zbufs, delays, timers, tables, matrices, the sample rate or "let" variables${hint}`,
+        `A value for "${creator}" has to be constant, so it cannot depend on inputs, params, zbufs, delays, timers, tables, matrices, the sample rate, the tempo or "let" variables${hint}`,
         span,
       )
       return null
@@ -155,7 +157,15 @@ export function createValueTracker(current: Place, { reportCreation, reportCreat
     if (isUndecided(value)) assumedFixed.add(expression)
     if (symbolConditions.has(value)) symbolConditions.add(expression)
     if (passConstants.has(value)) passConstants.add(expression)
+    if (expression.kind === 'local' && followsTempo(value)) tempoReads.add(expression)
     return expression
+  }
+
+  /** Whether a value is computed from the tempo, as far as messages have to know. */
+  function followsTempo(value: IrExpression): boolean {
+    if (value.kind === 'tempo' || tempoReads.has(value)) return true
+    if ('operand' in value) return followsTempo(value.operand)
+    return 'left' in value && (followsTempo(value.left) || followsTempo(value.right))
   }
 
   /** The value of a counter, or the length of a list. */
@@ -190,6 +200,7 @@ export function createValueTracker(current: Place, { reportCreation, reportCreat
     requireNumber,
     describeActual,
     isUndecided,
+    followsTempo,
     evaluateCreatorValue,
     createContent,
     shareValue,

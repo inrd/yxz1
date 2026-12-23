@@ -25,7 +25,7 @@ export type StoreChecker = ReturnType<typeof createStoreChecker>
 export function createStoreChecker(
   current: Place,
   { report, reportUse, reportCreation, reportCreationValue, reportMismatch, reportRepetition }: Reporter,
-  { isUndecided, requireNumber, evaluateCreatorValue, shareValue, inherit }: ValueTracker,
+  { isUndecided, followsTempo, requireNumber, evaluateCreatorValue, shareValue, inherit }: ValueTracker,
   { checkValue, checkExpression }: CodeChecker,
 ) {
   function createStore(name: string) {
@@ -71,9 +71,10 @@ export function createStoreChecker(
   function createDelay(name: string, checked: IrExpression, span: Span, hint = ''): Delay | null {
     const fixed = isUndecided(checked) ? checked : current.builder.createFixed(checked)
     if (!fixed) {
+      const tempoHint = followsTempo(checked) ? '. One beat takes at most 1.5 seconds, at the slowest tempo, so "secToSamples(1.5)" is enough for that' : ''
       reportCreation(
         name,
-        `The maximum of a delay has to be fixed once the patch starts, so it cannot depend on inputs, params, zbufs, delays, timers, tables, matrices or "let" variables${hint}`,
+        `The maximum of a delay has to be fixed once the patch starts, so it cannot depend on inputs, params, zbufs, delays, timers, tables, matrices, the tempo or "let" variables${tempoHint}${hint}`,
         span,
       )
       return null

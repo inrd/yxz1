@@ -165,8 +165,8 @@ describe('a function', () => {
   })
 })
 
-const fixedHint = 'has to be fixed once the patch starts, so it cannot depend on inputs, params, zbufs, delays, timers, tables, matrices or "let" variables'
-const constantHint = 'has to be constant, so it cannot depend on inputs, params, zbufs, delays, timers, tables, matrices, the sample rate or "let" variables'
+const fixedHint = 'has to be fixed once the patch starts, so it cannot depend on inputs, params, zbufs, delays, timers, tables, matrices, the tempo or "let" variables'
+const constantHint = 'has to be constant, so it cannot depend on inputs, params, zbufs, delays, timers, tables, matrices, the sample rate, the tempo or "let" variables'
 const tooLarge = 'The patch gets too large with this call. Each call inserts the whole body of the function, and of all functions that it calls in turn'
 
 describe('errors', () => {

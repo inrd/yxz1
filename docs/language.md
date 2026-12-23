@@ -565,6 +565,23 @@ out[0] = in[0] * (timer.read() < msToSamples(50));
 
 To repeat a pattern, wrap the number: `wrap(step, 0, 16)` starts over after 16 steps, which is a bar of four beats.
 
+### Lengths in beats
+
+<!-- search: division, note length, quarter, eighth, sixteenth, dotted, triplet, sync, delay time, envelope, slowest tempo -->
+
+[`beatsToSamples`](reference.md#beatstosamples) tells how many samples a number of beats takes at the current tempo. This keeps a delay or an envelope in time:
+
+```c
+// Repeats the input after three quarters of a beat.
+const echo = createDelay(secToSamples(1.5));
+echo.write(in[0]);
+out[0] = (in[0] + echo.read(beatsToSamples(0.75))) * 0.5;
+```
+
+Notes are plain numbers. A quarter note is one beat, so an eighth note is 0.5 and a sixteenth note 0.25. A dotted note is one and a half times as long, which makes 0.75 of the eighth note. Three triplets share the time of two notes, so for eighth notes, each is `1 / 3`.
+
+The maximum of a delay has to be [fixed](#fixed-values), but these lengths change with the tempo. Choose it for the slowest tempo, which is 40: one beat takes 1.5 seconds there, so a delay of up to two beats needs `secToSamples(3)`.
+
 ## Your own functions
 
 <!-- search: fn, define, subroutine, macro -->
@@ -1486,6 +1503,6 @@ Not constant are inputs, variables declared with `let`, [params](#params), what 
 
 ### Fixed values
 
-The maximum of a [delay](#delays) and the number of items of a [table](#tables) do not have to be constant, only fixed once the patch starts. So they can also depend on [`samplerate`](reference.md#samplerate) and the [conversions](reference.md#time) with samples, directly or through a `const` that is computed from nothing else, like `step` in the [ping-pong echo](recipes.md#ping-pong-echo). Everything else that is not constant is not fixed either.
+The maximum of a [delay](#delays) and the number of items of a [table](#tables) do not have to be constant, only fixed once the patch starts. So they can also depend on [`samplerate`](reference.md#samplerate) and the [conversions](reference.md#time) with samples other than [`beatsToSamples`](#lengths-in-beats), directly or through a `const` that is computed from nothing else, like `step` in the [ping-pong echo](recipes.md#ping-pong-echo). Everything else that is not constant is not fixed either.
 
 The compiler does not know the sample rate, so it cannot tell whether such a delay or table is too long. That shows when the patch [starts](app.md#errors-and-warnings).

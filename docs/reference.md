@@ -508,7 +508,7 @@ out[0] = waves.triangle(220) * 0.3;
 
 <!-- search: times and frequencies, conversions, units -->
 
-The names with `To` are conversions, which are [functions](language.md#built-in-functions) that convert [times](language.md#times) and [frequencies](language.md#frequencies) to samples and back, at the [`samplerate`](#samplerate) of the patch. They do not round: 1 ms at 44100 Hz is 44.1 samples. Like `samplerate`, they are not [constant expressions](language.md#constant-expressions).
+The names with `To` are conversions, which are [functions](language.md#built-in-functions) that convert [times](language.md#times) and [frequencies](language.md#frequencies) to samples and back, at the [`samplerate`](#samplerate) of the patch. They do not round: 1 ms at 44100 Hz is 44.1 samples. Like `samplerate`, they are not [constant expressions](language.md#constant-expressions), but [fixed](language.md#fixed-values), except for [`beatsToSamples`](#beatstosamples).
 
 ### `samplerate`
 
@@ -534,14 +534,15 @@ level.write(level.read() * (1 - 5 / samplerate));
 The beats per minute, as set on the page.
 
 ```c
-// Repeats the input after half a beat.
-const echo = createDelay(secToSamples(1));
-echo.write(in[0]);
-out[0] = in[0] + 0.5 * echo.read(secToSamples(60 / tempo / 2));
+// Lets the level swing once per beat, also while the beats stand still.
+const phase = createZbuf();
+phase.write(fract(phase.read() + hzToPhase(tempo / 60)));
+out[0] = in[0] * (0.5 + 0.5 * cos(2 * pi * phase.read()));
 ```
 
-- It can change while the patch runs, so it is neither a [constant expression](language.md#constant-expressions) nor [fixed](language.md#fixed-values). The maximum of a delay has to be long enough for the slowest tempo, which is 40.
+- It can change while the patch runs, so it is neither a [constant expression](language.md#constant-expressions) nor [fixed](language.md#fixed-values).
 - It stays the same while the beats are stopped.
+- For the length of a beat, use [`beatsToSamples`](#beatstosamples).
 
 ### `beats`
 
@@ -618,6 +619,25 @@ const count = createZbuf();
 count.write(count.read() + 1);
 out[0] = in[0] / (1 + samplesToSec(count.read()));
 ```
+
+### `beatsToSamples`
+
+<!-- search: convert, conversion, time, tempo, bpm, sync, division, note length, quarter, eighth, sixteenth, dotted, triplet -->
+
+`beatsToSamples(count)`
+
+How many samples a number of beats takes. At the current [`tempo`](#tempo), it is the same as `count * 60 * samplerate / tempo`.
+
+```c
+// Repeats the input after half a beat.
+const echo = createDelay(secToSamples(1));
+echo.write(in[0]);
+out[0] = in[0] + 0.5 * echo.read(beatsToSamples(0.5));
+```
+
+- It takes a [length in beats](language.md#lengths-in-beats), such as 0.5, and not the position, which is [`beats`](#beats).
+- It changes with the tempo, so it is not [fixed](language.md#fixed-values), and cannot be the [maximum of a delay](language.md#lengths-in-beats).
+- It also works while [Play](app.md#tempo) is off.
 
 ## Frequency
 

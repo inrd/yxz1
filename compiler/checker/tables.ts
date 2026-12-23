@@ -146,7 +146,7 @@ export function createTableChecker(
     if (!fixed) {
       reportCreation(
         name,
-        'The number of items has to be fixed once the patch starts, so it cannot depend on inputs, params, zbufs, delays, timers, tables, matrices or "let" variables',
+        'The number of items has to be fixed once the patch starts, so it cannot depend on inputs, params, zbufs, delays, timers, tables, matrices, the tempo or "let" variables',
         span,
       )
       return null

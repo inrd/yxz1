@@ -24,6 +24,30 @@ test('the position is the same everywhere in a sample, also in functions and bra
   expect(new Set(play()[0])).toEqual(new Set([0]))
 })
 
+test('converts beats to samples at the tempo of the moment', () => {
+  const transport = { tempo: 120, beats: 0, isPlaying: true }
+  const { play } = start('out[0] = beatsToSamples(1); out[1] = beatsToSamples(1 / 3); out[2] = beatsToSamples(0);', transport)
+  for (const [tempo, samples] of [[120, 24000], [40, 72000], [90, 32000]] as const) {
+    transport.tempo = tempo
+    const [beat, triplet, none] = play(1)
+    expect(new Set(beat)).toEqual(new Set([samples]))
+    expect(triplet![0]).toBeCloseTo(samples / 3, 2)
+    expect(new Set(none)).toEqual(new Set([0]))
+  }
+})
+
+test('the maximum of a delay cannot follow the tempo, and the message tells what to use instead', () => {
+  const hint = 'so "secToSamples(1.5)" is enough for that'
+  for (const source of [
+    'const d = createDelay(beatsToSamples(1)); d.write(in[0]); out[0] = d.read(1);',
+    'const time = beatsToSamples(1); const d = createDelay(time * 2 + 1); d.write(in[0]); out[0] = d.read(1);',
+    'const ds = createDelays([9, beatsToSamples(1)]); for (const d of ds) { d.write(in[0]); out[0] += d.read(1); }',
+  ]) {
+    expect(diagnose(source)[0]).toContain(hint)
+  }
+  expect(diagnose('const d = createDelay(in[0]); d.write(1); out[0] = d.read(1);')[0]).not.toContain(hint)
+})
+
 test('a new step is a trigger', () => {
   // The first step lasts 6000 samples.
   const { play } = start(`

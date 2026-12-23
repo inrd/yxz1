@@ -190,7 +190,7 @@ describe('in functions', () => {
 describe('errors', () => {
   const only = '"crossfade" can only fade between numbers, or objects and lists of numbers, but'
   const sameShape = '"crossfade" can only fade between values of the same shape, but'
-  const fixedTime = 'The time of "crossfade" has to be fixed once the patch starts, so it cannot depend on inputs, params, zbufs, delays, timers, tables, matrices or "let" variables'
+  const fixedTime = 'The time of "crossfade" has to be fixed once the patch starts, so it cannot depend on inputs, params, zbufs, delays, timers, tables, matrices, the tempo or "let" variables'
   const example = 'as in "crossfade(signals, source, msToSamples(20))"'
 
   test.each([
