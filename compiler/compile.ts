@@ -1,17 +1,21 @@
 import type { ChannelCounts, ParamInfo } from '../runtime/abi'
 import { check, checkLib } from './checker'
 import type { FindLib, ParsedLib, ParsedSource } from './checker/libs'
-import type { FindMachine } from './checker/machines'
+import type { FindMachine, MachineInstance } from './checker/machines'
 import { hasErrors, type Diagnostic } from './diagnostics'
 import { tokenize } from './lexer'
 import { parse } from './parser'
 import { generateWasm } from './wasm-backend'
+
+export type { MachineInstance }
 
 export interface CompiledPatch {
   /** A WebAssembly module with the interface in `runtime/abi.ts`. */
   bytes: Uint8Array<ArrayBuffer>
   channels: ChannelCounts
   params: ParamInfo[]
+  /** The machines that it uses, in the order of their calls, each before those that it uses itself. */
+  instances: MachineInstance[]
   /** For messages about a delay or a table that cannot be created when the patch starts. */
   delayNames: string[]
   tableNames: string[]
@@ -23,7 +27,10 @@ export interface CompileResult {
   diagnostics: Diagnostic[]
 }
 
-/** Whether two patches do the same and have the same params, so that one can stand in for the other. */
+/**
+ * Whether two patches do the same and have the same params, so that one can stand in for the other. The machines
+ * that these come from can differ, as when one is a copy of the other.
+ */
 export function isSamePatch(a: CompiledPatch, b: CompiledPatch): boolean {
   return (
     a.channels.inputs === b.channels.inputs &&
@@ -66,9 +73,9 @@ export function compile(source: string, libs: Libs = new Map(), { hasEqualSeeds,
   const { program, diagnostics } = parseSource(source)
   if (!program) return { patch: null, diagnostics }
   const findMachine = createMachineFinder(machines, standardMachines)
-  const { ir, params, delayNames, tableNames } = check(program, diagnostics, { findLib: createLibFinder(libs, standardLibs), findMachine, hasEqualSeeds })
+  const { ir, params, instances, delayNames, tableNames } = check(program, diagnostics, { findLib: createLibFinder(libs, standardLibs), findMachine, hasEqualSeeds })
   if (hasErrors(diagnostics)) return { patch: null, diagnostics }
-  return { patch: { bytes: generateWasm(ir), channels: ir.channels, params, delayNames, tableNames }, diagnostics }
+  return { patch: { bytes: generateWasm(ir), channels: ir.channels, params, instances, delayNames, tableNames }, diagnostics }
 }
 
 export interface DiagnoseOptions extends LibOptions {

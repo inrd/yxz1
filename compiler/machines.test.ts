@@ -129,6 +129,17 @@ describe('a machine', () => {
   })
 })
 
+test('tells which machine each instance is, the outer ones first', () => {
+  const outer = "const kick = useMachine('Count'); out[0] = kick();"
+  const options = { machines: new Map([['Drums', outer], ['Count', machines.Count]]), standardMachines: new Map([['Count', machines.Count]]) }
+  const { patch } = compile("const drums = useMachine('Drums'); const other = useMachine('Count'); const never = useMachine('Count'); out[0] = other() + drums();", libs, options)
+  expect(patch!.instances).toEqual([
+    { path: 'other', machine: 'Count', isStandard: true },
+    { path: 'drums', machine: 'Drums', isStandard: false },
+    { path: 'drums.kick', machine: 'Count', isStandard: true },
+  ])
+})
+
 test('warns about an instance that is never called, which has no knobs', () => {
   const never = (source: string) => {
     const { patch, diagnostics } = compileWith(source)

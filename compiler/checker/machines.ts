@@ -29,6 +29,16 @@ export interface ParsedMachine extends ParsedSource {
  */
 export type FindMachine = (name: string, user: User) => ParsedMachine | null
 
+/** A use of a machine that is called, so that it has params in the patch. */
+export interface MachineInstance {
+  /** The names of the variables that lead to it, as in "drums.kick". Those of its params stand after it. Unique within the patch. */
+  path: string
+  /** The name of the machine. */
+  machine: string
+  /** Whether it is the one that comes with the app, and not another one with the same name. */
+  isStandard: boolean
+}
+
 /** How much of the stack each machine takes that another one uses, in nested expressions, see `maxDepth`. */
 const machineDepth = 10
 
@@ -55,6 +65,7 @@ export function createMachineChecker(
   const { createFailure, createCircle, reportFailure } = createFailureTracker('machine', reporter)
   /** The machines whose code is being checked, each used by the one before. */
   const openMachines: Array<{ title: string; isStandard: boolean }> = []
+  const instances: MachineInstance[] = []
 
   /** The value of a declaration with `useMachine`. Null if there was an error. */
   function checkMachineUse(name: string, { args, span }: Call): Machine | null {
@@ -142,6 +153,7 @@ export function createMachineChecker(
     const { path } = settings
     const { source, program, diagnostics } = parsed
     openMachines.push({ title, isStandard: parsed.isStandard })
+    instances.push({ path: current.namePrefix + name, machine: title, isStandard: parsed.isStandard })
     current.depth += machineDepth
     const channels = program && checkMachine(name, parsed, program, inputs, settings)
     current.depth -= machineDepth
@@ -183,7 +195,7 @@ export function createMachineChecker(
     return leaveChannels()
   }
 
-  return { checkMachineUse, checkMachineCall }
+  return { instances, checkMachineUse, checkMachineCall }
 }
 
 function isInLoop(scope: Scope | null): boolean {

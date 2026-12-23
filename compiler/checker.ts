@@ -11,7 +11,7 @@ import { createGrowthChecker } from './checker/growth'
 import { createLibChecker, type FindLib, type ParsedLib } from './checker/libs'
 import { createListChecker } from './checker/lists'
 import { createLoopChecker } from './checker/loops'
-import { createMachineChecker, type FindMachine } from './checker/machines'
+import { createMachineChecker, type FindMachine, type MachineInstance } from './checker/machines'
 import { createMatrixChecker } from './checker/matrices'
 import { createMemoryArgumentChecker } from './checker/memory-arguments'
 import { describePath } from './checker/messages'
@@ -67,6 +67,8 @@ interface CheckedPatch {
   ir: IrPatch
   /** In the order of the source, with those of a machine where it is called. */
   params: ParamInfo[]
+  /** In the order of their calls, each before those that it uses. */
+  instances: MachineInstance[]
   /** In the order of the delays in the IR. */
   delayNames: string[]
   /** In the order of the tables in the IR. */
@@ -434,7 +436,7 @@ function createChecker(program: Program, diagnostics: Diagnostic[], { findLib = 
     channels.finishOutputs()
     const { builder } = current
     const { delayNames, tableNames } = builder
-    return { ir: builder.build(channels.counts, params.irParams), params: params.infos, delayNames, tableNames }
+    return { ir: builder.build(channels.counts, params.irParams), params: params.infos, instances: machines.instances, delayNames, tableNames }
   }
 
   function checkLibAlone(lib: ParsedLib): void {
