@@ -2,6 +2,18 @@
 
 How the page around the code works. What the code itself means is explained on the page about the [language](language.md).
 
+## Turning the audio on
+
+<!-- search: DSP, sound, silent, silence, no sound, start, stop, play, power -->
+
+The DSP button at the top turns the audio on and off. It is off whenever the page is opened, because a browser only lets a page play sound after a click. Until then, a patch is compiled, but nothing computes or plays it. While the audio is on, the light on the button is green, or red if the output is [muted](#loud-output).
+
+If you still hear nothing with DSP on:
+
+- The [test source](#test-source) can be "Off", or its level or the main volume too low.
+- The patch can have [errors](#errors-and-warnings), which are listed below the code.
+- The audio can be impossible on this page, because of how its server is set up. Then the button is disabled, and the reason stands next to it.
+
 ## Compiling
 
 <!-- search: run, build, shortcut, Ctrl+Enter, Cmd+Enter -->
