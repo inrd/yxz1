@@ -545,6 +545,83 @@ out[1] = right * 0.5;
 - All signals are computed all the time, so the echo goes on while it is not heard. When you come back to it, the last repeats are still there. With the [router](#router), only the chosen effect gets the input.
 - To choose with a number, such as a step of a sequence, put the signals into a list, and [pick by number](language.md#picking-by-number).
 
+### Matrix mixer
+
+<!-- search: matrix, mixer, route, routing, sends, send, bus, amounts, patchbay, echo, drive, stereo, grid -->
+
+Mixes three versions of the input into three places, with an amount for each pair:
+
+```c
+const amounts = createParamMatrix(['dry', 'drive', 'low'], ['left', 'right', 'echo'], 0, 1, [
+  [0.6, 0.6, 0],
+  [0.4, 0, 0.5],
+  [0, 0.8, 0],
+]);
+
+const { lpf1 } = useLib('std_filters');
+const signals = {
+  dry: in[0],
+  drive: tanh(in[0] * 8) * 0.3,
+  low: lpf1(in[0], 300),
+};
+const { left, right, echo } = amounts.mix(signals, msToSamples(20));
+
+const time = msToSamples(300);
+const line = createDelay(time);
+const late = line.read(time);
+line.write(echo + late * 0.5);
+
+out[0] = (left + late) * 0.5;
+out[1] = (right + late) * 0.5;
+```
+
+- The page shows the amounts of the [matrix](language.md#matrices) as a [grid](app.md#matrices): a row for each signal, and a column for each place. At first, the distorted signal is on the left and goes to the echo, and the low one is on the right.
+- With 20 ms as its last argument, `mix` makes the amounts glide while you drag them. Without it, they jump, which can crackle.
+- `left`, `right` and `echo` are sums, so what goes to the same place adds up. Halving the outputs leaves some room for that. With all amounts at 1, a loud input can still clip.
+- To add a signal, add its name to the rows, a list of its amounts to the default, and a member to `signals`. The other amounts stay as you have set them.
+
+The echo repeats itself by a fixed amount. To set that in the grid too, and let several echoes feed each other, use the [feedback matrix](#feedback-matrix).
+
+### Feedback matrix
+
+<!-- search: matrix, feedback, network, echo, delay, FDN, cross feedback, self-oscillation, tanh, saturation, limit, stable, zbuf, grid -->
+
+Three echoes that feed themselves and each other, with an amount for each pair:
+
+```c
+const { hpf1 } = useLib('std_filters');
+const names = ['short', 'middle', 'long'];
+const amounts = createParamMatrix(names, names, -1, 1, [
+  [0.3, 0.7, 0],
+  [0, 0, 0.8],
+  [-0.6, 0, 0.3],
+]);
+
+const short = createDelay(msToSamples(170));
+const middle = createDelay(msToSamples(290));
+const long = createDelay(msToSamples(430));
+const echoes = {
+  short: short.read(short.length),
+  middle: middle.read(middle.length),
+  long: long.read(long.length),
+};
+
+const feedback = amounts.mix(echoes, msToSamples(20));
+short.write(tanh(hpf1(in[0] * 0.5 + feedback.short, 80)));
+middle.write(tanh(hpf1(feedback.middle, 80)));
+long.write(tanh(hpf1(feedback.long, 80)));
+
+out[0] = in[0] * 0.4 + echoes.short * 0.4 + echoes.long * 0.2;
+out[1] = in[0] * 0.4 + echoes.middle * 0.4 + echoes.long * 0.2;
+```
+
+- The rows and the columns are the same echoes. The amount in the row `short` and the column `middle` is how much of the short echo goes into the middle one. Those on the diagonal feed an echo back to itself.
+- Feedback needs a [delay](language.md#delays) or a [zbuf](language.md#zbufs) for each signal. All of them are read first, then mixed, and written at the end. So the matrix mixes what they gave out, and there is no circle within a sample.
+- Only the short echo gets the input. The others play what the amounts send to them.
+- [`tanh`](reference.md#tanh) keeps the loop in bounds. As soon as an echo comes back louder than it was, it grows with each round, and without a limit it would do so until the output is [muted](app.md#loud-output). Three amounts can add up to 3 in a column, so this happens easily. `tanh` hardly changes quiet echoes, but never gives more than 1. Feedback that is too high therefore ends in a distorted drone instead, which stops when you turn the amounts down.
+- [`hpf1`](libs.md#hpf1) takes away what is below 80 Hz. Otherwise a constant offset could grow in the loop too, until `tanh` holds it at its limit and the echoes are gone.
+- An amount below 0 turns the echo upside down, which changes how it adds up with the others.
+
 ## Loops and sequences
 
 ### Looper
