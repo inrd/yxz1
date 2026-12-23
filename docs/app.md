@@ -76,7 +76,9 @@ When the patch is compiled again, each amount stays with its two names. A signal
 
 <!-- search: input, signal, sine, saw, square, white noise, oscillator, arpeggio, machine, melody, randomize, generative, random, level, frequency -->
 
-What feeds the [input](language.md#channels) of the patch, on both channels alike. "Signal" chooses between steady waves, white noise and an arpeggio, and "Off" is silence. The level is that of the peaks, below full scale.
+What feeds the [input](language.md#channels) of the patch: a generated signal, or an [audio file](#audio-files). The level goes for both.
+
+In the Synthesis tab, "Signal" chooses between steady waves, white noise and an arpeggio, and "Off" is silence. They play on both channels alike. The level is that of the peaks, below full scale.
 
 The arpeggio is a little machine that plays melodies by itself. It has no frequency, but a button:
 
@@ -84,6 +86,18 @@ The arpeggio is a little machine that plays melodies by itself. It has no freque
 - The browser remembers the last result, so the arpeggio is still the same one when you choose it after reloading the page. The results before it do not come back.
 - It has no echo or reverb, so any that you hear comes from your patch. A [recipe](recipes.md#arpeggio) has the same arpeggio as a patch to change, with an echo.
 - It plays on while you change the patch, and starts from its beginning when you choose it again, so that two versions of a patch can be compared with the same melody.
+
+### Audio files
+
+<!-- search: file, drop, drag, open, sample, loop, stereo, wav, mp3, flac, ogg -->
+
+Drop an audio file anywhere on the page, or choose one with Open in the "Audio file" tab, and it plays into the patch in a loop.
+
+- A stereo file keeps its two channels, as `in[0]` and `in[1]`. A mono file plays on both alike.
+- At a level of 0 dB, the file plays as it is. Lower levels make it quieter by that amount.
+- It plays on while you change the patch, and starts from its beginning when you come back from the Synthesis tab.
+- It can have any format that the browser can read, such as WAV, MP3 or FLAC, and is converted to the sample rate of the audio output.
+- The file stays on your computer, and the page forgets it when it is reloaded.
 
 ## Saved patches
 

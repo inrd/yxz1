@@ -9,11 +9,14 @@ import { DropoutDetector } from './dropouts'
 import { createEditor } from './editor'
 import { setUpEditorSettings } from './editor-settings'
 import { initialCode } from './initial-code'
+import { setUpFileDrop } from './file-drop'
+import { FilePlayer } from './file-player'
 import { setUpKnob } from './knob'
 import { createLevelStrip } from './level-strip'
 import { MachinePlayer } from './machine-player'
 import { describeLib, describePatch, type CheckedCode } from './messages'
 import { createOscilloscope } from './oscilloscope'
+import { setUpNotice } from './notice'
 import { showParamControls } from './param-controls'
 import { hasValue } from './param-values'
 import { libKind, PatchLibrary } from './patch-library'
@@ -22,7 +25,7 @@ import { PatchPlayer } from './patch-player'
 import { setUpSection } from './section'
 import { createSpectrum } from './spectrum'
 import { getStorage, load, loadForTab, save, saveForTab } from './storage'
-import { setUpTabs } from './tabs'
+import { setUpTabs, type Page } from './tabs'
 import { describeVersion, version } from './version'
 import { createVisualizer } from './visualizer'
 
@@ -42,6 +45,16 @@ const outputStatus = document.querySelector<HTMLElement>('#output-status')!
 const dropoutStatus = document.querySelector<HTMLElement>('#dropout-status')!
 const storageStatus = document.querySelector<HTMLElement>('#storage-status')!
 const unmuteButton = document.querySelector<HTMLButtonElement>('#unmute')!
+const testSourceSection = document.querySelector<HTMLElement>('#test-source')!
+const sourceTabs = document.querySelector<HTMLElement>('#source-tabs')!
+const synthesisTab = document.querySelector<HTMLElement>('#synthesis-tab')!
+const synthesisControls = document.querySelector<HTMLElement>('#synthesis')!
+const fileTab = document.querySelector<HTMLElement>('#audio-file-tab')!
+const fileControls = document.querySelector<HTMLElement>('#audio-file')!
+const openFileButton = document.querySelector<HTMLButtonElement>('#open-file')!
+const fileInput = document.querySelector<HTMLInputElement>('#file-input')!
+const fileName = document.querySelector<HTMLOutputElement>('#file-name')!
+const fileNotice = document.querySelector<HTMLElement>('#file-notice')!
 const sourceSelect = document.querySelector<HTMLSelectElement>('#source')!
 const frequencyControl = document.querySelector<HTMLElement>('#frequency-control')!
 const frequencySlider = document.querySelector<HTMLInputElement>('#frequency')!
@@ -105,6 +118,13 @@ function showOutputStatus(status: OutputStatus): void {
   }
 }
 
+/** That of the audio output, which the engine will have. */
+async function findSampleRate(): Promise<number> {
+  const context = new AudioContext()
+  await context.close()
+  return context.sampleRate
+}
+
 async function main(): Promise<void> {
   const docs = setUpDocPanel(docsSection, (name, code) => {
     patchPanel.openNew(name, code)
@@ -133,6 +153,8 @@ async function main(): Promise<void> {
     loadSeed: (name) => loadForTab(`machine.${name}`),
     saveSeed: (name, seed) => saveForTab(`machine.${name}`, seed),
   })
+  const filePlayer = new FilePlayer({ decode: decodeFile })
+  const fileMessage = setUpNotice(fileNotice)
   const patchPanel = setUpPatchPanel(patchModule, {
     patches,
     libs,
@@ -342,8 +364,9 @@ async function main(): Promise<void> {
 
   function updateTestSource(): void {
     const { value } = sourceSelect
+    const isFile = !fileControls.hidden
     const machine = isMachine(value) ? value : null
-    const source = machine ? 'machine' : (value as TestSourceSettings['source'])
+    const source = isFile ? 'file' : machine ? 'machine' : (value as TestSourceSettings['source'])
     const frequency = Math.round(20 * 1000 ** frequencySlider.valueAsNumber)
     const level = levelSlider.valueAsNumber
     frequencyValue.value = `${frequency} Hz`
@@ -351,7 +374,27 @@ async function main(): Promise<void> {
     frequencyControl.hidden = machine !== null
     randomizeControl.hidden = machine === null
     engine?.setTestSource({ source, frequency, level })
-    machinePlayer.select(machine).catch(showError)
+    machinePlayer.select(isFile ? null : machine).catch(showError)
+    filePlayer.select(isFile)
+  }
+
+  /** At the sample rate of the engine, also before there is one, so that it plays without another conversion. */
+  async function decodeFile(file: File): Promise<AudioBuffer> {
+    const sampleRate = engine?.sampleRate ?? (await findSampleRate())
+    return new OfflineAudioContext({ length: 1, sampleRate }).decodeAudioData(await file.arrayBuffer())
+  }
+
+  /** Plays a file as the source of the patch. */
+  async function loadFile(file: File): Promise<void> {
+    fileMessage.hide()
+    selectSource(filePage)
+    try {
+      if (!(await filePlayer.load(file))) return
+      fileName.value = file.name
+      fileName.title = file.name
+    } catch (error) {
+      fileMessage.show(error instanceof Error ? error.message : String(error))
+    }
   }
 
   function watchDropouts(engine: Engine): void {
@@ -383,6 +426,7 @@ async function main(): Promise<void> {
         engine = await Engine.create(showError, showPatchError, showOutputStatus)
         player.start(engine)
         machinePlayer.start(engine).catch(showError)
+        filePlayer.start(engine)
         updateVolume()
         updateTestSource()
       }
@@ -403,6 +447,14 @@ async function main(): Promise<void> {
   })
 
   randomizeButton.addEventListener('click', () => machinePlayer.randomize().catch(showError))
+  openFileButton.addEventListener('click', () => fileInput.click())
+  fileInput.addEventListener('change', () => {
+    const file = fileInput.files?.[0]
+    // So that the same file can be chosen again.
+    fileInput.value = ''
+    if (file) loadFile(file)
+  })
+  setUpFileDrop({ target: testSourceSection, editor: codeContainer, onDrop: loadFile })
   unmuteButton.addEventListener('click', () => engine?.unmute())
   resetParamsButton.addEventListener('click', resetParams)
   compileButton.addEventListener('click', () => compileCode().catch(showError))
@@ -415,7 +467,8 @@ async function main(): Promise<void> {
   for (const slider of [volumeSlider, frequencySlider, levelSlider]) setUpKnob(slider)
   compileWhileTypingBox.checked = load('compileWhileTyping') !== 'false'
   updateVolume()
-  updateTestSource()
+  const filePage: Page = { tab: fileTab, content: fileControls }
+  const selectSource = setUpTabs(sourceTabs, [{ tab: synthesisTab, content: synthesisControls }, filePage], updateTestSource)
   window.addEventListener('storage', ({ storageArea, key }) => {
     if (storageArea === getStorage()) followStorage(key)
   })

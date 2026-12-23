@@ -131,28 +131,42 @@
       <section id="test-source" class="module" aria-labelledby="test-source-label">
         <div class="module-header">
           <h2 id="test-source-label">Test source</h2>
+          <div id="source-tabs" role="tablist" aria-label="Kinds of sources">
+            <button id="synthesis-tab" role="tab" aria-controls="synthesis">Synthesis</button>
+            <button id="audio-file-tab" role="tab" aria-controls="audio-file">Audio file</button>
+          </div>
         </div>
         <div class="controls">
-          <div class="control">
-            <label for="source">Signal</label>
-            <select id="source">
-              <option value="off">Off</option>
-              <option value="sine" selected>Sine</option>
-              <option value="sawtooth">Saw</option>
-              <option value="square">Square</option>
-              <option value="noise">White noise</option>
-              <option value="arpeggio">Arpeggio</option>
-            </select>
+          <div id="synthesis" class="source-page" role="tabpanel" aria-labelledby="synthesis-tab">
+            <div class="control">
+              <label for="source">Signal</label>
+              <select id="source">
+                <option value="off">Off</option>
+                <option value="sine" selected>Sine</option>
+                <option value="sawtooth">Saw</option>
+                <option value="square">Square</option>
+                <option value="noise">White noise</option>
+                <option value="arpeggio">Arpeggio</option>
+              </select>
+            </div>
+            <div id="frequency-control" class="control">
+              <!-- The exponent of a logarithmic scale from 20 Hz to 20 kHz. -->
+              <span class="knob"><input id="frequency" type="range" min="0" max="1" step="0.001" value="0.347" /></span>
+              <label for="frequency">Frequency</label>
+              <output id="frequency-value" for="frequency"></output>
+            </div>
+            <!-- In the place of the frequency, which a machine does not have. -->
+            <div id="randomize-control" class="control" hidden>
+              <button id="randomize" title="Generate another sound and another pattern">Randomize</button>
+            </div>
           </div>
-          <div id="frequency-control" class="control">
-            <!-- The exponent of a logarithmic scale from 20 Hz to 20 kHz. -->
-            <span class="knob"><input id="frequency" type="range" min="0" max="1" step="0.001" value="0.347" /></span>
-            <label for="frequency">Frequency</label>
-            <output id="frequency-value" for="frequency"></output>
-          </div>
-          <!-- In the place of the frequency, which a machine does not have. -->
-          <div id="randomize-control" class="control" hidden>
-            <button id="randomize" title="Generate another sound and another pattern">Randomize</button>
+          <div id="audio-file" class="source-page" role="tabpanel" aria-labelledby="audio-file-tab" hidden>
+            <div class="control">
+              <span id="file-label" class="name">File</span>
+              <button id="open-file">Open</button>
+              <output id="file-name" aria-labelledby="file-label">Drop a file here</output>
+              <input id="file-input" type="file" accept="audio/*,video/*" hidden />
+            </div>
           </div>
           <div class="control">
             <span class="knob"><input id="level" type="range" min="-60" max="0" value="-18" /></span>
@@ -160,6 +174,7 @@
             <output id="level-value" for="level"></output>
           </div>
         </div>
+        <div id="file-notice" class="panel-notice"><p role="status"></p></div>
       </section>
     </main>
     <aside aria-label="Tools">
