@@ -22,6 +22,8 @@ export interface PatchPanelOptions {
   getTempo: () => number
   /** Called to put a patch, a machine or a lib into the editor. */
   onOpen: (library: PatchLibrary, id: string) => void
+  /** Called after something was moved to another library, with its id, which stays the same. */
+  onMove: (library: PatchLibrary, id: string) => void
   /** Called after every other change to a library. */
   onChange: (library: PatchLibrary) => void
   /** Called after the machine or the lib in the editor was deleted, if no other is left. */
@@ -46,7 +48,7 @@ export interface PatchPanel {
 /** Makes the panel with the lists of patches, machines and libs work. */
 export function setUpPatchPanel(
   module: HTMLElement,
-  { patches, machines, libs, getCurrentId, getSource, getTempo, onOpen, onChange, onLastDeleted }: PatchPanelOptions,
+  { patches, machines, libs, getCurrentId, getSource, getTempo, onOpen, onMove, onChange, onLastDeleted }: PatchPanelOptions,
 ): PatchPanel {
   const toggle = module.querySelector<HTMLButtonElement>('#patches-toggle')!
   const panel = module.querySelector<HTMLElement>('#patches')!
@@ -57,8 +59,13 @@ export function setUpPatchPanel(
     initialCode: newPatchCode,
     onExport: exportWithLibs,
     onCopyLink: (patch) => void copyLink(patch),
+    onMove: (id) => move(id, patchPage, machinePage),
   })
-  const machinePage = createPage(machines, 'machine', { initialCode: initialMachineCode, onEmpty: onLastDeleted })
+  const machinePage = createPage(machines, 'machine', {
+    initialCode: initialMachineCode,
+    onMove: (id) => move(id, machinePage, patchPage),
+    onEmpty: onLastDeleted,
+  })
   const libPage = createPage(libs, 'lib', {
     initialCode: initialLibCode,
     standardMenu: module.querySelector<HTMLElement>('#standard-lib-menu')!,
@@ -70,7 +77,7 @@ export function setUpPatchPanel(
   function createPage(
     library: PatchLibrary,
     name: string,
-    options: Pick<PatchListOptions, 'initialCode' | 'standardMenu' | 'onExport' | 'onCopyLink' | 'onEmpty'>,
+    options: Pick<PatchListOptions, 'initialCode' | 'standardMenu' | 'onExport' | 'onCopyLink' | 'onMove' | 'onEmpty'>,
   ): PatchPage {
     const content = panel.querySelector<HTMLElement>(`#${name}-page`)!
     const list = setUpPatchList(content, {
@@ -83,6 +90,19 @@ export function setUpPatchPanel(
       ...options,
     })
     return { library, tab: panel.querySelector<HTMLElement>(`#${name}-tab`)!, content, list }
+  }
+
+  /** Shows the other list only if what is in the editor went there, so that several can be moved in a row. */
+  function move(id: string, from: PatchPage, to: PatchPage): void {
+    const { name } = from.library.get(id)!
+    const moved = from.library.moveTo(to.library, id)
+    onMove(to.library, id)
+    if (id === getCurrentId()) {
+      select(to)
+      to.list.focus(id)
+    }
+    const page = to.content.hidden ? from : to
+    page.list.showMessage(`Moved "${name}" to the ${to.library.kind.plural}${moved.name === name ? '' : ` as "${moved.name}"`}`)
   }
 
   /** The standard libs are everywhere, so only the user's own have to go along with a patch. */

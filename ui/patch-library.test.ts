@@ -287,6 +287,37 @@ describe('removing', () => {
   })
 })
 
+describe('moving', () => {
+  test('keeps the id, the code and the values, also for the next visit', () => {
+    const storage = new FakeStorage()
+    const [patches, machines] = [new PatchLibrary(storage), new PatchLibrary(storage, machineKind)]
+    const { id } = patches.create('Bass', content('a', [['gain', 0.5]]))
+    const moved = patches.moveTo(machines, id)
+    expect(moved).toEqual({ id, name: 'Bass', ...content('a', [['gain', 0.5]]) })
+    expect(new PatchLibrary(storage).list()).toEqual([])
+    expect(new PatchLibrary(storage, machineKind).list()).toEqual([moved])
+    machines.moveTo(patches, id)
+    expect(new PatchLibrary(storage).list()).toEqual([moved])
+    expect(new PatchLibrary(storage, machineKind).list()).toEqual([])
+  })
+
+  test('gives it another name if its own is taken or has quotes', () => {
+    const [patches, machines] = [new PatchLibrary(null), new PatchLibrary(null, machineKind)]
+    machines.create('BASS', content(''))
+    expect(patches.moveTo(machines, patches.create('"Bass"', content('')).id).name).toBe('Bass 2')
+    expect(patches.moveTo(machines, patches.create('"\\"', content('')).id).name).toBe('Machine')
+  })
+
+  test('works if there is only room for one of the two', () => {
+    const storage = new FakeStorage(200)
+    const [patches, machines] = [new PatchLibrary(storage), new PatchLibrary(storage, machineKind)]
+    const { id } = patches.create('Bass', content('x'.repeat(80)))
+    patches.moveTo(machines, id)
+    expect(machines.hasUnsaved).toBe(false)
+    expect(new PatchLibrary(storage, machineKind).get(id)!.name).toBe('Bass')
+  })
+})
+
 describe('two tabs', () => {
   test('do not overwrite each other', () => {
     const storage = new FakeStorage()

@@ -176,6 +176,20 @@ export class PatchLibrary {
   }
 
   /**
+   * Moves a patch to another library, where it keeps its id. If its name is taken or not possible there, it
+   * gets another one. Returns it as it is there.
+   */
+  moveTo(target: PatchLibrary, id: string): SavedPatch {
+    const patch = this.patches.get(id)!
+    // First, so that it is never gone if the page closes in between.
+    const moved = target.restore({ ...patch, name: target.tidyName(patch.name) })
+    this.remove(id)
+    // There may only be room for it now.
+    target.save()
+    return moved
+  }
+
+  /**
    * Reads what another tab saved under a key, or everything if it is null. What this tab could not
    * save stays. Returns whether anything changed.
    */

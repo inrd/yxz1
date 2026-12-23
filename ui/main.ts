@@ -201,6 +201,7 @@ async function main(): Promise<void> {
     getSource,
     getTempo: () => tempoSlider.valueAsNumber,
     onOpen: open,
+    onMove: followMove,
     onChange(library) {
       if (library !== patches) followSources()
       if (library !== libs) followPatch()
@@ -350,9 +351,20 @@ async function main(): Promise<void> {
     if (haveSourcesChanged) followSources()
     if (current || currentLibrary === libs) followPatch()
     if (current) return showPatches()
+    // The same id is only there if it was moved.
+    const target = libraries.find((library) => library.get(currentId))
+    if (target) return followMove(target, currentId)
     const neighbor = currentLibrary.findNeighbor(before)
     if (neighbor) open(currentLibrary, neighbor.id)
     else openLastPlayed()
+  }
+
+  /** Something is in this library now, under the same id as before. If it plays, it goes on. */
+  function followMove(library: PatchLibrary, id: string): void {
+    if (id === currentId) open(library, id)
+    followSources()
+    followPatch()
+    showPatches()
   }
 
   /** The patch that plays may have changed in the library, or be gone or back. */

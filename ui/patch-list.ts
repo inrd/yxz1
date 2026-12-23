@@ -21,6 +21,8 @@ export interface PatchListOptions {
   onExport?: (patch: SavedPatch) => void
   /** Called to copy a link to a patch, if the menu offers that. */
   onCopyLink?: (patch: SavedPatch) => void
+  /** Called to move a patch to another list, if the menu offers that. */
+  onMove?: (id: string) => void
   /** Called when the user is done with the list, because a patch was chosen. */
   onLeave: () => void
   /** Called after the one in the editor was deleted, if no other is left. Without this, a new one takes its place. */
@@ -34,6 +36,8 @@ export interface PatchList {
   openNew: (name: string, code: string) => void
   /** Scrolls to a patch, if it is in the list. */
   reveal: (id: string) => void
+  /** The same, and gives it the focus. */
+  focus: (id: string) => void
   /** Shows a message below the list for a while. */
   showMessage: (text: string) => void
 }
@@ -48,7 +52,7 @@ interface Deletion {
 /** Makes a list of patches work, with the actions for each and the button for a new one. */
 export function setUpPatchList(
   page: HTMLElement,
-  { library, initialCode, menu, standardMenu, getCurrentId, onOpen, onChange, onExport, onCopyLink, onLeave, onEmpty }: PatchListOptions,
+  { library, initialCode, menu, standardMenu, getCurrentId, onOpen, onChange, onExport, onCopyLink, onMove, onLeave, onEmpty }: PatchListOptions,
 ): PatchList {
   const lists = page.querySelector<HTMLElement>('.patch-lists')!
   const list = lists.querySelector<HTMLElement>('.patch-list')!
@@ -220,6 +224,17 @@ export function setUpPatchList(
     undoNotice.show(deletions.length === 1 ? `Deleted "${patch.name}"` : `Deleted ${deletions.length} ${library.kind.plural}`)
   }
 
+  function move(id: string): void {
+    const neighbor = library.findNeighbor(library.get(id)!)
+    // As with deleting.
+    const next = neighbor ?? (onEmpty ? undefined : createPatch())
+    onMove!(id)
+    // It goes along if the other list is shown now.
+    if (page.hidden) return
+    if (next) focusName(next.id)
+    else newButton.focus()
+  }
+
   function undoDeletions(): void {
     const undone = deletions
     undoNotice.hide()
@@ -251,6 +266,7 @@ export function setUpPatchList(
     duplicate,
     export: (id) => onExport?.(library.get(id)!),
     'copy-link': (id) => onCopyLink?.(library.get(id)!),
+    move,
     delete: deletePatch,
   }
 
@@ -281,5 +297,5 @@ export function setUpPatchList(
     })
   }
 
-  return { update, openNew, reveal, showMessage: message.show }
+  return { update, openNew, reveal, focus: focusName, showMessage: message.show }
 }

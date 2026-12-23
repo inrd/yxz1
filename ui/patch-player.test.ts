@@ -336,6 +336,17 @@ describe('machines', () => {
     expect(engine.take()).toEqual(['swap [[0,0.5]] or previous'])
   })
 
+  test('play on if they were a patch until now', async () => {
+    const id = await play(pulse, [['level', 0.25]])
+    engine.take()
+    patches.moveTo(machines, id)
+    expect(player.follow()).toBeNull()
+    await player.compile()
+    expect(engine.take()).toEqual([])
+    player.setParam(player.params[0] as ValueParam, 0.75)
+    expect(machines.get(id)!.params).toEqual(new Map([['level', 0.75]]))
+  })
+
   test('are an error in the patch after they are gone, which plays on', async () => {
     const id = create(machines, 'Pulse', pulse)
     await play(user)
