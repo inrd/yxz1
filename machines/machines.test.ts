@@ -59,11 +59,14 @@ describe.each(Object.entries(machines))('%s', (_, source) => {
     }
   })
 
-  test('starts and stays within full scale at any usual sample rate', () => {
-    for (const sampleRate of [22050, 44100, 96000, 192000]) {
-      for (let seed = 0; seed < 10; seed++) expect(getPeak(play(pickParams(params, seed), 2, { sampleRate }))).toBeLessThanOrEqual(1)
-    }
-  })
+  test.each([22050, 44100, 96000, 192000].flatMap((sampleRate) => [[sampleRate, 0], [sampleRate, 5]] as const))(
+    'starts and stays within full scale at %d Hz for five random results from seed %d on',
+    (sampleRate, first) => {
+      for (let seed = first; seed < first + 5; seed++) {
+        expect(getPeak(play(pickParams(params, seed), 2, { sampleRate })), `seed ${seed}`).toBeLessThanOrEqual(1)
+      }
+    },
+  )
 
   test.each([40, 240])('stays within full scale at %d bpm', (tempo) => {
     for (let seed = 0; seed < 10; seed++) expect(getPeak(play(pickParams(params, seed), 4, { changes: [playAt(tempo)] })), `seed ${seed}`).toBeLessThan(1)
