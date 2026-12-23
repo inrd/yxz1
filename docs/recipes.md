@@ -816,7 +816,8 @@ Four chords, one note after the other, with an echo in time:
 ```c
 const { SCALES, stepToNote } = useLib('std_scales');
 
-const bpm = createParam(60, 160, 108, { step: 1 });
+const stepsPerBeat = createParam(2, 4, 4, { step: 1 });
+const beatsPerChord = createParam(1, 8, 4, { step: 1 });
 const root = createParam(36, 60, 48, { step: 1 });
 const scale = createParam({ choices: ['major', 'minor', 'dorian', 'lydian', 'harmonicMinor', 'minorPentatonic', 'hiraJoshi'] });
 const direction = createParam({ choices: ['up', 'down', 'upDown'], default: 'upDown' });
@@ -871,13 +872,18 @@ fn pickNote(step) {
   return size - 1 - abs(wrap(step, 0, 2 * size - 2) - (size - 1));
 }
 
-const stepHz = bpm / 60 * 4;
-const time = createZbuf();
-time.write(wrap(time.read() + hzToPhase(stepHz), 0, chords.length * accents.length));
-const chord = floor(time.read() / accents.length);
-const step = floor(time.read()) - chord * accents.length;
+// The place in the pattern, which starts over with the first chord.
+const stepsPerChord = beatsPerChord * stepsPerBeat;
+const time = beats * stepsPerBeat;
+const count = floor(time);
+const chord = wrap(floor(count / stepsPerChord), 0, chords.length);
+const step = wrap(count, 0, stepsPerChord);
+
+const lastTime = createZbuf(1e9);
+lastTime.write(time);
+const isStart = lastTime.read() <= count && count < time;
 const timer = createTimer();
-timer.restart(accents.read(step) > 0 && fract(time.read()) < 0.5);
+timer.restart(accents.read(step) > 0 && isStart);
 
 // The last note goes on where there is a rest.
 const pitch = createZbuf(440);
@@ -898,17 +904,18 @@ const hz = pitch.read();
 const voices = oscillator(hz * 1.003, env) + oscillator(hz / 1.003, env);
 const tone = lowpass(voices * 0.3, hz * (brightness + 4 * env * env), resonance) * env;
 
-// 8 steps at 60 bpm take 2 seconds.
-const echo = createDelay(secToSamples(2));
-const delayed = echo.read(smooth(echoSteps * hzToSamples(stepHz), msToSamples(200)));
+// 8 steps are up to 4 beats, which take 6 seconds at the slowest tempo.
+const echo = createDelay(secToSamples(6));
+const delayed = echo.read(smooth(beatsToSamples(echoSteps / stepsPerBeat), msToSamples(200)));
 echo.write(tone + delayed * feedback);
 out[0] = tanh(tone + delayed * echoLevel) * 0.5;
 ```
 
 - This is the arpeggio of the [test source](app.md#test-source), extended by an echo and with controls instead of the Randomize button. The one in the test source is dry, so that you only hear the effects of your own patch.
-- `echoSteps` is the time of the [echo](#echo), counted in steps, so it stays in time at any `bpm`. With 3, the repeats fall between the beats. The time glides to a new value, which bends the pitch like a tape that changes its speed.
+- It follows the [tempo](app.md#tempo), with `stepsPerBeat` [steps](language.md#steps-in-time) in each beat: 4 are sixteenth notes, and 3 are triplets. While Play is off, no notes start, and the echo fades away.
+- `echoSteps` is the time of the [echo in time](#echo-in-time), counted in steps. With 3, the repeats fall between the beats.
 - `chords` are the notes of the scale on which the four chords start, with 0 for the `root`. A chord is every other note from there, and `size` is how many of them are played.
-- `accents` are the levels of the 16 steps that each chord lasts. A step at 0 is a rest, in which the last note rings out.
+- `accents` are the levels of the steps, from the start of each chord. One that lasts for more than 16 steps goes through them again. A step at 0 is a rest, in which the last note rings out.
 - `brightness` is the cutoff of the [filter](#resonant-filter) as a multiple of the frequency of the note, so high and low notes sound alike. Each note opens the filter a little further.
 - To play it through an effect of your own, put that in the place of the echo.
 
