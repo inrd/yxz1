@@ -1,0 +1,184 @@
+// Plays a loop of four bars on four FM drums: a kick, a snare, a metal and a blip.
+// Randomize picks the values of all params, so each range only has what sounds good.
+// Without an echo or a reverb, which could be mistaken for what the patch behind it does.
+const { dcBlocker } = useLib('std_filters');
+
+// The pattern
+const bpm = createParam(74, 148, 104, { step: 1 });
+const swing = createParam(0, 0.3, 0.1);
+const beat = createParam({ choices: ['straight', 'half', 'broken'] });
+const kickDensity = createParam(0.3, 0.9, 0.6);
+const snareDensity = createParam(0.2, 0.9, 0.5);
+const metalDensity = createParam(0.4, 1, 0.7);
+const blipDensity = createParam(0.15, 0.6, 0.35);
+// The metal and the blip repeat after a number of steps of their own, so they shift against the beat.
+const metalLength = createParam(5, 16, 16, { step: 1 });
+const blipLength = createParam(5, 32, 13, { step: 1 });
+const rollDensity = createParam(0.03, 0.25, 0.12);
+const rollSlope = createParam(-0.8, 0.8, 0.4);
+
+// A random number for each step of two bars. The lower it is, the sooner the step has a hit.
+const kicks = createParamTable(32, 0, 1, 0.5);
+const snares = createParamTable(32, 0, 1, 0.5);
+const metals = createParamTable(16, 0, 1, 0.5);
+const blips = createParamTable(32, 0, 1, 0.5);
+const rolls = createParamTable(32, 0, 1, 0.5);
+const rollSizes = createParamTable(32, 0, 4, 1, { step: 1 });
+const accents = createParamTable(32, 0.45, 1, 0.8);
+
+// The kick
+const kickHz = createParam(38, 60, 48);
+const kickBend = createParam(1.5, 4.5, 3);
+const kickBendMs = createParam(4, 14, 8);
+const kickRatio = createParam(0.5, 4, 1.5);
+const kickDepth = createParam(0, 3, 1);
+const kickDecayMs = createParam(60, 260, 130);
+
+// The snare
+const snareHz = createParam(130, 340, 200);
+const snareBend = createParam(0, 2, 0.7);
+const snareRatio = createParam(1.3, 5, 2.3);
+const snareDepth = createParam(1.5, 6, 3);
+const snareHiss = createParam(0.3, 1, 0.6);
+const snareDecayMs = createParam(25, 110, 60);
+
+// The metal
+const metalHz = createParam(2200, 6500, 4000);
+const metalRatio = createParam(1.15, 2.9, 1.6);
+const metalDepth = createParam(1, 5, 2.5);
+const metalHiss = createParam(0, 0.6, 0.2);
+const metalDecayMs = createParam(6, 30, 14);
+const metalOpen = createParam(2, 8, 4);
+
+// The blip
+const blipHz = createParam(140, 1100, 400, { mid: 400 });
+const blipNotes = createParamTable(16, -12, 19, 0, { step: 1 });
+// Only as long as a click, because a longer bend sounds like a melody.
+const blipBend = createParam(0, 3.5, 1.5);
+const blipBendMs = createParam(1.5, 7, 3);
+const blipRatio = createParam(0.3, 7, 1.4, { mid: 2 });
+const blipDepth = createParam(0.5, 7, 2.5);
+const blipDecayMs = createParam(8, 70, 25, { mid: 25 });
+
+const drive = createParam(1, 2.5, 1.5);
+
+// How likely each step of a bar is to have a hit, before the density. With 9, it always has one.
+const KICKS = {
+  straight: [9, 0, 0.2, 0.3, 0, 0.1, 0.5, 0.3, 0.8, 0.1, 0.8, 0.2, 0, 0.2, 0.4, 0.3],
+  half: [9, 0.1, 0.3, 0.5, 0.2, 0.2, 0.6, 0.3, 0, 0.2, 0.6, 0.5, 0.2, 0.3, 0.5, 0.2],
+  broken: [9, 0.2, 0.3, 0.7, 0.2, 0.4, 0.7, 0.2, 0.3, 0.6, 0.3, 0.6, 0.3, 0.4, 0.6, 0.4],
+};
+const SNARES = {
+  straight: [0, 0.1, 0, 0.1, 9, 0, 0.1, 0.4, 0, 0.4, 0, 0.1, 9, 0, 0.2, 0.4],
+  half: [0, 0.1, 0.1, 0.1, 0.2, 0.1, 0.1, 0.3, 9, 0, 0.1, 0.2, 0.2, 0.1, 0.3, 0.3],
+  broken: [0, 0.1, 0.2, 0.4, 0.6, 0.3, 0.1, 0.5, 0.2, 0.3, 9, 0.1, 0.3, 0.5, 0.2, 0.4],
+};
+const ROLLS = [2, 3, 4, 6, 8];
+
+// Gives x when the condition holds, and the last such x in between.
+fn hold(x, condition) {
+  const state = createZbuf();
+  const y = condition ? x : state.read();
+  state.write(y);
+  return y;
+}
+
+// The time since the last hit of a drum. "count" hits fill the step evenly.
+fn play(isHit, count, position) {
+  const timer = createTimer();
+  timer.restart(isHit && fract(position * count) < 0.5);
+  return timer.read();
+}
+
+// The later hits of a roll get louder or quieter, depending on the slope.
+fn rollLevel(count, position) {
+  const x = floor(position * count) / count;
+  return 1 - abs(rollSlope) * (rollSlope > 0 ? 1 - 1 / count - x : x);
+}
+
+// A sine whose phase is modulated by another sine and by noise. The bend is in octaves.
+fn drum(t, level, { hz, bend = 0, bendMs = 5, ratio, depth, hiss = 0, feedback = 0, decayMs }) {
+  // Takes no time once it has faded out, by more than 80 dB.
+  if (t > msToSamples(decayMs) * 10) return 0;
+
+  const isStart = t == 0;
+  const env = exp(-t / msToSamples(decayMs));
+  const pitch = hz * pow(2, bend * exp(-t / msToSamples(bendMs)));
+
+  // Each hit starts at the same phase, so that all of them have the same punch.
+  const cycles = createZbuf();
+  const cycle = isStart ? 0 : cycles.read() + hzToPhase(pitch);
+  cycles.write(cycle);
+
+  // Keeps most of the sidebands below half the sample rate.
+  const room = max((samplerate * 0.45 - pitch) / (pitch * ratio) - 1, 0);
+  const amount = min(depth * env, room);
+  const last = createZbuf();
+  const modulator = sin(2 * pi * fract(cycle * ratio) + feedback * last.read());
+  // The mean of two samples, because the feedback would whistle otherwise.
+  last.write((last.read() + modulator) / 2);
+  const phase = 2 * pi * fract(cycle) + amount * modulator + hiss * 3 * sqrt(env) * noise();
+
+  // Fades out what is left of the last hit, so that it does not click.
+  const lastY = createZbuf();
+  const rest = hold(lastY.read(), isStart) * exp(-t / msToSamples(1));
+  const y = sin(phase) * env * hold(level, isStart) + rest;
+  lastY.write(y);
+  return y;
+}
+
+// The place in the loop, in steps. With swing, every other step comes later.
+const time = createZbuf();
+time.write(wrap(time.read() + hzToPhase(bpm / 60 * 4), 0, 64));
+const pair = floor(time.read() / 2) * 2;
+const offset = time.read() - pair;
+const isLate = offset >= 1 + swing;
+const step = pair + isLate;
+const position = isLate ? (offset - 1 - swing) / (1 - swing) : offset / (1 + swing);
+
+const step16 = wrap(step, 0, 16);
+const step32 = wrap(step, 0, 32);
+const metalStep = wrap(step, 0, metalLength);
+const blipStep = wrap(step, 0, blipLength);
+
+// The second half of the last bar has more hits and rolls.
+const isFill = step >= 56;
+const more = isFill ? 1.6 : 1;
+const isRoll = rolls.read(step32) < rollDensity * (isFill ? 2.5 : 1);
+const count = isRoll ? ROLLS[rollSizes.read(step32)] : 1;
+const level = accents.read(step32) * rollLevel(count, position);
+
+const isKick = kicks.read(step32) < KICKS[beat][step16] * kickDensity;
+const isSnare = snares.read(step32) < SNARES[beat][step16] * snareDensity * more;
+const isMetal = metals.read(metalStep) < metalDensity;
+const isBlip = blips.read(blipStep) < blipDensity * more;
+
+// The first beat is always a single kick at the full level, and the main snares are loud too.
+const kickTime = play(isKick, step16 == 0 ? 1 : min(count, 3), position);
+const kick = drum(kickTime, step16 == 0 ? 1 : level, {
+  hz: kickHz, bend: kickBend, bendMs: kickBendMs, ratio: kickRatio, depth: kickDepth, decayMs: kickDecayMs,
+});
+
+const isMain = SNARES[beat][step16] > 1;
+const snareTime = play(isSnare, count, position);
+const snare = drum(snareTime, isMain ? max(level, 0.8) : level * 0.6, {
+  hz: snareHz, bend: snareBend, ratio: snareRatio, depth: snareDepth, hiss: snareHiss, feedback: 0.8, decayMs: snareDecayMs,
+});
+
+// The steps that only just have a hit ring longer.
+const metalTime = play(isMetal, count, position);
+const isOpen = hold(metals.read(metalStep) > metalDensity * 0.85, metalTime == 0);
+const metal = drum(metalTime, level, {
+  hz: metalHz, ratio: metalRatio, depth: metalDepth, hiss: metalHiss, feedback: 1.2,
+  decayMs: isOpen ? metalDecayMs * metalOpen : metalDecayMs,
+});
+
+const blipTime = play(isBlip, count, position);
+const blipNote = hold(blipNotes.read(wrap(blipStep, 0, 16)), blipTime == 0);
+const blip = drum(blipTime, level, {
+  hz: blipHz * pow(2, blipNote / 12), bend: blipBend, bendMs: blipBendMs, ratio: blipRatio, depth: blipDepth, decayMs: blipDecayMs,
+});
+
+const mix = kick * 0.9 + snare * 0.6 + metal * 0.22 + blip * 0.4;
+// Glues the drums together, and keeps the peaks below full scale. FM can have an offset, which would shift them.
+out[0] = tanh(dcBlocker(mix) * drive) * 0.6;

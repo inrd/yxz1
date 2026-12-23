@@ -3,6 +3,7 @@ import { compile } from '../compiler/compile'
 import { describeDiagnostics } from '../compiler/test-utils'
 import { WasmPatch, type ParamValues } from '../engine/patch'
 import { standardLibs } from '../libs'
+import type { ParamInfo } from '../runtime/abi'
 import { machines } from '.'
 import { pickParams } from './pick-params'
 
@@ -32,8 +33,9 @@ describe.each(Object.entries(machines))('%s', (_, source) => {
     expect(channels).toEqual({ inputs: 0, outputs: 1 })
   })
 
-  test('is neither too loud nor too quiet for many random results', () => {
-    for (let seed = 0; seed < 60; seed++) {
+  // In groups, so that none of them takes long.
+  test.each([0, 10, 20, 30, 40, 50])('is neither too loud nor too quiet for ten random results from seed %d on', (first) => {
+    for (let seed = first; seed < first + 10; seed++) {
       const samples = play(pickParams(params, seed), 4)
       const context = `seed ${seed}`
       // NaN fails this too.
@@ -55,6 +57,17 @@ describe.each(Object.entries(machines))('%s', (_, source) => {
   })
 })
 
+/** The value of each param: the one in the settings, for all items of a table alike, or else its default. */
+function applySettings(params: readonly ParamInfo[], settings: Record<string, string | number>): ParamValues {
+  return params.flatMap((param): Array<[number, number]> => {
+    if (param.isButton) return []
+    const value = settings[param.name]
+    if (param.items) return param.items.map((item) => [item.id, Number(value ?? item.default)])
+    if (param.choices) return [[param.id, value === undefined ? param.default : param.choices.indexOf(String(value))]]
+    return [[param.id, Number(value ?? param.default)]]
+  })
+}
+
 test('the arpeggio plays the notes of its chords', () => {
   const { params, play } = prepare(machines.arpeggio)
   const settings: Record<string, string | number> = {
@@ -62,17 +75,26 @@ test('the arpeggio plays the notes of its chords', () => {
     bpm: 120, stepsPerBeat: 2, stepsPerChord: 8, root: 48, scale: 'major', chords: 1, direction: 'upDown', size: 3,
     density: 1, wave: 'saw', detune: 0, resonance: 0.7, decayMs: 700,
   }
-  const values = params.flatMap((param): Array<[number, number]> => {
-    if (param.isButton) return []
-    const value = settings[param.name]
-    if (param.items) return param.items.map((item) => [item.id, Number(value ?? item.default)])
-    if (param.choices) return [[param.id, value === undefined ? param.default : param.choices.indexOf(String(value))]]
-    return [[param.id, Number(value ?? param.default)]]
-  })
-  const samples = play(values, 1.5)
+  const samples = play(applySettings(params, settings), 1.5)
   const notes = [0, 1, 2, 3, 4].map((step) => findNote(samples.subarray((step * 0.25 + 0.05) * 48000, (step * 0.25 + 0.2) * 48000)))
   // D minor, up and down: the chord on the second note of C major.
   expect(notes).toEqual([50, 53, 57, 53, 50])
+})
+
+test.each<{ beat: string; expected: number[] }>([
+  { beat: 'straight', expected: [0, 4, 12, 16, 20, 28] },
+  { beat: 'half', expected: [0, 8, 16, 24] },
+  { beat: 'broken', expected: [0, 10, 16, 26] },
+])('the beat always has the main hits of its $beat pattern', ({ beat, expected }) => {
+  const { params, play } = prepare(machines.beat)
+  // The highest numbers leave out every hit that is up to chance. A step takes 6000 samples.
+  const settings = {
+    bpm: 120, swing: 0, kicks: 1, snares: 1, metals: 1, blips: 1, rolls: 1, beat,
+    kickDensity: 0.3, snareDensity: 0.2, metalDensity: 0.4, blipDensity: 0.15, kickDecayMs: 60, snareDecayMs: 25,
+  }
+  const samples = play(applySettings(params, settings), 4)
+  const levels = Array.from({ length: 32 }, (_, step) => getLevel(samples.subarray(step * 6000, step * 6000 + 2400)))
+  expect(levels.flatMap((level, step) => (level > -25 ? [step] : []))).toEqual(expected)
 })
 
 /** The note whose period fits best, from C2 to C6. */
