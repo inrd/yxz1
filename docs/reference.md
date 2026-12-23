@@ -21,7 +21,7 @@ out[0] = (in[0] + in[1]) * 0.5;
 
 - The channel is a [constant expression](language.md#constant-expressions) that gives a whole number from 0 to 31.
 - It can only be read, not assigned.
-- Channels from `in[2]` on are silent, because the input is stereo. The built-in test source plays the same signal on `in[0]` and `in[1]`.
+- Channels from `in[2]` on are silent, because the input is stereo. The built-in [test source](app.md#test-source) plays the same signal on `in[0]` and `in[1]`.
 
 ### `out`
 

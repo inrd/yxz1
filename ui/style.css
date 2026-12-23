@@ -847,6 +847,11 @@ input[type='checkbox'] {
   width: auto;
 }
 
+/* In line with the menu next to it. */
+#randomize {
+  grid-area: 2 / 1 / auto / -1;
+}
+
 .control > .knob {
   grid-row: 1 / -1;
 }

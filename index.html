@@ -141,13 +141,18 @@
               <option value="sawtooth">Saw</option>
               <option value="square">Square</option>
               <option value="noise">White noise</option>
+              <option value="arpeggio">Arpeggio</option>
             </select>
           </div>
-          <div class="control">
+          <div id="frequency-control" class="control">
             <!-- The exponent of a logarithmic scale from 20 Hz to 20 kHz. -->
             <span class="knob"><input id="frequency" type="range" min="0" max="1" step="0.001" value="0.347" /></span>
             <label for="frequency">Frequency</label>
             <output id="frequency-value" for="frequency"></output>
+          </div>
+          <!-- In the place of the frequency, which a machine does not have. -->
+          <div id="randomize-control" class="control" hidden>
+            <button id="randomize" title="Generate another sound and another pattern">Randomize</button>
           </div>
           <div class="control">
             <span class="knob"><input id="level" type="range" min="-60" max="0" value="-18" /></span>

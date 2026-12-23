@@ -72,6 +72,19 @@ Tab goes to the grid, or to the cell that was used last, and the arrow keys from
 
 When the patch is compiled again, each amount stays with its two names. A signal or a destination can therefore be added, removed or moved, and all of the other amounts stay as they are. If a matrix has numbers instead of names, the amounts stay with these. Those that go away are kept like the values of sliders, and come back with their names, but a new name starts at the default.
 
+## Test source
+
+<!-- search: input, signal, sine, saw, square, white noise, oscillator, arpeggio, machine, melody, randomize, generative, random, level, frequency -->
+
+What feeds the [input](language.md#channels) of the patch, on both channels alike. "Signal" chooses between steady waves, white noise and an arpeggio, and "Off" is silence. The level is that of the peaks, below full scale.
+
+The arpeggio is a little machine that plays melodies by itself. It has no frequency, but a button:
+
+- Randomize generates both another sound and another pattern, with other chords, notes and rests in another scale, and fades over to them.
+- The browser remembers the last result, so the arpeggio is still the same one when you choose it after reloading the page. The results before it do not come back.
+- It has no echo or reverb, so any that you hear comes from your patch.
+- It plays on while you change the patch, and starts from its beginning when you choose it again, so that two versions of a patch can be compared with the same melody.
+
 ## Saved patches
 
 <!-- search: save, open, rename, delete, undo, presets -->

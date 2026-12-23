@@ -1,8 +1,9 @@
 /**
  * What the browser remembers between visits, apart from the patches and libs. `code` is from before
- * there were several patches, and only read. `currentLib` is empty while a patch is open.
+ * there were several patches, and only read. `currentLib` is empty while a patch is open. `machine.` and
+ * its name is for the number that the result of a machine is generated from.
  */
-type Key = 'code' | 'compileWhileTyping' | 'wrapLines' | 'textSize' | 'closeBrackets' | 'indentWithTab' | 'currentPatch' | 'currentLib' | `open.${string}`
+type Key = 'code' | 'compileWhileTyping' | 'wrapLines' | 'textSize' | 'closeBrackets' | 'indentWithTab' | 'currentPatch' | 'currentLib' | `open.${string}` | `machine.${string}`
 
 const prefix = 'yxz1.'
 

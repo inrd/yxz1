@@ -3,6 +3,7 @@ import { Engine } from '../engine/engine'
 import type { OutputStatus } from '../engine/guard'
 import type { TestSourceSettings } from '../engine/test-source'
 import { standardLibs } from '../libs'
+import { isMachine } from '../machines'
 import { setUpDocPanel } from './doc-panel'
 import { DropoutDetector } from './dropouts'
 import { createEditor } from './editor'
@@ -10,6 +11,7 @@ import { setUpEditorSettings } from './editor-settings'
 import { initialCode } from './initial-code'
 import { setUpKnob } from './knob'
 import { createLevelStrip } from './level-strip'
+import { MachinePlayer } from './machine-player'
 import { describeLib, describePatch, type CheckedCode } from './messages'
 import { createOscilloscope } from './oscilloscope'
 import { showParamControls } from './param-controls'
@@ -41,8 +43,11 @@ const dropoutStatus = document.querySelector<HTMLElement>('#dropout-status')!
 const storageStatus = document.querySelector<HTMLElement>('#storage-status')!
 const unmuteButton = document.querySelector<HTMLButtonElement>('#unmute')!
 const sourceSelect = document.querySelector<HTMLSelectElement>('#source')!
+const frequencyControl = document.querySelector<HTMLElement>('#frequency-control')!
 const frequencySlider = document.querySelector<HTMLInputElement>('#frequency')!
 const frequencyValue = document.querySelector<HTMLOutputElement>('#frequency-value')!
+const randomizeControl = document.querySelector<HTMLElement>('#randomize-control')!
+const randomizeButton = document.querySelector<HTMLButtonElement>('#randomize')!
 const levelSlider = document.querySelector<HTMLInputElement>('#level')!
 const levelValue = document.querySelector<HTMLOutputElement>('#level-value')!
 const patchModule = document.querySelector<HTMLElement>('#patch')!
@@ -124,6 +129,10 @@ async function main(): Promise<void> {
   /** Counts how often the controls of the params were replaced. */
   let paramControlsVersion = 0
   const player = new PatchPlayer({ patches, getLibs, onParams: showParams })
+  const machinePlayer = new MachinePlayer({
+    loadSeed: (name) => loadForTab(`machine.${name}`),
+    saveSeed: (name, seed) => saveForTab(`machine.${name}`, seed),
+  })
   const patchPanel = setUpPatchPanel(patchModule, {
     patches,
     libs,
@@ -332,12 +341,17 @@ async function main(): Promise<void> {
   }
 
   function updateTestSource(): void {
-    const source = sourceSelect.value as TestSourceSettings['source']
+    const { value } = sourceSelect
+    const machine = isMachine(value) ? value : null
+    const source = machine ? 'machine' : (value as TestSourceSettings['source'])
     const frequency = Math.round(20 * 1000 ** frequencySlider.valueAsNumber)
     const level = levelSlider.valueAsNumber
     frequencyValue.value = `${frequency} Hz`
     levelValue.value = `${level} dB`
+    frequencyControl.hidden = machine !== null
+    randomizeControl.hidden = machine === null
     engine?.setTestSource({ source, frequency, level })
+    machinePlayer.select(machine).catch(showError)
   }
 
   function watchDropouts(engine: Engine): void {
@@ -368,6 +382,7 @@ async function main(): Promise<void> {
       if (!engine) {
         engine = await Engine.create(showError, showPatchError, showOutputStatus)
         player.start(engine)
+        machinePlayer.start(engine).catch(showError)
         updateVolume()
         updateTestSource()
       }
@@ -387,6 +402,7 @@ async function main(): Promise<void> {
       .finally(() => (dspButton.disabled = false))
   })
 
+  randomizeButton.addEventListener('click', () => machinePlayer.randomize().catch(showError))
   unmuteButton.addEventListener('click', () => engine?.unmute())
   resetParamsButton.addEventListener('click', resetParams)
   compileButton.addEventListener('click', () => compileCode().catch(showError))
