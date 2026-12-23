@@ -1,6 +1,7 @@
 import type { TableParam } from '../runtime/abi'
 import { getPosition } from '../runtime/params'
 import { fineFactor } from './knob'
+import { getShortName } from './param-groups'
 import { moveByKey, turnTo } from './param-values'
 import { findSlider, traceLine, type RowPoint } from './slider-line'
 
@@ -17,7 +18,7 @@ export function createSliderRow({ name, items }: TableParam, initial: readonly n
   let values = initial
   const title = document.createElement('span')
   title.className = 'name'
-  title.textContent = name
+  title.textContent = getShortName(name)
   title.title = name
   // Which slider is pointed at or has the focus, and its value. Screen readers get that from the slider.
   const readout = document.createElement('span')

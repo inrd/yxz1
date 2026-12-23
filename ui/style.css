@@ -846,15 +846,19 @@ input[type='checkbox'] {
 
 /* Knobs and readouts */
 
+.controls,
+.param-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, 132px);
+  align-content: start;
+  gap: var(--inset) 16px;
+}
+
 .controls {
   --focus: #2a4f9e;
   --ring: #e08e00;
 
   flex: 1;
-  display: grid;
-  grid-template-columns: repeat(auto-fill, 132px);
-  align-content: start;
-  gap: var(--inset) 16px;
   padding: var(--inset);
   background: linear-gradient(var(--plate-light), var(--plate-dark));
   color: var(--text-on-plate);
@@ -862,6 +866,48 @@ input[type='checkbox'] {
 
 #test-source .controls {
   grid-template-columns: 112px 132px 132px minmax(0, 1fr);
+}
+
+/* The params of a machine, below a strip with its name from edge to edge. */
+.param-group {
+  grid-column: 1 / -1;
+  /* Beyond the last column of knobs. */
+  width: 100cqi;
+
+  > h3 {
+    margin: 0 calc(var(--inset) * -1);
+    padding: 4px var(--inset);
+    background: #0000001c;
+    font: inherit;
+  }
+
+  > .param-grid {
+    padding-top: var(--inset);
+  }
+
+  .toggle {
+    color: inherit;
+    font-family: var(--code-font);
+    text-shadow: none;
+    white-space: nowrap;
+
+    /* The name of the machine. */
+    > span {
+      overflow: hidden;
+      color: #5d5546;
+      font-weight: normal;
+      text-overflow: ellipsis;
+    }
+  }
+
+  .toggle:not(:hover)::before {
+    border-left-color: currentcolor;
+  }
+}
+
+/* Closed ones below each other are a list. */
+.param-group:has(> .param-grid[hidden]) + .param-group {
+  margin-top: calc(1px - var(--inset));
 }
 
 /* The knob on the left, with the name above the value next to it. */

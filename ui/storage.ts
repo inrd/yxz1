@@ -17,6 +17,15 @@ export function getStorage(): Storage | null {
   }
 }
 
+/** The same for what only this tab remembers, until it is closed. */
+export function getTabStorage(): Storage | null {
+  try {
+    return sessionStorage
+  } catch {
+    return null
+  }
+}
+
 /** Null if nothing was saved, or if the browser does not allow storage. */
 export function load(key: Key): string | null {
   try {

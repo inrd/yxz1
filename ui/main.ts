@@ -28,7 +28,9 @@ import { MachinePlayer } from './machine-player'
 import { describeLib, describePatch, type CheckedCode } from './messages'
 import { createOscilloscope } from './oscilloscope'
 import { setUpNotice } from './notice'
+import { createOpenGroups } from './open-groups'
 import { showParamControls } from './param-controls'
+import { groupParams } from './param-groups'
 import { hasValue } from './param-values'
 import { libKind, machineKind, PatchLibrary } from './patch-library'
 import { fileSource, isSameContent, parsePatchLink, type LinkSource } from './patch-link'
@@ -37,7 +39,7 @@ import { PatchPlayer } from './patch-player'
 import { setUpSection } from './section'
 import { createSpectrum } from './spectrum'
 import { listStandardLibs, listStandardMachines } from './standard-patches'
-import { getStorage, load, loadForTab, save, saveForTab } from './storage'
+import { getStorage, getTabStorage, load, loadForTab, save, saveForTab } from './storage'
 import { setUpTabs, type Page } from './tabs'
 import { describeVersion, version } from './version'
 import { createVisualizer } from './visualizer'
@@ -182,6 +184,7 @@ async function main(): Promise<void> {
     libraries.some((library) => library.isStandard(id)) ? standardSources : { libs: libs.getCode(), machines: machines.getCode() }
   /** Counts how often the controls of the params were replaced. */
   let paramControlsVersion = 0
+  const openGroups = createOpenGroups(getTabStorage())
   const player = new PatchPlayer({ libraries: [patches, machines], getSources, getMachineValues: (name, isStandard) => machines.find(name, isStandard)?.params, onParams: showParams })
   const machinePlayer = new MachinePlayer({
     loadSeed: (name) => loadForTab(`machine.${name}`),
@@ -388,27 +391,27 @@ async function main(): Promise<void> {
   }
 
   function showParams(): void {
-    const { params, paramValues } = player
+    const { id, params, instances, paramValues } = player
     resetParamsButton.disabled = !params.some(hasValue)
     const emptyNote = player.name === undefined ? 'No patch is playing' : 'This patch has no params'
     const version = ++paramControlsVersion
-    showParamControls(
-      paramControls,
-      params,
-      paramValues,
+    showParamControls(paramControls, groupParams(params, instances), {
+      values: paramValues,
       emptyNote,
-      (param, value) => {
+      onChange(param, value) {
         // A field in which a number is being typed still reports it while it is replaced. The new one does not
         // show it, and the param may not be there any more.
         if (version !== paramControlsVersion) return
         player.setParam(param, value)
         showStorageStatus()
       },
-      (param, isHeld) => {
+      onButton(param, isHeld) {
         // One that is held still reports its release while it is replaced.
         if (version === paramControlsVersion) player.setButton(param, isHeld)
       },
-    )
+      isOpen: (path) => openGroups.isOpen(id, path),
+      onToggle: (path, isOpen) => openGroups.setOpen(id, path, isOpen),
+    })
   }
 
   function resetParams(): void {

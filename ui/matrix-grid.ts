@@ -2,6 +2,7 @@ import type { MatrixParam } from '../runtime/abi'
 import { getPosition } from '../runtime/params'
 import { setUpKnob } from './knob'
 import { findNextCell, getBar, getCellNames, getFlatWidth } from './matrix-cells'
+import { getShortName } from './param-groups'
 import { moveValue, parseEntry, turnTo } from './param-values'
 
 /** With more rows than this, they are lower, so that all of them have room in the side pane. */
@@ -21,7 +22,8 @@ export function createMatrixGrid(param: MatrixParam, initial: readonly number[],
   const size = { rows: rows.length, columns: columns.length }
   let amounts = initial
 
-  const title = createText('name', name)
+  const title = createText('name', getShortName(name))
+  title.title = name
   // Which cell is pointed at or has the focus, and its amount. Screen readers get that from the cell.
   // The names are cut off if they are long, but never the amount.
   const [rowName, arrow, columnName, amount] = ['cut', '', 'cut', ''].map((className) => {

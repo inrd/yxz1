@@ -2,49 +2,97 @@ import type { ButtonParam, ChoiceParam, ParamInfo, RangeParam } from '../runtime
 import { getPosition } from '../runtime/params'
 import { setUpKnob } from './knob'
 import { createMatrixGrid } from './matrix-grid'
+import { getShortName, type ParamGroup, type ParamList } from './param-groups'
 import { listAmounts, moveByKey, parseEntry, setAmounts, turnTo, type ParamValue, type ParamValuesByName, type ValueParam } from './param-values'
 import { createSliderRow } from './slider-row'
 
+export interface ParamControlOptions {
+  values: ParamValuesByName
+  /** Shown if there are no params. */
+  emptyNote: string
+  /** Gets every value the user sets, always one of the choices, or within the range and on a step. */
+  onChange: (param: ValueParam, value: ParamValue) => void
+  /** Gets each press and release. */
+  onButton: (param: ButtonParam, isHeld: boolean) => void
+  /** Whether the group of an instance is open, by its path. */
+  isOpen: (path: string) => boolean
+  onToggle: (path: string, isOpen: boolean) => void
+}
+
 /**
- * Fills the container with a control for each param, in place of what it held, or with a note if
- * there are none, which is `emptyNote`: a menu for one with choices, a row of sliders for a table, a grid for a
- * matrix, a button for a button, otherwise a knob and a number field. `onChange` gets every value the user sets, always one of the choices, or within the
- * range and on a step. `onButton` gets each press and release.
+ * Fills the container with a control for each param, in place of what it held: a menu for one with choices, a row
+ * of sliders for a table, a grid for a matrix, a button for a button, otherwise a knob and a number field. Those of
+ * a machine stand in a group that opens and closes.
  */
-export function showParamControls(
-  container: HTMLElement,
-  params: readonly ParamInfo[],
-  values: ParamValuesByName,
-  emptyNote: string,
-  onChange: (param: ValueParam, value: ParamValue) => void,
-  onButton: (param: ButtonParam, isHeld: boolean) => void,
-): void {
-  if (params.length === 0) {
+export function showParamControls(container: HTMLElement, list: ParamList, options: ParamControlOptions): void {
+  if (list.params.length === 0 && list.groups.length === 0) {
     const note = document.createElement('p')
     note.className = 'empty'
-    note.textContent = emptyNote
+    note.textContent = options.emptyNote
     container.replaceChildren(note)
     return
   }
-  container.replaceChildren(
-    ...params.map((param) => {
-      if (param.isButton) return createButton(param, (isHeld) => onButton(param, isHeld))
-      const value = values.get(param.name)!
-      if (param.rows) return createMatrixGrid(param, listAmounts(param, value), (amounts) => onChange(param, setAmounts(param, value, amounts)))
-      if (param.items) return createSliderRow(param, value as readonly number[], (values) => onChange(param, values))
-      return param.choices
-        ? createMenu(param, String(value), (value) => onChange(param, value))
-        : createKnob(param, Number(value), (value) => onChange(param, value))
-    }),
-  )
+  container.replaceChildren(...createControls(list, options))
+}
+
+function createControls({ params, groups }: ParamList, options: ParamControlOptions): HTMLElement[] {
+  return [...params.map((param) => createParamControl(param, options)), ...groups.map((group) => createGroup(group, options))]
+}
+
+function createParamControl(param: ParamInfo, { values, onChange, onButton }: ParamControlOptions): HTMLElement {
+  if (param.isButton) return createButton(param, (isHeld) => onButton(param, isHeld))
+  const value = values.get(param.name)!
+  if (param.rows) return createMatrixGrid(param, listAmounts(param, value), (amounts) => onChange(param, setAmounts(param, value, amounts)))
+  if (param.items) return createSliderRow(param, value as readonly number[], (values) => onChange(param, values))
+  return param.choices
+    ? createMenu(param, String(value), (value) => onChange(param, value))
+    : createKnob(param, Number(value), (value) => onChange(param, value))
+}
+
+/** The params of an instance and the groups of those that it uses, below a title that opens and closes them. */
+function createGroup({ instance: { path, machine }, ...list }: ParamGroup, options: ParamControlOptions): HTMLElement {
+  const content = document.createElement('div')
+  content.id = `param-group-${path}`
+  content.className = 'param-grid'
+  content.append(...createControls(list, options))
+  const machineName = document.createElement('span')
+  machineName.textContent = machine
+  const title = document.createElement('button')
+  title.type = 'button'
+  title.className = 'toggle'
+  title.setAttribute('aria-controls', content.id)
+  title.append(path, ' ', machineName)
+  // For names that are cut off.
+  title.title = `${path}: ${machine}`
+  const heading = document.createElement('h3')
+  heading.append(title)
+
+  function show(isOpen: boolean): void {
+    title.ariaExpanded = String(isOpen)
+    content.hidden = !isOpen
+  }
+
+  title.addEventListener('click', () => {
+    const isOpen = content.hidden !== false
+    show(isOpen)
+    options.onToggle(path, isOpen)
+  })
+  show(options.isOpen(path))
+
+  const group = document.createElement('div')
+  group.className = 'param-group'
+  group.role = 'group'
+  group.ariaLabel = path
+  group.append(heading, content)
+  return group
 }
 
 function createButton(param: ButtonParam, onChange: (isHeld: boolean) => void): HTMLElement {
   const button = document.createElement('button')
   button.type = 'button'
   button.className = 'push'
-  button.textContent = param.name
-  // For a name that is cut off.
+  button.textContent = getShortName(param.name)
+  // For a name that is cut off, or without that of its instance.
   button.title = param.name
 
   function hold(isHeld: boolean): void {
@@ -164,8 +212,8 @@ function createKnob(param: RangeParam, initial: number, onChange: (value: number
 function createLabel({ name }: ParamInfo, input: HTMLElement): HTMLElement {
   const label = document.createElement('label')
   label.htmlFor = input.id
-  label.textContent = name
-  // For a name that is cut off, as with that of a choice.
+  label.textContent = getShortName(name)
+  // For a name that is cut off, as with that of a choice, or without that of its instance.
   label.title = name
   return label
 }
