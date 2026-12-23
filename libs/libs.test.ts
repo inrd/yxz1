@@ -139,6 +139,100 @@ describe('filters', () => {
     })
   })
 
+  describe('biquad', () => {
+    const types = ['low', 'high', 'band', 'notch', 'allpass', 'bell', 'lowShelf', 'highShelf'] as const
+
+    /** The coefficients b0, b1, b2, a1 and a2 as the Audio EQ Cookbook writes them, divided by a0. */
+    function computeCoefficients(type: (typeof types)[number], hz: number, q: number, gain: number, sampleRate: number): number[] {
+      const w = (2 * Math.PI * hz) / sampleRate
+      const cos = Math.cos(w)
+      const alpha = Math.sin(w) / (2 * q)
+      const a = 10 ** (gain / 40)
+      const root = 2 * Math.sqrt(a) * alpha
+      const plain = [1 + alpha, -2 * cos, 1 - alpha]
+      const [b0, b1, b2, a0, a1, a2] = {
+        low: [(1 - cos) / 2, 1 - cos, (1 - cos) / 2, ...plain],
+        high: [(1 + cos) / 2, -(1 + cos), (1 + cos) / 2, ...plain],
+        band: [alpha, 0, -alpha, ...plain],
+        notch: [1, -2 * cos, 1, ...plain],
+        allpass: [1 - alpha, -2 * cos, 1 + alpha, ...plain],
+        bell: [1 + alpha * a, -2 * cos, 1 - alpha * a, 1 + alpha / a, -2 * cos, 1 - alpha / a],
+        lowShelf: [
+          a * (a + 1 - (a - 1) * cos + root), 2 * a * (a - 1 - (a + 1) * cos), a * (a + 1 - (a - 1) * cos - root),
+          a + 1 + (a - 1) * cos + root, -2 * (a - 1 + (a + 1) * cos), a + 1 + (a - 1) * cos - root,
+        ],
+        highShelf: [
+          a * (a + 1 + (a - 1) * cos + root), -2 * a * (a - 1 + (a + 1) * cos), a * (a + 1 + (a - 1) * cos - root),
+          a + 1 - (a - 1) * cos + root, 2 * (a - 1 - (a + 1) * cos), a + 1 - (a - 1) * cos - root,
+        ],
+      }[type] as [number, number, number, number, number, number]
+      return [b0, b1, b2, a1, a2].map((value) => value / a0)
+    }
+
+    /** The difference equation, written out. */
+    function filter(input: Float32Array, [b0, b1, b2, a1, a2]: number[]): number[] {
+      const output: number[] = []
+      input.forEach((x, i) => {
+        output.push(b0! * x + b1! * (input[i - 1] ?? 0) + b2! * (input[i - 2] ?? 0) - a1! * (output[i - 1] ?? 0) - a2! * (output[i - 2] ?? 0))
+      })
+      return output
+    }
+
+    const findDifference = (a: ArrayLike<number>, b: ArrayLike<number>) => Array.from(a).reduce((most, value, i) => Math.max(most, Math.abs(value - b[i]!)), 0)
+
+    test.each(types)('%s gives the samples of the cookbook', (type) => {
+      const settings = [[0.5, 9], [Math.SQRT1_2, -12], [8, 6]] as const
+      for (const { hz, sampleRate } of places) {
+        for (const [q, gain] of settings) {
+          const response = run(`const filters = useLib('std_filters'); out[0] = filters.biquad(in[0], ${hz}, { type: '${type}', q: ${q}, gain: ${gain} });`, impulse, sampleRate)
+          expect(findDifference(response, filter(impulse, computeCoefficients(type, hz, q, gain, sampleRate)))).toBeLessThan(1e-9)
+        }
+      }
+    })
+
+    test('rawBiquad computes the difference equation', () => {
+      const [b0, b1, b2, a1, a2] = [0.3, -0.2, 0.7, -1.1, 0.6]
+      const response = run(`const filters = useLib('std_filters'); out[0] = filters.rawBiquad(in[0], { b0: ${b0}, b1: ${b1}, b2: ${b2}, a1: ${a1}, a2: ${a2} });`, impulse)
+      expect(findDifference(response, filter(impulse, [b0, b1, b2, a1, a2]))).toBeLessThan(1e-12)
+    })
+
+    test('has a q of 0.707 and no gain if they are left out', () => {
+      const play = (options: string) => run(`const filters = useLib('std_filters'); out[0] = filters.biquad(in[0], 1000, { ${options} });`, impulse)
+      expect(play("type: 'low'")).toEqual(play("type: 'low', q: sqrt(0.5), gain: 12"))
+      for (const type of ['bell', 'lowShelf', 'highShelf']) expect(findDifference(play(`type: '${type}'`), impulse)).toBeLessThan(1e-12)
+    })
+
+    test('gives the same for a type from a menu, also from one with only some of them', () => {
+      const play = (start: string, type: string) => run(`const filters = useLib('std_filters'); ${start} out[0] = filters.biquad(in[0], 1000, { type: ${type}, q: 2, gain: 6 });`, impulse)
+      for (const type of types) {
+        for (const choices of [types, [type, type === 'low' ? 'high' : 'low']]) {
+          const menu = `const type = createParam({ choices: [${choices.map((name) => `'${name}'`).join(', ')}], default: '${type}' });`
+          expect(play(menu, 'type')).toEqual(play('', `'${type}'`))
+        }
+      }
+    })
+
+    test('does not take a misspelled type', () => {
+      const source = "const filters = useLib('std_filters'); out[0] = filters.biquad(in[0], 1000, { type: 'bel' });"
+      expect(describeDiagnostics(source, compile(source, standardLibs).diagnostics).join()).toContain('has no member "bel"')
+    })
+
+    const count = 24000
+    let seed = 1
+    const noise = Float32Array.from({ length: 2 * count }, (_, i) => (i < count ? (seed = (seed * 48271) % 2147483647) / 1073741823.5 - 1 : 0))
+    const findPeak = (values: Float64Array) => values.reduce((peak, value) => Math.max(peak, Math.abs(value)), 0)
+
+    test.each(types)('%s stays bounded and fades, however fast everything moves', (type) => {
+      for (const hz of ['-100', '0', '1e9', 'noise() > 0 ? 24000 : 0', '20 + 23500 * abs(noise())']) {
+        for (const [q, gain] of [['0', '12'], ['10', '-12'], ['1e9', '0'], ['5 + 5 * noise()', '12 * noise()']]) {
+          const response = run(`const filters = useLib('std_filters'); out[0] = filters.biquad(in[0], ${hz}, { type: '${type}', q: ${q}, gain: ${gain} });`, noise)
+          expect(findPeak(response)).toBeLessThan(400)
+          expect(findPeak(response.subarray(-1000))).toBeLessThanOrEqual(findPeak(response.subarray(0, count)))
+        }
+      }
+    })
+  })
+
   test.each([44100, 96000])('dcBlocker removes an offset at a sample rate of %d Hz, and nearly nothing else', (sampleRate) => {
     const offset = run("const filters = useLib('std_filters'); out[0] = filters.dcBlocker(in[0]);", new Float32Array(sampleRate).fill(0.5), sampleRate)
     expect(offset[0]).toBe(0.5)

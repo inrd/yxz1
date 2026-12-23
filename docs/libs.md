@@ -91,6 +91,57 @@ out[0] = filters.svf(in[0], hz, { resonance })[type] * 0.3;
 - `drive` saturates the resonance with [`tanh`](reference.md#tanh). The higher it is, the more the filter holds back what is loud around `hz`, while quiet signals pass as they are. If it is left out or 0, the filter is linear.
 - It stays stable however fast `hz` moves, so it is the one to modulate.
 
+### `biquad`
+
+<!-- search: EQ, equalizer, equaliser, parametric, RBJ, cookbook, peaking, peak, bell, shelf, low shelf, high shelf, bass, treble, tone, Butterworth, lowpass, highpass, bandpass, notch, Q, gain, dB -->
+
+`biquad(x, hz, { type, q, gain })`
+
+A filter for equalizing, with eight types.
+
+```c
+// An equalizer with three bands.
+const { biquad } = useLib('std_filters');
+const bass = createParam(-12, 12, 3);
+const mid = createParam(-12, 12, -4);
+const midHz = createParam(200, 5000, 800, { mid: 1000 });
+const treble = createParam(-12, 12, 2);
+
+let y = biquad(in[0], 120, { type: 'lowShelf', gain: bass });
+y = biquad(y, midHz, { type: 'bell', q: 1.4, gain: mid });
+out[0] = biquad(y, 6000, { type: 'highShelf', gain: treble });
+```
+
+- `type` is a [symbol](language.md#symbols), or a param with some of the types as its [choices](language.md#choices). `'low'` and `'high'` fall by 12 dB per octave. `'band'` is 0 dB at `hz` and falls by 6 dB per octave on both sides. `'notch'` takes `hz` out, and `'allpass'` only turns the phase, by -180 degrees at `hz`.
+- `'bell'` changes the level around `hz` by `gain`. `'lowShelf'` does so below `hz` and `'highShelf'` above it, with half of the gain at `hz` itself.
+- `gain` is in dB, from -100 to 100, and has no effect on the other types. If it is left out, it is 0.
+- `q` goes from 0.1 to 100. The higher it is, the narrower are `'band'`, `'notch'` and `'bell'`. `'low'` and `'high'` are `q` times as loud as the input at `hz`. If it is left out, it is 0.707, with which these two and the shelves have no bump.
+- The response is that of the Audio EQ Cookbook by Robert Bristow-Johnson. It stays stable however fast `hz`, `q` and `gain` move, as does [`svf`](#svf). Take that one for a drive, or for several outputs at once.
+
+### `rawBiquad`
+
+<!-- search: coefficients, direct form, difference equation, IIR, second-order, custom -->
+
+`rawBiquad(x, { b0, b1, b2, a1, a2 })`
+
+A filter from its five coefficients.
+
+```c
+// The lowpass of the Audio EQ Cookbook at 1000 Hz, with a Q of 2.
+const { rawBiquad } = useLib('std_filters');
+const w = hzToRadians(1000);
+const alpha = sin(w) / (2 * 2);
+const a0 = 1 + alpha;
+const b1 = (1 - cos(w)) / a0;
+const a1 = -2 * cos(w) / a0;
+const a2 = (1 - alpha) / a0;
+out[0] = rawBiquad(in[0], { b0: b1 / 2, b1, b2: b1 / 2, a1, a2 }) * 0.5;
+```
+
+- The output is `b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2`, where `x1` and `x2` are the last two inputs and `y1` and `y2` the last two outputs. Some designs have `a1` and `a2` with the opposite sign.
+- Designs with an `a0` need all five divided by it.
+- Nothing is limited. The output grows without end unless `a2` is below 1 and `abs(a1)` below `1 + a2`, and it can also do so if the coefficients change fast. [`biquad`](#biquad) has neither problem.
+
 ### `dcBlocker`
 
 <!-- search: DC offset, constant, highpass, bias -->

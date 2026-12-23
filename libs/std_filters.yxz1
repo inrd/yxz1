@@ -40,6 +40,48 @@ export fn svf(x, hz, { resonance = 0, drive = 0 }) {
   return { low, high, band, notch, peak: low - high, allpass: notch - damping * band };
 }
 
+// Looking a type up here makes a misspelled one an error.
+const TYPES = { low: 0, high: 1, band: 2, notch: 3, allpass: 4, bell: 5, lowShelf: 6, highShelf: 7 };
+
+// The filters of the Audio EQ Cookbook, 12 dB per octave. "gain" is in dB, for the bell and the shelves.
+// Trapezoidal like svf, with the same response as the cookbook, but stable however fast hz moves.
+export fn biquad(x, hz, { type, q = sqrt(0.5), gain = 0 }) {
+  const kind = TYPES[type];
+  const a = kind >= TYPES.bell ? dbToGain(clamp(gain, -100, 100) / 2) : 1;
+  const w = hzToRadians(clamp(hz, 0, samplerate * 0.49)) / 2;
+  const shift = kind == TYPES.lowShelf ? 1 / sqrt(a) : kind == TYPES.highShelf ? sqrt(a) : 1;
+  const g = sin(w) / cos(w) * shift;
+  const damping = 1 / (clamp(q, 0.1, 100) * (kind == TYPES.bell ? a : 1));
+
+  const state1 = createZbuf();
+  const state2 = createZbuf();
+  const v = (state1.read() + g * (x - state2.read())) / (1 + g * (g + damping));
+  const low = state2.read() + g * v;
+  state1.write(2 * v - state1.read());
+  state2.write(2 * low - state2.read());
+  // The bandpass with a peak of 0 dB.
+  const band = damping * v;
+
+  if (kind == TYPES.low) return low;
+  if (kind == TYPES.high) return x - band - low;
+  if (kind == TYPES.band) return band;
+  if (kind == TYPES.notch) return x - band;
+  if (kind == TYPES.allpass) return x - 2 * band;
+  if (kind == TYPES.bell) return x + (a * a - 1) * band;
+  if (kind == TYPES.lowShelf) return x + (a - 1) * band + (a * a - 1) * low;
+  return a * a * (x - low) + low + (1 - a) * a * band;
+}
+
+// A biquad from its coefficients, divided by a0. A positive a1 or a2 is subtracted.
+export fn rawBiquad(x, { b0, b1, b2, a1, a2 }) {
+  const state1 = createZbuf();
+  const state2 = createZbuf();
+  const y = b0 * x + state1.read();
+  state1.write(b1 * x - a1 * y + state2.read());
+  state2.write(b2 * x - a2 * y);
+  return y;
+}
+
 // Removes a constant offset. A highpass at 10 Hz.
 export fn dcBlocker(x) {
   const lastX = createZbuf();
