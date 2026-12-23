@@ -50,6 +50,12 @@ export function createGrowthChecker(current: Place) {
     report(`The patch gets too large with this call. ${callReason}`, current.callSpan ?? span)
   }
 
+  /** For an object or a list that is picked, and has more numbers than there is space left for. */
+  function reportPickGrowth(span: Span): void {
+    if (current.callSpan || current.passes.some(({ index }) => index > 0)) return reportCallGrowth(span)
+    report('The patch gets too large here, because each number of an object or a list is picked separately', span)
+  }
+
   /** For a loop that there is no space left for. The outermost one that has repeated anything is the most likely reason. */
   function reportLoopGrowth(next?: Loop): void {
     const pass = current.passes.find(({ index }) => index > 0)
@@ -77,5 +83,5 @@ export function createGrowthChecker(current: Place) {
     report('Computing the items of the tables takes too long. Use fewer items, or a function with less to compute for each', current.callSpan ?? span)
   }
 
-  return { isTooLarge, isFillTooLarge, countFill, reportFillGrowth, reportDepth, reportCallGrowth, reportLoopGrowth }
+  return { isTooLarge, isFillTooLarge, countFill, reportFillGrowth, reportDepth, reportCallGrowth, reportPickGrowth, reportLoopGrowth }
 }

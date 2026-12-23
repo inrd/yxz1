@@ -7,6 +7,7 @@ import { describeChoices, describeKind, describePath, describeSubject, describeU
 import { operations } from './operations'
 import type { NameChecker } from './names'
 import type { Reporter } from './reporter'
+import type { Picker, ShapeChecker } from './shapes'
 import type { ValueTracker } from './value-tracker'
 import { isNumber, type ChoiceValue, type SymbolValue, type Value } from './values'
 
@@ -17,8 +18,9 @@ type Comparable = SymbolValue | ChoiceValue | IrExpression
 export function createConditionChecker(
   current: Place,
   { reportMismatch }: Reporter,
-  { symbolConditions, passConstants, createUnknown, findUnknown, findKind, requireNumber, isUndecided, combinePassConstants }: ValueTracker,
+  { symbolConditions, passConstants, createUnknown, findUnknown, findKind, requireNumber, shareValue, isUndecided, combinePassConstants }: ValueTracker,
   { rejectMemory }: NameChecker,
+  { pickValue }: ShapeChecker,
   { checkValue, checkExpression }: CodeChecker,
 ) {
   /** `==` or `!=`, which can also compare symbols. Null if there was an error. */
@@ -107,11 +109,18 @@ export function createConditionChecker(
         )
         return null
       }
-      if (kinds.includes('symbol') || kinds.includes('list')) {
-        const things = kinds.includes('symbol') ? 'symbols' : 'lists'
-        reportMismatch(`This condition can change while the patch plays, so it can only choose between numbers, not ${things}`, condition.span)
-        return null
+      // Each number in an object or a list uses it.
+      const sharedCondition = shareValue(checkedCondition)
+      const picker: Picker = {
+        start: 'This condition can change while the patch plays, so it can only choose between',
+        getResultExample: (call, i) => (i === 0 ? `... ? ${call} : ...` : `... ? ... : ${call}`),
+        pickNumber: ([first, second]) => choose(sharedCondition, first!, second!),
       }
+      const base = { literal: null, span: condition.span }
+      return pickValue(picker, [
+        { value: a, expression: whenTrue, fallback: 'the first value', ...base },
+        { value: b, expression: whenFalse, fallback: 'the second value', ...base },
+      ])
     }
     const first = requireNumber(a, whenTrue)
     const second = requireNumber(b, whenFalse)

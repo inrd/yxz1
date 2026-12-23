@@ -21,10 +21,10 @@ const storeCreators = new Map<string, Store['kind']>([
 /** Creates what checks lists and their items. */
 export function createListChecker(
   { report, reportMismatch }: Reporter,
-  { createUnknown, findUnknown, findKind, requireNumber, isUndecided, useItem, settleValue }: ValueTracker,
+  { createUnknown, findUnknown, findKind, requireNumber, isUndecided, useItem, settleValue, describeActual }: ValueTracker,
   { rejectMemory }: NameChecker,
   { checkPosition }: OwnerChecker,
-  { selectMember, selectByNumber, describeActual }: SelectorChecker,
+  { selectMember, selectByNumber }: SelectorChecker,
   { checkValue }: CodeChecker,
 ) {
   function checkList({ items }: ListExpression): ListValue {

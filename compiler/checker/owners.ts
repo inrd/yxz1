@@ -38,7 +38,7 @@ export function createOwnerChecker(
     const value = evaluateConstant(checkedIndex)
     if (value === null) {
       reportMismatch(
-        `Which ${list.itemKind} of a list is meant has to be known while compiling, so the index cannot depend on inputs, params, zbufs, delays, timers, tables, the sample rate or "let" variables. Only a list of numbers can have an index that changes`,
+        `Which ${list.itemKind} of a list is meant has to be known while compiling, so the index cannot depend on inputs, params, zbufs, delays, timers, tables, the sample rate or "let" variables. Only a list of values can have an index that changes`,
         index.span,
       )
       return null

@@ -377,7 +377,7 @@ const amount = createParam(0, 10, 1);
 out[0] = in[0] * (amount == 0 ? 1 : sin(amount) / amount);
 ```
 
-The two values are numbers. If the condition is a [constant expression](#constant-expressions), they can also be two [symbols](#symbols), two [objects](#objects) or two [lists](#lists). If it only compares symbols, or comes from the [counter of a loop](#the-counter), the value that is not chosen is [left out](#symbols) of the patch.
+The two values are numbers, or two [objects](#objects) or [lists](#lists) of [the same shape](#picking-objects-and-lists). If the condition is a [constant expression](#constant-expressions), they can also be two [symbols](#symbols), two [functions](#choosing-between-functions), or objects and lists of any shape. If it only compares symbols, or comes from the [counter of a loop](#the-counter), the value that is not chosen is [left out](#symbols) of the patch.
 
 ### Running only one side
 
@@ -601,7 +601,7 @@ out[0] = fold(in[0] * 2) * 0.5;
 
 What follows works like the `else` of that `if`. A function that [gives no value](#memory-as-an-argument) ends early with `return;`. In the samples in which the function has ended before, it takes no time, and its [memory stands still](#memory-and-branches). A filter that should always go on therefore belongs above the first `return`.
 
-While the patch plays, only numbers can be chosen this way. If the condition is a [constant expression](#constant-expressions), such as one that asks for an [option](#options), each `return` can also give something else.
+While the patch plays, only numbers can be returned this way. To choose between objects or lists, use [`?` and `:`](#picking-objects-and-lists) instead. If the condition is a [constant expression](#constant-expressions), such as one that asks for an [option](#options), each `return` can also give something else.
 
 ### What a function can use
 
@@ -825,7 +825,7 @@ out[0] = signals[source];
 ```
 
 - Every choice has to be a member of the object, or it is an error. The object can have other members too.
-- The members that the param picks from have to be numbers.
+- The members that the param picks from have to be numbers, or [objects or lists of the same shape](#picking-objects-and-lists).
 - It switches at once, as any param does, which can click. For a fade, give each signal a level that follows with [`smooth`](reference.md#smooth), as the [router](recipes.md#router) does.
 - All members are computed in every sample, whichever is picked, as with [`?` and `:`](#choosing-between-two-values). So a filter goes on running while it is not heard.
 
@@ -871,7 +871,7 @@ out[0] = sum / ratios.length * 0.3;
 
 - An item can be any number, whether it is constant or different for every sample, a [symbol](#symbols), an [object](#objects), a [function](#functions-as-values) or another list. `shapes[0](x)` calls a function in a list, and `bands[1].low` reads a member of an object in one.
 - A [zbuf](#zbufs), a [delay](#delays), a [timer](#timers) or a [table](#tables) cannot be an item, only a value that it reads. Several zbufs or delays can be [created as a list](#lists-of-zbufs-and-delays) of their own kind, though.
-- The index can change while the patch plays, and then [picks one of several numbers](#picking-by-number). If it is a [constant expression](#constant-expressions), it can read any kind of item, and one that the list does not have is an error.
+- The index can change while the patch plays, and then [picks one of several](#picking-by-number). If it is a [constant expression](#constant-expressions), it can read any kind of item, and one that the list does not have is an error.
 - Like an object, a list never changes: its items keep the values that they had when it was created, and none can be added, removed or assigned. It can only be declared with `const`, and costs nothing while a patch plays.
 - A list can be passed to a function and returned by one, and be an [option](#options) or a member of an object.
 - To do something with every item, go through the list with a [loop](#loops).
@@ -896,7 +896,7 @@ out[0] = waves[time.read()] * 0.2;
 
 - Fractions round down, so the index 1.9 reads the same item as 1. Nothing is blended.
 - Past the ends, it goes round: after the last item comes the first one again, and the index -1 reads the last one. This is why the waves above repeat, although `time` goes on counting. An index that is not a number, such as `0 / 0`, or that is infinite, reads the first item.
-- The items have to be numbers.
+- The items have to be numbers, or [objects or lists of the same shape](#picking-objects-and-lists).
 - As when [picking by name](#picking-by-name), it switches at once, which can click, and all items are computed in every sample.
 
 To stop at the ends instead of going round, limit the index with [`clamp`](reference.md#clamp):
@@ -924,6 +924,48 @@ out[0] = low;
 What is computed from a param goes round like any other index, as in `cutoffs[which + 1]`.
 
 A [table](#tables) can be read at a changing position as well. It is the better choice for many constant values, because it only reads one of them, for a blend between them, and for values that the patch writes.
+
+### Picking objects and lists
+
+<!-- search: selector, select, stereo, pair, preset, shape, nested -->
+
+What is picked can also be an object or a list, such as a stereo signal. This selects one of three, with both of its channels:
+
+```c
+const source = createParam({ choices: ['input', 'swapped', 'wide'] });
+const mid = (in[0] + in[1]) / 2;
+const side = in[0] - in[1];
+
+const signals = {
+  input: { left: in[0], right: in[1] },
+  swapped: { left: in[1], right: in[0] },
+  wide: { left: mid + side, right: mid - side },
+};
+
+const { left, right } = signals[source];
+out[0] = left * 0.7;
+out[1] = right * 0.7;
+```
+
+A number picks from a list in the same way, for example a preset with several values:
+
+```c
+const PRESETS = [
+  { drive: 1, level: 0.8 },
+  { drive: 5, level: 0.5 },
+  { drive: 30, level: 0.3 },
+];
+
+const which = createParam(0, 2, 0, { step: 1 });
+const { drive, level } = PRESETS[which];
+out[0] = tanh(in[0] * drive) * level;
+```
+
+[`?` and `:`](#choosing-between-two-values) can choose between two of them too, as in `in[0] > 0 ? PRESETS[0] : PRESETS[1]`.
+
+- All that can be picked needs the same shape: objects with the same members, in any order, or lists of the same length. They can contain other objects and lists, for which the same goes, so `BANKS[bank][slot].drive` works as well.
+- In the end, there have to be numbers. [Symbols](#symbols) and [functions](#functions-as-values) cannot be picked while the patch plays, also not inside of an object. For functions, [choose between the results](#choosing-between-functions) instead.
+- What is picked is a value like any other, so it keeps its numbers even if the index changes further down.
 
 ## Loops
 
@@ -1055,7 +1097,7 @@ The first loop adds up what all of them give, and the second one uses that sum f
 
 [`createZbufs`](reference.md#createzbufs) creates zbufs in the same way. It takes their number, or a list of their initial values. In a [chain of springs](recipes.md#chain-of-springs), every pass reads the zbufs of its neighbors.
 
-Each item is a zbuf or delay like any other, with [one statement](reference.md#createzbuf) that writes it in a sample. In a loop, `lines[i]` is another one in each pass, so a single statement there can write them all. Unlike in a list of numbers, the index has to be a [constant expression](#constant-expressions), so a param or a signal [cannot pick](#picking-by-number) one of them.
+Each item is a zbuf or delay like any other, with [one statement](reference.md#createzbuf) that writes it in a sample. In a loop, `lines[i]` is another one in each pass, so a single statement there can write them all. Unlike in a list of values, the index has to be a [constant expression](#constant-expressions), so a param or a signal [cannot pick](#picking-by-number) one of them.
 
 ## Tables
 

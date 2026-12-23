@@ -130,7 +130,7 @@ describe('errors', () => {
     ['let w = wave;', ['error 2:9 [wave] "w" is declared with let, so it cannot be a param with choices. Use const instead']],
     ["wave = 'saw';", ['error 2:1 [wave] "wave" is a param, so it cannot be assigned']],
     ['out[0] = wave.saw;', ['error 2:15 [saw] "wave" is a param with choices, so it has no member "saw"']],
-    ["const a = in[0] > 0 ? wave : 'saw';", ['error 2:11 [in[0] > 0] This condition can change while the patch plays, so it can only choose between numbers, not symbols']],
+    ["const a = in[0] > 0 ? wave : 'saw';", ['error 2:11 [in[0] > 0] This condition can change while the patch plays, so it can only choose between numbers, or objects and lists of numbers, but "wave" is a param with choices']],
     ["const b = createParam({ choices: ['saw', wave] });", ['error 2:42 [wave] A choice has to be a symbol, which is a name in quotes, not a param with choices']],
     ["const b = createParam({ choices: ['saw', 'sine'], default: wave });", [`error 2:60 [wave] The default of a param with choices has to be one of them, not a param with choices. It has 'saw' and 'sine'`]],
     ["fn f(type) { return type == 'noise'; }\nout[0] = f(wave) + f('noise');", [`error 3:10 [f(wave)] This call does not fit "f". "type" has no choice 'noise'. ${has}`]],

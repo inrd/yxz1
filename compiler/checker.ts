@@ -22,6 +22,7 @@ import { createReporter } from './checker/reporter'
 import { createReturnChecker } from './checker/returns'
 import { createSeedTracker } from './checker/seeds'
 import { createSelectorChecker } from './checker/selectors'
+import { createShapeChecker } from './checker/shapes'
 import { createStoreListChecker } from './checker/store-lists'
 import { createStoreChecker } from './checker/stores'
 import { createTableChecker } from './checker/tables'
@@ -114,12 +115,13 @@ function createChecker(program: Program, diagnostics: Diagnostic[], findLib: Fin
   const owners = createOwnerChecker(reporter, tracker, names, code)
   const objects = createObjectChecker(reporter, tracker, names, owners, code)
   const params = createParamChecker(reporter, tracker, objects, code)
-  const selectors = createSelectorChecker(current, reporter, tracker, objects, params)
+  const growth = createGrowthChecker(current)
+  const shapes = createShapeChecker(current, reporter, tracker, growth)
+  const selectors = createSelectorChecker(reporter, tracker, objects, params, shapes)
   const lists = createListChecker(reporter, tracker, names, owners, selectors, code)
-  const conditions = createConditionChecker(current, reporter, tracker, names, code)
+  const conditions = createConditionChecker(current, reporter, tracker, names, shapes, code)
   const stores = createStoreChecker(current, reporter, tracker, code)
   const storeLists = createStoreListChecker(current, reporter, tracker, stores, code)
-  const growth = createGrowthChecker(current)
   const seeds = createSeedTracker(current, hasEqualSeeds)
   const returns = createReturnChecker(current, reporter, tracker, names, code)
   const branches = createBranchChecker(current, reporter, tracker, seeds, returns, code)

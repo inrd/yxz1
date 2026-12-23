@@ -186,7 +186,8 @@ test('a function can take a list with a number or an object with a name', () => 
 })
 
 describe('errors', () => {
-  const only = 'A param with choices can only pick numbers, but'
+  const only = 'A param with choices can only pick numbers, or objects and lists of numbers, but'
+  const sameShape = 'A param with choices can only pick values of the same shape, but'
   const isObject = '"o" is an object, so its index has to be a symbol or a param with choices, not'
 
   test.each([
@@ -195,11 +196,10 @@ describe('errors', () => {
     ['out[0] = { low: 2 }[source];', [`2:21 [source] This needs a member for every choice of "source", but has none for 'main' and 'high'. It has "low"`]],
     ['const o = {}; const p = { s: source }; out[0] = o[p.s];', [`2:51 [p.s] "o" needs a member for every choice of "p.s", but has none for 'main', 'low' and 'high'. It has none`]],
     ["const o = { low: 2 }; out[0] = o['lwo'];", ['2:34 [\'lwo\'] "o" has no member "lwo". It has "low"']],
-    // Members that are no numbers.
+    // Members that cannot be picked.
     ["const o = { main: 1, low: 'a', high: 2 }; out[0] = o[source];", [`2:54 [source] ${only} "o.low" is a symbol`]],
-    ['const o = { main: 1, low: 1, high: tanh }; out[0] = o[source];', [`2:55 [source] ${only} "o.high" is a function`]],
-    ['const o = { main: { a: 1 }, low: { a: 1 }, high: { a: 1 } }; out[0] = o[source].a;', [`2:73 [source] ${only} "o.main" is an object`]],
-    ['out[0] = { main: 1, low: [1], high: 2 }[source];', [`2:26 [[1]] ${only} the member "low" is a list`]],
+    ['const o = { main: 1, low: 1, high: tanh }; out[0] = o[source];', [`2:55 [source] ${only} "o.high" is a function. Choose between the results instead, as in "{ high: o.high(x), ... }[source]"`]],
+    ['out[0] = { main: 1, low: [1], high: 2 }[source];', [`2:26 [[1]] ${sameShape} the member "low" is a list, and the member "main" is a number`]],
     // An error in a member is not reported again.
     ['const o = { main: 1, low: foo, high: 2 }; out[0] = o[source];', ['2:27 [foo] Unknown name "foo"']],
     ['fn f(o) { return o[foo] + o.low; } out[0] = f({ low: 1 });', ['2:20 [foo] Unknown name "foo"']],
@@ -225,14 +225,14 @@ describe('errors', () => {
     ['fn f(o) { return o * o[source]; } out[0] = f(1);', ['2:22 [o[source]] "o" is also used as a number, so it has no members']],
     ['fn f(o) { return o[0] + o[source]; } out[0] = f([1]);', ['2:27 [source] "o" is also used as a list, so its index has to be a number, not a param with choices']],
     ['fn f(o) { return o.low + o[0]; } out[0] = f({ low: 1 });', ['2:28 [0] "o" is also used as an object, so its index has to be a symbol or a param with choices, not a number']],
-    ['fn f(o) { return o.low.a + o[source]; } out[0] = f(1);', [`2:30 [source] ${only} "o.low" is also used as an object`]],
+    ['fn f(o) { return o.low.a + o[source]; } out[0] = f(1);', ['2:28 [o[source]] "o[source]" is also used as an object, so it cannot be a number']],
     ['const o = { low: 1 }; fn f(name) { return o[name] + name; } out[0] = f(1);', ['2:53 [name] "name" is also used as a symbol, so it cannot be a number']],
     ['const o = { low: 1 }; fn f(name) { return name * o[name]; } out[0] = f(1);', [`2:52 [name] ${isObject} a number`]],
   ])('%j', (code, errors) => {
     expect(check(source + code)).toEqual(errors.map((error) => `error ${error}`))
   })
 
-  const onlyByNumber = 'An index that is not constant can only pick numbers, but'
+  const onlyByNumber = 'An index that is not constant can only pick numbers, or objects and lists of numbers, but'
   const fits = 'so a param as the index has to stay within 0 to 1, unlike'
 
   test.each([
@@ -243,9 +243,8 @@ describe('errors', () => {
     ['const p = createParam(0, 2, 0); fn f(x, i) => x[i]; out[0] = f(a, p) + f([1, 2, 3], p);', [`2:62 [f(a, p)] This call does not fit "f". "x" has 2 items, ${fits} "i", which goes from 0 to 2`]],
     // Not the kind of items that can be picked.
     ["const b = [1, 'x']; out[0] = b[in[0]];", [`2:32 [in[0]] ${onlyByNumber} "b[1]" is a symbol`]],
-    ['out[0] = [tanh, sin][in[0]](1);', [`2:11 [tanh] ${onlyByNumber} the item 0 is a function`]],
-    ['const b = [{ x: 1 }, { x: 2 }]; out[0] = b[in[0]].x;', [`2:44 [in[0]] ${onlyByNumber} "b[0]" is an object`]],
-    ['const b = [[1], [2]]; fn f(x, i) => x[i][0]; out[0] = f(b, 1) + f(b, in[0]);', [`2:65 [f(b, in[0])] This call does not fit "f". ${onlyByNumber} "x[0]" is a list`]],
+    ['out[0] = [tanh, sin][in[0]](1);', [`2:11 [tanh] ${onlyByNumber} the item 0 is a function. Choose between the results instead, as in "[tanh(x), ...][i]"`]],
+    ["const b = [[1], ['x']]; fn f(x, i) => x[i][0]; out[0] = f(b, 0) + f(b, in[0]);", [`2:67 [f(b, in[0])] This call does not fit "f". ${onlyByNumber} "x[1][0]" is a symbol`]],
     // Nothing to pick from.
     ['const b = []; out[0] = b[in[0]];', ['2:26 [in[0]] "b" has no items, so there is none to read']],
     ['const x = 1; out[0] = x[in[0]];', ['2:23 [x[in[0]]] "x" is a number, not a list, so it has no items']],
@@ -269,7 +268,7 @@ describe('errors', () => {
   test.each([
     ['out[0] = f({ main: 1, low: 2 }, source);', `[f({ main: 1, low: 2 }, source)] ${misfit} "o" needs a member for every choice of "name", but has none for 'high'. It has "main" and "low"`],
     ["out[0] = f({ low: 2 }, 'high');", `[f({ low: 2 }, 'high')] ${misfit} "o" has no member "high". It has "low"`],
-    ["out[0] = f({ main: 1, low: {}, high: 2 }, source);", `[f({ main: 1, low: {}, high: 2 }, source)] ${misfit} ${only} "o.low" is an object`],
+    ["out[0] = f({ main: 1, low: {}, high: 2 }, source);", `[f({ main: 1, low: {}, high: 2 }, source)] ${misfit} ${sameShape} "o.low" is an object, and "o.main" is a number`],
     ['out[0] = f({ low: 2 }, 0);', `[f({ low: 2 }, 0)] ${misfit} "o" is an object, so its index has to be a symbol or a param with choices, not a number`],
     ["out[0] = f([1], 'low');", `[f([1], 'low')] ${misfit} "o" is a list, so its index has to be a number, not a symbol`],
     ['out[0] = f(1, source);', `[f(1, source)] ${misfit} "o" is a number, not an object, so it has no members`],

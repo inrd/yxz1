@@ -4,7 +4,7 @@ import { createConstant, type IrExpression } from '../ir'
 import type { SimpleExpression } from '../patch-builder'
 import type { Declaration, Expression } from '../syntax'
 import type { Place } from './context'
-import { describePath, describeSubject, describeUse, getCallExample, getNumberHint } from './messages'
+import { describeKind, describePath, describeSubject, describeUse, getCallExample, getNumberHint } from './messages'
 import type { Reporter } from './reporter'
 import { isFunction, isNumber, valueNames, type Store, type UnknownValue, type Value, type ValueKind } from './values'
 
@@ -102,6 +102,12 @@ export function createValueTracker(current: Place, { reportCreation, reportCreat
     return null
   }
 
+  /** How messages name what a value is instead of what it should be. If it is unknown, its use has to be known already. */
+  function describeActual(value: Value): string {
+    const unknown = findUnknown(value)
+    return unknown ? describeUse(unknown) : describeKind(value)
+  }
+
   /** Whether a value depends on the arguments of a function that is checked by itself, and could be fixed in a call. */
   function isUndecided(value: IrExpression): boolean {
     return !isFixed(value) && isFixed(value, assumedFixed)
@@ -184,6 +190,7 @@ export function createValueTracker(current: Place, { reportCreation, reportCreat
     narrowStores,
     findKind,
     requireNumber,
+    describeActual,
     isUndecided,
     evaluateCreatorValue,
     createContent,

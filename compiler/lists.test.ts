@@ -74,7 +74,7 @@ describe('errors', () => {
     ['const z = createZbuf(); z.write(a); out[0] = z.read();', ['error 2:33 [a] "a" is a list, not a number. Use one of its items, as in "a[0]"']],
     ['out[0] = a == [1, 2];', ['error 2:10 [a == [1, 2]] Lists cannot be compared. Compare their items instead, as in "a[0] == b[0]"']],
     ["out[0] = a == 'x';", ['error 2:10 [a] "a" is a list, so it cannot be compared with a symbol']],
-    ['const b = in[0] > 0 ? a : [3, 4]; out[0] = b[0];', ['error 2:11 [in[0] > 0] This condition can change while the patch plays, so it can only choose between numbers, not lists']],
+    ['const b = in[0] > 0 ? a : [3]; out[0] = b[0];', ['error 2:11 [in[0] > 0] This condition can change while the patch plays, so it can only choose between values of the same shape, but the second value has only one item, and "a" has 2 items']],
     // Never changes.
     ['a[0] = 5;', ['error 2:1 [a[0]] An item of a list cannot be assigned, because a list never changes']],
     ['a[0] += 5;', ['error 2:1 [a[0]] An item of a list cannot be assigned, because a list never changes']],
