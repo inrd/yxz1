@@ -3,7 +3,8 @@ import { compile } from '../compiler/compile'
 import { standardLibs } from '../libs'
 import { exportAll, importFile, type Import } from './patch-files'
 import { addImport, describeImport, describeSkipped } from './patch-import'
-import { libKind, PatchLibrary, patchKind, type KeyValueStorage } from './patch-library'
+import { libKind, machineKind, PatchLibrary, patchKind, type KeyValueStorage } from './patch-library'
+import { listStandardMachines } from './standard-patches'
 
 type Contents = Record<string, string>
 
@@ -25,13 +26,16 @@ function createStorage(contents: Contents): KeyValueStorage {
 
 const createLibraries = (libs: Contents = {}) => ({
   patches: new PatchLibrary(null, patchKind),
+  machines: new PatchLibrary(null, machineKind, listStandardMachines()),
   libs: new PatchLibrary(createStorage(libs), libKind, standard),
 })
 
 const createFile = (libs: Array<[name: string, code: string]>, patches: Contents = {}): Import => ({
   patches: Object.entries(patches).map(([name, code]) => ({ name, code, params: new Map() })),
+  machines: [],
   libs: libs.map(([name, code]) => ({ name, code })),
   skippedPatches: 0,
+  skippedMachines: 0,
   skippedLibs: 0,
 })
 
@@ -91,9 +95,10 @@ describe('the libs of a file', () => {
     ],
     ['get names that patches can use', { existing: {}, file: [[' it\'s "', lib(1)]], added: { its: lib(1) }, uses: {} }],
   ])('%s', (_, { existing, file, added, uses }) => {
-    const { patches, libs } = createLibraries(existing)
+    const libraries = createLibraries(existing)
+    const { libs } = libraries
     const content = createFile(file, Object.fromEntries(Object.keys(uses).map((name) => [name, use(name)])))
-    const result = addImport(content, patches, libs)
+    const result = addImport(content, libraries)
     expect(getContents(libs)).toEqual({ ...existing, ...added })
     expect(new Set(result.libs.map(({ name }) => name))).toEqual(new Set(Object.keys(added)))
     // Exact, though names of patches that only differ in case get a number.
@@ -105,20 +110,21 @@ describe('the libs of a file', () => {
     expect(used).toEqual(content.patches.map(({ code }) => compile(code, codes).patch?.bytes))
 
     const before = libs.list()
-    expect(addImport(content, patches, libs).libs).toEqual([])
+    expect(addImport(content, libraries).libs).toEqual([])
     expect(libs.list()).toEqual(before)
   })
 
   test('are not found with another case, as before', () => {
-    const { patches, libs } = createLibraries({ A: lib(0) })
-    const result = addImport(createFile([['A', lib(1)]], { p: use('a') }), patches, libs)
+    const libraries = createLibraries({ A: lib(0) })
+    const result = addImport(createFile([['A', lib(1)]], { p: use('a') }), libraries)
     expect(result.patches[0]!.code).toBe(use('a'))
   })
 
   test('do not change the patches that are there', () => {
-    const { patches, libs } = createLibraries({ A: lib(0) })
+    const libraries = createLibraries({ A: lib(0) })
+    const { patches } = libraries
     const existing = patches.create('p', { code: use('A'), params: new Map() })
-    const [imported] = addImport(createFile([['A', lib(1)]], { p: use('A') }), patches, libs).patches
+    const [imported] = addImport(createFile([['A', lib(1)]], { p: use('A') }), libraries).patches
     expect(patches.get(existing.id)).toBe(existing)
     expect(imported).toMatchObject({ name: 'p 2', code: use('A 2') })
   })
@@ -169,9 +175,10 @@ describe('the libs of a file that use each other', () => {
   ])('%s', (_, { existing, file, added, uses }) => {
     // In whatever order they are in the file.
     for (const fileLibs of [file, file.toReversed()]) {
-      const { patches, libs } = createLibraries(existing)
+      const libraries = createLibraries(existing)
+      const { libs } = libraries
       const content = createFile(fileLibs, { p: use('A') })
-      const [imported] = addImport(content, patches, libs).patches
+      const [imported] = addImport(content, libraries).patches
       expect(getContents(libs)).toEqual({ ...existing, ...added })
       expect(imported!.code).toBe(use(uses))
 
@@ -180,24 +187,25 @@ describe('the libs of a file that use each other', () => {
       expect(patch!.bytes).toEqual(compile(use('A'), new Map(file), { standardLibs }).patch!.bytes)
 
       const before = libs.list()
-      expect(addImport(content, patches, libs).libs).toEqual([])
+      expect(addImport(content, libraries).libs).toEqual([])
       expect(libs.list()).toEqual(before)
     }
   })
 
   test('can be in a circle, which is an error as before', () => {
-    const { patches, libs } = createLibraries()
+    const libraries = createLibraries()
+    const { libs } = libraries
     const content = createFile([['A', nested('B')], ['B', nested('A')], ['C', nested('C')]])
-    addImport(content, patches, libs)
+    addImport(content, libraries)
     expect(getContents(libs)).toEqual({ A: nested('B'), B: nested('A'), C: nested('C') })
-    expect(addImport(content, patches, libs).libs).toEqual([])
+    expect(addImport(content, libraries).libs).toEqual([])
   })
 
   test('add no copies from a circle whose names are taken', () => {
-    const { patches, libs } = createLibraries({ A: lib(0), B: lib(0), C: lib(0) })
+    const libraries = createLibraries({ A: lib(0), B: lib(0), C: lib(0) })
     const content = createFile([['A', nested('B')], ['B', nested('A')], ['C', nested('C')]])
-    expect(addImport(content, patches, libs).libs.map(({ name }) => name).sort()).toEqual(['A 2', 'B 2', 'C 2'])
-    expect(addImport(content, patches, libs).libs).toEqual([])
+    expect(addImport(content, libraries).libs.map(({ name }) => name).sort()).toEqual(['A 2', 'B 2', 'C 2'])
+    expect(addImport(content, libraries).libs).toEqual([])
   })
 })
 
@@ -217,7 +225,7 @@ test('everything comes back in an empty library', () => {
   for (const code of codes) patches.create('Test', { code, params: new Map([['hz', 700]]) })
 
   const target = createLibraries()
-  addImport(importFile(exportAll(patches.list(), libs.list(), new Date())), target.patches, target.libs)
+  addImport(importFile(exportAll(patches.list(), [], libs.list(), new Date())), target)
   expect(target.libs.list().map(({ name }) => name)).toEqual(['Mine', 'mine too', 'Nested', 'std_osc 2'])
   expect(target.patches.list().map(({ name, params }) => ({ name, params }))).toEqual(patches.list().map(({ name, params }) => ({ name, params })))
   target.patches.list().forEach(({ code }, i) => {
@@ -228,11 +236,13 @@ test('everything comes back in an empty library', () => {
 })
 
 describe('the message', () => {
-  const create = (patchCount: number, libs: Array<[originalName: string, name: string]>) => {
+  type Names = Array<[originalName: string, name: string]>
+  const create = (patchCount: number, libs: Names, machines: Names = []) => {
     const { patches } = createLibraries()
     const code = { code: '', params: new Map() }
     return {
       patches: Array.from({ length: patchCount }, () => patches.create('Bass', code)),
+      machines: machines.map(([originalName, name]) => ({ originalName, name })),
       libs: libs.map(([originalName, name]) => ({ originalName, name })),
     }
   }
@@ -243,6 +253,11 @@ describe('the message', () => {
     [create(1, [['A', 'A']]), 'Imported "Bass" and 1 lib'],
     [create(0, [['A', 'A'], ['B', 'B']]), 'Imported 2 libs'],
     [create(0, []), 'Nothing new to import'],
+    [create(1, [], [['M', 'M']]), 'Imported "Bass" and 1 machine'],
+    [
+      create(1, [['A', 'A 2']], [['M', 'M 2'], ['N', 'N']]),
+      'Imported "Bass", 2 machines and 1 lib. Machines with a new name: "M" as "M 2". Libs with a new name: "A" as "A 2"',
+    ],
     [create(2, [['A', 'A 2'], ['B', 'B'], ['C', 'C 2']]), 'Imported 2 patches and 3 libs. Libs with a new name: "A" as "A 2", "C" as "C 2"'],
     [
       create(2, ['A', 'B', 'C', 'D', 'E'].map((name) => [name, `${name} 2`])),
@@ -255,6 +270,7 @@ describe('the message', () => {
   test('says what went wrong', () => {
     const file = { ...createFile([]), skippedPatches: 1, skippedLibs: 2 }
     expect(describeSkipped(file, 'a.json')).toBe('1 patch and 2 libs in "a.json" could not be read')
+    expect(describeSkipped({ ...file, skippedMachines: 3 }, 'a.json')).toBe('1 patch, 3 machines and 2 libs in "a.json" could not be read')
     expect(describeSkipped({ ...file, skippedLibs: 0 }, 'a.json')).toBe('1 patch in "a.json" could not be read')
     expect(describeSkipped(createFile([]), 'a.json')).toBeNull()
     expect(describeImport(create(0, []), ['This is wrong'])).toBe('This is wrong')

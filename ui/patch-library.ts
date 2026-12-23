@@ -114,9 +114,14 @@ export class PatchLibrary {
     return (isStandard ? this.standard : this.list()).find((patch) => patch.name === name)
   }
 
-  /** The code of each by its name. One that the user had before there was a standard one with the same name counts instead of that. */
+  /** Those that code can use by their names. One that the user had before there was a standard one with the same name counts instead of that. */
+  listUsable(): SavedPatch[] {
+    return [...new Map([...this.standard, ...this.list()].map((patch) => [patch.name, patch])).values()]
+  }
+
+  /** The code of each of these by its name. */
   getCode(): Map<string, string> {
-    return new Map([...this.standard, ...this.list()].map(({ name, code }) => [name, code]))
+    return new Map(this.listUsable().map(({ name, code }) => [name, code]))
   }
 
   /** The patch that comes after this one in the list, or the one before if it is the last. It need not be in the list any more. */

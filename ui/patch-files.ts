@@ -8,7 +8,7 @@ export interface PatchFile {
   text: string
 }
 
-/** A patch from a file. The library gives it a free name. */
+/** A patch or a machine from a file. The library gives it a free name. */
 export type ImportedPatch = Omit<SavedPatch, 'id'>
 
 export interface ImportedLib {
@@ -16,17 +16,24 @@ export interface ImportedLib {
   code: string
 }
 
-export interface Import {
+/** The user's own machines and libs that go along with patches. */
+export interface FileSources {
+  machines: readonly ImportedPatch[]
+  libs: readonly ImportedLib[]
+}
+
+export interface Import extends FileSources {
   patches: ImportedPatch[]
-  libs: ImportedLib[]
   /** How many more of each the file has that make no sense. */
   skippedPatches: number
+  skippedMachines: number
   skippedLibs: number
 }
 
 /** The entries of a file with everything, before they are checked. */
 interface Backup {
   patches: unknown[]
+  machines: unknown[]
   libs: unknown[]
 }
 
@@ -35,7 +42,7 @@ const headerPattern = /^[ \t]*\/\/[ \t]*param values:?[ \t]*$/i
 /** A number, a choice in quotes, or a list of numbers in brackets, as the language writes them. The amounts of a matrix stand in braces. The name of a param of a machine has those of the instances in front, as in "kick.decay". */
 const valuePattern = /^\s*\/\/\s*([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)\s*[=:]\s*(?:'([^']*)'|"([^"]*)"|\[([^\]]*)\]|\{([^}]*)\}|([^\s'";[\]{}]+))\s*;?\s*$/
 
-/** Marks the file with all patches and libs. It is older than the libs, which such a file need not have. */
+/** Marks the file with everything. It is older than the libs and the machines, which such a file need not have. */
 const backupFormat = 'yxz1 patches'
 
 /**
@@ -105,13 +112,15 @@ function parseAmounts(text: string): MatrixValue | null {
   return amounts.every((amount) => amount !== null) ? Object.fromEntries(amounts) : null
 }
 
-/** All patches and libs in one file, which keeps them exactly. */
-function formatBackup(patches: readonly SavedPatch[], libs: readonly SavedPatch[]): string {
+/** All patches, machines and libs in one file, which keeps them exactly. */
+function formatBackup(patches: readonly SavedPatch[], machines: readonly SavedPatch[], libs: readonly SavedPatch[]): string {
+  const listContents = (patches: readonly SavedPatch[]) => patches.map(({ name, code, params }) => ({ name, code, params: Object.fromEntries(params) }))
   const data = {
     format: backupFormat,
     // What wrote the file. Reading it does not depend on this.
     version,
-    patches: patches.map(({ name, code, params }) => ({ name, code, params: Object.fromEntries(params) })),
+    patches: listContents(patches),
+    machines: listContents(machines),
     libs: libs.map(({ name, code }) => ({ name, code })),
   }
   return `${JSON.stringify(data, null, 2)}\n`
@@ -128,22 +137,25 @@ export function exportPatch(patch: SavedPatch): PatchFile {
   return { name: `${replaceChars(patch.name, replacements)}.txt`, text: formatPatchText(patch) }
 }
 
-/** A file for all patches and the user's own libs, named after the day. */
-export function exportAll(patches: readonly SavedPatch[], libs: readonly SavedPatch[], date: Date): PatchFile {
+/** A file for all patches and the user's own machines and libs, named after the day. */
+export function exportAll(patches: readonly SavedPatch[], machines: readonly SavedPatch[], libs: readonly SavedPatch[], date: Date): PatchFile {
   const day = [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((part) => String(part).padStart(2, '0'))
-  return { name: `yxz1 backup ${day.join('-')}.json`, text: formatBackup(patches, libs) }
+  return { name: `yxz1 backup ${day.join('-')}.json`, text: formatBackup(patches, machines, libs) }
 }
 
 /** Reads either kind of file. Throws with a message for the user if it is neither. */
 export function importFile({ name, text }: PatchFile): Import {
   const backup = parseBackup(text)
   if (backup) {
-    const patches = backup.patches.map(parsePatchData).filter((patch) => patch !== null)
-    const libs = backup.libs.map(parsePatchData).filter((lib) => lib !== null)
+    const [patches, machines, libs] = [backup.patches, backup.machines, backup.libs].map((entries) =>
+      entries.map(parsePatchData).filter((entry) => entry !== null),
+    ) as [ImportedPatch[], ImportedPatch[], ImportedPatch[]]
     return {
       patches,
+      machines,
       libs: libs.map(({ name, code }) => ({ name, code })),
       skippedPatches: backup.patches.length - patches.length,
+      skippedMachines: backup.machines.length - machines.length,
       skippedLibs: backup.libs.length - libs.length,
     }
   }
@@ -151,16 +163,16 @@ export function importFile({ name, text }: PatchFile): Import {
   // What takes the place of bytes that are not text.
   if (/[\0\ufffd]/.test(text)) throw new Error(`"${name}" is not a text file`)
   const patchName = replaceChars(name.normalize('NFC').replace(/\.txt$/i, ''), originals)
-  return { patches: [{ name: patchName, ...parsePatchText(text) }], libs: [], skippedPatches: 0, skippedLibs: 0 }
+  return { patches: [{ name: patchName, ...parsePatchText(text) }], machines: [], libs: [], skippedPatches: 0, skippedMachines: 0, skippedLibs: 0 }
 }
 
 /** Null if it is another kind of file. */
 function parseBackup(text: string): Backup | null {
   try {
     const data: unknown = JSON.parse(text)
-    const { format, patches, libs } = data as Record<string, unknown>
+    const { format, patches, machines, libs } = data as Record<string, unknown>
     if (format !== backupFormat || !Array.isArray(patches)) return null
-    return { patches, libs: Array.isArray(libs) ? libs : [] }
+    return { patches, machines: Array.isArray(machines) ? machines : [], libs: Array.isArray(libs) ? libs : [] }
   } catch {
     return null
   }

@@ -64,6 +64,19 @@ export function isMatrixValue(value: ParamValue | undefined): value is MatrixVal
   return typeof value === 'object' && !isList(value)
 }
 
+/** Whether two patches have values for the same params, and the same ones, in whatever order. */
+export function haveSameValues(a: ParamValuesByName, b: ParamValuesByName): boolean {
+  return a.size === b.size && Array.from(a).every(([name, value]) => b.has(name) && isSameValue(value, b.get(name)!))
+}
+
+function isSameValue(a: ParamValue, b: ParamValue): boolean {
+  if (typeof a !== 'object' || typeof b !== 'object') return a === b
+  if (isList(a) !== isList(b)) return false
+  // The items of a list have their positions as keys.
+  const [entries, others] = [Object.entries(a), new Map(Object.entries(b))]
+  return entries.length === others.size && entries.every(([key, amount]) => others.get(key) === amount)
+}
+
 /** What an amount of a matrix is saved under, by its position in the `items`. */
 function getAmountKey({ rows, columns }: MatrixParam, position: number): string {
   return `${rows[Math.floor(position / columns.length)]} ${columns[position % columns.length]}`

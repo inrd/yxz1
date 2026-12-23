@@ -237,9 +237,11 @@ The patches, [machines](#machines) and [libs](#libs) are only in this browser, o
 
   Your own [machines](#machines) are not in the file yet, and a message says so if the patch uses some. It then only works where they are. It is also without your own libs then, because the machines could need the same ones.
 
-- Export all saves all patches and all of your own libs in a single file, as a backup. Your own [machines](#machines) are not in it yet. To back one up, move it to the patches for the export, and back afterwards. The [standard libs](libs.md) are not in it, because they are always there. The file also says which [version](#version) wrote it.
+- Export all saves all patches and all of your own machines and libs in a single file, as a backup. The standard [machines](#machines) and [libs](libs.md) are not in it, because they are always there. The file also says which [version](#version) wrote it.
 
-Import takes both kinds, also several files at once, and adds what they contain. It never replaces a patch or a lib. If you already have a lib with the same name and the same code, that one is used. If the code is different, the imported lib gets a number after its name, and the patches and other libs from the same file use it under the new name.
+Import takes both kinds, also several files at once, and adds what they contain. It never replaces anything. If you already have a lib with the same name and the same code, that one is used. If the code is different, the imported lib gets a number after its name, and all that uses it in the same file does so under the new name.
+
+The same goes for machines, but the values of their params have to be the same too. If you only turned a knob in your machine since the export, the import therefore adds a second one with the same code.
 
 The comments with the values can be edited, and lines among them that make no sense are ignored. They have to be the last lines of the text file to be taken out of the code again.
 

@@ -27,11 +27,20 @@ function findUses(code: string, creator: string): SourceUse[] {
   })
 }
 
-/** Lets a patch or a lib use libs by other names, which stand by the old ones. All else in the code stays as it is. */
+/** Lets code use libs by other names, which stand by the old ones. All else in the code stays as it is. */
 export function renameLibUses(code: string, newNames: ReadonlyMap<string, string>): string {
+  return renameUses(code, findLibUses(code), newNames)
+}
+
+/** The same for machines. */
+export function renameMachineUses(code: string, newNames: ReadonlyMap<string, string>): string {
+  return renameUses(code, findMachineUses(code), newNames)
+}
+
+function renameUses(code: string, uses: readonly SourceUse[], newNames: ReadonlyMap<string, string>): string {
   let renamed = ''
   let end = 0
-  for (const { name, span } of findLibUses(code)) {
+  for (const { name, span } of uses) {
     renamed += code.slice(end, span.start) + (newNames.get(name) ?? name)
     end = span.end
   }
@@ -41,20 +50,20 @@ export function renameLibUses(code: string, newNames: ReadonlyMap<string, string
 /**
  * Puts each lib behind those that it uses, and leaves the others in their order. Starts with some of
  * the libs, or with all, and leaves out those that none of these need. In a circle, which is an error in
- * all of its libs, one of them comes before what it uses.
+ * all of its libs, one of them comes before what it uses. With `findMachineUses`, it does the same for machines.
  */
-export function sortByUse<Lib extends { name: string; code: string }>(libs: readonly Lib[], start = libs): Lib[] {
-  const libsByName = new Map(libs.map((lib) => [lib.name, lib]))
-  const visited = new Set<Lib>()
-  const sorted: Lib[] = []
-  function visit(lib: Lib): void {
-    if (visited.has(lib)) return
-    visited.add(lib)
-    for (const { name } of findLibUses(lib.code)) {
-      const used = libsByName.get(name)
+export function sortByUse<Source extends { name: string; code: string }>(sources: readonly Source[], start = sources, findUses = findLibUses): Source[] {
+  const sourcesByName = new Map(sources.map((source) => [source.name, source]))
+  const visited = new Set<Source>()
+  const sorted: Source[] = []
+  function visit(source: Source): void {
+    if (visited.has(source)) return
+    visited.add(source)
+    for (const { name } of findUses(source.code)) {
+      const used = sourcesByName.get(name)
       if (used) visit(used)
     }
-    sorted.push(lib)
+    sorted.push(source)
   }
   start.forEach(visit)
   return sorted

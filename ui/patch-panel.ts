@@ -185,14 +185,15 @@ export function setUpPatchPanel(
   }
 
   async function importFiles(files: readonly File[]): Promise<void> {
-    const added: Added = { patches: [], libs: [] }
+    const added: Added = { patches: [], machines: [], libs: [] }
     const problems: string[] = []
     for (const file of files) {
       try {
         const content = importFile({ name: file.name, text: await file.text() })
-        const { patches: addedPatches, libs: addedLibs } = addImport(content, patches, libs)
-        added.patches.push(...addedPatches)
-        added.libs.push(...addedLibs)
+        const addedByFile = addImport(content, { patches, machines, libs })
+        added.patches.push(...addedByFile.patches)
+        added.machines.push(...addedByFile.machines)
+        added.libs.push(...addedByFile.libs)
         const skipped = describeSkipped(content, file.name)
         if (skipped) problems.push(skipped)
       } catch (error) {
@@ -200,6 +201,7 @@ export function setUpPatchPanel(
       }
     }
     if (added.libs.length > 0) onChange(libs)
+    if (added.machines.length > 0) onChange(machines)
     // Only a single one is surely meant to be played.
     const [first] = added.patches
     if (first && added.patches.length === 1) onOpen(patches, first.id)
@@ -217,8 +219,7 @@ export function setUpPatchPanel(
     if (files.length > 0) importFiles(files).catch((error) => patchPage.list.showMessage(String(error)))
   })
   exportAllButton.addEventListener('click', () => {
-    downloadFile(exportAll(patches.list(), libs.list(), new Date()), 'application/json')
-    if (machines.list().length > 0) patchPage.list.showMessage('Exported all patches and libs. Machines are not in the file yet')
+    downloadFile(exportAll(patches.list(), machines.list(), libs.list(), new Date()), 'application/json')
   })
 
   panel.addEventListener('keydown', ({ key }) => {
