@@ -221,6 +221,7 @@ describe('gives the same patch', () => {
   test.each([
     ['std_filters', 'out[0] = lib.lpf1(in[0], 300) + lib.hpf1(in[1], 900) + lib.allpass(in[0], 90) + lib.dcBlocker(in[1]);'],
     ['std_osc', 'const wave = createTable([0, 1, 0, -1]); out[0] = lib.phasor(3) + lib.sine(440) + lib.table(wave, 100);'],
+    ['std_scales', "const name = createParam({ choices: ['major', 'blues'] }); const scale = lib.SCALES[name]; out[0] = lib.quantize(in[0] * 30, { root: 2, scale }) + lib.stepToNote(in[1] * 20, { scale });"],
   ])('with calls of %s', (name, calls) => {
     inlineSame(`const lib = useLib('Own'); ${calls}`, { Own: standardLibs.get(name)! })
   })

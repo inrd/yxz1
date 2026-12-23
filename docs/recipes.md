@@ -738,6 +738,38 @@ out[0] = tanh(y * drive) * env * 0.3;
 - `drive` is the level at which the sound goes into [`tanh`](reference.md#tanh). Higher values make it rougher, and also flatten the resonance.
 - If you raise the maximum of `cutoff`, seven times that still has to stay below half the [sample rate](reference.md#samplerate).
 
+### Random melody
+
+<!-- search: scale, key, notes, noise, generative, quantize, sample and hold, arpeggio -->
+
+Random notes that stay in a scale:
+
+```c
+const { SCALES, stepToNote } = useLib('std_scales');
+const { phasor, sine } = useLib('std_osc');
+const rate = createParam(1, 12, 5);
+const root = createParam(36, 72, 57, { step: 1 });
+const range = createParam(1, 21, 10, { step: 1 });
+const name = createParam({ choices: ['minorPentatonic', 'major', 'minor', 'dorian', 'hiraJoshi', 'wholeTone'] });
+
+const time = phasor(rate);
+const timer = createTimer();
+timer.restart(time < 0.5);
+
+const random = createZbuf();
+if (timer.read() == 0) random.write(noise() * 0.5 + 0.5);
+
+const note = stepToNote(random.read() * range, { root, scale: SCALES[name] });
+const env = segments(time, 0, 0.03, 1, 0.97, curve(0, 4));
+out[0] = sine(noteToHz(note)) * env * 0.3;
+```
+
+- The [clock](#clock) takes a new number from [`noise`](reference.md#noise) at the start of each note and holds it, as in [sample and hold](#sample-and-hold). [`stepToNote`](libs.md#steptonote) turns it into a note.
+- `range` is how many different notes there are, counted along the scale from `root` upwards.
+- The number is held instead of the note, so the knobs also change the note that is playing.
+- [`SCALES`](libs.md#scales) has more scales to add to the menu. For one of your own, write a list such as `[0, 3, 7, 10]` instead of `SCALES[name]`.
+- To keep the notes of a melody that you already have in a scale, use [`quantize`](libs.md#quantize), for example around `pitches.read(step)` in the [sequencer with sliders](#sequencer-with-sliders).
+
 ## Triggers
 
 ### Clock

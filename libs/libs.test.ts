@@ -92,3 +92,76 @@ describe('osc', () => {
     expect([...play(`${wave} out[0] = osc.table(wave, 6000);`, 8)]).toEqual([0, 0.5, 1, 0.5, 0, -0.5, -1, -0.5])
   })
 })
+
+describe('scales', () => {
+  const lib = "const scales = useLib('std_scales');"
+  const { SCALES } = readScales()
+  const names = Object.keys(SCALES)
+  const ownScale = [0, 3, 5, 7, 10]
+
+  /** The scales as written in the lib, without what they are filled up with. */
+  function readScales() {
+    const [, text] = /export const SCALES = (\{[^}]*\});/.exec(standardLibs.get('std_scales')!)!
+    const filled = Object.entries(new Function(`return ${text}`)() as Record<string, number[]>)
+    return { filled, SCALES: Object.fromEntries(filled.map(([name, notes]) => [name, notes.filter((note) => note < 12)])) }
+  }
+
+  /** The nearest note of a scale, the lower of two, found among those of many octaves. */
+  function findNearest(note: number, root: number, scale: readonly number[]): number {
+    const notes = Array.from({ length: 21 }, (_, i) => scale.map((step) => root + step + (i - 10) * 12)).flat()
+    return notes.reduce((best, other) => (Math.abs(other - note) < Math.abs(best - note) ? other : best))
+  }
+
+  // From -30 to 100 in quarters, which are exact in f32.
+  const notes = Float32Array.from({ length: 521 }, (_, i) => i / 4 - 30)
+  const roots = Array.from({ length: 12 }, (_, i) => i)
+
+  test('start with the root, go up and have the same length', () => {
+    for (const [name, filled] of readScales().filled) {
+      expect([name, filled.length, filled[0]]).toEqual([name, 12, 0])
+      const scale = SCALES[name]!
+      expect(filled).toEqual([...scale, ...Array(12 - scale.length).fill(12)])
+      expect(scale).toEqual([...new Set(scale)].sort((a, b) => a - b))
+    }
+  })
+
+  test.each(names)('quantize moves to the nearest note of %s, for every root', (name) => {
+    for (const root of roots) {
+      const result = run(`${lib} out[0] = scales.quantize(in[0], { root: ${root}, scale: scales.SCALES.${name} });`, notes)
+      expect([...result]).toEqual(Array.from(notes, (note) => findNearest(note, root, SCALES[name]!)))
+    }
+  })
+
+  test('quantize starts at C without a root, and takes a scale of the patch', () => {
+    const result = run(`${lib} out[0] = scales.quantize(in[0], { scale: [${ownScale}] });`, notes)
+    expect([...result]).toEqual(Array.from(notes, (note) => findNearest(note, 0, ownScale)))
+  })
+
+  test('quantize gives the same for a root in another octave', () => {
+    const difference = [-10, 62].map((root) => run(`${lib} const scale = scales.SCALES.major;
+      out[0] = scales.quantize(in[0], { root: ${root}, scale }) - scales.quantize(in[0], { root: 2, scale });`, notes))
+    for (const values of difference) expect(values.every((value) => value === 0)).toBe(true)
+  })
+
+  test('stepToNote counts along the scale in both directions', () => {
+    const findNote = (step: number, root: number, scale: readonly number[]) => {
+      const octave = Math.floor(Math.floor(step) / scale.length)
+      return root + octave * 12 + scale[Math.floor(step) - octave * scale.length]!
+    }
+    for (const name of names) {
+      const result = run(`${lib} out[0] = scales.stepToNote(in[0], { root: 57, scale: scales.SCALES.${name} });`, notes)
+      expect([...result]).toEqual(Array.from(notes, (step) => findNote(step, 57, SCALES[name]!)))
+    }
+    const own = run(`${lib} out[0] = scales.stepToNote(in[0], { scale: [${ownScale}] });`, notes)
+    expect([...own]).toEqual(Array.from(notes, (step) => findNote(step, 0, ownScale)))
+  })
+
+  test('a menu picks one of all the scales', () => {
+    names.forEach((name) => {
+      const choices = names.map((choice) => `'${choice}'`).join(', ')
+      const call = (scale: string) => `scales.quantize(in[0], { root: 5, scale: ${scale} }) + 1000 * scales.stepToNote(in[0], { scale: ${scale} })`
+      const menu = `const name = createParam({ choices: [${choices}], default: '${name}' });`
+      expect(run(`${lib} ${menu} out[0] = ${call('scales.SCALES[name]')};`, notes)).toEqual(run(`${lib} out[0] = ${call(`scales.SCALES.${name}`)};`, notes))
+    })
+  })
+})

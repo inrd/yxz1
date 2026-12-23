@@ -140,3 +140,78 @@ out[0] = osc.table(wave, 110) * 0.3;
 - `wave` is a [table](reference.md#createtable) of any length, or one [set by sliders](reference.md#createparamtable). It starts with the first item.
 - Between two items it gives a value on a straight line, also from the last to the first one, unless the `ends` of the table are `'clamp'`.
 - Waves with many harmonics have aliasing, which is heard at high frequencies.
+
+## `std_scales`
+
+<!-- search: standard library, music, key, mode, notes, melody, chord -->
+
+Musical scales, for melodies from noise, an LFO or a knob. The results are note numbers, for [`noteToHz`](reference.md#notetohz).
+
+### `quantize`
+
+<!-- search: quantizer, scale, key, tune, snap, round, conform, melody -->
+
+`quantize(note, { root, scale })`
+
+Moves a note to the nearest one of a scale.
+
+```c
+// A slow sweep up and down two octaves of A minor.
+const scales = useLib('std_scales');
+const osc = useLib('std_osc');
+const note = scales.quantize(69 + 12 * osc.sine(0.1), { root: 9, scale: scales.SCALES.minor });
+out[0] = osc.sine(noteToHz(note)) * 0.2;
+```
+
+- `root` is the note on which the scale starts. 0 is C, 2 is D and 9 is A, and any other note of the same name gives the same result. If it is left out, it is 0.
+- `scale` is one of [`SCALES`](#scales), or a list of your own.
+- Halfway between two notes of the scale, it takes the lower one. In C major, 61 becomes 60.
+- Fractions are not kept, so the result is always a note of the scale. For detuning, add it to the result.
+
+### `stepToNote`
+
+<!-- search: degree, scale, melody, sequence, arpeggio, chord, interval -->
+
+`stepToNote(step, { root, scale })`
+
+Counts the notes of a scale up from the root.
+
+```c
+// Goes up two octaves of D minor pentatonic, again and again.
+const scales = useLib('std_scales');
+const osc = useLib('std_osc');
+const step = osc.phasor(0.5) * 10;
+const note = scales.stepToNote(step, { root: 50, scale: scales.SCALES.minorPentatonic });
+out[0] = osc.sine(noteToHz(note)) * 0.2;
+```
+
+- Step 0 is the root itself. In a major scale, which has seven notes, step 7 is the root an octave higher, and step -1 is the note right below the root.
+- `root` is a note number here, so 48 starts an octave lower than 60. If it is left out, it is 0, which is far below what can be heard.
+- `scale` is one of [`SCALES`](#scales), or a list of your own.
+- Fractions round down, so each step gets an equal share of a random or a sweeping `step`. With [`quantize`](#quantize), notes next to a wide gap get more.
+- Steps 0, 2 and 4 of a scale with seven notes are a chord. Added to another step, they give the chord on that one.
+
+### `SCALES`
+
+<!-- search: major, minor, chromatic, harmonic, mode, dorian, phrygian, lydian, mixolydian, locrian, pentatonic, blues, whole tone, hexatonic, kung, hira-joshi, ritsu, raga, mela, maqam, hijaz, gnossiennes -->
+
+`SCALES.major`
+
+An object with the notes of each scale.
+
+```c
+// Picks the scale with a menu, and the note with a knob.
+const scales = useLib('std_scales');
+const osc = useLib('std_osc');
+const name = createParam({ choices: ['major', 'minor', 'blues', 'hiraJoshi'] });
+const step = createParam(0, 14, 0, { step: 1 });
+const note = scales.stepToNote(step, { root: 60, scale: scales.SCALES[name] });
+out[0] = osc.sine(noteToHz(note)) * 0.2;
+```
+
+- The usual ones: `chromatic`, `major`, `minor`, `harmonicMajor` and `harmonicMinor`.
+- The other modes: `dorian`, `phrygian`, `lydian`, `mixolydian` and `locrian`.
+- With fewer notes: `majorPentatonic`, `minorPentatonic`, `blues` and `wholeTone`.
+- Less common ones: `pyramidHexatonic`, `kung`, `hiraJoshi`, `ritsu`, `melaCitrambari`, `ragaBilwadala`, `maqamHijaz` and `gnossiennes`.
+- A scale of your own is a list with the semitones of its notes above the root, going up from 0 and below 12, as in `[0, 3, 5, 7, 10]`. `[0, 4, 7]` only leaves the notes of a major chord.
+- To [pick](language.md#picking-objects-and-lists) between scales of your own while the patch plays, fill the shorter ones up with 12, so that all have the same length. Those in `SCALES` are filled up to 12 items in this way.
