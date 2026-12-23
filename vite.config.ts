@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { defineConfig } from 'vite'
 import { markdown } from './scripts/markdown.ts'
 
-// SharedArrayBuffer is only available on cross-origin isolated pages.
+// SharedArrayBuffer is only available on cross-origin isolated pages. public/.htaccess has the same headers.
 const headers = {
   'Cross-Origin-Opener-Policy': 'same-origin',
   'Cross-Origin-Embedder-Policy': 'require-corp',
@@ -21,6 +21,8 @@ export default defineConfig(({ command, isPreview }) => {
   // The dev server follows the files, so a commit from when it started would soon be wrong.
   if (!isPreview) process.env.VITE_COMMIT = command === 'build' ? readCommit() : 'development'
   return {
+    // Relative, so that the build works in any folder of a server.
+    base: './',
     plugins: [markdown()],
     server: { headers },
     preview: { headers },

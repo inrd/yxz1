@@ -111,7 +111,7 @@ Below your own libs stand the [standard ones](libs.md). They can be opened like 
 
 <!-- search: import, export, backup, download -->
 
-The patches and [libs](#libs) are only in this browser, on this device, and are lost if its data for this page is deleted. Export them to keep them elsewhere:
+The patches and [libs](#libs) are only in this browser, on this device, and are lost if its data for this page is deleted. They also stay behind if the app moves to another domain. Export them to keep them elsewhere:
 
 - Export in the menu of a patch saves it as a text file. The values of its params follow the code as comments, those of sliders in brackets and those of a [matrix](#matrices) in braces with their names, so the file is a valid patch as it is:
 

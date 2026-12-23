@@ -16,3 +16,21 @@ bun run dev
 ```
 
 `bun run test`, `bun run typecheck` and `bun run build` run the tests, the type check and the production build.
+
+## Hosting
+
+`bun run build` writes the app to `dist/`. These are static files that work in any folder of a server, as long as it uses HTTPS and sends these headers with them:
+
+```
+Cross-Origin-Opener-Policy: same-origin
+Cross-Origin-Embedder-Policy: require-corp
+```
+
+Without them, the browser does not provide the `SharedArrayBuffer` that the app needs for its audio. The app then says so, and everything but the audio works. `crossOriginIsolated` is `true` in the console of the browser when the headers arrive.
+
+For Apache, the build contains a `.htaccess` with these headers, which needs `mod_headers` and an `AllowOverride` that includes `FileInfo`. Hidden files are easily missed when copying, so check that it is on the server. It also sets how long browsers keep the files, which is worth doing on other servers too:
+
+- `index.html`: `Cache-Control: no-cache`, so that a new version shows at once.
+- `assets/`: `Cache-Control: public, max-age=31536000, immutable`, because the names of these files change with their content.
+
+Browsers keep the saved patches for each domain. Before the app moves to another one, export them there with "Export all", and import them at the new address.

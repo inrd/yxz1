@@ -30,6 +30,7 @@ Chromium is the primary target.
 - `libs/`: the standard libs, which every patch can use, written in the language itself. They only grow: patches always follow their libs, so a function that is there keeps its name and arguments, and does not change how it sounds. `docs/libs.md` describes them.
 - `engine/`: AudioWorklet processor, module host, routing, ring buffers. The hand-written patches in `engine/patches/` are for tests only.
 - `ui/`: editor, scopes, sample library, patch manager.
+- `public/`: files that the build copies as they are.
 - `docs/`: the documentation, which the app shows in a panel. See [Docs](#docs) for what belongs to which page. The plugin in `scripts/markdown.ts` renders it at build time. The same plugin collects the data of the index of names, which the editor uses too, for its suggestions and on hover: the first sentence of an entry is its description there, so it has to be short, and further search words stand below a heading in a comment, `<!-- search: ... -->`.
 
 `compiler/`, `engine/` and `libs/` must not depend on `ui/`. The compiler only knows the libs that are passed to it, so apart from its tests, it does not depend on `libs/` either.
@@ -103,5 +104,7 @@ Each patch has its own number of input and output channels, either of which can 
 Cross-Origin-Opener-Policy: same-origin
 Cross-Origin-Embedder-Policy: require-corp
 ```
+
+`vite.config.ts` sets them for the dev server and the preview, and `public/.htaccess`, which the build copies into `dist/`, for Apache. The app has to work in any folder of any server, so all paths are relative, and no tracked file names an address where it runs. Without the headers, the app says why it has no audio.
 
 Bundle or self-host every asset: no CDN scripts or fonts. `crossOriginIsolated` is `true` in the console when the headers work.
