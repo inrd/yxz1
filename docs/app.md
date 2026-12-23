@@ -82,7 +82,7 @@ The arpeggio is a little machine that plays melodies by itself. It has no freque
 
 - Randomize generates both another sound and another pattern, with other chords, notes and rests in another scale, and fades over to them.
 - The browser remembers the last result, so the arpeggio is still the same one when you choose it after reloading the page. The results before it do not come back.
-- It has no echo or reverb, so any that you hear comes from your patch.
+- It has no echo or reverb, so any that you hear comes from your patch. A [recipe](recipes.md#arpeggio) has the same arpeggio as a patch to change, with an echo.
 - It plays on while you change the patch, and starts from its beginning when you choose it again, so that two versions of a patch can be compared with the same melody.
 
 ## Saved patches

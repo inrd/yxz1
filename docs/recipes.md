@@ -770,6 +770,111 @@ out[0] = sine(noteToHz(note)) * env * 0.3;
 - [`SCALES`](libs.md#scales) has more scales to add to the menu. For one of your own, write a list such as `[0, 3, 7, 10]` instead of `SCALES[name]`.
 - To keep the notes of a melody that you already have in a scale, use [`quantize`](libs.md#quantize), for example around `pitches.read(step)` in the [sequencer with sliders](#sequencer-with-sliders).
 
+### Arpeggio
+
+<!-- search: melody, chords, chord progression, synth, sequencer, generative, test source, machine, echo, dotted, tempo, delay, polyblep, FM -->
+
+Four chords, one note after the other, with an echo in time:
+
+```c
+const { SCALES, stepToNote } = useLib('std_scales');
+
+const bpm = createParam(60, 160, 108, { step: 1 });
+const root = createParam(36, 60, 48, { step: 1 });
+const scale = createParam({ choices: ['major', 'minor', 'dorian', 'lydian', 'harmonicMinor', 'minorPentatonic', 'hiraJoshi'] });
+const direction = createParam({ choices: ['up', 'down', 'upDown'], default: 'upDown' });
+const size = createParam(2, 6, 4, { step: 1 });
+const chords = createParamTable(4, 0, 6, [0, 5, 3, 4], { step: 1 });
+const accents = createParamTable(16, 0, 1, [1, 0.6, 0.8, 0, 0.9, 0.6, 0, 0.7, 1, 0.6, 0.8, 0.5, 0, 0.7, 0.9, 0.6]);
+const wave = createParam({ choices: ['saw', 'pulse', 'fm'] });
+const brightness = createParam(1, 12, 3, { mid: 4 });
+const resonance = createParam(0.7, 6, 1.5, { mid: 2 });
+const decayMs = createParam(50, 1500, 300, { mid: 300 });
+const echoSteps = createParam(1, 8, 3, { step: 1 });
+const feedback = createParam(0, 0.9, 0.5);
+const echoLevel = createParam(0, 1, 0.5);
+
+fn phasor(hz) {
+  const state = createZbuf();
+  state.write(fract(state.read() + hzToPhase(hz)));
+  return state.read();
+}
+
+// Rounds the jump of a saw, which would have aliasing.
+fn saw(phase, hz) {
+  const d = hzToPhase(hz);
+  const a = min(phase / d, 1) - 1;
+  const b = max((phase - 1) / d, -1) + 1;
+  return 2 * phase - 1 + a * a - b * b;
+}
+
+fn oscillator(hz, env) {
+  const phase = phasor(hz);
+  if (wave == 'saw') return saw(phase, hz);
+  if (wave == 'pulse') return saw(phase, hz) - saw(fract(phase + 0.3), hz);
+  return sin(2 * pi * phase + 1.5 * env * sin(4 * pi * phase));
+}
+
+fn lowpass(x, hz, q) {
+  const a = createZbuf();
+  const b = createZbuf();
+  const w = hzToRadians(min(hz, samplerate * 0.4)) / 2;
+  const g = sin(w) / cos(w);
+  const band = (a.read() + g * (x - b.read())) / (1 + g * (g + 1 / q));
+  const low = b.read() + g * band;
+  a.write(2 * band - a.read());
+  b.write(2 * low - b.read());
+  return low;
+}
+
+// Which note of the chord a step plays, counted from the lowest.
+fn pickNote(step) {
+  if (direction == 'up') return wrap(step, 0, size);
+  if (direction == 'down') return size - 1 - wrap(step, 0, size);
+  return size - 1 - abs(wrap(step, 0, 2 * size - 2) - (size - 1));
+}
+
+const stepHz = bpm / 60 * 4;
+const time = createZbuf();
+time.write(wrap(time.read() + hzToPhase(stepHz), 0, chords.length * accents.length));
+const chord = floor(time.read() / accents.length);
+const step = floor(time.read()) - chord * accents.length;
+const timer = createTimer();
+timer.restart(accents.read(step) > 0 && fract(time.read()) < 0.5);
+
+// The last note goes on where there is a rest.
+const pitch = createZbuf(440);
+const level = createZbuf();
+const start = createZbuf();
+const last = createZbuf();
+if (timer.read() == 0) {
+  // Every other note of the scale is a chord.
+  const note = stepToNote(chords.read(chord) + 2 * pickNote(step), { root, scale: SCALES[scale] });
+  pitch.write(noteToHz(note));
+  level.write(accents.read(step));
+  start.write(last.read());
+}
+const env = segments(timer.read(), start.read(), msToSamples(4), level.read(), msToSamples(decayMs), curve(0, 4));
+last.write(env);
+
+const hz = pitch.read();
+const voices = oscillator(hz * 1.003, env) + oscillator(hz / 1.003, env);
+const tone = lowpass(voices * 0.3, hz * (brightness + 4 * env * env), resonance) * env;
+
+// 8 steps at 60 bpm take 2 seconds.
+const echo = createDelay(secToSamples(2));
+const delayed = echo.read(smooth(echoSteps * hzToSamples(stepHz), msToSamples(200)));
+echo.write(tone + delayed * feedback);
+out[0] = tanh(tone + delayed * echoLevel) * 0.5;
+```
+
+- This is the arpeggio of the [test source](app.md#test-source), extended by an echo and with controls instead of the Randomize button. The one in the test source is dry, so that you only hear the effects of your own patch.
+- `echoSteps` is the time of the [echo](#echo), counted in steps, so it stays in time at any `bpm`. With 3, the repeats fall between the beats. The time glides to a new value, which bends the pitch like a tape that changes its speed.
+- `chords` are the notes of the scale on which the four chords start, with 0 for the `root`. A chord is every other note from there, and `size` is how many of them are played.
+- `accents` are the levels of the 16 steps that each chord lasts. A step at 0 is a rest, in which the last note rings out.
+- `brightness` is the cutoff of the [filter](#resonant-filter) as a multiple of the frequency of the note, so high and low notes sound alike. Each note opens the filter a little further.
+- To play it through an effect of your own, put that in the place of the echo.
+
 ## Triggers
 
 ### Clock
