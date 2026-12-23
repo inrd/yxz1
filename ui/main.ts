@@ -11,6 +11,7 @@ import { setUpEditorSettings } from './editor-settings'
 import { initialCode } from './initial-code'
 import { setUpFileDrop } from './file-drop'
 import { FilePlayer } from './file-player'
+import { getStretchRatio, limitStretchRatio, maxStretchedDuration, stretchFile } from './file-stretch'
 import { createFileView } from './file-view'
 import { getFrequency, getFrequencyPosition } from './frequency-scale'
 import { setUpKnob } from './knob'
@@ -34,6 +35,9 @@ import { createVisualizer } from './visualizer'
 
 /** The pause in typing after which the code is compiled, in milliseconds. */
 const compileDelay = 400
+
+/** The pause in turning after which a file is stretched, in milliseconds. */
+const stretchDelay = 150
 
 /** The time between two checks for dropouts, in milliseconds. */
 const dropoutInterval = 500
@@ -59,6 +63,12 @@ const openFileButton = document.querySelector<HTMLButtonElement>('#open-file')!
 const fileInput = document.querySelector<HTMLInputElement>('#file-input')!
 const fileName = document.querySelector<HTMLOutputElement>('#file-name')!
 const fileWaveform = document.querySelector<HTMLElement>('#file-waveform')!
+const stretchControl = document.querySelector<HTMLElement>('#stretch-control')!
+const stretchSlider = document.querySelector<HTMLInputElement>('#stretch')!
+const stretchValue = document.querySelector<HTMLOutputElement>('#stretch-value')!
+const grainControl = document.querySelector<HTMLElement>('#grain-control')!
+const grainSlider = document.querySelector<HTMLInputElement>('#grain')!
+const grainValue = document.querySelector<HTMLOutputElement>('#grain-value')!
 const fileNotice = document.querySelector<HTMLElement>('#file-notice')!
 const sourceSelect = document.querySelector<HTMLSelectElement>('#source')!
 const frequencyControl = document.querySelector<HTMLElement>('#frequency-control')!
@@ -92,6 +102,10 @@ versionLabel.title = describeVersion()
 
 function showError(error: unknown): void {
   errorMessage.textContent = String(error)
+}
+
+function formatPercent(ratio: number): string {
+  return `${Math.round(100 * ratio)}%`
 }
 
 /** Why this page cannot play audio, or null if it can. It depends on how the page is served. */
@@ -158,7 +172,7 @@ async function main(): Promise<void> {
     loadSeed: (name) => loadForTab(`machine.${name}`),
     saveSeed: (name, seed) => saveForTab(`machine.${name}`, seed),
   })
-  const filePlayer = new FilePlayer({ decode: decodeFile })
+  const filePlayer = new FilePlayer({ decode: decodeFile, stretch: stretchFile })
   const fileView = createFileView(fileWaveform)
   const fileMessage = setUpNotice(fileNotice)
   const patchPanel = setUpPatchPanel(patchModule, {
@@ -193,6 +207,7 @@ async function main(): Promise<void> {
   let compileTimer: ReturnType<typeof setTimeout> | undefined
   /** What was wrong with the lib in the editor when it was last checked. */
   let libCheck: CheckedCode = { source: '', diagnostics: [] }
+  let stretchTimer: ReturnType<typeof setTimeout> | undefined
   let dropoutTimer: ReturnType<typeof setInterval> | undefined
 
   function showPatches(): void {
@@ -476,13 +491,51 @@ async function main(): Promise<void> {
     try {
       const audio = await filePlayer.load(file)
       if (!audio) return
-      fileView.show(audio)
-      movePlayhead()
+      stretchControl.hidden = false
+      grainControl.hidden = false
+      showFile(audio)
+      showStretch()
       fileName.value = file.name
       fileName.title = file.name
     } catch (error) {
       fileMessage.show(error instanceof Error ? error.message : String(error))
     }
+  }
+
+  /** Shows the file as it plays, and says so if it is too long for the stretch. */
+  function showFile(audio: AudioBuffer): void {
+    fileView.show(audio)
+    movePlayhead()
+    const { ratio, limited } = getStretch()
+    if (limited === ratio) return
+    const minutes = maxStretchedDuration / 60
+    fileMessage.show(`The stretch of this file ends at ${formatPercent(limited)}, because the result can last ${minutes} minutes at most.`)
+  }
+
+  /** The ratio that the knob has, and what the file allows of it. */
+  function getStretch(): { ratio: number; limited: number; duration: number } {
+    const ratio = getStretchRatio(stretchSlider.valueAsNumber)
+    const duration = filePlayer.originalDuration
+    return { ratio, limited: limitStretchRatio(ratio, duration), duration }
+  }
+
+  function showStretch(): void {
+    const { limited, duration } = getStretch()
+    stretchValue.value = `${formatPercent(limited)}, ${(limited * duration).toFixed(2)} s`
+    grainValue.value = `${grainSlider.value} ms`
+  }
+
+  function stretchLater(): void {
+    showStretch()
+    clearTimeout(stretchTimer)
+    stretchTimer = setTimeout(updateStretch, stretchDelay)
+  }
+
+  function updateStretch(): void {
+    const audio = filePlayer.stretch({ ratio: getStretch().ratio, grain: grainSlider.valueAsNumber / 1000 })
+    if (!audio) return
+    fileMessage.hide()
+    showFile(audio)
   }
 
   function watchDropouts(engine: Engine): void {
@@ -553,9 +606,13 @@ async function main(): Promise<void> {
     control.addEventListener('input', updateTestSource)
   }
 
-  for (const slider of [volumeSlider, frequencySlider, levelSlider]) setUpKnob(slider)
+  for (const control of [stretchSlider, grainSlider]) control.addEventListener('input', stretchLater)
+
+  for (const slider of [volumeSlider, frequencySlider, levelSlider, stretchSlider, grainSlider]) setUpKnob(slider)
   compileWhileTypingBox.checked = load('compileWhileTyping') !== 'false'
   updateVolume()
+  // The browser can have kept the knobs from before a reload.
+  updateStretch()
   // Something to hear at once, and not always the same. A link can bring another source.
   sourceSelect.value = pickMachine()
   const filePage: Page = { tab: fileTab, content: fileControls }

@@ -127,9 +127,12 @@ export class Engine {
     this.testSource.setMachine(patch, params)
   }
 
-  /** Changes what the source "file" plays, in a loop from its beginning, with a crossfade. */
-  setFile(buffer: AudioBuffer | null): void {
-    this.testSource.setFile(buffer)
+  /**
+   * Changes what the source "file" plays, in a loop, with a crossfade. It starts from its beginning, or
+   * with `goesOn` at the same relative place as the one before, for another version of the same file.
+   */
+  setFile(buffer: AudioBuffer | null, goesOn = false): void {
+    this.testSource.setFile(buffer, goesOn)
   }
 
   /** Where the file is in its loop, in seconds. Null if none was set. */

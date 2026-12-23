@@ -76,9 +76,13 @@ export class TestSource {
     this.machine.port.postMessage(message)
   }
 
-  /** Crossfades to a file, which plays in a loop from its beginning, or fades it out. */
-  setFile(buffer: AudioBuffer | null): void {
+  /**
+   * Crossfades to a file, which plays in a loop, or fades it out. It starts from its beginning, or with
+   * `goesOn` at the same relative place as the one before.
+   */
+  setFile(buffer: AudioBuffer | null, goesOn = false): void {
     const { context } = this
+    const place = goesOn && this.file ? this.filePosition! / this.file.duration : 0
     if (this.file) {
       const { player, fade } = this.file
       rampTo(fade.gain, 0, context)
@@ -91,8 +95,10 @@ export class TestSource {
     const fade = new GainNode(context, { gain: 0 })
     player.connect(fade).connect(this.files)
     rampTo(fade.gain, 1, context)
-    player.start()
-    this.file = { player, fade, startTime: context.currentTime, duration: buffer.duration }
+    const { duration } = buffer
+    const offset = place * duration
+    player.start(0, offset)
+    this.file = { player, fade, startTime: context.currentTime - offset, duration }
   }
 
   /** Where the file is in its loop, in seconds. Null without a file. */

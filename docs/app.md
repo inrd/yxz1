@@ -101,7 +101,7 @@ The arpeggio, the beat and the pad are little machines that play by themselves. 
 
 ### Audio files
 
-<!-- search: file, drop, drag, open, sample, loop, stereo, wav, mp3, flac, ogg -->
+<!-- search: file, drop, drag, open, sample, sampler, loop, stereo, wav, mp3, flac, ogg, time stretch, stretch, grain, duration, slower, faster -->
 
 Drop an audio file anywhere on the page, or choose one with Open in the "Audio file" tab, and it plays into the patch in a loop.
 
@@ -111,6 +111,13 @@ Drop an audio file anywhere on the page, or choose one with Open in the "Audio f
 - It plays on while you change the patch, and starts from its beginning when you come back from the Synthesis tab.
 - It can have any format that the browser can read, such as WAV, MP3 or FLAC, and is converted to the sample rate of the audio output.
 - The file stays on your computer, and the page forgets it when it is reloaded.
+
+Two knobs appear with the file, which make it longer or shorter without changing its pitch, in the manner of old samplers. It is cut into short grains, which are repeated or left out. This is not meant to be clean: held notes buzz, and beats stutter.
+
+- Stretch goes from 25% to 400% of the duration, and shows the resulting one in seconds. At 100%, the file plays as it is.
+- Grain is the length of the grains, from 10 to 200 ms, and decides the sound: short ones buzz, and long ones stutter. It makes no difference at 100%.
+- After a change, the file goes on at the same place in it. The waveform shows the stretched file.
+- The result can last 10 minutes at most, so a long file cannot be stretched as far. A file that is longer than that can only be made shorter.
 
 ## Saved patches
 

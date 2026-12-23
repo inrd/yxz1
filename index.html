@@ -176,6 +176,17 @@
               <canvas role="img" aria-label="Waveform of the file"></canvas>
               <div class="playhead" hidden></div>
             </div>
+            <div id="stretch-control" class="control" hidden>
+              <!-- The exponent of a logarithmic scale from 25% to 400%. -->
+              <span class="knob"><input id="stretch" type="range" min="-2" max="2" step="0.01" value="0" /></span>
+              <label for="stretch">Stretch</label>
+              <output id="stretch-value" for="stretch"></output>
+            </div>
+            <div id="grain-control" class="control" hidden>
+              <span class="knob"><input id="grain" type="range" min="10" max="200" value="62" /></span>
+              <label for="grain">Grain</label>
+              <output id="grain-value" for="grain"></output>
+            </div>
           </div>
           <div class="control">
             <span class="knob"><input id="level" type="range" min="-60" max="0" value="-18" /></span>

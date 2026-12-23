@@ -870,6 +870,16 @@ input[type='checkbox'] {
   grid-column: span 2;
 }
 
+/* The knobs of the stretch stand in a second row, with this one below the level. */
+#audio-file > #grain-control {
+  grid-column: auto;
+}
+
+#stretch-control,
+#grain-control {
+  order: 1;
+}
+
 #file-label {
   grid-column: 1 / -1;
 }
@@ -880,11 +890,11 @@ input[type='checkbox'] {
   white-space: nowrap;
 }
 
-/* Behind the level, as high as a knob. */
+/* Behind the level and the grain, as high as both rows. */
 #file-waveform {
-  order: 1;
+  grid-area: 1 / 4 / span 2;
   position: relative;
-  height: 44px;
+  min-height: 44px;
   overflow: hidden;
   background: var(--screen);
   border-radius: 3px;
@@ -912,7 +922,8 @@ input[type='checkbox'] {
 
 @container (width < 600px) {
   #file-waveform {
-    grid-column: 1 / -1;
+    grid-area: auto / 1 / auto / -1;
+    order: 2;
   }
 }
 
