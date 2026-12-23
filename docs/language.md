@@ -1557,7 +1557,7 @@ The params of a machine become params of the patch, with the name of the variabl
 
 ### Several instances
 
-Each `useMachine` is an instance of its own, with its own memory and its own params, and can only be called once. To play the same machine twice, declare two:
+Each `useMachine` is an instance of its own, with its own memory and its own params, and can only be called once. One that is never called makes no sound and has no params, and there is a warning. To play the same machine twice, declare two:
 
 ```c
 const low = useMachine('Pulse');

@@ -128,6 +128,17 @@ describe('a machine', () => {
   })
 })
 
+test('warns about an instance that is never called, which has no knobs', () => {
+  const never = (source: string) => {
+    const { patch, diagnostics } = compileWith(source)
+    expect(patch!.params).toEqual([])
+    return describeDiagnostics(source, diagnostics)
+  }
+  expect(never("const m = useMachine('Count'); out[0] = 1;")).toEqual(['warning 1:7 [m] "m" is never called'])
+  expect(never("const m = useMachine('Count'); const list = [m]; out[0] = list.length;")).toEqual(['warning 1:7 [m] "m" is never called'])
+  expect(check("const m = useMachine('Count'); const n = m; out[0] = m();")).toEqual([])
+})
+
 const start = "const m = useMachine('Count');"
 
 test.each([

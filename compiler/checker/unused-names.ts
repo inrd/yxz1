@@ -53,6 +53,8 @@ function findRoot(scope: Scope): Scope {
 
 function findMissingUse({ content, isUsed }: Variable): string | null {
   if (isStoreList(content)) return findMissingUseOfList(content)
+  // All variables with an instance share its call.
+  if (content?.kind === 'machine') return content.isCalled ? null : 'never called'
   if (!isStore(content)) return isUsed ? null : isFunction(content) ? 'never called' : 'never read'
   if (content.isPassedOn) return null
   // Only the page writes it.
