@@ -202,7 +202,7 @@ The patches and [libs](#libs) are only in this browser, on this device, and are 
 
   The amounts of a matrix look like this: `// amounts = { dry left: 0.5, dry right: 0 }`.
 
-  If the patch uses libs of your own, the file contains what it needs of them in the place of `useLib`, between comments with the name of the lib, so that it works by itself. Most of their names get a prefix there, as in `osc_phasor`, so that none is the same as one of the patch. [Standard libs](libs.md) stay as `useLib`. If the patch or a lib has an error, the file contains the patch as it is, and a message says so.
+  If the patch uses libs of your own, the file contains what it needs of them in the place of `useLib`, between comments with the name of the lib, so that it works by itself. Most of their names get a prefix there, as in `osc_phasor`, so that none is the same as one of the patch. [Standard libs](libs.md) stay as `useLib`. If the patch or a lib has an error, or if one of your libs uses another one of yours, the file contains the patch as it is, and a message says why.
 
 - Export all saves all patches and all of your own libs in a single file, as a backup. The [standard libs](libs.md) are not in it, because they are always there. The file also says which [version](#version) wrote it.
 

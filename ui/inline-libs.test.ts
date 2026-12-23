@@ -137,6 +137,13 @@ const filters = useLib('std_filters'); out[0] = filters.lpf1(a.x + b.x, 100);`)
     expect(inlineSame("const { sine } = useLib('std_osc'); out[0] = sine;", { std_osc: 'export const sine = 0.25;' })).not.toContain('useLib')
   })
 
+  test('can use the standard ones', () => {
+    const lib = "const { lpf1 } = useLib('std_filters'); const osc = useLib('std_osc'); export fn f(x) => lpf1(x, 90) + osc.sine(2);"
+    expect(inlineSame("const { lpf1 } = useLib('std_filters'); const { f } = useLib('L'); out[0] = f(lpf1(in[0], 900));", { L: lib })).toContain(
+      "const l_parts = useLib('std_filters'); const l_osc = useLib('std_osc'); fn f(x) => l_parts.lpf1(x, 90) + l_osc.sine(2);",
+    )
+  })
+
   test('has long lists of names on several lines', () => {
     const names = Array.from({ length: 12 }, (_, i) => `someLongName${i}`)
     const lib = names.map((name, i) => `export const ${name} = ${i};`).join('\n')
@@ -268,6 +275,8 @@ test.each<[string, Contents, string]>([
   ["const { a } = useLib('L'); out[0] = a + b;", { L: 'export const a = 1;' }, 'the patch has an error'],
   ["const { a } = useLib('L'); out[0] = b.;", { L: 'export const a = 1;' }, 'the patch has an error'],
   ["fn f() { const l = useLib('L'); return l.a; } out[0] = f();", { L: 'export const a = 1;' }, 'the patch has an error'],
+  ["const l = useLib('L'); out[0] = l.a;", { L: "const { b } = useLib('M'); export const a = b * 2;", M: 'export const b = 1;' }, 'the lib "L" uses your lib "M", and libs that use others of your own cannot be included yet'],
+  ["const l = useLib('L'); out[0] = l.a;", { L: "const { b } = useLib('M'); export const a = b * 2;", M: 'export const b = ;' }, 'the lib "L" has an error'],
   ["const l = useLib('L'); out[0] = l.b;", { L: 'const b = 1; export const a = 1;' }, 'the patch has an error'],
 ])('leaves %j as it is, and tells why', (code, libs, problem) => {
   expect(inlineLibs(code, new Map(Object.entries(libs)), standardLibs)).toEqual({ code, problem })

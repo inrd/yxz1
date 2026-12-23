@@ -30,14 +30,20 @@ export function inlineLibs(code: string, ownLibs: Libs, otherLibs: Libs): Inline
   for (const name of names) if (!ownLibs.has(name) && !otherLibs.has(name)) return fail(`there is no lib "${name}"`)
   const usedLibs = new Map([...ownLibs].filter(([name]) => names.has(name)))
   if (usedLibs.size === 0) return { code, problem: null }
-  for (const [name, lib] of usedLibs) if (hasErrors(diagnoseLib(lib))) return fail(`the lib "${name}" has an error`)
-  if (!compile(code, new Map([...otherLibs, ...usedLibs])).patch) return fail('the patch has an error')
+  const libs = new Map([...otherLibs, ...ownLibs])
+  const options = { standardLibs: otherLibs }
+  for (const [name, lib] of usedLibs) if (hasErrors(diagnoseLib(lib, { name, libs, ...options }))) return fail(`the lib "${name}" has an error`)
+  if (!compile(code, libs, options).patch) return fail('the patch has an error')
+  for (const [name, lib] of usedLibs) {
+    const nested = findLibUses(lib).find((use) => ownLibs.has(use.name))
+    if (nested) return fail(`the lib "${name}" uses your lib "${nested.name}", and libs that use others of your own cannot be included yet`)
+  }
 
   const { code: inlined, neededCode } = new Inliner(code, usedLibs).inline()
   // Without what the patch does not use, which can leave values in the module that nothing reads. The
   // starting numbers of `noise` follow from names, of which some are new.
-  const expected = compile(code, new Map([...otherLibs, ...neededCode]), { hasEqualSeeds: true }).patch
-  const actual = compile(inlined, otherLibs, { hasEqualSeeds: true }).patch
+  const expected = compile(code, new Map([...otherLibs, ...neededCode]), { hasEqualSeeds: true, ...options }).patch
+  const actual = compile(inlined, otherLibs, { hasEqualSeeds: true, ...options }).patch
   const isSame = expected && actual && isSamePatch(expected, actual)
   return isSame ? { code: inlined, problem: null } : fail('the patch would not play the same with them')
 }
