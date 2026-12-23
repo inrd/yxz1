@@ -166,6 +166,159 @@ const filters = useLib('std_filters'); out[0] = filters.lpf1(a.x + b.x, 100);`)
   })
 })
 
+describe('libs that use other libs', () => {
+  const filters = `// One pole.
+
+const unused = 1;
+fn getFactor(hz) => 1 - exp(-hz / samplerate);
+
+// Takes the highs away.
+export fn lowpass(x, hz) {
+  const state = createZbuf();
+  state.write(state.read() + (x - state.read()) * getFactor(hz));
+  return state.read();
+}
+export fn highpass(x, hz) => x - lowpass(x, hz);
+export const never = 3;
+`
+  const warmth = `const { lowpass, never } = useLib('Filters'); // mine
+
+// Soft.
+export fn warm(x) => tanh(lowpass(x, 3000));
+export const three = never;
+`
+  const echo = "const filters = useLib( // why\n  'Filters');\nexport fn echo(x) => filters.highpass(x, 200);\nexport const tools = { low: filters.lowpass };\n"
+
+  /** Counts the comments that start the code of a lib. */
+  const countBlocks = (code: string, lib: string) => code.split(`// From the lib "${lib}":`).length - 1
+
+  test('have the code of those in front of their own, as far as it is needed', () => {
+    const code = "const w = useLib('Warmth'); // all\nout[0] = w.warm(in[0]);\n"
+    expect(inlineSame(code, { Filters: filters.replace(/const unused.*\n/, ''), Warmth: warmth })).toBe(
+      `// From the lib "Filters": lowpass
+
+// One pole.
+
+fn filters_getFactor(hz) => 1 - exp(-hz / samplerate);
+
+// Takes the highs away.
+fn filters_lowpass(x, hz) {
+  const state = createZbuf();
+  state.write(state.read() + (x - state.read()) * filters_getFactor(hz));
+  return state.read();
+}
+// End of the lib "Filters"
+
+// From the lib "Warmth": warm
+
+// mine
+// From the lib "Filters" above: lowpass
+
+// Soft.
+fn w_warm(x) => tanh(filters_lowpass(x, 3000));
+
+const w = { warm: w_warm }; // all
+// End of the lib "Warmth"
+out[0] = w.warm(in[0]);
+`,
+    )
+  })
+
+  test('get an object if they do not take the other lib apart', () => {
+    const inlined = inlineSame("const { echo, tools } = useLib('Echo');\nout[0] = echo(in[0]) + tools.low(in[1], 9);", { Filters: filters, Echo: echo })
+    expect(inlined).toContain(`// From the lib "Echo": echo, tools
+
+// why
+const echo_filters = { lowpass: filters_lowpass, highpass: filters_highpass };
+fn echo(x) => echo_filters.highpass(x, 200);
+const tools = { low: echo_filters.lowpass };
+// End of the lib "Echo"
+`)
+  })
+
+  test.each([
+    ["const { warm } = useLib('Warmth'); const e = useLib('Echo'); const { lowpass } = useLib('Filters');", 'lowpass'],
+    ["const { lowpass } = useLib('Filters'); const e = useLib('Echo'); const { warm } = useLib('Warmth');", 'lowpass'],
+    ["const e = useLib('Echo'); const f = useLib('Filters'); const { warm } = useLib('Warmth');", 'f.lowpass'],
+  ])('share a lib with each other and the patch, with %s', (uses, lowpass) => {
+    const code = `${uses}\nout[0] = warm(in[0]) + e.echo(in[0]) + e.tools.low(in[1], 50) + ${lowpass}(in[1], 90);`
+    const libs = { Filters: filters, Warmth: warmth, Echo: echo }
+    const inlined = inline(code, libs)
+    expect(['Filters', 'Warmth', 'Echo'].map((lib) => countBlocks(inlined, lib))).toEqual([1, 1, 1])
+    expect(inlined.indexOf('From the lib "Filters": lowpass, highpass')).toBeLessThan(inlined.search(/From the lib "(Warmth|Echo)":/))
+    expect(inlined).not.toMatch(/never|unused|useLib/)
+    expect(startPatch(compileRight(inlined)).play()).toEqual(startPatch(compileRight(code, libs)).play())
+  })
+
+  test('follow each other over several steps', () => {
+    const libs = {
+      D: "const { c } = useLib('C'); const a = useLib('A'); export fn d(x) => c(x) + a.a(x);",
+      C: "const b = useLib('B'); export fn c(x) => b.b(x) * 3;",
+      A: 'const k = 2; export fn a(x) => x * k;',
+      B: "const { a } = useLib('A'); export fn b(x) { const list = { a }; return list.a(x) + a(1); }",
+    }
+    const inlined = inlineSame("const { d } = useLib('D'); out[0] = d(in[0]);", libs)
+    expect(inlined.match(/(?<=From the lib ")\w(?=":)/g)).toEqual(['A', 'B', 'C', 'D'])
+    expect(inlined).toContain('const list = { a: a_a }; return list.a(x) + a_a(1);')
+  })
+
+  test('leave out those that nothing needed uses', () => {
+    const lib = "const other = useLib('Other'); const { b } = useLib('More');\nexport fn f(x) => x * 2;\nexport fn g(x) => other.a + b;"
+    const inlined = inlineSame("const { f } = useLib('L'); out[0] = f(in[0]);", { L: lib, Other: 'export const a = 1;', More: 'export const b = 1;' })
+    expect(inlined).toBe('// From the lib "L": f\nfn f(x) => x * 2;\n// End of the lib "L"\nout[0] = f(in[0]);')
+  })
+
+  test('can use the other one in any way', () => {
+    const base = 'const o = { p: 2, q: fn(x) => x * 3 }; export const { p, q } = o; export const list = [1, 2]; export fn f(x) => x + p;'
+    const lib = "const b = useLib('Base'); const again = b; const { f } = again; const { p, q, list } = useLib('Base'); export const all = { p, q, f, twice: fn(x) => f(f(x)) }; export fn g(list2) { const { q } = b; return q(p) + list[1] + b.list[0] + all.twice(list2); }"
+    const code = "const l = useLib('L'); out[0] = l.g(in[0]) + l.all.q(in[1]) + l.all.p;"
+    // Also when the statement that becomes a comment is not the first one on its line.
+    expect(inlineSame(code, { Base: base, L: lib })).toContain('const l_parts = l_again;\n// From the lib "Base" above: p, q, list\nconst l_all =')
+  })
+
+  test('can stand on a line with other statements', () => {
+    const lib = "const { b } = useLib('M'); fn half(x) => x / 2; const m = useLib('M'); export fn f(x) => half(x) * b + m.b;"
+    expect(inlineSame("const { f } = useLib('L'); out[0] = f(in[0]);", { L: lib, M: 'export const b = 2;' })).toContain(`// From the lib "M" above: b
+fn l_half(x) => x / 2; const l_m = { b: m_b }; fn f(x) => l_half(x) * m_b + l_m.b;`)
+  })
+
+  test('keep the standard ones as they are, also those that only they use', () => {
+    const libs = { Outer: "const { soft } = useLib('Inner'); export fn f(x) => soft(x);", Inner: "const { lpf1 } = useLib('std_filters'); export fn soft(x) => lpf1(x, 90);" }
+    const inlined = inlineSame("const { lpf1 } = useLib('std_filters'); const { f } = useLib('Outer'); out[0] = f(lpf1(in[0], 900));", libs)
+    expect(inlined).toContain("const inner_parts = useLib('std_filters'); fn inner_soft(x) => inner_parts.lpf1(x, 90);")
+  })
+
+  test('get an own one with the name of a standard one, but the standard ones do not', () => {
+    const own = { std_osc: "const { base } = useLib('Base'); export const sine = base;", Base: 'export const base = 0.25;' }
+    expect(inlineSame("const { f } = useLib('L'); out[0] = f();", { ...own, L: "const { sine } = useLib('std_osc'); export fn f() => sine;" })).not.toContain('useLib')
+    const standard = new Map([['std_a', 'export const a = 1;'], ['std_b', "const { a } = useLib('std_a'); export const b = a;"]])
+    // One with the same code counts as the standard one.
+    const libs = new Map([['std_a', 'export const a = 2;'], ['std_b', standard.get('std_b')!], ['L', "const { a } = useLib('std_a'); const { b } = useLib('std_b'); export const c = a * 10 + b;"]])
+    const { code, problem } = inlineLibs("const { c } = useLib('L'); out[0] = c;", libs, standard)
+    expect(problem).toBeNull()
+    expect(code).toContain("const l_parts = useLib('std_b');")
+    expect(startPatch(compile(code, standard).patch!).play()[0]![0]).toBe(21)
+  })
+
+  test('have names that are clear of each other', () => {
+    const libs = {
+      'My lib': "const { a } = useLib('my-lib'); const myLib_a = 1; const k = 2; export fn f(x) { const myLib2_k = 3; return x * a(k) + myLib_a + myLib2_k; }",
+      'my-lib': 'const k = 5; export fn a(x) => x * k;',
+    }
+    const inlined = inlineSame("const { f } = useLib('My lib'); fn g(myLib3_a) => myLib3_a; out[0] = f(in[0]) + g(1);", libs)
+    expect(inlined).toContain('const myLib4_k = 5; fn myLib4_a(x) => x * myLib4_k;')
+    expect(inlined).toContain('return x * myLib4_a(myLib_k) + myLib_myLib_a + myLib2_k;')
+  })
+
+  test('can have the names that the patch takes out of another one', () => {
+    const libs = {
+      A: 'export fn a(x) => x * 2; export const k = 3;',
+      B: "const lib = useLib('A'); fn a(x) => lib.a(x) + 1; const k = 7; export fn b(x) { const lib = 4; return a(x) * k + lib; }",
+    }
+    inlineSame("const { b } = useLib('B'); const { a, k } = useLib('A'); out[0] = a(in[0]) + b(in[1]) + k;", libs)
+  })
+})
+
 describe('gives the same patch', () => {
   test.each<[string, string, string]>([
     ['arguments and variables with the name of something in the lib', "const l = useLib('L'); out[0] = l.f(in[0], { g: 2 }) + l.h(in[0]);", `
@@ -275,8 +428,9 @@ test.each<[string, Contents, string]>([
   ["const { a } = useLib('L'); out[0] = a + b;", { L: 'export const a = 1;' }, 'the patch has an error'],
   ["const { a } = useLib('L'); out[0] = b.;", { L: 'export const a = 1;' }, 'the patch has an error'],
   ["fn f() { const l = useLib('L'); return l.a; } out[0] = f();", { L: 'export const a = 1;' }, 'the patch has an error'],
-  ["const l = useLib('L'); out[0] = l.a;", { L: "const { b } = useLib('M'); export const a = b * 2;", M: 'export const b = 1;' }, 'the lib "L" uses your lib "M", and libs that use others of your own cannot be included yet'],
-  ["const l = useLib('L'); out[0] = l.a;", { L: "const { b } = useLib('M'); export const a = b * 2;", M: 'export const b = ;' }, 'the lib "L" has an error'],
+  ["const l = useLib('L'); out[0] = l.a;", { L: "const { b } = useLib('M'); export const a = b * 2;" }, 'there is no lib "M"'],
+  ["const l = useLib('L'); out[0] = l.a;", { L: "const { b } = useLib('M'); export const a = b * 2;", M: 'export const b = ;' }, 'the lib "M" has an error'],
+  ["const l = useLib('L'); out[0] = l.a;", { L: "const m = useLib('M'); export const a = 1;", M: "const l = useLib('L'); export const b = 1;" }, 'the lib "M" has an error'],
   ["const l = useLib('L'); out[0] = l.b;", { L: 'const b = 1; export const a = 1;' }, 'the patch has an error'],
 ])('leaves %j as it is, and tells why', (code, libs, problem) => {
   expect(inlineLibs(code, new Map(Object.entries(libs)), standardLibs)).toEqual({ code, problem })

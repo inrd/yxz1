@@ -6,7 +6,7 @@ import { languageNames } from '../compiler/language-names'
 import { tokenize, type Token } from '../compiler/lexer'
 import { parse } from '../compiler/parser'
 import type { Declaration, Expression, MemberDeclaration, Statement } from '../compiler/syntax'
-import { findLibUses } from './lib-uses'
+import { findLibUses, sortByUse } from './lib-uses'
 import { findNameUses } from './name-uses'
 import { findCodeAbove, getStart } from './statement-comments'
 
@@ -21,25 +21,27 @@ export interface InlinedCode {
 const maxObjectLength = 100
 
 /**
- * Puts the code of the user's own libs into that of a patch, as far as the patch uses it. The other
- * libs stay as they are. The result is only used if it compiles to the same patch.
+ * Puts the code of the user's own libs into that of a patch, as far as the patch or another lib uses
+ * it. The other libs stay as they are. The result is only used if it compiles to the same patch.
  */
 export function inlineLibs(code: string, ownLibs: Libs, otherLibs: Libs): InlinedCode {
-  const names = new Set(findLibUses(code).map(({ name }) => name))
   const fail = (problem: string): InlinedCode => ({ code, problem })
-  for (const name of names) if (!ownLibs.has(name) && !otherLibs.has(name)) return fail(`there is no lib "${name}"`)
-  const usedLibs = new Map([...ownLibs].filter(([name]) => names.has(name)))
-  if (usedLibs.size === 0) return { code, problem: null }
-  const libs = new Map([...otherLibs, ...ownLibs])
-  const options = { standardLibs: otherLibs }
-  for (const [name, lib] of usedLibs) if (hasErrors(diagnoseLib(lib, { name, libs, ...options }))) return fail(`the lib "${name}" has an error`)
-  if (!compile(code, libs, options).patch) return fail('the patch has an error')
-  for (const [name, lib] of usedLibs) {
-    const nested = findLibUses(lib).find((use) => ownLibs.has(use.name))
-    if (nested) return fail(`the lib "${name}" uses your lib "${nested.name}", and libs that use others of your own cannot be included yet`)
+  // The compiler takes one with the name and the code of a standard lib for that, so it can stay too.
+  const libs = Array.from(ownLibs, ([name, code]) => ({ name, code })).filter(({ name, code }) => otherLibs.get(name) !== code)
+  const names = new Set(findLibUses(code).map(({ name }) => name))
+  const usedLibs = sortByUse(libs, libs.filter(({ name }) => names.has(name)))
+  for (const { name } of [code, ...usedLibs.map(({ code }) => code)].flatMap(findLibUses)) {
+    if (!ownLibs.has(name) && !otherLibs.has(name)) return fail(`there is no lib "${name}"`)
   }
+  if (usedLibs.length === 0) return { code, problem: null }
+  const allLibs = new Map([...otherLibs, ...ownLibs])
+  const options = { standardLibs: otherLibs }
+  // An error is also one of the libs further back that use the lib, so this finds the one that has it.
+  const wrongLib = usedLibs.find(({ name, code }) => hasErrors(diagnoseLib(code, { name, libs: allLibs, ...options })))
+  if (wrongLib) return fail(`the lib "${wrongLib.name}" has an error`)
+  if (!compile(code, allLibs, options).patch) return fail('the patch has an error')
 
-  const { code: inlined, neededCode } = new Inliner(code, usedLibs).inline()
+  const { code: inlined, neededCode } = new Inliner(code, new Map(usedLibs.map(({ name, code }) => [name, code]))).inline()
   // Without what the patch does not use, which can leave values in the module that nothing reads. The
   // starting numbers of `noise` follow from names, of which some are new.
   const expected = compile(code, new Map([...otherLibs, ...neededCode]), { hasEqualSeeds: true, ...options }).patch
@@ -59,96 +61,142 @@ interface ParsedCode {
   statements: Statement[]
 }
 
-/** A statement of a patch that declares what `useLib` gives it. */
+/** A statement of a patch or a lib that declares what `useLib` gives it. */
 interface LibStatement {
   statement: Declaration | MemberDeclaration
   lib: string
-  /** The exports that the patch uses through it. */
+  /** The exports that are used through it. */
   exports: ReadonlySet<string>
 }
 
-/** Expects a patch and libs without errors. */
+/** What is needed of a lib, by the patch and by all other libs together. */
+interface NeededLib {
+  parsed: ParsedCode
+  /** In the order of the lib, as are the statements. */
+  exports: string[]
+  statements: Statement[]
+  /** Those of the statements that get something from other libs of the user. */
+  libStatements: LibStatement[]
+}
+
+/** Expects a patch and libs without errors, and each lib behind those that it uses. */
 class Inliner {
   private readonly patch: ParsedCode
+  private readonly parsedLibs: ReadonlyMap<string, ParsedCode>
+  /** Those of the patch. */
   private readonly libStatements: LibStatement[]
+  private readonly neededLibs: ReadonlyMap<string, NeededLib>
   /** All names that a new one could be mistaken for. */
   private readonly takenNames: Set<string>
-  /** The code of each lib that is needed, as it is there. */
-  private readonly neededCode = new Map<string, string>()
-  /** What each export is called in the patch, by lib. */
+  /** What each export is called in the patch, by lib. Only has the libs whose code is there already. */
   private readonly newNames = new Map<string, ReadonlyMap<string, string>>()
 
-  constructor(
-    code: string,
-    private readonly libs: Libs,
-  ) {
+  constructor(code: string, libs: Libs) {
     this.patch = parseCode(code)
-    this.libStatements = this.findLibStatements()
+    this.parsedLibs = new Map(Array.from(libs, ([name, code]) => [name, parseCode(code)]))
+    this.libStatements = this.findLibStatements(this.patch.statements)
+    this.neededLibs = this.findNeededLibs()
     this.takenNames = new Set([...languageNames, ...[code, ...libs.values()].flatMap(findNames)])
   }
 
+  /** Also returns the code that is needed of each lib, as it is there. */
   inline(): { code: string; neededCode: Libs } {
     const edits = this.libStatements.flatMap((libStatement) => this.replaceLibStatement(libStatement))
-    return { code: applyEdits(this.patch.code, edits), neededCode: this.neededCode }
+    const neededCode = new Map(Array.from(this.neededLibs, ([name, lib]) => [name, copyNeededCode(lib)]))
+    return { code: applyEdits(this.patch.code, edits), neededCode }
   }
 
-  private findLibStatements(): LibStatement[] {
-    const { statements } = this.patch
+  private findLibStatements(statements: readonly Statement[]): LibStatement[] {
     return statements.flatMap((statement) => {
       if (statement.kind !== 'declaration' && statement.kind !== 'memberDeclaration') return []
       const lib = findLib(statement.value)
-      if (lib === null || !this.libs.has(lib)) return []
+      const parsed = lib === null ? undefined : this.parsedLibs.get(lib)
+      if (lib === null || !parsed) return []
       if (statement.kind === 'memberDeclaration') return { statement, lib, exports: new Set(statement.names.map(({ name }) => name)) }
       const uses = findNameUses(statements, new Set([statement.name]))
-      const members = uses.map(({ members }) => members ?? findExports(parseCode(this.libs.get(lib)!)))
-      return { statement, lib, exports: new Set(members.flat()) }
+      return { statement, lib, exports: new Set(uses.flatMap(({ members }) => members ?? findExports(parsed))) }
     })
   }
 
-  private replaceLibStatement({ statement, lib, exports }: LibStatement): Edit[] {
+  private findNeededLibs(): Map<string, NeededLib> {
+    const neededLibs = new Map<string, NeededLib>()
+    const uses = [...this.libStatements]
+    // From the back, so that all uses of a lib are known when it is its turn.
+    for (const [name, parsed] of [...this.parsedLibs].reverse()) {
+      const usesOfLib = uses.filter(({ lib }) => lib === name)
+      if (usesOfLib.length === 0) continue
+      const exports = findExports(parsed).filter((name) => usesOfLib.some((use) => use.exports.has(name)))
+      const statements = findNeededStatements(parsed, exports)
+      const libStatements = this.findLibStatements(statements).map((libStatement) => {
+        if (!isTakenApart(libStatement.statement)) return libStatement
+        // Unlike the patch, a lib need not get what it does not use.
+        const used = findNameUses(statements, libStatement.exports).map(({ name }) => name)
+        return { ...libStatement, exports: new Set([...libStatement.exports].filter((name) => used.includes(name))) }
+      })
+      neededLibs.set(name, { parsed, exports, statements, libStatements })
+      uses.push(...libStatements)
+    }
+    return neededLibs
+  }
+
+  private replaceLibStatement(libStatement: LibStatement): Edit[] {
+    const { statement, lib } = libStatement
     const { code } = this.patch
-    const isFirst = !this.newNames.has(lib)
-    const block = isFirst ? this.createBlock(lib, statement) : null
-    const names = this.newNames.get(lib)!
+    const block = this.newNames.has(lib) ? null : this.createBlock(lib)
     const lineEnd = findLineEnd(code, statement.span.end)
     const rest = code.slice(statement.span.end, lineEnd).trim()
     // Whether nothing but a comment follows on the same line.
     const isLast = rest === '' || rest.startsWith('//')
     const start = isFirstOnLine(code, statement.span.start) ? '' : '\n'
-    const end = block ? `\n// End of the lib "${lib}"` : ''
+    const end = block ? `\n${createEnd(lib)}` : ''
     const endsAt = isLast ? lineEnd : skipSpaces(code, statement.span.end)
     const endEdit: Edit = { start: isLast ? lineEnd : statement.span.end, end: endsAt, text: `${end}${isLast ? '' : '\n'}` }
 
     if (isTakenApart(statement)) {
       // The exports already have the names that the patch uses. What the user wrote next to them stays.
-      const comments = [...findComments(code, statement.span), ...(isLast && rest !== '' ? [rest] : [])]
-      const text = block ?? `// From the lib "${lib}" above: ${[...exports].join(', ')}`
-      return [{ start: statement.span.start, end: endEdit.end, text: start + [...comments, text].join('\n') + endEdit.text }]
+      const text = joinComments(code, statement.span, isLast ? rest : '', block ?? createReference(libStatement))
+      return [{ start: statement.span.start, end: endEdit.end, text: start + text + endEdit.text }]
     }
     const { span } = statement.value
-    const comments = findComments(code, span)
-    const object = createObject(new Map(Array.from(names).filter(([name]) => exports.has(name))))
-    const before = [...comments, ...(block === null ? [] : [block, ''])].map((line) => `${line}\n`).join('')
-    const edits = [{ start: statement.span.start, end: statement.span.start, text: before && start + before }, { ...span, text: object }]
+    const before = [...findComments(code, span), ...(block === null ? [] : [block, ''])].map((line) => `${line}\n`).join('')
+    const edits = [{ start: statement.span.start, end: statement.span.start, text: before && start + before }, { ...span, text: this.createLibObject(libStatement) }]
     return block === null ? edits : [...edits, endEdit]
   }
 
-  /** The code of a lib that all statements of the patch need together, and a comment above it. */
-  private createBlock(name: string, statement: Declaration | MemberDeclaration): string {
-    const lib = parseCode(this.libs.get(name)!)
-    const uses = this.libStatements.filter((use) => use.lib === name)
-    const exports = findExports(lib).filter((name) => uses.some((use) => use.exports.has(name)))
-    // The patch declares these itself, and only once.
-    const keptNames = new Set(uses.flatMap(({ statement }) => (isTakenApart(statement) ? getDeclarations(statement).map(({ name }) => name) : [])))
-    const needed = findNeededStatements(lib, exports)
-    this.neededCode.set(name, needed.map((statement) => lib.code.slice(getStart(statement), statement.span.end)).join('\n'))
+  /** What stands for a lib that is not taken apart. */
+  private createLibObject({ lib, exports }: LibStatement): string {
+    return createObject(new Map(Array.from(this.newNames.get(lib)!).filter(([name]) => exports.has(name))))
+  }
 
-    const prefix = statement.kind === 'declaration' ? statement.name : createPrefix(name)
-    const { newNames, partsNames } = this.findNewNames(needed, keptNames, prefix)
+  /**
+   * The code of a lib that the patch and all other libs need together, with a comment above it, and
+   * without one at its end. The libs that it uses stand in front, unless they are there already.
+   */
+  private createBlock(name: string): string {
+    const { parsed, exports, statements, libStatements } = this.neededLibs.get(name)!
+    let before = ''
+    for (const { lib } of libStatements) {
+      if (!this.newNames.has(lib)) before += `${this.createBlock(lib)}\n${createEnd(lib)}\n\n`
+    }
+
+    const uses = this.libStatements.filter((use) => use.lib === name).map(({ statement }) => statement)
+    // The patch declares these itself, and only once.
+    const keptNames = new Set(uses.filter(isTakenApart).flatMap(getDeclarations).map(({ name }) => name))
+    const prefix = uses[0]?.kind === 'declaration' ? uses[0].name : createPrefix(name)
+    const takenApart = libStatements.filter(({ statement }) => isTakenApart(statement))
+    const others = statements.filter((statement) => !takenApart.some((use) => use.statement === statement))
+    const { newNames, partsNames } = this.findNewNames(others, keptNames, prefix)
+    for (const { lib, exports } of takenApart) for (const name of exports) newNames.set(name, this.newNames.get(lib)!.get(name)!)
     this.newNames.set(name, new Map(exports.map((name) => [name, newNames.get(name)!])))
-    const code = copyStatements(lib, needed, (statement) => renameStatement(lib, statement, newNames, partsNames.get(statement)))
+
+    const code = copyStatements(parsed, statements, (statement, comment) => {
+      const libStatement = libStatements.find((use) => use.statement === statement)
+      if (libStatement && isTakenApart(libStatement.statement)) return joinComments(parsed.code, statement.span, comment.trim(), createReference(libStatement))
+      const object = libStatement && this.createLibObject(libStatement)
+      return renameStatement(parsed, statement, newNames, partsNames.get(statement), object) + comment
+    })
     const heading = `// From the lib "${name}"${exports.length === 0 ? ', of which nothing is used' : `: ${exports.join(', ')}`}`
-    return code === '' ? heading : `${heading}\n${code.startsWith('//') ? '\n' : ''}${code}`
+    return before + (code === '' ? heading : `${heading}\n${code.startsWith('//') ? '\n' : ''}${code}`)
   }
 
   /**
@@ -217,6 +265,31 @@ function findNeededStatements({ statements }: ParsedCode, names: readonly string
   return statements.filter((statement) => needed.has(statement))
 }
 
+/** The needed statements of a lib, which get only what is needed of other libs in turn. */
+function copyNeededCode({ parsed: { code }, statements, libStatements }: NeededLib): string {
+  return statements
+    .map((statement) => {
+      const use = libStatements.find((use) => use.statement === statement)
+      if (use && isTakenApart(use.statement)) return `const { ${[...use.exports].join(', ')} } = useLib('${use.lib}');`
+      return code.slice(getStart(statement), statement.span.end)
+    })
+    .join('\n')
+}
+
+/** What stands in the place of a statement whose names come from the code of a lib further up. */
+function createReference({ lib, exports }: LibStatement): string {
+  return `// From the lib "${lib}" above: ${[...exports].join(', ')}`
+}
+
+function createEnd(lib: string): string {
+  return `// End of the lib "${lib}"`
+}
+
+/** The comments in a statement that goes away and the one next to it, if any, with a text below them. */
+function joinComments(code: string, span: Span, comment: string, text: string): string {
+  return [...findComments(code, span), ...(comment === '' ? [] : [comment]), text].join('\n')
+}
+
 /** The start of the new names if no variable of the patch has the lib: `myOsc` for `My osc`. */
 function createPrefix(lib: string): string {
   const [first = '', ...others] = lib.normalize('NFD').replace(/\p{M}/gu, '').match(/[A-Za-z0-9]+/g) ?? []
@@ -225,14 +298,25 @@ function createPrefix(lib: string): string {
   return /^[a-z]/.test(prefix) ? prefix : `lib${prefix}`
 }
 
-/** A statement of a lib with the new names, and without `export`. */
-function renameStatement({ code, tokens }: ParsedCode, statement: Statement, newNames: ReadonlyMap<string, string>, partsName: string | undefined): string {
+/** A statement of a lib with the new names, and without `export`. If it gets another lib, `object` stands for that. */
+function renameStatement(
+  { code, tokens }: ParsedCode,
+  statement: Statement,
+  newNames: ReadonlyMap<string, string>,
+  partsName: string | undefined,
+  object: string | undefined,
+): string {
   const start = getStart(statement)
   const edits: Edit[] = []
   if (start < statement.span.start) edits.push({ start, end: skipSpaces(code, start + 'export'.length), text: '' })
   for (const { name, span, isShorthand } of findNameUses(statement, new Set(newNames.keys()))) {
     const newName = newNames.get(name)!
     if (newName !== name) edits.push({ ...span, text: isShorthand ? `${name}: ${newName}` : newName })
+  }
+  if (statement.kind === 'declaration' && object !== undefined) {
+    const { span, value } = statement
+    edits.push({ start: span.start, end: span.start, text: findComments(code, value.span).map((comment) => `${comment}\n`).join('') })
+    edits.push({ ...value.span, text: object })
   }
   if (statement.kind !== 'memberDeclaration') {
     for (const { name, nameSpan } of getDeclarations(statement)) edits.push({ ...nameSpan, text: newNames.get(name)! })
@@ -253,9 +337,9 @@ function renameStatement({ code, tokens }: ParsedCode, statement: Statement, new
 /**
  * Some statements of a lib, with the comments right above and next to them, and an empty line where
  * there is one in the lib. A comment at the start of the lib that belongs to no statement is about
- * all of it, so it is there too.
+ * all of it, so it is there too. `copy` gets the comment next to a statement as well, or an empty text.
  */
-function copyStatements({ code, statements }: ParsedCode, needed: readonly Statement[], copy: (statement: Statement) => string): string {
+function copyStatements({ code, statements }: ParsedCode, needed: readonly Statement[], copy: (statement: Statement, comment: string) => string): string {
   let text = needed.length > 0 ? findIntroduction(code) : ''
   let hasGap = text !== ''
   for (const [i, statement] of statements.entries()) {
@@ -265,14 +349,22 @@ function copyStatements({ code, statements }: ParsedCode, needed: readonly State
     if (above.hasGap) hasGap = true
     if (!needed.includes(statement)) continue
     const isOnSameLine = previous !== undefined && lines.length === 1
-    const separator = text === '' ? '' : hasGap ? '\n\n' : isOnSameLine && needed.includes(previous) ? ' ' : '\n'
+    const rest = code.slice(statement.span.end, findLineEnd(code, statement.span.end))
+    const copied = copy(statement, rest.trim().startsWith('//') ? rest : '')
+    // Either of them can have become a comment, or start with one.
+    const canShareLine = isOnSameLine && needed.includes(previous) && !copied.startsWith('//') && !endsWithComment(text)
+    const separator = text === '' ? '' : hasGap ? '\n\n' : canShareLine ? ' ' : '\n'
     const comments = above.comments.map((line) => `${line}\n`).join('')
     const indentation = isOnSameLine ? '' : lines.at(-1)!
-    const rest = code.slice(statement.span.end, findLineEnd(code, statement.span.end))
-    text += separator + comments + indentation + copy(statement) + (rest.trim().startsWith('//') ? rest : '')
+    text += separator + comments + indentation + copied
     hasGap = false
   }
   return text
+}
+
+/** Whether the last line is nothing but a comment. */
+function endsWithComment(text: string): boolean {
+  return text.slice(text.lastIndexOf('\n') + 1).trim().startsWith('//')
 }
 
 /** The comment that a code starts with, if an empty line follows. */
