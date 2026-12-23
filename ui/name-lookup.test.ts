@@ -49,6 +49,8 @@ test.each([
   [`${filters} fn f(x) => filters.lp|f1(x, 9);`],
   [`${filters} fn f(x) { if (x > 0) { return filters.lp|f1(x, 9); } return 0; }`],
   [`${filters} for (let i = 0; i < 2; i++) out[i] = filters.lp|f1(in[i], 9);`],
+  [`${taken} const o = { a: 1 }; out[0] = lp|f1(o['a'], 9);`],
+  [`${taken} const o = { a: lpf1 }; out[0] = o[|lpf1];`],
   // In the braces, and taken out.
   ["const { hpf1, lp|f1, allpass } = useLib('std_filters');"],
   ["const {\n  lpf1|,\n} = useLib(\n  'std_filters'\n);"],

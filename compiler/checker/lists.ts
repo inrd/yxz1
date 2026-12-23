@@ -6,6 +6,7 @@ import { describeKind, describePath, describeUse } from './messages'
 import type { NameChecker } from './names'
 import type { OwnerChecker } from './owners'
 import type { Reporter } from './reporter'
+import type { SelectorChecker } from './selectors'
 import { undecided, type ValueTracker } from './value-tracker'
 import { isComplete, type ListValue, type Store, type Value } from './values'
 
@@ -19,10 +20,11 @@ const storeCreators = new Map<string, Store['kind']>([
 /** Creates what checks lists and their items. */
 export function createListChecker(
   { report, reportMismatch }: Reporter,
-  { createUnknown, findUnknown, useItem, settleValue }: ValueTracker,
+  { createUnknown, findUnknown, findKind, requireNumber, useItem, settleValue }: ValueTracker,
   { rejectMemory }: NameChecker,
   { evaluateIndex }: OwnerChecker,
-  { checkValue, checkExpression }: CodeChecker,
+  { selectMember, describeActual }: SelectorChecker,
+  { checkValue }: CodeChecker,
 ) {
   function checkList({ items }: ListExpression): ListValue {
     const values = items.map((item) => {
@@ -46,18 +48,35 @@ export function createListChecker(
     return `A list in brackets cannot hold ${memory}, only numbers, symbols, objects, functions and other lists`
   }
 
-  /** The item of what an expression gives. Null if there was an error. */
+  /** The item of what an expression gives, or the member if that is an object. Null if there was an error. */
   function checkItem(owner: Value | null, expression: Expression, index: Expression, span: Span): Value | null {
-    const checkedIndex = checkExpression(index)
+    const indexValue = checkValue(index)
     if (!owner) return null
-    const path = describePath(expression)
+    const [kind, indexKind] = [findKind(owner), indexValue && findKind(indexValue)]
     const unknown = findUnknown(owner)
-    if (owner.kind !== 'list' && unknown?.use !== null && unknown?.use !== 'list') {
-      const kind = unknown ? `also used as ${describeUse(unknown)}` : `${describeKind(owner)}, not a list`
-      reportMismatch(`${path === null ? 'This' : `"${path}"`} is ${kind}, so it has no items`, span)
+    // Without the index, it could be a list or an object.
+    if (kind === null && !indexValue) return null
+    if (unknown && indexValue && (kind === null || kind === 'memory')) {
+      // An unknown value with methods can still be an object.
+      if (indexKind === 'symbol') return selectMember(owner, expression, index, indexValue)
+      // It can be a list or an object, and each call decides.
+      if (indexKind === null && kind === null) return createUnknown()
+    }
+    if (kind === 'object') return indexValue && selectMember(owner, expression, index, indexValue)
+    const path = describePath(expression)
+    const subject = path === null ? 'This' : `"${path}"`
+    if (kind !== 'list' && !(unknown && kind === null)) {
+      const [expected, parts] = indexKind === 'symbol' ? ['an object', 'members'] : ['a list', 'items']
+      const actual = unknown ? `also used as ${describeUse(unknown)}` : `${describeKind(owner)}, not ${expected}`
+      reportMismatch(`${subject} is ${actual}, so it has no ${parts}`, span)
       return null
     }
     if (unknown) unknown.use = 'list'
+    if (indexValue && indexKind === 'symbol') {
+      reportMismatch(`${subject} is ${unknown ? 'also used as ' : ''}a list, so its index has to be a number, not ${describeActual(indexValue)}`, index.span)
+      return null
+    }
+    const checkedIndex = requireNumber(indexValue, index)
     const position = checkedIndex && evaluateIndex(owner.kind === 'list' ? owner.items.length : null, path, index, checkedIndex)
     if (position === null) return null
     if (position === undecided) return createUnknown()

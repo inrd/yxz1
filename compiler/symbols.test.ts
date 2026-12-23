@@ -109,7 +109,7 @@ describe('a condition that only compares symbols', () => {
 })
 
 describe('errors', () => {
-  const hint = (name: string, symbol: string) => `It can only be compared, as in "${name} == '${symbol}'"`
+  const hint = (name: string, symbol: string) => `It can be compared, as in "${name} == '${symbol}'"`
 
   test.each([
     // Instead of a number.

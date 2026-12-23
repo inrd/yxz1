@@ -136,7 +136,7 @@ test.each([
   ["const { wnd } = useLib('My sounds'); out[0] = wnd(1);", ['error 1:9 [wnd] "useLib(...)" has no member "wnd". It has "wind"']],
   ["const f = useLib('Filters');", ['warning 1:7 [f] "f" is never read']],
   // Calls
-  ["const f = useLib('Filters');\nout[0] = f.lowpass(in[0], 'a');", ['error 2:10 [f.lowpass(in[0], \'a\')] This call does not fit "getFactor". "hz" is a symbol, not a number. It can only be compared, as in "hz == \'a\'"']],
+  ["const f = useLib('Filters');\nout[0] = f.lowpass(in[0], 'a');", ['error 2:10 [f.lowpass(in[0], \'a\')] This call does not fit "getFactor". "hz" is a symbol, not a number. It can be compared, as in "hz == \'a\'"']],
   // Exports
   ['export const a = 1;\nout[0] = a;', ['error 1:1 [export] Only a lib can export something, and libs are written in the Libs tab']],
 ])('reports the right errors for the patch %j', (source, expected) => {

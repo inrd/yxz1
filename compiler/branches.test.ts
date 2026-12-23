@@ -223,7 +223,7 @@ describe('errors', () => {
     ['if (in[0]) { const p = createParam(0, 1, 0); out[0] = p; }', [
       'error 1:24 [createParam(0, 1, 0)] A branch of an "if" cannot create a param. Create it above the "if", which can then read it',
     ]],
-    ["if ('a') out[0] = 1;", [`error 1:5 ['a'] 'a' is a symbol, not a number. It can only be compared, as in "mode == 'a'"`]],
+    ["if ('a') out[0] = 1;", [`error 1:5 ['a'] 'a' is a symbol, not a number. It can be compared, as in "mode == 'a'"`]],
     ['if (foo) out[0] = bar; else out[0] = baz;', ['error 1:5 [foo] Unknown name "foo"', 'error 1:19 [bar] Unknown name "bar"', 'error 1:38 [baz] Unknown name "baz"']],
     ['fn f(x) { if (x) out[0] = 1; return x; } out[1] = f(1);', [
       'error 1:18 [out[0]] A function cannot use "out". Return the value instead, and assign it where "f" is called, as in "out[0] = f(...);"',

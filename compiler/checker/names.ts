@@ -68,7 +68,10 @@ export function createNameChecker(current: Place, { report, reportUse }: Reporte
         return null
       }
       const kind = isStore(content) ? `a ${content.kind}` : content ? describeKind(content) : 'a variable'
-      report(canBeList ? 'An item of a list cannot be assigned, because a list never changes' : `"${name}" is ${kind}, not a list, so it has no items`, span)
+      // Only a call can show that an argument is a zbuf or the like.
+      if (canBeList) report('An item of a list cannot be assigned, because a list never changes', span)
+      else if (content?.kind === 'object') report('A member cannot be assigned, because an object never changes', span)
+      else reportUse(`"${name}" is ${kind}, not a list, so it has no items`, span)
       return null
     }
     if (isOutside && isMemory(content)) {

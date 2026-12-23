@@ -73,6 +73,7 @@ export function describePath(expression: Expression): string | null {
 }
 
 export function describeIndex(index: Expression): string {
+  if (index.kind === 'symbol') return `'${index.name}'`
   return index.kind === 'number' ? String(index.value) : (describePath(index) ?? '...')
 }
 
@@ -123,8 +124,8 @@ export function getNoCallHint(kind: ValueKind | null, argumentCount: number, pat
 /** How to get to a number from something else, for the end of a message. */
 export function getNumberHint(value: Exclude<Value, IrExpression | FunctionValue>, expression: Expression): string {
   const path = describePath(expression)
-  if (value.kind === 'symbol') return `. It can only be compared, as in "${path ?? 'mode'} == '${value.name}'"`
-  if (value.kind === 'choice') return `. It can only be compared, as in "${path ?? value.name} == '${value.choices[0]}'"`
+  if (value.kind === 'symbol') return `. It can be compared, as in "${path ?? 'mode'} == '${value.name}'"`
+  if (value.kind === 'choice') return `. It can be compared, as in "${path ?? value.name} == '${value.choices[0]}'"`
   if (value.kind === 'list') return path && value.items[0] && isNumber(value.items[0]) ? `. Use one of its items, as in "${path}[0]"` : ''
   const example = path && findNumberPath(value)
   return example ? `. Use one of its members, as in "${path}${example}"` : ''
@@ -196,6 +197,11 @@ export function describeMembers(names: Iterable<string>): string {
 
 export function describeChoices(choices: readonly string[]): string {
   return describeNames(choices.map((name) => `'${name}'`))
+}
+
+/** How messages name some symbols, of which there is at least one. */
+export function describeSymbols(names: readonly string[]): string {
+  return joinNames(names.map((name) => `'${name}'`), 'and')
 }
 
 function describeNames(quoted: string[]): string {

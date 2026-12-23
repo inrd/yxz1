@@ -59,6 +59,8 @@ test.each([
   ['a = 1e|'],
   ['a = 4x|'],
   ["a = b == 'lo|"],
+  ["a = b['lo|"],
+  ["a = b['lo|'];"],
   ["a = b == 'lo|w';"],
   ["a = b == 'band pa|"],
   ["a = b == 'band pa|ss';"],
@@ -178,6 +180,8 @@ test.each([
   ['out[0] = 1 ? 2 : |'],
   ['out[0] += |'],
   ['const a = [|'],
+  ['const o = { a: 1 }; out[0] = o[|'],
+  ["const o = { a: 1 }; out[0] = o['a'] + o[|"],
   ['const a = [1, |'],
   ['const a = { b: |'],
   ['fn f({ a = |'],
@@ -323,6 +327,8 @@ test.each([
   ['const o = { low: 1, high: { a: 2 } }; out[0] = o.|', ['low', 'high']],
   ['const o = { low: 1, high: { a: 2 } }; out[0] = o.high.|', ['a']],
   ['const o = { low: 1, high: { a: 2 } }; out[0] = o.low.|', []],
+  // Only the compiler knows which member it is.
+  ["const o = { low: 1, high: { a: 2 } }; out[0] = o['high'].|", []],
   ['fn f(x) { const low = x; return { low, high: 1 }; } const o = f(1); out[0] = o.|', ['low', 'high']],
   ['const f = fn(x) => { low: x }; const o = { a: f(1) }; out[0] = o.a.|', ['low']],
   // The inner "f" is another one than the one that the object is from.

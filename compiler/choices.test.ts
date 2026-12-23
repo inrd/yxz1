@@ -113,7 +113,7 @@ describe('errors', () => {
     expect(check(`const a = createParam(${values}); out[0] = a == 'a';`)).toEqual(errors)
   })
 
-  const compareHint = (name: string) => `It can only be compared, as in "${name} == 'sine'"`
+  const compareHint = (name: string) => `It can be compared, as in "${name} == 'sine'"`
   const has = "It has 'sine', 'saw' and 'square'"
 
   test.each([

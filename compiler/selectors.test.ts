@@ -1,0 +1,166 @@
+import { describe, expect, test } from 'bun:test'
+import { compile } from './compile'
+import { check, play, start } from './test-utils'
+
+const source = "const source = createParam({ choices: ['main', 'low', 'high'], default: 'low' });\n"
+
+/** The first sample of the first output for each value of the first param. */
+function computeFor(code: string, values = [0, 1, 2]): number[] {
+  const { instance } = start(code)
+  return values.map((value) => {
+    instance.setParam(0, value)
+    return instance.process([])[0]![0]!
+  })
+}
+
+/** The first sample of the first output. */
+const compute = (code: string) => play(code)[0]![0]
+
+describe('an object with a param as its index', () => {
+  test('gives the member that the param names, whatever their order is', () => {
+    const code = `${source}const signals = { high: 3, main: 1, low: 2, other: 4 }; out[0] = signals[source];`
+    expect(start(code).instance.process([])[0]![0]).toBe(2)
+    expect(computeFor(code)).toEqual([1, 2, 3])
+    // Limited to the choices, as when it is compared.
+    expect(computeFor(code, [-1, 7, NaN])).toEqual([1, 3, 3])
+  })
+
+  test('compiles to the same as a chain of comparisons', () => {
+    const signals = 'const main = in[0] * 2; const low = sin(in[0]); const high = in[1] + 1;'
+    expect(compile(`${source}${signals} const signals = { main, low, high }; out[0] = signals[source];`).patch!.bytes).toEqual(
+      compile(`${source}${signals} out[0] = source == 'main' ? main : source == 'low' ? low : high;`).patch!.bytes,
+    )
+  })
+
+  test('computes all members in every sample', () => {
+    const { instance } = start(`${source}
+      fn count() { const z = createZbuf(); z.write(z.read() + 1); return z.read(); }
+      out[0] = { main: 0, low: count(), high: 0 }[source];`)
+    instance.setParam(0, 0)
+    instance.process([])
+    instance.setParam(0, 1)
+    expect(instance.process([])[0]![0]).toBe(128)
+  })
+
+  test('works with members that change, and in other expressions', () => {
+    expect(computeFor(`${source}let a = 1; const o = { main: a, low: a + 1, high: 5 }; a = 9; out[0] = o[source] * 10 + a;`)).toEqual([19, 29, 59])
+    expect(computeFor(`${source}const o = { gains: { main: 1, low: 2, high: 3 } }; let y = o.gains[source]; y += 1; out[0] = y;`)).toEqual([2, 3, 4])
+    expect(computeFor(`${source}fn gains(x) { return { main: x, low: x * 2, high: x * 3 }; } out[0] = gains(5)[source];`)).toEqual([5, 10, 15])
+    expect(computeFor(`${source}const list = [{ main: 1, low: 2, high: 3 }]; out[0] = list[0][source];`)).toEqual([1, 2, 3])
+  })
+
+  test('works in functions, whichever of the two they are given', () => {
+    const object = '{ main: 1, low: 2, high: 3 }'
+    expect(computeFor(`${source}fn pick(signals, name) { return signals[name]; } out[0] = pick(${object}, source);`)).toEqual([1, 2, 3])
+    expect(computeFor(`${source}fn pick(signals) { return signals[source]; } out[0] = pick(${object});`)).toEqual([1, 2, 3])
+    expect(computeFor(`${source}const signals = ${object}; fn pick(name) => signals[name]; out[0] = pick(source);`)).toEqual([1, 2, 3])
+    expect(computeFor(`${source}fn pick({ from, name = 'low' }) { return from[name]; } const o = ${object}; out[0] = pick({ from: o, name: source }) * 10 + pick({ from: o });`)).toEqual([12, 22, 32])
+    expect(computeFor(`${source}fn pick(o, name) { return o[name] + o.low; } fn pass(o, name) { return pick(o, name) * 2; } out[0] = pass(${object}, source);`)).toEqual([6, 8, 10])
+    expect(computeFor(`${source}fn pick(o, name) { return name == 'low' ? 7 : o[name]; } out[0] = pick(${object}, source);`)).toEqual([1, 7, 3])
+  })
+})
+
+describe('an object with a symbol as its index', () => {
+  test('gives the same as a dot', () => {
+    expect(compile("const o = { low: in[0] * 2, high: 3 }; const name = 'low'; out[0] = o['low'] + o[name] * o['high'];").patch!.bytes).toEqual(
+      compile('const o = { low: in[0] * 2, high: 3 }; out[0] = o.low + o.low * o.high;').patch!.bytes,
+    )
+  })
+
+  test('can read names that a dot cannot, and any kind of member', () => {
+    expect(compute("const o = { f: fn(x) => x * 2, inner: { a: 3 }, list: [4, 5], mode: 'on' }; out[0] = o['f'](1) + o['inner'].a * 10 + o['list'][1] * 100 + (o['mode'] == 'on') * 1000;")).toBe(1532)
+    expect(compute("const o = { length: 3 }; fn f(x) { return x['length']; } out[0] = f(o);")).toBe(3)
+  })
+
+  test('works with symbols from functions, options and loops', () => {
+    expect(compute("const GAINS = { soft: 1, hard: 5 }; fn gain({ type = 'soft' }) { return GAINS[type]; } out[0] = gain() + gain({ type: 'hard' }) * 10;")).toBe(51)
+    expect(compute("const o = { a: 1, b: 2, c: 4 }; let sum = 0; for (const name of ['a', 'c']) sum += o[name]; out[0] = sum;")).toBe(5)
+    expect(compute("fn f(o) { return o['a'] + o.b; } out[0] = f({ a: 1, b: 2 });")).toBe(3)
+  })
+
+  test('is a constant if the member is', () => {
+    expect(play("const o = { side: 1 }; out[o['side']] = 5;").map(([value]) => value)).toEqual([0, 5])
+    expect(compute("const TIMES = { short: 2, long: 4 }; fn late({ time }) { const d = createDelay(TIMES[time]); d.write(1); return d.length + d.read(1) * 0; } out[0] = late({ time: 'long' });")).toBe(4)
+  })
+})
+
+test('a zbuf that is passed for a list or an object is an error', () => {
+  expect(check('fn at(x, i) { return x[i].read(); } const z = createZbuf(); z.write(1); out[0] = at(z, 0);')).toEqual([
+    'error 1:82 [at(z, 0)] This call does not fit "at". "x" is a zbuf, not a list, so it has no items',
+  ])
+})
+
+test('a function can take a list with a number or an object with a name', () => {
+  expect(compute("fn at(x, i) { return x[i]; } out[0] = at([1, 2], 1) + at({ a: 3 }, 'a') * 10;")).toBe(32)
+  expect(compute('fn at(x, i) { return x[i].read(); } const zs = createZbufs([1, 2]); zs[0].write(1); zs[1].write(2); out[0] = at(zs, 1);')).toBe(2)
+})
+
+describe('errors', () => {
+  const only = 'A param with choices can only pick numbers, but'
+  const isObject = '"o" is an object, so its index has to be a symbol or a param with choices, not'
+
+  test.each([
+    // A choice without a member.
+    ['const o = { main: 1, low: 2 }; out[0] = o[source];', [`2:43 [source] "o" needs a member for every choice of "source", but has none for 'high'. It has "main" and "low"`]],
+    ['out[0] = { low: 2 }[source];', [`2:21 [source] This needs a member for every choice of "source", but has none for 'main' and 'high'. It has "low"`]],
+    ['const o = {}; const p = { s: source }; out[0] = o[p.s];', [`2:51 [p.s] "o" needs a member for every choice of "p.s", but has none for 'main', 'low' and 'high'. It has none`]],
+    ["const o = { low: 2 }; out[0] = o['lwo'];", ['2:34 [\'lwo\'] "o" has no member "lwo". It has "low"']],
+    // Members that are no numbers.
+    ["const o = { main: 1, low: 'a', high: 2 }; out[0] = o[source];", [`2:54 [source] ${only} "o.low" is a symbol`]],
+    ['const o = { main: 1, low: 1, high: tanh }; out[0] = o[source];', [`2:55 [source] ${only} "o.high" is a function`]],
+    ['const o = { main: { a: 1 }, low: { a: 1 }, high: { a: 1 } }; out[0] = o[source].a;', [`2:73 [source] ${only} "o.main" is an object`]],
+    ['out[0] = { main: 1, low: [1], high: 2 }[source];', [`2:26 [[1]] ${only} the member "low" is a list`]],
+    // An error in a member is not reported again.
+    ['const o = { main: 1, low: foo, high: 2 }; out[0] = o[source];', ['2:27 [foo] Unknown name "foo"']],
+    ['fn f(o) { return o[foo] + o.low; } out[0] = f({ low: 1 });', ['2:20 [foo] Unknown name "foo"']],
+    // The wrong index, or nothing to pick from.
+    ['const o = { low: 1 }; out[0] = o[0] + o[in[0]] + o[tanh];', [
+      `2:34 [0] ${isObject} a number`,
+      `2:41 [in[0]] ${isObject} a number`,
+      `2:52 [tanh] ${isObject} a function`,
+    ]],
+    ['const o = { low: 1 }; out[0] = o[foo];', ['2:34 [foo] Unknown name "foo"']],
+    ["const a = [1, 2]; out[0] = a['x'] + a[source];", [
+      `2:30 ['x'] "a" is a list, so its index has to be a number, not a symbol`,
+      '2:39 [source] "a" is a list, so its index has to be a number, not a param with choices',
+    ]],
+    ["const a = [1, 2]; out[0] = a['length'];", [`2:30 ['length'] "a" is a list, so its index has to be a number, not a symbol`]],
+    ["const x = 1; out[0] = x['a'];", [`2:23 [x['a']] "x" is a number, not an object, so it has no members`]],
+    ['const o = { source }; out[0] = o.source[0];', ['2:32 [o.source[0]] "o.source" is a param with choices, not a list, so it has no items']],
+    // Never changes.
+    ["const o = { low: 1 }; o['low'] = 2;", [`2:23 [o['low']] A member cannot be assigned, because an object never changes`]],
+    ["const o = { p: { low: 1 } }; o.p['low'] = 2;", [`2:30 [o.p['low']] A member cannot be assigned, because an object never changes`]],
+    // In functions that are checked by themselves.
+    ['fn f(o) { return o[source] + o; } out[0] = f({ main: 1, low: 2, high: 3 });', ['2:30 [o] "o" is also used as an object, so it cannot be a number']],
+    ['fn f(o) { return o * o[source]; } out[0] = f(1);', ['2:22 [o[source]] "o" is also used as a number, so it has no members']],
+    ['fn f(o) { return o[0] + o[source]; } out[0] = f([1]);', ['2:27 [source] "o" is also used as a list, so its index has to be a number, not a param with choices']],
+    ['fn f(o) { return o.low + o[0]; } out[0] = f({ low: 1 });', ['2:28 [0] "o" is also used as an object, so its index has to be a symbol or a param with choices, not a number']],
+    ['fn f(o) { return o.low.a + o[source]; } out[0] = f(1);', [`2:30 [source] ${only} "o.low" is also used as an object`]],
+    ['const o = { low: 1 }; fn f(name) { return o[name] + name; } out[0] = f(1);', ['2:53 [name] "name" is also used as a symbol, so it cannot be a number']],
+    ['const o = { low: 1 }; fn f(name) { return name * o[name]; } out[0] = f(1);', [`2:52 [name] ${isObject} a number`]],
+  ])('%j', (code, errors) => {
+    expect(check(source + code)).toEqual(errors.map((error) => `error ${error}`))
+  })
+
+  const misfit = 'This call does not fit "f".'
+
+  test.each([
+    ['out[0] = f({ main: 1, low: 2 }, source);', `[f({ main: 1, low: 2 }, source)] ${misfit} "o" needs a member for every choice of "name", but has none for 'high'. It has "main" and "low"`],
+    ["out[0] = f({ low: 2 }, 'high');", `[f({ low: 2 }, 'high')] ${misfit} "o" has no member "high". It has "low"`],
+    ["out[0] = f({ main: 1, low: {}, high: 2 }, source);", `[f({ main: 1, low: {}, high: 2 }, source)] ${misfit} ${only} "o.low" is an object`],
+    ['out[0] = f({ low: 2 }, 0);', `[f({ low: 2 }, 0)] ${misfit} "o" is an object, so its index has to be a symbol or a param with choices, not a number`],
+    ["out[0] = f([1], 'low');", `[f([1], 'low')] ${misfit} "o" is a list, so its index has to be a number, not a symbol`],
+    ['out[0] = f(1, source);', `[f(1, source)] ${misfit} "o" is a number, not an object, so it has no members`],
+    ['const z = createZbuf(); z.write(1); out[0] = f(z, 0);', `[f(z, 0)] ${misfit} "o" is a zbuf, not a number. Its value is "o.read()"`],
+  ])('that depend on the call are reported there: %j', (code, error) => {
+    expect(check(`${source}fn f(o, name) { return o[name]; } ${code}`)).toEqual([expect.stringContaining(error)])
+  })
+
+  test.each([
+    ['out[0] = o[', '2:35 [] Expected a value, found the end of the code'],
+    ["out[0] = o['lo", "2:35 ['lo] This symbol has no closing quote"],
+    ['out[0] = o[source;', '2:41 [;] Expected "]", found ";"'],
+  ])('while typing: %j', (code, error) => {
+    expect(check(`${source}const o = { main: 1 }; ${code}`)).toContain(`error ${error}`)
+  })
+})

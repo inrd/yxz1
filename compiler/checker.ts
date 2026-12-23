@@ -21,6 +21,7 @@ import { createParamChecker } from './checker/params'
 import { createReporter } from './checker/reporter'
 import { createReturnChecker } from './checker/returns'
 import { createSeedTracker } from './checker/seeds'
+import { createSelectorChecker } from './checker/selectors'
 import { createStoreListChecker } from './checker/store-lists'
 import { createStoreChecker } from './checker/stores'
 import { createTableChecker } from './checker/tables'
@@ -112,7 +113,8 @@ function createChecker(program: Program, diagnostics: Diagnostic[], findLib: Fin
   const channels = createChannelChecker(current, reporter, tracker, code)
   const owners = createOwnerChecker(reporter, tracker, names, code)
   const objects = createObjectChecker(reporter, tracker, names, owners, code)
-  const lists = createListChecker(reporter, tracker, names, owners, code)
+  const selectors = createSelectorChecker(current, reporter, tracker, objects)
+  const lists = createListChecker(reporter, tracker, names, owners, selectors, code)
   const conditions = createConditionChecker(current, reporter, tracker, names, code)
   const params = createParamChecker(reporter, tracker, objects, code)
   const stores = createStoreChecker(current, reporter, tracker, code)
@@ -326,7 +328,7 @@ function createChecker(program: Program, diagnostics: Diagnostic[], findLib: Fin
     }
   }
 
-  /** The item of the list with a name. Null if there was an error. */
+  /** The item of the list with a name, or the member of an object. Null if there was an error. */
   function checkNamedItem(reference: Reference, index: Expression): Value | null {
     if (isStoreList(findVariable(reference.name).variable?.content)) {
       const item = checkOwner(reference)

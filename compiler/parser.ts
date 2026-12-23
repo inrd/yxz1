@@ -1086,11 +1086,12 @@ function isItem(expression: Expression): boolean {
 
 /** Whether an index can follow. After anything else, a semicolon or an operator is missing instead. */
 function canHaveItems(expression: Expression): boolean {
-  return expression.kind === 'list' || expression.kind === 'member' || expression.kind === 'conditional' || isCall(expression) || isItem(expression)
+  return expression.kind === 'list' || expression.kind === 'object' || expression.kind === 'member' || expression.kind === 'conditional' || isCall(expression) || isItem(expression)
 }
 
-function getAssignmentProblem({ kind }: Dotted | Call): string {
-  if (kind === 'member') return 'A member cannot be assigned, because an object never changes'
+function getAssignmentProblem(target: Dotted | Call): string {
+  const { kind } = target
+  if (kind === 'member' || (kind === 'item' && target.index.kind === 'symbol')) return 'A member cannot be assigned, because an object never changes'
   return kind === 'item' ? 'An item of a list cannot be assigned, because a list never changes' : 'A call cannot be assigned'
 }
 

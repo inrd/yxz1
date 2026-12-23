@@ -141,7 +141,7 @@ describe('errors', () => {
     ['out[0] = (1 + 2).b;', ['error 1:18 [b] This is a number, so it has no member "b"']],
     ['const o = { a: 1 }; out[0] = o.a.b;', ['error 1:34 [b] "o.a" is a number, so it has no member "b"']],
     ['const o = { a: 1 }; out[0] = o.a();', ['error 1:30 [o.a()] "o.a" is a number, so it cannot be called. Without the parentheses, "o.a" is its value']],
-    ['const o = { a: 1 }; out[0] = o[0];', ['error 1:30 [o[0]] "o" is an object, not a list, so it has no items']],
+    ['const o = { a: 1 }; out[0] = o[0];', ['error 1:32 [0] "o" is an object, so its index has to be a symbol or a param with choices, not a number']],
     ['const z = createZbuf(); z.write(1); out[0] = z.read;', ['error 1:46 [z] "z" is a zbuf, not a number. Its value is "z.read()"']],
     ['const p = { a: foo, b: 1 }; out[0] = p.a + p.b;', ['error 1:16 [foo] Unknown name "foo"']],
     // Creating.

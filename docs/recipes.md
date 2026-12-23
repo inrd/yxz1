@@ -450,6 +450,69 @@ for (let i = 0; i < lines.length; i++) {
 - The input gets quieter for longer times, because more of it adds up. That is what the square root is for.
 - Half of the delays play on the left, and the others on the right. For a larger room, use longer delays. Their lengths should have no common factor, so that their echoes do not coincide.
 
+## Routing
+
+### Router
+
+<!-- search: route, send, switch, destination, target, selector, demultiplexer, bus, effects, fade, crossfade -->
+
+Sends the input to one of three places, which a menu chooses by name:
+
+```c
+const target = createParam({ choices: ['clean', 'drive', 'echo'] });
+const fade = msToSamples(20);
+
+const clean = in[0] * smooth(target == 'clean', fade);
+
+const drive = tanh(in[0] * smooth(target == 'drive', fade) * 8) * 0.3;
+
+const time = msToSamples(300);
+const line = createDelay(time);
+const echo = line.read(time);
+line.write(in[0] * smooth(target == 'echo', fade) + echo * 0.5);
+
+out[0] = (clean + drive + echo) * 0.5;
+```
+
+- Each place compares `target` with its own [name](language.md#choices), which gives 1 for the one that is chosen, and 0 for the others. Multiplied by that, the input only gets there.
+- [`smooth`](reference.md#smooth) fades from one place to the next within 20 ms. Without it, as in `in[0] * (target == 'clean')`, the input switches at once, which can click.
+- The router stands in front of the effects, so the echoes fade away on their own after the input has gone elsewhere.
+
+To do the opposite, and listen to one of several signals, [pick it by name](language.md#picking-by-name).
+
+### Router by number
+
+<!-- search: route, send, switch, destination, target, demultiplexer, bus, index, loop, fade, crossfade -->
+
+Sends the input to one of four resonators, which a knob chooses by number:
+
+```c
+fn resonator(x, hz) {
+  const last = createZbuf();
+  const before = createZbuf();
+  const ring = 0.9995;
+  const w = hzToRadians(hz);
+  const y = x * (1 - ring) * sin(w) + 2 * ring * cos(w) * last.read() - ring * ring * before.read();
+  before.write(last.read());
+  last.write(y);
+  return y;
+}
+
+const target = createParam(0, 3, 0, { step: 1 });
+const freqs = [220, 330, 440, 660];
+
+let sum = 0;
+for (let i = 0; i < freqs.length; i++) {
+  const level = smooth(target == i, msToSamples(20));
+  sum += resonator(in[0] * level, freqs[i]);
+}
+out[0] = sum;
+```
+
+- This works as the [router](#router) by name. Each pass of the [loop](language.md#loops) compares `target` with its own number, so the places need no names, and there can be any number of them. The maximum of `target` has to fit.
+- With [`{ step: 1 }`](language.md#steps), the param only has whole numbers. Between two of them, none of the comparisons would hold, and the input would go nowhere.
+- What a resonator has got rings on after the input has gone to another one. How they work is explained at the [bank of resonators](#bank-of-resonators).
+
 ## Loops and sequences
 
 ### Looper

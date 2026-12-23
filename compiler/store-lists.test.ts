@@ -206,7 +206,7 @@ describe('errors', () => {
     ['const zs = createZbufs(1.5);', 'error 2:24 [1.5] The number of zbufs has to be a whole number from 1 to 1000, not 1.5'],
     ['const zs = createZbufs(1001);', 'error 2:24 [1001] The number of zbufs has to be a whole number from 1 to 1000, not 1001. A delay can keep more values'],
     ['const n = createParam(1, 4, 2); const zs = createZbufs(n);', `error 2:56 [n] The number of zbufs has to be known while compiling, so it cannot depend on ${inputs}, the sample rate or "let" variables`],
-    ["const zs = createZbufs('a');", `error 2:24 ['a'] 'a' is a symbol, not a number. It can only be compared, as in "mode == 'a'"`],
+    ["const zs = createZbufs('a');", `error 2:24 ['a'] 'a' is a symbol, not a number. It can be compared, as in "mode == 'a'"`],
     ['const zs = createZbufs([]);', 'error 2:24 [[]] "createZbufs" needs a list with at least one item'],
     ['const zs = createZbufs([1, samplerate]);', `error 2:28 [samplerate] A value for "createZbufs" has to be constant, so it cannot depend on ${inputs}, the sample rate or "let" variables`],
     ['const a = [1, 1 / 0]; const zs = createZbufs(a);', 'error 2:46 [a] A value for "createZbufs" has to be finite, not Infinity. This happens at "a[1]"'],
@@ -215,7 +215,7 @@ describe('errors', () => {
     ['const a = [5, 0]; const ds = createDelays(a);', 'error 2:43 [a] The maximum of a delay has to be from 1 to 10000000 samples, not 0. This happens at "a[1]"'],
     ['const ds = createDelays([5, in[0]]);', 'error 2:29 [in[0]] The maximum of a delay has to be fixed once the patch starts, so it cannot depend on inputs, params, zbufs, delays, timers, tables or "let" variables'],
     ['const ds = createDelays([5e6, 4e6, 2e6]);', 'error 2:36 [2e6] The delays of a patch can be up to 10000000 samples long together, and with this one they are longer'],
-    ["const ds = createDelays([5, 'a']);", `error 2:29 ['a'] 'a' is a symbol, not a number. It can only be compared, as in "mode == 'a'"`],
+    ["const ds = createDelays([5, 'a']);", `error 2:29 ['a'] 'a' is a symbol, not a number. It can be compared, as in "mode == 'a'"`],
     ['const ds = createDelays([5, foo]);', 'error 2:29 [foo] Unknown name "foo"'],
     // What follows from an error is none of its own.
     ['const ds = createDelays([0]); for (const d of ds) { d.write(1); out[0] = d.read(d.length); } ds[4].write(1);', 'error 2:26 [0] The maximum of a delay has to be from 1 to 10000000 samples, not 0'],

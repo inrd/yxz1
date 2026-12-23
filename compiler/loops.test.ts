@@ -193,7 +193,7 @@ describe('errors', () => {
     ['let n = 3; for (let i = 0; i < n; i++) out[0] += i;', [`error 1:32 [n] ${unknownCount}`]],
     ['for (let i = in[0]; i < 3; i++) out[0] += i;', [`error 1:14 [in[0]] ${unknownCount}`]],
     ['for (let i = 0; i < samplerate; i++) out[0] += i;', [`error 1:21 [samplerate] ${unknownCount}`]],
-    ["for (let i = 0; i < 'a'; i++) out[0] += i;", [`error 1:21 ['a'] 'a' is a symbol, not a number. It can only be compared, as in "mode == 'a'"`]],
+    ["for (let i = 0; i < 'a'; i++) out[0] += i;", [`error 1:21 ['a'] 'a' is a symbol, not a number. It can be compared, as in "mode == 'a'"`]],
     ['for (let i = 0; i < 1 / 0; i++) out[0] += i;', ['error 1:21 [1 / 0] The end of a loop has to be finite, not Infinity']],
     ['for (let i = 0.5; i < 2; i++) out[0] += i;', ['error 1:14 [0.5] The start of a loop has to be a whole number, not 0.5. For fractions, compute them from the counter, as in "i / 10"']],
     ['for (let i = 0; i < 2; i += 0.1) out[0] += i;', ['error 1:29 [0.1] The step of a loop has to be a whole number, not 0.1. For fractions, compute them from the counter, as in "i / 10"']],
@@ -248,7 +248,7 @@ describe('errors', () => {
       'error 2:72 [i + j] "list" has 3 items, so the index has to be a whole number from 0 to 2, not 3. This happens at i = 1 and j = 2',
     ]],
     ['for (const n of list) out[0] += list[n];', ['error 2:38 [n] "list" has 3 items, so the index has to be a whole number from 0 to 2, not 3. This happens at n = list[2]']],
-    ["for (const n of [1, 'a']) out[0] += n;", [`error 2:37 [n] "n" is a symbol, not a number. It can only be compared, as in "n == 'a'". This happens at item 1 of the list`]],
+    ["for (const n of [1, 'a']) out[0] += n;", [`error 2:37 [n] "n" is a symbol, not a number. It can be compared, as in "n == 'a'". This happens at item 1 of the list`]],
     ['for (let i = 30; i < 99; i++) out[i] = 1;', ['error 2:35 [i] A channel has to be a whole number from 0 to 31, not 32. This happens at i = 32']],
     ['for (let i = 1; i >= 0; i--) { const d = createDelay(i); d.write(1); out[0] += d.read(1); }', ['error 2:54 [i] The maximum of a delay has to be from 1 to 10000000 samples, not 0. This happens at i = 0']],
     ['fn f(i) { return list[i]; }\nfor (let i = 0; i < 9; i++) out[0] += f(i) + f(i);', [

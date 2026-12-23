@@ -684,7 +684,7 @@ out[0] = bands.low;
 out[1] = bands.high;
 ```
 
-The braces enclose the members of the object, separated by commas. `high: x - low` gives the member `high` a value, and `low` on its own is short for `low: low`. A dot reads a member, as in `bands.low`. What is not needed can be left unread.
+The braces enclose the members of the object, separated by commas. `high: x - low` gives the member `high` a value, and `low` on its own is short for `low: low`. A dot reads a member, as in `bands.low`. What is not needed can be left unread. A param can also [pick a member](#picking-by-name).
 
 A member can be any number, whether it is constant or different for every sample, a [symbol](#symbols), a [function](#functions-as-values), a [list](#lists) or another object:
 
@@ -764,7 +764,7 @@ out[1] = in[1] * 0.5 + echo(in[1], { feedback: 0.8, ms: 200 }) * 0.4;
 
 <!-- search: strings, enum, quotes, text, filter types -->
 
-A symbol is a name in quotes, such as `'lowpass'`. It stands for nothing but itself, and is there to be compared. It names the [choices](#choices) of a param, and as an [option](#options), it can tell a function in words what to do:
+A symbol is a name in quotes, such as `'lowpass'`. It stands for nothing but itself, and is there to be compared, or to [pick a member](#picking-by-name) of an object. It names the [choices](#choices) of a param, and as an [option](#options), it can tell a function in words what to do:
 
 ```c
 fn filter(x, { type = 'lowpass', cutoff }) {
@@ -778,7 +778,7 @@ out[0] = filter(in[0], { cutoff: 800 });
 out[1] = filter(in[1], { type: 'highpass', cutoff: 800 });
 ```
 
-`==` gives 1 if two symbols are the same and 0 if not, and `!=` the opposite. Nothing else can be done with them: a symbol is not a number, and cannot be changed or put together from others.
+`==` gives 1 if two symbols are the same and 0 if not, and `!=` the opposite. A symbol is not a number, and cannot be changed or put together from others.
 
 - A [param with choices](#choices) can take the place of a symbol in a comparison. Its choice can change while the patch plays, so the result is not constant then, and two such params cannot be compared with each other.
 - A symbol can be held by a `const`, be a member of an [object](#objects), and be passed to a function and returned by one. It never changes, so a variable declared with `let` or a [zbuf](#zbufs) cannot hold one.
@@ -804,9 +804,45 @@ const square = phase.read() < 0.5 ? 1 : -1;
 out[0] = (wave == 'saw' ? saw : wave == 'square' ? square : sine) * 0.2;
 ```
 
-The page shows a [menu](app.md#knobs-and-menus) with the names. In the patch, they are [symbols](#symbols), and all that can be done with such a param is to compare it with one of them, using `==` or `!=`. A name that is not among the choices is an error there, so a misspelled one cannot go unnoticed.
+The page shows a [menu](app.md#knobs-and-menus) with the names. In the patch, they are [symbols](#symbols). Such a param can be compared with one of them, using `==` or `!=`, or [pick a member](#picking-by-name) with that name. It is not a number itself. A name that is not among the choices is an error there, so a misspelled one cannot go unnoticed.
 
 A param with choices can also be passed to a function that compares its argument with symbols, such as the [filter](#symbols) above. Every name that the function compares it with then has to be among the choices.
+
+### Picking by name
+
+<!-- search: selector, select, switch, source, route, routing, index, [], lookup, preset -->
+
+In brackets behind an object, a param with choices picks the member that has the name of its choice. This selects one of several signals:
+
+```c
+const source = createParam({ choices: ['input', 'low', 'high'] });
+const last = createZbuf();
+const low = lerp(last.read(), in[0], 1 - exp(-hzToRadians(800)));
+last.write(low);
+
+const signals = { input: in[0], low, high: in[0] - low };
+out[0] = signals[source];
+```
+
+- Every choice has to be a member of the object, or it is an error. The object can have other members too.
+- The members that the param picks from have to be numbers.
+- It switches at once, as any param does, which can click. For a fade, give each signal a level that follows with [`smooth`](reference.md#smooth), as the [router](recipes.md#router) does.
+- All members are computed in every sample, whichever is picked, as with [`?` and `:`](#choosing-between-two-values). So a filter goes on running while it is not heard.
+
+A symbol can stand in the brackets too: `signals['low']` is the same as `signals.low`, for any kind of member. This way, an [option](#options) can name a value in a table of constants:
+
+```c
+const GAINS = { soft: 1.5, hard: 20 };
+
+fn drive(x, { type = 'soft' }) {
+  return tanh(x * GAINS[type]) * 0.4;
+}
+
+out[0] = drive(in[0]);
+out[1] = drive(in[1], { type: 'hard' });
+```
+
+Unlike in a comparison, a misspelled name is an error here. A function can take the object, the name or both as arguments, and the name can be a symbol in one call and a param with choices in another.
 
 ## Lists
 
