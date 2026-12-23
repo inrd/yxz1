@@ -13,6 +13,7 @@ import { nameHover } from './editor-hover'
 import { editorSearch } from './editor-search'
 import { highlightStyle, language } from './language'
 import { findName } from './name-lookup'
+import type { CodeOwner } from './suggestions'
 
 /** The pause in typing after which the code is checked, in milliseconds. */
 const checkDelay = 300
@@ -108,8 +109,8 @@ export interface EditorOptions {
   labelId: string
   /** What the open text can use at the moment. */
   getSources: () => CodeSources
-  /** The name of the lib that is open. Null for a patch or a machine, which are checked alike. */
-  getLibName: () => string | null
+  /** Whether a lib or a machine is open, and its name. */
+  getOwner: () => CodeOwner
   /** Called after every change by the user. */
   onChange: () => void
   /** Called on Ctrl+Enter and Cmd+Enter. */
@@ -135,9 +136,8 @@ const checkEffect = StateEffect.define()
 /** Adds an empty code editor to the container. Tab is left alone without a setting for it, so that it still moves the focus. */
 export function createEditor(
   container: HTMLElement,
-  { labelId, getSources, getLibName, onChange, onCompile, onOpenDocs }: EditorOptions,
+  { labelId, getSources, getOwner, onChange, onCompile, onOpenDocs }: EditorOptions,
 ): Editor {
-  const getLibs = () => getSources().libs
   const compileCommand = () => {
     onCompile()
     return true
@@ -158,7 +158,7 @@ export function createEditor(
     view.dispatch({ effects: settingsPart.reconfigure(settingsExtension) })
   }
 
-  const findNameIn = (code: string, offset: number) => findName(code, offset, docIndex.names, getLibs())
+  const findNameIn = (code: string, offset: number) => findName(code, offset, docIndex.names, getSources().libs)
 
   // Outside of everything that clips what reaches beyond the editor.
   const tooltipParent = document.createElement('div')
@@ -172,7 +172,7 @@ export function createEditor(
     syntaxHighlighting(highlightStyle),
     indentOnInput(),
     bracketMatching(),
-    linter((view) => findDiagnostics(view.state.doc.toString(), getSources(), getLibName()), {
+    linter((view) => findDiagnostics(view.state.doc.toString(), getSources(), getOwner().libName), {
       delay: checkDelay,
       needsRefresh: ({ transactions }) => transactions.some(({ effects }) => effects.some((effect) => effect.is(checkEffect))),
     }),
@@ -183,7 +183,7 @@ export function createEditor(
     }),
     EditorView.contentAttributes.of({ 'aria-labelledby': labelId }),
     docLinks(findNameIn, onOpenDocs),
-    completion(docIndex.names, getLibs, getLibName),
+    completion(docIndex.names, getSources, getOwner),
     nameHover(findNameIn),
     editorSearch,
     // After the suggestions, which use Tab first, and before the default keymap, which uses Backspace too.

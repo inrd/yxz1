@@ -213,7 +213,10 @@ async function main(): Promise<void> {
   const editor = createEditor(codeContainer, {
     labelId: 'patch-name',
     getSources: () => getSources(currentId),
-    getLibName: () => (currentLibrary === libs ? (libs.get(currentId)?.name ?? '') : null),
+    getOwner: () => ({
+      libName: currentLibrary === libs ? (libs.get(currentId)?.name ?? '') : null,
+      machineName: currentLibrary === machines ? (machines.get(currentId)?.name ?? null) : null,
+    }),
     onChange: handleCodeChange,
     onCompile: () => compileCode().catch(showError),
     onOpenDocs: docs.open,

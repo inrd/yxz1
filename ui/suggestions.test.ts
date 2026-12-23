@@ -1,8 +1,9 @@
 import { describe, expect, test } from 'bun:test'
 import { join } from 'node:path'
 import { renderMarkdown } from '../scripts/markdown'
-import type { Libs } from '../compiler/compile'
+import type { Libs, Machines } from '../compiler/compile'
 import { standardLibs } from '../libs'
+import { standardSources } from './code-sources'
 import { createDocIndex } from './doc-index'
 import { findSuggestions } from './suggestions'
 
@@ -11,9 +12,9 @@ const readHeadings = async (page: string) => renderMarkdown(await readDocs(page)
 const { names: entries } = createDocIndex(await readHeadings('reference'), await readHeadings('libs'), [])
 
 /** Finds what can stand at the `|`. */
-function find(marked: string, isLib = false, libs: Libs = standardLibs) {
+function find(marked: string, isLib = false, libs: Libs = standardLibs, machines: Machines = standardSources.machines, machineName: string | null = null) {
   const offset = marked.indexOf('|')
-  return findSuggestions(marked.replace('|', ''), offset, entries, libs, isLib ? 'Open lib' : null)
+  return findSuggestions(marked.replace('|', ''), offset, entries, { libs, machines }, { libName: isLib ? 'Open lib' : null, machineName })
 }
 
 function listNames(marked: string, isLib = false): string[] {
@@ -500,7 +501,7 @@ describe('the name of a lib', () => {
   })
 
   test('is suggested in a lib too, without its own', () => {
-    const suggestions = findSuggestions("const a = useLib('');", 18, entries, libs, 'std_osc')
+    const suggestions = findSuggestions("const a = useLib('');", 18, entries, { ...standardSources, libs }, { libName: 'std_osc', machineName: null })
     expect(suggestions!.items.map(({ name }) => name)).toEqual(['std_filters', 'Älter // (2)'])
   })
 
@@ -532,6 +533,50 @@ describe('the name of a lib', () => {
   })
 })
 
+describe('a machine', () => {
+  const drum = `// A drum.
+const play = createButton();
+const hz = createParam(40, 0.1 + 0.2 + 80, 50);
+const steps = createParam(0, 12, 3, { step: 1 });
+const wave = createParam({ choices: ['sine', 'saw'] });
+const levels = createParamTable(4, 0, 1, 0);
+const routes = createParamMatrix(['a'], ['b'], 0, 1, 0);
+const beat = useMachine('Beat');
+out[0] = play * hz * steps * levels.read(0) * routes.mix({ a: 1 }).b * beat() + (wave == 'sine' ? 1 : 0);`
+  const echo = 'const feedback = createParam(0, 0.9, 0.5); const mix = createParam(0, 1, 0.5); out[0] = in[0] * feedback * mix;'
+  const machines = new Map([...standardSources.machines, ['Drum', drum], ['Dub Echo', echo], ['Broken', `${echo} out[0] = ;`]])
+  const list = (marked: string, all: Machines = machines, name?: string) =>
+    find(marked, false, standardLibs, all, name)?.items.map(({ name, detail }) => `${name}: ${detail}`) ?? null
+  const use = "const kick = useMachine('Drum'); const echo = useMachine('Dub Echo');"
+
+  test('is suggested by its name in the quotes', () => {
+    const all = ['Arpeggio: standard machine', 'Beat: standard machine', 'Pad: standard machine', 'Drum: machine', 'Dub Echo: machine', 'Broken: machine']
+    expect(list("const a = useMachine('|');")).toEqual(all)
+    expect(list("const a = useMachine('Dub E|")).toEqual(all)
+    // One of the user can have the name of a standard one.
+    expect(list("const a = useMachine('|');", new Map([['Beat', drum]]))).toEqual(['Beat: machine'])
+    expect(list("const a = useMachine('|');", new Map([['Drum', drum], ['Dub Echo', echo]]), 'Drum')).toEqual(['Dub Echo: machine'])
+    expect(find("const a = useMachine('|');", true)).toBeNull()
+    expect(find("const a = useMachine('D|r');")).toMatchObject({ start: 22, end: 25, typed: 'D', suffix: "'", isShort: true })
+  })
+
+  test('is only created by a declaration of the patch itself', () => {
+    expect(listNames('const a = |')).toContain('useMachine')
+    for (const marked of ['fn f() { const a = |', 'if (tempo > 1) { const a = |', 'for (let i = 0; i < 2; i++) { const a = |', 'const { a } = |', 'out[0] = |']) {
+      expect(listNames(marked)).not.toContain('useMachine')
+    }
+    expect(listNames('const a = |', true)).not.toContain('useMachine')
+    expect(listNames('fn f() { const a = |', true)).not.toContain('useMachine')
+  })
+
+  test('is only suggested itself where it can be called', () => {
+    expect(listOwn(`${use} out[0] = |`)).toEqual(['kick: machine', 'echo: machine'])
+    expect(listOwn(`${use} if (tempo > 1) { out[0] = |`)).toEqual(['kick: machine', 'echo: machine'])
+    expect(listOwn(`${use} fn f(x) { return |`)).toEqual(['x: argument'])
+    expect(listOwn(`${use} for (let i = 0; i < 2; i++) { out[i] = |`)).toEqual(['i: counter'])
+  })
+})
+
 test('the braces and the names of an object of the patch work the same', () => {
   const before = 'const o = { low: 1, shape: fn(x) => x }; fn split(x) { return { low: x, high: 1 }; }'
   expect(listOwn(`${before} out[0] = o.|`)).toEqual(['low: ', 'shape: fn(x)'])
@@ -540,15 +585,16 @@ test('the braces and the names of an object of the patch work the same', () => {
 })
 
 test.each(['language', 'recipes', 'libs', 'reference'])('suggests the names that the examples in %s.md use', async (page) => {
-  const blocks = [...(await readDocs(page)).matchAll(/^```c(?: lib (.+))?\n([^]*?)^```$/gm)]
-  const libs = new Map([...standardLibs, ...blocks.flatMap(([, lib, code]) => (lib ? [[lib, code!] as const] : []))])
+  const blocks = [...(await readDocs(page)).matchAll(/^```c(?: (lib|machine) (.+))?\n([^]*?)^```$/gm)]
+  const findBlocks = (wanted: string) => blocks.flatMap(([, kind, name, code]) => (kind === wanted ? [[name!, code!] as const] : []))
+  const sources = { libs: new Map([...standardLibs, ...findBlocks('lib')]), machines: new Map(findBlocks('machine')) }
   const missing: string[] = []
-  for (const [, lib, code] of blocks) {
+  for (const [, kind, name, code] of blocks) {
     for (const { 0: word, index } of code!.matchAll(/\b[A-Za-z_]\w*\b/g)) {
       const offset = index + word.length
       // The name of a member or an option can be new.
       if (/^\s*:/.test(code!.slice(offset))) continue
-      const suggestions = findSuggestions(code!, offset, entries, libs, lib ?? null)
+      const suggestions = findSuggestions(code!, offset, entries, sources, { libName: kind === 'lib' ? name! : null, machineName: kind === 'machine' ? name! : null })
       // Whether an argument is an object is not known.
       if (suggestions?.isShort && suggestions.items.every(({ detail }) => detail === 'argument')) continue
       if (suggestions && suggestions.items.length > 0 && !suggestions.items.some(({ name }) => name === word)) {

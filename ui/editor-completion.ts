@@ -12,10 +12,10 @@ import {
 } from '@codemirror/autocomplete'
 import type { Extension } from '@codemirror/state'
 import { keymap, type EditorView } from '@codemirror/view'
-import type { Libs } from '../compiler/compile'
+import type { CodeSources } from './code-sources'
 import type { DocName } from './doc-index'
 import { createNameDescription, createUsages } from './name-description'
-import { findSuggestions, type Suggestion } from './suggestions'
+import { findSuggestions, type CodeOwner, type Suggestion } from './suggestions'
 
 /** How much of a name has to be typed before the list opens by itself, so that it does not for an "x". */
 const minLength = 2
@@ -23,13 +23,12 @@ const minLength = 2
 /**
  * Suggests names while typing. None is selected at first, so that Enter still starts a new line. Tab
  * takes the first one, and only moves the focus while there is no list. The entries are all names in
- * the docs. `getLibs` gives the libs that the code can use at the moment, and `getLibName` the name of
- * the lib that it belongs to, or null for a patch.
+ * the docs. `getSources` gives what the code can use at the moment, and `getOwner` what it belongs to.
  */
-export function completion(entries: readonly DocName[], getLibs: () => Libs, getLibName: () => string | null): Extension {
+export function completion(entries: readonly DocName[], getSources: () => CodeSources, getOwner: () => CodeOwner): Extension {
   return [
     autocompletion({
-      override: [(context) => complete(context, entries, getLibs(), getLibName())],
+      override: [(context) => complete(context, entries, getSources(), getOwner())],
       selectOnOpen: false,
       filterStrict: true,
       icons: false,
@@ -39,8 +38,8 @@ export function completion(entries: readonly DocName[], getLibs: () => Libs, get
   ]
 }
 
-function complete({ state, pos, explicit }: CompletionContext, entries: readonly DocName[], libs: Libs, libName: string | null): CompletionResult | null {
-  const suggestions = findSuggestions(state.doc.toString(), pos, entries, libs, libName)
+function complete({ state, pos, explicit }: CompletionContext, entries: readonly DocName[], sources: CodeSources, owner: CodeOwner): CompletionResult | null {
+  const suggestions = findSuggestions(state.doc.toString(), pos, entries, sources, owner)
   if (!suggestions) return null
   const { start, end, typed, suffix, isShort, items } = suggestions
   if (!explicit && !isShort && typed.length < minLength) return null
@@ -51,7 +50,7 @@ function complete({ state, pos, explicit }: CompletionContext, entries: readonly
   return {
     from: start,
     options: items.map((item) => createCompletion(item, suffix, end - pos)),
-    // The name of a lib can have other characters too.
+    // The name of a lib or a machine can have other characters too.
     validFor: (text) => (suffix !== '' || /^\w*$/.test(text)) && isUseful(text),
   }
 }

@@ -1,16 +1,17 @@
 import { findArgumentNames } from '../compiler/checker/declarations'
 import { writers } from '../compiler/checker/messages'
 import { givesValue } from '../compiler/checker/returns'
-import type { Libs } from '../compiler/compile'
 import { curveName } from '../compiler/language-functions'
 import { languageNames, paramCreators } from '../compiler/language-names'
 import { tokenize, type Token } from '../compiler/lexer'
 import type { FunctionNode } from '../compiler/syntax'
 import { standardLibs } from '../libs'
+import { standardSources, type CodeSources } from './code-sources'
 import { findItemStart, findPlace, findQuotes, findTypedName, isExported, type Place } from './cursor-place'
 import { findDeclarableMembers, findPath, findScopeAt } from './cursor-scope'
 import type { DocName } from './doc-index'
 import { findExportEntry, listValidEntries } from './lib-exports'
+import { isStandardMachine } from './machine-info'
 import {
   canFollowElse,
   findItem,
@@ -32,7 +33,7 @@ export interface Suggestion {
   name: string
   /** A few words about it, or the arguments of a function that the patch declares or that a lib exports. */
   detail: string
-  /** Its entry in the docs. Null for what the patch or a lib of the user declares, and for libs. */
+  /** Its entry in the docs. Null for what the patch or a lib of the user declares, for libs and for machines. */
   entry: DocName | null
 }
 
@@ -42,7 +43,7 @@ export interface Suggestions {
   /** Where the part ends that a suggestion replaces. In quotes, that is behind the cursor. */
   end: number
   typed: string
-  /** What has to follow the name, which is the closing quote for a lib. */
+  /** What has to follow the name, which is the closing quote for a lib or a machine. */
   suffix: string
   /** Whether so little can stand there that all of it is worth showing before anything is typed. */
   isShort: boolean
@@ -50,46 +51,61 @@ export interface Suggestions {
   items: Suggestion[]
 }
 
+/** What the code belongs to, by its name. Both are null for a patch. */
+export interface CodeOwner {
+  libName: string | null
+  machineName: string | null
+}
+
+const patchOwner: CodeOwner = { libName: null, machineName: null }
+
 /**
- * The names that can stand at an offset of the code of a patch or a lib: those of the language, its
- * own, and those of the libs that it can use. Leaves out what would be an error there, as far as that
+ * The names that can stand at an offset of the code of a patch, a machine or a lib: those of the language, its
+ * own, and those of the libs and machines that it can use. Leaves out what would be an error there, as far as that
  * can be told, and is empty where a new name is declared. The entries are all names in the docs.
- * `libName` is the name of the lib. Null for a patch. The result is null where no name can be, as in
- * a comment or a number.
+ * The result is null where no name can be, as in a comment or a number.
  */
-export function findSuggestions(code: string, offset: number, entries: readonly DocName[], libs: Libs = new Map(), libName: string | null = null): Suggestions | null {
+export function findSuggestions(code: string, offset: number, entries: readonly DocName[], sources: CodeSources = standardSources, owner: CodeOwner = patchOwner): Suggestions | null {
   const typedName = findTypedName(code, offset)
-  if (!typedName) return findLibSuggestions(code, offset, libs, libName)
+  if (!typedName) return findQuotedSuggestions(code, offset, sources, owner)
+  const { libs } = sources
+  const isLib = owner.libName !== null
   const { start, text: typed } = typedName
   const tokens = tokenize(code.slice(0, start), []).slice(0, -1)
   const place = findPlace(tokens)
-  const isShort = place === 'after dot' || place === 'declared member'
-  const suggestions = { start, end: offset, typed, suffix: '', isShort }
+  const suggestions = { start, end: offset, typed, suffix: '', isShort: place === 'after dot' || place === 'declared member' }
   if (place === 'nothing') return { ...suggestions, items: [] }
   // What comes after cannot be used here anyway.
   const scope = findScopeAt(tokens, start, libs)
+  const listFollowing = () => tokenize(code, []).filter(({ span }) => span.start >= offset)
   const validEntries = listValidEntries(entries, libs)
   if (place === 'after dot') return { ...suggestions, items: suggestAfterDot(tokens, scope, validEntries) }
   if (place === 'declared member') {
-    const following = tokenize(code, []).filter(({ span }) => span.start >= offset)
-    return { ...suggestions, items: suggestDeclaredMembers(tokens, following, scope, validEntries) }
+    return { ...suggestions, items: suggestDeclaredMembers(tokens, listFollowing(), scope, validEntries) }
   }
-  return { ...suggestions, items: suggestNames(place, scope, validEntries, libName !== null, isExported(tokens)) }
+  return { ...suggestions, items: suggestNames(place, scope, validEntries, isLib, isExported(tokens)) }
 }
 
-/** The names of the libs, in the quotes of `useLib`. Null anywhere else. A lib cannot use itself. */
-function findLibSuggestions(code: string, offset: number, libs: Libs, libName: string | null): Suggestions | null {
+/** The names of the libs or machines, in the quotes of `useLib` or `useMachine`. Null anywhere else. */
+function findQuotedSuggestions(code: string, offset: number, sources: CodeSources, owner: CodeOwner): Suggestions | null {
   const quotes = findQuotes(code, offset)
   if (!quotes) return null
   const [callee, opening] = tokenize(code.slice(0, quotes.start), []).slice(-3, -1)
-  if (callee?.text !== 'useLib' || opening?.text !== '(') return null
+  const items = opening?.text === '(' ? suggestSources(callee?.text, sources, owner) : null
+  if (!items) return null
   const start = quotes.start + 1
-  const items = Array.from(libs, ([name, libCode]) => ({
-    name,
-    detail: standardLibs.get(name) === libCode ? 'standard lib' : 'lib',
-    entry: null,
-  })).filter(({ name }) => name !== libName)
   return { start, end: quotes.end, typed: code.slice(start, offset), suffix: code[quotes.start]!, isShort: true, items }
+}
+
+/** What a creator can take in quotes. Null if it takes no names of libs or machines, or if the code cannot use it. Nothing can use itself. */
+function suggestSources(creator: string | undefined, { libs, machines }: CodeSources, { libName, machineName }: CodeOwner): Suggestion[] | null {
+  if (creator === 'useLib') {
+    const describeLib = (name: string, code: string) => (standardLibs.get(name) === code ? 'standard lib' : 'lib')
+    return Array.from(libs, ([name, code]) => ({ name, detail: describeLib(name, code), entry: null })).filter(({ name }) => name !== libName)
+  }
+  if (creator !== 'useMachine' || libName !== null) return null
+  const describeMachine = (name: string, code: string) => (isStandardMachine(name, code) ? 'standard machine' : 'machine')
+  return Array.from(machines, ([name, code]) => ({ name, detail: describeMachine(name, code), entry: null })).filter(({ name }) => name !== machineName)
 }
 
 function suggestNames(place: Place, scope: Scope, entries: readonly DocName[], isLib: boolean, isExported: boolean): Suggestion[] {
@@ -143,6 +159,7 @@ function isEntryFor(place: Place, scope: Scope, { name, kind }: DocName): boolea
     case 'channel':
       return !isInFunction(scope) && (name === 'out' ? place === 'statement' : isValue(place))
     case 'creator':
+      if (name === 'useMachine') return place === 'declared value' && scope.body === null
       if (name === 'useLib') return (place === 'declared value' || place === 'object value') && scope.body === null
       return place === 'declared value' && (!paramCreators.has(name) || scope.body === null)
     case 'export':
@@ -154,7 +171,7 @@ function isEntryFor(place: Place, scope: Scope, { name, kind }: DocName): boolea
 
 /** Whether a lib can use what a patch could at the same place. `isExported` is about the declaration there. */
 function isEntryForLib(scope: Scope, { name, kind }: DocName, isExported: boolean): boolean {
-  if (paramCreators.has(name)) return false
+  if (paramCreators.has(name) || name === 'useMachine') return false
   if (name === 'useLib') return !isExported
   if (isInFunction(scope)) return true
   // Outside of its functions, it only has constants and no memory, which `noise` needs too.

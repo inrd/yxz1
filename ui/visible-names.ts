@@ -11,7 +11,7 @@ export type StoreListKind = 'zbufs' | 'delays'
 /** What is set on the page and only read here, but has methods: a table of sliders or a matrix. */
 export type ParamStoreKind = 'param table' | 'matrix'
 
-export type VisibleKind = 'let' | 'const' | 'param' | ParamStoreKind | StoreKind | StoreListKind | 'function' | 'argument' | 'counter'
+export type VisibleKind = 'let' | 'const' | 'param' | ParamStoreKind | StoreKind | StoreListKind | 'machine' | 'function' | 'argument' | 'counter'
 
 /** A name that the patch declares, or that something in it has as a member. */
 export interface VisibleName {
@@ -51,6 +51,7 @@ const createdKinds = new Map<string, VisibleKind>([
   ['createDelays', 'delays'],
   ['createTimer', 'timer'],
   ['createTable', 'table'],
+  ['useMachine', 'machine'],
 ])
 
 const itemKinds: Record<StoreListKind, StoreKind> = { zbufs: 'zbuf', delays: 'delay' }
@@ -78,18 +79,26 @@ export function isInFunction(scope: Scope): boolean {
   return false
 }
 
-/** The names that can be used in a scope. Inside of a function, these are not all of those around it. */
+/** The names that can be used in a scope. Inside of a function or a loop, these are not all of those around it. */
 export function listVisibleNames(scope: Scope): VisibleName[] {
   const names = new Map<string, VisibleName | null>()
   let isOutside = false
+  let isRepeated = false
   for (let outer: Scope | null = scope; outer; outer = outer.parent) {
     for (const [name, declared] of outer.names) {
       // An inner name hides an outer one, even if it cannot be used itself.
-      if (!names.has(name)) names.set(name, isOutside && (declared.kind === 'let' || isMemory(declared.kind)) ? null : declared)
+      if (!names.has(name)) names.set(name, canUse(declared.kind) ? declared : null)
     }
     if (outer.body === 'function') isOutside = true
+    if (outer.body === 'loop') isRepeated = true
   }
   return Array.from(names.values()).filter((name) => name !== null)
+
+  function canUse(kind: VisibleKind): boolean {
+    // Neither a function nor a loop can call a machine.
+    if (kind === 'machine') return !isOutside && !isRepeated
+    return !isOutside || (kind !== 'let' && !isMemory(kind))
+  }
 }
 
 export function isStore(kind: VisibleKind): kind is StoreKind {
