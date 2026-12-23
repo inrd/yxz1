@@ -124,18 +124,101 @@ describe('the libs of a file', () => {
   })
 })
 
+describe('the libs of a file that use each other', () => {
+  /** A lib that adds something to what it gets from another one. */
+  const nested = (name: string, value = 10) => `const lib = useLib('${name}'); export const VALUE = lib.VALUE + ${value};`
+
+  test.each<[string, { existing: Contents; file: Array<[string, string]>; added: Contents; uses: string }]>([
+    ['keep their names if these are free', { existing: {}, file: [['A', nested('B')], ['B', lib(1)]], added: { A: nested('B'), B: lib(1) }, uses: 'A' }],
+    ['use the new names', { existing: { B: lib(0) }, file: [['A', nested('B')], ['B', lib(1)]], added: { A: nested('B 2'), 'B 2': lib(1) }, uses: 'A' }],
+    [
+      'use the new names through others',
+      {
+        existing: { C: lib(0) },
+        file: [['A', nested('B')], ['B', nested('C')], ['C', lib(1)]],
+        added: { A: nested('B'), B: nested('C 2'), 'C 2': lib(1) },
+        uses: 'A',
+      },
+    ],
+    [
+      'are used if they are there',
+      { existing: { A: nested('B'), B: lib(1) }, file: [['A', nested('B')], ['B', lib(1)]], added: {}, uses: 'A' },
+    ],
+    [
+      'are others if the same code uses another lib',
+      {
+        existing: { A: nested('B'), B: lib(0) },
+        file: [['A', nested('B')], ['B', lib(1)]],
+        added: { 'A 2': nested('B 2'), 'B 2': lib(1) },
+        uses: 'A 2',
+      },
+    ],
+    [
+      'can swap names with others',
+      {
+        existing: { B: lib(0), 'B 2': lib(1) },
+        file: [['A', `${nested('B')} const other = useLib('B 2'); export const SUM = VALUE + other.VALUE;`], ['B', lib(1)], ['B 2', lib(2)]],
+        added: { A: `${nested('B 2')} const other = useLib('B 3'); export const SUM = VALUE + other.VALUE;`, 'B 3': lib(2) },
+        uses: 'A',
+      },
+    ],
+    [
+      'can use one with the name of a standard one',
+      { existing: {}, file: [['A', nested('std_osc')], ['std_osc', lib(1)]], added: { A: nested('std_osc 2'), 'std_osc 2': lib(1) }, uses: 'A' },
+    ],
+  ])('%s', (_, { existing, file, added, uses }) => {
+    // In whatever order they are in the file.
+    for (const fileLibs of [file, file.toReversed()]) {
+      const { patches, libs } = createLibraries(existing)
+      const content = createFile(fileLibs, { p: use('A') })
+      const [imported] = addImport(content, patches, libs).patches
+      expect(getContents(libs)).toEqual({ ...existing, ...added })
+      expect(imported!.code).toBe(use(uses))
+
+      const { patch } = compile(imported!.code, libs.getCode(), { standardLibs })
+      expect(patch).not.toBeNull()
+      expect(patch!.bytes).toEqual(compile(use('A'), new Map(file), { standardLibs }).patch!.bytes)
+
+      const before = libs.list()
+      expect(addImport(content, patches, libs).libs).toEqual([])
+      expect(libs.list()).toEqual(before)
+    }
+  })
+
+  test('can be in a circle, which is an error as before', () => {
+    const { patches, libs } = createLibraries()
+    const content = createFile([['A', nested('B')], ['B', nested('A')], ['C', nested('C')]])
+    addImport(content, patches, libs)
+    expect(getContents(libs)).toEqual({ A: nested('B'), B: nested('A'), C: nested('C') })
+    expect(addImport(content, patches, libs).libs).toEqual([])
+  })
+
+  test('add no copies from a circle whose names are taken', () => {
+    const { patches, libs } = createLibraries({ A: lib(0), B: lib(0), C: lib(0) })
+    const content = createFile([['A', nested('B')], ['B', nested('A')], ['C', nested('C')]])
+    expect(addImport(content, patches, libs).libs.map(({ name }) => name).sort()).toEqual(['A 2', 'B 2', 'C 2'])
+    expect(addImport(content, patches, libs).libs).toEqual([])
+  })
+})
+
 test('everything comes back in an empty library', () => {
-  const { patches, libs } = createLibraries({ Mine: lib(1), 'mine too': 'export fn double(x) => 2 * x;', std_osc: lib(3) })
+  const { patches, libs } = createLibraries({
+    Mine: lib(1),
+    'mine too': 'export fn double(x) => 2 * x;',
+    Nested: `const osc = useLib('std_osc'); const { lpf1 } = useLib('std_filters'); export fn low(x) => lpf1(x, 100 * osc.VALUE);`,
+    std_osc: lib(3),
+  })
   const codes = [
     use('Mine'),
     `const a = useLib("mine too"); const osc = useLib('std_osc'); // useLib('std_osc')\nout[0] = a.double(osc.VALUE);`,
     `const { lpf1 } = useLib('std_filters'); const hz = createParam(20, 2000, 500); out[0] = lpf1(in[0], hz);`,
+    `const { low } = useLib('Nested'); out[0] = low(in[0]);`,
   ]
   for (const code of codes) patches.create('Test', { code, params: new Map([['hz', 700]]) })
 
   const target = createLibraries()
   addImport(importFile(exportAll(patches.list(), libs.list(), new Date())), target.patches, target.libs)
-  expect(target.libs.list().map(({ name }) => name)).toEqual(['Mine', 'mine too', 'std_osc 2'])
+  expect(target.libs.list().map(({ name }) => name)).toEqual(['Mine', 'mine too', 'Nested', 'std_osc 2'])
   expect(target.patches.list().map(({ name, params }) => ({ name, params }))).toEqual(patches.list().map(({ name, params }) => ({ name, params })))
   target.patches.list().forEach(({ code }, i) => {
     const { patch, diagnostics } = compile(code, target.libs.getCode())

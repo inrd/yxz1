@@ -18,7 +18,7 @@ export function findLibUses(code: string): LibUse[] {
   })
 }
 
-/** Lets a patch use libs by other names, which stand by the old ones. All else in the code stays as it is. */
+/** Lets a patch or a lib use libs by other names, which stand by the old ones. All else in the code stays as it is. */
 export function renameLibUses(code: string, newNames: ReadonlyMap<string, string>): string {
   let renamed = ''
   let end = 0

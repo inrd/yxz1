@@ -1,4 +1,4 @@
-import { renameLibUses } from './lib-uses'
+import { findLibUses, renameLibUses } from './lib-uses'
 import type { Import, ImportedLib } from './patch-files'
 import type { PatchLibrary, SavedPatch } from './patch-library'
 import { findNumberedName, isSameName } from './patch-names'
@@ -22,20 +22,42 @@ const maxNewNames = 3
 /**
  * Adds the content of a file, and changes nothing that is there. A lib that is there with the same
  * code is used as it is. If different code has the name, the imported lib gets a free one, which the
- * patches of the file then use.
+ * patches and the other libs of the file then use.
  */
 export function addImport(file: Import, patches: PatchLibrary, libs: PatchLibrary): Added {
   const fileNames = file.libs.map(({ name }) => name)
   const newNames = new Map<string, string>()
   const addedLibs: AddedLib[] = []
   // First, so that no patch is ever there without its libs.
-  for (const lib of file.libs) {
-    const { name, isNew } = findOrAddLib(lib, libs, fileNames)
-    newNames.set(lib.name, name)
-    if (isNew) addedLibs.push({ name, originalName: lib.name })
+  for (const { name: originalName, code } of sortByUse(file.libs)) {
+    // With the names that it gets here, because the same code can only be the same lib if what it uses is too.
+    const { name, isNew } = findOrAddLib({ name: originalName, code: renameLibUses(code, newNames) }, libs, fileNames)
+    newNames.set(originalName, name)
+    if (isNew) addedLibs.push({ name, originalName })
   }
   const addedPatches = file.patches.map(({ name, code, params }) => patches.create(name, { code: renameLibUses(code, newNames), params }))
   return { patches: addedPatches, libs: addedLibs }
+}
+
+/**
+ * Puts each lib behind those that it uses, and leaves the others in their order. In a circle, which is
+ * an error in all of its libs, one of them comes before what it uses, and does not follow its new name.
+ */
+function sortByUse(libs: readonly ImportedLib[]): ImportedLib[] {
+  const libsByName = new Map(libs.map((lib) => [lib.name, lib]))
+  const visited = new Set<ImportedLib>()
+  const sorted: ImportedLib[] = []
+  function visit(lib: ImportedLib): void {
+    if (visited.has(lib)) return
+    visited.add(lib)
+    for (const { name } of findLibUses(lib.code)) {
+      const used = libsByName.get(name)
+      if (used) visit(used)
+    }
+    sorted.push(lib)
+  }
+  libs.forEach(visit)
+  return sorted
 }
 
 /** `fileNames` are those of all libs in the file, which one with a new name leaves to the others. */

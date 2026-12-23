@@ -206,7 +206,7 @@ The patches and [libs](#libs) are only in this browser, on this device, and are 
 
 - Export all saves all patches and all of your own libs in a single file, as a backup. The [standard libs](libs.md) are not in it, because they are always there. The file also says which [version](#version) wrote it.
 
-Import takes both kinds, also several files at once, and adds what they contain. It never replaces a patch or a lib. If you already have a lib with the same name and the same code, that one is used. If the code is different, the imported lib gets a number after its name, and the patches from the same file use it under the new name.
+Import takes both kinds, also several files at once, and adds what they contain. It never replaces a patch or a lib. If you already have a lib with the same name and the same code, that one is used. If the code is different, the imported lib gets a number after its name, and the patches and other libs from the same file use it under the new name.
 
 The comments with the values can be edited, and lines among them that make no sense are ignored. They have to be the last lines of the text file to be taken out of the code again.
 
