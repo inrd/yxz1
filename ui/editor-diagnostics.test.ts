@@ -1,9 +1,10 @@
 import { expect, test } from 'bun:test'
 import { findDiagnostics } from './editor-diagnostics'
-import { initialCode, initialLibCode } from './initial-code'
+import { initialCode, initialLibCode, newPatchCode } from './initial-code'
 
 test('finds nothing in the initial code', () => {
   expect(findDiagnostics(initialCode)).toEqual([])
+  expect(findDiagnostics(newPatchCode)).toEqual([])
   expect(findDiagnostics(initialLibCode, undefined, true)).toEqual([])
 })
 
