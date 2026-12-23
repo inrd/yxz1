@@ -27,7 +27,10 @@ export interface ParsedLib extends ParsedSource {
 /** Finds a lib by its name, for the patch or for the lib that uses it. Always the same object for the same lib. Null if there is none. */
 export type FindLib = (name: string, user: ParsedLib | null) => ParsedLib | null
 
+export type LibChecker = ReturnType<typeof createLibChecker>
+
 export const noParams = 'A lib has no params. Pass the value in as an argument instead'
+export const noMachines = 'A lib cannot use machines, only a patch can'
 
 /** Creates what checks libs, and gives a patch or another lib what they export. */
 export function createLibChecker(
@@ -41,9 +44,19 @@ export function createLibChecker(
   const { report } = reporter
   const { createFailure, createCircle, reportFailure } = createFailureTracker('lib', reporter)
   /** What each lib exports that was used so far, or why it cannot be used. */
-  const usedLibs = new Map<ParsedLib, ObjectValue | Failure>()
+  let usedLibs = new Map<ParsedLib, ObjectValue | Failure>()
   /** The libs that are being checked, each used by the one before. */
   const openLibs: ParsedLib[] = []
+
+  /**
+   * Lets the libs of a machine be checked anew. What a constant of a lib is computed from stands where the lib was
+   * first used, and in a branch, that only runs in some samples. Returns what goes back to those from before.
+   */
+  function enterMachine(): () => void {
+    const outerLibs = usedLibs
+    usedLibs = new Map()
+    return () => void (usedLibs = outerLibs)
+  }
 
   /** The object with what a lib exports. Null if there was an error. */
   function checkLibUse({ args, span }: Call): ObjectValue | null {
@@ -135,6 +148,7 @@ export function createLibChecker(
   }
 
   function findDeclarationProblem({ keyword, value }: Declaration | MemberDeclaration): string | null {
+    if (value.kind === 'call' && value.name === 'useMachine') return noMachines
     if (value.kind === 'call' && paramCreators.has(value.name)) return noParams
     if (value.kind === 'call' && value.name !== 'useLib' && creators.has(value.name)) {
       return `A lib has no memory of its own. Put "${value.name}" into a function, where each call creates its own, or pass the memory in as an argument`
@@ -171,7 +185,7 @@ export function createLibChecker(
     return states.length + delays.length + tables.length
   }
 
-  return { checkLib, checkLibUse }
+  return { checkLib, checkLibUse, enterMachine }
 }
 
 /**

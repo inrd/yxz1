@@ -11,6 +11,7 @@ import { createGrowthChecker } from './checker/growth'
 import { createLibChecker, type FindLib, type ParsedLib } from './checker/libs'
 import { createListChecker } from './checker/lists'
 import { createLoopChecker } from './checker/loops'
+import { createMachineChecker, type FindMachine } from './checker/machines'
 import { createMatrixChecker } from './checker/matrices'
 import { createMemoryArgumentChecker } from './checker/memory-arguments'
 import { describePath } from './checker/messages'
@@ -63,7 +64,7 @@ import type {
 
 interface CheckedPatch {
   ir: IrPatch
-  /** In the order of the source. */
+  /** In the order of the source, with those of a machine where it is called. */
   params: ParamInfo[]
   /** In the order of the delays in the IR. */
   delayNames: string[]
@@ -71,20 +72,26 @@ interface CheckedPatch {
   tableNames: string[]
 }
 
+interface CheckOptions {
+  findLib?: FindLib
+  findMachine?: FindMachine
+  hasEqualSeeds?: boolean
+}
+
 /**
  * Checks what the syntax tree means and translates it to the IR on the way. The
  * result is only valid if no errors were reported.
  */
-export function check(program: Program, diagnostics: Diagnostic[], findLib: FindLib = () => null, hasEqualSeeds = false): CheckedPatch {
-  return createChecker(program, diagnostics, findLib, hasEqualSeeds).checkPatch()
+export function check(program: Program, diagnostics: Diagnostic[], options: CheckOptions = {}): CheckedPatch {
+  return createChecker(program, diagnostics, options).checkPatch()
 }
 
 /** Checks a lib by itself, without a patch that uses it. */
 export function checkLib(lib: ParsedLib, findLib: FindLib): void {
-  createChecker({ statements: [] }, [], findLib, false).checkLibAlone(lib)
+  createChecker({ statements: [] }, [], { findLib }).checkLibAlone(lib)
 }
 
-function createChecker(program: Program, diagnostics: Diagnostic[], findLib: FindLib, hasEqualSeeds: boolean) {
+function createChecker(program: Program, diagnostics: Diagnostic[], { findLib = () => null, findMachine = () => null, hasEqualSeeds = false }: CheckOptions) {
   const patchScope: Scope = {
     parent: null,
     block: null,
@@ -96,6 +103,7 @@ function createChecker(program: Program, diagnostics: Diagnostic[], findLib: Fin
   const current: Place = {
     source: { kind: 'patch', statements: program.statements, diagnostics },
     scope: patchScope,
+    namePrefix: '',
     callSpan: null,
     passes: [],
     branch: null,
@@ -113,11 +121,11 @@ function createChecker(program: Program, diagnostics: Diagnostic[], findLib: Fin
   const reporter = createReporter(current)
   const tracker = createValueTracker(current, reporter)
   const names = createNameChecker(current, reporter)
-  const code: CodeChecker = { checkValue, checkExpression, checkResult, checkStatement }
+  const code: CodeChecker = { checkValue, checkExpression, checkResult, checkStatement, checkSourceStatement }
   const channels = createChannelChecker(current, reporter, tracker, code)
   const owners = createOwnerChecker(reporter, tracker, names, code)
   const objects = createObjectChecker(reporter, tracker, names, owners, code)
-  const params = createParamChecker(reporter, tracker, objects, code)
+  const params = createParamChecker(current, reporter, tracker, objects, code)
   const growth = createGrowthChecker(current)
   const shapes = createShapeChecker(current, reporter, tracker, growth)
   const selectors = createSelectorChecker(reporter, tracker, objects, params)
@@ -133,11 +141,12 @@ function createChecker(program: Program, diagnostics: Diagnostic[], findLib: Fin
   const loops = createLoopChecker(current, reporter, tracker, names, owners, growth, code)
   const crossfades = createCrossfadeChecker(current, tracker, lists, shapes, code)
   const matrices = createMatrixChecker(current, reporter, tracker, selectors, shapes, code)
-  const calls = createCallChecker(current, reporter, tracker, names, owners, objects, stores, memoryArguments, seeds, functions, crossfades, matrices, code)
+  const libs = createLibChecker(current, reporter, names, seeds, findLib, code)
+  const machines = createMachineChecker(current, reporter, tracker, channels, growth, seeds, libs, findMachine, code)
+  const calls = createCallChecker(current, reporter, tracker, names, owners, objects, stores, memoryArguments, seeds, functions, crossfades, matrices, machines, code)
   const tables = createTableChecker(current, reporter, tracker, objects, functions, calls, growth, code)
   const paramTables = createParamTableChecker(reporter, params, tables, code)
   const paramMatrices = createParamMatrixChecker(reporter, params, tables, code)
-  const libs = createLibChecker(current, reporter, names, seeds, findLib, code)
   const { report, reportMismatch } = reporter
   const { findUnknown, requireNumber, createContent, combineConditions, combinePassConstants } = tracker
   const { findVariable, checkNewName, checkVariableRead, reportStoreValue, checkAssignedVariable } = names
@@ -157,6 +166,7 @@ function createChecker(program: Program, diagnostics: Diagnostic[], findLib: Fin
   const { checkLoop } = loops
   const { checkIf } = branches
   const { checkLibUse } = libs
+  const { checkMachineUse } = machines
   const { checkCall, checkStoreCall, checkMemberCall, checkCallStatement, checkCallResult, checkReceiver, checkValueCall, checkArguments } = calls
 
   /** Whether an expression gives a lib to the patch or to another lib. Anywhere else than in their own declarations, `checkValue` reports it. */
@@ -200,7 +210,7 @@ function createChecker(program: Program, diagnostics: Diagnostic[], findLib: Fin
     value: Expression,
   ): Variable['content'] {
     // Anywhere else, `checkValue` reports it.
-    if (value.kind === 'call' && paramCreators.has(value.name) && current.source.kind === 'patch' && isOutsideBlocks()) {
+    if (value.kind === 'call' && paramCreators.has(value.name) && current.source.kind !== 'lib' && isOutsideBlocks()) {
       if (value.name === 'createParam') return checkParam(name, value)
       if (value.name === 'createButton') return checkButton(name, value)
       return value.name === 'createParamTable' ? checkParamTable(name, value) : checkParamMatrix(name, value)
@@ -211,10 +221,19 @@ function createChecker(program: Program, diagnostics: Diagnostic[], findLib: Fin
     if (value.kind === 'call' && value.name === 'createDelays') return checkDelays(name, value)
     if (value.kind === 'call' && value.name === 'createTimer') return checkTimer(name, value)
     if (value.kind === 'call' && value.name === 'createTable') return checkTable(name, value)
-    const content = createVariableContent(keyword, name, isLibUse(value) ? checkLibUse(value) : checkValue(value), value)
+    const content = createVariableContent(keyword, name, checkUse(name, value), value)
     // Only another way to declare a function.
     if (value.kind === 'functionExpression' && content?.kind === 'function' && !current.callSpan) content.checked.isPassed = false
     return content
+  }
+
+  /** The value of a declaration, which can also be a lib or a machine. Null if there was an error. */
+  function checkUse(name: string, value: Expression): Value | null {
+    if (value.kind === 'call' && isOutsideBlocks()) {
+      if (value.name === 'useLib') return checkLibUse(value)
+      if (value.name === 'useMachine' && current.source.kind === 'patch') return checkMachineUse(name, value)
+    }
+    return checkValue(value)
   }
 
   /** What a variable holds that is declared with the value of an expression. Null if there was an error. */
@@ -395,7 +414,7 @@ function createChecker(program: Program, diagnostics: Diagnostic[], findLib: Fin
     }
   }
 
-  function checkPatchStatement(statement: Statement): void {
+  function checkSourceStatement(statement: Statement): void {
     if ('exportSpan' in statement && statement.exportSpan) report('Only a lib can export something, and libs are written in the Libs tab', statement.exportSpan)
     checkStatement(statement)
   }
@@ -406,7 +425,7 @@ function createChecker(program: Program, diagnostics: Diagnostic[], findLib: Fin
   }
 
   function checkPatch(): CheckedPatch {
-    program.statements.forEach(checkPatchStatement)
+    program.statements.forEach(checkSourceStatement)
     warnAboutUnusedNames(program, patchScope, diagnostics)
     channels.finishOutputs()
     const { builder } = current

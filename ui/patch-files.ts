@@ -32,8 +32,8 @@ interface Backup {
 
 const header = '// Param values:'
 const headerPattern = /^[ \t]*\/\/[ \t]*param values:?[ \t]*$/i
-/** A number, a choice in quotes, or a list of numbers in brackets, as the language writes them. The amounts of a matrix stand in braces. */
-const valuePattern = /^\s*\/\/\s*([A-Za-z_]\w*)\s*[=:]\s*(?:'([^']*)'|"([^"]*)"|\[([^\]]*)\]|\{([^}]*)\}|([^\s'";[\]{}]+))\s*;?\s*$/
+/** A number, a choice in quotes, or a list of numbers in brackets, as the language writes them. The amounts of a matrix stand in braces. The name of a param of a machine has those of the instances in front, as in "kick.decay". */
+const valuePattern = /^\s*\/\/\s*([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)\s*[=:]\s*(?:'([^']*)'|"([^"]*)"|\[([^\]]*)\]|\{([^}]*)\}|([^\s'";[\]{}]+))\s*;?\s*$/
 
 /** Marks the file with all patches and libs. It is older than the libs, which such a file need not have. */
 const backupFormat = 'yxz1 patches'

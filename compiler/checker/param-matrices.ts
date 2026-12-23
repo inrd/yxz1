@@ -18,7 +18,7 @@ const creator = 'createParamMatrix'
  */
 export function createParamMatrixChecker(
   { report }: Reporter,
-  { infos, evaluateNumber, evaluateNumbers, checkNames, checkRangeOptions, checkRange, takeIds }: ParamChecker,
+  { infos, getFullName, evaluateNumber, evaluateNumbers, checkNames, checkRangeOptions, checkRange, takeIds }: ParamChecker,
   { createTable }: TableChecker,
   { checkValue }: CodeChecker,
 ) {
@@ -43,8 +43,9 @@ export function createParamMatrixChecker(
     const pairs = rows.names.flatMap((row) => columns.names.map((column) => `${row} ${column}`))
     const numbers = pairs.map((_, i) => defaults[defaults.length === 1 ? 0 : i]!.value)
     const firstId = takeIds(pairs.length)
-    const items = pairs.map((pair, i): RangeParam => ({ id: firstId + i, name: `${name} ${pair}`, min: low, max: high, default: numbers[i]!, ...curve }))
-    infos.push({ name, rows: rows.names, columns: columns.names, items })
+    const fullName = getFullName(name)
+    const items = pairs.map((pair, i): RangeParam => ({ id: firstId + i, name: `${fullName} ${pair}`, min: low, max: high, default: numbers[i]!, ...curve }))
+    infos.push({ name: fullName, rows: rows.names, columns: columns.names, items })
     const start = { length: createConstant(pairs.length), content: numbers, isUndecided: false }
     const table = createTable(name, start, 'clamp', span, { firstId, min: low, max: high })
     return table && { ...table, kind: 'matrix', rows, columns }

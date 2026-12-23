@@ -20,7 +20,7 @@ const kind = 'param table'
  */
 export function createParamTableChecker(
   { report }: Reporter,
-  { infos, evaluateNumber, evaluateNumbers, checkRangeOptions, checkRange, takeIds }: ParamChecker,
+  { infos, getFullName, evaluateNumber, evaluateNumbers, checkRangeOptions, checkRange, takeIds }: ParamChecker,
   { checkEnds, createTable }: TableChecker,
   { checkValue }: CodeChecker,
 ) {
@@ -45,8 +45,9 @@ export function createParamTableChecker(
     const numbers = Array.from({ length }, (_, i) => defaults[defaults.length === 1 ? 0 : i]!.value)
     const { min: low, max: high, ...curve } = range
     const firstId = takeIds(length)
-    const items = numbers.map((value, i): RangeParam => ({ id: firstId + i, name: `${name} ${i}`, min: low, max: high, default: value, ...curve }))
-    infos.push({ name, items })
+    const fullName = getFullName(name)
+    const items = numbers.map((value, i): RangeParam => ({ id: firstId + i, name: `${fullName} ${i}`, min: low, max: high, default: value, ...curve }))
+    infos.push({ name: fullName, items })
     return createTable(name, { length: createConstant(length), content: numbers, isUndecided: false }, ends, span, { firstId, min: low, max: high })
   }
 

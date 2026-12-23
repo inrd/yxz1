@@ -13,7 +13,7 @@ const create = (name: string, code: string, params: Array<[string, ParamValue]> 
   params: new Map(params),
 })
 
-const knobs: Array<[string, ParamValue]> = [['cutoff', 1200.5], ['tiny', 1e-7], ['low', -3], ['mode', 'band pass = 2'], ['steps', [57, -0.5, 1e-7]], ['one', [3]], ['amounts', { 'dry left': 0.5, '0 1': -1e-7 }]]
+const knobs: Array<[string, ParamValue]> = [['cutoff', 1200.5], ['kick.decay', 2], ['drums.kick.mode', 'low'], ['tiny', 1e-7], ['low', -3], ['mode', 'band pass = 2'], ['steps', [57, -0.5, 1e-7]], ['one', [3]], ['amounts', { 'dry left': 0.5, '0 1': -1e-7 }]]
 
 describe('the file of a patch', () => {
   test('is the code with the positions in comments', () => {

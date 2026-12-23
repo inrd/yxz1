@@ -3,6 +3,7 @@ import { languageFunctions, type LanguageFunction } from '../language-functions'
 import type { Block, PatchBuilder, SimpleExpression } from '../patch-builder'
 import type { Span } from '../diagnostics'
 import type { Branch, Pass } from './context'
+import type { ParsedSource } from './libs'
 import type { Declaration, FunctionNode, MethodCall } from '../syntax'
 
 interface StoreBase {
@@ -154,6 +155,19 @@ export interface CheckedFunction {
   isPassed: boolean
 }
 
+/** What `useMachine` gives. It stands for a single instance, so all variables with it share its only call. */
+export interface Machine {
+  kind: 'machine'
+  /** That of the variable, which the names of its params start with. */
+  name: string
+  /** The name of the machine itself. */
+  title: string
+  parsed: ParsedSource
+  /** Where `useMachine` stands. */
+  span: Span
+  isCalled: boolean
+}
+
 /** A function that is part of the language, as a value. */
 export interface LanguageFunctionValue {
   kind: 'languageFunction'
@@ -209,7 +223,7 @@ export interface ListValue {
  * What an expression can give, and a function can take and return. Which function a value is, is
  * always known while compiling, so that its body can be inserted.
  */
-export type Value = IrExpression | ObjectValue | SymbolValue | ChoiceValue | ListValue | FunctionValue
+export type Value = IrExpression | ObjectValue | SymbolValue | ChoiceValue | ListValue | FunctionValue | Machine
 
 export interface CallResult {
   /** Null if there is none, or if there was an error. */
@@ -222,7 +236,7 @@ export interface CallResult {
  * The kinds of values that cannot take the place of each other. What an argument is called with
  * `read`, `write`, `restart` or `mix` for is most likely memory, but can also be an object with such functions.
  */
-export type ValueKind = 'number' | 'object' | 'symbol' | 'list' | 'function' | 'memory'
+export type ValueKind = 'number' | 'object' | 'symbol' | 'list' | 'function' | 'machine' | 'memory'
 
 /** What stands for an argument of a function that is checked by itself. Each call decides which kind of value it is. */
 export interface UnknownValue {
@@ -278,6 +292,7 @@ export const valueNames: Record<Exclude<Value, IrExpression>['kind'] | 'number' 
   list: 'a list',
   function: 'a function',
   languageFunction: 'a function',
+  machine: 'a machine',
   memory: 'a zbuf, a delay, a timer, a table or a matrix',
 }
 

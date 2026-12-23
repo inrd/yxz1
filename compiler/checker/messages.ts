@@ -1,6 +1,7 @@
 import type { IrExpression } from '../ir'
 import { describeCount } from '../language-functions'
 import type { AnyCall, Expression, FunctionNode } from '../syntax'
+import type { Place } from './context'
 import { countRequired } from './declarations'
 import {
   isNumber,
@@ -45,6 +46,11 @@ export function describeStores(kinds: readonly Store['kind'][], ...others: strin
 /** How messages name the function that a scope belongs to. */
 export function describeScope({ name }: Scope): string {
   return name === null ? 'the function' : `"${name}"`
+}
+
+/** How messages outside of the code name something that is created where the checker is, as in "line in echo". */
+export function describePlace({ namePrefix, scope }: Place, name: string): string {
+  return `${namePrefix}${name}${scope.name === null ? '' : ` in ${scope.name}`}`
 }
 
 /** How messages name what an expression gives. Null if it has no name. */
@@ -127,6 +133,7 @@ export function getNumberHint(value: Exclude<Value, IrExpression | FunctionValue
   const path = describePath(expression)
   if (value.kind === 'symbol') return `. It can be compared, as in "${path ?? 'mode'} == '${value.name}'"`
   if (value.kind === 'choice') return `. It can be compared, as in "${path ?? value.name} == '${value.choices[0]}'"`
+  if (value.kind === 'machine') return `. Its output is what a call gives, as in "${path ?? value.name}()"`
   if (value.kind === 'list') return path && value.items[0] && isNumber(value.items[0]) ? `. Use one of its items, as in "${path}[0]"` : ''
   const example = path && findNumberPath(value)
   return example ? `. Use one of its members, as in "${path}${example}"` : ''

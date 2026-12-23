@@ -8,7 +8,7 @@ export type SeedTracker = ReturnType<typeof createSeedTracker>
  * Creates what gives each call of `noise` a seed of its own. The seed follows from a key: the name of
  * the statement that the call is in, and how many calls of `noise` and of functions of the patch come
  * before it under the same name. Inside of a function, the key of the call that inserts the body comes
- * in front. So code that is added further up changes no seed, unless it is under the same name.
+ * in front, and inside of a machine, the name of the instance. So code that is added further up changes no seed, unless it is under the same name.
  * Every pass of a loop goes on counting, so each has seeds of its own. With `hasEqualSeeds`, all
  * calls have the same one instead, so that names make no difference.
  */
@@ -44,13 +44,18 @@ export function createSeedTracker(current: Place, hasEqualSeeds: boolean) {
     return enter(`alone ${aloneCount++}`)
   }
 
+  /** For the code of a machine, which can only be called once, so that its name is enough. */
+  function enterMachine(name: string): () => void {
+    return enter(`${current.seedPrefix}/${name}`)
+  }
+
   function enter(prefix: string): () => void {
     const { seedPrefix, seedName } = current
     Object.assign(current, { seedPrefix: prefix, seedName: '' })
     return () => Object.assign(current, { seedPrefix, seedName })
   }
 
-  return { nameStatement, getSeed, enterCall, enterAlone }
+  return { nameStatement, getSeed, enterCall, enterAlone, enterMachine }
 }
 
 /** What a statement declares or changes, as far as that is simply told. */

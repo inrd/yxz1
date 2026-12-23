@@ -12,7 +12,7 @@ export interface Failure {
 }
 
 /** Creates what tells why something cannot be used, also through others of its kind. `kind` is how messages name one. */
-export function createFailureTracker(kind: 'lib', { report }: Reporter) {
+export function createFailureTracker(kind: 'lib' | 'machine', { report }: Reporter) {
   /** Those that errors tell about, by the place of the error. */
   const reported = new Map<Span, Failure>()
 

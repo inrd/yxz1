@@ -46,6 +46,8 @@ export interface LibOptions {
 }
 
 export interface CompileOptions extends LibOptions {
+  /** The source text of the machines that a patch can use, by their names. They get the same libs as the patch. */
+  machines?: ReadonlyMap<string, string>
   /**
    * Gives all calls of `noise` the same starting number, which otherwise follows from the names around
    * the call. Only to compare two patches that differ in such names.
@@ -53,11 +55,15 @@ export interface CompileOptions extends LibOptions {
   hasEqualSeeds?: boolean
 }
 
-/** Compiles the source text of a patch. Never throws because of what the source or a lib contains. */
-export function compile(source: string, libs: Libs = new Map(), { hasEqualSeeds, standardLibs }: CompileOptions = {}): CompileResult {
+/** Compiles the source text of a patch. Never throws because of what the source, a lib or a machine contains. */
+export function compile(source: string, libs: Libs = new Map(), { hasEqualSeeds, standardLibs, machines }: CompileOptions = {}): CompileResult {
   const { program, diagnostics } = parseSource(source)
   if (!program) return { patch: null, diagnostics }
-  const { ir, params, delayNames, tableNames } = check(program, diagnostics, createLibFinder(libs, standardLibs), hasEqualSeeds)
+  const findMachine = (name: string) => {
+    const machine = machines?.get(name)
+    return machine === undefined ? null : parseSource(machine)
+  }
+  const { ir, params, delayNames, tableNames } = check(program, diagnostics, { findLib: createLibFinder(libs, standardLibs), findMachine, hasEqualSeeds })
   if (hasErrors(diagnostics)) return { patch: null, diagnostics }
   return { patch: { bytes: generateWasm(ir), channels: ir.channels, params, delayNames, tableNames }, diagnostics }
 }

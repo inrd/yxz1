@@ -9,7 +9,8 @@ import type { CodeChecker, Place } from './context'
 import type { CrossfadeChecker } from './crossfades'
 import { countRequired } from './declarations'
 import { failedCall, type FunctionChecker } from './functions'
-import { noParams } from './libs'
+import { noMachines, noParams } from './libs'
+import type { MachineChecker } from './machines'
 import type { MemoryArgumentChecker } from './memory-arguments'
 import {
   describeArgumentCount,
@@ -68,6 +69,7 @@ export function createCallChecker(
   { insertBody, findCaller }: FunctionChecker,
   { checkCrossfade }: CrossfadeChecker,
   { checkMatrixCall }: MatrixChecker,
+  { checkMachineCall }: MachineChecker,
   { checkValue, checkExpression }: CodeChecker,
 ) {
   /** A call that is used as a value. Null if there was an error. */
@@ -191,6 +193,7 @@ export function createCallChecker(
   function checkValueCall(callee: Value, call: AnyCall, use: CallUse = 'value'): CallResult {
     if (callee.kind === 'languageFunction') return { value: checkLanguageFunctionCall(callee, call), givesValue: true }
     if (callee.kind === 'function') return checkPatchFunctionCall(callee, call, use)
+    if (callee.kind === 'machine') return { value: checkMachineCall(callee, call.args, call.span, describeCallee(call) ?? callee.name, use === 'statement'), givesValue: true }
     const unknown = findUnknown(callee)
     if (unknown && canBeFunction(unknown)) {
       unknown.use = 'function'
@@ -321,9 +324,12 @@ export function createCallChecker(
     const caller = variable ? undefined : findCaller(name)
     if (name === curveName) {
       report(`"${name}" bends a segment, so it can only be a level of "segments", as in "${curveExample}"`, span)
-    } else if (name === 'useLib' && (isInFunction || current.scope.block)) {
+    } else if (name === 'useMachine' && current.source.kind === 'lib') {
+      report(noMachines, span)
+    } else if ((name === 'useLib' || name === 'useMachine') && (isInFunction || current.scope.block)) {
       const [owner, place] = isInFunction ? ['A function', 'function'] : current.scope.block === 'loop' ? ['A loop', 'loop'] : ['A branch of an "if"', '"if"']
-      report(`${owner} cannot use "useLib". Write "${example}" above the ${place}, which can then use it`, span)
+      const advice = name === 'useLib' ? `above the ${place}, which can then use it` : `outside of the ${place}`
+      report(`${owner} cannot use "${name}". Write "${example}" ${advice}`, span)
     } else if (param && current.source.kind === 'lib') {
       report(noParams, span)
     } else if (param && isInFunction) {

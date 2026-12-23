@@ -1,8 +1,9 @@
 import type { ChannelCounts } from '../../runtime/abi'
 import { evaluateConstant } from '../constants'
-import { combine, type IrExpression } from '../ir'
+import { combine, type IrExpression, type IrStatement } from '../ir'
+import type { PatchBuilder } from '../patch-builder'
 import type { Assignment, Reference } from '../syntax'
-import type { CodeChecker, Place } from './context'
+import type { Branch, CodeChecker, Place } from './context'
 import { describeScope } from './messages'
 import { operations } from './operations'
 import type { Reporter } from './reporter'
@@ -13,18 +14,61 @@ const maxChannels = 32
 
 const silence: IrExpression = { kind: 'constant', type: 'sample', value: 0 }
 
-/** Creates what checks the uses of `in` and `out`. */
-export function createChannelChecker(current: Place, { report, reportValue }: Reporter, { isUndecided }: ValueTracker, { checkExpression }: CodeChecker) {
+/** What is known about the channels of the patch, or of a machine. */
+interface Channels {
+  /** As many as it uses. */
+  counts: ChannelCounts
+  /** What a machine is given. Null for the patch. */
+  inputs: readonly IrExpression[] | null
   /** Only what goes into this one counts. The others are for code that is checked, but left out of the patch. */
-  const patchBuilder = current.builder
-  const patchBody = patchBuilder.block.body
-  /** As many as the patch uses. */
-  const counts: ChannelCounts = { inputs: 0, outputs: 0 }
-  const assignedOutputs = new Set<number>()
+  builder: PatchBuilder
+  /** The one that all of the code is in. */
+  branch: Branch | null
+  /** The statements that those of the code itself are added to, from `start` on. */
+  body: IrStatement[]
+  start: number
+  assignedOutputs: Set<number>
   /** Those that a branch was the first to assign, so that they need a value for when it does not run. */
-  const branchOutputs = new Set<number>()
-  /** The locals of the outputs that a statement changes or a branch assigns, by channel. The others are set directly. */
-  const outputLocals = new Map<number, number>()
+  branchOutputs: Set<number>
+  /**
+   * The locals of the outputs that a statement changes or a branch assigns, by channel. The others are
+   * set directly. For a machine, those of all outputs.
+   */
+  outputLocals: Map<number, number>
+}
+
+export type ChannelChecker = ReturnType<typeof createChannelChecker>
+
+/** Creates what checks the uses of `in` and `out`, in the patch and in its machines, which each have channels of their own. */
+export function createChannelChecker(current: Place, { report, reportValue }: Reporter, { isUndecided }: ValueTracker, { checkExpression }: CodeChecker) {
+  const counts: ChannelCounts = { inputs: 0, outputs: 0 }
+  const patchBody = current.builder.block.body
+  /** Those of the patch, or of the machine whose code is being checked. */
+  let channels = createChannels(counts, null)
+
+  /** For the code from here on, which is that of a machine if there are inputs. */
+  function createChannels(counts: ChannelCounts, inputs: readonly IrExpression[] | null): Channels {
+    const { builder, branch } = current
+    const { body } = builder.block
+    return { counts, inputs, builder, branch, body, start: body.length, assignedOutputs: new Set(), branchOutputs: new Set(), outputLocals: new Map() }
+  }
+
+  /**
+   * Goes on with the channels of a machine, which is given these inputs. They have to keep their values until
+   * its end. Returns what goes back to those from before, and gives the values of its outputs. The number of
+   * inputs is how many it reads, whatever it is given.
+   */
+  function enterMachine(inputs: readonly IrExpression[]): () => { inputCount: number; outputs: IrExpression[] } {
+    const outer = channels
+    const own = createChannels({ inputs: 0, outputs: 0 }, inputs)
+    channels = own
+    return () => {
+      channels = outer
+      own.body.splice(own.start, 0, ...silenceBranchOutputs(own))
+      const outputs = Array.from({ length: own.counts.outputs }, (_, channel) => readOutput(own, channel))
+      return { inputCount: own.counts.inputs, outputs }
+    }
+  }
 
   /** The channel that a reference to `in` or `out` selects. Null if there was an error. */
   function checkChannel({ name, index, span }: Reference): number | null {
@@ -61,8 +105,10 @@ export function createChannelChecker(current: Place, { report, reportValue }: Re
     }
     const channel = checkChannel(reference)
     if (channel === null) return null
+    const { counts, inputs } = channels
     counts.inputs = Math.max(counts.inputs, channel + 1)
-    return { kind: 'input', type: 'sample', channel }
+    // Too few inputs are an error of the call, once it is known how many the machine reads.
+    return inputs ? (inputs[channel] ?? silence) : { kind: 'input', type: 'sample', channel }
   }
 
   function checkOutputAssignment({ target, operator, value }: Assignment): void {
@@ -75,13 +121,15 @@ export function createChannelChecker(current: Place, { report, reportValue }: Re
     }
     const channel = checkChannel(target)
     const checkedValue = checkExpression(value)
-    if (channel === null || !checkedValue || current.builder !== patchBuilder) return
-    counts.outputs = Math.max(counts.outputs, channel + 1)
+    if (channel === null || !checkedValue || current.builder !== channels.builder) return
+    channels.counts.outputs = Math.max(channels.counts.outputs, channel + 1)
     assignOutput(channel, operator ? combine(operations[operator], keepOutput(channel), checkedValue) : checkedValue)
   }
 
   function assignOutput(channel: number, value: IrExpression): void {
-    if (current.branch) {
+    const { inputs, branch, assignedOutputs, branchOutputs, outputLocals } = channels
+    if (inputs) keepOutput(channel)
+    if (current.branch !== branch) {
       keepOutput(channel)
       if (!assignedOutputs.has(channel)) branchOutputs.add(channel)
     }
@@ -95,29 +143,39 @@ export function createChannelChecker(current: Place, { report, reportValue }: Re
    * assignments before this one too, and only set at the end of the sample.
    */
   function keepOutput(channel: number): IrExpression {
-    let local = outputLocals.get(channel)
-    if (local === undefined) {
-      local = current.builder.addLocal()
+    const { inputs, outputLocals } = channels
+    if (!outputLocals.has(channel)) {
+      const local = current.builder.addLocal()
       outputLocals.set(channel, local)
-      // None of them is in a branch, because those use the local from the start.
-      for (const [i, statement] of patchBody.entries()) {
+      // None of them is in a branch, because those use the local from the start, as all of those in a machine do.
+      for (const [i, statement] of inputs ? [] : patchBody.entries()) {
         if (statement.kind === 'setOutput' && statement.channel === channel) {
           patchBody[i] = { kind: 'setLocal', local, value: statement.value }
         }
       }
     }
-    return assignedOutputs.has(channel) ? { kind: 'local', type: 'sample', local } : silence
+    return readOutput(channels, channel)
   }
 
   /** Sets the outputs that were kept in locals, and those that nothing was assigned to. */
   function finishOutputs(): void {
     for (let channel = 0; channel < counts.outputs; channel++) {
-      const local = outputLocals.get(channel)
-      if (local !== undefined) patchBody.push({ kind: 'setOutput', channel, value: { kind: 'local', type: 'sample', local } })
-      else if (!assignedOutputs.has(channel)) patchBody.push({ kind: 'setOutput', channel, value: silence })
+      if (channels.outputLocals.has(channel) || !channels.assignedOutputs.has(channel)) {
+        patchBody.push({ kind: 'setOutput', channel, value: readOutput(channels, channel) })
+      }
     }
-    patchBody.unshift(...Array.from(branchOutputs, (channel) => ({ kind: 'setLocal', local: outputLocals.get(channel)!, value: silence }) as const))
+    patchBody.unshift(...silenceBranchOutputs(channels))
   }
 
-  return { counts, checkInputRead, checkOutputAssignment, finishOutputs }
+  return { counts, checkInputRead, checkOutputAssignment, enterMachine, finishOutputs }
+}
+
+/** What an output that is kept in a local was assigned so far, or 0. */
+function readOutput({ assignedOutputs, outputLocals }: Channels, channel: number): IrExpression {
+  return assignedOutputs.has(channel) ? { kind: 'local', type: 'sample', local: outputLocals.get(channel)! } : silence
+}
+
+/** The statements for the start of the code, for the samples in which no branch assigns an output. */
+function silenceBranchOutputs({ branchOutputs, outputLocals }: Channels): IrStatement[] {
+  return Array.from(branchOutputs, (channel) => ({ kind: 'setLocal', local: outputLocals.get(channel)!, value: silence }))
 }

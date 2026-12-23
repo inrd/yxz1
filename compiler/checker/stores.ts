@@ -7,7 +7,7 @@ import { creators } from '../language-names'
 import type { Call, Expression, MethodCall } from '../syntax'
 import { canFollow } from './branches'
 import type { CodeChecker, Place } from './context'
-import { describePassed, describePath, getParamWriteProblem, getReadExample, writers } from './messages'
+import { describePassed, describePath, describePlace, getParamWriteProblem, getReadExample, writers } from './messages'
 import type { Reporter } from './reporter'
 import { undecided, type ValueTracker } from './value-tracker'
 import { translateTableIndex, translateTableRead } from './tables'
@@ -91,7 +91,7 @@ export function createStoreChecker(
       reportCreationValue(name, `The delays of a patch can be up to ${maxDelaySamples} samples long together, and with this one they are longer${hint}`, span)
       return null
     }
-    const delay = current.builder.addDelay(current.scope.name === null ? name : `${name} in ${current.scope.name}`, maximum)
+    const delay = current.builder.addDelay(describePlace(current, name), maximum)
     return { kind: 'delay', ...createStore(name), delay, maximum }
   }
 

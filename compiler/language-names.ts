@@ -4,6 +4,9 @@ import { curveName, languageFunctions } from './language-functions'
 /** How a patch uses a lib. */
 export const libExample = "const filters = useLib('Filters');"
 
+/** How a patch uses a machine. */
+export const machineExample = "const kick = useMachine('Drum');"
+
 /** What can only be the whole value of a declaration, with an example of each. */
 export const creators = new Map([
   ['createParam', 'const gain = createParam(0, 1, 0.5);'],
@@ -17,6 +20,7 @@ export const creators = new Map([
   ['createTimer', 'const timer = createTimer();'],
   ['createTable', 'const notes = createTable([57, 60, 64]);'],
   ['useLib', libExample],
+  ['useMachine', machineExample],
 ])
 
 /** Those of the creators that only the patch itself can call, not its functions, loops and branches, with what each creates. */

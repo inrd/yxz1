@@ -506,6 +506,38 @@ out[0] = waves.triangle(220) * 0.3;
 - It can be used for any number of libs, also [in a lib](language.md#libs-that-use-other-libs), but not in a circle.
 - A standard lib only gets other standard ones, even if you have a lib with the same name as one of them.
 
+## Machines
+
+### `useMachine`
+
+<!-- search: instrument, synth, effect, module, patch, instance -->
+
+`useMachine('Name')`
+
+Gives an instance of a [machine](language.md#machines). That is a whole patch, which another one uses as a part of it. Here is one, and a patch that plays it:
+
+```c machine Vibrato
+const rate = createParam(1, 9, 5);
+
+const line = createDelay(msToSamples(10));
+line.write(in[0]);
+out[0] = line.read(msToSamples(5 + 4 * sin(2 * pi * fract(beats * 60 / tempo * rate))));
+```
+
+```c
+const vibrato = useMachine('Vibrato');
+out[0] = vibrato(in[0]);
+```
+
+- The name of the machine stands in quotes, and cannot be a variable.
+- It can only be the whole value of a `const`, outside of functions, loops and branches, and not in a lib.
+- `vibrato(inputs)` takes the inputs: nothing if the machine has none, a number for one, and a [list](language.md#lists) for several. As many as the machine reads have to be there.
+- The call gives the outputs: a number for one, and a list for several.
+- Each instance can only be called once, and neither in a function nor in a loop. In a [branch](language.md#memory-and-branches), it stands still while that does not run.
+- The [params](#createparam) of the machine are params of the patch, with the name of the variable in front, as in `vibrato.rate`.
+- A machine can use the same [libs](language.md#libs) as the patch.
+- An error in a machine is shown at `useMachine`, with its line in the machine.
+
 ## Time
 
 <!-- search: times and frequencies, conversions, units -->

@@ -1,0 +1,198 @@
+import { describe, expect, test } from 'bun:test'
+import { compile, type CompileOptions } from './compile'
+import { describeDiagnostics, startPatch } from './test-utils'
+
+const machines = {
+  Count: 'const step = createParam(1, 9, 2);\nconst z = createZbuf();\nz.write(z.read() + step);\nout[0] = z.read();',
+  Half: 'out[0] = in[0] * 0.5;',
+  Swap: 'out[0] = in[1];\nout[1] = in[0];',
+  Hiss: 'const a = noise(); out[0] = a;',
+}
+const libs = new Map([['Tools', 'const last = 1; export const now = beats * 1000; export fn twice(x) => x * 2 * last;']])
+
+const compileWith = (source: string, others: Record<string, string> = {}, options: CompileOptions = {}) =>
+  compile(source, libs, { machines: new Map(Object.entries({ ...machines, ...others })), ...options })
+
+const check = (source: string, others?: Record<string, string>) => describeDiagnostics(source, compileWith(source, others).diagnostics)
+
+/** A patch that compiles without any warning. */
+function getPatch(source: string, others?: Record<string, string>) {
+  const { patch, diagnostics } = compileWith(source, others)
+  expect(describeDiagnostics(source, diagnostics)).toEqual([])
+  return patch!
+}
+
+const play = (source: string, others?: Record<string, string>) => startPatch(getPatch(source, others)).play()
+
+/** What a patch without machines plays. */
+const playAlone = (source: string) => startPatch(compile(source, libs).patch!).play()
+
+const getNames = (source: string, others?: Record<string, string>) => getPatch(source, others).params.map(({ name }) => name)
+
+describe('a machine', () => {
+  test('gives a number for a single output, and takes one for a single input', () => {
+    expect(play("const half = useMachine('Half'); out[0] = half(in[0]) + 1;")).toEqual(playAlone('out[0] = in[0] * 0.5 + 1;'))
+  })
+
+  test('gives a list for several outputs, and takes one for several inputs', () => {
+    const swapped = playAlone('out[0] = in[1]; out[1] = in[0];')
+    expect(play("const swap = useMachine('Swap'); const y = swap([in[0], in[1]]); out[0] = y[0]; out[1] = y[1];")).toEqual(swapped)
+    // What one gives fits into the next.
+    const chain = "const a = useMachine('Swap'); const b = useMachine('Swap'); const c = useMachine('Swap'); const y = c(b(a([in[0], in[1]]))); out[0] = y[0]; out[1] = y[1];"
+    expect(play(chain)).toEqual(swapped)
+  })
+
+  test('has memory of its own for each instance', () => {
+    const [first, second] = play("const a = useMachine('Count'); const b = useMachine('Count'); out[0] = a(); out[1] = b() * 2;")
+    expect(first!.slice(0, 4)).toEqual([0, 2, 4, 6])
+    expect(second!.slice(0, 4)).toEqual([0, 4, 8, 12])
+  })
+
+  test.each([
+    'let sum = 1; for (let i = 0; i < 2; i++) sum += in[i]; out[0] = sum; out[0] *= 2;',
+    'if (in[0] > 0) out[0] = 1; else out[1] = in[1];',
+    'if (in[0] > 0) out[2] = 1;',
+    'out[0] = 1; if (in[0] > 0) out[0] += in[1]; out[1] = in[0];',
+    'out[0] += in[1]; out[0] -= in[0]; out[0] = in[0];',
+    'fn f(x) { const d = createDelay(9); d.write(x); if (x > 0) return d.read(3); return 0; } out[0] = f(in[0]) + f(in[1]);',
+    'const t = createTimer(); t.restart(in[0] > 0.3); const s = createTable(9); s.write(t.read(), in[1]); out[0] = s.read(1); out[1] = smooth(t.read(), 10);',
+    "const { twice, now } = useLib('Tools'); out[0] = twice(in[0]) + in[1] * now + beats;",
+  ])('plays the same as by itself: %s', (machine) => {
+    const alone = playAlone(machine)
+    const { inputs, outputs } = compile(machine, libs).patch!.channels
+    const input = inputs === 1 ? 'in[0]' : '[in[0], in[1]]'
+    const assignments = Array.from({ length: outputs }, (_, i) => `out[${i}] = y${outputs === 1 ? '' : `[${i}]`};`).join(' ')
+    expect(play(`const m = useMachine('M'); const y = m(${input}); ${assignments}`, { M: machine })).toEqual(alone)
+    // The variables around it are not those of the machine.
+    expect(play(`let sum = 5; const m = useMachine('M'); const y = m(${input}); sum += 1; ${assignments} if (sum < 0) out[0] = 9;`, { M: machine })).toEqual(alone)
+  })
+
+  test('takes the values that its inputs have where it is called', () => {
+    expect(play("const half = useMachine('Half'); let x = in[0]; const y = half(x); x = 7; out[0] = y;")).toEqual(playAlone('out[0] = in[0] * 0.5;'))
+  })
+
+  test('compiles with constant inputs just as with others', () => {
+    const pick = 'const LIST = [1, 2, 3]; out[0] = LIST[in[0]];'
+    expect(play("const m = useMachine('Pick'); out[0] = m(4);", { Pick: pick })[0]![0]).toBe(2)
+  })
+
+  test('stands still in a branch that does not run', () => {
+    const [output] = play("const count = useMachine('Count'); const n = createZbuf(); n.write(1 - n.read()); if (n.read()) out[0] = count();")
+    expect(output!.slice(0, 8)).toEqual([0, 0, 0, 2, 0, 4, 0, 6])
+  })
+
+  test('in a branch does not keep what the patch computes with the same lib from working', () => {
+    const lib = "const { now } = useLib('Tools'); out[0] = now;"
+    const [output] = play("const m = useMachine('M'); if (in[0] > 2) out[1] = m(); const { now } = useLib('Tools'); out[0] = now;", { M: lib })
+    expect(output).toEqual(playAlone(lib)[0]!)
+  })
+
+  test('has other noise in each instance, which stays the same wherever it is called', () => {
+    const start = "const a = useMachine('Hiss'); const b = useMachine('Hiss');"
+    const [a, b] = play(`${start} out[0] = a(); out[1] = b();`)
+    expect(a).not.toEqual(b)
+    expect(play(`${start} const y = b(); const n = noise(); const x = a() + n * 0; out[0] = x; out[1] = y;`)).toEqual([a!, b!])
+  })
+
+  test('has params with the name of the instance in front', () => {
+    const all = `const tone = createParam(1, 9, 2, { mid: 3 }); const wave = createParam({ choices: ['a', 'b'] }); const hit = createButton();
+      const steps = createParamTable(2, 0, 1, 0); const mix = createParamMatrix(['x'], ['y'], 0, 1, 0);
+      out[0] = tone + (wave == 'a') + hit + steps.read(0) + mix.read('x', 'y');`
+    const { params } = getPatch("const tone = createParam(0, 1, 0); const m = useMachine('All'); out[0] = m() * tone;", { All: all })
+    expect(params.map(({ name }) => name)).toEqual(['tone', 'm.tone', 'm.wave', 'm.hit', 'm.steps', 'm.mix'])
+    expect(params.flatMap(({ items }) => items?.map(({ name }) => name) ?? [])).toEqual(['m.steps 0', 'm.steps 1', 'm.mix x y'])
+    expect(params[1]).toEqual({ id: 1, name: 'm.tone', min: 1, max: 9, default: 2, mid: 3 })
+  })
+
+  test('has knobs of its own for each instance', () => {
+    const patch = getPatch("const a = useMachine('Count'); const b = useMachine('Count'); out[0] = a(); out[1] = b();")
+    expect(patch.params).toMatchObject([{ id: 0, name: 'a.step' }, { id: 1, name: 'b.step' }])
+    const { instance, play } = startPatch(patch)
+    instance.setParam(1, 5)
+    expect(play().map((output) => output[1])).toEqual([2, 5])
+  })
+
+  test('names its delays and tables after the instance', () => {
+    const { delayNames, tableNames } = getPatch("const m = useMachine('M'); out[0] = m();", {
+      M: 'fn f() { const line = createDelay(9); line.write(1); return line.read(2); } const t = createTable([1]); out[0] = f() + t.read(0);',
+    })
+    expect([delayNames, tableNames]).toEqual([['m.line in f'], ['m.t']])
+  })
+
+  test('can go by another name', () => {
+    expect(getNames("const a = useMachine('Count'); const list = [a]; const { b } = { b: list[0] }; out[0] = b();")).toEqual(['a.step'])
+  })
+
+  test('gives no warnings about its own code', () => {
+    expect(check("const m = useMachine('M'); out[0] = m();", { M: 'const a = 1; fn f(x) => 1; out[0] = 1;' })).toEqual([])
+  })
+})
+
+const start = "const m = useMachine('Count');"
+
+test.each([
+  // Which machine
+  ["const m = useMachine('Drums'); out[0] = m();", '[useMachine(\'Drums\')] There is no machine "Drums" in the Machines tab'],
+  ["const n = 'Count'; const m = useMachine(n);", `[useMachine(n)] "useMachine" takes the name of a machine in quotes, as in "const kick = useMachine('Drum');"`],
+  // Where it stands
+  ["const { step } = useMachine('Count');", `[useMachine('Count')] "useMachine" has to be the whole value of a declaration, as in "const kick = useMachine('Drum');"`],
+  ["let m = useMachine('Count');", `[useMachine('Count')] "m" is declared with let, so it cannot be a machine, which never changes. Use const instead`],
+  ["fn f() { const m = useMachine('Count'); return 1; }", `[useMachine('Count')] A function cannot use "useMachine". Write "const kick = useMachine('Drum');" outside of the function`],
+  ["for (let i = 0; i < 2; i++) { const m = useMachine('Count'); }", `[useMachine('Count')] A loop cannot use "useMachine". Write "const kick = useMachine('Drum');" outside of the loop`],
+  // Where it is called
+  [`${start} out[0] = m() + m();`, `[m()] "m" is already called, and a machine can only be called once. For another one, write "const other = useMachine('Count');"`],
+  [`${start} if (in[0]) out[0] = m(); else out[0] = m();`, `[m()] "m" is already called, and a machine can only be called once. For another one, write "const other = useMachine('Count');"`],
+  [`${start} fn f() => m(); out[0] = f();`, '[m()] "m" is a machine, which a function cannot call. Call it outside of the function, and pass what it gives in as an argument'],
+  [`${start} fn f(g) => g(); out[0] = f(m);`, '[f(m)] This call does not fit "f". "g" is a machine, which a function cannot call. Call it outside of the function, and pass what it gives in as an argument'],
+  ...['i < 2', 'i < 0'].map((condition) => [
+    `${start} for (let i = 0; ${condition}; i++) if (in[0]) out[0] += m();`,
+    '[m()] "m" is a machine, which a loop cannot call, because it can only be called once. Declare one for each pass, and call them outside of the loop',
+  ]),
+  [`${start} m();`, '[m()] "m" has no effect as a statement, only as a value, as in "out[0] = m();"'],
+  // What it is
+  [`${start} out[0] = m;`, '[m] "m" is a machine, not a number. Its output is what a call gives, as in "m()"'],
+  [`${start} out[0] = m.step;`, '[step] "m" is a machine, so it has no member "step"'],
+  [`${start} out[0] = in[0] ? m : m;`, '[in[0]] This condition can change while the patch plays, so it can only choose between numbers, or objects and lists of numbers, but "m" is a machine'],
+  // What it is given
+  [`${start} out[0] = m(1);`, '[m(1)] "m" takes no inputs, but it is given 1. Call it as "m()"'],
+  ["const m = useMachine('Half'); out[0] = m([in[0], in[1]]);", '[m([in[0], in[1]])] "m" takes 1 input, as in "m(in[0])", not 2'],
+  ["const m = useMachine('Half'); out[0] = m();", '[m()] "m" takes 1 input, as in "m(in[0])", not 0'],
+  ["const m = useMachine('Swap'); out[0] = m(in[0])[0];", '[m(in[0])] "m" takes 2 inputs, as in "m([in[0], in[1]])", not 1'],
+  ["const m = useMachine('Swap'); out[0] = m(in[0], in[1])[0];", '[m(in[0], in[1])] "m" takes its inputs as a single value, which is a list if there are several, as in "m([in[0], in[1]])"'],
+  ["const m = useMachine('Half'); out[0] = m('a');", `['a'] 'a' is a symbol, not a number. It can be compared, as in "mode == 'a'"`],
+  // What it gives
+  ["const m = useMachine('Swap'); out[0] = m([1, 2]);", '[m([1, 2])] "m(...)" is a list, not a number. Use one of its items, as in "m(...)[0]"'],
+  ["const m = useMachine('Mute'); out[0] = m();", '[m()] "m" has no outputs, so it gives nothing'],
+])('reports the right error for %j', (source, expected) => {
+  expect(check(source, { Mute: 'const a = 1;' })).toEqual([expect.stringMatching(/^error /)])
+  expect(check(source, { Mute: 'const a = 1;' })[0]!.replace(/^error \S+ /, '')).toBe(expected)
+})
+
+test('reports an error in a machine with its line, at the "useMachine" of the patch', () => {
+  const all = {
+    Unknown: 'const a = 1;\nout[0] = a + b;',
+    Syntax: '\n\nconst a = ;',
+    Lib: "const { c } = useLib('Tools');",
+    Export: 'export const a = 1; out[0] = a;',
+  }
+  const checkUse = (name: string) => check(`const m = useMachine('${name}');\nout[0] = m() + 1;`, all)
+  expect(checkUse('Unknown')).toEqual([`error 1:11 [useMachine('Unknown')] The machine "Unknown" has an error in line 2: Unknown name "b"`])
+  expect(checkUse('Syntax')).toEqual([`error 1:11 [useMachine('Syntax')] The machine "Syntax" has an error in line 3: Expected a value, found ";"`])
+  expect(checkUse('Lib')).toEqual([`error 1:11 [useMachine('Lib')] The machine "Lib" has an error in line 1: "useLib(...)" has no member "c". It has "now" and "twice"`])
+  expect(checkUse('Export')).toEqual([expect.stringContaining('The machine "Export" has an error in line 1: Only a lib can export something')])
+})
+
+test('a lib cannot use one', () => {
+  const useLib = "const l = useLib('L'); out[0] = l.a;"
+  for (const lib of ["const m = useMachine('Half'); export const a = 1;", "export fn a() { const m = useMachine('Half'); return 1; }"]) {
+    const { diagnostics } = compile(useLib, new Map([['L', lib]]), { machines: new Map([['Half', machines.Half]]) })
+    expect(describeDiagnostics(useLib, diagnostics)).toEqual([expect.stringContaining('has an error in line 1: A lib cannot use machines, only a patch can')])
+  }
+})
+
+test('the patch cannot get too large with them', () => {
+  const large = `fn f(x) => ${'sin(x) + '.repeat(200)}x; out[0] = ${'f(in[0]) + '.repeat(100)}0;`
+  const numbers = Array.from({ length: 9 }, (_, i) => i)
+  const source = `${numbers.map((i) => `const m${i} = useMachine('Large');`).join(' ')} out[0] = ${numbers.map((i) => `m${i}(1)`).join(' + ')};`
+  expect(check(source, { Large: large })).toEqual([expect.stringContaining('too large')])
+})

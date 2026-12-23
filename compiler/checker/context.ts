@@ -29,9 +29,9 @@ export interface Branch {
   returned: ReadonlySet<Branch> | null
 }
 
-/** The patch, or a lib that it uses. Every span is an offset into the text of one of them. */
+/** The patch, or a lib or a machine that it uses. Every span is an offset into the text of one of them. */
 export interface Source {
-  kind: 'patch' | 'lib'
+  kind: 'patch' | 'lib' | 'machine'
   statements: Statement[]
   /** Those about this text. */
   diagnostics: Diagnostic[]
@@ -48,9 +48,11 @@ export interface Place {
    */
   source: Source
   scope: Scope
+  /** What the names of params, delays and tables start with outside of the source, as in "kick.". Empty in the code of the patch. */
+  namePrefix: string
   /**
    * Where the function is called whose body is being inserted. For calls inside of functions, the
-   * outermost one. Null in the code of the patch, and while a function is checked by itself.
+   * outermost one. Null in the code of the patch or of a machine, and while a function is checked by itself.
    */
   callSpan: Span | null
   /** The passes that contain the current code, from the outermost one on, those of the calls that led to it included. */
@@ -72,9 +74,9 @@ export interface Place {
   depth: number
   /** The greatest `depth` in the current function. */
   deepest: number
-  /** How many expressions were translated for calls and passes so far, in the whole patch. */
+  /** How many expressions were translated for calls, passes and machines so far, in the whole patch. */
   insertedExpressions: number
-  /** The key of the call whose body is being inserted, for the seeds of `noise`. Empty in the code of the patch. */
+  /** The key of the call whose body or machine is being inserted, for the seeds of `noise`. Empty in the code of the patch. */
   seedPrefix: string
   /** What the current statement declares or changes, for the seeds of `noise`. */
   seedName: string
@@ -92,4 +94,6 @@ export interface CodeChecker {
   /** Like `checkValue`, but a call can also be one that gives no value, and then does what it does as a statement. */
   checkResult: (expression: Expression) => CallResult
   checkStatement: (statement: Statement) => void
+  /** Like `checkStatement`, for one that a patch or a machine itself consists of. */
+  checkSourceStatement: (statement: Statement) => void
 }

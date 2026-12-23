@@ -1513,6 +1513,61 @@ out[1] = lowpass(in[1], 3000);
 
 Libs cannot use each other in a circle. If there is one, the error names all libs that are part of it. An error in a lib that another one uses is shown at the `useLib` of the patch too, with the libs that lead there.
 
+## Machines
+
+<!-- search: instrument, voice, synth, effect, module, patch in a patch, compose, song, useMachine -->
+
+A whole patch can be a part of another one, as a machine. Unlike a function of a [lib](#libs), it brings its own inputs, outputs, [params](#params) and memory along. This one is called `Pulse`:
+
+```c machine Pulse
+const pitch = createParam(30, 80, 45);
+const decay = createParam(50, 900, 200);
+
+// Plays a note on every beat.
+const time = fract(beats) * beatsToSamples(1);
+out[0] = sin(2 * pi * fract(beats * 60 / tempo * noteToHz(pitch))) * exp(-time / msToSamples(decay));
+```
+
+And this one is called `Wide`. It has one input and two outputs:
+
+```c machine Wide
+const ms = createParam(1, 30, 12);
+
+const line = createDelay(msToSamples(30));
+line.write(in[0]);
+out[0] = in[0];
+out[1] = line.read(msToSamples(ms));
+```
+
+[`useMachine`](reference.md#usemachine) gives one instance of a machine, which is then called like a function:
+
+```c
+const bass = useMachine('Pulse');
+const wide = useMachine('Wide');
+
+const dry = bass();
+const wet = wide(dry);
+out[0] = wet[0] * 0.5;
+out[1] = wet[1] * 0.5;
+```
+
+A single input or output is a number, and several are a [list](#lists), so what one machine gives fits into the next. The number of inputs has to match. For a machine with two inputs, two signals go into brackets, as in `reverb([left, right])`.
+
+The params of a machine become params of the patch, with the name of the variable in front: `bass.pitch`, `bass.decay` and `wide.ms`.
+
+### Several instances
+
+Each `useMachine` is an instance of its own, with its own memory and its own params, and can only be called once. To play the same machine twice, declare two:
+
+```c
+const low = useMachine('Pulse');
+const high = useMachine('Pulse');
+
+out[0] = (low() + high()) * 0.3;
+```
+
+A machine can be called in a [branch](#running-only-one-side), and stands still while that does not run. A loop or a function cannot call one. If the code of a machine changes, so do all of the patches that use it.
+
 ## Constant expressions
 
 <!-- search: compile time -->

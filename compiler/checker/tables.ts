@@ -11,7 +11,7 @@ import type { CodeChecker, Place } from './context'
 import { countRequired } from './declarations'
 import type { FunctionChecker } from './functions'
 import type { GrowthChecker } from './growth'
-import { describeKind, describePath, describeUse } from './messages'
+import { describeKind, describePath, describePlace, describeUse } from './messages'
 import { findMemberExpression, type ObjectChecker, type OptionInfo } from './objects'
 import type { Reporter } from './reporter'
 import { undecided, type ValueTracker } from './value-tracker'
@@ -244,7 +244,7 @@ export function createTableChecker(
     }
     // Flushed like what is written, so that a table never holds a tiny value. Params stay as they are.
     const flushed = content?.map((value) => (Math.abs(value) < flushThreshold && !params ? 0 : value)) ?? null
-    const table = builder.addTable(scope.name === null ? name : `${name} in ${scope.name}`, length, flushed, params)
+    const table = builder.addTable(describePlace(current, name), length, flushed, params)
     return { ...base, writes: [], table, length, hasContent: content !== null }
   }
 

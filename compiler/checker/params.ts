@@ -5,7 +5,7 @@ import type { IrExpression, IrParam } from '../ir'
 import { creators } from '../language-names'
 import type { SimpleExpression } from '../patch-builder'
 import type { Call, Expression } from '../syntax'
-import type { CodeChecker } from './context'
+import type { CodeChecker, Place } from './context'
 import { describeChoices, describeKind, describePath } from './messages'
 import { findMemberExpression, type ObjectChecker, type OptionInfo } from './objects'
 import type { Reporter } from './reporter'
@@ -43,13 +43,15 @@ export const noOptions: ParamNumbers = new Map()
 
 export type ParamChecker = ReturnType<typeof createParamChecker>
 
-/** Creates what checks the params of the patch, and collects them. */
+/** Creates what checks the params of the patch and its machines, and collects them. */
 export function createParamChecker(
+  current: Place,
   { report }: Reporter,
   { requireNumber, evaluateCreatorValue }: ValueTracker,
   { checkOptions }: ObjectChecker,
   { checkValue }: CodeChecker,
 ) {
+  /** With the name of the instance in front for those of a machine. */
   const infos: ParamInfo[] = []
   /** Those that are not in tables. */
   const irParams: IrParam[] = []
@@ -79,7 +81,7 @@ export function createParamChecker(
       return null
     }
     const id = takeIds(1)
-    infos.push({ id, name, isButton: true })
+    infos.push({ id, name: getFullName(name), isButton: true })
     return addIrParam({ id, min: 0, max: 1, default: 0 })
   }
 
@@ -99,7 +101,7 @@ export function createParamChecker(
     if (!range) return null
     const { min: low, max: high, ...curve } = range
     const id = takeIds(1)
-    infos.push({ id, name, min: low, max: high, default: defaultValue.value, ...curve })
+    infos.push({ id, name: getFullName(name), min: low, max: high, default: defaultValue.value, ...curve })
     return addIrParam({ id, min: low, max: high, default: defaultValue.value })
   }
 
@@ -175,6 +177,11 @@ export function createParamChecker(
     return { min, max, ...(mid && { mid: mid.value }), ...(step && { step: step.value }) }
   }
 
+  /** How a param is named outside of the code, where those of all machines are together. */
+  function getFullName(name: string): string {
+    return current.namePrefix + name
+  }
+
   /** The first of as many ids in a row as are needed, for `setParam`. */
   function takeIds(count: number): number {
     const id = nextId
@@ -222,11 +229,11 @@ export function createParamChecker(
       return null
     }
     const id = takeIds(1)
-    infos.push({ id, name, choices, default: number })
+    infos.push({ id, name: getFullName(name), choices, default: number })
     return { kind: 'choice', name, choices, number: addIrParam({ id, min: 0, max: choices.length - 1, default: number }) }
   }
 
-  return { infos, irParams, checkParam, checkButton, findParam, evaluateNumber, evaluateNumbers, checkNames, checkRangeOptions, checkRange, takeIds }
+  return { infos, irParams, getFullName, checkParam, checkButton, findParam, evaluateNumber, evaluateNumbers, checkNames, checkRangeOptions, checkRange, takeIds }
 }
 
 /** What gives an item of a list: its own expression if that is there in brackets, otherwise one that reads it. */

@@ -15,8 +15,9 @@ interface Example {
   page: string
   line: number
   code: string
-  /** The name of the lib that it is, from the first line of the block, as in "```c lib Filters". Null for a patch. */
-  lib: string | null
+  /** What others on the page can use it as, from the first line of the block, as in "```c lib Filters". Null for a patch that stands for itself. */
+  kind: 'lib' | 'machine' | null
+  name: string
 }
 
 /** The fenced code blocks of every page, including indented ones. */
@@ -24,9 +25,9 @@ async function findExamples(): Promise<Example[]> {
   const examples: Example[] = []
   for await (const page of new Bun.Glob('**/*.md').scan(directory)) {
     const text = await Bun.file(join(directory, page)).text()
-    for (const match of text.matchAll(/^( *)```(?:c lib (.+)|.*)\n([^]*?)^\1```$/gm)) {
+    for (const match of text.matchAll(/^( *)```(?:c (lib|machine) (.+)|.*)\n([^]*?)^\1```$/gm)) {
       const line = text.slice(0, match.index).split('\n').length
-      examples.push({ page, line, code: match[3]!, lib: match[2] ?? null })
+      examples.push({ page, line, code: match[4]!, kind: (match[2] ?? null) as Example['kind'], name: match[3] ?? '' })
     }
   }
   return examples
@@ -38,12 +39,12 @@ test('the docs have examples', () => {
   expect(examples.length).toBeGreaterThan(0)
 })
 
-test.each(examples)('the example in $page at line $line compiles', ({ page, code, lib }) => {
-  // It can use the standard libs, and those of its page.
-  const ownLibs = examples.flatMap((other): Array<[string, string]> => (other.page === page && other.lib !== null ? [[other.lib, other.code]] : []))
-  const libs = new Map([...standardLibs, ...ownLibs])
-  if (lib !== null) return expect(describeDiagnostics(code, diagnoseLib(code, { name: lib, libs, standardLibs }))).toEqual([])
-  const { patch, diagnostics } = compile(code, libs, { standardLibs })
+test.each(examples)('the example in $page at line $line compiles', ({ page, code, kind, name }) => {
+  // It can use the standard libs, and the libs and machines of its page.
+  const findOthers = (kind: Example['kind']) => examples.filter((other) => other.page === page && other.kind === kind).map(({ name, code }) => [name, code] as const)
+  const libs = new Map([...standardLibs, ...findOthers('lib')])
+  if (kind === 'lib') return expect(describeDiagnostics(code, diagnoseLib(code, { name, libs, standardLibs }))).toEqual([])
+  const { patch, diagnostics } = compile(code, libs, { standardLibs, machines: new Map(findOthers('machine')) })
   expect(describeDiagnostics(code, diagnostics)).toEqual([])
   expect(WebAssembly.validate(patch!.bytes)).toBe(true)
 })

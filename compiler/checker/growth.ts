@@ -4,9 +4,9 @@ import type { Place } from './context'
 import { describeScope } from './messages'
 
 /**
- * How much the calls of functions and the passes of loops can insert together: how many expressions
+ * How much the calls of functions, the passes of loops and the machines can insert together: how many expressions
  * are translated for them, also to check a function by itself, and how many locals a patch can have
- * then. Both can multiply without end, so this keeps compiling fast, and the patch within what
+ * then. All of them can multiply without end, so this keeps compiling fast, and the patch within what
  * browsers accept.
  */
 const maxInsertedExpressions = 100_000
@@ -50,6 +50,11 @@ export function createGrowthChecker(current: Place) {
     report(`The patch gets too large with this call. ${callReason}`, current.callSpan ?? span)
   }
 
+  /** For a machine that there is no space left for. */
+  function reportMachineGrowth(span: Span): void {
+    report('The patch gets too large with this machine, because each one inserts all of its code', span)
+  }
+
   /** For an object or a list that is picked, and has more numbers than there is space left for. */
   function reportPickGrowth(span: Span): void {
     if (current.callSpan || current.passes.some(({ index }) => index > 0)) return reportCallGrowth(span)
@@ -83,5 +88,5 @@ export function createGrowthChecker(current: Place) {
     report('Computing the items of the tables takes too long. Use fewer items, or a function with less to compute for each', current.callSpan ?? span)
   }
 
-  return { isTooLarge, isFillTooLarge, countFill, reportFillGrowth, reportDepth, reportCallGrowth, reportPickGrowth, reportLoopGrowth }
+  return { isTooLarge, isFillTooLarge, countFill, reportFillGrowth, reportDepth, reportCallGrowth, reportMachineGrowth, reportPickGrowth, reportLoopGrowth }
 }

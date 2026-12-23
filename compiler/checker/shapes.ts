@@ -50,7 +50,7 @@ export function createShapeChecker(
     if (!candidates.every(({ value }) => isComplete(value))) return null
     const values = candidates.map(({ value }) => value!)
     const kinds = values.map(findKind)
-    const unfit = kinds.findIndex((kind) => kind === 'function' || kind === 'symbol' || kind === 'memory')
+    const unfit = kinds.findIndex((kind) => kind === 'function' || kind === 'symbol' || kind === 'machine' || kind === 'memory')
     if (unfit >= 0) {
       reportUnfit(picker, candidates[unfit]!, unfit)
       return null
