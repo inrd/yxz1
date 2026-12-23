@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
-import type { ChoiceParam, ParamInfo, RangeParam, TableParam } from '../runtime/abi'
+import type { ChoiceParam, MatrixParam, ParamInfo, RangeParam, TableParam } from '../runtime/abi'
 import { getPosition } from '../runtime/params'
-import { carryOver, listSettings, moveByKey, parseEntry, roundValue, turnTo, type ParamValue } from './param-values'
+import { carryOver, listAmounts, listSettings, moveByKey, parseEntry, roundValue, setAmounts, turnTo, type ParamValue } from './param-values'
 
 const param = (name: string, min: number, max: number, initial: number, id = 0): RangeParam => ({
   id,
@@ -17,6 +17,14 @@ const choice = (choices: string[], initial = 0): ChoiceParam => ({ id: 0, name: 
 const table = (min: number, max: number, defaults: number[], id = 0): TableParam => ({
   name: 't',
   items: defaults.map((initial, i) => param(`t ${i}`, min, max, initial, id + i)),
+})
+
+/** A matrix called "m" with one default for all amounts, or one for each. */
+const matrix = (rows: string[], columns: string[], initial: number | number[] = 0, id = 0): MatrixParam => ({
+  name: 'm',
+  rows,
+  columns,
+  items: rows.flatMap((row) => columns.map((column) => `m ${row} ${column}`)).map((name, i) => param(name, 0, 1, typeof initial === 'number' ? initial : initial[i]!, id + i)),
 })
 
 describe('carryOver', () => {
@@ -80,6 +88,53 @@ describe('carryOver', () => {
     expect(carry(table(0, 9, [1, 2]), 'x')).toEqual([1, 2])
     expect(carry(param('t', 0, 9, 3), [5])).toBe(3)
     expect(carry({ ...choice(['x', 'y']), name: 't' }, [1])).toBe('x')
+  })
+
+  describe('with a matrix', () => {
+    const carry = (param: ParamInfo, value?: ParamValue) => entries([param], value === undefined ? [] : [[param.name, value]])[0]![1]
+    const set = { 'dry left': 0.1, 'dry right': 0.2, 'wet left': 0.3, 'wet right': 0.4 }
+
+    test('gives the defaults by the names', () => {
+      expect(carry(matrix(['dry', 'wet'], ['left', 'right'], [0, 0.1, 0.2, 0.3]))).toEqual({ 'dry left': 0, 'dry right': 0.1, 'wet left': 0.2, 'wet right': 0.3 })
+      expect(carry(matrix(['0'], ['0', '1'], 0.5))).toEqual({ '0 0': 0.5, '0 1': 0.5 })
+    })
+
+    test('keeps each amount when a row or a column is added or moved', () => {
+      const next = matrix(['new', 'wet', 'dry'], ['right', 'mid', 'left'])
+      expect(listAmounts(next, carry(next, set))).toEqual([0, 0, 0, 0.4, 0, 0.3, 0.2, 0, 0.1])
+    })
+
+    test('keeps those without a row or a column for when they are back', () => {
+      const less = carry(matrix(['wet'], ['left']), set)
+      expect(less).toEqual(set)
+      expect(carry(matrix(['dry', 'wet'], ['left', 'right']), less)).toEqual(set)
+    })
+
+    test('leaves nothing behind of a name while it is typed', () => {
+      let value = carry(matrix(['dry'], ['left']), { 'dry left': 0.1 })
+      for (const name of ['d', 'dr', 'dra', 'dry']) value = carry(matrix([name], ['left']), value)
+      expect(value).toEqual({ 'dry left': 0.1 })
+    })
+
+    test('limits the amounts to the range and the steps', () => {
+      const { items, ...rest } = matrix(['a'], ['x', 'y'])
+      expect(carry({ ...rest, items: items.map((item) => ({ ...item, step: 0.5 })) }, { 'a x': 0.6, 'a y': 7 })).toEqual({ 'a x': 0.5, 'a y': 1 })
+    })
+
+    test('keeps nothing of another kind of param', () => {
+      for (const value of [1, 'x', [1, 1]]) expect(carry(matrix(['0'], ['0']), value)).toEqual({ '0 0': 0 })
+      expect(carry({ ...table(0, 9, [1, 2]), name: 'm' }, set)).toEqual([1, 2])
+      expect(carry({ ...choice(['x', 'y']), name: 'm' }, set)).toBe('x')
+      expect(carry(param('m', 0, 9, 3), set)).toBe(3)
+    })
+
+    test('sets the amounts by their position, and leaves the hidden ones', () => {
+      const small = matrix(['wet'], ['right', 'left'], 0, 4)
+      const value = setAmounts(small, set, [0.4, 0.9])
+      expect(value).toEqual({ ...set, 'wet left': 0.9 })
+      expect(listSettings(small, set)).toEqual([[4, 0.4], [5, 0.3]])
+      expect(listSettings(small, value, set)).toEqual([[5, 0.9]])
+    })
   })
 
   test('drops what the patch no longer has', () => {

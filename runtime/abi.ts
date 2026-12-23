@@ -33,11 +33,12 @@ export interface ChannelCounts {
 }
 
 /** A value that can be set from outside while the patch runs. Travels next to the module too. */
-export type ParamInfo = RangeParam | ChoiceParam | TableParam
+export type ParamInfo = RangeParam | ChoiceParam | TableParam | MatrixParam
 
 /** A table whose items are set from outside, each like a param of its own. */
 export interface TableParam {
   choices?: undefined
+  rows?: undefined
   /** Unique within the patch. */
   name: string
   /**
@@ -47,10 +48,30 @@ export interface TableParam {
   items: readonly RangeParam[]
 }
 
+/** An amount for each pair of a row and a column, each set from outside like a param of its own. The rows are what is mixed, and the columns where it goes. */
+export interface MatrixParam {
+  choices?: undefined
+  /** Unique within the patch. */
+  name: string
+  /**
+   * The names of the rows, from 1 to `maxMatrixNames`, all different. If the patch only has their number, they
+   * are "0", "1" and so on, which no other name can be. Another version of the patch may have them in another order.
+   */
+  rows: readonly string[]
+  /** The same for the columns. */
+  columns: readonly string[]
+  /**
+   * One row after the other, each with an item per column, and all with the same range. The name of each
+   * is that of the matrix with those of its row and its column, as in "amounts dry left".
+   */
+  items: readonly RangeParam[]
+}
+
 interface ParamBase {
   items?: undefined
+  rows?: undefined
   /**
-   * What `setParam` takes. Counted from 0 in the order of the source, with one for each item of a table,
+   * What `setParam` takes. Counted from 0 in the order of the source, with one for each item of a table or a matrix,
    * so another patch may use it for another param.
    */
   id: number
@@ -110,6 +131,9 @@ export const maxTableItems = 10_000_000
 
 /** How many items a `TableParam` can have, so that all of them can be shown next to each other. */
 export const maxTableParamItems = 64
+
+/** How many rows and how many columns a `MatrixParam` can have, so that there is room for all of them. */
+export const maxMatrixNames = 16
 
 const functionNames = ['init', 'process', 'setParam', 'reset'] as const
 

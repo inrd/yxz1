@@ -8,8 +8,10 @@ export type StoreKind = keyof typeof writers
 /** A list of zbufs or of delays. */
 export type StoreListKind = 'zbufs' | 'delays'
 
-/** A table that only its sliders write is a `param table`. */
-export type VisibleKind = 'let' | 'const' | 'param' | 'param table' | StoreKind | StoreListKind | 'function' | 'argument' | 'counter'
+/** What is set on the page and only read here, but has methods: a table of sliders or a matrix. */
+export type ParamStoreKind = 'param table' | 'matrix'
+
+export type VisibleKind = 'let' | 'const' | 'param' | ParamStoreKind | StoreKind | StoreListKind | 'function' | 'argument' | 'counter'
 
 /** A name that the patch declares, or that something in it has as a member. */
 export interface VisibleName {
@@ -41,6 +43,7 @@ export interface Scope {
 const createdKinds = new Map<string, VisibleKind>([
   ['createParam', 'param'],
   ['createParamTable', 'param table'],
+  ['createParamMatrix', 'matrix'],
   ['createZbuf', 'zbuf'],
   ['createZbufs', 'zbufs'],
   ['createDelay', 'delay'],
@@ -96,9 +99,13 @@ export function isStoreList(kind: VisibleKind): kind is StoreListKind {
   return Object.hasOwn(itemKinds, kind)
 }
 
+export function isParamStore(kind: VisibleKind): kind is ParamStoreKind {
+  return kind === 'param table' || kind === 'matrix'
+}
+
 /** Whether it is used through its methods or items, and not as a value. */
 export function isMemory(kind: VisibleKind): boolean {
-  return isStore(kind) || isStoreList(kind) || kind === 'param table'
+  return isStore(kind) || isStoreList(kind) || isParamStore(kind)
 }
 
 /** What an item of a list of zbufs or delays is. Undefined if the name stands for anything else. */

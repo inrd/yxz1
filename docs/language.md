@@ -629,7 +629,7 @@ The arguments and variables of a function exist only inside of it. They can have
 
 <!-- search: pass, share, reference, void, procedure, no value, write -->
 
-A function can be given a [zbuf](#zbufs), a [delay](#delays), a [timer](#timers) or a [table](#tables). It reads and writes it as if its statements stood in the place of the call:
+A function can be given a [zbuf](#zbufs), a [delay](#delays), a [timer](#timers), a [table](#tables) or a [matrix](#matrices). It reads and writes it as if its statements stood in the place of the call:
 
 ```c
 fn feed(line, x, feedback) {
@@ -1216,6 +1216,42 @@ out[0] = sin(2 * pi * phase.read()) * 0.2;
 
 A patch reads it as any other table, with the same [positions](#positions). It cannot write to it, because only the sliders set it, as a knob does with a [param](#params). Their values are saved with the patch.
 
+## Matrices
+
+<!-- search: matrix, mixer, routing, sends, modulation matrix, patchbay, amounts, several signals -->
+
+When several signals go to several places, each pair of them needs an amount. [`createParamMatrix`](reference.md#createparammatrix) creates all of these at once. It takes the names of the signals, the names of where they go, and the minimum, the maximum and the default of the amounts:
+
+```c
+const amounts = createParamMatrix(['dry', 'drive'], ['left', 'right'], 0, 1, 0.3);
+
+const signals = { dry: in[0], drive: tanh(in[0] * 4) };
+const { left, right } = amounts.mix(signals, msToSamples(20));
+out[0] = left;
+out[1] = right;
+```
+
+`mix` takes an [object](#objects) with a signal for each row, and gives one with a member for each column. Here, `left` is `dry` times its amount for `left`, plus `drive` times its own. If a signal is missing or its name is misspelled, that is an error.
+
+The time after the signals makes the amounts glide as with [`smooth`](reference.md#smooth), so that nothing crackles while they are changed. The signals themselves are not smoothed. Without the time, a new amount applies at once.
+
+The amounts are [set on the page](app.md#matrices), like [params](#params), and the patch can only read them. `amounts.read('dry', 'left')` gives a single one, for example to modulate something with it.
+
+### Numbers instead of names
+
+<!-- search: matrix, list, channels, loop -->
+
+If the rows or the columns have no names worth telling, their number is enough. `mix` then takes or gives a [list](#lists):
+
+```c
+// Any of the inputs to any of the outputs. At first, each goes to its own.
+const routing = createParamMatrix(2, 2, 0, 1, [[1, 0], [0, 1]]);
+const mixed = routing.mix([in[0], in[1]], msToSamples(20));
+for (let i = 0; i < 2; i++) out[i] = mixed[i];
+```
+
+The default is a list here, with a list for each row that has a number for each column. This works with names as well.
+
 ## Functions as values
 
 <!-- search: higher-order, callback, first-class -->
@@ -1399,7 +1435,7 @@ out[LEFT] = in[RIGHT];
 out[LEFT + 1] = in[RIGHT];
 ```
 
-Not constant are inputs, variables declared with `let`, [params](#params), what a [zbuf](#zbufs), a [delay](#delays), a [timer](#timers) or a [table](#tables) reads, [`samplerate`](reference.md#samplerate) and the [conversions](reference.md#time) with samples, which use it. Neither is a `const` that depends on an input, a param, a zbuf, a delay, a timer, a table, `samplerate` or on a `let` variable, like `quiet` [above](#variables).
+Not constant are inputs, variables declared with `let`, [params](#params), what a [zbuf](#zbufs), a [delay](#delays), a [timer](#timers), a [table](#tables) or a [matrix](#matrices) reads, [`samplerate`](reference.md#samplerate) and the [conversions](reference.md#time) with samples, which use it. Neither is a `const` that depends on an input, a param, a zbuf, a delay, a timer, a table, `samplerate` or on a `let` variable, like `quiet` [above](#variables).
 
 ### Fixed values
 

@@ -1,4 +1,4 @@
-import type { ParamValue, ParamValuesByName } from './param-values'
+import { isMatrixValue, type MatrixValue, type ParamValue, type ParamValuesByName } from './param-values'
 import { parsePatchData, type PatchContent, type SavedPatch } from './patch-library'
 
 /** The content of a file to export. */
@@ -31,8 +31,8 @@ interface Backup {
 
 const header = '// Param values:'
 const headerPattern = /^[ \t]*\/\/[ \t]*param values:?[ \t]*$/i
-/** A number, a choice in quotes, or a list of numbers in brackets, as the language writes them. */
-const valuePattern = /^\s*\/\/\s*([A-Za-z_]\w*)\s*[=:]\s*(?:'([^']*)'|"([^"]*)"|\[([^\]]*)\]|([^\s'";[\]]+))\s*;?\s*$/
+/** A number, a choice in quotes, or a list of numbers in brackets, as the language writes them. The amounts of a matrix stand in braces. */
+const valuePattern = /^\s*\/\/\s*([A-Za-z_]\w*)\s*[=:]\s*(?:'([^']*)'|"([^"]*)"|\[([^\]]*)\]|\{([^}]*)\}|([^\s'";[\]{}]+))\s*;?\s*$/
 
 /** Marks the file with all patches and libs. It is older than the libs, which such a file need not have. */
 const backupFormat = 'yxz1 patches'
@@ -49,7 +49,9 @@ export function formatPatchText({ code, params }: PatchContent): string {
 }
 
 function formatValue(value: ParamValue): string {
-  return typeof value === 'object' ? `[${value.join(', ')}]` : typeof value === 'string' ? `'${value}'` : String(value)
+  if (typeof value === 'string') return `'${value}'`
+  if (isMatrixValue(value)) return `{ ${Object.entries(value).map(([key, amount]) => `${key}: ${amount}`).join(', ')} }`
+  return typeof value === 'object' ? `[${value.join(', ')}]` : String(value)
 }
 
 /**
@@ -72,9 +74,9 @@ function findValues(text: string): { before: string; params: ParamValuesByName; 
   const end = rest.findIndex((line) => line.trim() !== '' && !line.trimStart().startsWith('//'))
   const params = new Map<string, ParamValue>()
   for (const line of end < 0 ? rest : rest.slice(0, end)) {
-    const [, name, single, double, list, number] = valuePattern.exec(line) ?? []
+    const [, name, single, double, list, amounts, number] = valuePattern.exec(line) ?? []
     if (name === undefined) continue
-    const value = single ?? double ?? (list === undefined ? parseNumber(number!) : parseNumbers(list))
+    const value = single ?? double ?? (list !== undefined ? parseNumbers(list) : amounts !== undefined ? parseAmounts(amounts) : parseNumber(number!))
     if (value !== null) params.set(name, value)
   }
   return { before: lines.slice(0, start).join('\n'), params, isLast: end < 0 }
@@ -90,6 +92,16 @@ function parseNumber(text: string): number | null {
 function parseNumbers(text: string): number[] | null {
   const numbers = text.replace(/,\s*$/, '').split(',').map(parseNumber)
   return numbers.every((number) => number !== null) ? numbers : null
+}
+
+/** The amounts of a matrix, without the braces, each behind the names of its row and its column. Null if one of them makes no sense. A comma can follow the last one. */
+function parseAmounts(text: string): MatrixValue | null {
+  const amounts = text.replace(/,\s*$/, '').split(',').map((entry) => {
+    const [, row, column, number] = /^\s*(\w+)\s+(\w+)\s*:(.*)$/.exec(entry) ?? []
+    const amount = parseNumber(number ?? '')
+    return amount === null ? null : ([`${row} ${column}`, amount] as const)
+  })
+  return amounts.every((amount) => amount !== null) ? Object.fromEntries(amounts) : null
 }
 
 /** All patches and libs in one file, which keeps them exactly. */

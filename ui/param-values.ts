@@ -1,11 +1,18 @@
-import type { ParamInfo, RangeParam } from '../runtime/abi'
+import type { MatrixParam, ParamInfo, RangeParam } from '../runtime/abi'
 import { getPosition, getSlope, getValueAt, limitToRange, limitValue, moveBySteps } from '../runtime/params'
 
 /**
  * A number, or the name of a choice, because that stays the same when choices are added or change their order.
  * For a table, the numbers of its items. There can be more of them than it has now, see `carryOver`.
  */
-export type ParamValue = number | string | readonly number[]
+export type ParamValue = number | string | readonly number[] | MatrixValue
+
+/**
+ * The amounts of a matrix, each by the names of its row and its column with a space in between, as in
+ * "dry left", so that they stay with these wherever they are. There can be more of them than the matrix
+ * has now, see `carryOver`.
+ */
+export type MatrixValue = Readonly<Record<string, number>>
 
 /** The values of a patch's params, by name. */
 export type ParamValuesByName = ReadonlyMap<string, ParamValue>
@@ -15,15 +22,17 @@ export type ParamValuesByName = ReadonlyMap<string, ParamValue>
  * the same name had before, limited to its range and its steps, or else has its default.
  * The same goes for a choice, if there still is one with that name, and for each item of a table, by its position.
  * If a table has fewer items than before, the values of the others stay behind them. So typing 12 in the
- * place of 16 loses none, although the patch has a single item in between.
+ * place of 16 loses none, although the patch has a single item in between. Each amount of a matrix stays with
+ * the names of its row and its column, and those of other names stay behind them in the same way.
  */
 export function carryOver(params: readonly ParamInfo[], previous: ParamValuesByName): Map<string, ParamValue> {
   return new Map(params.map((param) => [param.name, adapt(param, previous.get(param.name))]))
 }
 
 function adapt(param: ParamInfo, value: ParamValue | undefined): ParamValue {
+  if (param.rows) return adaptMatrix(param, isMatrixValue(value) ? value : {})
   if (param.items) {
-    const values = typeof value === 'object' ? value : []
+    const values = isList(value) ? value : []
     const items = param.items.map((item, i) => limitValue(item, values[i] ?? item.default))
     return [...items, ...values.slice(items.length)]
   }
@@ -31,13 +40,44 @@ function adapt(param: ParamInfo, value: ParamValue | undefined): ParamValue {
   return limitValue(param, typeof value === 'number' ? value : param.default)
 }
 
+function adaptMatrix(param: MatrixParam, amounts: MatrixValue): MatrixValue {
+  const { items } = param
+  const own = setAmounts(param, {}, items.map((item, i) => limitValue(item, amounts[getAmountKey(param, i)] ?? item.default)))
+  // Those at the default would come back with it anyway. Without them, a name leaves nothing behind while it is typed.
+  const others = Object.entries(amounts).filter(([key, amount]) => !Object.hasOwn(own, key) && items.some((item) => item.default !== amount))
+  return { ...own, ...Object.fromEntries(others) }
+}
+
+function isList(value: ParamValue | undefined): value is readonly number[] {
+  return Array.isArray(value)
+}
+
+export function isMatrixValue(value: ParamValue | undefined): value is MatrixValue {
+  return typeof value === 'object' && !isList(value)
+}
+
+/** What an amount of a matrix is saved under, by its position in the `items`. */
+function getAmountKey({ rows, columns }: MatrixParam, position: number): string {
+  return `${rows[Math.floor(position / columns.length)]} ${columns[position % columns.length]}`
+}
+
+/** The amounts of a matrix in the order of its `items`. The value has to be one that `carryOver` gave for it, or `setAmounts`. */
+export function listAmounts(param: MatrixParam, value: ParamValue): number[] {
+  return param.items.map((_, i) => (value as MatrixValue)[getAmountKey(param, i)]!)
+}
+
+/** The value of a matrix with other amounts, in the order of its `items`. Keeps those that it has no item for. */
+export function setAmounts(param: MatrixParam, value: ParamValue, amounts: readonly number[]): MatrixValue {
+  return { ...(value as MatrixValue), ...Object.fromEntries(param.items.map((_, i) => [getAmountKey(param, i), amounts[i]!])) }
+}
+
 /**
  * What a patch has to be set to for a value of one of its params: a number for each id. If the value
- * before is given, leaves out the items of a table that still have the same number.
+ * before is given, leaves out the items of a table or a matrix that still have the same number.
  */
 export function listSettings(param: ParamInfo, value: ParamValue, previous?: ParamValue): Array<[id: number, number: number]> {
   if (param.items) {
-    const [values, before] = [value, previous].map((numbers) => (typeof numbers === 'object' ? numbers : []))
+    const [values, before] = [value, previous].map((value) => (isList(value) ? value : param.rows && isMatrixValue(value) ? listAmounts(param, value) : []))
     return param.items.flatMap(({ id }, i) => (values![i] === undefined || values![i] === before![i] ? [] : [[id, values![i]!]]))
   }
   return [[param.id, typeof value === 'string' ? param.choices!.indexOf(value) : (value as number)]]

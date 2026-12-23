@@ -9,9 +9,10 @@ import { isMemory, isStore, isStoreList, valueNames, type PassedValue, type Stor
 
 /** The kinds of memory that have a method, by the number of values that it takes. */
 const methodOwners: Partial<Record<string, Partial<Record<number, readonly Store['kind'][]>>>> = {
-  read: { 0: ['zbuf', 'timer'], 1: ['delay', 'table'] },
+  read: { 0: ['zbuf', 'timer'], 1: ['delay', 'table'], 2: ['matrix'] },
   write: { 1: ['zbuf', 'delay'], 2: ['table'] },
   restart: { 1: ['timer'] },
+  mix: { 1: ['matrix'], 2: ['matrix'] },
 }
 
 export type MemoryArgumentChecker = ReturnType<typeof createMemoryArgumentChecker>
@@ -32,12 +33,13 @@ export function createMemoryArgumentChecker(
    */
   function checkMethod(unknown: UnknownValue, call: MethodCall, isStatement: boolean): boolean {
     const { receiver, method, methodSpan, args } = call
-    // No method takes an object, but a function can.
-    const kinds = args.some(({ kind }) => kind === 'object') ? undefined : methodOwners[method]?.[args.length]
+    // No other method takes an object, but a function can.
+    const kinds = method !== 'mix' && args.some(({ kind }) => kind === 'object') ? undefined : methodOwners[method]?.[args.length]
     if (unknown.use !== null && unknown.use !== 'memory') return true
+    const isWrite = method !== 'read' && method !== 'mix'
     // Only a call with memory can tell that a method is used in the wrong place, so that has to get there.
-    if (kinds && method !== 'read') current.changesArguments = true
-    if (!kinds || isStatement !== (method !== 'read')) {
+    if (kinds && isWrite) current.changesArguments = true
+    if (!kinds || isStatement !== isWrite) {
       unknown.use = 'object'
       return true
     }

@@ -933,6 +933,24 @@ input[type='checkbox'] {
   max-width: calc(var(--count) * 24px);
 }
 
+.slider-row.matrix {
+  grid-column: 1 / -1;
+  width: auto;
+  max-width: max(280px, var(--count) * 24px);
+}
+
+.readout {
+  display: flex;
+  gap: 1ch;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.readout > :first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .bars {
   grid-column: 1 / -1;
   display: flex;

@@ -3,7 +3,7 @@ import { createConstant } from '../ir'
 import { creators } from '../language-names'
 import type { Call, Expression } from '../syntax'
 import type { CodeChecker } from './context'
-import { describeItemCount, describeKind, describePath } from './messages'
+import { describeItemCount, describeKind } from './messages'
 import { noOptions, type ParamChecker, type ParamNumber } from './params'
 import type { Reporter } from './reporter'
 import { endsOption, type TableChecker } from './tables'
@@ -20,7 +20,7 @@ const kind = 'param table'
  */
 export function createParamTableChecker(
   { report }: Reporter,
-  { infos, evaluateNumber, checkRangeOptions, checkRange, takeIds }: ParamChecker,
+  { infos, evaluateNumber, evaluateNumbers, checkRangeOptions, checkRange, takeIds }: ParamChecker,
   { checkEnds, createTable }: TableChecker,
   { checkValue }: CodeChecker,
 ) {
@@ -74,14 +74,7 @@ export function createParamTableChecker(
       report(`The list has to have one default for each slider, but it has ${describeItemCount(items.length)} for ${count === 1 ? '1 slider' : `${count} sliders`}`, expression.span)
       return null
     }
-    const path = describePath(expression)
-    const numbers = items.map((item, i) => {
-      if (expression.kind === 'list') return evaluateNumber(creator, name, item!, expression.items[i]!)
-      const index: Expression = { kind: 'number', value: i, span: expression.span }
-      const hint = `. This happens at ${path ? `"${path}[${i}]"` : `item ${i} of the list`}`
-      return evaluateNumber(creator, name, item!, { kind: 'item', receiver: expression, index, span: expression.span }, hint)
-    })
-    return numbers.every((number) => number !== null) ? numbers : null
+    return evaluateNumbers(creator, name, checked, expression)
   }
 
   return { checkParamTable }

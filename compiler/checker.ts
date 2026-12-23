@@ -11,12 +11,14 @@ import { createGrowthChecker } from './checker/growth'
 import { createLibChecker, type FindLib } from './checker/libs'
 import { createListChecker } from './checker/lists'
 import { createLoopChecker } from './checker/loops'
+import { createMatrixChecker } from './checker/matrices'
 import { createMemoryArgumentChecker } from './checker/memory-arguments'
 import { describePath } from './checker/messages'
 import { createNameChecker } from './checker/names'
 import { createObjectChecker } from './checker/objects'
 import { operations } from './checker/operations'
 import { createOwnerChecker } from './checker/owners'
+import { createParamMatrixChecker } from './checker/param-matrices'
 import { createParamTableChecker } from './checker/param-tables'
 import { createParamChecker } from './checker/params'
 import { createReporter } from './checker/reporter'
@@ -130,9 +132,11 @@ function createChecker(program: Program, diagnostics: Diagnostic[], findLib: Fin
   const functions = createFunctionChecker(current, reporter, tracker, names, memoryArguments, growth, seeds, returns, branches, code)
   const loops = createLoopChecker(current, reporter, tracker, names, owners, growth, code)
   const crossfades = createCrossfadeChecker(current, tracker, lists, shapes, code)
-  const calls = createCallChecker(current, reporter, tracker, names, owners, objects, stores, memoryArguments, seeds, functions, crossfades, code)
+  const matrices = createMatrixChecker(current, reporter, tracker, params, shapes, code)
+  const calls = createCallChecker(current, reporter, tracker, names, owners, objects, stores, memoryArguments, seeds, functions, crossfades, matrices, code)
   const tables = createTableChecker(current, reporter, tracker, objects, functions, calls, growth, code)
   const paramTables = createParamTableChecker(reporter, params, tables, code)
+  const paramMatrices = createParamMatrixChecker(reporter, params, tables, code)
   const libs = createLibChecker(current, reporter, names, seeds, findLib, code)
   const { report, reportMismatch } = reporter
   const { findUnknown, requireNumber, createContent, combineConditions, combinePassConstants } = tracker
@@ -143,16 +147,17 @@ function createChecker(program: Program, diagnostics: Diagnostic[], findLib: Fin
   const { checkList, checkItem } = lists
   const { checkEquality, checkConditional } = conditions
   const { checkParam } = params
-  const { checkZbuf, checkDelay, checkTimer, checkStoreRead } = stores
+  const { checkZbuf, checkDelay, checkTimer } = stores
   const { checkZbufs, checkDelays } = storeLists
   const { checkTable } = tables
   const { checkParamTable } = paramTables
+  const { checkParamMatrix } = paramMatrices
   const { checkReturn } = returns
   const { createFunction } = functions
   const { checkLoop } = loops
   const { checkIf } = branches
   const { checkLibUse } = libs
-  const { checkCall, checkMemberCall, checkCallStatement, checkCallResult, checkReceiver, checkValueCall, checkArguments } = calls
+  const { checkCall, checkStoreCall, checkMemberCall, checkCallStatement, checkCallResult, checkReceiver, checkValueCall, checkArguments } = calls
 
   /** Whether an expression gives a lib to the patch. Anywhere else than in its own declarations, `checkValue` reports it. */
   function isLibUse(expression: Expression): expression is Call {
@@ -195,7 +200,10 @@ function createChecker(program: Program, diagnostics: Diagnostic[], findLib: Fin
     value: Expression,
   ): Variable['content'] {
     // Anywhere else, `checkValue` reports it.
-    if (value.kind === 'call' && paramCreators.has(value.name) && isInPatch()) return value.name === 'createParam' ? checkParam(name, value) : checkParamTable(name, value)
+    if (value.kind === 'call' && paramCreators.has(value.name) && isInPatch()) {
+      if (value.name === 'createParam') return checkParam(name, value)
+      return value.name === 'createParamTable' ? checkParamTable(name, value) : checkParamMatrix(name, value)
+    }
     if (value.kind === 'call' && value.name === 'createZbuf') return checkZbuf(name, value)
     if (value.kind === 'call' && value.name === 'createDelay') return checkDelay(name, value)
     if (value.kind === 'call' && value.name === 'createZbufs') return checkZbufs(name, value)
@@ -290,7 +298,7 @@ function createChecker(program: Program, diagnostics: Diagnostic[], findLib: Fin
         return checkCall(expression)
       case 'methodCall': {
         const receiver = checkReceiver(expression)
-        if (isStore(receiver)) return checkStoreRead(receiver, expression)
+        if (isStore(receiver)) return checkStoreCall(receiver, expression)
         return checkMemberCall(receiver, expression)
       }
       case 'resultCall': {

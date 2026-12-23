@@ -289,8 +289,13 @@ export function parsePatchData(data: unknown): Omit<SavedPatch, 'id'> | null {
   const { name, code, params } = data as Record<string, unknown>
   if (typeof name !== 'string' || typeof code !== 'string') return null
   const isNumber = (value: unknown) => typeof value === 'number'
-  const isParamValue = (entry: [string, unknown]): entry is [string, ParamValue] =>
-    isNumber(entry[1]) || typeof entry[1] === 'string' || (Array.isArray(entry[1]) && entry[1].length > 0 && entry[1].every(isNumber))
+  const isParamValue = (entry: [string, unknown]): entry is [string, ParamValue] => {
+    const [, value] = entry
+    if (typeof value !== 'object' || value === null) return isNumber(value) || typeof value === 'string'
+    // A list, or an object with the amounts of a matrix.
+    const numbers = Object.values(value)
+    return numbers.length > 0 && numbers.every(isNumber)
+  }
   const entries = typeof params === 'object' && params !== null ? Object.entries(params) : []
   return { name, code, params: new Map(entries.filter(isParamValue)) }
 }

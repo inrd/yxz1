@@ -5,13 +5,13 @@ import { describeItemCount } from './messages'
 import type { NameChecker } from './names'
 import type { Reporter } from './reporter'
 import type { ValueTracker } from './value-tracker'
-import { isMemory, isStoreList, type PassedValue, type Store, type StoreList } from './values'
+import { isMemory, isStoreList, type PassedValue, type Delay, type Store, type StoreList, type Zbuf } from './values'
 
 export type OwnerChecker = ReturnType<typeof createOwnerChecker>
 
 /**
  * Creates what looks up whose member, method or item is meant. Unlike a value, that can also be a
- * zbuf, a delay, a timer or a table, or a list of zbufs or delays.
+ * zbuf, a delay, a timer, a table or a matrix, or a list of zbufs or delays.
  */
 export function createOwnerChecker(
   { reportMismatch, reportValue }: Reporter,
@@ -53,9 +53,9 @@ export function createOwnerChecker(
    * one, because it can be another one in a call or a pass. Nothing of this code gets into the patch,
    * so it has no index in the IR.
    */
-  function createStandIn({ itemKind, name, declaration, builder, block, standIns }: StoreList): Store {
+  function createStandIn({ itemKind, name, declaration, builder, block, standIns }: StoreList): Zbuf | Delay {
     const base = { name: `${name}[...]`, list: name, declaration, isRead: false, writes: [], isPassedOn: false, builder, block, pending: null }
-    let item: Store
+    let item: Zbuf | Delay
     if (itemKind === 'zbuf') {
       item = { kind: 'zbuf', ...base, state: NaN, initial: null }
     } else {

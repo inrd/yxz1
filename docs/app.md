@@ -18,7 +18,7 @@ The browser remembers this setting when you close or reload the page.
 
 The editor marks errors and warnings in the code while you type. Point at one to read it, or press F8 to go to the next one. Ctrl+Shift+M (Cmd+Shift+M on a Mac) lists them all.
 
-An error inside of a function is marked there, once, however often the function is called. Some things depend on what a call passes in, such as whether the maximum of a delay is [fixed](language.md#fixed-values), whether an [object](language.md#objects-as-arguments) has the members that the function reads, whether a [function](language.md#functions-as-values) takes as many values as it is called with, or whether an argument is a [zbuf, a delay, a timer or a table](language.md#memory-as-an-argument) that the function can use. If that is wrong, the call is marked, and the message names the function and what does not work in it. If functions call each other, the mark is at the outermost call that could be the reason.
+An error inside of a function is marked there, once, however often the function is called. Some things depend on what a call passes in, such as whether the maximum of a delay is [fixed](language.md#fixed-values), whether an [object](language.md#objects-as-arguments) has the members that the function reads, whether a [function](language.md#functions-as-values) takes as many values as it is called with, or whether an argument is a [zbuf, a delay, a timer, a table or a matrix](language.md#memory-as-an-argument) that the function can use. If that is wrong, the call is marked, and the message names the function and what does not work in it. If functions call each other, the mark is at the outermost call that could be the reason.
 
 An error inside of a [loop](language.md#loops) is marked there as well, once for all passes. If it does not happen in the first pass, the message tells in which one, as in "This happens at i = 3".
 
@@ -26,7 +26,7 @@ Compiling also lists them below the code, with their line and column. If a patch
 
 A patch without errors can still be unable to start, if its [delays](language.md#delays) or [tables](language.md#tables) are too long for the sample rate or for the memory of the device. This is shown in the same place, and what plays then is the same as with errors. It is only known while DSP is on, or once it is switched on.
 
-Warnings point out what is probably a mistake: a variable or an argument that is never read, a function that is never called, a zbuf, delay or table that is never read or never written, or a timer that is never read or never restarted. An argument is fine without being read if its function is used [as a value](language.md#functions-as-values), because what calls it decides what it is given. They are shown once there are no errors, and the patch plays all the same.
+Warnings point out what is probably a mistake: a variable or an argument that is never read, a function that is never called, a zbuf, delay or table that is never read or never written, a timer that is never read or never restarted, or a matrix that is never used. An argument is fine without being read if its function is used [as a value](language.md#functions-as-values), because what calls it decides what it is given. They are shown once there are no errors, and the patch plays all the same.
 
 ## Knobs and menus
 
@@ -47,6 +47,14 @@ A [table of params](language.md#sliders) is a row of sliders. Drag across them t
 Tab goes to the row, and the left and right arrow keys from slider to slider. The up and down arrow keys change the value.
 
 When the patch is compiled again, each slider keeps its value like any other param. If the number of sliders is different, those that were there before stay as they are, and new ones start at their default. The values of sliders that go away are kept, also when the patch is saved, and come back with them. Reset forgets them.
+
+### Matrices
+
+<!-- search: matrix, mixer, routing, amounts, rows, columns -->
+
+A [matrix](language.md#matrices) is a row of sliders too, with one for each amount: first those of the first signal, then those of the second one, and so on. They work [the same way](#sliders). Next to the name of the matrix stand the two names that the slider under the pointer belongs to, as in "dry → left", and its value.
+
+When the patch is compiled again, each amount stays with its two names. A signal or a destination can therefore be added, removed or moved, and all of the other amounts stay as they are. If a matrix has numbers instead of names, the amounts stay with these. Those that go away are kept like the values of sliders, and come back with their names, but a new name starts at the default.
 
 ## Saved patches
 
@@ -89,7 +97,7 @@ Below your own libs stand the [standard ones](libs.md). They can be opened like 
 
 The patches and [libs](#libs) are only in this browser, on this device, and are lost if its data for this page is deleted. Export them to keep them elsewhere:
 
-- Export in the menu of a patch saves it as a text file. The values of its params follow the code as comments, those of sliders in brackets, so the file is a valid patch as it is:
+- Export in the menu of a patch saves it as a text file. The values of its params follow the code as comments, those of sliders in brackets and those of a [matrix](#matrices) in braces with their names, so the file is a valid patch as it is:
 
   ```c
   const gain = createParam(0, 1, 0.5);
@@ -101,6 +109,8 @@ The patches and [libs](#libs) are only in this browser, on this device, and are 
   // gain = 0.25
   // wave = 'hard'
   ```
+
+  The amounts of a matrix look like this: `// amounts = { dry left: 0.5, dry right: 0 }`.
 
   If the patch uses libs of your own, the file contains what it needs of them in the place of `useLib`, between comments with the name of the lib, so that it works by itself. Most of their names get a prefix there, as in `osc_phasor`, so that none is the same as one of the patch. [Standard libs](libs.md) stay as `useLib`. If the patch or a lib has an error, the file contains the patch as it is, and a message says so.
 
@@ -137,7 +147,7 @@ What helps is a patch with less to compute for each sample. Functions such as [`
 
 <!-- search: autocomplete, completion, popup, Ctrl+Space, Tab, Enter -->
 
-While you type a name, a list below it suggests those that start the same and can stand there: names of the language, what the patch declares above, and what a [lib](language.md#libs) exports. It opens from the second letter on, and right after the dot of a lib, a [zbuf](language.md#zbufs), a [delay](language.md#delays), a [timer](language.md#timers), a [table](language.md#tables), an [object](language.md#objects), an item of a [list of zbufs or delays](language.md#lists-of-zbufs-and-delays), or an argument that can be [one of these](language.md#memory-as-an-argument). It also opens right away in the quotes of [`useLib`](reference.md#uselib), with the names of the libs. Ctrl+Space opens it anywhere.
+While you type a name, a list below it suggests those that start the same and can stand there: names of the language, what the patch declares above, and what a [lib](language.md#libs) exports. It opens from the second letter on, and right after the dot of a lib, a [zbuf](language.md#zbufs), a [delay](language.md#delays), a [timer](language.md#timers), a [table](language.md#tables), a [matrix](language.md#matrices), an [object](language.md#objects), an item of a [list of zbufs or delays](language.md#lists-of-zbufs-and-delays), or an argument that can be [one of these](language.md#memory-as-an-argument). It also opens right away in the quotes of [`useLib`](reference.md#uselib), with the names of the libs. Ctrl+Space opens it anywhere.
 
 - Tab takes the first name. While there is no list, it moves on to the next control as usual, or [indents the line](#editor-settings).
 - The up and down arrow keys select a name, which also shows how it is written, and then Enter takes it. Without a selection, Enter starts a new line.

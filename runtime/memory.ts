@@ -87,8 +87,13 @@ function translateFollow(value: IrExpression, keep: IrExpression, share: Share, 
  * so they add up to 1 at any time, apart from rounding. The position has to be shared.
  */
 export function translateAmounts(position: IrExpression, count: number, time: IrExpression, share: Share, memory: Memory): IrExpression[] {
+  return translateSmoothAll(Array.from({ length: count }, (_, i) => combine('equal', position, createConstant(i))), time, share, memory)
+}
+
+/** Follows each of the values as `translateSmooth` does, but computes only once what the time takes. */
+export function translateSmoothAll(values: readonly IrExpression[], time: IrExpression, share: Share, memory: Memory): IrExpression[] {
   const keep = translateKeep(time, share)
-  return Array.from({ length: count }, (_, i) => translateFollow(combine('equal', position, createConstant(i)), keep, share, memory))
+  return values.map((value) => translateFollow(value, keep, share, memory))
 }
 
 /**

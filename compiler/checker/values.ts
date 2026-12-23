@@ -78,8 +78,27 @@ export interface StoreWrite {
   passes: readonly Pass[]
 }
 
+/** The rows or the columns of a matrix. */
+export interface MatrixSide {
+  /** At least one. Their positions as text if the patch only has their number. */
+  names: readonly string[]
+  isNumbered: boolean
+}
+
+/** Params with a row and a column each. The patch can only read them, by themselves or to mix signals. */
+export interface Matrix extends StoreBase {
+  kind: 'matrix'
+  /** The index in the IR of the table with the params, one row after the other. */
+  table: number
+  rows: MatrixSide
+  columns: MatrixSide
+}
+
 /** What keeps values from one sample to the next, and is used through its methods. */
-export type Store = Zbuf | Delay | Timer | Table
+export type Store = Zbuf | Delay | Timer | Table | Matrix
+
+/** Those that a patch can change, apart from a table with params. */
+export type WritableStore = Exclude<Store, Matrix>
 
 /** Zbufs or delays that were created together. Each is used as if it had been created by itself. */
 export interface StoreList {
@@ -90,7 +109,7 @@ export interface StoreList {
   /** Never empty. Null if their number depends on the call of the function that the list is in. */
   items: readonly (Zbuf | Delay)[] | null
   /** What was used in the place of items that are not known yet, to tell what is done with the list. */
-  standIns: Store[]
+  standIns: (Zbuf | Delay)[]
   /** As for a single one. */
   isPassedOn: boolean
   /** Where it was created, as for each of the items. */
@@ -201,7 +220,7 @@ export interface CallResult {
 
 /**
  * The kinds of values that cannot take the place of each other. What an argument is called with
- * `read`, `write` or `restart` for is most likely memory, but can also be an object with such functions.
+ * `read`, `write`, `restart` or `mix` for is most likely memory, but can also be an object with such functions.
  */
 export type ValueKind = 'number' | 'object' | 'symbol' | 'list' | 'function' | 'memory'
 
@@ -259,8 +278,10 @@ export const valueNames: Record<Exclude<Value, IrExpression>['kind'] | 'number' 
   list: 'a list',
   function: 'a function',
   languageFunction: 'a function',
-  memory: 'a zbuf, a delay, a timer or a table',
+  memory: 'a zbuf, a delay, a timer, a table or a matrix',
 }
+
+export const storeKinds: readonly Store['kind'][] = ['zbuf', 'delay', 'timer', 'table', 'matrix']
 
 /** Whether a value is in the IR. That includes what stands for an unknown value, which can turn out to be something else. */
 export function isNumber(value: Value): value is IrExpression {
@@ -272,7 +293,7 @@ export function isFunction(content: Variable['content'] | undefined): content is
 }
 
 export function isStore(content: Variable['content'] | undefined): content is Store {
-  return content?.kind === 'zbuf' || content?.kind === 'delay' || content?.kind === 'timer' || content?.kind === 'table'
+  return content !== null && content !== undefined && storeKinds.includes(content.kind as Store['kind'])
 }
 
 export function isStoreList(content: Variable['content'] | undefined): content is StoreList {

@@ -55,6 +55,8 @@ function findMissingUse({ content, isUsed }: Variable): string | null {
   if (isStoreList(content)) return findMissingUseOfList(content)
   if (!isStore(content)) return isUsed ? null : isFunction(content) ? 'never called' : 'never read'
   if (content.isPassedOn) return null
+  // Only the page writes it.
+  if (content.kind === 'matrix') return content.isRead ? null : 'never used'
   const { done } = writers[content.kind]
   const isWritten = content.writes.length > 0
   // Only its sliders write it.

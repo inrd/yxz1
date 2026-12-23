@@ -16,11 +16,13 @@ import {
   findItem,
   isInFunction,
   isMemory,
+  isParamStore,
   isStore,
   isStoreList,
   listArguments,
   listMembers,
   listVisibleNames,
+  type ParamStoreKind,
   type Scope,
   type StoreKind,
   type VisibleName,
@@ -187,7 +189,7 @@ function suggestAfterDot(tokens: readonly Token[], scope: Scope, entries: readon
   const { path, position } = found
   const owner = path.length === 1 ? find(path[0]) : undefined
   if (owner?.kind === 'argument') return suggestForArgument(tokens.slice(0, position))
-  if (owner && (isStore(owner.kind) || owner.kind === 'param table')) return suggestForStore(owner.kind, owner.value, tokens.slice(0, position), entries)
+  if (owner && (isStore(owner.kind) || isParamStore(owner.kind))) return suggestForStore(owner.kind, owner.value, tokens.slice(0, position), entries)
   if (owner && isStoreList(owner.kind)) return [{ name: 'length', detail: owner.kind, entry: findCreator(owner.value, entries) }]
   return listMembers(scope, path).map((member) => suggestMember(member, entries))
 }
@@ -204,22 +206,23 @@ function suggestMember(member: VisibleName, entries: readonly DocName[]): Sugges
   return { name: member.name, detail, entry: findExportEntry(member, entries) }
 }
 
-/** The methods of a zbuf, a delay, a timer or a table, and what can be read of it. `before` is what comes before its name. */
-function suggestForStore(kind: StoreKind | 'param table', value: VisibleName['value'], before: readonly Token[], entries: readonly DocName[]): Suggestion[] {
+/** The methods of a zbuf, a delay, a timer, a table or a matrix, and what can be read of it. `before` is what comes before its name. */
+function suggestForStore(kind: StoreKind | ParamStoreKind, value: VisibleName['value'], before: readonly Token[], entries: readonly DocName[]): Suggestion[] {
   const entry = findCreator(value, entries)
   return listMethods(kind, before).map((name) => ({ name, detail: kind, entry }))
 }
 
 /** The same for an argument, which can be any of them. */
 function suggestForArgument(before: readonly Token[]): Suggestion[] {
-  const kinds = Object.keys(writers) as StoreKind[]
+  const kinds = [...(Object.keys(writers) as StoreKind[]), 'matrix' as const]
   const names = new Set(kinds.flatMap((kind) => listMethods(kind, before)))
   return Array.from(names, (name) => ({ name, detail: 'argument', entry: null }))
 }
 
-function listMethods(kind: StoreKind | 'param table', before: readonly Token[]): string[] {
+function listMethods(kind: StoreKind | ParamStoreKind, before: readonly Token[]): string[] {
   // What changes it gives no value, and reading it does nothing as a statement.
-  if (findPlace(before) === 'statement') return kind === 'param table' ? [] : [writers[kind].method]
+  if (findPlace(before) === 'statement') return isParamStore(kind) ? [] : [writers[kind].method]
+  if (kind === 'matrix') return ['mix', 'read']
   return kind === 'delay' || kind === 'table' || kind === 'param table' ? ['read', 'length'] : ['read']
 }
 

@@ -1,9 +1,10 @@
 import type { Memory } from '../../runtime/memory'
 import { isFixed } from '../constants'
+import type { Span } from '../diagnostics'
 import type { IrExpression } from '../ir'
-import { curveExample, curveName, describeCount, findCountProblem, findCurveProblem, type LanguageFunction } from '../language-functions'
+import { curveExample, curveName, describeCount, findCountProblem, findCurveProblem } from '../language-functions'
 import { creators, languageNames, paramCreators } from '../language-names'
-import type { AnyCall, Call, Expression, MethodCall } from '../syntax'
+import type { AnyCall, Call, MethodCall } from '../syntax'
 import type { CodeChecker, Place } from './context'
 import type { CrossfadeChecker } from './crossfades'
 import { countRequired } from './declarations'
@@ -14,15 +15,18 @@ import {
   describeArgumentCount,
   describeCallee,
   describeKind,
+  describePath,
   describeScope,
   describeUse,
   getCallExample,
   getNoCallHint,
+  getReadExample,
   writers,
 } from './messages'
 import type { NameChecker } from './names'
 import { getOptionInfo, type ObjectChecker } from './objects'
 import type { OwnerChecker } from './owners'
+import type { MatrixChecker } from './matrices'
 import type { Reporter } from './reporter'
 import type { SeedTracker } from './seeds'
 import type { StoreChecker } from './stores'
@@ -37,6 +41,7 @@ import {
   type CallResult,
   type FunctionValue,
   type LanguageFunctionValue,
+  type Matrix,
   type PassedValue,
   type PatchFunction,
   type Store,
@@ -62,6 +67,7 @@ export function createCallChecker(
   { getSeed }: SeedTracker,
   { insertBody, findCaller }: FunctionChecker,
   { checkCrossfade }: CrossfadeChecker,
+  { checkMatrixCall }: MatrixChecker,
   { checkValue, checkExpression }: CodeChecker,
 ) {
   /** A call that is used as a value. Null if there was an error. */
@@ -75,14 +81,21 @@ export function createCallChecker(
   /** A call of the member of an object that is used as a value. Null if there was an error, such as in the member. */
   function checkMemberCall(member: Value | null, call: MethodCall): Value | null {
     if (member) return checkValueCall(member, call).value
-    call.args.forEach(checkExpression)
+    checkMethodArguments(call)
     return null
+  }
+
+  /** Finds the errors in what a method is called with if it is not known what it belongs to. */
+  function checkMethodArguments({ method, args }: MethodCall): void {
+    // Only those of a matrix can take something else than numbers.
+    const isMatrixMethod = method === 'mix' || (method === 'read' && args.length === 2)
+    args.forEach((arg) => void (isMatrixMethod ? checkValue(arg) : checkExpression(arg)))
   }
 
   function checkCallStatement(call: AnyCall): void {
     const callee = call.kind === 'call' ? findCallee(call) : call.kind === 'resultCall' ? checkValue(call.callee) : checkReceiver(call, true)
-    if (call.kind === 'methodCall' && isStore(callee)) return checkStoreStatement(callee, call)
-    if (call.kind === 'methodCall' && !callee) return call.args.forEach((arg) => void checkExpression(arg))
+    if (call.kind === 'methodCall' && isStore(callee)) return callee.kind === 'matrix' ? rejectMatrixStatement(callee, call) : checkStoreStatement(callee, call)
+    if (call.kind === 'methodCall' && !callee) return checkMethodArguments(call)
     if (callee && !isStore(callee) && callee.kind !== 'languageFunction') return void checkValueCall(callee, call, 'statement')
     if (callee?.kind === 'languageFunction') reportNoEffect(callee, call)
     checkArguments(call)
@@ -93,14 +106,27 @@ export function createCallChecker(
     const isWrite = call.kind === 'methodCall' && Object.values(writers).some(({ method }) => method === call.method)
     const callee = call.kind === 'call' ? findCallee(call) : call.kind === 'resultCall' ? checkValue(call.callee) : checkReceiver(call, isWrite)
     if (call.kind === 'methodCall' && isStore(callee)) {
-      if (!isWrite) return { value: checkStoreRead(callee, call), givesValue: true }
+      if (!isWrite || callee.kind === 'matrix') return { value: checkStoreCall(callee, call), givesValue: true }
       checkStoreStatement(callee, call)
       return { value: null, givesValue: false }
     }
     if (callee && !isStore(callee)) return checkValueCall(callee, call, 'either')
-    if (call.kind === 'methodCall') call.args.forEach(checkExpression)
+    if (call.kind === 'methodCall') checkMethodArguments(call)
     else checkArguments(call)
     return failedCall
+  }
+
+  /** A call of a method that gives a value. Null if there was an error. */
+  function checkStoreCall(store: Store, call: MethodCall): Value | null {
+    if (store.kind !== 'matrix') return checkStoreRead(store, call)
+    return checkMatrixCall(store, call, memory, (time, span) => checkTiming('The time of "mix"', time, span))
+  }
+
+  function rejectMatrixStatement(matrix: Matrix, { receiver, method, args, span }: MethodCall): void {
+    const path = describePath(receiver) ?? matrix.name
+    const example = method === 'mix' ? `const mixed = ${getReadExample('matrix', path)};` : `const amount = ${path}.${method}(row, column);`
+    reportUse(`"${path}.${method}" has no effect as a statement, only as a value, as in "${example}"`, span)
+    args.forEach(checkValue)
   }
 
   function reportNoEffect(callee: FunctionValue, call: AnyCall): void {
@@ -121,11 +147,11 @@ export function createCallChecker(
     return variable.content
   }
 
-  /** The zbuf, delay, timer or table whose method is called, or the member of an object. Null if there was an error. */
+  /** The zbuf, delay, timer, table or matrix whose method is called, or the member of an object. Null if there was an error. */
   function checkReceiver(call: MethodCall, isStatement = false): Store | Value | null {
     const { receiver, method, methodSpan } = call
     const name = receiver.kind === 'reference' ? receiver.name : null
-    const noMethods = name === null ? 'Only a zbuf, a delay, a timer or a table has methods' : `"${name}" is not a zbuf, a delay, a timer or a table, so it has no methods`
+    const noMethods = name === null ? 'Only a zbuf, a delay, a timer, a table or a matrix has methods' : `"${name}" is not a zbuf, a delay, a timer, a table or a matrix, so it has no methods`
     if (receiver.kind === 'reference' && languageNames.has(receiver.name)) {
       report(noMethods, receiver.span)
       return null
@@ -133,7 +159,7 @@ export function createCallChecker(
     const owner = checkOwner(receiver)
     if (!owner) return null
     if (isStore(owner)) {
-      const writer = writers[owner.kind].method
+      const writer = owner.kind === 'matrix' ? 'mix' : writers[owner.kind].method
       if (method === 'read' || method === writer) return owner
       if (method === 'length') return findMember(owner, receiver, method, methodSpan)
       const methods = owner.kind === 'table' && owner.isParam ? 'param table only has "read"' : `${owner.kind} has "read" and "${writer}"`
@@ -229,7 +255,7 @@ export function createCallChecker(
     if (problem) reportCount(callee, call, problem.expected, problem.hint)
     const { translate } = languageFunction
     if (!translate) {
-      if (!problem) return checkCrossfade(args, memory, (time) => checkTiming(languageFunction, args, time))
+      if (!problem) return checkCrossfade(args, memory, (time) => checkTiming(languageFunction.fixed!.name, time, args[2]!.span))
       args.forEach(checkValue)
       return null
     }
@@ -245,15 +271,15 @@ export function createCallChecker(
     })
     if (problem || !values.every((value) => value !== null)) return null
     const { fixed } = languageFunction
-    if (fixed && !checkTiming(languageFunction, args, values[fixed.index]!)) return null
+    if (fixed && !checkTiming(fixed.name, values[fixed.index]!, args[fixed.index]!.span)) return null
     return combinePassConstants(translate(values, shareValue, amounts, memory), ...values)
   }
 
-  /** Whether the value of a function that has to be fixed is that. */
-  function checkTiming({ fixed }: LanguageFunction, args: readonly Expression[], timing: IrExpression): boolean {
+  /** Whether a value that has to be fixed is that. The name is how messages start. */
+  function checkTiming(name: string, timing: IrExpression, span: Span): boolean {
     if (isFixed(timing) || isUndecided(timing)) return true
     const reason = 'so it cannot depend on inputs, params, zbufs, delays, timers, tables or "let" variables'
-    reportInCall('does not fit', `${fixed!.name} has to be fixed once the patch starts, ${reason}`, args[fixed!.index]!.span)
+    reportInCall('does not fit', `${name} has to be fixed once the patch starts, ${reason}`, span)
     return false
   }
 
@@ -322,5 +348,5 @@ export function createCallChecker(
     }
   }
 
-  return { checkCall, checkMemberCall, checkCallStatement, checkCallResult, checkReceiver, checkValueCall, checkArguments }
+  return { checkCall, checkStoreCall, checkMemberCall, checkCallStatement, checkCallResult, checkReceiver, checkValueCall, checkArguments }
 }

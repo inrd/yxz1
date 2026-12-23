@@ -6,11 +6,11 @@ import { creators } from '../language-names'
 import type { SimpleExpression } from '../patch-builder'
 import type { Call, Expression } from '../syntax'
 import type { CodeChecker } from './context'
-import { describeChoices, describeKind } from './messages'
+import { describeChoices, describeKind, describePath } from './messages'
 import { findMemberExpression, type ObjectChecker, type OptionInfo } from './objects'
 import type { Reporter } from './reporter'
 import type { ValueTracker } from './value-tracker'
-import type { ChoiceValue, ObjectValue, Value } from './values'
+import type { ChoiceValue, ListValue, ObjectValue, Value } from './values'
 
 /** What `createParam` can take in braces after its other values. */
 const rangeOptions: OptionInfo[] = [
@@ -98,6 +98,37 @@ export function createParamChecker(
     return typeof value === 'number' ? { value, span: expression.span, hint } : null
   }
 
+  /** The constant numbers in a list. Null if there was an error. */
+  function evaluateNumbers(creator: string, name: string, { items }: ListValue, expression: Expression): ParamNumber[] | null {
+    const path = describePath(expression)
+    const numbers = items.map((item, i) => {
+      if (expression.kind === 'list') return evaluateNumber(creator, name, item!, expression.items[i]!)
+      const hint = `. This happens at ${path ? `"${path}[${i}]"` : `item ${i} of the list`}`
+      return evaluateNumber(creator, name, item!, findItemExpression(expression, i), hint)
+    })
+    return numbers.every((number) => number !== null) ? numbers : null
+  }
+
+  /** The symbols in a list, which have to be different. `kind` is how messages name one. Null if there was an error. */
+  function checkNames(kind: string, { items }: ListValue, expression: Expression): string[] | null {
+    const names: string[] = []
+    for (const [i, item] of items.entries()) {
+      // Reported where it is.
+      if (!item) return null
+      const { span } = findItemExpression(expression, i)
+      if (item.kind !== 'symbol') {
+        report(`A ${kind} has to be a symbol, which is a name in quotes, not ${describeKind(item)}`, span)
+        return null
+      }
+      if (names.includes(item.name)) {
+        report(`There already is a ${kind} '${item.name}'`, span)
+        return null
+      }
+      names.push(item.name)
+    }
+    return names
+  }
+
   /** The values of `mid` and `step` that are given in the options. Null if there was an error. Leaves out the other options, of which `others` tells what they can be. */
   function checkRangeOptions(creator: string, name: string, options: Value | null, expression: Expression, others: OptionInfo[] = []): ParamNumbers | null {
     if (!options || !checkOptions(creator, [...rangeOptions, ...others], options, expression) || options.kind !== 'object') return null
@@ -164,20 +195,8 @@ export function createParamChecker(
       report('The choices of a param have to be a list of symbols, as in "[\'sine\', \'saw\']"', listExpression.span)
       return null
     }
-    const choices: string[] = []
-    const getSpan = (i: number) => ((listExpression.kind === 'list' && listExpression.items[i]) || listExpression).span
-    for (const [i, item] of list.items.entries()) {
-      if (item!.kind !== 'symbol') {
-        report(`A choice has to be a symbol, which is a name in quotes, not ${describeKind(item!)}`, getSpan(i))
-        return null
-      }
-      const span = getSpan(i)
-      if (choices.includes(item.name)) {
-        report(`There already is a choice '${item.name}'`, span)
-        return null
-      }
-      choices.push(item.name)
-    }
+    const choices = checkNames('choice', list, listExpression)
+    if (!choices) return null
     if (choices.length < 2) {
       report('A param needs at least two choices', listExpression.span)
       return null
@@ -195,7 +214,14 @@ export function createParamChecker(
     return { kind: 'choice', name, choices, number: addIrParam({ id, min: 0, max: choices.length - 1, default: number }) }
   }
 
-  return { infos, irParams, checkParam, findParam, evaluateNumber, checkRangeOptions, checkRange, takeIds }
+  return { infos, irParams, checkParam, findParam, evaluateNumber, evaluateNumbers, checkNames, checkRangeOptions, checkRange, takeIds }
+}
+
+/** What gives an item of a list: its own expression if that is there in brackets, otherwise one that reads it. */
+export function findItemExpression(list: Expression, position: number): Expression {
+  if (list.kind === 'list') return list.items[position]!
+  const { span } = list
+  return { kind: 'item', receiver: list, index: { kind: 'number', value: position, span }, span }
 }
 
 /** What is wrong with the `mid` of a param. Null if it is right. */

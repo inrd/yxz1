@@ -247,6 +247,34 @@ out[0] = shape.read(phase.read() * shape.length) * 0.3;
 - `ends` is an option too, and tells what a position [past the ends](language.md#positions) stands for, as for a [table](#createtable): `'wrap'`, which is the default, or `'clamp'`.
 - It takes the name of the variable, and has to be created where a [param](#createparam) can be: outside of functions, loops and branches. A function only reads it as an [argument](language.md#memory-as-an-argument).
 
+### `createParamMatrix`
+
+<!-- search: matrix, mixer, routing, route, sends, amounts, modulation matrix, patchbay, params, read, rows, columns, grid, mid, step -->
+
+`createParamMatrix(rows, columns, minimum, maximum, default, { mid, step })`
+
+Creates a [matrix](language.md#matrices) to mix signals. It has an amount for each pair of a signal and a destination. They can be changed while the patch plays, and the patch only reads them.
+
+```c
+// The input and a distorted copy of it, each at its own level on both sides.
+const amounts = createParamMatrix(['dry', 'drive'], ['left', 'right'], 0, 1, [[0.5, 0], [0, 0.2]]);
+const { left, right } = amounts.mix({ dry: in[0], drive: tanh(in[0] * 4) }, msToSamples(20));
+out[0] = left;
+out[1] = right;
+```
+
+- `rows` are the signals, and `columns` are where they go. Each is a [list](language.md#lists) of names in quotes, which have to be different and possible as the names of [members](language.md#objects), or a whole number. There can be from 1 to 16 rows and as many columns.
+- `amounts.mix(signals, time)` is a value. It takes an [object](language.md#objects) with a signal for each row, and gives one with a member for each column: the sum of all signals, each times its amount for that column. If the rows are a number, it takes a list instead, and if the columns are one, it gives a list.
+- `time` can be left out, and then a changed amount applies at once. With it, each amount follows as with [`smooth(..., time)`](#smooth), while the signals stay as they are. It has to be [fixed](language.md#fixed-values), and each `mix` with a time has memory of its own.
+- A signal with an amount of 0 is left out, so there it does not matter if it is NaN or infinite. With a time, this is once the amount has got to 0.
+- The signals can be [objects or lists of the same shape](language.md#picking-objects-and-lists), such as stereo signals.
+- `amounts.read(row, column)` is a value too. It gives a single amount, as in `amounts.read('dry', 'left')`, or `amounts.read(0, 1)` with numbers, which count from 0. In the place of a name can stand a param with [choices](language.md#choices), if all of them are names there, and a number that changes follows the rules for the [index of a list](language.md#picking-by-number).
+- `minimum` and `maximum` are the same for all of the amounts. What is said about [params](#createparam) goes for them and the default too.
+- `default` is a number for all of the amounts, or a list with a list for each row, which has a number for each column.
+- `mid` and `step` are [options](language.md#options) that do the same as for a [param](#createparam).
+- There is no `write` and no `length`.
+- It takes the name of the variable, and has to be created where a [param](#createparam) can be: outside of functions, loops and branches. A function only uses it as an [argument](language.md#memory-as-an-argument).
+
 ## Keywords
 
 ### `let`
@@ -312,7 +340,7 @@ out[1] = saturate(in[1], 8);
 - A function that gives a value can be called as a statement if it writes to a zbuf, a delay, a timer or a table that it is given.
 - It has to be declared above the statements that call it, and only once. No variable of the patch can have the same name.
 - `=> value` is short for `{ return value; }`, for functions that need no other statements. A `write`, a `restart` or a call of a function that gives no value can also follow the arrow, and is then a statement: `fn put(t, x) => t.write(0, x);` is short for `fn put(t, x) { t.write(0, x); }`. Braces after the arrow are those of an [object](language.md#objects).
-- The arguments are numbers, [objects](language.md#objects-as-arguments), [symbols](language.md#symbols), [functions](language.md#functions-as-values), [lists](language.md#lists), or [zbufs, delays, timers and tables](language.md#memory-as-an-argument). They can be used like variables declared with [`const`](#const), so they cannot be assigned. Each is computed once per sample, however often the function uses it, and in the order of the call.
+- The arguments are numbers, [objects](language.md#objects-as-arguments), [symbols](language.md#symbols), [functions](language.md#functions-as-values), [lists](language.md#lists), or [zbufs, delays, timers, tables and matrices](language.md#memory-as-an-argument). They can be used like variables declared with [`const`](#const), so they cannot be assigned. Each is computed once per sample, however often the function uses it, and in the order of the call.
 - A call with constant or [fixed](language.md#fixed-values) values is constant or fixed itself, unless the result depends on a `let` variable of the function or on what a zbuf, a delay, a timer or a table reads. If it has a `return` in an [`if`](#if), this needs a condition that is constant.
 - Without a name, it is a value that can be [passed on](language.md#functions-without-a-name), and the statement that it is a part of ends with a semicolon as usual. Within a function, this is the only kind of `fn` there can be. To give it a name there, use `const`, as in `const double = fn(x) => x * 2;`.
 
@@ -336,7 +364,7 @@ out[0] = middle(in[0], in[1]);
 - It can also stand in an [`if`](#if), and then [ends the function early](language.md#returning-early). Every way through a function that gives a value has to end with one.
 - If the condition of that `if` is not a [constant expression](language.md#constant-expressions), each `return` of the function can only give a number.
 - A [loop](#for) cannot contain it.
-- The value is a number, an [object](language.md#objects) or a [list](language.md#lists) with several values, a [symbol](language.md#symbols) or a [function](language.md#functions-that-make-functions). A function cannot return a zbuf, a delay, a timer or a table, only what it reads.
+- The value is a number, an [object](language.md#objects) or a [list](language.md#lists) with several values, a [symbol](language.md#symbols) or a [function](language.md#functions-that-make-functions). A function cannot return a zbuf, a delay, a timer, a table or a matrix, only what it reads.
 - Without a value, it ends a function that [gives none](language.md#memory-as-an-argument). The same function cannot have both.
 
 ### `if`

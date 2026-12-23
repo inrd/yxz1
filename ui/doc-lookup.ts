@@ -3,10 +3,10 @@ import { languageNames } from '../compiler/language-names'
 import { keywords, tokenize, type Token } from '../compiler/lexer'
 import { isMemberName } from './member-names'
 
-const methods: ReadonlySet<string> = new Set(['read', 'write', 'restart'])
+const methods: ReadonlySet<string> = new Set(['read', 'write', 'restart', 'mix'])
 
 /** The names whose entries describe the methods of what they create. */
-const methodOwners: ReadonlySet<string> = new Set(['createZbuf', 'createZbufs', 'createDelay', 'createDelays', 'createTimer', 'createTable', 'createParamTable'])
+const methodOwners: ReadonlySet<string> = new Set(['createZbuf', 'createZbufs', 'createDelay', 'createDelays', 'createTimer', 'createTable', 'createParamTable', 'createParamMatrix'])
 
 export interface DocumentedName {
   /** The name whose entry in the reference describes this one. */
@@ -49,8 +49,10 @@ function findMethodEntry(tokens: readonly Token[], index: number): string | unde
   if (!methods.has(method) && method !== 'length') return undefined
   const { name, hasIndex } = findReceiver(tokens, index - 2)
   const creator = findCreator(tokens, index, name)
-  // Neither a zbuf nor a timer has a length.
-  if (method === 'length') return creator === 'createZbuf' || creator === 'createTimer' ? undefined : creator
+  // Neither a zbuf, a timer nor a matrix has a length.
+  if (method === 'length') return creator === 'createZbuf' || creator === 'createTimer' || creator === 'createParamMatrix' ? undefined : creator
+  // Many functions of objects and libs could have this name.
+  if (method === 'mix') return creator === 'createParamMatrix' ? creator : undefined
   if (creator) return creator
   // Without parentheses, it is rather the member of an object.
   if (tokens[index + 1]?.text !== '(') return undefined

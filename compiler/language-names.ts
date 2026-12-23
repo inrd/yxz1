@@ -8,6 +8,7 @@ export const libExample = "const filters = useLib('Filters');"
 export const creators = new Map([
   ['createParam', 'const gain = createParam(0, 1, 0.5);'],
   ['createParamTable', 'const levels = createParamTable(8, 0, 1, 0.5);'],
+  ['createParamMatrix', "const amounts = createParamMatrix(['dry', 'drive'], ['left', 'right'], 0, 1, 0);"],
   ['createZbuf', 'const z = createZbuf();'],
   ['createZbufs', 'const zs = createZbufs(4);'],
   ['createDelay', 'const echo = createDelay(secToSamples(1));'],
@@ -21,6 +22,7 @@ export const creators = new Map([
 export const paramCreators = new Map([
   ['createParam', 'a param'],
   ['createParamTable', 'a param table'],
+  ['createParamMatrix', 'a matrix'],
 ])
 
 /** The names that read as a number without being declared. */

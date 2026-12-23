@@ -15,6 +15,7 @@ import {
   type UnknownValue,
   type Value,
   type ValueKind,
+  type WritableStore,
 } from './values'
 
 export function describeKind(value: Value): string {
@@ -151,11 +152,16 @@ export const writers = {
   delay: { method: 'write', done: 'written', expected: 'one value', example: '1' },
   timer: { method: 'restart', done: 'restarted', expected: 'one value, the condition', example: 'in[0] > 0.5' },
   table: { method: 'write', done: 'written', expected: 'two values, the position and the value', example: '0, 1' },
-} as const
+} as const satisfies Record<WritableStore['kind'], unknown>
 
 /** What messages say about a statement that writes a param table. */
 export function getParamWriteProblem(path: string): string {
   return `"${path}" is a param table, which only its sliders can change, so a patch cannot write to it`
+}
+
+/** The same for a matrix. */
+export function getMatrixWriteProblem(path: string): string {
+  return `"${path}" is a matrix, whose amounts can only be changed on the page, so a patch cannot write to it`
 }
 
 /** How messages introduce the example of a read. */
@@ -164,15 +170,17 @@ export const readHints = {
   delay: 'Read it at a time in samples, as in',
   timer: 'Its time in samples is',
   table: 'Read it at a position, as in',
+  matrix: 'Mix signals with it, as in',
 } as const
 
 /** How to read what messages name with `path`. */
 export function getReadExample(kind: Store['kind'], path: string): string {
+  if (kind === 'matrix') return `${path}.mix(signals)`
   return kind === 'delay' ? `${path}.read(100)` : kind === 'table' ? `${path}.read(0)` : `${path}.read()`
 }
 
 /** What reading a store gives as long as nothing has changed it. */
-export function getInitialValue(store: Store): number | string {
+export function getInitialValue(store: WritableStore): number | string {
   switch (store.kind) {
     case 'zbuf':
       return store.initial ?? 'its initial value'
@@ -186,7 +194,7 @@ export function getInitialValue(store: Store): number | string {
 }
 
 /** The same for all items of a list, as far as it is the same for each. */
-export function getInitialValues(items: readonly Store[]): number | string {
+export function getInitialValues(items: readonly WritableStore[]): number | string {
   const [first, ...others] = new Set(items.map(getInitialValue))
   return first === undefined || typeof first === 'string' || others.length > 0 ? 'their initial values' : first
 }

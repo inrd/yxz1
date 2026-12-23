@@ -132,6 +132,18 @@ describe('the values of params', () => {
     expect(patches.get(id)!.params).toEqual(new Map([['gain', 0.5]]))
   })
 
+  test('of a matrix stay with their names when a row is added, and are saved like that', async () => {
+    const getCode = (rows: string) => `const m = createParamMatrix([${rows}], ['x'], 0, 1, 0); out[0] = m.read('a', 'x');`
+    const id = await play(getCode("'a', 'b'"), [['m', { 'a x': 0.25 }]])
+    expect(engine.take()).toEqual(['swap [[0,0.25],[1,0]] or silence'])
+    player.setParam(player.params[0]!, { 'a x': 0.25, 'b x': 0.5 })
+    expect(engine.take()).toEqual(['set 1 to 0.5'])
+    player.saveCode(getCode("'new', 'b', 'a'"))
+    await player.compile()
+    expect(engine.take()).toEqual(['swap [[0,0],[1,0.5],[2,0.25]] or previous'])
+    expect(patches.get(id)!.params.get('m')).toEqual({ 'new x': 0, 'b x': 0.5, 'a x': 0.25 })
+  })
+
   test('are not saved just because the patch was opened', async () => {
     const id = await play(gainCode)
     expect(patches.get(id)!.params).toEqual(new Map())

@@ -11,13 +11,13 @@ import { describePassed, describePath, getParamWriteProblem, getReadExample, wri
 import type { Reporter } from './reporter'
 import { undecided, type ValueTracker } from './value-tracker'
 import { translateTableIndex, translateTableRead } from './tables'
-import type { Delay, Store, StoreWrite, Table, Timer, Zbuf } from './values'
+import type { Delay, Store, StoreWrite, Table, Timer, WritableStore, Zbuf } from './values'
 
 /** What only one statement can change in a sample. The `declaration` is missing for an argument, which can come from anywhere. */
 type Writable = Pick<Store, 'name' | 'list' | 'writes'> & Partial<Pick<Store, 'declaration'>>
 
 /** Those that take what they are given at the end of their block. */
-type MovingStore = Exclude<Store, Table>
+type MovingStore = Exclude<WritableStore, Table>
 
 export type StoreChecker = ReturnType<typeof createStoreChecker>
 
@@ -108,7 +108,7 @@ export function createStoreChecker(
   }
 
   /** A call of a method that is used as a value, which can only be `read`. Null if there was an error. */
-  function checkStoreRead(store: Store, { receiver, method, args, span }: MethodCall): IrExpression | null {
+  function checkStoreRead(store: WritableStore, { receiver, method, args, span }: MethodCall): IrExpression | null {
     const path = describePath(receiver) ?? store.name
     const count = store.kind === 'delay' || store.kind === 'table' ? 1 : 0
     if (method !== 'read' && isParamTable(store)) {
@@ -133,7 +133,7 @@ export function createStoreChecker(
   }
 
   /** A call of a method as a statement, which can only be the one that changes the zbuf, delay, timer or table. */
-  function checkStoreStatement(store: Store, call: MethodCall): void {
+  function checkStoreStatement(store: WritableStore, call: MethodCall): void {
     const { receiver, method, args, span } = call
     const path = describePath(receiver) ?? store.name
     const count = store.kind === 'table' ? 2 : 1
@@ -243,7 +243,7 @@ export function createStoreChecker(
 }
 
 /** Whether only the sliders can write it. */
-function isParamTable(store: Store): boolean {
+function isParamTable(store: WritableStore): boolean {
   return store.kind === 'table' && store.isParam
 }
 

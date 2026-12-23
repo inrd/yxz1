@@ -149,8 +149,8 @@ describe('errors', () => {
     [`out[0] = 1 ? 1 : 'b';`, [`error 1:18 ['b'] 'b' is a symbol, not a number. ${hint('mode', 'b')}`]],
     // Reading something of it.
     [`const m = 'a'; out[0] = m.x;`, ['error 1:27 [x] "m" is a symbol, so it has no member "x"']],
-    [`const m = 'a'; out[0] = m.read();`, ['error 1:25 [m] "m" is not a zbuf, a delay, a timer or a table, so it has no methods']],
-    [`out[0] = 'a'.read();`, [`error 1:10 ['a'] Only a zbuf, a delay, a timer or a table has methods`]],
+    [`const m = 'a'; out[0] = m.read();`, ['error 1:25 [m] "m" is not a zbuf, a delay, a timer, a table or a matrix, so it has no methods']],
+    [`out[0] = 'a'.read();`, [`error 1:10 ['a'] Only a zbuf, a delay, a timer, a table or a matrix has methods`]],
     // Within a function, where an argument can be anything.
     [`fn f(m) { return m == 'a' ? m : 1; } out[0] = f('a');`, ['error 1:29 [m] "m" is also used as a symbol, so it cannot be a number']],
     [`fn f(m) { return m * 2 + (m == 'a'); } out[0] = f(1);`, ['error 1:27 [m] "m" is also used as a number, so it cannot be compared with a symbol']],

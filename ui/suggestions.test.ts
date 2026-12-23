@@ -41,7 +41,7 @@ describe('in a lib', () => {
     expect(inConstant).toEqual(expect.arrayContaining(['c', 'fn', 'samplerate', 'sin']))
     const inFunction = listNames('fn f(x) { const a = |', true)
     expect(inFunction).toEqual(expect.arrayContaining(['x', 'createZbuf', 'createTable', 'noise', 'sin']))
-    for (const name of ['in', 'createParam', 'createParamTable', 'useLib']) {
+    for (const name of ['in', 'createParam', 'createParamTable', 'createParamMatrix', 'useLib']) {
       expect(inConstant).not.toContain(name)
       expect(inFunction).not.toContain(name)
     }
@@ -132,7 +132,7 @@ test('a branch can have what the code around it can, except for functions and pa
     expect(listNames(start)).toEqual(['out', 'let', 'const', 'if', 'for'])
   }
   expect(listNames('if (in[0]) { const a = |')).toContain('createZbuf')
-  for (const name of ['createParam', 'createParamTable']) {
+  for (const name of ['createParam', 'createParamTable', 'createParamMatrix']) {
     expect(listNames('const a = |')).toContain(name)
     expect(listNames('if (in[0]) { const a = |')).not.toContain(name)
   }
@@ -305,6 +305,10 @@ test.each([
   ['const t = createTable(4); t.|', ['write']],
   ['const t = createParamTable(4, 0, 1, 0); a = t.|', ['read', 'length']],
   ['const t = createParamTable(4, 0, 1, 0); t.|', []],
+  ['const m = createParamMatrix(2, 2, 0, 1, 0); a = m.|', ['mix', 'read']],
+  ['const m = createParamMatrix(2, 2, 0, 1, 0); const { l } = m.|', ['mix', 'read']],
+  ['const m = createParamMatrix(2, 2, 0, 1, 0); m.|', []],
+  ['const m = createParamMatrix(2, 2, 0, 1, 0); fn f(x) { return m.|', []],
   ['const t = createTable(4); t.write(0, t.|', ['read', 'length']],
   ['const t = createTable(4); fn f(x) { return t.|', []],
   ['fn f(x) { const z = createZbuf(); z.|', ['write']],
@@ -334,8 +338,8 @@ test.each([
   // The inner "f" is another one than the one that the object is from.
   ['fn f(x) { return { low: x }; } const o = f(1); const g = fn(f) => o.|', ['low']],
   // It can be any kind of memory.
-  ['fn f(x) { return x.|', ['read', 'length']],
-  ['fn f(x) { return x[0].|', ['read', 'length']],
+  ['fn f(x) { return x.|', ['read', 'length', 'mix']],
+  ['fn f(x) { return x[0].|', ['read', 'length', 'mix']],
   ['fn f(x) { x.|', ['write', 'restart']],
   ['fn f(x) { x[0].wr|', ['write', 'restart']],
   ['fn f(x) { return x.a.|', []],

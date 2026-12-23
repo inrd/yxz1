@@ -12,7 +12,7 @@ const create = (name: string, code: string, params: Array<[string, ParamValue]> 
   params: new Map(params),
 })
 
-const knobs: Array<[string, ParamValue]> = [['cutoff', 1200.5], ['tiny', 1e-7], ['low', -3], ['mode', 'band pass = 2'], ['steps', [57, -0.5, 1e-7]], ['one', [3]]]
+const knobs: Array<[string, ParamValue]> = [['cutoff', 1200.5], ['tiny', 1e-7], ['low', -3], ['mode', 'band pass = 2'], ['steps', [57, -0.5, 1e-7]], ['one', [3]], ['amounts', { 'dry left': 0.5, '0 1': -1e-7 }]]
 
 describe('the file of a patch', () => {
   test('is the code with the positions in comments', () => {
@@ -72,6 +72,12 @@ describe('the file of a patch', () => {
   test.each([
     ['steps=[1,2 , 3,];', [1, 2, 3]],
     ['steps: [ -1 ]', [-1]],
+    ['steps = { dry left: 1, dry  right : -.5 , };', { 'dry left': 1, 'dry right': -0.5 }],
+    ['steps = {0 1:2}', { '0 1': 2 }],
+    ['steps = {}', undefined],
+    ['steps = { left: 1 }', undefined],
+    ['steps = { a b: x }', undefined],
+    ['steps = { a b: 1', undefined],
     ['steps = []', undefined],
     ['steps = [,]', undefined],
     ['steps = [1,,2]', undefined],

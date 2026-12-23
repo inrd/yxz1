@@ -6,9 +6,7 @@ import type { Declaration, Expression } from '../syntax'
 import type { Place } from './context'
 import { describeKind, describePath, describeSubject, describeUse, getCallExample, getNumberHint } from './messages'
 import type { Reporter } from './reporter'
-import { isFunction, isNumber, valueNames, type Store, type UnknownValue, type Value, type ValueKind } from './values'
-
-const storeKinds: readonly Store['kind'][] = ['zbuf', 'delay', 'timer', 'table']
+import { isFunction, isNumber, storeKinds, valueNames, type Store, type UnknownValue, type Value, type ValueKind } from './values'
 
 /** For a value that depends on the arguments of a function, when that is checked by itself. */
 export const undecided = Symbol('undecided')
