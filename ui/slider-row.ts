@@ -1,4 +1,4 @@
-import type { MatrixParam, TableParam } from '../runtime/abi'
+import type { TableParam } from '../runtime/abi'
 import { getPosition } from '../runtime/params'
 import { fineFactor } from './knob'
 import { moveByKey, turnTo } from './param-values'
@@ -8,12 +8,12 @@ import { findSlider, traceLine, type RowPoint } from './slider-line'
 const maxNarrowCount = 8
 
 /**
- * Creates a row of vertical sliders, one for each item of a table or a matrix. Dragging across them draws a shape.
+ * Creates a row of vertical sliders, one for each item of a table. Dragging across them draws a shape.
  * With Shift held, only the slider under the pointer changes, and slowly. Tab stops at the row once, and
  * the left and right arrow keys lead from slider to slider. `onChange` gets the values of all of them,
  * and those behind them that `initial` has without a slider.
  */
-export function createSliderRow({ name, items, ...param }: TableParam | MatrixParam, initial: readonly number[], onChange: (values: readonly number[]) => void): HTMLElement {
+export function createSliderRow({ name, items }: TableParam, initial: readonly number[], onChange: (values: readonly number[]) => void): HTMLElement {
   let values = initial
   const title = document.createElement('span')
   title.className = 'name'
@@ -21,12 +21,7 @@ export function createSliderRow({ name, items, ...param }: TableParam | MatrixPa
   title.title = name
   // Which slider is pointed at or has the focus, and its value. Screen readers get that from the slider.
   const readout = document.createElement('span')
-  readout.className = 'readout'
   readout.ariaHidden = 'true'
-  // On its own, so that long names are cut off, but never the value.
-  const label = document.createElement('span')
-  const value = document.createElement('span')
-  readout.append(label, value)
   const bars = document.createElement('div')
   bars.className = 'bars'
   const sliders = items.map(({ name }, i) => {
@@ -47,18 +42,10 @@ export function createSliderRow({ name, items, ...param }: TableParam | MatrixPa
   const control = document.createElement('div')
   control.className = 'control slider-row'
   control.classList.toggle('wide', items.length > maxNarrowCount)
-  // The names in the readout need more room than a position.
-  control.classList.toggle('matrix', 'rows' in param)
   control.style.setProperty('--count', String(items.length))
   control.role = 'group'
   control.ariaLabel = name
   control.append(title, readout, bars)
-
-  /** The position of an item, or for a matrix the names of its row and its column. */
-  function getLabel(i: number): string {
-    const { rows, columns } = param as MatrixParam
-    return rows ? `${rows[Math.floor(i / columns.length)]} → ${columns[i % columns.length]}` : String(i)
-  }
 
   /** The slider that the readout is about. */
   let shown: number | null = null
@@ -67,8 +54,7 @@ export function createSliderRow({ name, items, ...param }: TableParam | MatrixPa
     if (shown !== null) sliders[shown]!.parentElement!.classList.remove('current')
     if (next !== null) sliders[next]!.parentElement!.classList.add('current')
     shown = next
-    label.textContent = next === null ? '' : `${getLabel(next)}:`
-    value.textContent = next === null ? '' : String(values[next])
+    readout.textContent = next === null ? '' : `${next}: ${values[next]}`
   }
 
   function draw(i: number): void {

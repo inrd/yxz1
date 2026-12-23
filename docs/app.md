@@ -50,9 +50,17 @@ When the patch is compiled again, each slider keeps its value like any other par
 
 ### Matrices
 
-<!-- search: matrix, mixer, routing, amounts, rows, columns -->
+<!-- search: matrix, mixer, routing, amounts, grid, cells, rows, columns, arrow keys, page up, shift -->
 
-A [matrix](language.md#matrices) is a row of sliders too, with one for each amount: first those of the first signal, then those of the second one, and so on. They work [the same way](#sliders). Next to the name of the matrix stand the two names that the slider under the pointer belongs to, as in "dry → left", and its value.
+A [matrix](language.md#matrices) is a grid with a cell for each amount. The signals are the rows, and where they go are the columns. A cell is filled up to its amount. If the amounts can be below 0, it is filled from where 0 is, upwards or downwards.
+
+Drag a cell up or down to change it, with Shift held for small changes, as with a knob. Only the cell where you started changes, wherever the pointer goes. Next to the name of the matrix stands the pair that the pointer is on, with its amount, as in "drive → left: 0.5".
+
+Tab goes to the grid, or to the cell that was used last, and the arrow keys from cell to cell. Other keys change the amount:
+
+- A typed number replaces it. Enter applies the number, and so does going to another cell with the up or down arrow key. Escape drops it. Enter on a cell opens its amount for editing.
+- Page Up and Page Down change it by a tenth of the way, or with Shift by a hundredth. If the amounts have [steps](language.md#steps), Shift goes to the next one.
+- Home and End set it to the minimum and the maximum.
 
 When the patch is compiled again, each amount stays with its two names. A signal or a destination can therefore be added, removed or moved, and all of the other amounts stay as they are. If a matrix has numbers instead of names, the amounts stay with these. Those that go away are kept like the values of sliders, and come back with their names, but a new name starts at the default.
 

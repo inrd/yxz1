@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import type { ChoiceParam, MatrixParam, ParamInfo, RangeParam, TableParam } from '../runtime/abi'
 import { getPosition } from '../runtime/params'
-import { carryOver, listAmounts, listSettings, moveByKey, parseEntry, roundValue, setAmounts, turnTo, type ParamValue } from './param-values'
+import { carryOver, listAmounts, listSettings, moveByKey, moveValue, parseEntry, roundValue, setAmounts, turnTo, type ParamValue } from './param-values'
 
 const param = (name: string, min: number, max: number, initial: number, id = 0): RangeParam => ({
   id,
@@ -283,5 +283,20 @@ describe('a knob with steps', () => {
 
   test('leaves the keys to the slider without steps', () => {
     expect(moveByKey(param('a', 0, 1, 0), 0.5, 'ArrowUp')).toBeNull()
+  })
+})
+
+describe('moveValue', () => {
+  test('moves by a tenth or a hundredth of the travel, up to the ends', () => {
+    const amount = param('a', -1, 1, 0)
+    expect([moveValue(amount, 0, 1, true), moveValue(amount, 0, -1, true), moveValue(amount, 0, 1, false)]).toEqual([0.2, -0.2, 0.02])
+    expect([moveValue(amount, 0.95, 1, true), moveValue(amount, -0.99, -1, false)]).toEqual([1, -1])
+  })
+
+  test('moves by at least a step', () => {
+    const quarters = { ...param('a', 0, 1, 0), step: 0.25 }
+    expect([true, false].map((isLarge) => moveValue(quarters, 0.5, 1, isLarge))).toEqual([0.75, 0.75])
+    const percent = { ...param('a', 0, 100, 0), step: 1 }
+    expect([true, false].map((isLarge) => moveValue(percent, 50, -1, isLarge))).toEqual([40, 49])
   })
 })

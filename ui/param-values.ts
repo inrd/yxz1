@@ -113,10 +113,18 @@ const keyMoves: Partial<Record<string, { direction: 1 | -1; isLarge: boolean }>>
 export function moveByKey(param: RangeParam, value: number, key: string): number | null {
   const move = keyMoves[key]
   if (!move || param.step === undefined) return null
-  const { direction, isLarge } = move
+  return moveValue(param, value, move.direction, move.isLarge)
+}
+
+/**
+ * The value that is nearest to a tenth of the travel away, or for the small moves to a hundredth. If the
+ * param has steps, a small move is one step, and a large one is at least that.
+ */
+export function moveValue(param: RangeParam, value: number, direction: 1 | -1, isLarge: boolean): number {
+  const far = turnTo(param, getPosition(param, value) + direction * (isLarge ? 0.1 : 0.01))
+  if (param.step === undefined) return far
   const next = moveBySteps(param, value, direction)
   if (!isLarge) return next
-  const far = turnTo(param, getPosition(param, value) + direction * 0.1)
   return direction > 0 ? Math.max(next, far) : Math.min(next, far)
 }
 

@@ -122,6 +122,7 @@ aside {
 }
 
 #param-controls {
+  container-type: inline-size scroll-state;
   overflow: auto;
   scrollbar-color: #8d8674 transparent;
 }
@@ -933,24 +934,6 @@ input[type='checkbox'] {
   max-width: calc(var(--count) * 24px);
 }
 
-.slider-row.matrix {
-  grid-column: 1 / -1;
-  width: auto;
-  max-width: max(280px, var(--count) * 24px);
-}
-
-.readout {
-  display: flex;
-  gap: 1ch;
-  min-width: 0;
-  white-space: nowrap;
-}
-
-.readout > :first-child {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 .bars {
   grid-column: 1 / -1;
   display: flex;
@@ -1004,6 +987,179 @@ input[type='checkbox'] {
   margin: 0;
   opacity: 0;
   pointer-events: none;
+}
+
+/* A matrix: its cells below the name, as wide as they need, and at least so that the readout has room. */
+.matrix {
+  /* Behind what stays in place while the cells scroll. */
+  --plate: color-mix(in srgb, var(--plate-light), var(--plate-dark));
+
+  grid-column: 1 / -1;
+  display: block;
+  /* Can go beyond the last column of knobs. */
+  width: min(100cqi, max(280px, var(--columns) * 42px + 96px));
+  font-variant-numeric: tabular-nums;
+}
+
+.matrix-readout {
+  position: sticky;
+  z-index: 3;
+  /* At the very top, not below the padding. */
+  top: calc(var(--inset) * -1);
+  display: flex;
+  gap: 1ch;
+  height: 20px;
+  padding-top: 2px;
+  white-space: nowrap;
+}
+
+.matrix-readout > :is(.name, .cut) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.matrix-readout > .name {
+  margin-right: auto;
+}
+
+.matrix-readout > input {
+  flex: none;
+  width: 9ch;
+  height: 18px;
+  margin-top: -2px;
+  padding: 2px 4px 0;
+}
+
+.matrix > [role='grid'] {
+  --cell-height: 24px;
+
+  display: grid;
+  grid-template-columns:
+    calc(var(--row-characters) * 1ch + 6px)
+    repeat(var(--columns), minmax(max(16px, var(--column-characters) * 1ch), max(40px, (var(--column-characters) + 1) * 1ch)));
+  gap: 2px;
+  overflow-x: auto;
+  container-type: scroll-state;
+}
+
+.matrix > .low {
+  --cell-height: 14px;
+
+  row-gap: 1px;
+}
+
+.matrix [role='row'] {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: subgrid;
+}
+
+.matrix :is([role='rowheader'], [role='columnheader']) {
+  overflow: hidden;
+  color: #5d5546;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.matrix .current:is([role='rowheader'], [role='columnheader']) {
+  color: var(--text-on-plate);
+}
+
+/* Stays in view if the cells have to scroll sideways. */
+.matrix [role='row'] > :first-child {
+  position: sticky;
+  z-index: 2;
+  left: 0;
+}
+
+/* Only then, because the plate has other colors further up and down. */
+@container scroll-state(scrollable: left) {
+  .matrix [role='row'] > :first-child {
+    background: var(--plate);
+  }
+}
+
+@container scroll-state(scrollable: top) {
+  .matrix-readout {
+    background: var(--plate);
+  }
+}
+
+.matrix [role='rowheader'] {
+  height: var(--cell-height);
+  padding-top: 1px;
+  line-height: calc(var(--cell-height) - 1px);
+}
+
+.matrix [role='columnheader'] {
+  text-align: center;
+}
+
+.matrix > .upright [role='columnheader'] {
+  justify-self: center;
+  align-self: end;
+  max-height: 72px;
+  rotate: 180deg;
+  writing-mode: vertical-rl;
+}
+
+.matrix [role='gridcell']:has(input) {
+  position: relative;
+  height: var(--cell-height);
+  overflow: hidden;
+  background: #1c1a18;
+  border-radius: 2px;
+}
+
+/* Filled from 0 to the value, with a light edge at the value, as the sliders of a table. */
+.matrix [role='gridcell']:has(input)::before {
+  content: '';
+  position: absolute;
+  inset: auto 1px calc(var(--low) * (100% - 2px));
+  height: calc(2px + (var(--high) - var(--low)) * (100% - 2px));
+  background: var(--ring);
+  border-top: 2px solid #fbfaf7;
+}
+
+.matrix .negative:has(input)::before {
+  border-top: none;
+  border-bottom: 2px solid #fbfaf7;
+}
+
+/* What is not connected stays in the background. */
+.matrix .empty-bar:has(input)::before {
+  border-color: #6b655d;
+}
+
+.matrix .current:has(input) {
+  background: #57524b;
+}
+
+.matrix .current:has(input)::before {
+  background-color: #ffbe3d;
+}
+
+.matrix .current.empty-bar:has(input)::before {
+  border-color: #a39e95;
+}
+
+.matrix [role='gridcell']:has(:focus-visible) {
+  /* Above the cells around it. */
+  z-index: 1;
+  outline: 2px solid var(--focus);
+  outline-offset: -1px;
+}
+
+/* On top, but not visible, to take the input. */
+.matrix [role='gridcell'] input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: ns-resize;
+  touch-action: none;
 }
 
 .empty {
