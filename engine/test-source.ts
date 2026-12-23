@@ -1,20 +1,20 @@
 import { machineProcessorName, type MachineMessage } from './messages'
 import type { ParamValues, PatchModule } from './patch'
-import { rampTo } from './ramp'
+import { rampSeconds, rampTo } from './ramp'
 
 /**
  * Equal loudness at 220 Hz, measured with ITU-R BS.1770 K-weighting. Only a machine is quieter on
- * average, because its notes fade, and it must not go beyond the level either.
+ * average, because its notes fade, and it must not go beyond the level either. A file plays as it is.
  */
-const sourceGains = { sine: 0.74, sawtooth: 1, square: 0.59, noise: 0.57, machine: 1 }
+const sourceGains = { sine: 0.74, sawtooth: 1, square: 0.59, noise: 0.57, machine: 1, file: 1 }
 
 type Source = keyof typeof sourceGains
 
 export interface TestSourceSettings {
   source: 'off' | Source
-  /** In Hz. Has no effect on the noise and on a machine. */
+  /** In Hz. Only has an effect on the sine, the saw and the square. */
   frequency: number
-  /** Peak level of the saw, in dB relative to full scale. The other sources do not go beyond it. */
+  /** Peak level of the saw, in dB relative to full scale. The other sources do not go beyond it, except for a file that itself goes beyond full scale. */
   level: number
 }
 
@@ -22,14 +22,17 @@ const noiseSeconds = 4
 
 /**
  * Test signals to feed a patch. Every source runs all the time and only the
- * gains change, so switching is a short crossfade. Only a machine has to be given, and takes no time
- * without one. Silent until updated. Needs the module of the worklet.
+ * gains change, so switching is a short crossfade. Only a machine and a file have to be given, and take
+ * no time without one. Silent until updated. Needs the module of the worklet.
  */
 export class TestSource {
   private readonly oscillators: OscillatorNode[] = []
   private readonly gains = new Map<Source, GainNode>()
   private readonly output: GainNode
   private readonly machine: AudioWorkletNode
+  /** Every file has a gain of its own that leads here, to crossfade from one to the next. */
+  private readonly files: GainNode
+  private file: { player: AudioBufferSourceNode; fade: GainNode } | null = null
 
   constructor(
     private readonly context: BaseAudioContext,
@@ -49,6 +52,8 @@ export class TestSource {
     this.machine.onprocessorerror = () => onError('The audio processor of the test source crashed')
     this.machine.port.onmessage = ({ data }: MessageEvent<string>) => onError(`The test source cannot start: ${data}`)
     this.add('machine', this.machine)
+    this.files = new GainNode(context)
+    this.add('file', this.files)
   }
 
   connect(destination: AudioNode): void {
@@ -69,6 +74,25 @@ export class TestSource {
   setMachine(patch: PatchModule | null, params: ParamValues): void {
     const message: MachineMessage = patch ? { type: 'swap', patch, params } : { type: 'silence' }
     this.machine.port.postMessage(message)
+  }
+
+  /** Crossfades to a file, which plays in a loop from its beginning, or fades it out. */
+  setFile(buffer: AudioBuffer | null): void {
+    const { context } = this
+    if (this.file) {
+      const { player, fade } = this.file
+      rampTo(fade.gain, 0, context)
+      player.onended = () => fade.disconnect()
+      player.stop(context.currentTime + rampSeconds * 10)
+    }
+    this.file = null
+    if (!buffer) return
+    const player = new AudioBufferSourceNode(context, { buffer, loop: true })
+    const fade = new GainNode(context, { gain: 0 })
+    player.connect(fade).connect(this.files)
+    rampTo(fade.gain, 1, context)
+    player.start()
+    this.file = { player, fade }
   }
 
   private add(name: Source, node: AudioNode): void {

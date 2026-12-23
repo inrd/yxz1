@@ -127,6 +127,11 @@ export class Engine {
     this.testSource.setMachine(patch, params)
   }
 
+  /** Changes what the source "file" plays, in a loop from its beginning, with a crossfade. */
+  setFile(buffer: AudioBuffer | null): void {
+    this.testSource.setFile(buffer)
+  }
+
   private post(message: HostMessage): void {
     this.host.port.postMessage(message)
   }
