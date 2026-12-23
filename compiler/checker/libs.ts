@@ -1,8 +1,9 @@
-import { positionAt, type Diagnostic, type Span } from '../diagnostics'
+import type { Diagnostic, Span } from '../diagnostics'
 import { creators, libExample, paramCreators } from '../language-names'
 import type { Call, Declaration, Expression, MemberDeclaration, Program, Statement } from '../syntax'
 import type { CodeChecker, Place } from './context'
 import { findDeclaredNames, getDeclarations } from './declarations'
+import { createFailureTracker, type Failure } from './failures'
 import type { NameChecker } from './names'
 import type { Reporter } from './reporter'
 import type { SeedTracker } from './seeds'
@@ -26,33 +27,23 @@ export interface ParsedLib extends ParsedSource {
 /** Finds a lib by its name, for the patch or for the lib that uses it. Always the same object for the same lib. Null if there is none. */
 export type FindLib = (name: string, user: ParsedLib | null) => ParsedLib | null
 
-/** Why a lib cannot be used. */
-interface Failure {
-  /** The names of the libs from the one that is used to the one with the problem, each used by the one before. */
-  path: string[]
-  /** To go on with after the name of the last one. */
-  problem: string
-  /** The names of the libs that use each other in a circle, if that is the problem. The last one uses the first one. */
-  circle: string[] | null
-}
-
 export const noParams = 'A lib has no params. Pass the value in as an argument instead'
 
 /** Creates what checks libs, and gives a patch or another lib what they export. */
 export function createLibChecker(
   current: Place,
-  { report }: Reporter,
+  reporter: Reporter,
   { checkNewName }: NameChecker,
   { enterAlone }: SeedTracker,
   findLib: FindLib,
   { checkStatement }: CodeChecker,
 ) {
+  const { report } = reporter
+  const { createFailure, createCircle, reportFailure } = createFailureTracker('lib', reporter)
   /** What each lib exports that was used so far, or why it cannot be used. */
   const usedLibs = new Map<ParsedLib, ObjectValue | Failure>()
   /** The libs that are being checked, each used by the one before. */
   const openLibs: ParsedLib[] = []
-  /** Those that errors in libs tell about, by the place of the error. */
-  const reportedFailures = new Map<Span, Failure>()
 
   /** The object with what a lib exports. Null if there was an error. */
   function checkLibUse({ args, span }: Call): ObjectValue | null {
@@ -68,8 +59,7 @@ export function createLibChecker(
     }
     const result = usedLibs.get(lib) ?? openLib(lib, name.name)
     if (!('path' in result)) return result
-    report(describeFailure(result), span)
-    reportedFailures.set(span, result)
+    reportFailure(result, span)
     return null
   }
 
@@ -83,12 +73,6 @@ export function createLibChecker(
     const result = error ? createFailure(name, source, error) : createExports(program!, scope!)
     usedLibs.set(lib, result)
     return result
-  }
-
-  function createFailure(name: string, source: string, { message, span }: Diagnostic): Failure {
-    const cause = reportedFailures.get(span)
-    if (!cause) return { path: [name], problem: `has an error in line ${positionAt(source, span.start).line}: ${message}`, circle: null }
-    return cause.circle?.includes(name) ? createCircle(name, cause.circle) : { ...cause, path: [name, ...cause.path] }
   }
 
   /**
@@ -208,18 +192,6 @@ function isPartOfLib(value: Expression, statements: readonly Statement[]): boole
   if (value.kind !== 'reference') return isLibCall(value)
   const owner = statements.find((statement) => getDeclarations(statement).some(({ name }) => name === value.name))
   return (owner?.kind === 'declaration' || owner?.kind === 'memberDeclaration') && isPartOfLib(owner.value, statements)
-}
-
-function createCircle(name: string, circle: string[]): Failure {
-  const start = circle.indexOf(name)
-  const names = [...circle.slice(start), ...circle.slice(0, start)]
-  const uses = names.map((user, i) => `"${user}" uses "${names[(i + 1) % names.length]}"`)
-  const reason = names.length === 1 ? 'it uses itself' : `libs cannot use each other in a circle: ${uses.slice(0, -1).join(', ')}, and ${uses.at(-1)}`
-  return { path: [name], problem: `cannot be used, because ${reason}`, circle }
-}
-
-function describeFailure({ path: [first, ...others], problem }: Failure): string {
-  return `The lib "${first}" ${others.map((name) => `uses "${name}", which `).join('')}${problem}`
 }
 
 function isLibCall(value: Expression): value is Call {
