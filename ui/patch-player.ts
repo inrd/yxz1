@@ -1,9 +1,10 @@
-import { isSamePatch, type CompiledPatch } from '../compiler/compile'
+import { isSamePatch, type CompiledPatch, type MachineInstance } from '../compiler/compile'
 import type { Diagnostic } from '../compiler/diagnostics'
 import type { Engine } from '../engine/engine'
 import type { PatchModule } from '../engine/patch'
 import type { ButtonParam, ParamInfo } from '../runtime/abi'
 import { compileCode, type CodeSources } from './code-sources'
+import { listStartValues, type GetMachineValues } from './machine-values'
 import { carryOver, hasValue, listSettings, type ParamValue, type ParamValuesByName, type ValueParam } from './param-values'
 import type { PatchLibrary, SavedPatch } from './patch-library'
 
@@ -12,8 +13,9 @@ export interface PatchPlayerOptions {
   libraries: readonly PatchLibrary[]
   /** What the patch with this id can use at the moment. */
   getSources: (id: string) => CodeSources
+  getMachineValues: GetMachineValues
   /**
-   * Called when there are other params, or when values changed that `setParam` did not set. No button is
+   * Called when there are other params or instances, or when values changed that `setParam` did not set. No button is
    * held any more then, so that new controls can take the place of the old ones.
    */
   onParams: () => void
@@ -33,6 +35,8 @@ export class PatchPlayer {
   startError: string | null = null
   /** Those of the last version that compiled. */
   params: readonly ParamInfo[] = []
+  /** The machines that some of the params belong to. */
+  instances: readonly MachineInstance[] = []
 
   private engine: PlayingEngine | undefined
   /** Only `open` changes it. Empty before that. */
@@ -97,7 +101,15 @@ export class PatchPlayer {
       return
     }
     // Without an engine there is nothing to keep playing, so the latest names can replace the old ones.
-    if (this.engine && this.latest && isSamePatch(compiled, this.latest)) return
+    if (this.engine && this.latest && isSamePatch(compiled, this.latest)) {
+      // They can still have other names, as when a machine was renamed. Set in `latest` for when that is on its way.
+      if (JSON.stringify(compiled.instances) !== JSON.stringify(this.latest.instances)) {
+        this.latest.instances = compiled.instances
+        this.instances = compiled.instances
+        if (!this.isOpening) this.announceParams()
+      }
+      return
+    }
     this.latest = compiled
 
     const compilation = ++this.compilations
@@ -107,12 +119,16 @@ export class PatchPlayer {
     const { channels, delayNames, tableNames } = compiled
     this.module = { module, channels, delayNames, tableNames }
     this.params = compiled.params
-    this.values = carryOver(this.params, this.values)
+    this.instances = compiled.instances
+    const isNew = ({ name }: ParamInfo) => this.instances.some(({ path }) => name.startsWith(`${path}.`)) && !this.values.has(name)
+    const hasNew = this.params.filter(hasValue).some(isNew)
+    this.values = this.complete(this.values)
     this.announceParams()
     this.play(this.isOpening ? 'silence' : 'previous')
     this.isOpening = false
-    // Otherwise a new default in the code would replace a value that was never set by hand.
-    if (this.isChanged) this.save()
+    // Otherwise a new default in the code would replace a value that was never set by hand, and what is changed in
+    // a machine later would change the patch.
+    if (this.isChanged || hasNew) this.save()
   }
 
   /** The engine could not start the patch that it got last. Compiling the same code again tries again. */
@@ -144,7 +160,7 @@ export class PatchPlayer {
     this.values = new Map(saved.params)
     if (!this.isOpening) {
       // The others are of params that only the new code has, and wait until it is compiled.
-      for (const [name, value] of carryOver(this.params, saved.params)) this.values.set(name, value)
+      for (const [name, value] of this.complete(saved.params)) this.values.set(name, value)
       this.sendParams()
       this.announceParams()
     }
@@ -177,11 +193,16 @@ export class PatchPlayer {
     const { saved } = this
     // The defaults in the code are not what a standard one starts with.
     const isStandard = this.options.libraries.some((library) => library.isStandard(this.id))
-    this.values = carryOver(this.params, isStandard ? saved!.params : new Map())
+    this.values = this.complete(isStandard ? saved!.params : new Map())
     this.sendParams()
     this.announceParams()
     this.isChanged = true
     this.save()
+  }
+
+  /** The values for the params there are. Those of machines that are missing start with what the machine has, and all others with the default. */
+  private complete(values: ParamValuesByName): Map<string, ParamValue> {
+    return carryOver(this.params, new Map([...listStartValues(this.instances, this.options.getMachineValues), ...values]))
   }
 
   private find(): SavedPatch | undefined {
@@ -232,6 +253,7 @@ export class PatchPlayer {
     this.isOpening = false
     this.module = undefined
     this.params = []
+    this.instances = []
     this.announceParams()
     this.engine?.silence()
   }

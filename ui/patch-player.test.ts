@@ -38,6 +38,8 @@ let machines: PatchLibrary
 let libs: PatchLibrary
 let engine: FakeEngine
 let player: PatchPlayer
+/** How often there was a reason to replace the controls. */
+let announcements = 0
 
 beforeEach(() => {
   patches = new PatchLibrary(null)
@@ -47,7 +49,8 @@ beforeEach(() => {
   player = new PatchPlayer({
     libraries: [patches, machines],
     getSources: () => ({ libs: libs.getCode(), machines: machines.getCode() }),
-    onParams() {},
+    getMachineValues: (name, isStandard) => machines.find(name, isStandard)?.params,
+    onParams: () => announcements++,
   })
   player.start(engine)
 })
@@ -112,7 +115,7 @@ describe('a patch', () => {
   })
 
   test('plays once there is an engine', async () => {
-    player = new PatchPlayer({ libraries: [patches], getSources: () => ({ libs: new Map(), machines: new Map() }), onParams() {} })
+    player = new PatchPlayer({ libraries: [patches], getSources: () => ({ libs: new Map(), machines: new Map() }), getMachineValues: () => undefined, onParams() {} })
     await play(gainCode)
     player.start(engine)
     expect(engine.take()).toEqual(['swap [[0,0.5]] or silence'])
@@ -360,7 +363,7 @@ describe('machines', () => {
   test('that come with the app keep no changes, and are reset to their own values', async () => {
     const id = 'standard.Pulse'
     machines = new PatchLibrary(null, machineKind, [{ id, name: 'Pulse', code: pulse, params: new Map([['level', 0.25]]) }])
-    player = new PatchPlayer({ libraries: [patches, machines], getSources: () => ({ libs: new Map(), machines: new Map() }), onParams() {} })
+    player = new PatchPlayer({ libraries: [patches, machines], getSources: () => ({ libs: new Map(), machines: new Map() }), getMachineValues: () => undefined, onParams() {} })
     player.start(engine)
     player.open(id)
     await player.compile()
@@ -370,5 +373,93 @@ describe('machines', () => {
     engine.take()
     player.resetParams()
     expect(engine.take()).toEqual(['set 0 to 0.25'])
+  })
+})
+
+describe('the values of an instance', () => {
+  const kick = 'const decay = createParam(0, 1, 0.3); const steps = createParamTable(2, 0, 1, 0); out[0] = decay + steps.read(0);'
+  const code = "const kick = useMachine('Kick'); const level = createParam(0, 1, 0.5); out[0] = kick() * level;"
+  const drums = "const kick = useMachine('Kick'); out[0] = kick();"
+  const piece = "const drums = useMachine('Drums'); out[0] = drums();"
+  let kickId: string
+
+  beforeEach(() => {
+    kickId = create(machines, 'Kick', kick, [['decay', 0.6], ['steps', [1, 0.5]]])
+  })
+
+  const values = () => Object.fromEntries(player.paramValues)
+  const setDecay = (value: number) => machines.update(kickId, { code: kick, params: new Map([['decay', value]]) })
+  const setParam = (name: string, value: ParamValue) => player.setParam(player.params.find((param) => param.name === name) as ValueParam, value)
+
+  /** Closes the patch and opens it again, as after a reload. */
+  async function reopen(id: string): Promise<void> {
+    player.open('')
+    player.open(id)
+    await player.compile()
+  }
+
+  test('start with those of the machine, and stay when that changes', async () => {
+    const id = await play(code)
+    const start = { 'kick.decay': 0.6, 'kick.steps': [1, 0.5], level: 0.5 }
+    expect(values()).toEqual(start)
+    setDecay(0.9)
+    await player.compile()
+    expect(values()).toEqual(start)
+    await reopen(id)
+    expect(values()).toEqual(start)
+  })
+
+  test('that were saved with the patch before stay', async () => {
+    await play(code, [['kick.decay', 0.3]])
+    expect(values()).toMatchObject({ 'kick.decay': 0.3, 'kick.steps': [1, 0.5] })
+  })
+
+  test('start again when the variable gets another name', async () => {
+    await play(code)
+    setParam('kick.decay', 0.1)
+    player.saveCode(code.replaceAll('kick', 'boom'))
+    await player.compile()
+    expect(values()).toMatchObject({ 'boom.decay': 0.6 })
+    expect(values()).not.toHaveProperty(['kick.decay'])
+  })
+
+  test('start with those of the machine when the code does not set a param any more', async () => {
+    await play(code.replace('kick()', 'kick({ decay: 1 })'))
+    expect(values()).not.toHaveProperty(['kick.decay'])
+    player.saveCode(code)
+    await player.compile()
+    expect(values()).toMatchObject({ 'kick.decay': 0.6 })
+  })
+
+  test('go back to those of the machine with a reset, and the others to the code', async () => {
+    await play(code)
+    setParam('kick.decay', 0.1)
+    setParam('level', 1)
+    setDecay(0.9)
+    player.resetParams()
+    expect(values()).toEqual({ 'kick.decay': 0.9, 'kick.steps': [0, 0], level: 0.5 })
+  })
+
+  test('in another machine come from the outer one, or else from its own', async () => {
+    const outer = create(machines, 'Drums', drums)
+    await play(piece)
+    expect(values()).toMatchObject({ 'drums.kick.decay': 0.6 })
+    machines.update(outer, { code: drums, params: new Map([['kick.decay', 0.2]]) })
+    await play(piece)
+    expect(values()).toEqual({ 'drums.kick.decay': 0.2, 'drums.kick.steps': [1, 0.5] })
+  })
+
+  test('go along with a machine that gets another name', async () => {
+    await play(code)
+    setParam('kick.decay', 0.1)
+    engine.take()
+    machines.rename(kickId, 'Boom')
+    player.saveCode(code.replace("'Kick'", "'Boom'"))
+    announcements = 0
+    await player.compile()
+    expect(engine.take()).toEqual([])
+    expect(announcements).toBe(1)
+    expect(player.instances).toEqual([{ path: 'kick', machine: 'Boom', isStandard: false }])
+    expect(values()).toMatchObject({ 'kick.decay': 0.1 })
   })
 })

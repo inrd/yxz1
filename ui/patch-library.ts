@@ -109,6 +109,11 @@ export class PatchLibrary {
     return this.standard.some((patch) => patch.id === id)
   }
 
+  /** The one with exactly this name, as code uses it, among those of the user or the standard ones. */
+  find(name: string, isStandard: boolean): SavedPatch | undefined {
+    return (isStandard ? this.standard : this.list()).find((patch) => patch.name === name)
+  }
+
   /** The code of each by its name. One that the user had before there was a standard one with the same name counts instead of that. */
   getCode(): Map<string, string> {
     return new Map([...this.standard, ...this.list()].map(({ name, code }) => [name, code]))

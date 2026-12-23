@@ -60,7 +60,17 @@ The page shows a knob and a number field for each [param](language.md#params) th
 
 A number typed into the field applies with Enter or when leaving the field. Outside the range, it becomes the nearest end of it, and between two steps the nearest one.
 
-When the patch is compiled again, a param keeps its value if there was one with the same name before. The value is limited to the new range, and goes to the nearest step. A new default therefore only shows with the Reset button, which sets all params to their defaults, or in a [standard machine](#machines) to the values that it starts with. A param with choices keeps its choice, even if others were added or the order is different. If that name is gone, it goes back to the default.
+When the patch is compiled again, a param keeps its value if there was one with the same name before. The value is limited to the new range, and goes to the nearest step. A new default therefore only shows with the Reset button, which sets all params to their defaults. In a [standard machine](#machines), it sets them to the values that it starts with, and so it does for the [machines in a patch](#params-of-machines). A param with choices keeps its choice, even if others were added or the order is different. If that name is gone, it goes back to the default.
+
+### Params of machines
+
+<!-- search: instance, start values, nested -->
+
+In a patch, a [machine](language.md#machines) starts with the values that are saved with it in the [Machines tab](#machines). From then on, the patch keeps its own values: turning a knob in the machine does not change the patch. Reset takes over what the machine has now.
+
+- If the variable gets another name, it is a new machine for the patch, which starts with the saved values again.
+- The same goes for a single param that is new in the code of the machine, or that the patch does not set any more.
+- For a machine in a machine, the values that are saved with the outer one count. For those that it has none for, it is the values of the inner one.
 
 ### Buttons
 
@@ -177,7 +187,7 @@ While a machine is open, its name has "Machine" in front of it, and it plays by 
 - The name of a machine cannot contain quotes or backslashes, because it stands in quotes in `useMachine`. "Move to machines" leaves them out. A patch, a machine and a lib can have the same name.
 - All patches use the current version of a machine. To keep a version for some patches, duplicate the machine and let them use the copy.
 - Patches and other machines find a machine by its name. After it is renamed, deleted or moved to the patches, `useMachine` with the old name is an error.
-- In a patch, the params of a machine start with the defaults in its code, not with the values that are saved with the machine. The patch saves its own values for them.
+- In a patch, a machine starts with the values that are saved with it here, and the patch then [keeps its own](#params-of-machines).
 
 Below your own machines stand the standard ones, which are the arpeggio, the beat and the pad of the [test source](#test-source) with all of their params. They can be opened like the others, but they are read-only, and start with values that were picked for them. Their params can be changed, but that is not saved, and Reset brings back the picked values. To keep a change, choose Duplicate in the menu, which makes a machine of your own with the same code and the current values.
 

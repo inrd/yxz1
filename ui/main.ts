@@ -182,7 +182,7 @@ async function main(): Promise<void> {
     libraries.some((library) => library.isStandard(id)) ? standardSources : { libs: libs.getCode(), machines: machines.getCode() }
   /** Counts how often the controls of the params were replaced. */
   let paramControlsVersion = 0
-  const player = new PatchPlayer({ libraries: [patches, machines], getSources, onParams: showParams })
+  const player = new PatchPlayer({ libraries: [patches, machines], getSources, getMachineValues: (name, isStandard) => machines.find(name, isStandard)?.params, onParams: showParams })
   const machinePlayer = new MachinePlayer({
     loadSeed: (name) => loadForTab(`machine.${name}`),
     saveSeed: (name, seed) => saveForTab(`machine.${name}`, seed),
