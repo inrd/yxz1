@@ -1,10 +1,13 @@
 import { expect, test } from 'bun:test'
 import { findDiagnostics } from './editor-diagnostics'
-import { initialCode, initialLibCode, newPatchCode } from './initial-code'
+import { initialCode, initialLibCode, initialMachineCode, newPatchCode } from './initial-code'
+
+const machines = new Map([['Machine', initialMachineCode]])
 
 test('finds nothing in the initial code', () => {
   expect(findDiagnostics(initialCode)).toEqual([])
   expect(findDiagnostics(newPatchCode)).toEqual([])
+  expect(findDiagnostics(initialMachineCode)).toEqual([])
   expect(findDiagnostics(initialLibCode, undefined, 'Lib')).toEqual([])
 })
 
@@ -33,15 +36,23 @@ test('tells warnings from errors', () => {
 
 test('checks how a patch uses the libs', () => {
   const code = "const lib = useLib('Lib'); out[0] = lib.lowpass(in[0], 800);"
-  expect(findDiagnostics(code, new Map([['Lib', initialLibCode]]))).toEqual([])
+  expect(findDiagnostics(code, { libs: new Map([['Lib', initialLibCode]]), machines })).toEqual([])
   expect(findDiagnostics(code)).toMatchObject([{ from: 12, severity: 'error', message: 'There is no lib "Lib" in the Libs tab' }])
 })
 
 test('checks a lib together with those that it uses', () => {
   const code = "const { lowpass } = useLib('Lib'); export fn dark(x) => lowpass(x, 300);"
-  const libs = new Map([['Lib', initialLibCode], ['Dark', code]])
-  expect(findDiagnostics(code, libs, 'Dark')).toEqual([])
-  expect(findDiagnostics(code, new Map([['Lib', 'export const a = 1;']]), 'Dark')).toMatchObject([{ from: 8, severity: 'error' }])
+  const sources = { libs: new Map([['Lib', initialLibCode], ['Dark', code]]), machines }
+  expect(findDiagnostics(code, sources, 'Dark')).toEqual([])
+  expect(findDiagnostics(code, { libs: new Map([['Lib', 'export const a = 1;']]), machines }, 'Dark')).toMatchObject([{ from: 8, severity: 'error' }])
   // Itself, by the name that it has now.
-  expect(findDiagnostics(code, libs, 'Lib')).toMatchObject([{ from: 20, message: 'The lib "Lib" cannot be used, because it uses itself' }])
+  expect(findDiagnostics(code, sources, 'Lib')).toMatchObject([{ from: 20, message: 'The lib "Lib" cannot be used, because it uses itself' }])
+})
+
+test('checks how a patch uses the machines', () => {
+  const libs = new Map()
+  expect(findDiagnostics("const pulse = useMachine('Machine'); out[0] = pulse({ pitch: 40 });", { libs, machines })).toEqual([])
+  expect(findDiagnostics("const pulse = useMachine('Pulse'); out[0] = pulse();", { libs, machines })).toMatchObject([
+    { from: 14, severity: 'error', message: 'There is no machine "Pulse" in the Machines tab' },
+  ])
 })

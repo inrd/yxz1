@@ -479,14 +479,21 @@ input[type='checkbox'] {
   white-space: nowrap;
 }
 
-#patch-name.lib::before {
-  content: 'Lib';
+#patch-name:is(.machine, .lib)::before {
   margin-right: 8px;
   padding: 0 4px;
   border: 1px solid;
   border-radius: 3px;
   color: var(--accent);
   font-size: 11px;
+}
+
+#patch-name.machine::before {
+  content: 'Machine';
+}
+
+#patch-name.lib::before {
+  content: 'Lib';
 }
 
 /* Otherwise there is no room for the name next to it, and the line below the code says so too. */
@@ -496,7 +503,7 @@ input[type='checkbox'] {
   }
 }
 
-/* The panel with the patches and libs, and the code next to it. */
+/* The panel with the patches, machines and libs, and the code next to it. */
 
 #patch {
   container-type: inline-size;

@@ -4,7 +4,7 @@ import { bracketMatching, indentOnInput, syntaxHighlighting } from '@codemirror/
 import { linter, lintKeymap } from '@codemirror/lint'
 import { Compartment, EditorState, StateEffect, Transaction, type Extension } from '@codemirror/state'
 import { EditorView, keymap, lineNumbers, tooltips } from '@codemirror/view'
-import type { Libs } from '../compiler/compile'
+import type { CodeSources } from './code-sources'
 import { docIndex } from './doc-data'
 import { docLinks } from './doc-links'
 import { completion } from './editor-completion'
@@ -106,9 +106,9 @@ export interface CodeOptions {
 export interface EditorOptions {
   /** The id of the element that names the editor for assistive technology. */
   labelId: string
-  /** The libs that the open text can use at the moment. */
-  getLibs: () => Libs
-  /** The name of the lib that is open. Null for a patch, which is checked as one. */
+  /** What the open text can use at the moment. */
+  getSources: () => CodeSources
+  /** The name of the lib that is open. Null for a patch or a machine, which are checked alike. */
   getLibName: () => string | null
   /** Called after every change by the user. */
   onChange: () => void
@@ -135,8 +135,9 @@ const checkEffect = StateEffect.define()
 /** Adds an empty code editor to the container. Tab is left alone without a setting for it, so that it still moves the focus. */
 export function createEditor(
   container: HTMLElement,
-  { labelId, getLibs, getLibName, onChange, onCompile, onOpenDocs }: EditorOptions,
+  { labelId, getSources, getLibName, onChange, onCompile, onOpenDocs }: EditorOptions,
 ): Editor {
+  const getLibs = () => getSources().libs
   const compileCommand = () => {
     onCompile()
     return true
@@ -171,7 +172,7 @@ export function createEditor(
     syntaxHighlighting(highlightStyle),
     indentOnInput(),
     bracketMatching(),
-    linter((view) => findDiagnostics(view.state.doc.toString(), getLibs(), getLibName()), {
+    linter((view) => findDiagnostics(view.state.doc.toString(), getSources(), getLibName()), {
       delay: checkDelay,
       needsRefresh: ({ transactions }) => transactions.some(({ effects }) => effects.some((effect) => effect.is(checkEffect))),
     }),

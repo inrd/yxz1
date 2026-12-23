@@ -21,7 +21,7 @@ export type KeyValueStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'
 /** The same in every tab, so that two that start at once create one patch and not two. */
 const firstId = 'first'
 
-/** What sets patches and libs apart, which are saved alike. */
+/** What sets patches, machines and libs apart, which are saved alike. */
 export interface SavedKind {
   noun: string
   plural: string
@@ -41,6 +41,15 @@ export const patchKind: SavedKind = {
   isNameInCode: false,
 }
 
+export const machineKind: SavedKind = {
+  noun: 'machine',
+  plural: 'machines',
+  // `yxz1.machine.` has the numbers of the test source.
+  prefix: 'yxz1.userMachine.',
+  defaultName: 'Machine',
+  isNameInCode: true,
+}
+
 export const libKind: SavedKind = {
   noun: 'lib',
   plural: 'libs',
@@ -50,7 +59,7 @@ export const libKind: SavedKind = {
 }
 
 /**
- * All patches by name, or all libs, which are the same without params. Each has its own key in the
+ * All patches by name, or all machines, or all libs, which are the same without params. Each has its own key in the
  * storage, and only changes to that patch write it, so that tabs do not overwrite each other's
  * patches. `localStorage` is written at once, so nothing is lost if the page closes right after a
  * change.

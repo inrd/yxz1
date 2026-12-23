@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, test } from 'bun:test'
 import type { PatchModule } from '../engine/patch'
 import type { ButtonParam } from '../runtime/abi'
 import type { ParamValue, ValueParam } from './param-values'
-import { libKind, PatchLibrary } from './patch-library'
+import { libKind, machineKind, PatchLibrary } from './patch-library'
 import { PatchPlayer } from './patch-player'
 
 /** Notes what it is told to do. */
@@ -34,17 +34,19 @@ class FakeEngine {
 const gainCode = 'const gain = createParam(0, 1, 0.5); out[0] = in[0] * gain;'
 
 let patches: PatchLibrary
+let machines: PatchLibrary
 let libs: PatchLibrary
 let engine: FakeEngine
 let player: PatchPlayer
 
 beforeEach(() => {
   patches = new PatchLibrary(null)
+  machines = new PatchLibrary(null, machineKind)
   libs = new PatchLibrary(null, libKind)
   engine = new FakeEngine()
   player = new PatchPlayer({
-    patches,
-    getLibs: () => new Map(libs.list().map(({ name, code }) => [name, code])),
+    libraries: [patches, machines],
+    getSources: () => ({ libs: libs.getCode(), machines: machines.getCode() }),
     onParams() {},
   })
   player.start(engine)
@@ -110,7 +112,7 @@ describe('a patch', () => {
   })
 
   test('plays once there is an engine', async () => {
-    player = new PatchPlayer({ patches, getLibs: () => new Map(), onParams() {} })
+    player = new PatchPlayer({ libraries: [patches], getSources: () => ({ libs: new Map(), machines: new Map() }), onParams() {} })
     await play(gainCode)
     player.start(engine)
     expect(engine.take()).toEqual(['swap [[0,0.5]] or silence'])
@@ -306,4 +308,41 @@ test('nothing plays if the patch to open is gone', async () => {
   player.open('gone')
   await player.compile()
   expect(engine.take()).toEqual(['silence'])
+})
+
+describe('machines', () => {
+  const pulse = 'const level = createParam(0, 1, 0.5); out[0] = level;'
+  const user = "const pulse = useMachine('Pulse'); out[0] = pulse();"
+
+  test('play by themselves, and save their values', async () => {
+    const id = create(machines, 'Pulse', pulse, [['level', 0.25]])
+    player.open(id)
+    await player.compile()
+    expect(player.name).toBe('Pulse')
+    expect(engine.take()).toEqual(['swap [[0,0.25]] or silence'])
+    player.setParam(player.params[0] as ValueParam, 0.75)
+    expect(machines.get(id)!.params).toEqual(new Map([['level', 0.75]]))
+    expect(patches.list()).toEqual([])
+  })
+
+  test('change the patch that uses them, also through others', async () => {
+    const id = create(machines, 'Pulse', pulse)
+    create(machines, 'Outer', user)
+    await play("const outer = useMachine('Outer'); out[0] = outer();")
+    expect(engine.take()).toEqual(['swap [[0,0.5]] or silence'])
+    expect(player.params.map(({ name }) => name)).toEqual(['outer.pulse.level'])
+    machines.update(id, { code: pulse.replace('0.5', '0.6'), params: new Map() })
+    await player.compile()
+    expect(engine.take()).toEqual(['swap [[0,0.5]] or previous'])
+  })
+
+  test('are an error in the patch after they are gone, which plays on', async () => {
+    const id = create(machines, 'Pulse', pulse)
+    await play(user)
+    engine.take()
+    machines.rename(id, 'Kick')
+    await player.compile()
+    expect(player.diagnostics).toMatchObject([{ message: 'There is no machine "Pulse" in the Machines tab' }])
+    expect(engine.take()).toEqual([])
+  })
 })

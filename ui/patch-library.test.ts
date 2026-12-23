@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { compile } from '../compiler/compile'
 import type { ParamValue } from './param-values'
-import { libKind, PatchLibrary, type KeyValueStorage } from './patch-library'
+import { libKind, machineKind, PatchLibrary, type KeyValueStorage } from './patch-library'
 
 /** Like `localStorage`, with room for a limited number of characters. */
 class FakeStorage implements KeyValueStorage {
@@ -178,6 +178,16 @@ describe('libs', () => {
     expect(libs.problem).toBeNull()
     expect(new PatchLibrary(storage, libKind).list()).toHaveLength(1)
   })
+})
+
+test('machines leave the numbers of the test source alone', () => {
+  const storage = new FakeStorage()
+  storage.setItem('yxz1.machine.beat', '1234')
+  const machines = new PatchLibrary(storage, machineKind)
+  expect(machines.list()).toEqual([])
+  expect(machines.problem).toBeNull()
+  expect(machines.create('Say "hi"', content('')).name).toBe('Say hi')
+  expect(new PatchLibrary(storage, machineKind).list()).toEqual(machines.list())
 })
 
 describe('standard libs', () => {

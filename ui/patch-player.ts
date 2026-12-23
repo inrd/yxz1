@@ -1,16 +1,17 @@
-import { compile, isSamePatch, type CompiledPatch, type Libs } from '../compiler/compile'
+import { isSamePatch, type CompiledPatch } from '../compiler/compile'
 import type { Diagnostic } from '../compiler/diagnostics'
 import type { Engine } from '../engine/engine'
 import type { PatchModule } from '../engine/patch'
-import { standardLibs } from '../libs'
 import type { ButtonParam, ParamInfo } from '../runtime/abi'
+import { compileCode, type CodeSources } from './code-sources'
 import { carryOver, hasValue, listSettings, type ParamValue, type ParamValuesByName, type ValueParam } from './param-values'
 import type { PatchLibrary, SavedPatch } from './patch-library'
 
 export interface PatchPlayerOptions {
-  patches: PatchLibrary
-  /** The libs that the patch can use at the moment. */
-  getLibs: () => Libs
+  /** Where to look for a patch by its id, which no two of them share. */
+  libraries: readonly PatchLibrary[]
+  /** What the patch with this id can use at the moment. */
+  getSources: (id: string) => CodeSources
   /**
    * Called when there are other params, or when values changed that `setParam` did not set. No button is
    * held any more then, so that new controls can take the place of the old ones.
@@ -21,8 +22,8 @@ export interface PatchPlayerOptions {
 type PlayingEngine = Pick<Engine, 'swap' | 'silence' | 'setParam' | 'setButton'>
 
 /**
- * The patch that plays, with the values of its params. It is the one in the editor, or while a lib
- * is there, the last one that was. It always compiles the code that the library has.
+ * The patch or the machine that plays, with the values of its params. It is the one in the editor, or
+ * while a lib is there, the last one that was. It always compiles the code that the library has.
  */
 export class PatchPlayer {
   /** What the last compilation had to say about the code. */
@@ -34,7 +35,8 @@ export class PatchPlayer {
   params: readonly ParamInfo[] = []
 
   private engine: PlayingEngine | undefined
-  private id = ''
+  /** Only `open` changes it. Empty before that. */
+  id = ''
   /** The patch as it was last seen in the library. */
   private saved: SavedPatch | undefined
   /** The last result without errors, which may still be on its way to `module`. */
@@ -87,7 +89,7 @@ export class PatchPlayer {
   async compile(): Promise<void> {
     if (!this.saved) return
     this.source = this.saved.code
-    const { patch: compiled, diagnostics } = compile(this.source, this.options.getLibs(), { standardLibs })
+    const { patch: compiled, diagnostics } = compileCode(this.source, this.options.getSources(this.id))
     this.diagnostics = diagnostics
     this.startError = null
     if (!compiled) {
@@ -125,7 +127,7 @@ export class PatchPlayer {
    */
   follow(): 'now' | 'later' | null {
     const before = this.saved
-    const saved = this.options.patches.get(this.id)
+    const saved = this.find()
     if (!before) {
       if (!saved) return null
       this.load()
@@ -179,9 +181,13 @@ export class PatchPlayer {
     this.save()
   }
 
+  private find(): SavedPatch | undefined {
+    return this.options.libraries.map((library) => library.get(this.id)).find((patch) => patch !== undefined)
+  }
+
   private save(code = this.saved!.code): void {
-    this.options.patches.update(this.id, { code, params: this.values })
-    this.saved = this.options.patches.get(this.id)
+    for (const library of this.options.libraries) library.update(this.id, { code, params: this.values })
+    this.saved = this.find()
   }
 
   /** If the patch cannot start, its previous version goes on. There is none if it was just opened. */
@@ -206,7 +212,7 @@ export class PatchPlayer {
 
   /** Starts over with what the library has. If the patch is not there, nothing plays. */
   private load(): void {
-    this.saved = this.options.patches.get(this.id)
+    this.saved = this.find()
     this.values = new Map(this.saved?.params)
     this.isOpening = true
     this.isChanged = false

@@ -64,6 +64,7 @@
           <section id="patches" aria-label="Patches" hidden>
             <div id="patches-tabs" role="tablist" aria-label="Saved code">
               <button id="patch-tab" role="tab" aria-controls="patch-page">Patches</button>
+              <button id="machine-tab" role="tab" aria-controls="machine-page">Machines</button>
               <button id="lib-tab" role="tab" aria-controls="lib-page">Libs</button>
             </div>
             <div id="patch-page" class="patch-page" role="tabpanel" aria-labelledby="patch-tab">
@@ -71,10 +72,24 @@
                 <button class="new-patch">New</button>
                 <button id="import-patches">Import</button>
                 <input id="import-files" type="file" accept=".txt,.json" multiple hidden />
-                <button id="export-all" title="Export all patches and libs into one file">Export all</button>
+                <button id="export-all" title="Export all patches and libs into one file. Machines are not in it yet.">Export all</button>
               </div>
               <div class="patch-lists">
                 <ul class="patch-list"></ul>
+              </div>
+              <div class="undo-notice panel-notice">
+                <p role="status"></p>
+                <button>Undo</button>
+              </div>
+              <div class="patch-message panel-notice"><p role="status"></p></div>
+            </div>
+            <div id="machine-page" class="patch-page" role="tabpanel" aria-labelledby="machine-tab" hidden>
+              <div class="patch-tools">
+                <button class="new-patch">New</button>
+              </div>
+              <div class="patch-lists">
+                <ul class="patch-list" aria-label="Your machines"></ul>
+                <p class="empty">A machine is a whole patch that other patches can use as a part.</p>
               </div>
               <div class="undo-notice panel-notice">
                 <p role="status"></p>
@@ -106,6 +121,11 @@
           <button role="menuitem" data-action="duplicate">Duplicate</button>
           <button role="menuitem" data-action="export">Export</button>
           <button role="menuitem" data-action="copy-link">Copy link</button>
+          <button role="menuitem" data-action="delete">Delete</button>
+        </div>
+        <div id="machine-menu" class="patch-menu" role="menu" aria-label="Actions" popover>
+          <button role="menuitem" data-action="rename" autofocus>Rename</button>
+          <button role="menuitem" data-action="duplicate">Duplicate</button>
           <button role="menuitem" data-action="delete">Delete</button>
         </div>
         <div id="lib-menu" class="patch-menu" role="menu" aria-label="Actions" popover>

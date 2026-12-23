@@ -1,6 +1,7 @@
 import type { Libs } from '../compiler/compile'
-import { initialLibCode, newPatchCode } from './initial-code'
+import { initialLibCode, initialMachineCode, newPatchCode } from './initial-code'
 import { inlineLibs } from './inline-libs'
+import { findMachineUses } from './lib-uses'
 import { exportAll, exportPatch, importFile, type PatchFile } from './patch-files'
 import { addImport, describeImport, describeSkipped, type Added } from './patch-import'
 import type { PatchContent, PatchLibrary, SavedPatch } from './patch-library'
@@ -11,19 +12,20 @@ import { setUpTabs, type Page } from './tabs'
 
 export interface PatchPanelOptions {
   patches: PatchLibrary
+  machines: PatchLibrary
   libs: PatchLibrary
-  /** The id of the patch or lib in the editor. */
+  /** The id of what is in the editor. */
   getCurrentId: () => string
   /** The test source, for a link to a patch. */
   getSource: () => LinkSource
   /** In bpm, for a link too. */
   getTempo: () => number
-  /** Called to put a patch or a lib into the editor. */
+  /** Called to put a patch, a machine or a lib into the editor. */
   onOpen: (library: PatchLibrary, id: string) => void
   /** Called after every other change to a library. */
   onChange: (library: PatchLibrary) => void
-  /** Called after the lib in the editor was deleted, if no other is left. */
-  onLastLibDeleted: () => void
+  /** Called after the machine or the lib in the editor was deleted, if no other is left. */
+  onLastDeleted: () => void
 }
 
 /** A tab of the panel. */
@@ -33,7 +35,7 @@ interface PatchPage extends Page {
 }
 
 export interface PatchPanel {
-  /** Shows the current state of both libraries. */
+  /** Shows the current state of all libraries. */
   update: () => void
   /** Switches to the tab with what is in the editor. */
   showCurrent: () => void
@@ -41,10 +43,10 @@ export interface PatchPanel {
   openNew: (name: string, code: string) => void
 }
 
-/** Makes the panel with the lists of patches and libs work. */
+/** Makes the panel with the lists of patches, machines and libs work. */
 export function setUpPatchPanel(
   module: HTMLElement,
-  { patches, libs, getCurrentId, getSource, getTempo, onOpen, onChange, onLastLibDeleted }: PatchPanelOptions,
+  { patches, machines, libs, getCurrentId, getSource, getTempo, onOpen, onChange, onLastDeleted }: PatchPanelOptions,
 ): PatchPanel {
   const toggle = module.querySelector<HTMLButtonElement>('#patches-toggle')!
   const panel = module.querySelector<HTMLElement>('#patches')!
@@ -56,12 +58,13 @@ export function setUpPatchPanel(
     onExport: exportWithLibs,
     onCopyLink: (patch) => void copyLink(patch),
   })
+  const machinePage = createPage(machines, 'machine', { initialCode: initialMachineCode, onEmpty: onLastDeleted })
   const libPage = createPage(libs, 'lib', {
     initialCode: initialLibCode,
     standardMenu: module.querySelector<HTMLElement>('#standard-lib-menu')!,
-    onEmpty: onLastLibDeleted,
+    onEmpty: onLastDeleted,
   })
-  const pages = [patchPage, libPage]
+  const pages = [patchPage, machinePage, libPage]
   const select = setUpTabs(panel.querySelector<HTMLElement>('#patches-tabs')!, pages)
 
   function createPage(
@@ -85,10 +88,19 @@ export function setUpPatchPanel(
   /** The standard libs are everywhere, so only the user's own have to go along with a patch. */
   const addLibs = ({ code }: PatchContent) => inlineLibs(code, getCodeByName(libs.list()), getCodeByName(libs.standard))
 
+  /** Whether a patch uses machines of the user. A file or a link does not have them yet. */
+  function usesOwnMachines({ code }: PatchContent): boolean {
+    const ownNames = machines.list().map(({ name }) => name)
+    return findMachineUses(code).some(({ name }) => ownNames.includes(name))
+  }
+
   function exportWithLibs(patch: SavedPatch): void {
     const { code, problem } = addLibs(patch)
     downloadFile(exportPatch({ ...patch, code }), 'text/plain')
-    if (problem) patchPage.list.showMessage(`Exported without the libs, because ${problem}`)
+    const sentences: string[] = []
+    if (problem) sentences.push(`Exported without the libs, because ${problem}`)
+    if (usesOwnMachines(patch)) sentences.push('The file does not contain the machines that the patch uses')
+    if (sentences.length > 0) patchPage.list.showMessage(sentences.join('. '))
   }
 
   async function copyLink(patch: SavedPatch): Promise<void> {
@@ -104,6 +116,7 @@ export function setUpPatchPanel(
     }
     const sentences = [`Copied a link to "${patch.name}"`]
     if (problem) sentences.push(`It is without the libs, because ${problem}`)
+    if (usesOwnMachines(patch)) sentences.push('It does not contain the machines that the patch uses')
     if (source.name === fileSource) sentences.push('The audio file is not part of it')
     if (lengthCheck) sentences.push(lengthCheck.problem)
     patchPage.list.showMessage(sentences.join('. '))
@@ -171,7 +184,10 @@ export function setUpPatchPanel(
     importInput.value = ''
     if (files.length > 0) importFiles(files).catch((error) => patchPage.list.showMessage(String(error)))
   })
-  exportAllButton.addEventListener('click', () => downloadFile(exportAll(patches.list(), libs.list(), new Date()), 'application/json'))
+  exportAllButton.addEventListener('click', () => {
+    downloadFile(exportAll(patches.list(), libs.list(), new Date()), 'application/json')
+    if (machines.list().length > 0) patchPage.list.showMessage('Exported all patches and libs. Machines are not in the file yet')
+  })
 
   panel.addEventListener('keydown', ({ key }) => {
     if (key === 'Escape') closeOverlay()

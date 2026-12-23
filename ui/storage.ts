@@ -1,9 +1,10 @@
 /**
- * What the browser remembers between visits, apart from the patches and libs. `code` is from before
- * there were several patches, and only read. `currentLib` is empty while a patch is open. `machine.` and
- * its name is for the number that the result of a machine is generated from. `tempo` is in bpm.
+ * What the browser remembers between visits, apart from the patches, machines and libs. `code` is from before
+ * there were several patches, and only read. `currentMachine` is empty while a patch plays, and
+ * `currentLib` while no lib is open. `machine.` and the name of a test source is for the number that its result
+ * is generated from. `tempo` is in bpm.
  */
-type Key = 'code' | 'compileWhileTyping' | 'wrapLines' | 'textSize' | 'closeBrackets' | 'indentWithTab' | 'currentPatch' | 'currentLib' | 'tempo' | `open.${string}` | `machine.${string}`
+type Key = 'code' | 'compileWhileTyping' | 'wrapLines' | 'textSize' | 'closeBrackets' | 'indentWithTab' | 'currentPatch' | 'currentMachine' | 'currentLib' | 'tempo' | `open.${string}` | `machine.${string}`
 
 const prefix = 'yxz1.'
 

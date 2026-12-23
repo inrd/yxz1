@@ -19,7 +19,7 @@ export interface Messages {
   severity: Diagnostic['severity'] | null
 }
 
-/** What is shown below the code of a patch: errors and warnings, after a summary if there are no errors. */
+/** What is shown below the code of a patch or a machine: errors and warnings, after a summary if there are no errors. */
 export function describePatch({ source, diagnostics, startError }: CheckedPatch): Messages {
   if (startError !== null) return { text: `Error: ${startError}`, severity: 'error' }
   return describe({ source, diagnostics }, 'Compiled')
@@ -33,7 +33,7 @@ export function describeLib(lib: CheckedCode, patch: CheckedPatch, isReadOnly = 
     startError === null
       ? listDiagnostics({ ...patch, diagnostics: patch.diagnostics.filter(({ severity }) => severity === 'error') }, `"${name}", `)
       : [`Error in "${name}": ${startError}`]
-  const summary = `No errors in the lib, but the patch "${name}" does not work with it:`
+  const summary = `No errors in the lib, but "${name}" does not work with it:`
   return { text: [summary, ...errors, ...listDiagnostics(lib)].join('\n'), severity: 'error' }
 }
 

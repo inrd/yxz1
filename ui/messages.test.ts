@@ -41,7 +41,7 @@ test('the errors of a lib hide those that they cause in the patch', () => {
 test('the errors of the patch name it', () => {
   const lib = 'export const other = 1;'
   const [summary, ...errors] = describeLib(checkLib(lib), checkPatch(user, lib)).text.split('\n')
-  expect(summary).toBe('No errors in the lib, but the patch "Bass" does not work with it:')
+  expect(summary).toBe('No errors in the lib, but "Bass" does not work with it:')
   expect(errors).toHaveLength(1)
   expect(errors[0]).toStartWith('Error in "Bass", line 1, column 9: ')
   const patch = { ...checkPatch(user, goodLib), startError: 'Too long' }

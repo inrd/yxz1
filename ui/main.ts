@@ -2,8 +2,8 @@ import { diagnoseLib } from '../compiler/compile'
 import { Engine } from '../engine/engine'
 import type { OutputStatus } from '../engine/guard'
 import type { TestSourceSettings } from '../engine/test-source'
-import { standardLibs } from '../libs'
 import { isMachine, pickMachine } from '../machines'
+import { standardSources, type CodeSources } from './code-sources'
 import { setUpDocPanel } from './doc-panel'
 import { DropoutDetector } from './dropouts'
 import { createEditor } from './editor'
@@ -30,7 +30,7 @@ import { createOscilloscope } from './oscilloscope'
 import { setUpNotice } from './notice'
 import { showParamControls } from './param-controls'
 import { hasValue } from './param-values'
-import { libKind, PatchLibrary } from './patch-library'
+import { libKind, machineKind, PatchLibrary } from './patch-library'
 import { fileSource, isSameContent, parsePatchLink, type LinkSource } from './patch-link'
 import { setUpPatchPanel } from './patch-panel'
 import { PatchPlayer } from './patch-player'
@@ -170,18 +170,22 @@ async function main(): Promise<void> {
     { tab: oscilloscopeTab, content: oscilloscopePlot },
   ])
   const patches = new PatchLibrary(getStorage())
+  const machines = new PatchLibrary(getStorage(), machineKind)
   const libs = new PatchLibrary(
     getStorage(),
     libKind,
-    Array.from(standardLibs, ([name, code]) => ({ id: `standard.${name}`, name, code, params: new Map() })),
+    Array.from(standardSources.libs, ([name, code]) => ({ id: `standard.${name}`, name, code, params: new Map() })),
   )
-  /** Has the patch or the lib in the editor. While that is a lib, the patch from before goes on in the player. */
+  const libraries = [patches, machines, libs]
+  /** Has what is in the editor. While that is a lib, the patch or the machine from before goes on in the player. */
   let currentLibrary = patches
   let currentId = ''
-  const getLibs = () => libs.getCode()
+  /** What the code of this patch, machine or lib can use. */
+  const getSources = (id: string): CodeSources =>
+    libraries.some((library) => library.isStandard(id)) ? standardSources : { libs: libs.getCode(), machines: machines.getCode() }
   /** Counts how often the controls of the params were replaced. */
   let paramControlsVersion = 0
-  const player = new PatchPlayer({ patches, getLibs, onParams: showParams })
+  const player = new PatchPlayer({ libraries: [patches, machines], getSources, onParams: showParams })
   const machinePlayer = new MachinePlayer({
     loadSeed: (name) => loadForTab(`machine.${name}`),
     saveSeed: (name, seed) => saveForTab(`machine.${name}`, seed),
@@ -191,23 +195,22 @@ async function main(): Promise<void> {
   const fileMessage = setUpNotice(fileNotice)
   const patchPanel = setUpPatchPanel(patchModule, {
     patches,
+    machines,
     libs,
     getCurrentId: () => currentId,
     getSource,
     getTempo: () => tempoSlider.valueAsNumber,
     onOpen: open,
     onChange(library) {
-      if (library === libs) followLibs()
-      else followPatch()
+      if (library !== patches) followSources()
+      if (library !== libs) followPatch()
       showPatches()
     },
-    onLastLibDeleted: openSomePatch,
+    onLastDeleted: openLastPlayed,
   })
-  /** Those that the code in the editor can use. */
-  const getEditorLibs = () => (currentLibrary.isStandard(currentId) ? standardLibs : getLibs())
   const editor = createEditor(codeContainer, {
     labelId: 'patch-name',
-    getLibs: getEditorLibs,
+    getSources: () => getSources(currentId),
     getLibName: () => (currentLibrary === libs ? (libs.get(currentId)?.name ?? '') : null),
     onChange: handleCodeChange,
     onCompile: () => compileCode().catch(showError),
@@ -236,7 +239,8 @@ async function main(): Promise<void> {
     const name = currentLibrary.get(currentId)?.name ?? ''
     patchName.textContent = name
     patchName.title = name
-    // A patch can have the same name as a lib.
+    // A patch can have the same name as a machine or a lib.
+    patchName.classList.toggle('machine', currentLibrary === machines)
     patchName.classList.toggle('lib', currentLibrary === libs)
     patchName.classList.toggle('read-only', currentLibrary.isStandard(currentId))
     // Otherwise the patch that plays is not in sight.
@@ -247,8 +251,8 @@ async function main(): Promise<void> {
   }
 
   function showStorageStatus(): void {
-    const problems = [patches, libs].flatMap((library) => {
-      // Deleting from one can make room for the other.
+    const problems = libraries.flatMap((library) => {
+      // Deleting from one can make room for the others.
       library.save()
       return library.problem?.split('\n') ?? []
     })
@@ -257,8 +261,8 @@ async function main(): Promise<void> {
   }
 
   /**
-   * Puts a patch into the editor and plays it, with the values that its params had. Resolves when it
-   * has compiled. A lib only goes into the editor, and the patch from before plays on.
+   * Puts a patch or a machine into the editor and plays it, with the values that its params had. Resolves
+   * when it has compiled. A lib only goes into the editor, and what played before plays on.
    */
   async function open(library: PatchLibrary, id: string): Promise<void> {
     const { code } = library.get(id)!
@@ -266,7 +270,8 @@ async function main(): Promise<void> {
     currentLibrary = library
     currentId = id
     showLinkStatus('')
-    if (!isLib) saveForTab('currentPatch', id)
+    if (library === patches) saveForTab('currentPatch', id)
+    if (!isLib) saveForTab('currentMachine', library === machines ? id : '')
     saveForTab('currentLib', isLib ? id : '')
     if (!isLib) player.open(id)
     editor.open(id, code, { isReadOnly: library.isStandard(id) })
@@ -278,15 +283,17 @@ async function main(): Promise<void> {
     compileLater()
   }
 
-  /** Opens a lib when the page starts, and plays the last patch of this tab. */
+  /** Opens a lib when the page starts, and plays the last patch or machine of this tab. */
   function startWithLib(id: string): Promise<void> {
-    player.open(loadForTab('currentPatch') ?? '')
+    player.open(loadForTab('currentMachine') || (loadForTab('currentPatch') ?? ''))
     open(libs, id)
     return compileCode().catch(showError)
   }
 
-  /** Opens the patch that this tab or the last one had open, or any other. */
-  function openSomePatch(): Promise<void> {
+  /** Opens the machine or the patch that this tab or the last one played last, or any other patch. */
+  function openLastPlayed(): Promise<void> {
+    const machine = machines.get(loadForTab('currentMachine'))
+    if (machine) return open(machines, machine.id)
     patches.ensurePatch(initialCode, load('code'))
     return open(patches, (patches.get(loadForTab('currentPatch')) ?? patches.list()[0]!).id)
   }
@@ -332,20 +339,20 @@ async function main(): Promise<void> {
     dspButton.classList.remove('awaited')
   }
 
-  /** Takes over what another tab saved. If both have the same patch or lib open, both show the last change. */
+  /** Takes over what another tab saved. If both have the same open, both show the last change. */
   function followStorage(key: string | null): void {
     const before = currentLibrary.get(currentId)!
     patches.refresh(key)
-    const haveLibsChanged = libs.refresh(key)
+    const haveSourcesChanged = [machines, libs].map((library) => library.refresh(key)).includes(true)
     const current = currentLibrary.get(currentId)
     if (current && current !== before && current.code !== editor.code) editor.follow(current.code)
     // If it was in the editor and is gone, another one takes its place.
+    if (haveSourcesChanged) followSources()
     if (current || currentLibrary === libs) followPatch()
-    if (haveLibsChanged) followLibs()
     if (current) return showPatches()
     const neighbor = currentLibrary.findNeighbor(before)
     if (neighbor) open(currentLibrary, neighbor.id)
-    else openSomePatch()
+    else openLastPlayed()
   }
 
   /** The patch that plays may have changed in the library, or be gone or back. */
@@ -358,8 +365,8 @@ async function main(): Promise<void> {
     else showMessages()
   }
 
-  /** Libs changed, and the patch that plays may use them. */
-  function followLibs(): void {
+  /** Machines or libs changed, and what plays may use them. */
+  function followSources(): void {
     editor.checkAgain()
     compileLater()
   }
@@ -408,10 +415,10 @@ async function main(): Promise<void> {
   }
 
   function checkLib(): void {
-    libCheck = { source: editor.code, diagnostics: diagnoseLib(editor.code, { name: libs.get(currentId)?.name, libs: getEditorLibs(), standardLibs }) }
+    libCheck = { source: editor.code, diagnostics: diagnoseLib(editor.code, { name: libs.get(currentId)?.name, libs: getSources(currentId).libs, standardLibs: standardSources.libs }) }
   }
 
-  /** Compiles and plays the patch in the editor, or checks the lib there and plays the last patch with it. */
+  /** Compiles and plays what is in the editor, or checks the lib there and plays what played before with it. */
   async function compileCode(): Promise<void> {
     clearTimeout(compileTimer)
     if (currentLibrary === libs) checkLib()
@@ -702,7 +709,7 @@ async function main(): Promise<void> {
     if (persisted) followStorage(null)
   })
   window.addEventListener('beforeunload', (event) => {
-    if (patches.hasUnsaved || libs.hasUnsaved) event.preventDefault()
+    if (libraries.some(({ hasUnsaved }) => hasUnsaved)) event.preventDefault()
   })
   // For a link that is followed while the page is open. The docs take care of theirs.
   window.addEventListener('hashchange', () => openLink().catch(showError))
@@ -711,7 +718,7 @@ async function main(): Promise<void> {
   if (!(await openLink())) {
     const status = linkStatus.textContent
     const lib = libs.get(loadForTab('currentLib'))
-    await (lib ? startWithLib(lib.id) : openSomePatch())
+    await (lib ? startWithLib(lib.id) : openLastPlayed())
     // Opening another patch hides why the link does not work.
     if (status) showLinkStatus(status, true)
   }

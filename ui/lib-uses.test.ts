@@ -1,11 +1,15 @@
 import { expect, test } from 'bun:test'
-import { findLibUses, renameLibUses, sortByUse } from './lib-uses'
+import { findLibUses, findMachineUses, renameLibUses, sortByUse } from './lib-uses'
 
 const newNames = new Map([
   ['A', 'A 2'],
   ['A 2', 'A 3'],
   ['Long name', 'B'],
 ])
+
+test('finds the names of the machines', () => {
+  expect(findMachineUses("const a = useMachine('A'); const b = useLib('B'); const c = x.useMachine('C');").map(({ name }) => name)).toEqual(['A'])
+})
 
 test('finds the names of the libs and where they stand', () => {
   const code = `const a = useLib('A');\nconst b = useLib("Long name");`

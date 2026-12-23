@@ -3,7 +3,7 @@ import { setUpNotice } from './notice'
 import type { PatchLibrary, SavedPatch } from './patch-library'
 
 export interface PatchListOptions {
-  /** Has the patches, or the libs. All that follows is the same for both. */
+  /** Has the patches, the machines or the libs. All that follows is the same for each. */
   library: PatchLibrary
   /** The code of a new one. */
   initialCode: string

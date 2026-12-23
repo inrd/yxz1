@@ -1,19 +1,28 @@
 import type { Span } from '../compiler/diagnostics'
 import { tokenize } from '../compiler/lexer'
 
-export interface LibUse {
-  /** The name of the lib. */
+export interface SourceUse {
+  /** The name of the lib or the machine. */
   name: string
   /** Where that stands in the code, without the quotes. */
   span: Span
 }
 
 /** Finds each `useLib('Name')` in the code of a patch or a lib, even if the rest of it has errors. */
-export function findLibUses(code: string): LibUse[] {
+export function findLibUses(code: string): SourceUse[] {
+  return findUses(code, 'useLib')
+}
+
+/** The same for each `useMachine('Name')`. */
+export function findMachineUses(code: string): SourceUse[] {
+  return findUses(code, 'useMachine')
+}
+
+function findUses(code: string, creator: string): SourceUse[] {
   const tokens = tokenize(code, [])
   return tokens.flatMap(({ kind, text, span }, i) => {
     const [dot, callee, opening] = [tokens[i - 3], tokens[i - 2], tokens[i - 1]]
-    if (kind !== 'symbol' || opening?.text !== '(' || callee?.text !== 'useLib' || dot?.text === '.') return []
+    if (kind !== 'symbol' || opening?.text !== '(' || callee?.text !== creator || dot?.text === '.') return []
     return [{ name: text.slice(1, -1), span: { start: span.start + 1, end: span.end - 1 } }]
   })
 }
