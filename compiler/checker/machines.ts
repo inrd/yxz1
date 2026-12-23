@@ -5,6 +5,7 @@ import type { ChannelChecker } from './channels'
 import type { CodeChecker, Place } from './context'
 import { findDeclaredNames } from './declarations'
 import { createFailureTracker } from './failures'
+import { maxDepth } from './functions'
 import type { GrowthChecker } from './growth'
 import type { LibChecker, ParsedSource } from './libs'
 import { describeMembers } from './messages'
@@ -23,12 +24,16 @@ import { isComplete, type Machine, type Scope, type Value } from './values'
  */
 export type FindMachine = (name: string) => ParsedSource | null
 
+/** How much of the stack each machine takes that another one uses, in nested expressions, see `maxDepth`. */
+const machineDepth = 10
+
 export type MachineChecker = ReturnType<typeof createMachineChecker>
 
 /**
  * Creates what checks `useMachine`, and inserts the code of a machine where it is called. That code is checked like
- * a patch, with names, memory, params, inputs and outputs of its own. What it is given counts as something that can
- * change with every sample, even if it is constant, so that a machine that compiles by itself also does here.
+ * a patch, which can use other machines in turn, with names, memory, params, inputs and outputs of its own. What it
+ * is given counts as something that can change with every sample, even if it is constant, so that a machine that
+ * compiles by itself also does here.
  */
 export function createMachineChecker(
   current: Place,
@@ -42,13 +47,20 @@ export function createMachineChecker(
   { checkValue, checkSourceStatement }: CodeChecker,
 ) {
   const { report, reportMismatch } = reporter
-  const { createFailure, reportFailure } = createFailureTracker('machine', reporter)
+  const { createFailure, createCircle, reportFailure } = createFailureTracker('machine', reporter)
+  /** The names of the machines whose code is being checked, each used by the one before. */
+  const openMachines: string[] = []
 
   /** The value of a declaration with `useMachine`. Null if there was an error. */
   function checkMachineUse(name: string, { args, span }: Call): Machine | null {
     const [title] = args
     if (args.length !== 1 || title?.kind !== 'symbol') {
       report(`"useMachine" takes the name of a machine in quotes, as in "${machineExample}"`, span)
+      return null
+    }
+    const start = openMachines.indexOf(title.name)
+    if (start >= 0) {
+      reportFailure(createCircle(title.name, openMachines.slice(start)), span)
       return null
     }
     const parsed = findMachine(title.name)
@@ -72,7 +84,7 @@ export function createMachineChecker(
     const options = last?.kind === 'object' ? last : null
     const inputs = values.length === (options ? 1 : 0) ? [] : checkInputs(values[0]!, args[0]!)
     if (!inputs) return null
-    if (isTooLarge()) {
+    if (isTooLarge() || current.depth > maxDepth) {
       reportMachineGrowth(span)
       return null
     }
@@ -122,7 +134,11 @@ export function createMachineChecker(
   function insertMachine({ name, title, parsed, span: useSpan }: Machine, inputs: IrExpression[], settings: Settings, { args, span }: AnyCall): IrExpression[] | null {
     const { path } = settings
     const { source, program, diagnostics } = parsed
+    openMachines.push(title)
+    current.depth += machineDepth
     const channels = program && checkMachine(name, parsed, program, inputs, settings)
+    current.depth -= machineDepth
+    openMachines.pop()
     const error = diagnostics.find(({ severity }) => severity === 'error')
     if (error) reportFailure(createFailure(title, source, error), useSpan)
     // An output that depends on a wrong setting is missing, so that comes first.

@@ -246,6 +246,56 @@ describe('params that the call sets', () => {
   })
 })
 
+describe('machines that use others', () => {
+  const kit = {
+    Kick: 'const decay = createParam(1, 9, 2); const play = createButton(); const z = createZbuf(); z.write(z.read() + decay * play); out[0] = z.read();',
+    Drums: "const kick = useMachine('Kick'); const other = useMachine('Kick'); const level = createParam(0, 9, 1); out[0] = kick({ play: 1 }) * level; out[1] = other({ play: 1, decay: 3 });",
+  }
+
+  test('have knobs with the names of all instances around them', () => {
+    const source = "const drums = useMachine('Drums'); const kick = useMachine('Kick'); const y = drums({ level: 2 }); out[0] = y[0]; out[1] = y[1]; out[2] = kick({});"
+    expect(getNames(source, kit)).toEqual(['drums.kick.decay', 'kick.decay', 'kick.play'])
+    expect(play(source, kit).map((output) => output.slice(0, 3))).toEqual([[0, 4, 8], [0, 3, 6], [0, 0, 0]])
+    expect(check("const drums = useMachine('Drums'); out[0] = drums({ kick: 1 })[0];", kit)[0]).toEndWith('"drums" has no param "kick". It has "level"')
+  })
+
+  test('have other noise in each', () => {
+    const outputs = play("const a = useMachine('Two'); const b = useMachine('Two'); const x = a(); const y = b(); out[0] = x[0]; out[1] = x[1]; out[2] = y[0]; out[3] = y[1];", {
+      Two: "const l = useMachine('Hiss'); const r = useMachine('Hiss'); out[0] = l(); out[1] = r();",
+    })
+    expect(new Set(outputs.map(([first]) => first)).size).toBe(4)
+  })
+
+  test('keep the channels of each apart, also in branches', () => {
+    const inner = 'if (in[0] > 0) out[0] = in[0]; else out[1] = in[1];'
+    const outer = "const m = useMachine('Inner'); if (in[1] > 0) { out[1] = 1; const y = m([in[1], in[0]]); out[0] = y[0] - y[1]; } else out[2] = in[0];"
+    const own = 'if (in[1] > 0) { out[1] = 1; out[0] = in[1]; } else out[2] = in[0];'
+    expect(play("const m = useMachine('Outer'); const y = m([in[0], in[1]]); out[0] = y[0]; out[1] = y[1]; out[2] = y[2];", { Inner: inner, Outer: outer })).toEqual(playAlone(own))
+  })
+
+  test('report an error with the way there', () => {
+    const all = { A: "const b = useMachine('B');\nout[0] = b();", B: "\nconst c = useMachine('C'); out[0] = c();", C: '\n\nout[0] = x;', D: "\nconst g = useMachine('Gone');" }
+    const checkUse = (name: string) => check(`const m = useMachine('${name}'); out[0] = m();`, all)
+    expect(checkUse('A')).toEqual([`error 1:11 [useMachine('A')] The machine "A" uses "B", which uses "C", which has an error in line 3: Unknown name "x"`])
+    expect(checkUse('D')).toEqual([`error 1:11 [useMachine('D')] The machine "D" has an error in line 2: There is no machine "Gone" in the Machines tab`])
+  })
+
+  test('cannot use each other in a circle', () => {
+    const uses = (name: string) => `const m = useMachine('${name}'); out[0] = m();`
+    const all = { A: uses('B'), B: uses('A'), Self: uses('Self'), Outside: uses('A') }
+    const checkUse = (name: string) => check(uses(name), all).map((message) => message.replace(/^.*?\] /, ''))
+    const circle = 'cannot be used, because machines cannot use each other in a circle: "A" uses "B", and "B" uses "A"'
+    expect(checkUse('A')).toEqual([`The machine "A" ${circle}`])
+    expect(checkUse('Outside')).toEqual([`The machine "Outside" uses "A", which ${circle}`])
+    expect(checkUse('Self')).toEqual(['The machine "Self" cannot be used, because it uses itself'])
+  })
+
+  test('cannot make the patch too large', () => {
+    const twice = Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`T${i}`, `const a = useMachine('T${i + 1}'); const b = useMachine('T${i + 1}'); out[0] = a() + b();`]))
+    expect(check("const m = useMachine('T0'); out[0] = m();", { ...twice, T30: 'out[0] = 1;' })).toEqual([expect.stringContaining('The patch gets too large with this machine')])
+  })
+})
+
 const start = "const m = useMachine('Count');"
 
 test.each([

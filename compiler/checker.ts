@@ -235,7 +235,7 @@ function createChecker(program: Program, diagnostics: Diagnostic[], { findLib = 
   function checkUse(name: string, value: Expression): Value | null {
     if (value.kind === 'call' && isOutsideBlocks()) {
       if (value.name === 'useLib') return checkLibUse(value)
-      if (value.name === 'useMachine' && current.source.kind === 'patch') return checkMachineUse(name, value)
+      if (value.name === 'useMachine' && current.source.kind !== 'lib') return checkMachineUse(name, value)
     }
     return checkValue(value)
   }

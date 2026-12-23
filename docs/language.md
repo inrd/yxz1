@@ -1570,7 +1570,7 @@ out[0] = wet[0] * 0.5;
 out[1] = wet[1] * 0.5;
 ```
 
-The value is limited to what the knob could have: to the range of the param, and to its steps. If it is constant and does not fit, that is an error. A [button](#buttons) is held as long as its value is not 0, so a condition can press it, as in `kick({ play: isHit })`. A param with [choices](#choices) takes one of their names in quotes, as in `lead({ wave: 'saw' })`, or a param of the patch whose choices it all has too.
+The value is limited to what the knob could have: to the range of the param, and to its steps. If it is constant and does not fit, that is an error. A [button](#buttons) is held as long as its value is not 0, so a condition can press it, as in `kick({ play: isHit })`. A param with [choices](#choices) takes one of their names in quotes, as in `lead({ wave: 'saw' })`, or a param of the patch with the same choices.
 
 ### Several instances
 
@@ -1584,6 +1584,31 @@ out[0] = (low() + high()) * 0.3;
 ```
 
 A machine can be called in a [branch](#running-only-one-side), and stands still while that does not run. A loop or a function cannot call one. If the code of a machine changes, so do all of the patches that use it.
+
+### Machines that use other machines
+
+A machine can use others in the same way. This one is called `Duo`:
+
+```c machine Duo
+const left = useMachine('Pulse');
+const right = useMachine('Pulse');
+const interval = createParam(0, 12, 7, { step: 1 });
+
+out[0] = left({ pitch: 45 });
+out[1] = right({ pitch: 45 + interval });
+```
+
+Its knobs have the names of all variables that lead to them. In this patch, they are `duo.left.decay`, `duo.right.decay` and `duo.interval`:
+
+```c
+const duo = useMachine('Duo');
+
+const notes = duo();
+out[0] = notes[0] * 0.5;
+out[1] = notes[1] * 0.5;
+```
+
+A call only sets params of the machine itself, not of those that it uses. Machines cannot use each other in a circle. An error in one of them is shown at the `useMachine` of the patch, with the machines that lead there.
 
 ## Constant expressions
 

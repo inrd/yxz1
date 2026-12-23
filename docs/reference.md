@@ -536,6 +536,7 @@ out[0] = vibrato(in[0]);
 - Each instance can only be called once, and neither in a function nor in a loop. In a [branch](language.md#memory-and-branches), it stands still while that does not run.
 - A value for a param is limited to its range and its steps, and one for a [button](#createbutton) holds it as long as it is not 0. A constant that does not fit is an error. [Param tables](#createparamtable) and [matrices](#createparammatrix) cannot be set.
 - The other [params](#createparam) of the machine are params of the patch, with the name of the variable in front, as in `vibrato.rate`.
+- It can be used for any number of machines, also [in a machine](language.md#machines-that-use-other-machines), but not in a circle.
 - A machine can use the same [libs](language.md#libs) as the patch.
 - An error in a machine is shown at `useMachine`, with its line in the machine.
 

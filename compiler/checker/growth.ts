@@ -52,7 +52,7 @@ export function createGrowthChecker(current: Place) {
 
   /** For a machine that there is no space left for. */
   function reportMachineGrowth(span: Span): void {
-    report('The patch gets too large with this machine, because each one inserts all of its code', span)
+    report('The patch gets too large with this machine, because each one inserts all of its code, and that of the machines that it uses in turn', span)
   }
 
   /** For an object or a list that is picked, and has more numbers than there is space left for. */

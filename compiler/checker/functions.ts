@@ -25,10 +25,10 @@ import {
 } from './values'
 
 /**
- * How deeply expressions can be nested across the functions that call each other, which keeps the
+ * How deeply expressions can be nested across the functions and machines that call each other, which keeps the
  * stack from overflowing. Most of it is needed if every level is a call, see `stack.test.ts`.
  */
-const maxDepth = 400
+export const maxDepth = 400
 
 /** For a call with an error. */
 export const failedCall: CallResult = { value: null, givesValue: null }

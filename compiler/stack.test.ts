@@ -46,7 +46,15 @@ const sources: Record<string, (depth: number) => string> = {
     const a = ${repeat('fn() => sin(', 'f(f, 1)', ')', depth)};`,
   'calls without end': (depth) => `const f = fn(self, x) { const a = self(self, x); return a; };
     const a = ${repeat('fn() { const a = ', 'f(f, 1)', '; return a; }', depth)};`,
+  machines: (depth) => `const m = useMachine('${Math.max(0, chainLength - depth)}'); out[0] = m();`,
 }
+
+/** Machines that each use the next one. The last one has a call without end. */
+const chainLength = 200
+const machines = Array.from({ length: chainLength + 1 }, (_, i) => {
+  const code = i < chainLength ? `const m = useMachine('${i + 1}'); out[0] = max(1, sin(m()));` : 'const f = fn(self, x) => self(self, x); out[0] = f(f, 1);'
+  return [String(i), code] as const
+})
 
 /** Beyond the limit for everything at first, then close to the limit of each source. */
 const depths = [2000, 998, 499, 332, 249, 199, 166, 142, 99, 1]
@@ -54,7 +62,7 @@ const depths = [2000, 998, 499, 332, 249, 199, 166, 142, 99, 1]
 // In a process each, because functions that V8 has optimized need less of the stack.
 test.skipIf(!Bun.which('node')).concurrent.each(Object.entries(sources))('the stack of a browser is large enough for nested %s', async (_, createSource) => {
   const { outputs } = await Bun.build({ entrypoints: [join(import.meta.dir, 'compile.ts')], target: 'node' })
-  const script = `${await outputs[0]!.text()}\nfor (const source of ${JSON.stringify(depths.map(createSource))}) compile(source);`
+  const script = `${await outputs[0]!.text()}\nconst machines = new Map(${JSON.stringify(machines)});\nfor (const source of ${JSON.stringify(depths.map(createSource))}) compile(source, new Map(), { machines });`
   const { exited, stderr } = Bun.spawn(['node', `--stack-size=${stackSize}`, '--input-type=module', '-'], { stdin: new Blob([script]), stderr: 'pipe' })
   expect(await new Response(stderr).text()).toBe('')
   expect(await exited).toBe(0)
