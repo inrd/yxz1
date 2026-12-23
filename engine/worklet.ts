@@ -1,6 +1,7 @@
-import { hostChannels, processorName, type HostMessage, type HostOptions, type HostReport } from './messages'
+import { Crossfader } from './crossfader'
+import { hostChannels, machineProcessorName, processorName, type HostMessage, type HostOptions, type HostReport, type MachineMessage } from './messages'
 import { silentPatch, WasmPatch } from './patch'
-import { PatchPlayer } from './player'
+import { fadeSeconds, PatchPlayer } from './player'
 import { SignalWriter } from './signal-ring'
 
 /** The default Web Audio render quantum. */
@@ -66,4 +67,30 @@ class PatchHost extends AudioWorkletProcessor {
   }
 }
 
+/** What it plays only feeds the patch, so it needs no guard of its own. */
+class MachineHost extends AudioWorkletProcessor {
+  private readonly crossfader = new Crossfader(blockSize, Math.round(fadeSeconds * sampleRate))
+
+  constructor() {
+    super()
+    this.port.onmessage = ({ data }: MessageEvent<MachineMessage>) => {
+      if (data.type === 'silence') return this.crossfader.swap(silentPatch)
+      try {
+        this.crossfader.swap(new WasmPatch(data.patch, sampleRate, blockSize, data.params))
+      } catch (error) {
+        this.crossfader.swap(silentPatch)
+        this.port.postMessage(error instanceof Error ? error.message : String(error))
+      }
+    }
+  }
+
+  process(_: Float32Array[][], outputs: Float32Array[][]): boolean {
+    this.crossfader.process(noInput, outputs[0]!)
+    return true
+  }
+}
+
+const noInput: readonly Float32Array[] = []
+
 registerProcessor(processorName, PatchHost)
+registerProcessor(machineProcessorName, MachineHost)

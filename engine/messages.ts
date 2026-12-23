@@ -3,6 +3,9 @@ import type { ParamValues, PatchModule } from './patch'
 
 export const processorName = 'patch-host'
 
+/** Plays a machine, a patch without inputs that ships with the app, as a source for the other one. */
+export const machineProcessorName = 'machine-host'
+
 /** The host is stereo. */
 export const hostChannels = 2
 
@@ -24,6 +27,13 @@ export type HostMessage =
   | { type: 'setParam'; id: number; value: number }
   | { type: 'setButton'; id: number; isHeld: boolean }
   | { type: 'unmute' }
+
+/** Sent to the worklet that plays machines. The message back, if one cannot start, is a string that says why. */
+export type MachineMessage =
+  /** Crossfades to a machine with these params. */
+  | { type: 'swap'; patch: PatchModule; params: ParamValues }
+  /** Fades out, until the next swap. */
+  | { type: 'silence' }
 
 /** Sent from the worklet to the main thread. */
 export type HostReport =

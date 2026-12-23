@@ -3,7 +3,8 @@ import { OutputGuard, type OutputStatus } from './guard'
 import type { Patch } from './patch'
 import type { SignalWriter } from './signal-ring'
 
-const fadeSeconds = 0.02
+/** The length of a crossfade from one patch to the next. */
+export const fadeSeconds = 0.02
 const clipHoldSeconds = 1
 
 /** Plays patches with a crossfade between them, and keeps the output safe. */

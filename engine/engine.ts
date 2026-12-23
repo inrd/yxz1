@@ -42,7 +42,7 @@ export class Engine {
       processorOptions: { signal } satisfies HostOptions,
     })
     host.onprocessorerror = () => onError('The audio processor crashed')
-    const testSource = new TestSource(context)
+    const testSource = new TestSource(context, onError)
     testSource.connect(host)
     // Nothing here may add gain, so that the guard in the host bounds the output.
     const volume = new GainNode(context, { gain: 0 })
@@ -120,6 +120,11 @@ export class Engine {
   /** Changes the signal fed to the patch's input. */
   setTestSource(settings: TestSourceSettings): void {
     this.testSource.update(settings)
+  }
+
+  /** Changes what the source "machine" plays, with a crossfade. Without a patch, it takes no time. */
+  setMachine(patch: PatchModule | null, params: ParamValues = []): void {
+    this.testSource.setMachine(patch, params)
   }
 
   private post(message: HostMessage): void {
