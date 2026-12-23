@@ -71,6 +71,14 @@ function showError(error: unknown): void {
   errorMessage.textContent = String(error)
 }
 
+/** Why this page cannot play audio, or null if it can. It depends on how the page is served. */
+function findAudioProblem(): string | null {
+  if (crossOriginIsolated) return null
+  // The headers have no effect there.
+  if (!isSecureContext) return 'No audio: this page has to be opened over HTTPS'
+  return 'No audio: this page is not cross-origin isolated. Its server has to send the COOP and COEP headers.'
+}
+
 function showOutputStatus(status: OutputStatus): void {
   const isMuted = status.state === 'muted'
   unmuteButton.hidden = !isMuted
@@ -405,7 +413,10 @@ async function main(): Promise<void> {
   const lib = libs.get(loadForTab('currentLib'))
   await (lib ? startWithLib(lib.id) : openSomePatch())
   patchPanel.showCurrent()
-  dspButton.disabled = false
+  // Everything else works without audio.
+  const audioProblem = findAudioProblem()
+  if (audioProblem) errorMessage.textContent = audioProblem
+  else dspButton.disabled = false
   compileButton.disabled = false
 }
 
