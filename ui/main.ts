@@ -107,6 +107,8 @@ async function main(): Promise<void> {
   let currentLibrary = patches
   let currentId = ''
   const getLibs = () => libs.getCode()
+  /** Counts how often the controls of the params were replaced. */
+  let paramControlsVersion = 0
   const player = new PatchPlayer({ patches, getLibs, onParams: showParams })
   const patchPanel = setUpPatchPanel(patchModule, {
     patches,
@@ -240,7 +242,11 @@ async function main(): Promise<void> {
     const { params, paramValues } = player
     resetParamsButton.disabled = params.length === 0
     const emptyNote = player.name === undefined ? 'No patch is playing' : 'This patch has no params'
+    const version = ++paramControlsVersion
     showParamControls(paramControls, params, paramValues, emptyNote, (param, value) => {
+      // A field in which a number is being typed still reports it while it is replaced. The new one does not
+      // show it, and the param may not be there any more.
+      if (version !== paramControlsVersion) return
       player.setParam(param, value)
       showStorageStatus()
     })
