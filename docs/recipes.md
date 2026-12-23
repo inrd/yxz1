@@ -362,29 +362,9 @@ With little drive, the signal stays on the middle part of the curve, which is al
 
 ### Echo
 
-<!-- search: delay, feedback, repeats -->
+<!-- search: delay, feedback, repeats, sync, tempo, bpm, division, note length, quarter, eighth, sixteenth, dotted, triplet -->
 
-Repeats the input, more quietly each time:
-
-```c
-const ms = createParam(10, 1000, 300);
-const feedback = createParam(0, 0.95, 0.5);
-const echo = createDelay(secToSamples(1));
-
-const delayed = echo.read(msToSamples(ms));
-echo.write(in[0] + delayed * feedback);
-out[0] = (in[0] + delayed) * 0.5;
-```
-
-What is written to the [delay](language.md#delays) is the input plus a part of what came out of it, so it goes round as in a [zbuf with feedback](language.md#feedback). Each echo is followed by a quieter one. The same care is needed: with `feedback` at 1 or above, the echoes would never fade.
-
-For longer times, raise the maximum of `ms` and that of the delay. For an echo that follows the tempo, use the [next recipe](#echo-in-time).
-
-### Echo in time
-
-<!-- search: delay, sync, tempo, bpm, division, note length, quarter, eighth, sixteenth, dotted, triplet, feedback, repeats -->
-
-An [echo](#echo) that follows the [tempo](app.md#tempo), with a menu for the length of the note between two repeats:
+Repeats the input in time with the [tempo](app.md#tempo), more quietly each time:
 
 ```c
 const note = createParam({ choices: ['quarter', 'dotted', 'eighth', 'triplet', 'sixteenth'], default: 'dotted' });
@@ -400,26 +380,30 @@ echo.write(in[0] + delayed * feedback);
 out[0] = (in[0] + delayed) * 0.5;
 ```
 
-- `note` [picks a length](language.md#picking-by-name) from the object, in [beats](language.md#lengths-in-beats). The dotted note and the triplet are eighth notes. For another length, add a member and a choice with the same name.
-- A length above one beat needs a longer delay, with 1.5 seconds for each beat.
+- What is written to the [delay](language.md#delays) is the input plus a part of what came out of it, so it goes round as in a [zbuf with feedback](language.md#feedback). Each echo is followed by a quieter one. The same care is needed: with `feedback` at 1 or above, the echoes would never fade.
+- `note` [picks a length](language.md#picking-by-name) from the object, in [beats](language.md#lengths-in-beats). The dotted note and the triplet are eighth notes. For another length, add a member and a choice with the same name. Above one beat, it needs a longer delay, with 1.5 seconds for each beat.
 - [`smooth`](reference.md#smooth) lets the time glide when the note or the tempo changes, which bends the pitch like a tape that changes its speed. Without it, the time jumps, which can click.
 - The echo stays in time while Play is off too, because it needs only the tempo and not the beats.
+- For a time that does not follow the tempo, use a param in milliseconds, with `msToSamples(ms)` in the place of `beatsToSamples(LENGTHS[note])`.
 
 ### Ping-pong echo
 
-<!-- search: delay, stereo, tap, left, right -->
+<!-- search: delay, stereo, tap, left, right, sync, tempo -->
 
 Four repeats, which alternate between left and right:
 
 ```c
-const step = msToSamples(200);
-const tap = createDelay(step * 4);
+// In beats. Four times the longest one takes 6 seconds at the slowest tempo.
+const length = createParam(0.25, 1, 0.5, { step: 0.25 });
+const tap = createDelay(secToSamples(6));
 tap.write(in[0]);
+
+const step = smooth(beatsToSamples(length), msToSamples(200));
 out[0] = in[0] * 0.5 + tap.read(step) * 0.4 + tap.read(step * 3) * 0.2;
 out[1] = in[0] * 0.5 + tap.read(step * 2) * 0.3 + tap.read(step * 4) * 0.1;
 ```
 
-A single delay is read at four times. The factors behind them are the levels of the repeats.
+A single delay is read at four times. The factors behind them are the levels of the repeats. `length` is the time from one to the next, which follows the tempo as in the [echo](#echo).
 
 ### Chorus
 
@@ -492,9 +476,9 @@ const clean = in[0] * smooth(target == 'clean', fade);
 
 const drive = tanh(in[0] * smooth(target == 'drive', fade) * 8) * 0.3;
 
-const time = msToSamples(300);
-const line = createDelay(time);
-const echo = line.read(time);
+// Three quarters of a beat, for which 1.5 seconds are enough at any tempo.
+const line = createDelay(secToSamples(1.5));
+const echo = line.read(smooth(beatsToSamples(0.75), msToSamples(200)));
 line.write(in[0] * smooth(target == 'echo', fade) + echo * 0.5);
 
 out[0] = (clean + drive + echo) * 0.5;
@@ -502,6 +486,7 @@ out[0] = (clean + drive + echo) * 0.5;
 
 - Each place compares `target` with its own [name](language.md#choices), which gives 1 for the one that is chosen, and 0 for the others. Multiplied by that, the input only gets there.
 - [`smooth`](reference.md#smooth) fades from one place to the next within 20 ms. Without it, as in `in[0] * (target == 'clean')`, the input switches at once, which can click.
+- The echo follows the tempo, as in the [echo](#echo) recipe.
 - The router stands in front of the effects, so the echoes fade away on their own after the input has gone elsewhere.
 
 To do the opposite, and listen to one of several signals, use the [selector](#selector).
@@ -532,7 +517,7 @@ out[0] = sum;
 
 - This works as the [router](#router) by name. Each pass of the [loop](language.md#loops) compares `target` with its own number, so the places need no names, and there can be any number of them. The maximum of `target` has to fit.
 - With [`{ step: 1 }`](language.md#steps), the param only has whole numbers. Between two of them, none of the comparisons would hold, and the input would go nowhere.
-- `rates` has the speed of each [tremolo](#tremolo), in swings per second. Any other effect can take their place, also one with an echo or a tail, which then fades away on its own.
+- `rates` has the speed of each tremolo, in swings per second. Any other effect can take their place, also one with an echo or a tail, which then fades away on its own.
 
 To do the opposite, and listen to one of several signals, use the [selector](#selector) with a list.
 
@@ -545,9 +530,8 @@ Listens to one of three signals, which a menu chooses by name:
 ```c
 const source = createParam({ choices: ['input', 'drive', 'echo'] });
 
-const time = msToSamples(300);
-const line = createDelay(time);
-const late = line.read(time);
+const line = createDelay(secToSamples(1.5));
+const late = line.read(smooth(beatsToSamples(0.75), msToSamples(200)));
 line.write((in[0] + in[1]) * 0.5 + late * 0.5);
 
 const signals = {
@@ -563,6 +547,7 @@ out[1] = right * 0.5;
 
 - [`crossfade`](reference.md#crossfade) fades from one signal to the next within 20 ms. With `signals[source]` instead, it switches at once, which can click. A longer time makes a slow transition.
 - Each signal is an [object](language.md#picking-objects-and-lists) with both sides, which fade together. For a mono signal, each can be a number, as in `{ input: in[0], drive: tanh(in[0] * 8) * 0.3 }`.
+- The echo is [in time](#echo) with the tempo.
 - All signals are computed all the time, so the echo goes on while it is not heard. When you come back to it, the last repeats are still there. With the [router](#router), only the chosen effect gets the input.
 - To choose with a number, such as a step of a sequence, put the signals into a list, and [pick by number](language.md#picking-by-number).
 
@@ -587,9 +572,8 @@ const signals = {
 };
 const { left, right, echo } = amounts.mix(signals, msToSamples(20));
 
-const time = msToSamples(300);
-const line = createDelay(time);
-const late = line.read(time);
+const line = createDelay(secToSamples(1.5));
+const late = line.read(smooth(beatsToSamples(0.75), msToSamples(200)));
 line.write(echo + late * 0.5);
 
 out[0] = (left + late) * 0.5;
@@ -601,7 +585,7 @@ out[1] = (right + late) * 0.5;
 - `left`, `right` and `echo` are sums, so what goes to the same place adds up. Halving the outputs leaves some room for that. With all amounts at 1, a loud input can still clip.
 - To add a signal, add its name to the rows, a list of its amounts to the default, and a member to `signals`. The other amounts stay as you have set them.
 
-The echo repeats itself by a fixed amount. To set that in the grid too, and let several echoes feed each other, use the [feedback matrix](#feedback-matrix).
+The echo is [in time](#echo) with the tempo, and repeats itself by a fixed amount. To set that in the grid too, and let several echoes feed each other, use the [feedback matrix](#feedback-matrix).
 
 ### Feedback matrix
 
@@ -618,13 +602,15 @@ const amounts = createParamMatrix(names, names, -1, 1, [
   [-0.6, 0, 0.3],
 ]);
 
-const short = createDelay(msToSamples(170));
-const middle = createDelay(msToSamples(290));
-const long = createDelay(msToSamples(430));
+// Each is long enough for one beat at the slowest tempo.
+const short = createDelay(secToSamples(1.5));
+const middle = createDelay(secToSamples(1.5));
+const long = createDelay(secToSamples(1.5));
+fn getTime(count) => smooth(beatsToSamples(count), msToSamples(200));
 const echoes = {
-  short: short.read(short.length),
-  middle: middle.read(middle.length),
-  long: long.read(long.length),
+  short: short.read(getTime(1 / 3)),
+  middle: middle.read(getTime(0.5)),
+  long: long.read(getTime(0.75)),
 };
 
 const feedback = amounts.mix(echoes, msToSamples(20));
@@ -638,6 +624,7 @@ out[1] = in[0] * 0.4 + echoes.middle * 0.4 + echoes.long * 0.2;
 
 - The rows and the columns are the same echoes. The amount in the row `short` and the column `middle` is how much of the short echo goes into the middle one. Those on the diagonal feed an echo back to itself.
 - Feedback needs a [delay](language.md#delays) or a [zbuf](language.md#zbufs) for each signal. All of them are read first, then mixed, and written at the end. So the matrix mixes what they gave out, and there is no circle within a sample.
+- The times are in beats, so the echoes follow the tempo, as in the [echo](#echo) recipe. A triplet, an eighth note and a dotted one rarely fall together, which makes the rhythm dense.
 - Only the short echo gets the input. The others play what the amounts send to them.
 - [`tanh`](reference.md#tanh) keeps the loop in bounds. As soon as an echo comes back louder than it was, it grows with each round, and without a limit it would do so until the output is [muted](app.md#loud-output). Three amounts can add up to 3 in a column, so this happens easily. `tanh` hardly changes quiet echoes, but never gives more than 1. Feedback that is too high therefore ends in a distorted drone instead, which stops when you turn the amounts down.
 - [`hpf1`](libs.md#hpf1) takes away what is below 80 Hz. Otherwise a constant offset could grow in the loop too, until `tanh` holds it at its limit and the echoes are gone.
@@ -649,26 +636,30 @@ out[1] = in[0] * 0.4 + echoes.middle * 0.4 + echoes.long * 0.2;
 
 <!-- search: loop, record, overdub, sampler, tape, table, phrase -->
 
-Records the input into a loop of two seconds while `rec` is at 1, on top of what is there already:
+Records the input into a loop of four beats while `rec` is at 1, on top of what is there already:
 
 ```c
 const rec = createParam(0, 1, 0, { step: 1 });
 const keep = createParam(0, 1, 0.8);
-const loop = createTable(secToSamples(2));
+// Four beats take 6 seconds at the slowest tempo.
+const loop = createTable(secToSamples(6));
 
-const pos = createZbuf();
-pos.write(wrap(pos.read() + 1, 0, loop.length));
+const time = createZbuf();
+time.write(wrap(time.read() + 1, 0, beatsToSamples(4)));
+const pos = floor(time.read());
 
-const played = loop.read(pos.read());
+const played = loop.read(pos);
 const level = smooth(rec, msToSamples(10));
-loop.write(pos.read(), played * lerp(1, keep, level) + in[0] * level);
+loop.write(pos, played * lerp(1, keep, level) + in[0] * level);
 out[0] = (in[0] + played) * 0.5;
 ```
 
-- `pos` goes through the [table](language.md#tables) and starts again at the end. Each item is read first and then written, so the sound of the last round is still there.
+- `pos` goes through the [table](language.md#tables) and starts again after four beats, or as many as [`beatsToSamples`](language.md#lengths-in-beats) is given. It counts samples, so the loop also goes on while Play is off. Each item is read first and then written, so the sound of the last round is still there.
 - `keep` is how much of that sound stays in each round in which `rec` is on. At 0, a recording replaces what was there. At 1, everything stays, and gets louder with each layer.
 - [`smooth`](reference.md#smooth) fades the recording in and out. Without it, each end could click in every round. While `level` is 0, the loop is written back as it is.
-- For another length, change the 2. The loop is empty again after a change of the code, and is not saved with the patch.
+- For another length, change the 4, and give the table 1.5 seconds for each beat.
+- After a change of the tempo, the loop is longer or shorter, but the recording in it is as fast as before, and can click where the loop starts again. So choose the tempo first.
+- The loop is empty again after a change of the code, and is not saved with the patch.
 
 ### Step sequencer
 
@@ -913,7 +904,7 @@ out[0] = tanh(tone + delayed * echoLevel) * 0.5;
 
 - This is the arpeggio of the [test source](app.md#test-source), extended by an echo and with controls instead of the Randomize button. The one in the test source is dry, so that you only hear the effects of your own patch.
 - It follows the [tempo](app.md#tempo), with `stepsPerBeat` [steps](language.md#steps-in-time) in each beat: 4 are sixteenth notes, and 3 are triplets. While Play is off, no notes start, and the echo fades away.
-- `echoSteps` is the time of the [echo in time](#echo-in-time), counted in steps. With 3, the repeats fall between the beats.
+- `echoSteps` is the time of the [echo](#echo), counted in steps. With 3, the repeats fall between the beats.
 - `chords` are the notes of the scale on which the four chords start, with 0 for the `root`. A chord is every other note from there, and `size` is how many of them are played.
 - `accents` are the levels of the steps, from the start of each chord. One that lasts for more than 16 steps goes through them again. A step at 0 is a rest, in which the last note rings out.
 - `brightness` is the cutoff of the [filter](#resonant-filter) as a multiple of the frequency of the note, so high and low notes sound alike. Each note opens the filter a little further.

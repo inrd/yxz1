@@ -1,12 +1,14 @@
 /** The patch that the first visit starts with. */
-export const initialCode = `// An echo that bounces between left and right, and gets darker with each repeat.
-const time = createParam(50, 1000, 375, { mid: 300 });
+export const initialCode = `// An echo in time with the tempo. It bounces between left and right, and gets darker with each repeat.
+const note = createParam({ choices: ['quarter', 'dotted', 'eighth', 'triplet', 'sixteenth'], default: 'dotted' });
 const feedback = createParam(0, 0.95, 0.6);
 const cutoff = createParam(200, 20000, 3000, { mid: 2000 });
 const mix = createParam(0, 1, 0.4);
 
-const left = createDelay(secToSamples(1));
-const right = createDelay(secToSamples(1));
+// In beats. The longest one takes 1.5 seconds at the slowest tempo.
+const LENGTHS = { quarter: 1, dotted: 0.75, eighth: 0.5, triplet: 1 / 3, sixteenth: 0.25 };
+const left = createDelay(secToSamples(1.5));
+const right = createDelay(secToSamples(1.5));
 
 fn lowpass(x) {
   const last = createZbuf();
@@ -16,7 +18,7 @@ fn lowpass(x) {
 }
 
 // Gliding to a new time bends the pitch, as on a tape.
-const samples = smooth(msToSamples(time), msToSamples(200));
+const samples = smooth(beatsToSamples(LENGTHS[note]), msToSamples(200));
 const l = left.read(samples);
 const r = right.read(samples);
 

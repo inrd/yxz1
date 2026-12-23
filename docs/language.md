@@ -589,7 +589,7 @@ Notes are plain numbers. A quarter note is one beat, so an eighth note is 0.5 an
 
 The maximum of a delay has to be [fixed](#fixed-values), but these lengths change with the tempo. Choose it for the slowest tempo, which is 40: one beat takes 1.5 seconds there, so a delay of up to two beats needs `secToSamples(3)`.
 
-The [echo in time](recipes.md#echo-in-time) has a menu for the length.
+The [echo](recipes.md#echo) has a menu for the length.
 
 ## Your own functions
 
@@ -1512,6 +1512,6 @@ Not constant are inputs, variables declared with `let`, [params](#params), what 
 
 ### Fixed values
 
-The maximum of a [delay](#delays) and the number of items of a [table](#tables) do not have to be constant, only fixed once the patch starts. So they can also depend on [`samplerate`](reference.md#samplerate) and the [conversions](reference.md#time) with samples other than [`beatsToSamples`](#lengths-in-beats), directly or through a `const` that is computed from nothing else, like `step` in the [ping-pong echo](recipes.md#ping-pong-echo). Everything else that is not constant is not fixed either.
+The maximum of a [delay](#delays) and the number of items of a [table](#tables) do not have to be constant, only fixed once the patch starts. So they can also depend on [`samplerate`](reference.md#samplerate) and the [conversions](reference.md#time) with samples other than [`beatsToSamples`](#lengths-in-beats), directly or through a `const` that is computed from nothing else, such as `const time = msToSamples(300);`. Everything else that is not constant is not fixed either.
 
 The compiler does not know the sample rate, so it cannot tell whether such a delay or table is too long. That shows when the patch [starts](app.md#errors-and-warnings).
