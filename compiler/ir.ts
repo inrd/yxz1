@@ -111,6 +111,10 @@ export type IrExpression =
   | { kind: 'input'; type: IrType; channel: number }
   /** In Hz. Known once the patch starts, and then fixed. */
   | { kind: 'sampleRate'; type: IrType }
+  /** In beats per minute. Keeps its value during a call of `process`. */
+  | { kind: 'tempo'; type: IrType }
+  /** The position of the sample in beats, which `setTransport` sets and every sample moves on. */
+  | { kind: 'beats'; type: IrType }
   /** One of the `fixedValues`. */
   | { kind: 'fixed'; type: IrType; fixed: number }
   /** Keeps its value during a call of `process`. */

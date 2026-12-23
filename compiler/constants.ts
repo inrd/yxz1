@@ -16,6 +16,8 @@ export function evaluateConstant(expression: IrExpression, findLocal = findNoLoc
       return expression.value
     case 'input':
     case 'sampleRate':
+    case 'tempo':
+    case 'beats':
     case 'fixed':
     case 'param':
     case 'state':
@@ -103,6 +105,8 @@ export function isFixed(expression: IrExpression, assumed = noExpressions): bool
     case 'fixed':
       return true
     case 'input':
+    case 'tempo':
+    case 'beats':
     case 'param':
     case 'local':
     case 'state':

@@ -28,6 +28,7 @@ test.each(['passthrough', 'balance', 'sine', 'saw'] as const)('%s exports the pa
     'function process',
     'function reset',
     'function setParam',
+    'function setTransport',
     'memory memory',
   ])
   expect(WebAssembly.Module.imports(module)).toEqual([])

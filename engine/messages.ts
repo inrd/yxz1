@@ -1,5 +1,6 @@
 import type { OutputStatus } from './guard'
 import type { ParamValues, PatchModule } from './patch'
+import type { TransportSettings } from './transport'
 
 export const processorName = 'patch-host'
 
@@ -27,6 +28,8 @@ export type HostMessage =
   | { type: 'setParam'; id: number; value: number }
   | { type: 'setButton'; id: number; isHeld: boolean }
   | { type: 'unmute' }
+  /** For the machines too. */
+  | { type: 'setTransport'; settings: TransportSettings }
 
 /** Sent to the worklet that plays machines. The message back, if one cannot start, is a string that says why. */
 export type MachineMessage =

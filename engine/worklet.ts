@@ -3,9 +3,13 @@ import { hostChannels, machineProcessorName, processorName, type HostMessage, ty
 import { silentPatch, WasmPatch } from './patch'
 import { fadeSeconds, PatchPlayer } from './player'
 import { SignalWriter } from './signal-ring'
+import { Transport } from './transport'
 
 /** The default Web Audio render quantum. */
 const blockSize = 128
+
+/** Shared by the processors, so that the patch and the machine are in time. */
+const transport = new Transport(sampleRate)
 
 class PatchHost extends AudioWorkletProcessor {
   private readonly player: PatchPlayer
@@ -36,7 +40,7 @@ class PatchHost extends AudioWorkletProcessor {
         this.hasStarted = false
         try {
           // Instantiating here keeps the allocations out of process().
-          this.player.swap(new WasmPatch(message.patch, sampleRate, blockSize, message.params))
+          this.player.swap(new WasmPatch(message.patch, sampleRate, blockSize, message.params, transport))
           this.hasStarted = true
         } catch (error) {
           const text = error instanceof Error ? error.message : String(error)
@@ -57,10 +61,14 @@ class PatchHost extends AudioWorkletProcessor {
       case 'unmute':
         this.player.unmute()
         break
+      case 'setTransport':
+        transport.set(message.settings, currentFrame)
+        break
     }
   }
 
   process(inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
+    transport.moveTo(currentFrame)
     // An input without connections has no channels.
     this.player.process(inputs[0]!, outputs[0]!)
     return true
@@ -76,7 +84,7 @@ class MachineHost extends AudioWorkletProcessor {
     this.port.onmessage = ({ data }: MessageEvent<MachineMessage>) => {
       if (data.type === 'silence') return this.crossfader.swap(silentPatch)
       try {
-        this.crossfader.swap(new WasmPatch(data.patch, sampleRate, blockSize, data.params))
+        this.crossfader.swap(new WasmPatch(data.patch, sampleRate, blockSize, data.params, transport))
       } catch (error) {
         this.crossfader.swap(silentPatch)
         this.port.postMessage(error instanceof Error ? error.message : String(error))
@@ -85,6 +93,7 @@ class MachineHost extends AudioWorkletProcessor {
   }
 
   process(_: Float32Array[][], outputs: Float32Array[][]): boolean {
+    transport.moveTo(currentFrame)
     this.crossfader.process(noInput, outputs[0]!)
     return true
   }

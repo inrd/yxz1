@@ -66,10 +66,11 @@ Every compiled patch exports the same interface:
 init(sampleRate)
 process(inPtr, outPtr, n)
 setParam(id, value)
+setTransport(tempo, beats, isPlaying)
 reset()
 ```
 
-`init` returns 0, or a code from `runtime/abi.ts` if the patch cannot start, for example because its delays are too long at that sample rate. It also exports its `memory`. `inPtr` and `outPtr` point to planar `f64` buffers that the host adds with `memory.grow`: `n` samples per channel, channels back to back. `runtime/abi.ts` has the details.
+`init` returns 0, or a code from `runtime/abi.ts` if the patch cannot start, for example because its delays are too long at that sample rate. It also exports its `memory`. The host calls `setTransport` before each block. The worklet has a single `Transport` for the patch and the machine, so that they share the tempo and the position. `inPtr` and `outPtr` point to planar `f64` buffers that the host adds with `memory.grow`: `n` samples per channel, channels back to back. `runtime/abi.ts` has the details.
 
 Each patch has its own number of input and output channels, either of which can be 0. The counts travel as metadata next to the module, not as exports. The host is stereo. A single output channel plays on both sides. Otherwise channels correspond by index: missing ones are silent and extra ones are dropped.
 

@@ -4,6 +4,7 @@ import type { ParamValues, PatchModule } from './patch'
 import { rampSeconds, rampTo } from './ramp'
 import { createSignalBuffer, SignalReader } from './signal-ring'
 import { TestSource, type TestSourceSettings } from './test-source'
+import type { TransportSettings } from './transport'
 import workletUrl from './worklet.ts?worker&url'
 
 /** Main-thread handle on the audio context and the worklet that runs patches. */
@@ -110,6 +111,11 @@ export class Engine {
   /** Clears the signal state of the patch and brings the sound back after a mute, unless the output is still too loud. */
   unmute(): void {
     this.post({ type: 'unmute' })
+  }
+
+  /** Changes the tempo and whether the position moves, for the patch and the machines. Until this is set, it stands still. */
+  setTransport(settings: TransportSettings): void {
+    this.post({ type: 'setTransport', settings })
   }
 
   /** In dB, at most 0. The output is silent until this is set. */

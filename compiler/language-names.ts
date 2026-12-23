@@ -31,6 +31,8 @@ export const paramCreators = new Map([
 export const languageValues = new Map<string, IrExpression>([
   ['pi', { kind: 'constant', type: 'sample', value: Math.PI }],
   ['samplerate', { kind: 'sampleRate', type: 'sample' }],
+  ['tempo', { kind: 'tempo', type: 'sample' }],
+  ['beats', { kind: 'beats', type: 'sample' }],
 ])
 
 /** The names that a patch cannot declare. */

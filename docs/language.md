@@ -542,6 +542,29 @@ out[0] = in[0] * smooth(play, msToSamples(10));
 
 For something that stays on without being held, use a [param with choices](#choices) instead, such as `'off'` and `'on'`.
 
+## Beats
+
+<!-- search: tempo, bpm, transport, position, clock, rhythm, step, sequencer, sync, bar, sixteenth, notes -->
+
+The page has a [tempo](app.md#tempo), and counts beats at that. [`beats`](reference.md#beats) is the position in them, and [`tempo`](reference.md#tempo) how many there are per minute. What follows from `beats` stays in time by itself, however long it runs and whenever the tempo changes.
+
+`fract(beats * 4)` is a phase that runs from 0 to 1 with every sixteenth note, and `floor(beats * 4)` the number of that note. A new number is a [trigger](#triggers):
+
+```c
+// Lets the input through at the start of every sixteenth note.
+const step = floor(beats * 4);
+const last = createZbuf(-1);
+last.write(step);
+
+const timer = createTimer();
+timer.restart(step != last.read());
+out[0] = in[0] * (timer.read() < msToSamples(50));
+```
+
+`last` holds the number from the sample before. It starts with -1, which no step has, so the first step is a trigger too. This also works when the position jumps back to 0.
+
+To repeat a pattern, wrap the number: `wrap(step, 0, 16)` starts over after 16 steps, which is a bar of four beats.
+
 ## Your own functions
 
 <!-- search: fn, define, subroutine, macro -->
@@ -1459,7 +1482,7 @@ out[LEFT] = in[RIGHT];
 out[LEFT + 1] = in[RIGHT];
 ```
 
-Not constant are inputs, variables declared with `let`, [params](#params), what a [zbuf](#zbufs), a [delay](#delays), a [timer](#timers), a [table](#tables) or a [matrix](#matrices) reads, [`samplerate`](reference.md#samplerate) and the [conversions](reference.md#time) with samples, which use it. Neither is a `const` that depends on an input, a param, a zbuf, a delay, a timer, a table, a matrix, `samplerate` or on a `let` variable, like `quiet` [above](#variables).
+Not constant are inputs, variables declared with `let`, [params](#params), what a [zbuf](#zbufs), a [delay](#delays), a [timer](#timers), a [table](#tables) or a [matrix](#matrices) reads, [`samplerate`](reference.md#samplerate) and the [conversions](reference.md#time) with samples, which use it, and [`tempo`](reference.md#tempo) and [`beats`](reference.md#beats). Neither is a `const` that depends on an input, a param, a zbuf, a delay, a timer, a table, a matrix, `samplerate` or on a `let` variable, like `quiet` [above](#variables).
 
 ### Fixed values
 

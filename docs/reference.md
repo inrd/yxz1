@@ -527,6 +527,38 @@ level.write(level.read() * (1 - 5 / samplerate));
 - It is not a [constant expression](language.md#constant-expressions), because it is only known when the patch starts. From then on it is [fixed](language.md#fixed-values), which is enough for the maximum of a delay.
 - The conversions below use it to convert times and frequencies.
 
+### `tempo`
+
+<!-- search: bpm, beats per minute, speed, transport, sync -->
+
+The beats per minute, as set on the page.
+
+```c
+// Repeats the input after half a beat.
+const echo = createDelay(secToSamples(1));
+echo.write(in[0]);
+out[0] = in[0] + 0.5 * echo.read(secToSamples(60 / tempo / 2));
+```
+
+- It can change while the patch runs, so it is neither a [constant expression](language.md#constant-expressions) nor [fixed](language.md#fixed-values). The maximum of a delay has to be long enough for the slowest tempo, which is 40.
+- It stays the same while the beats are stopped.
+
+### `beats`
+
+<!-- search: position, transport, song position, clock, bar, measure, step, sync, ppq, play, stop -->
+
+The position in [beats](language.md#beats), with fractions. It counts from 0.
+
+```c
+// Fades the input in with every beat.
+out[0] = in[0] * fract(beats);
+```
+
+- `beats * 4` counts sixteenth notes, and `beats / 4` bars of four beats.
+- It goes on with every sample, by `tempo / 60 / samplerate`. After a change of the tempo, it goes on from where it is.
+- It stands still while [Play](app.md#tempo) is off, and starts from 0 when that is switched on again.
+- It belongs to the page and not to the patch, so it goes on when the patch is compiled again.
+
 ### `msToSamples`
 
 <!-- search: convert, conversion, time, milliseconds -->

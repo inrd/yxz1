@@ -1,5 +1,6 @@
 import { checkPatchExports, maxDelaySamples, maxTableItems, startStatus, type ChannelCounts, type PatchExports } from '../runtime/abi'
 import { ButtonQueue } from './buttons'
+import type { TransportState } from './transport'
 
 /** Pairs of parameter id and value. */
 export type ParamValues = ReadonlyArray<readonly [id: number, value: number]>
@@ -67,6 +68,8 @@ export class WasmPatch implements Patch {
     sampleRate: number,
     private readonly blockSize: number,
     params: ParamValues = [],
+    /** Read before each block. Without one, the patch counts the beats by itself. */
+    private readonly transport: TransportState | null = null,
   ) {
     this.exports = checkPatchExports(new WebAssembly.Instance(module).exports)
     checkStart(this.exports.init(sampleRate), sampleRate, delayNames, tableNames)
@@ -93,6 +96,8 @@ export class WasmPatch implements Patch {
       if (samples) this.inputs[channel]!.set(samples)
       else this.inputs[channel]!.fill(0)
     }
+    const { transport } = this
+    if (transport) this.exports.setTransport(transport.tempo, transport.beats, transport.isPlaying ? 1 : 0)
     this.exports.process(this.inPtr, this.outPtr, this.blockSize)
     this.buttons.finishBlock()
     return this.outputs

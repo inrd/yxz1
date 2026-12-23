@@ -1,4 +1,4 @@
-import { maxDelaySamples, maxTableItems, startStatus } from '../runtime/abi'
+import { defaultTempo, maxDelaySamples, maxTableItems, startStatus } from '../runtime/abi'
 import { flushThreshold, type IrExpression, type IrPatch, type IrStatement, type IrType } from './ir'
 import {
   emptyBlock,
@@ -92,6 +92,10 @@ const initLocal = { sampleRate: 0, maximum: 1, total: 2, length: 3, end: 4 } as 
  */
 interface Globals {
   sampleRate: number
+  tempo: number
+  /** The position in beats, and how far each sample moves it on. */
+  beats: number
+  beatStep: number
   firstOfParams: number
   firstOfStates: number
   firstOfFixed: number
@@ -123,7 +127,7 @@ interface Layout extends Globals {
 }
 
 function layOut({ params, fixedValues, states, delays, tables, body, locals }: IrPatch): Layout {
-  const firstOfParams = 1
+  const firstOfParams = 4
   const firstOfStates = firstOfParams + params.length
   const firstOfFixed = firstOfStates + states.length
   const position = firstOfFixed + fixedValues.length
@@ -133,7 +137,7 @@ function layOut({ params, fixedValues, states, delays, tables, body, locals }: I
   const firstOfTables = firstOfOwnPositions + ownPositions.size
   const count = firstOfTables + 2 * tables.length
   const indexLocal = local.firstOfPatch + locals.length
-  return { sampleRate: 0, firstOfParams, firstOfStates, firstOfFixed, position, firstOfRings, ownPositions, firstOfTables, count, indexLocal }
+  return { sampleRate: 0, tempo: 1, beats: 2, beatStep: 3, firstOfParams, firstOfStates, firstOfFixed, position, firstOfRings, ownPositions, firstOfTables, count, indexLocal }
 }
 
 /** The delays that are written in a branch. */
@@ -154,6 +158,7 @@ export function generateWasm(patch: IrPatch): Uint8Array<ArrayBuffer> {
     { name: 'init', params: [f64], results: [i32], body: encodeBody([f64, f64, i32, i32], generateInit(patch, globals)) },
     { name: 'process', params: [i32, i32, i32], results: [], body: encodeBody(locals, generateProcess(patch, globals)) },
     { name: 'setParam', params: [i32, f64], results: [], body: encodeBody([], generateSetParam(patch, globals)) },
+    { name: 'setTransport', params: [f64, f64, i32], results: [], body: encodeBody([], generateSetTransport(globals)) },
     { name: 'reset', params: [], results: [], body: encodeBody([], generateReset(patch, globals)) },
   ]
   const { valueType, encodeConstant } = types.sample
@@ -183,6 +188,8 @@ function findContents({ tables }: IrPatch): { table: number; content: readonly n
 
 function generateInit(patch: IrPatch, globals: Layout): number[] {
   const code: number[] = [opcode.localGet, 0, opcode.globalSet, ...encodeUnsigned(globals.sampleRate)]
+  const { encodeConstant } = types.sample
+  generateTransport(encodeConstant(defaultTempo), encodeConstant(0), [opcode.i32Const, 1], globals, code)
   for (const [id, param] of patch.params.entries()) {
     code.push(...types.sample.encodeConstant(param.default))
     code.push(opcode.globalSet, ...encodeUnsigned(globals.firstOfParams + id))
@@ -300,6 +307,21 @@ function generateStateReset({ states }: IrPatch, globals: Globals, code: number[
   }
 }
 
+function generateSetTransport(globals: Globals): number[] {
+  const code: number[] = []
+  generateTransport([opcode.localGet, 0], [opcode.localGet, 1], [opcode.localGet, 2], globals, code)
+  return code
+}
+
+/** Sets the transport. The first three are the code that gives each of the values. */
+function generateTransport(tempo: number[], beats: number[], isPlaying: number[], globals: Globals, code: number[]): void {
+  const { divide, encodeConstant } = types.sample
+  code.push(...tempo, opcode.globalSet, ...encodeUnsigned(globals.tempo))
+  code.push(...beats, opcode.globalSet, ...encodeUnsigned(globals.beats))
+  code.push(...tempo, ...encodeConstant(60), divide, opcode.globalGet, ...encodeUnsigned(globals.sampleRate), divide)
+  code.push(...encodeConstant(0), ...isPlaying, opcode.select, opcode.globalSet, ...encodeUnsigned(globals.beatStep))
+}
+
 function generateSetParam({ params, tables }: IrPatch, globals: Globals): number[] {
   const { encodeConstant, notEqual, min, max, store } = types.sample
   const id = 0
@@ -346,6 +368,8 @@ function generateProcess({ body }: IrPatch, globals: Layout): number[] {
   generateIncrement(local.out, sampleBytes, code)
   generateIncrement(local.n, -1, code)
   generateIncrement(local.position, 1, code)
+  const beats = encodeUnsigned(globals.beats)
+  code.push(opcode.globalGet, ...beats, opcode.globalGet, ...encodeUnsigned(globals.beatStep), types.sample.add, opcode.globalSet, ...beats)
   code.push(opcode.br, 0, opcode.end, opcode.end)
   code.push(opcode.localGet, local.position, opcode.globalSet, ...positionGlobal)
   return code
@@ -430,6 +454,12 @@ function generateExpression(expression: IrExpression, globals: Layout, code: num
       break
     case 'sampleRate':
       code.push(opcode.globalGet, ...encodeUnsigned(globals.sampleRate))
+      break
+    case 'tempo':
+      code.push(opcode.globalGet, ...encodeUnsigned(globals.tempo))
+      break
+    case 'beats':
+      code.push(opcode.globalGet, ...encodeUnsigned(globals.beats))
       break
     case 'fixed':
       code.push(opcode.globalGet, ...encodeUnsigned(globals.firstOfFixed + expression.fixed))

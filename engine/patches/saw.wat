@@ -17,6 +17,8 @@
     (if (i32.eqz (local.get $id))
       (then (global.set $frequency (local.get $value)))))
 
+  (func (export "setTransport") (param $tempo f64) (param $beats f64) (param $isPlaying i32))
+
   (func (export "reset")
     (global.set $phase (f64.const 0)))
 

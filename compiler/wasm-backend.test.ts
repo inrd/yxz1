@@ -138,6 +138,7 @@ describe.each(Object.entries(patches))('%s patch', (_, patch) => {
       'function process',
       'function reset',
       'function setParam',
+      'function setTransport',
       'memory memory',
     ])
     expect(WebAssembly.Module.imports(module)).toEqual([])
@@ -145,11 +146,12 @@ describe.each(Object.entries(patches))('%s patch', (_, patch) => {
 
   test('survives every call of the interface', () => {
     const { exports } = new WebAssembly.Instance(new WebAssembly.Module(bytes))
-    const { memory, init, process, setParam, reset } = exports as unknown as PatchExports
+    const { memory, init, process, setParam, setTransport, reset } = exports as unknown as PatchExports
     init(48000)
     memory.grow(1)
     setParam(0, 1)
     setParam(-1, NaN)
+    setTransport(90, 1, 1)
     reset()
     process(0, 32 * 8, 1)
     // Without samples, nothing may be accessed.
@@ -177,6 +179,8 @@ describe.each(Object.entries(patches))('%s patch', (_, patch) => {
           return inputs[expression.channel]![i]!
         case 'sampleRate':
           return 48000
+        case 'tempo':
+        case 'beats':
         case 'fixed':
         case 'param':
         case 'local':

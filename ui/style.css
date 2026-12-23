@@ -200,15 +200,17 @@ kbd {
   outline-offset: 2px;
 }
 
-/* Its light is off, on, or red if the audio is on but muted. */
-#dsp {
+/* The light is off or on, and that of the audio is red if it is on but muted. */
+#dsp,
+#play {
   display: flex;
   align-items: center;
   gap: 8px;
   height: 32px;
 }
 
-#dsp::before {
+#dsp::before,
+#play::before {
   content: '';
   width: 8px;
   height: 8px;
@@ -217,7 +219,8 @@ kbd {
   box-shadow: 0 1px #ffffff3d;
 }
 
-#dsp[aria-pressed='true'] {
+#dsp[aria-pressed='true'],
+#play[aria-pressed='true'] {
   --light: var(--ok);
 
   color: var(--light);
@@ -227,7 +230,8 @@ kbd {
   --light: var(--error);
 }
 
-#dsp[aria-pressed='true']::before {
+#dsp[aria-pressed='true']::before,
+#play[aria-pressed='true']::before {
   background: var(--light);
   box-shadow: 0 0 6px var(--light);
 }
@@ -1669,7 +1673,8 @@ input[type='checkbox'] {
   }
 }
 
-@media (width < 640px) {
+/* The signal and the notices below the controls, where they have enough room. */
+@media (width < 900px) {
   header {
     flex-wrap: wrap;
     justify-content: space-between;
@@ -1680,7 +1685,9 @@ input[type='checkbox'] {
     order: 1;
     flex-basis: 100%;
   }
+}
 
+@media (width < 640px) {
   h1 img {
     height: 12px;
   }

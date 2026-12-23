@@ -54,7 +54,7 @@ test('the id of a name leads to its entry', async () => {
 
 test('the usages of a name contain it', () => {
   for (const { name, usages } of index.names) for (const usage of usages) expect(usage).toStartWith(name)
-  expect(index.names.filter(({ usages }) => usages.length === 0).map(({ name }) => name)).toEqual(['samplerate', 'pi'])
+  expect(index.names.filter(({ usages }) => usages.length === 0).map(({ name }) => name)).toEqual(['samplerate', 'tempo', 'beats', 'pi'])
 })
 
 test('describes a name', () => {

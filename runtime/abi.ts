@@ -17,9 +17,16 @@ export interface PatchExports {
    */
   init(sampleRate: number): number
   process(inPtr: number, outPtr: number, n: number): void
+  /**
+   * Tells the tempo in beats per minute, which is finite and above 0, and the position in beats of the
+   * next sample that is computed. While `isPlaying` is 0, the position stands still, and otherwise it goes
+   * on with every sample. The host can call this before each `process`, also to jump. Until the
+   * first time, the patch plays from 0 at `defaultTempo`.
+   */
+  setTransport(tempo: number, beats: number, isPlaying: number): void
   /** Unknown ids are ignored. Compiled patches also ignore NaN and limit the value to the param's range, or the numbers of its choices. */
   setParam(id: number, value: number): void
-  /** Clears the signal state, puts back what the tables started with, and keeps the params, those in tables included. */
+  /** Clears the signal state, puts back what the tables started with, and keeps the params, those in tables included, and the transport. */
   reset(): void
 }
 
@@ -124,6 +131,9 @@ export interface RangeParam extends ParamBase {
   step?: number
 }
 
+/** In beats per minute, for a patch whose host does not tell any. */
+export const defaultTempo = 120
+
 export const startStatus = {
   ok: 0,
   /** The delays are longer than `maxDelaySamples` together. */
@@ -148,7 +158,7 @@ export const maxTableParamItems = 64
 /** How many rows and how many columns a `MatrixParam` can have, so that there is room for all of them. */
 export const maxMatrixNames = 16
 
-const functionNames = ['init', 'process', 'setParam', 'reset'] as const
+const functionNames = ['init', 'process', 'setParam', 'setTransport', 'reset'] as const
 
 export function checkPatchExports(exports: WebAssembly.Exports): PatchExports {
   for (const name of functionNames) {

@@ -14,6 +14,17 @@ If you still hear nothing with DSP on:
 - The patch can have [errors](#errors-and-warnings), which are listed below the code.
 - The audio can be impossible on this page, because of how its server is set up. Then the button is disabled, and the reason stands next to it.
 
+## Tempo
+
+<!-- search: bpm, beats, transport, play, stop, position, knob, sync, sequencer -->
+
+The Tempo knob at the top goes from 40 to 240 beats per minute. A patch that uses [beats](language.md#beats) follows it. Nothing else does: patches with a tempo or a rate of their own keep that, and so does the [test source](#test-source).
+
+- Play starts the beats from the beginning, or stops them where they are. The audio goes on either way, so an effect still works, while a sequencer that follows the beats stays at its step. Play is on when the page is opened.
+- The beats go on while you change the patch, so that a new version of it continues at the same place in the bar.
+- While DSP is off, the beats stand still too, and go on from there.
+- The browser remembers the tempo when you reload the page. It belongs to the page and not to a patch, so opening another patch leaves it as it is.
+
 ## Compiling
 
 <!-- search: run, build, shortcut, Ctrl+Enter, Cmd+Enter -->

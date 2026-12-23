@@ -7,6 +7,8 @@
 
   (func (export "setParam") (param $id i32) (param $value f64))
 
+  (func (export "setTransport") (param $tempo f64) (param $beats f64) (param $isPlaying i32))
+
   (func (export "reset"))
 
   (func (export "process") (param $in i32) (param $out i32) (param $n i32)

@@ -28,6 +28,13 @@
           <button id="unmute" hidden>Unmute</button>
         </div>
       </div>
+      <button id="play" aria-pressed="true" title="Start the beats from the beginning, or stop them. The audio goes on.">Play</button>
+      <div class="control">
+        <!-- Otherwise the browser may restore an older tempo over the saved one. -->
+        <span class="knob"><input id="tempo" type="range" min="40" max="240" value="120" autocomplete="off" /></span>
+        <label for="tempo">Tempo</label>
+        <output id="tempo-value" for="tempo"></output>
+      </div>
       <div class="control">
         <span class="knob"><input id="volume" aria-label="Main volume" type="range" min="-60" max="0" value="-12" /></span>
         <label for="volume">Volume</label>

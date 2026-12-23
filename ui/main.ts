@@ -44,6 +44,9 @@ const dropoutInterval = 500
 
 const versionLabel = document.querySelector<HTMLElement>('#version')!
 const dspButton = document.querySelector<HTMLButtonElement>('#dsp')!
+const playButton = document.querySelector<HTMLButtonElement>('#play')!
+const tempoSlider = document.querySelector<HTMLInputElement>('#tempo')!
+const tempoValue = document.querySelector<HTMLOutputElement>('#tempo-value')!
 const volumeSlider = document.querySelector<HTMLInputElement>('#volume')!
 const volumeValue = document.querySelector<HTMLOutputElement>('#volume-value')!
 const docsSection = document.querySelector<HTMLElement>('#docs')!
@@ -207,6 +210,8 @@ async function main(): Promise<void> {
   let compileTimer: ReturnType<typeof setTimeout> | undefined
   /** What was wrong with the lib in the editor when it was last checked. */
   let libCheck: CheckedCode = { source: '', diagnostics: [] }
+  /** Whether the beats are counted, which only matters while the audio is on. */
+  let isPlaying = true
   let stretchTimer: ReturnType<typeof setTimeout> | undefined
   let dropoutTimer: ReturnType<typeof setInterval> | undefined
 
@@ -426,6 +431,18 @@ async function main(): Promise<void> {
     engine?.setVolume(volume)
   }
 
+  function updateTransport(): void {
+    const tempo = tempoSlider.valueAsNumber
+    tempoValue.value = `${tempo} bpm`
+    engine?.setTransport({ tempo, isPlaying })
+  }
+
+  function togglePlay(): void {
+    isPlaying = !isPlaying
+    playButton.ariaPressed = String(isPlaying)
+    updateTransport()
+  }
+
   function updateTestSource(): void {
     const { value } = sourceSelect
     const isFile = !fileControls.hidden
@@ -568,6 +585,7 @@ async function main(): Promise<void> {
         player.start(engine)
         machinePlayer.start(engine).catch(showError)
         filePlayer.start(engine)
+        updateTransport()
         updateVolume()
         updateTestSource()
       }
@@ -588,6 +606,7 @@ async function main(): Promise<void> {
       .finally(() => (dspButton.disabled = false))
   })
 
+  playButton.addEventListener('click', togglePlay)
   randomizeButton.addEventListener('click', () => machinePlayer.randomize().catch(showError))
   openFileButton.addEventListener('click', () => fileInput.click())
   fileInput.addEventListener('change', () => {
@@ -602,15 +621,22 @@ async function main(): Promise<void> {
   compileButton.addEventListener('click', () => compileCode().catch(showError))
   compileWhileTypingBox.addEventListener('change', updateCompileWhileTyping)
   volumeSlider.addEventListener('input', updateVolume)
+  tempoSlider.addEventListener('input', () => {
+    updateTransport()
+    saveForTab('tempo', tempoSlider.value)
+  })
   for (const control of [sourceSelect, frequencySlider, levelSlider]) {
     control.addEventListener('input', updateTestSource)
   }
 
   for (const control of [stretchSlider, grainSlider]) control.addEventListener('input', stretchLater)
 
-  for (const slider of [volumeSlider, frequencySlider, levelSlider, stretchSlider, grainSlider]) setUpKnob(slider)
+  const savedTempo = loadForTab('tempo')
+  if (savedTempo !== null) tempoSlider.value = savedTempo
+  for (const slider of [volumeSlider, tempoSlider, frequencySlider, levelSlider, stretchSlider, grainSlider]) setUpKnob(slider)
   compileWhileTypingBox.checked = load('compileWhileTyping') !== 'false'
   updateVolume()
+  updateTransport()
   // The browser can have kept the knobs from before a reload.
   updateStretch()
   // Something to hear at once, and not always the same. A link can bring another source.
