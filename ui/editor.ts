@@ -99,8 +99,6 @@ export interface EditorSettings {
 }
 
 export interface CodeOptions {
-  /** Whether it is checked as a lib, and not as a patch. */
-  isLib: boolean
   /** Whether it can only be read and copied. */
   isReadOnly: boolean
 }
@@ -108,8 +106,10 @@ export interface CodeOptions {
 export interface EditorOptions {
   /** The id of the element that names the editor for assistive technology. */
   labelId: string
-  /** The libs that a patch can use at the moment. */
+  /** The libs that the open text can use at the moment. */
   getLibs: () => Libs
+  /** The name of the lib that is open. Null for a patch, which is checked as one. */
+  getLibName: () => string | null
   /** Called after every change by the user. */
   onChange: () => void
   /** Called on Ctrl+Enter and Cmd+Enter. */
@@ -135,7 +135,7 @@ const checkEffect = StateEffect.define()
 /** Adds an empty code editor to the container. Tab is left alone without a setting for it, so that it still moves the focus. */
 export function createEditor(
   container: HTMLElement,
-  { labelId, getLibs, onChange, onCompile, onOpenDocs }: EditorOptions,
+  { labelId, getLibs, getLibName, onChange, onCompile, onOpenDocs }: EditorOptions,
 ): Editor {
   const compileCommand = () => {
     onCompile()
@@ -157,9 +157,7 @@ export function createEditor(
     view.dispatch({ effects: settingsPart.reconfigure(settingsExtension) })
   }
 
-  let isLib = false
-  // A lib cannot use another one.
-  const findNameIn = (code: string, offset: number) => findName(code, offset, docIndex.names, isLib ? new Map() : getLibs())
+  const findNameIn = (code: string, offset: number) => findName(code, offset, docIndex.names, getLibs())
 
   // Outside of everything that clips what reaches beyond the editor.
   const tooltipParent = document.createElement('div')
@@ -173,7 +171,7 @@ export function createEditor(
     syntaxHighlighting(highlightStyle),
     indentOnInput(),
     bracketMatching(),
-    linter((view) => findDiagnostics(view.state.doc.toString(), getLibs(), isLib), {
+    linter((view) => findDiagnostics(view.state.doc.toString(), getLibs(), getLibName()), {
       delay: checkDelay,
       needsRefresh: ({ transactions }) => transactions.some(({ effects }) => effects.some((effect) => effect.is(checkEffect))),
     }),
@@ -184,7 +182,7 @@ export function createEditor(
     }),
     EditorView.contentAttributes.of({ 'aria-labelledby': labelId }),
     docLinks(findNameIn, onOpenDocs),
-    completion(docIndex.names, getLibs, () => isLib),
+    completion(docIndex.names, getLibs, getLibName),
     nameHover(findNameIn),
     editorSearch,
     // After the suggestions, which use Tab first, and before the default keymap, which uses Backspace too.
@@ -210,7 +208,6 @@ export function createEditor(
     open(id, code, options) {
       if (openId !== undefined) background.set(openId, { state: view.state, scroll: view.scrollSnapshot() })
       openId = id
-      isLib = options.isLib
       const previous = background.get(id)
       if (previous?.state.doc.toString() === code) {
         show(previous.state)

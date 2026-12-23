@@ -129,10 +129,10 @@ test.each([
   ["if (in[0]) { const f = useLib('Filters'); }", ['error 1:24 [useLib(\'Filters\')] A branch of an "if" cannot use "useLib". Write "const filters = useLib(\'Filters\');" above the "if", which can then use it']],
   // What it gives
   ["const f = useLib('Filters'); out[0] = f.getFactor(1) + f.nyquist;", [
-    'error 1:41 [getFactor] "getFactor" is private in this lib. Write "export" in front of it there to use it in a patch',
-    'error 1:58 [nyquist] "nyquist" is private in this lib. Write "export" in front of it there to use it in a patch',
+    'error 1:41 [getFactor] "getFactor" is private in this lib. Write "export" in front of it there to use it here',
+    'error 1:58 [nyquist] "nyquist" is private in this lib. Write "export" in front of it there to use it here',
   ]],
-  ["const { nyquist } = useLib('Filters'); out[0] = nyquist;", ['error 1:9 [nyquist] "nyquist" is private in this lib. Write "export" in front of it there to use it in a patch']],
+  ["const { nyquist } = useLib('Filters'); out[0] = nyquist;", ['error 1:9 [nyquist] "nyquist" is private in this lib. Write "export" in front of it there to use it here']],
   ["const { wnd } = useLib('My sounds'); out[0] = wnd(1);", ['error 1:9 [wnd] "useLib(...)" has no member "wnd". It has "wind"']],
   ["const f = useLib('Filters');", ['warning 1:7 [f] "f" is never read']],
   // Calls
@@ -196,9 +196,6 @@ describe('a lib by itself', () => {
     ['export const a = 1; a = 2;', `error 1:21 [a = 2;] ${noStatement}`],
     ['if (samplerate > 5) { }', `error 1:5 [samplerate > 5] ${noStatement}`],
     ['for (let i = 0; i < 2; i++) { }', `error 1:1 [for (let i = 0; i < 2; i++)] ${noStatement}`],
-    ["const f = useLib('Filters');", "error 1:11 [useLib('Filters')] A lib cannot use another lib"],
-    ["const { a } = useLib('Filters');", "error 1:15 [useLib('Filters')] A lib cannot use another lib"],
-    ["export fn f() { const a = useLib('Filters'); return a.b; }", "error 1:27 [useLib('Filters')] A lib cannot use another lib"],
     // Goes by the functions of the lib.
     ['fn a(x) { return b(x); } fn b(x) { return a(x); }', 'error 1:18 [b(x)] "a" cannot call "b", because "b" calls "a", and a function cannot call itself, not even through others'],
   ])('cannot be %j', (source, expected) => {
@@ -216,4 +213,177 @@ test.each([
   ['fn f(x) { return x;\nexport fn g(x) { return x; }', 'error 1:20 [] The body of "f" has no "}" at its end'],
 ])('reports a wrong export: %j', (source, expected) => {
   expect(checkLib(source)).toEqual([expected])
+})
+
+describe('a lib that uses other libs', () => {
+  const dark = "const { lowpass } = useLib('Filters'); const filters = useLib('Filters'); export fn dark(x) => lowpass(filters.highpass(x, filters.ROOT), filters.high);"
+  const checkOpen = (name: string, all: Record<string, string>) =>
+    describeDiagnostics(all[name]!, diagnoseLib(all[name]!, { name, libs: new Map([...libs, ...Object.entries(all)]) }))
+  /** The errors of a patch that uses one of the libs. */
+  const checkUse = (name: string, all: Record<string, string>) => check(`const l = useLib('${name}');`, all)
+  const getMessage = (diagnostics: string[]) => {
+    expect(diagnostics).toHaveLength(1)
+    return diagnostics[0]!.replace(/^.*?\] /, '')
+  }
+
+  test('computes the same as with all of the functions in the patch', () => {
+    const { patch, diagnostics } = compile("const { dark } = useLib('Dark'); out[0] = dark(in[0]); out[1] = dark(dark(in[1]));", new Map([...libs, ['Dark', dark]]))
+    expect(diagnostics).toEqual([])
+    const own = `${inPatch} fn dark(x) => lowpass(highpass(x, ROOT), high); out[0] = dark(in[0]); out[1] = dark(dark(in[1]));`
+    const outputs = startPatch(patch!).play()
+    expect(outputs).toEqual(startPatch(compile(own).patch!).play())
+    expect(outputs[0]!.some((value) => value !== 0)).toBe(true)
+  })
+
+  test('can go through several, which can share one', () => {
+    const all = {
+      Base: 'export const one = samplerate / samplerate; export fn twice(x) => x * 2;',
+      Left: "const base = useLib('Base'); export fn left(x) => base.twice(x) + base.one;",
+      Right: "const { twice, one } = useLib('Base'); export fn right(x) => twice(twice(x)) + one;",
+      Top: "const { left } = useLib('Left'); const { right } = useLib('Right'); export fn both(x) => left(x) + right(x);",
+    }
+    const source = "const { both } = useLib('Top'); const base = useLib('Base'); out[0] = both(3) + base.one;"
+    expect(check(source, all)).toEqual([])
+    const { patch } = compile(source, new Map(Object.entries(all)))
+    expect(startPatch(patch!).play()[0]![0]).toBe(21)
+    for (const name of Object.keys(all)) expect(checkOpen(name, all)).toEqual([])
+  })
+
+  test('shares no names with it, and warns about what it does not use when it is open', () => {
+    const all = { Outer: "const nyquist = 2; const filters = useLib('Filters'); export fn lowpass(x) => filters.lowpass(x, 100) * nyquist;", Unused: "const f = useLib('Filters');" }
+    expect(checkOpen('Outer', all)).toEqual([])
+    expect(checkOpen('Unused', all)).toEqual(['warning 1:7 [f] "f" is never read'])
+    expect(check("const { lowpass } = useLib('Outer'); out[0] = lowpass(in[0]);", all)).toEqual([])
+  })
+
+  test.each([
+    ["fn f() { const { ROOT } = useLib('Filters'); return ROOT; } export const a = f();", 'error 1:27 [useLib(\'Filters\')] A function cannot use "useLib". Write "const filters = useLib(\'Filters\');" above the function, which can then use it'],
+    ["export fn f() { for (let i = 0; i < 2; i++) { const f = useLib('Filters'); } return 1; }", 'error 1:57 [useLib(\'Filters\')] A function cannot use "useLib". Write "const filters = useLib(\'Filters\');" above the function, which can then use it'],
+    ["if (samplerate > 5) { const f = useLib('Filters'); }", 'error 1:5 [samplerate > 5] A lib only consists of "fn" and "const". Put this into a function instead'],
+    ["export const a = useLib('Filters').ROOT;", 'error 1:18 [useLib(\'Filters\')] "useLib" has to be the whole value of a declaration, as in "const filters = useLib(\'Filters\');"'],
+    ["let f = useLib('Filters');", 'error 1:5 [f] A lib has no "let" variables. Declare it with const, or inside of a function'],
+    ["const f = useLib('Filtres');", 'error 1:11 [useLib(\'Filtres\')] There is no lib "Filtres" in the Libs tab'],
+    ["const f = useLib('Filters'); export const a = f.nyquist;", 'error 1:49 [nyquist] "nyquist" is private in this lib. Write "export" in front of it there to use it here'],
+  ])('reports %j', (source, expected) => {
+    expect(checkOpen('Open', { Open: source })).toEqual([expected])
+  })
+
+  describe('keeps them private', () => {
+    const use = "const f = useLib('Filters');"
+    test.each([
+      ["export const f = useLib('Filters');", "useLib('Filters')"],
+      ["export const { lowpass, ROOT } = useLib('Filters');", "useLib('Filters')"],
+      [`${use} export const g = f;`, 'f'],
+      [`${use} export const { low } = f;`, 'f'],
+      [`${use} export const low = f.lowpass;`, 'f.lowpass'],
+      [`${use} const { lowpass } = f; export const low = lowpass;`, 'lowpass'],
+      [`${use} export const o = { f };`, '{ f }'],
+      [`${use} export const o = [1, { g: f }][1];`, '[1, { g: f }][1]'],
+    ])('so %j is an error', (source, place) => {
+      expect(checkOpen('Open', { Open: source })).toEqual([
+        expect.stringContaining(`[${place}] A lib cannot export what it gets from another lib. Export a function or a constant of its own that uses it instead`),
+      ])
+    })
+
+    test.each([
+      [`${use} export fn low(x) => f.lowpass(x, 100);`],
+      [`${use} export const low = fn(x) => f.lowpass(x, 100);`],
+      [`${use} export const TOP = f.ROOT;`],
+      [`${use} const { ROOT } = f; export const o = { root: ROOT, shape: f.lowpass };`],
+    ])('but %j is right', (source) => {
+      expect(checkOpen('Open', { Open: source })).toEqual([])
+    })
+
+    test('and tells the patch nothing about them', () => {
+      const all = { Open: `${use} const { lowpass } = f; const own = 1; export fn low(x) => lowpass(x, 9) * own;` }
+      expect(check("const { lowpass } = useLib('Open'); out[0] = lowpass(1, 2);", all)).toEqual([
+        'error 1:9 [lowpass] "useLib(...)" has no member "lowpass". It has "low"',
+      ])
+      expect(check("const { own } = useLib('Open'); out[0] = own;", all)[0]).toContain('"own" is private in this lib')
+    })
+  })
+
+  test('reports an error in one of them with the way there, at the "useLib" of the patch', () => {
+    const all = {
+      C: 'export const a = 1;\n\nexport const b = x;',
+      B: "\nconst { a } = useLib('C'); export const b = a;",
+      A: "const { b } = useLib('B'); export const c = b;",
+    }
+    const problem = 'has an error in line 3: Unknown name "x"'
+    expect(check("const { c } = useLib('A'); const { b } = useLib('B'); out[0] = b + c;", all)).toEqual([
+      `error 1:15 [useLib('A')] The lib "A" uses "B", which uses "C", which ${problem}`,
+      `error 1:42 [useLib('B')] The lib "B" uses "C", which ${problem}`,
+    ])
+    expect(checkOpen('A', all)).toEqual([`error 1:15 [useLib('B')] The lib "B" uses "C", which ${problem}`])
+    expect(checkOpen('B', all)).toEqual([`error 2:15 [useLib('C')] The lib "C" ${problem}`])
+    // One that is missing is an error of the lib that asks for it.
+    expect(getMessage(checkUse('D', { D: "const m = useLib('Gone');" }))).toBe('The lib "D" has an error in line 1: There is no lib "Gone" in the Libs tab')
+  })
+
+  test('reports hidden memory in one of them only there', () => {
+    const all = { A: "const { n } = useLib('N'); export const a = n;", N: 'export const n = noise();' }
+    expect(checkOpen('A', all)).toEqual([expect.stringContaining('The lib "N" has an error in line 1: A lib has no memory')])
+  })
+
+  describe('cannot be used in a circle', () => {
+    const uses = (name: string) => `const l = useLib('${name}'); export fn f(x) => l.f(x);`
+    const circle = { A: uses('B'), B: uses('C'), C: uses('A'), Outside: uses('A') }
+    const start = 'cannot be used, because libs cannot use each other in a circle'
+
+    test('which names the whole path in a patch', () => {
+      expect(getMessage(checkUse('A', circle))).toBe(`The lib "A" ${start}: "A" uses "B", "B" uses "C", and "C" uses "A"`)
+      expect(getMessage(checkUse('Outside', circle))).toBe(`The lib "Outside" uses "A", which ${start}: "A" uses "B", "B" uses "C", and "C" uses "A"`)
+    })
+
+    test('for each of them that the patch uses', () => {
+      const messages = check("const a = useLib('A'); const c = useLib('C');", circle)
+      expect(messages).toHaveLength(2)
+      expect(messages[1]).toEndWith(`The lib "C" ${start}: "C" uses "A", "A" uses "B", and "B" uses "C"`)
+    })
+
+    test('nor through the lib that is open', () => {
+      expect(getMessage(checkOpen('B', circle))).toBe(`The lib "C" ${start}: "C" uses "A", "A" uses "B", and "B" uses "C"`)
+      expect(getMessage(checkOpen('Outside', circle))).toBe(`The lib "A" ${start}: "A" uses "B", "B" uses "C", and "C" uses "A"`)
+    })
+
+    test('nor by itself', () => {
+      const all = { Self: uses('Self') }
+      expect(getMessage(checkOpen('Self', all))).toBe('The lib "Self" cannot be used, because it uses itself')
+      expect(getMessage(checkUse('Self', all))).toBe('The lib "Self" cannot be used, because it uses itself')
+    })
+  })
+
+  describe('if it is a standard one', () => {
+    const standardLibs = new Map([['std_a', "const { b } = useLib('std_b'); export const a = b * 10;"], ['std_b', 'export const b = 1;']])
+    const own = new Map([...standardLibs, ['std_b', 'export const b = 2;'], ['Mine', "const { a } = useLib('std_a'); const { b } = useLib('std_b'); export const sum = a + b;"]])
+    const playFirst = (source: string) => {
+      const { patch, diagnostics } = compile(source, own, { standardLibs })
+      expect(diagnostics).toEqual([])
+      return startPatch(patch!).play()[0]![0]
+    }
+
+    test('only gets standard ones, while patches and other libs get those of the user first', () => {
+      expect(playFirst("const { a } = useLib('std_a'); out[0] = a;")).toBe(10)
+      expect(playFirst("const { b } = useLib('std_b'); out[0] = b;")).toBe(2)
+      expect(playFirst("const { sum } = useLib('Mine'); out[0] = sum;")).toBe(12)
+    })
+
+    test('does not see a lib of the user, also while it is open', () => {
+      const source = "const m = useLib('Mine'); export fn f() => m.sum;"
+      const standard = new Map([['std_c', source]])
+      const options = { libs: new Map([...own, ...standard]), standardLibs: standard }
+      expect(describeDiagnostics(source, diagnoseLib(source, { name: 'std_c', ...options }))).toEqual([
+        'error 1:11 [useLib(\'Mine\')] There is no lib "Mine" in the Libs tab',
+      ])
+      expect(diagnoseLib(source, { name: 'Copy', ...options, standardLibs })).toEqual([])
+    })
+
+    test('is no circle with a lib of the user that has the name of one that it uses', () => {
+      const source = "const { a } = useLib('std_a'); export const b = a + 1;"
+      const libs = new Map([...standardLibs, ['std_b', source]])
+      expect(diagnoseLib(source, { name: 'std_b', libs, standardLibs })).toEqual([])
+      const { patch } = compile("const { b } = useLib('std_b'); out[0] = b;", libs, { standardLibs })
+      expect(startPatch(patch!).play()[0]![0]).toBe(11)
+    })
+  })
 })

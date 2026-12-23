@@ -7,7 +7,7 @@ import { languageNames, paramCreators } from '../compiler/language-names'
 import { tokenize, type Token } from '../compiler/lexer'
 import type { FunctionNode } from '../compiler/syntax'
 import { standardLibs } from '../libs'
-import { findItemStart, findPlace, findQuotes, findTypedName, type Place } from './cursor-place'
+import { findItemStart, findPlace, findQuotes, findTypedName, isExported, type Place } from './cursor-place'
 import { findDeclarableMembers, findPath, findScopeAt } from './cursor-scope'
 import type { DocName } from './doc-index'
 import { findExportEntry, listValidEntries } from './lib-exports'
@@ -52,13 +52,14 @@ export interface Suggestions {
 
 /**
  * The names that can stand at an offset of the code of a patch or a lib: those of the language, its
- * own, and those of the libs that a patch can use. Leaves out what would be an error there, as far as
- * that can be told, and is empty where a new name is declared. The entries are all names in the docs.
- * Null where no name can be, as in a comment or a number.
+ * own, and those of the libs that it can use. Leaves out what would be an error there, as far as that
+ * can be told, and is empty where a new name is declared. The entries are all names in the docs.
+ * `libName` is the name of the lib. Null for a patch. The result is null where no name can be, as in
+ * a comment or a number.
  */
-export function findSuggestions(code: string, offset: number, entries: readonly DocName[], libs: Libs = new Map(), isLib = false): Suggestions | null {
+export function findSuggestions(code: string, offset: number, entries: readonly DocName[], libs: Libs = new Map(), libName: string | null = null): Suggestions | null {
   const typedName = findTypedName(code, offset)
-  if (!typedName) return isLib ? null : findLibSuggestions(code, offset, libs)
+  if (!typedName) return findLibSuggestions(code, offset, libs, libName)
   const { start, text: typed } = typedName
   const tokens = tokenize(code.slice(0, start), []).slice(0, -1)
   const place = findPlace(tokens)
@@ -66,18 +67,18 @@ export function findSuggestions(code: string, offset: number, entries: readonly 
   const suggestions = { start, end: offset, typed, suffix: '', isShort }
   if (place === 'nothing') return { ...suggestions, items: [] }
   // What comes after cannot be used here anyway.
-  const scope = findScopeAt(tokens, start, isLib ? new Map() : libs)
+  const scope = findScopeAt(tokens, start, libs)
   const validEntries = listValidEntries(entries, libs)
   if (place === 'after dot') return { ...suggestions, items: suggestAfterDot(tokens, scope, validEntries) }
   if (place === 'declared member') {
     const following = tokenize(code, []).filter(({ span }) => span.start >= offset)
     return { ...suggestions, items: suggestDeclaredMembers(tokens, following, scope, validEntries) }
   }
-  return { ...suggestions, items: suggestNames(place, scope, validEntries, isLib) }
+  return { ...suggestions, items: suggestNames(place, scope, validEntries, libName !== null, isExported(tokens)) }
 }
 
-/** The names of the libs, in the quotes of `useLib`. Null anywhere else. */
-function findLibSuggestions(code: string, offset: number, libs: Libs): Suggestions | null {
+/** The names of the libs, in the quotes of `useLib`. Null anywhere else. A lib cannot use itself. */
+function findLibSuggestions(code: string, offset: number, libs: Libs, libName: string | null): Suggestions | null {
   const quotes = findQuotes(code, offset)
   if (!quotes) return null
   const [callee, opening] = tokenize(code.slice(0, quotes.start), []).slice(-3, -1)
@@ -87,18 +88,18 @@ function findLibSuggestions(code: string, offset: number, libs: Libs): Suggestio
     name,
     detail: standardLibs.get(name) === libCode ? 'standard lib' : 'lib',
     entry: null,
-  }))
+  })).filter(({ name }) => name !== libName)
   return { start, end: quotes.end, typed: code.slice(start, offset), suffix: code[quotes.start]!, isShort: true, items }
 }
 
-function suggestNames(place: Place, scope: Scope, entries: readonly DocName[], isLib: boolean): Suggestion[] {
+function suggestNames(place: Place, scope: Scope, entries: readonly DocName[], isLib: boolean, isExported: boolean): Suggestion[] {
   // Outside of its functions, a lib only declares.
   const canUse = !isLib || place !== 'statement' || scope.body !== null
   const own = listVisibleNames(scope)
     // Declaring one that the language has is an error.
     .filter((name) => canUse && !languageNames.has(name.name) && isOwnNameFor(place, name))
     .map((name) => ({ name: name.name, detail: describe(name), entry: findExportEntry(name, entries) }))
-  const others = entries.filter((entry) => isEntryFor(place, scope, entry) && (!isLib || isEntryForLib(scope, entry)))
+  const others = entries.filter((entry) => isEntryFor(place, scope, entry) && (!isLib || isEntryForLib(scope, entry, isExported)))
   if (isLib) others.push(...entries.filter((entry) => isEntryOnlyForLib(place, scope, entry)))
   return [...own, ...others.map((entry) => ({ name: entry.name, detail: entry.description, entry }))]
 }
@@ -151,9 +152,10 @@ function isEntryFor(place: Place, scope: Scope, { name, kind }: DocName): boolea
   }
 }
 
-/** Whether a lib can use what a patch could at the same place. */
-function isEntryForLib(scope: Scope, { name, kind }: DocName): boolean {
-  if (name === 'useLib' || paramCreators.has(name)) return false
+/** Whether a lib can use what a patch could at the same place. `isExported` is about the declaration there. */
+function isEntryForLib(scope: Scope, { name, kind }: DocName, isExported: boolean): boolean {
+  if (paramCreators.has(name)) return false
+  if (name === 'useLib') return !isExported
   if (isInFunction(scope)) return true
   // Outside of its functions, it only has constants and no memory, which `noise` needs too.
   if (kind === 'keyword') return name === 'fn' || name === 'const'

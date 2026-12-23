@@ -237,6 +237,16 @@ describe('while a lib is edited', () => {
     expect(engine.take()).toEqual(['swap [] or previous'])
   })
 
+  test('plays each change to a lib that this one uses', async () => {
+    const base = create(libs, 'Base', 'export const half = 0.5;')
+    writeLib(lib, "const { half } = useLib('Base'); export const gain = half * 1;")
+    await player.compile()
+    expect(engine.take()).toEqual([])
+    writeLib(base, 'export const half = 0.25;')
+    await player.compile()
+    expect(engine.take()).toEqual(['swap [] or previous'])
+  })
+
   test('plays on if the change makes no difference', async () => {
     writeLib(lib, '// Half\nexport const gain = 1 / 2;\nexport const other = 3;')
     await player.compile()

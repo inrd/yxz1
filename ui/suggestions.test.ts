@@ -13,7 +13,7 @@ const { names: entries } = createDocIndex(await readHeadings('reference'), await
 /** Finds what can stand at the `|`. */
 function find(marked: string, isLib = false, libs: Libs = standardLibs) {
   const offset = marked.indexOf('|')
-  return findSuggestions(marked.replace('|', ''), offset, entries, libs, isLib)
+  return findSuggestions(marked.replace('|', ''), offset, entries, libs, isLib ? 'Open lib' : null)
 }
 
 function listNames(marked: string, isLib = false): string[] {
@@ -41,7 +41,7 @@ describe('in a lib', () => {
     expect(inConstant).toEqual(expect.arrayContaining(['c', 'fn', 'samplerate', 'sin']))
     const inFunction = listNames('fn f(x) { const a = |', true)
     expect(inFunction).toEqual(expect.arrayContaining(['x', 'createZbuf', 'createTable', 'noise', 'sin']))
-    for (const name of ['in', 'createParam', 'createButton', 'createParamTable', 'createParamMatrix', 'useLib']) {
+    for (const name of ['in', 'createParam', 'createButton', 'createParamTable', 'createParamMatrix']) {
       expect(inConstant).not.toContain(name)
       expect(inFunction).not.toContain(name)
     }
@@ -208,11 +208,18 @@ test('suggests creators where a declaration gives a value', () => {
   expect(listNames('const { a } = |')).not.toContain('createZbuf')
 })
 
-test('suggests "useLib" where a declaration of the patch can take a lib', () => {
-  expect(listNames('const a = |')).toContain('useLib')
-  expect(listNames('const { a } = |')).toContain('useLib')
-  expect(listNames('fn f() { const a = |')).not.toContain('useLib')
+test('suggests "useLib" where a declaration of the patch or the lib can take a lib', () => {
+  for (const isLib of [false, true]) {
+    expect(listNames('const a = |', isLib)).toContain('useLib')
+    expect(listNames('const { a } = |', isLib)).toContain('useLib')
+    expect(listNames('fn f() { const a = |', isLib)).not.toContain('useLib')
+    expect(listNames('const a = 1 + |', isLib)).not.toContain('useLib')
+  }
   expect(listNames('out[0] = |')).not.toContain('useLib')
+  // What it uses stays private.
+  expect(listNames('export const a = |', true)).not.toContain('useLib')
+  expect(listNames('export const { a, b } = |', true)).not.toContain('useLib')
+  expect(listNames('export const a = 1; const b = |', true)).toContain('useLib')
 })
 
 test('suggests "curve" as a level of "segments" only', () => {
@@ -467,10 +474,16 @@ export fn fill(t, x) { t.write(0, x); }`
     expect(listNames('out[0] = |')).not.toContain('sine')
   })
 
-  test('is not there for another lib', () => {
-    expect(find("const o = useLib('std_osc'); const a = o.|", true)!.items).toEqual([])
-    expect(find("const { | } = useLib('std_osc');", true)!.items).toEqual([])
-    expect(find("const o = useLib('|');", true)).toBeNull()
+  test('is there for another lib too', () => {
+    const list = (marked: string) => find(marked, true, libs)!.items.map(({ name, detail }) => `${name}: ${detail}`)
+    expect(list(`${use} export fn f(x) => my.|`)).toEqual(exported)
+    expect(list("const { | } = useLib('My libs (old), 2');")).toEqual(exported)
+    expect(list("const { sine } = useLib('std_osc'); export fn f(x) { return |")).toContain('sine: fn(hz)')
+  })
+
+  test('does not include what the lib uses itself', () => {
+    const nested = new Map([...libs, ['Outer', `${use} const { lowpass } = my; export fn dark(x) => lowpass(x, {});`]])
+    expect(describeAll("const o = useLib('Outer'); out[0] = o.|", nested)).toEqual(['dark: fn(x)'])
   })
 })
 
@@ -484,6 +497,11 @@ describe('the name of a lib', () => {
       { name: 'std_filters', detail: 'standard lib', entry: null },
       { name: 'Älter // (2)', detail: 'lib', entry: null },
     ])
+  })
+
+  test('is suggested in a lib too, without its own', () => {
+    const suggestions = findSuggestions("const a = useLib('');", 18, entries, libs, 'std_osc')
+    expect(suggestions!.items.map(({ name }) => name)).toEqual(['std_filters', 'Älter // (2)'])
   })
 
   /** The code once the name is taken. */
@@ -530,7 +548,7 @@ test.each(['language', 'recipes', 'libs', 'reference'])('suggests the names that
       const offset = index + word.length
       // The name of a member or an option can be new.
       if (/^\s*:/.test(code!.slice(offset))) continue
-      const suggestions = findSuggestions(code!, offset, entries, libs, lib !== undefined)
+      const suggestions = findSuggestions(code!, offset, entries, libs, lib ?? null)
       // Whether an argument is an object is not known.
       if (suggestions?.isShort && suggestions.items.every(({ detail }) => detail === 'argument')) continue
       if (suggestions && suggestions.items.length > 0 && !suggestions.items.some(({ name }) => name === word)) {

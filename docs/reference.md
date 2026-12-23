@@ -468,7 +468,7 @@ for (let i = 1; i <= 5; i += 2) out[0] += sin(mono * i * pi) * 0.3 / i;
 
 `export fn name(argument, ...) { statements }` or `export const name = value;`
 
-Lets patches use a function or a constant of a [lib](language.md#libs). Without it, only the lib itself can.
+Lets patches use a function or a constant of a [lib](language.md#libs). Other libs can then use it too. Without `export`, only the lib itself can.
 
 ```c lib Waves
 fn shape(phase) {
@@ -484,6 +484,7 @@ export fn triangle(hz) {
 
 - It can stand in front of any `fn` or `const` of a lib that is not inside of another function.
 - `export const { a, b } = object;` exports each of the names.
+- What a lib gets from [another lib](language.md#libs-that-use-other-libs) cannot be exported, also not under another name. A function or an object of its own that uses it can, and so can a number, as in `export const TOP = filters.BRIGHT;`.
 - A patch cannot export anything.
 
 ### `useLib`
@@ -502,7 +503,8 @@ out[0] = waves.triangle(220) * 0.3;
 - The name of the lib stands in quotes, exactly as it is written in the list of libs. It cannot be a variable.
 - It can only be the whole value of a `const`, outside of functions, loops and branches. Those can use the variable.
 - `const { triangle } = useLib('Waves');` makes a variable of each member that is named, also with `let` for a number.
-- It can be used for any number of libs, but not in a lib.
+- It can be used for any number of libs, also [in a lib](language.md#libs-that-use-other-libs), but not in a circle.
+- A standard lib only gets other standard ones, even if you have a lib with the same name as one of them.
 
 ## Time
 

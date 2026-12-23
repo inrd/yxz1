@@ -321,8 +321,6 @@ export function createCallChecker(
     const caller = variable ? undefined : findCaller(name)
     if (name === curveName) {
       report(`"${name}" bends a segment, so it can only be a level of "segments", as in "${curveExample}"`, span)
-    } else if (name === 'useLib' && current.source.kind === 'lib') {
-      report('A lib cannot use another lib', span)
     } else if (name === 'useLib' && (isInFunction || current.scope.block)) {
       const [owner, place] = isInFunction ? ['A function', 'function'] : current.scope.block === 'loop' ? ['A loop', 'loop'] : ['A branch of an "if"', '"if"']
       report(`${owner} cannot use "useLib". Write "${example}" above the ${place}, which can then use it`, span)

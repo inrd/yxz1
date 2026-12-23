@@ -39,11 +39,11 @@ test('the docs have examples', () => {
 })
 
 test.each(examples)('the example in $page at line $line compiles', ({ page, code, lib }) => {
-  if (lib !== null) return expect(describeDiagnostics(code, diagnoseLib(code))).toEqual([])
-  // A patch can use the standard libs, and those of its page.
+  // It can use the standard libs, and those of its page.
   const ownLibs = examples.flatMap((other): Array<[string, string]> => (other.page === page && other.lib !== null ? [[other.lib, other.code]] : []))
   const libs = new Map([...standardLibs, ...ownLibs])
-  const { patch, diagnostics } = compile(code, libs)
+  if (lib !== null) return expect(describeDiagnostics(code, diagnoseLib(code, { name: lib, libs, standardLibs }))).toEqual([])
+  const { patch, diagnostics } = compile(code, libs, { standardLibs })
   expect(describeDiagnostics(code, diagnostics)).toEqual([])
   expect(WebAssembly.validate(patch!.bytes)).toBe(true)
 })

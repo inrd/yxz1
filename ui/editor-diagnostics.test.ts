@@ -5,12 +5,12 @@ import { initialCode, initialLibCode, newPatchCode } from './initial-code'
 test('finds nothing in the initial code', () => {
   expect(findDiagnostics(initialCode)).toEqual([])
   expect(findDiagnostics(newPatchCode)).toEqual([])
-  expect(findDiagnostics(initialLibCode, undefined, true)).toEqual([])
+  expect(findDiagnostics(initialLibCode, undefined, 'Lib')).toEqual([])
 })
 
 test('tells a lib from a patch', () => {
   expect(findDiagnostics('out[0] = 1;')).toEqual([])
-  expect(findDiagnostics('out[0] = 1;', undefined, true)).toMatchObject([{ severity: 'error', message: expect.stringContaining('A lib has no outputs') }])
+  expect(findDiagnostics('out[0] = 1;', undefined, 'Lib')).toMatchObject([{ severity: 'error', message: expect.stringContaining('A lib has no outputs') }])
 })
 
 test('points errors to their place in the code', () => {
@@ -35,4 +35,13 @@ test('checks how a patch uses the libs', () => {
   const code = "const lib = useLib('Lib'); out[0] = lib.lowpass(in[0], 800);"
   expect(findDiagnostics(code, new Map([['Lib', initialLibCode]]))).toEqual([])
   expect(findDiagnostics(code)).toMatchObject([{ from: 12, severity: 'error', message: 'There is no lib "Lib" in the Libs tab' }])
+})
+
+test('checks a lib together with those that it uses', () => {
+  const code = "const { lowpass } = useLib('Lib'); export fn dark(x) => lowpass(x, 300);"
+  const libs = new Map([['Lib', initialLibCode], ['Dark', code]])
+  expect(findDiagnostics(code, libs, 'Dark')).toEqual([])
+  expect(findDiagnostics(code, new Map([['Lib', 'export const a = 1;']]), 'Dark')).toMatchObject([{ from: 8, severity: 'error' }])
+  // Itself, by the name that it has now.
+  expect(findDiagnostics(code, libs, 'Lib')).toMatchObject([{ from: 20, message: 'The lib "Lib" cannot be used, because it uses itself' }])
 })

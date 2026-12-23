@@ -2,6 +2,7 @@ import { compile, isSamePatch, type CompiledPatch, type Libs } from '../compiler
 import type { Diagnostic } from '../compiler/diagnostics'
 import type { Engine } from '../engine/engine'
 import type { PatchModule } from '../engine/patch'
+import { standardLibs } from '../libs'
 import type { ButtonParam, ParamInfo } from '../runtime/abi'
 import { carryOver, hasValue, listSettings, type ParamValue, type ParamValuesByName, type ValueParam } from './param-values'
 import type { PatchLibrary, SavedPatch } from './patch-library'
@@ -86,7 +87,7 @@ export class PatchPlayer {
   async compile(): Promise<void> {
     if (!this.saved) return
     this.source = this.saved.code
-    const { patch: compiled, diagnostics } = compile(this.source, this.options.getLibs())
+    const { patch: compiled, diagnostics } = compile(this.source, this.options.getLibs(), { standardLibs })
     this.diagnostics = diagnostics
     this.startError = null
     if (!compiled) {

@@ -8,7 +8,7 @@ export interface LibUse {
   span: Span
 }
 
-/** Finds each `useLib('Name')` in the code of a patch, even if the rest of it has errors. */
+/** Finds each `useLib('Name')` in the code of a patch or a lib, even if the rest of it has errors. */
 export function findLibUses(code: string): LibUse[] {
   const tokens = tokenize(code, [])
   return tokens.flatMap(({ kind, text, span }, i) => {

@@ -23,13 +23,13 @@ const minLength = 2
 /**
  * Suggests names while typing. None is selected at first, so that Enter still starts a new line. Tab
  * takes the first one, and only moves the focus while there is no list. The entries are all names in
- * the docs. `getLibs` gives the libs that a patch can use at the moment, and `isLib` tells whether the
- * code is that of a lib.
+ * the docs. `getLibs` gives the libs that the code can use at the moment, and `getLibName` the name of
+ * the lib that it belongs to, or null for a patch.
  */
-export function completion(entries: readonly DocName[], getLibs: () => Libs, isLib: () => boolean): Extension {
+export function completion(entries: readonly DocName[], getLibs: () => Libs, getLibName: () => string | null): Extension {
   return [
     autocompletion({
-      override: [(context) => complete(context, entries, getLibs(), isLib())],
+      override: [(context) => complete(context, entries, getLibs(), getLibName())],
       selectOnOpen: false,
       filterStrict: true,
       icons: false,
@@ -39,8 +39,8 @@ export function completion(entries: readonly DocName[], getLibs: () => Libs, isL
   ]
 }
 
-function complete({ state, pos, explicit }: CompletionContext, entries: readonly DocName[], libs: Libs, isLib: boolean): CompletionResult | null {
-  const suggestions = findSuggestions(state.doc.toString(), pos, entries, libs, isLib)
+function complete({ state, pos, explicit }: CompletionContext, entries: readonly DocName[], libs: Libs, libName: string | null): CompletionResult | null {
+  const suggestions = findSuggestions(state.doc.toString(), pos, entries, libs, libName)
   if (!suggestions) return null
   const { start, end, typed, suffix, isShort, items } = suggestions
   if (!explicit && !isShort && typed.length < minLength) return null

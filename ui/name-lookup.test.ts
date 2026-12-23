@@ -174,6 +174,12 @@ export fn read(x) => x;`
     expect(find("const my = useLib('Mine'); out[0] = my.lo|wpass(1);", standardLibs)).toBeNull()
   })
 
+  test('is described in another lib as well', () => {
+    const inLib = (use: string) => find(`const my = useLib('Mine'); const { sine } = useLib('std_osc'); export fn f(x) => ${use};`, libs)?.entry
+    expect(inLib('my.re|ad(x)')).toEqual({ id: null, name: 'read', usages: ['read(x)'], description: 'Called like a method.' })
+    expect(inLib('si|ne(x)')?.id).toBe('doc-libs-sine')
+  })
+
   test('follows the changes of its code', () => {
     expect(describeExport('a', '// One.\nexport fn a() => 1;')).toEqual(['a()', 'One.'])
     expect(describeExport('a', '// Two.\nexport fn a(x) => x;')).toEqual(['a(x)', 'Two.'])

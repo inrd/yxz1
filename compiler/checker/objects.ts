@@ -53,7 +53,7 @@ export function createObjectChecker(
     const subject = describeSubject(expression)
     if (owner.kind === 'object') {
       const member = owner.members.get(name)
-      if (owner.privateNames?.has(name)) reportMismatch(`"${name}" is private in this lib. Write "export" in front of it there to use it in a patch`, span)
+      if (owner.privateNames?.has(name)) reportMismatch(`"${name}" is private in this lib. Write "export" in front of it there to use it here`, span)
       else if (member === undefined) reportMismatch(`${subject} has no member "${name}". ${describeMembers(owner.members.keys())}`, span)
       return member ?? null
     }

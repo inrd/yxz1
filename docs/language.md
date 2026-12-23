@@ -1487,9 +1487,31 @@ Some libs are always there, with filters and oscillators to start from. They hav
 
 ### What a lib can contain
 
-A lib has no inputs, outputs, [params](#params) or `let` variables, and no zbufs, delays, timers or tables outside of its functions. What a function needs from the patch is [passed in](#what-a-function-can-use) as an argument, such as the value of a param. A lib cannot use another lib.
+A lib has no inputs, outputs, [params](#params) or `let` variables, and no zbufs, delays, timers or tables outside of its functions. What a function needs from the patch is [passed in](#what-a-function-can-use) as an argument, such as the value of a param.
 
 An error in a lib is shown at the `useLib` of the patch, with the name of the lib and the line.
+
+### Libs that use other libs
+
+A lib gets the functions of another one in the same way as a patch, with `useLib` outside of its functions. This one is called `Warmth`, and uses the `Filters` from above:
+
+```c lib Warmth
+const { lowpass } = useLib('Filters');
+
+export fn warm(x, hz) => lowpass(tanh(x * 2), hz);
+```
+
+What a lib gets from another one is private to it, and it cannot export it again. A patch that needs `lowpass` too uses both libs:
+
+```c
+const { warm } = useLib('Warmth');
+const { lowpass } = useLib('Filters');
+
+out[0] = warm(in[0], 3000);
+out[1] = lowpass(in[1], 3000);
+```
+
+Libs cannot use each other in a circle. If there is one, the error names all libs that are part of it. An error in a lib that another one uses is shown at the `useLib` of the patch too, with the libs that lead there.
 
 ## Constant expressions
 

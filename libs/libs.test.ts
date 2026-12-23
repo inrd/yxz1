@@ -13,8 +13,8 @@ function run(source: string, input: Float32Array<ArrayBuffer>, sampleRate = 4800
   return instance.process([input])[0]!
 }
 
-test.each([...standardLibs])('%s has no errors or warnings', (_, code) => {
-  expect(describeDiagnostics(code, diagnoseLib(code))).toEqual([])
+test.each([...standardLibs])('%s has no errors or warnings', (name, code) => {
+  expect(describeDiagnostics(code, diagnoseLib(code, { name, libs: standardLibs, standardLibs }))).toEqual([])
 })
 
 describe('filters', () => {

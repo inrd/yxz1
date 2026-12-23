@@ -8,7 +8,7 @@ import { findDeclaredNames } from './checker/declarations'
 import { createCrossfadeChecker } from './checker/crossfades'
 import { createFunctionChecker } from './checker/functions'
 import { createGrowthChecker } from './checker/growth'
-import { createLibChecker, type FindLib } from './checker/libs'
+import { createLibChecker, type FindLib, type ParsedLib } from './checker/libs'
 import { createListChecker } from './checker/lists'
 import { createLoopChecker } from './checker/loops'
 import { createMatrixChecker } from './checker/matrices'
@@ -80,8 +80,8 @@ export function check(program: Program, diagnostics: Diagnostic[], findLib: Find
 }
 
 /** Checks a lib by itself, without a patch that uses it. */
-export function checkLib(program: Program, diagnostics: Diagnostic[]): void {
-  createChecker({ statements: [] }, [], () => null, false).checkLibAlone(program, diagnostics)
+export function checkLib(lib: ParsedLib, findLib: FindLib): void {
+  createChecker({ statements: [] }, [], findLib, false).checkLibAlone(lib)
 }
 
 function createChecker(program: Program, diagnostics: Diagnostic[], findLib: FindLib, hasEqualSeeds: boolean) {
@@ -159,14 +159,14 @@ function createChecker(program: Program, diagnostics: Diagnostic[], findLib: Fin
   const { checkLibUse } = libs
   const { checkCall, checkStoreCall, checkMemberCall, checkCallStatement, checkCallResult, checkReceiver, checkValueCall, checkArguments } = calls
 
-  /** Whether an expression gives a lib to the patch. Anywhere else than in its own declarations, `checkValue` reports it. */
+  /** Whether an expression gives a lib to the patch or to another lib. Anywhere else than in their own declarations, `checkValue` reports it. */
   function isLibUse(expression: Expression): expression is Call {
-    return expression.kind === 'call' && expression.name === 'useLib' && isInPatch()
+    return expression.kind === 'call' && expression.name === 'useLib' && isOutsideBlocks()
   }
 
-  /** Whether the current statement is one of the patch itself, outside of its functions, loops and branches. */
-  function isInPatch(): boolean {
-    return current.source.kind === 'patch' && !current.scope.declaration && !current.scope.block
+  /** Whether the current statement is outside of functions, loops and branches. */
+  function isOutsideBlocks(): boolean {
+    return !current.scope.declaration && !current.scope.block
   }
 
   function checkDeclaration({ keyword, name, nameSpan, value }: Declaration): void {
@@ -200,7 +200,7 @@ function createChecker(program: Program, diagnostics: Diagnostic[], findLib: Fin
     value: Expression,
   ): Variable['content'] {
     // Anywhere else, `checkValue` reports it.
-    if (value.kind === 'call' && paramCreators.has(value.name) && isInPatch()) {
+    if (value.kind === 'call' && paramCreators.has(value.name) && current.source.kind === 'patch' && isOutsideBlocks()) {
       if (value.name === 'createParam') return checkParam(name, value)
       if (value.name === 'createButton') return checkButton(name, value)
       return value.name === 'createParamTable' ? checkParamTable(name, value) : checkParamMatrix(name, value)
@@ -414,8 +414,8 @@ function createChecker(program: Program, diagnostics: Diagnostic[], findLib: Fin
     return { ir: builder.build(channels.counts, params.irParams), params: params.infos, delayNames, tableNames }
   }
 
-  function checkLibAlone(lib: Program, diagnostics: Diagnostic[]): void {
-    warnAboutUnusedNames(lib, libs.checkLib(lib, diagnostics), diagnostics)
+  function checkLibAlone(lib: ParsedLib): void {
+    if (lib.program) warnAboutUnusedNames(lib.program, libs.checkLib(lib, lib.program), lib.diagnostics)
   }
 
   return { checkPatch, checkLibAlone }

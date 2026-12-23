@@ -122,6 +122,12 @@ function isMemberDeclaration(tokens: readonly Token[]): boolean {
   return tokens.at(-2)?.text === '}' && isDeclarationKeyword(tokens[tokens.findLastIndex(({ text }) => text === '{') - 1])
 }
 
+/** Whether the tokens end like "export const name =" or "export const { name } =". */
+export function isExported(tokens: readonly Token[]): boolean {
+  const start = isMemberDeclaration(tokens) ? tokens.findLastIndex(({ text }) => text === '{') - 1 : tokens.length - 3
+  return tokens.at(-1)?.text === '=' && isDeclarationKeyword(tokens[start]) && tokens[start - 1]?.text === 'export'
+}
+
 /** Whether the tokens end like "const name =". */
 function isDeclaration(tokens: readonly Token[]): boolean {
   return isDeclarationKeyword(tokens.at(-3)) && tokens.at(-4)?.text !== '('

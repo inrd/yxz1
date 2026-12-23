@@ -16,7 +16,7 @@ export interface FoundName {
 }
 
 /**
- * Finds what describes the name at an offset of the code of a patch: a name of the language, or what
+ * Finds what describes the name at an offset of the code of a patch or a lib: a name of the language, or what
  * a lib exports. The entries are all names in the docs, which has none for the libs of the user.
  * Null if there is nothing.
  */

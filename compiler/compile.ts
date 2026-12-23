@@ -1,6 +1,6 @@
 import type { ChannelCounts, ParamInfo } from '../runtime/abi'
 import { check, checkLib } from './checker'
-import type { ParsedSource } from './checker/libs'
+import type { FindLib, ParsedLib, ParsedSource } from './checker/libs'
 import { hasErrors, type Diagnostic } from './diagnostics'
 import { tokenize } from './lexer'
 import { parse } from './parser'
@@ -34,10 +34,18 @@ export function isSamePatch(a: CompiledPatch, b: CompiledPatch): boolean {
   )
 }
 
-/** The source text of the libs that a patch can use, by their names. */
+/** The source text of the libs that a patch or a lib can use, by their names. */
 export type Libs = ReadonlyMap<string, string>
 
-export interface CompileOptions {
+export interface LibOptions {
+  /**
+   * The libs that come with the app. Each only gets others of these, also if there is another lib with
+   * the same name among those that everything else gets.
+   */
+  standardLibs?: Libs
+}
+
+export interface CompileOptions extends LibOptions {
   /**
    * Gives all calls of `noise` the same starting number, which otherwise follows from the names around
    * the call. Only to compare two patches that differ in such names.
@@ -46,22 +54,41 @@ export interface CompileOptions {
 }
 
 /** Compiles the source text of a patch. Never throws because of what the source or a lib contains. */
-export function compile(source: string, libs: Libs = new Map(), { hasEqualSeeds }: CompileOptions = {}): CompileResult {
+export function compile(source: string, libs: Libs = new Map(), { hasEqualSeeds, standardLibs }: CompileOptions = {}): CompileResult {
   const { program, diagnostics } = parseSource(source)
   if (!program) return { patch: null, diagnostics }
-  const { ir, params, delayNames, tableNames } = check(program, diagnostics, (name) => {
-    const lib = libs.get(name)
-    return lib === undefined ? null : parseSource(lib)
-  }, hasEqualSeeds)
+  const { ir, params, delayNames, tableNames } = check(program, diagnostics, createLibFinder(libs, standardLibs), hasEqualSeeds)
   if (hasErrors(diagnostics)) return { patch: null, diagnostics }
   return { patch: { bytes: generateWasm(ir), channels: ir.channels, params, delayNames, tableNames }, diagnostics }
 }
 
+export interface DiagnoseOptions extends LibOptions {
+  /** The name of the lib, by which others can use it in turn. */
+  name?: string
+  /** The libs that it can use. */
+  libs?: Libs
+}
+
 /** The errors and warnings for the source text of a lib, whether a patch uses it or not. */
-export function diagnoseLib(source: string): Diagnostic[] {
-  const { program, diagnostics } = parseSource(source)
-  if (program) checkLib(program, diagnostics)
-  return diagnostics
+export function diagnoseLib(source: string, { name, libs = new Map(), standardLibs = new Map() }: DiagnoseOptions = {}): Diagnostic[] {
+  const isStandard = name !== undefined && standardLibs.get(name) === source
+  const lib: ParsedLib = { ...parseSource(source), name: name ?? null, isStandard }
+  checkLib(lib, createLibFinder(libs, standardLibs))
+  return lib.diagnostics
+}
+
+/** Parses each lib only once. One with the name and the code of a standard lib counts as that. */
+function createLibFinder(libs: Libs, standardLibs: Libs = new Map()): FindLib {
+  const [ownLibs, parsedStandardLibs] = [new Map<string, ParsedLib>(), new Map<string, ParsedLib>()]
+  return (name, user) => {
+    const source = (user?.isStandard ? standardLibs : libs).get(name)
+    if (source === undefined) return null
+    const isStandard = source === standardLibs.get(name)
+    const parsed = isStandard ? parsedStandardLibs : ownLibs
+    const lib = parsed.get(name) ?? { ...parseSource(source), name, isStandard }
+    parsed.set(name, lib)
+    return lib
+  }
 }
 
 /** Each stage relies on the one before, so errors in one hide those of the next. */

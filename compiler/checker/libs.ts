@@ -1,12 +1,12 @@
 import { positionAt, type Diagnostic, type Span } from '../diagnostics'
 import { creators, libExample, paramCreators } from '../language-names'
-import type { Call, Declaration, MemberDeclaration, Program, Statement } from '../syntax'
+import type { Call, Declaration, Expression, MemberDeclaration, Program, Statement } from '../syntax'
 import type { CodeChecker, Place } from './context'
 import { findDeclaredNames, getDeclarations } from './declarations'
 import type { NameChecker } from './names'
 import type { Reporter } from './reporter'
 import type { SeedTracker } from './seeds'
-import { isComplete, isMemory, type ObjectValue, type Scope, type Value } from './values'
+import { isComplete, isMemory, isNumber, type ObjectValue, type Scope, type Value, type Variable } from './values'
 
 export interface ParsedSource {
   source: string
@@ -16,12 +16,29 @@ export interface ParsedSource {
   diagnostics: Diagnostic[]
 }
 
-/** Finds a lib by its name. Null if there is none. */
-export type FindLib = (name: string) => ParsedSource | null
+export interface ParsedLib extends ParsedSource {
+  /** Null if it is not known, as for the example of a lib in the docs. */
+  name: string | null
+  /** Whether it comes with the app. Such a lib only gets others that do. */
+  isStandard: boolean
+}
+
+/** Finds a lib by its name, for the patch or for the lib that uses it. Always the same object for the same lib. Null if there is none. */
+export type FindLib = (name: string, user: ParsedLib | null) => ParsedLib | null
+
+/** Why a lib cannot be used. */
+interface Failure {
+  /** The names of the libs from the one that is used to the one with the problem, each used by the one before. */
+  path: string[]
+  /** To go on with after the name of the last one. */
+  problem: string
+  /** The names of the libs that use each other in a circle, if that is the problem. The last one uses the first one. */
+  circle: string[] | null
+}
 
 export const noParams = 'A lib has no params. Pass the value in as an argument instead'
 
-/** Creates what checks libs, and gives a patch what they export. */
+/** Creates what checks libs, and gives a patch or another lib what they export. */
 export function createLibChecker(
   current: Place,
   { report }: Reporter,
@@ -31,7 +48,11 @@ export function createLibChecker(
   { checkStatement }: CodeChecker,
 ) {
   /** What each lib exports that was used so far, or why it cannot be used. */
-  const usedLibs = new Map<string, ObjectValue | string>()
+  const usedLibs = new Map<ParsedLib, ObjectValue | Failure>()
+  /** The libs that are being checked, each used by the one before. */
+  const openLibs: ParsedLib[] = []
+  /** Those that errors in libs tell about, by the place of the error. */
+  const reportedFailures = new Map<Span, Failure>()
 
   /** The object with what a lib exports. Null if there was an error. */
   function checkLibUse({ args, span }: Call): ObjectValue | null {
@@ -40,28 +61,41 @@ export function createLibChecker(
       report(`"useLib" takes the name of a lib in quotes, as in "${libExample}"`, span)
       return null
     }
-    const lib = usedLibs.get(name.name) ?? openLib(name.name)
-    usedLibs.set(name.name, lib)
-    if (typeof lib !== 'string') return lib
-    report(lib, span)
+    const lib = findLib(name.name, openLibs.at(-1) ?? null)
+    if (!lib) {
+      report(`There is no lib "${name.name}" in the Libs tab`, span)
+      return null
+    }
+    const result = usedLibs.get(lib) ?? openLib(lib, name.name)
+    if (!('path' in result)) return result
+    report(describeFailure(result), span)
+    reportedFailures.set(span, result)
     return null
   }
 
-  function openLib(name: string): ObjectValue | string {
-    const lib = findLib(name)
-    if (!lib) return `There is no lib "${name}" in the Libs tab`
+  function openLib(lib: ParsedLib, name: string): ObjectValue | Failure {
+    const start = openLibs.findIndex((open) => open.name === name && open.isStandard === lib.isStandard)
+    // Not kept, because the lib is still being checked.
+    if (start >= 0) return createCircle(name, openLibs.slice(start).map(({ name }) => name!))
     const { source, program, diagnostics } = lib
-    const scope = program && checkLib(program, diagnostics)
+    const scope = program && checkLib(lib, program)
     const error = diagnostics.find(({ severity }) => severity === 'error')
-    if (error) return `The lib "${name}" has an error in line ${positionAt(source, error.span.start).line}: ${error.message}`
-    return createExports(program!, scope!)
+    const result = error ? createFailure(name, source, error) : createExports(program!, scope!)
+    usedLibs.set(lib, result)
+    return result
+  }
+
+  function createFailure(name: string, source: string, { message, span }: Diagnostic): Failure {
+    const cause = reportedFailures.get(span)
+    if (!cause) return { path: [name], problem: `has an error in line ${positionAt(source, span.start).line}: ${message}`, circle: null }
+    return cause.circle?.includes(name) ? createCircle(name, cause.circle) : { ...cause, path: [name, ...cause.path] }
   }
 
   /**
-   * Checks the statements of a lib, in the place of the patch that uses it: its constants get into that,
+   * Checks the statements of a lib, in the place of what uses it: its constants get into the patch,
    * and so do its functions with each call. Returns the scope with all that it declares.
    */
-  function checkLib({ statements }: Program, diagnostics: Diagnostic[]): Scope {
+  function checkLib(lib: ParsedLib, { statements }: Program): Scope {
     const { source, scope: outerScope } = current
     const scope: Scope = {
       parent: null,
@@ -72,19 +106,24 @@ export function createLibChecker(
       declaredNames: findDeclaredNames(statements),
     }
     const leaveSeeds = enterAlone()
-    Object.assign(current, { source: { kind: 'lib', statements, diagnostics }, scope })
+    Object.assign(current, { source: { kind: 'lib', statements, diagnostics: lib.diagnostics }, scope })
+    openLibs.push(lib)
     statements.forEach(checkLibStatement)
+    openLibs.pop()
     Object.assign(current, { source, scope: outerScope })
     leaveSeeds()
     return scope
   }
 
-  function createExports({ statements }: Program, { variables }: Scope): ObjectValue {
+  function createExports({ statements }: Program, scope: Scope): ObjectValue {
     const members = new Map<string, Value | null>()
     const privateNames = new Set<string>()
     for (const statement of statements) {
+      const isConstant = statement.kind === 'declaration' || statement.kind === 'memberDeclaration'
+      // Not there at all, because it cannot be exported either.
+      if (isConstant && isFromOtherLib(statement, statements, scope)) continue
       for (const { name } of getDeclarations(statement)) {
-        const content = variables.get(name)!.content
+        const content = scope.variables.get(name)!.content
         if (isExported(statement)) members.set(name, isMemory(content) ? null : content)
         else privateNames.add(name)
       }
@@ -99,7 +138,11 @@ export function createLibChecker(
       case 'declaration':
       case 'memberDeclaration': {
         const problem = findDeclarationProblem(statement)
-        return problem ? rejectDeclaration(statement, problem) : checkConstant(statement)
+        if (problem) return rejectDeclaration(statement, problem)
+        // The other lib is checked by itself, also whether it has memory.
+        if (isLibCall(statement.value)) checkStatement(statement)
+        else checkConstant(statement)
+        return checkExport(statement)
       }
       case 'assignment':
         if (statement.target.name === 'out') return report('A lib has no outputs. Return the value from a function instead', statement.target.span)
@@ -133,6 +176,12 @@ export function createLibChecker(
     report('A lib has no memory of its own, which this value needs from one sample to the next. Put it into a function instead, where each call has its own', statement.value.span)
   }
 
+  function checkExport(statement: Declaration | MemberDeclaration): void {
+    const { source, scope } = current
+    if (!isExported(statement) || !isFromOtherLib(statement, source.statements, scope)) return
+    report('A lib cannot export what it gets from another lib. Export a function or a constant of its own that uses it instead', statement.value.span)
+  }
+
   function countMemory(): number {
     const { states, delays, tables } = current.builder
     return states.length + delays.length + tables.length
@@ -141,7 +190,49 @@ export function createLibChecker(
   return { checkLib, checkLibUse }
 }
 
-/** Whether a patch can use what a statement of a lib declares. */
+/**
+ * Whether a statement of a lib only gives a name to what the lib gets from another one, which stays
+ * private to it. Numbers are only values, so a variable of its own can have one. Also false after an error.
+ */
+function isFromOtherLib(statement: Declaration | MemberDeclaration, statements: readonly Statement[], { variables }: Scope): boolean {
+  const contents = getDeclarations(statement).map(({ name }) => variables.get(name)!.content)
+  if (contents.includes(null)) return false
+  if (contents.some(containsLib)) return true
+  const isOwnNumber = statement.kind === 'declaration' && isNumber(contents[0] as Value)
+  return !isOwnNumber && isPartOfLib(statement.value, statements)
+}
+
+/** Whether a value is a lib or a part of one as it is written, as in "filters.lowpass", also through variables. */
+function isPartOfLib(value: Expression, statements: readonly Statement[]): boolean {
+  if (value.kind === 'member' || value.kind === 'item') return isPartOfLib(value.receiver, statements)
+  if (value.kind !== 'reference') return isLibCall(value)
+  const owner = statements.find((statement) => getDeclarations(statement).some(({ name }) => name === value.name))
+  return (owner?.kind === 'declaration' || owner?.kind === 'memberDeclaration') && isPartOfLib(owner.value, statements)
+}
+
+function createCircle(name: string, circle: string[]): Failure {
+  const start = circle.indexOf(name)
+  const names = [...circle.slice(start), ...circle.slice(0, start)]
+  const uses = names.map((user, i) => `"${user}" uses "${names[(i + 1) % names.length]}"`)
+  const reason = names.length === 1 ? 'it uses itself' : `libs cannot use each other in a circle: ${uses.slice(0, -1).join(', ')}, and ${uses.at(-1)}`
+  return { path: [name], problem: `cannot be used, because ${reason}`, circle }
+}
+
+function describeFailure({ path: [first, ...others], problem }: Failure): string {
+  return `The lib "${first}" ${others.map((name) => `uses "${name}", which `).join('')}${problem}`
+}
+
+function isLibCall(value: Expression): value is Call {
+  return value.kind === 'call' && value.name === 'useLib'
+}
+
+/** Whether something is the object with all exports of a lib, or has one in it. */
+function containsLib(content: Variable['content']): boolean {
+  if (content?.kind === 'list') return content.items.some(containsLib)
+  return content?.kind === 'object' && (content.privateNames !== undefined || [...content.members.values()].some(containsLib))
+}
+
+/** Whether a patch or another lib can use what a statement of a lib declares. */
 export function isExported(statement: Statement): boolean {
   return 'exportSpan' in statement
 }

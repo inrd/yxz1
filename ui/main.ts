@@ -203,9 +203,12 @@ async function main(): Promise<void> {
     },
     onLastLibDeleted: openSomePatch,
   })
+  /** Those that the code in the editor can use. */
+  const getEditorLibs = () => (currentLibrary.isStandard(currentId) ? standardLibs : getLibs())
   const editor = createEditor(codeContainer, {
     labelId: 'patch-name',
-    getLibs,
+    getLibs: getEditorLibs,
+    getLibName: () => (currentLibrary === libs ? (libs.get(currentId)?.name ?? '') : null),
     onChange: handleCodeChange,
     onCompile: () => compileCode().catch(showError),
     onOpenDocs: docs.open,
@@ -266,7 +269,7 @@ async function main(): Promise<void> {
     if (!isLib) saveForTab('currentPatch', id)
     saveForTab('currentLib', isLib ? id : '')
     if (!isLib) player.open(id)
-    editor.open(id, code, { isLib, isReadOnly: library.isStandard(id) })
+    editor.open(id, code, { isReadOnly: library.isStandard(id) })
     showPatches()
     if (!isLib) return compileCode().catch(showError)
     checkLib()
@@ -405,7 +408,7 @@ async function main(): Promise<void> {
   }
 
   function checkLib(): void {
-    libCheck = { source: editor.code, diagnostics: diagnoseLib(editor.code) }
+    libCheck = { source: editor.code, diagnostics: diagnoseLib(editor.code, { name: libs.get(currentId)?.name, libs: getEditorLibs(), standardLibs }) }
   }
 
   /** Compiles and plays the patch in the editor, or checks the lib there and plays the last patch with it. */

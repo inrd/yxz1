@@ -170,16 +170,16 @@ If several tabs are open, the list is the same in all of them. If two show the s
 
 The list has a second tab for [libs](language.md#libs), whose functions several patches can use. They are saved, renamed, duplicated and deleted like patches. A new one starts with a short example.
 
-While a lib is open, its name has "Lib" in front of it, and the patch that was open before plays on. If that patch uses the lib, you hear each change to it, by the same rules as for [changes to a patch](#compiling). So open the patch first, and then the lib. Next to the title of the [params](#knobs-and-menus) stands the name of the patch. They work as usual, and their values are saved with it.
+While a lib is open, its name has "Lib" in front of it, and the patch that was open before plays on. If that patch uses the lib, directly or through another lib, you hear each change to it, by the same rules as for [changes to a patch](#compiling). So open the patch first, and then the lib. Next to the title of the [params](#knobs-and-menus) stands the name of the patch. They work as usual, and their values are saved with it.
 
-The lib is checked by itself, whether a patch uses it or not, with its [errors and warnings](#errors-and-warnings) in the same places as those of a patch. If the lib has no errors, but the patch does not work with it any more, for example because a function is gone, the errors of the patch are listed below the code with its name. In both cases, the last version that worked plays on.
+The lib is checked together with the [libs that it uses](language.md#libs-that-use-other-libs), whether a patch uses it or not, with its [errors and warnings](#errors-and-warnings) in the same places as those of a patch. If the lib has no errors, but the patch does not work with it any more, for example because a function is gone, the errors of the patch are listed below the code with its name. In both cases, the last version that worked plays on.
 
 Below your own libs stand the [standard ones](libs.md). They can be opened like the others, but they are read-only. To change one, choose Duplicate in its menu, which makes a lib of your own with the same code.
 
 - What decides that something is a lib is the tab in which it was created. A patch and a lib can have the same name.
 - The name of a lib cannot contain quotes or backslashes, because it stands in quotes in [`useLib`](reference.md#uselib). It cannot be that of a standard lib either. If you had one with exactly this name before, your patches still use yours.
-- All patches use the current version of a lib, and the one that plays follows its changes, also those made in another tab of the browser. With "Compile while typing" off, it does so when it is compiled the next time. To keep a version for some patches, duplicate the lib and let them use the copy.
-- Patches find a lib by its name. After the lib is renamed or deleted, `useLib` with the old name is an error.
+- All patches use the current version of a lib, and the one that plays follows its changes, also those made in another tab of the browser. With "Compile while typing" off, it does so when it is compiled the next time. To keep a version for some patches, duplicate the lib and let them use the copy. The copy still uses the current version of the libs that it gets functions from.
+- Patches and other libs find a lib by its name. After the lib is renamed or deleted, `useLib` with the old name is an error.
 
 ### Files
 
