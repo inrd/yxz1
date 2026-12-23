@@ -3,9 +3,10 @@ import { evaluateConstant } from '../constants'
 import { combine, createConstant, createUnary, type IrExpression } from '../ir'
 import type { SimpleExpression } from '../patch-builder'
 import type { Place } from './context'
-import { describeKind } from './messages'
+import { describeChoices, describeKind, describeSymbols } from './messages'
 import { findStepsAround } from './params'
-import { isNumber, type Value } from './values'
+import { chooseByChoice } from './selectors'
+import { isNumber, type ChoiceValue, type Value } from './values'
 
 /** What the call of a machine sets its params to, and what is found out about these while its code is checked. */
 export interface Settings {
@@ -58,6 +59,17 @@ export function createSettingChecker(current: Place) {
     return createParamLocal(combine('notEqual', value, createConstant(0)))
   }
 
+  /** Takes a symbol, or a param with choices, each of which has to be one of these. Null if there was an error. */
+  function setChoice(name: string, choices: readonly string[], value: Value): ChoiceValue | null {
+    if (value.kind !== 'symbol' && value.kind !== 'choice') return reject(name, `has to be one of its choices, not ${describeKind(value)}. ${describeChoices(choices)}`)
+    const given = value.kind === 'symbol' ? [value.name] : value.choices
+    const missing = given.filter((choice) => !choices.includes(choice))
+    if (missing.length > 0) return reject(name, `has no choice ${describeSymbols(missing)}. ${describeChoices(choices)}`)
+    const positions = given.map((choice) => createConstant(choices.indexOf(choice)))
+    const number = value.kind === 'symbol' ? positions[0]! : chooseByChoice(value.number, positions)
+    return { kind: 'choice', name, choices, number: createParamLocal(number) }
+  }
+
   function reject(name: string, problem: string): null {
     current.settings!.problems.set(name, `"${name}" of "${current.settings!.path}" ${problem}`)
     return null
@@ -82,5 +94,5 @@ export function createSettingChecker(current: Place) {
     return combine('min', combine('divide', whole, createConstant(scale)), high)
   }
 
-  return { findSetting, setRange, setButton }
+  return { findSetting, setRange, setButton, setChoice }
 }

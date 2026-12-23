@@ -199,6 +199,27 @@ describe('params that the call sets', () => {
     expect(getNames(source, button)).toEqual([])
   })
 
+  test('can be choices, from a symbol or from another param', () => {
+    const lead = wrap("const wave = createParam({ choices: ['a', 'b', 'c'] });", "{ a: 1, b: 2, c: 3 }[wave] + (wave == 'c') * 10")
+    const source = "const m = useMachine('M'); out[0] = m({ wave: 'c' });"
+    expect(play(source, lead)[0]![0]).toBe(13)
+    expect(getNames(source, lead)).toEqual([])
+    const { instance, play: playNext } = startPatch(getPatch("const shape = createParam({ choices: ['c', 'b'] }); const m = useMachine('M'); out[0] = m({ wave: shape });", lead))
+    expect(playNext(1)[0]![0]).toBe(13)
+    instance.setParam(0, 1)
+    expect(playNext(1)[0]![0]).toBe(2)
+  })
+
+  test.each([
+    ["{ wave: 'd' }", `['d'] "wave" of "m" has no choice 'd'. It has 'a' and 'b'`],
+    ['{ wave: 1 }', `[1] "wave" of "m" has to be one of its choices, not a number. It has 'a' and 'b'`],
+    ['{ wave: shape }', `[shape] "wave" of "m" has no choice 'x' and 'y'. It has 'a' and 'b'`],
+  ])('cannot be the choice %s', (options, expected) => {
+    const source = `const shape = createParam({ choices: ['x', 'a', 'y'] }); const m = useMachine('M'); out[0] = m(${options}) + (shape == 'a');`
+    const messages = check(source, wrap("const wave = createParam({ choices: ['a', 'b'] });", "wave == 'a'"))
+    expect(messages.map((message) => message.replace(/^error \S+ /, ''))).toEqual([expected])
+  })
+
   const all = {
     M: `const hz = createParam(1, 9, 1); const st = createParam(0, 9, 1, { step: 1 }); const play = createButton(); const steps = createParamTable(4, 0, 1, 0);
       const mix = createParamMatrix(['a'], ['b'], 0, 1, 0); out[0] = hz + st + play + steps.read(0) + mix.read('a', 'b');`,

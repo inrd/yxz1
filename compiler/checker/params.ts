@@ -50,7 +50,7 @@ export function createParamChecker(
   { report }: Reporter,
   { requireNumber, evaluateCreatorValue }: ValueTracker,
   { checkOptions }: ObjectChecker,
-  { findSetting, setRange, setButton }: SettingChecker,
+  { findSetting, setRange, setButton, setChoice }: SettingChecker,
   { checkValue }: CodeChecker,
 ) {
   /** With the name of the instance in front for those of a machine. */
@@ -235,6 +235,8 @@ export function createParamChecker(
       report(`The default of a param with choices has to be one of them, not ${actual}. ${describeChoices(choices)}`, span)
       return null
     }
+    const setting = findSetting(name)
+    if (setting) return setChoice(name, choices, setting)
     const id = takeIds(1)
     infos.push({ id, name: getFullName(name), choices, default: number })
     return { kind: 'choice', name, choices, number: addIrParam({ id, min: 0, max: choices.length - 1, default: number }) }
