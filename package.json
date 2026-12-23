@@ -13,7 +13,7 @@
     "screenshot": "bun scripts/screenshot.ts",
     "release": "bun pm version -m \"Release %s\"",
     "preversion": "bun run typecheck && bun run test && bun run build",
-    "postversion": "git push --follow-tags"
+    "postversion": "bun run build && git push --follow-tags"
   },
   "dependencies": {
     "@codemirror/autocomplete": "^6.20.4",
