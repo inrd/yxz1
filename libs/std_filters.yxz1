@@ -20,6 +20,26 @@ export fn hpf1(x, hz) => x - onePole(x, hz);
 // Keeps the level and turns the phase, by -90 degrees at hz.
 export fn allpass(x, hz) => 2 * onePole(x, hz) - x;
 
+// State variable filter, 12 dB per octave. All outputs come from the same two states.
+// Trapezoidal, so it stays stable however fast hz moves.
+// "resonance" goes from 0 to 1. "drive" saturates the loop, and 0 keeps it linear.
+export fn svf(x, hz, { resonance = 0, drive = 0 }) {
+  const state1 = createZbuf();
+  const state2 = createZbuf();
+  const w = hzToRadians(clamp(hz, 0, samplerate * 0.49)) / 2;
+  const g = sin(w) / cos(w);
+  // At a resonance of 1 it would never fade, so it stops just before.
+  const damping = 2 - 2 * clamp(resonance, 0, 0.995);
+  const high = (x - (damping + g) * state1.read() - state2.read()) / (1 + g * (g + damping));
+  let band = state1.read() + g * high;
+  if (drive > 0) band = tanh(drive * band) / drive;
+  const low = state2.read() + g * band;
+  state1.write(band + g * high);
+  state2.write(low + g * band);
+  const notch = x - damping * band;
+  return { low, high, band, notch, peak: low - high, allpass: notch - damping * band };
+}
+
 // Removes a constant offset. A highpass at 10 Hz.
 export fn dcBlocker(x) {
   const lastX = createZbuf();

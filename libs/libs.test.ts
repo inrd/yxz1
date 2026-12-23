@@ -18,11 +18,16 @@ test.each([...standardLibs])('%s has no errors or warnings', (name, code) => {
 })
 
 describe('filters', () => {
-  const impulse = Float32Array.of(1, ...new Float32Array(16383))
+  const createImpulse = (length: number) => new Float32Array(length).fill(1, 0, 1)
+  const impulse = createImpulse(16384)
 
   /** The level in dB and the phase in degrees that a filter gives a frequency. */
   function measure(call: string, hz: number, sampleRate: number): { level: number; phase: number } {
-    const response = run(`const filters = useLib('std_filters'); out[0] = filters.${call};`, impulse, sampleRate)
+    return analyze(run(`const filters = useLib('std_filters'); out[0] = filters.${call};`, impulse, sampleRate), hz, sampleRate)
+  }
+
+  /** The same for the response of a filter to an impulse. */
+  function analyze(response: Float64Array, hz: number, sampleRate: number): { level: number; phase: number } {
     const w = (2 * Math.PI * hz) / sampleRate
     const re = response.reduce((sum, value, i) => sum + value * Math.cos(w * i), 0)
     const im = response.reduce((sum, value, i) => sum - value * Math.sin(w * i), 0)
@@ -57,6 +62,81 @@ describe('filters', () => {
       const response = run(`const filters = useLib('std_filters'); out[0] = filters.${name}(in[0], ${hz});`, impulse)
       expect(response.every((value) => Math.abs(value) <= 1)).toBe(true)
     }
+  })
+
+  describe('svf', () => {
+    const outputs = ['low', 'high', 'band', 'notch', 'peak', 'allpass'] as const
+
+    /** The levels in dB that the analog filter gives a frequency, which is `ratio` times its own. */
+    function computeLevels(ratio: number, resonance: number): Record<(typeof outputs)[number], number> {
+      const damping = 2 - 2 * resonance
+      const db = (re: number, im: number) => 20 * Math.log10(Math.hypot(re, im) / Math.hypot(1 - ratio ** 2, damping * ratio))
+      return {
+        low: db(1, 0),
+        high: db(ratio ** 2, 0),
+        band: db(0, ratio),
+        notch: db(1 - ratio ** 2, 0),
+        peak: db(1 + ratio ** 2, 0),
+        allpass: db(1 - ratio ** 2, -damping * ratio),
+      }
+    }
+
+    test.each(places.flatMap((place) => [0, 0.293, 0.95].map((resonance) => ({ ...place, resonance }))))(
+      'has the levels of the analog filter with $hz Hz, a resonance of $resonance and a sample rate of $sampleRate Hz',
+      ({ hz, resonance, sampleRate }) => {
+        // Long enough for a high resonance at a low frequency to fade.
+        const longImpulse = createImpulse(65536)
+        const warp = (frequency: number) => Math.tan((Math.PI * frequency) / sampleRate)
+        for (const output of outputs) {
+          const response = run(`const filters = useLib('std_filters'); out[0] = filters.svf(in[0], ${hz}, { resonance: ${resonance} }).${output};`, longImpulse, sampleRate)
+          for (const frequency of [hz / 2, hz, hz * 1.3]) {
+            const expected = computeLevels(warp(frequency) / warp(hz), resonance)
+            const { level } = analyze(response, frequency, sampleRate)
+            // At its own frequency, the notch leaves nothing but rounding errors.
+            if (output === 'notch' && frequency === hz) expect(level).toBeLessThan(-100)
+            else expect(level).toBeCloseTo(expected[output], 3)
+          }
+        }
+      },
+    )
+
+    /** Loud noise, and then silence. */
+    const count = 48000
+    let seed = 1
+    const noise = Float32Array.from({ length: 2 * count }, (_, i) => (i < count ? (seed = (seed * 48271) % 2147483647) / 1073741823.5 - 1 : 0))
+    const findPeak = (values: Float64Array) => values.reduce((peak, value) => Math.max(peak, Math.abs(value)), 0)
+    const runSvf = (hz: string, options: string, output: string) =>
+      run(`const filters = useLib('std_filters'); out[0] = filters.svf(in[0], ${hz}, { ${options} }).${output};`, noise)
+
+    const extremes = ['-100', '0', '20', '1000', '23520', '1e9', '20 + 23500 * abs(noise())', 'noise() > 0 ? 24000 : 0']
+    test.each(extremes)('stays bounded and fades at the limits of the resonance with hz = %s', (hz) => {
+      for (const resonance of [-1, 0, 1, 5]) {
+        for (const drive of [0, 0.1, 1, 100]) {
+          // The level of the loudest output.
+          const loudest = outputs.reduce((level, output) => `max(${level}, abs(y.${output}))`, '0')
+          const call = `filters.svf(in[0], ${hz}, { resonance: ${resonance}, drive: ${drive} })`
+          const response = run(`const filters = useLib('std_filters'); const y = ${call}; out[0] = ${loudest};`, noise)
+          // The limit of the resonance is a Q of 100, and "peak" adds up two outputs.
+          expect(findPeak(response)).toBeLessThan(400)
+          expect(findPeak(response.subarray(-1000))).toBeLessThanOrEqual(findPeak(response.subarray(0, count)))
+        }
+      }
+    })
+
+    test('limits the resonance to 0.995, and is linear with no resonance if the options are left out', () => {
+      expect(runSvf('1000', 'resonance: 1', 'low')).toEqual(runSvf('1000', 'resonance: 0.995', 'low'))
+      const plain = run("const filters = useLib('std_filters'); out[0] = filters.svf(in[0], 1000).low;", noise)
+      expect(plain).toEqual(runSvf('1000', 'resonance: 0, drive: 0', 'low'))
+    })
+
+    test('drive goes in smoothly from the linear filter, and holds back the resonance', () => {
+      const linear = runSvf('1000', 'resonance: 0.95', 'band')
+      const soft = runSvf('1000', 'resonance: 0.95, drive: 0.0001', 'band')
+      expect(findPeak(soft.map((value, i) => value - linear[i]!))).toBeLessThan(1e-6)
+      const peaks = [0, 1, 4].map((drive) => findPeak(runSvf('1000', `resonance: 0.95, drive: ${drive}`, 'band')))
+      expect(peaks[1]!).toBeLessThan(peaks[0]!)
+      expect(peaks[2]!).toBeLessThanOrEqual(0.25)
+    })
   })
 
   test.each([44100, 96000])('dcBlocker removes an offset at a sample rate of %d Hz, and nearly nothing else', (sampleRate) => {

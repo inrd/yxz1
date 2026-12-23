@@ -96,6 +96,7 @@ out[0] = low * 0.3;
 - `low` falls twice as steeply as the simple [lowpass](#lowpass). Use `high` or `band` in its place for the other two.
 - `resonance` is the factor by which the filter changes the level at the cutoff. At 0.7 it does not stand out, and the higher it is, the longer the filter rings. The output can get that much louder than the input, which is why there is a factor of 0.3 at the end.
 - The cutoff has to stay below half the [sample rate](reference.md#samplerate).
+- To use such a filter without writing it out, take [`svf`](libs.md#svf) from the standard libs. It also has a notch and a drive, and takes the resonance from 0 to 1.
 
 ### Bank of resonators
 
