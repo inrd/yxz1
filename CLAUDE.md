@@ -108,6 +108,6 @@ Cross-Origin-Opener-Policy: same-origin
 Cross-Origin-Embedder-Policy: require-corp
 ```
 
-`vite.config.ts` sets them for the dev server and the preview, and `public/.htaccess`, which the build copies into `dist/`, for Apache. The app has to work in any folder of any server, so all paths are relative, and no tracked file names an address where it runs. Without the headers, the app says why it has no audio.
+`vite.config.ts` sets them for the dev server and the preview, and `public/.htaccess`, which the build copies into `dist/`, for Apache. The app has to work in any folder of any server, so all paths are relative, and no tracked file except the readme names an address where it runs. Without the headers, the app says why it has no audio.
 
 Bundle or self-host every asset: no CDN scripts or fonts. `crossOriginIsolated` is `true` in the console when the headers work.
