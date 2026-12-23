@@ -4,12 +4,25 @@ import pad from './pad.yxz1?raw'
 
 /**
  * Patches that play something by themselves, as sources for the patch of the user. They have no inputs. Their
- * params are not shown: `pickParams` picks all of them at random, so the ranges in the code only have what
+ * params are not shown there: `pickParams` picks all of them at random, so the ranges in the code only have what
  * sounds good. A change to the params of a machine changes what the numbers that are already saved stand for.
  */
 export const machines = { arpeggio, beat, pad }
 
 export type MachineName = keyof typeof machines
+
+export interface StandardMachine {
+  code: string
+  /** The number for `pickParams` that its values come from. With the defaults in the code, it would sound plain. */
+  seed: number
+}
+
+/** The machines that every patch can use, by name. The same patches, with all of their params. */
+export const standardMachines: ReadonlyMap<string, StandardMachine> = new Map([
+  ['Arpeggio', { code: arpeggio, seed: 4 }],
+  ['Beat', { code: beat, seed: 16 }],
+  ['Pad', { code: pad, seed: 32 }],
+])
 
 export function pickMachine(): MachineName {
   const names = Object.keys(machines) as MachineName[]

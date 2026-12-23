@@ -422,6 +422,14 @@ describe('new names', () => {
   })
 })
 
+test('leaves the machines that come with the app as they are', () => {
+  const machines = new Map([['Beat', "const { sine } = useLib('std_osc'); out[0] = sine(2);"]])
+  const { code, problem } = inlineLibs("const beat = useMachine('Beat'); const { a } = useLib('L'); out[0] = beat() * a;", new Map([['L', 'export const a = 2;']]), standardLibs, machines)
+  expect(problem).toBeNull()
+  expect(code).toContain("useMachine('Beat')")
+  expect(code).not.toContain('useLib')
+})
+
 test.each<[string, Contents, string]>([
   ["const l = useLib('L'); const m = useLib('M'); out[0] = l.a;", { L: 'export const a = 1;' }, 'there is no lib "M"'],
   ["const { a } = useLib('L'); out[0] = a;", { L: 'export const a = 1 +;' }, 'the lib "L" has an error'],
@@ -432,7 +440,7 @@ test.each<[string, Contents, string]>([
   ["const l = useLib('L'); out[0] = l.a;", { L: "const { b } = useLib('M'); export const a = b * 2;", M: 'export const b = ;' }, 'the lib "M" has an error'],
   ["const l = useLib('L'); out[0] = l.a;", { L: "const m = useLib('M'); export const a = 1;", M: "const l = useLib('L'); export const b = 1;" }, 'the lib "M" has an error'],
   ["const l = useLib('L'); out[0] = l.b;", { L: 'const b = 1; export const a = 1;' }, 'the patch has an error'],
-  ["const m = useMachine('M'); const { a } = useLib('L'); out[0] = m() * a;", { L: 'export const a = 1;' }, 'the patch uses machines'],
+  ["const m = useMachine('M'); const { a } = useLib('L'); out[0] = m() * a;", { L: 'export const a = 1;' }, 'the patch uses machines of your own'],
 ])('leaves %j as it is, and tells why', (code, libs, problem) => {
   expect(inlineLibs(code, new Map(Object.entries(libs)), standardLibs)).toEqual({ code, problem })
 })

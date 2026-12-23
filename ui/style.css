@@ -498,7 +498,11 @@ input[type='checkbox'] {
 
 /* Otherwise there is no room for the name next to it, and the line below the code says so too. */
 @container (width >= 600px) {
-  #patch-name.read-only::before {
+  #patch-name.read-only.machine::before {
+    content: 'Read-only machine';
+  }
+
+  #patch-name.read-only.lib::before {
     content: 'Read-only lib';
   }
 }

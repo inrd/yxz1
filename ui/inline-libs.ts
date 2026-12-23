@@ -1,6 +1,6 @@
 import { getDeclarations } from '../compiler/checker/declarations'
 import { isExported } from '../compiler/checker/libs'
-import { compile, diagnoseLib, isSamePatch, type Libs } from '../compiler/compile'
+import { compile, diagnoseLib, isSamePatch, type Libs, type Machines } from '../compiler/compile'
 import { hasErrors, type Span } from '../compiler/diagnostics'
 import { languageNames } from '../compiler/language-names'
 import { tokenize, type Token } from '../compiler/lexer'
@@ -22,9 +22,9 @@ const maxObjectLength = 100
 
 /**
  * Puts the code of the user's own libs into that of a patch, as far as the patch or another lib uses
- * it. The other libs stay as they are. The result is only used if it compiles to the same patch.
+ * it. The other libs stay as they are, and so do the other machines, which are those that come with the app. The result is only used if it compiles to the same patch.
  */
-export function inlineLibs(code: string, ownLibs: Libs, otherLibs: Libs): InlinedCode {
+export function inlineLibs(code: string, ownLibs: Libs, otherLibs: Libs, otherMachines: Machines = new Map()): InlinedCode {
   const fail = (problem: string): InlinedCode => ({ code, problem })
   // The compiler takes one with the name and the code of a standard lib for that, so it can stay too.
   const libs = Array.from(ownLibs, ([name, code]) => ({ name, code })).filter(({ name, code }) => otherLibs.get(name) !== code)
@@ -34,10 +34,10 @@ export function inlineLibs(code: string, ownLibs: Libs, otherLibs: Libs): Inline
     if (!ownLibs.has(name) && !otherLibs.has(name)) return fail(`there is no lib "${name}"`)
   }
   if (usedLibs.length === 0) return { code, problem: null }
-  // They can use the same libs, which would not be there any more.
-  if (findMachineUses(code).length > 0) return fail('the patch uses machines')
+  // One of the user can need the same libs, which would not be there any more.
+  if (findMachineUses(code).some(({ name }) => !otherMachines.has(name))) return fail('the patch uses machines of your own')
   const allLibs = new Map([...otherLibs, ...ownLibs])
-  const options = { standardLibs: otherLibs }
+  const options = { standardLibs: otherLibs, machines: otherMachines, standardMachines: otherMachines }
   // An error is also one of the libs further back that use the lib, so this finds the one that has it.
   const wrongLib = usedLibs.find(({ name, code }) => hasErrors(diagnoseLib(code, { name, libs: allLibs, ...options })))
   if (wrongLib) return fail(`the lib "${wrongLib.name}" has an error`)

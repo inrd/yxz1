@@ -356,4 +356,19 @@ describe('machines', () => {
     expect(player.diagnostics).toMatchObject([{ message: 'There is no machine "Pulse" in the Machines tab' }])
     expect(engine.take()).toEqual([])
   })
+
+  test('that come with the app keep no changes, and are reset to their own values', async () => {
+    const id = 'standard.Pulse'
+    machines = new PatchLibrary(null, machineKind, [{ id, name: 'Pulse', code: pulse, params: new Map([['level', 0.25]]) }])
+    player = new PatchPlayer({ libraries: [patches, machines], getSources: () => ({ libs: new Map(), machines: new Map() }), onParams() {} })
+    player.start(engine)
+    player.open(id)
+    await player.compile()
+    player.setParam(player.params[0] as ValueParam, 0.75)
+    expect(player.paramValues).toEqual(new Map([['level', 0.75]]))
+    expect(machines.get(id)!.params).toEqual(new Map([['level', 0.25]]))
+    engine.take()
+    player.resetParams()
+    expect(engine.take()).toEqual(['set 0 to 0.25'])
+  })
 })

@@ -19,10 +19,13 @@ export interface Messages {
   severity: Diagnostic['severity'] | null
 }
 
-/** What is shown below the code of a patch or a machine: errors and warnings, after a summary if there are no errors. */
-export function describePatch({ source, diagnostics, startError }: CheckedPatch): Messages {
+/**
+ * What is shown below the code of a patch or a machine: errors and warnings, after a summary if there are no
+ * errors. Only a machine can be read-only.
+ */
+export function describePatch({ source, diagnostics, startError }: CheckedPatch, isReadOnly = false): Messages {
   if (startError !== null) return { text: `Error: ${startError}`, severity: 'error' }
-  return describe({ source, diagnostics }, 'Compiled')
+  return describe({ source, diagnostics }, isReadOnly ? 'Read-only: duplicate the machine to change it' : 'Compiled')
 }
 
 /** The same for a lib. If that has no errors, but the patch that plays does, says so and lists those too. */

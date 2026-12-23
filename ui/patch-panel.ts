@@ -1,9 +1,10 @@
-import type { Libs } from '../compiler/compile'
+import type { Machines } from '../compiler/compile'
 import { initialLibCode, initialMachineCode, newPatchCode } from './initial-code'
 import { inlineLibs } from './inline-libs'
 import { findMachineUses } from './lib-uses'
 import { exportAll, exportPatch, importFile, type PatchFile } from './patch-files'
 import { addImport, describeImport, describeSkipped, type Added } from './patch-import'
+import type { ParamValuesByName } from './param-values'
 import type { PatchContent, PatchLibrary, SavedPatch } from './patch-library'
 import { checkLinkLength, fileSource, formatPatchLink, type LinkSource } from './patch-link'
 import { setUpPatchList, type PatchList, type PatchListOptions } from './patch-list'
@@ -20,6 +21,8 @@ export interface PatchPanelOptions {
   getSource: () => LinkSource
   /** In bpm, for a link too. */
   getTempo: () => number
+  /** The values that the params of the standard machine with this id have now, which are not saved. Undefined if it does not play. */
+  getStandardValues: (id: string) => ParamValuesByName | undefined
   /** Called to put a patch, a machine or a lib into the editor. */
   onOpen: (library: PatchLibrary, id: string) => void
   /** Called after something was moved to another library, with its id, which stays the same. */
@@ -48,13 +51,14 @@ export interface PatchPanel {
 /** Makes the panel with the lists of patches, machines and libs work. */
 export function setUpPatchPanel(
   module: HTMLElement,
-  { patches, machines, libs, getCurrentId, getSource, getTempo, onOpen, onMove, onChange, onLastDeleted }: PatchPanelOptions,
+  { patches, machines, libs, getCurrentId, getSource, getTempo, getStandardValues, onOpen, onMove, onChange, onLastDeleted }: PatchPanelOptions,
 ): PatchPanel {
   const toggle = module.querySelector<HTMLButtonElement>('#patches-toggle')!
   const panel = module.querySelector<HTMLElement>('#patches')!
   const importButton = panel.querySelector<HTMLButtonElement>('#import-patches')!
   const importInput = panel.querySelector<HTMLInputElement>('#import-files')!
   const exportAllButton = panel.querySelector<HTMLButtonElement>('#export-all')!
+  const standardMenu = module.querySelector<HTMLElement>('#standard-menu')!
   const patchPage = createPage(patches, 'patch', {
     initialCode: newPatchCode,
     onExport: exportWithLibs,
@@ -63,12 +67,14 @@ export function setUpPatchPanel(
   })
   const machinePage = createPage(machines, 'machine', {
     initialCode: initialMachineCode,
+    standardMenu,
+    getValues: (id) => (machines.isStandard(id) ? getStandardValues(id) : undefined),
     onMove: (id) => move(id, machinePage, patchPage),
     onEmpty: onLastDeleted,
   })
   const libPage = createPage(libs, 'lib', {
     initialCode: initialLibCode,
-    standardMenu: module.querySelector<HTMLElement>('#standard-lib-menu')!,
+    standardMenu,
     onEmpty: onLastDeleted,
   })
   const pages = [patchPage, machinePage, libPage]
@@ -77,7 +83,7 @@ export function setUpPatchPanel(
   function createPage(
     library: PatchLibrary,
     name: string,
-    options: Pick<PatchListOptions, 'initialCode' | 'standardMenu' | 'onExport' | 'onCopyLink' | 'onMove' | 'onEmpty'>,
+    options: Pick<PatchListOptions, 'initialCode' | 'standardMenu' | 'getValues' | 'onExport' | 'onCopyLink' | 'onMove' | 'onEmpty'>,
   ): PatchPage {
     const content = panel.querySelector<HTMLElement>(`#${name}-page`)!
     const list = setUpPatchList(content, {
@@ -105,13 +111,19 @@ export function setUpPatchPanel(
     page.list.showMessage(`Moved "${name}" to the ${to.library.kind.plural}${moved.name === name ? '' : ` as "${moved.name}"`}`)
   }
 
-  /** The standard libs are everywhere, so only the user's own have to go along with a patch. */
-  const addLibs = ({ code }: PatchContent) => inlineLibs(code, getCodeByName(libs.list()), getCodeByName(libs.standard))
+  /** The standard libs and machines are everywhere, so only the user's own have to go along with a patch. */
+  const addLibs = ({ code }: PatchContent) => inlineLibs(code, getCodeByName(libs.list()), getCodeByName(libs.standard), getStandardMachines())
+
+  /** The standard machines, without those that one of the user with the same name counts instead of. */
+  function getStandardMachines(): Machines {
+    const own = getCodeByName(machines.list())
+    return getCodeByName(machines.standard.filter(({ name }) => !own.has(name)))
+  }
 
   /** Whether a patch uses machines of the user. A file or a link does not have them yet. */
   function usesOwnMachines({ code }: PatchContent): boolean {
-    const ownNames = machines.list().map(({ name }) => name)
-    return findMachineUses(code).some(({ name }) => ownNames.includes(name))
+    const own = getCodeByName(machines.list())
+    return findMachineUses(code).some(({ name }) => own.has(name))
   }
 
   function exportWithLibs(patch: SavedPatch): void {
@@ -229,8 +241,8 @@ export function setUpPatchPanel(
   }
 }
 
-function getCodeByName(libs: readonly SavedPatch[]): Libs {
-  return new Map(libs.map(({ name, code }) => [name, code]))
+function getCodeByName(patches: readonly SavedPatch[]): ReadonlyMap<string, string> {
+  return new Map(patches.map(({ name, code }) => [name, code]))
 }
 
 function downloadFile({ name, text }: PatchFile, type: string): void {

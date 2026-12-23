@@ -1,5 +1,6 @@
 import { findNext } from './list-keys'
 import { setUpNotice } from './notice'
+import type { ParamValuesByName } from './param-values'
 import type { PatchLibrary, SavedPatch } from './patch-library'
 
 export interface PatchListOptions {
@@ -9,8 +10,10 @@ export interface PatchListOptions {
   initialCode: string
   /** The menu with the actions for a single patch. */
   menu: HTMLElement
-  /** The one for a standard lib, which has fewer. */
+  /** The one for a standard machine or lib, which has fewer. */
   standardMenu?: HTMLElement
+  /** The values that the params of a patch have at the moment, if they differ from the saved ones. */
+  getValues?: (id: string) => ParamValuesByName | undefined
   /** The id of the patch in the editor. */
   getCurrentId: () => string
   /** Called to put a patch into the editor. */
@@ -52,7 +55,7 @@ interface Deletion {
 /** Makes a list of patches work, with the actions for each and the button for a new one. */
 export function setUpPatchList(
   page: HTMLElement,
-  { library, initialCode, menu, standardMenu, getCurrentId, onOpen, onChange, onExport, onCopyLink, onMove, onLeave, onEmpty }: PatchListOptions,
+  { library, initialCode, menu, standardMenu, getValues, getCurrentId, onOpen, onChange, onExport, onCopyLink, onMove, onLeave, onEmpty }: PatchListOptions,
 ): PatchList {
   const lists = page.querySelector<HTMLElement>('.patch-lists')!
   const list = lists.querySelector<HTMLElement>('.patch-list')!
@@ -201,7 +204,7 @@ export function setUpPatchList(
   }
 
   function duplicate(id: string): void {
-    const copy = library.duplicate(id)
+    const copy = library.duplicate(id, getValues?.(id))
     onOpen(copy.id)
     focusName(copy.id)
   }

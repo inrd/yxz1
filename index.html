@@ -90,6 +90,8 @@
               <div class="patch-lists">
                 <ul class="patch-list" aria-label="Your machines"></ul>
                 <p class="empty">A machine is a whole patch that other patches can use as a part.</p>
+                <h3 id="standard-machines-label">Standard</h3>
+                <ul class="patch-list standard-list" aria-labelledby="standard-machines-label"></ul>
               </div>
               <div class="undo-notice panel-notice">
                 <p role="status"></p>
@@ -135,7 +137,7 @@
           <button role="menuitem" data-action="duplicate">Duplicate</button>
           <button role="menuitem" data-action="delete">Delete</button>
         </div>
-        <div id="standard-lib-menu" class="patch-menu" role="menu" aria-label="Actions" popover>
+        <div id="standard-menu" class="patch-menu" role="menu" aria-label="Actions" popover>
           <button role="menuitem" data-action="duplicate" autofocus>Duplicate</button>
         </div>
         <div id="editor-settings" role="group" aria-label="Editor settings" popover>

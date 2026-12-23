@@ -36,6 +36,7 @@ import { setUpPatchPanel } from './patch-panel'
 import { PatchPlayer } from './patch-player'
 import { setUpSection } from './section'
 import { createSpectrum } from './spectrum'
+import { listStandardLibs, listStandardMachines } from './standard-patches'
 import { getStorage, load, loadForTab, save, saveForTab } from './storage'
 import { setUpTabs, type Page } from './tabs'
 import { describeVersion, version } from './version'
@@ -170,12 +171,8 @@ async function main(): Promise<void> {
     { tab: oscilloscopeTab, content: oscilloscopePlot },
   ])
   const patches = new PatchLibrary(getStorage())
-  const machines = new PatchLibrary(getStorage(), machineKind)
-  const libs = new PatchLibrary(
-    getStorage(),
-    libKind,
-    Array.from(standardSources.libs, ([name, code]) => ({ id: `standard.${name}`, name, code, params: new Map() })),
-  )
+  const machines = new PatchLibrary(getStorage(), machineKind, listStandardMachines())
+  const libs = new PatchLibrary(getStorage(), libKind, listStandardLibs())
   const libraries = [patches, machines, libs]
   /** Has what is in the editor. While that is a lib, the patch or the machine from before goes on in the player. */
   let currentLibrary = patches
@@ -200,6 +197,7 @@ async function main(): Promise<void> {
     getCurrentId: () => currentId,
     getSource,
     getTempo: () => tempoSlider.valueAsNumber,
+    getStandardValues: (id) => (id === player.id ? player.paramValues : undefined),
     onOpen: open,
     onMove: followMove,
     onChange(library) {
@@ -420,7 +418,7 @@ async function main(): Promise<void> {
 
   /** Lists what was found in the code that was compiled last, below the code. */
   function showMessages(): void {
-    const { text, severity } = currentLibrary === libs ? describeLib(libCheck, player, libs.isStandard(currentId)) : describePatch(player)
+    const { text, severity } = currentLibrary === libs ? describeLib(libCheck, player, libs.isStandard(currentId)) : describePatch(player, machines.isStandard(currentId))
     // Screen readers may announce even the same text again.
     if (messages.textContent !== text) messages.textContent = text
     messages.className = severity ?? ''

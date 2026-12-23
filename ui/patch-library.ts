@@ -131,9 +131,10 @@ export class PatchLibrary {
     return tidyName(isNameInCode ? removeQuotes(name) : name) || defaultName
   }
 
-  duplicate(id: string): SavedPatch {
+  /** The copy has other values for its params if they are given. */
+  duplicate(id: string, params?: ParamValuesByName): SavedPatch {
     const patch = this.get(id)!
-    return this.create(findCopyName(patch.name, this.names()), patch)
+    return this.create(findCopyName(patch.name, this.names()), { code: patch.code, params: new Map(params ?? patch.params) })
   }
 
   /** Returns what is wrong with the name, or null if the patch has it now. */

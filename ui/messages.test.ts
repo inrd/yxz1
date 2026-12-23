@@ -20,6 +20,10 @@ test('a patch has a summary, or its errors', () => {
   expect(describePatch({ ...checkPatch('out[0] = 0;'), startError: 'Too long' })).toEqual({ text: 'Error: Too long', severity: 'error' })
 })
 
+test('a read-only machine says so', () => {
+  expect(describePatch(checkPatch('out[0] = 0;'), true)).toEqual({ text: 'Read-only: duplicate the machine to change it', severity: null })
+})
+
 test('a lib that works does not mention the patch', () => {
   expect(describeLib(checkLib(goodLib), checkPatch(user, goodLib))).toEqual({ text: 'No errors', severity: null })
   expect(describeLib(checkLib(goodLib), { name: undefined, source: '', diagnostics: [], startError: null }).text).toBe('No errors')

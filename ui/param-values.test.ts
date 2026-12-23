@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'bun:test'
+import { compile } from '../compiler/compile'
 import type { ChoiceParam, MatrixParam, ParamInfo, RangeParam, TableParam } from '../runtime/abi'
 import { getPosition } from '../runtime/params'
-import { carryOver, listAmounts, listSettings, moveByKey, moveValue, parseEntry, roundValue, setAmounts, turnTo, type ParamValue } from './param-values'
+import { carryOver, hasValue, listAmounts, listSettings, moveByKey, moveValue, parseEntry, readSettings, roundValue, setAmounts, turnTo, type ParamValue } from './param-values'
 
 const param = (name: string, min: number, max: number, initial: number, id = 0): RangeParam => ({
   id,
@@ -299,4 +300,13 @@ describe('moveValue', () => {
     const percent = { ...param('a', 0, 100, 0), step: 1 }
     expect([true, false].map((isLarge) => moveValue(percent, 50, -1, isLarge))).toEqual([40, 49])
   })
+})
+
+test('the settings of all kinds of params can be read back as values', () => {
+  const source = `const a = createParam(0, 1, 0.5); const b = createParam({ choices: ['x', 'y'] }); const c = createParamTable(2, 0, 9, 1, { step: 1 });
+    const d = createParamMatrix(['p', 'q'], ['r', 's'], 0, 1, 0); const e = createButton(); out[0] = 0;`
+  const { params } = compile(source).patch!
+  const values = new Map<string, ParamValue>([['a', 0.25], ['b', 'y'], ['c', [3, 1]], ['d', { 'p r': 0.5, 'p s': 0, 'q r': 0, 'q s': 1 }]])
+  const settings = params.filter(hasValue).flatMap((param) => listSettings(param, values.get(param.name)!))
+  expect(readSettings(params, settings)).toEqual(values)
 })

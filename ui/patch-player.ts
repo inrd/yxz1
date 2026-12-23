@@ -174,7 +174,10 @@ export class PatchPlayer {
 
   resetParams(): void {
     if (this.isOpening) return
-    this.values = carryOver(this.params, new Map())
+    const { saved } = this
+    // The defaults in the code are not what a standard one starts with.
+    const isStandard = this.options.libraries.some((library) => library.isStandard(this.id))
+    this.values = carryOver(this.params, isStandard ? saved!.params : new Map())
     this.sendParams()
     this.announceParams()
     this.isChanged = true

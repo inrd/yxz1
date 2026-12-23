@@ -91,6 +91,23 @@ export function listSettings(param: ValueParam, value: ParamValue, previous?: Pa
   return [[param.id, typeof value === 'string' ? param.choices!.indexOf(value) : (value as number)]]
 }
 
+/** The values by name for what `listSettings` gives, with a number for each id. They are rounded, as if they were set by hand. */
+export function readSettings(params: readonly ParamInfo[], settings: Iterable<readonly [id: number, number: number]>): Map<string, ParamValue> {
+  const numbers = new Map(settings)
+  const read = (param: RangeParam) => {
+    const value = numbers.get(param.id) ?? param.default
+    return param.step === undefined ? roundValue(param, value) : value
+  }
+  return new Map(
+    params.filter(hasValue).map((param): [string, ParamValue] => {
+      if (param.rows) return [param.name, setAmounts(param, {}, param.items.map(read))]
+      if (param.items) return [param.name, param.items.map(read)]
+      if (param.choices) return [param.name, param.choices[numbers.get(param.id) ?? param.default]!]
+      return [param.name, read(param)]
+    }),
+  )
+}
+
 /** The value that an entry stands for. Null if it is not a number, as when the field is empty. */
 export function parseEntry(param: RangeParam, entry: string): number | null {
   const value = Number(entry)
