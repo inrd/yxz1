@@ -858,6 +858,41 @@ out[0] = sine(noteToHz(note)) * env * 0.3;
 - [`SCALES`](libs.md#scales) has more scales to add to the menu. For one of your own, write a list such as `[0, 3, 7, 10]` instead of `SCALES[name]`.
 - To keep the notes of a melody that you already have in a scale, use [`quantize`](libs.md#quantize), for example around `pitches.read(step)` in the [sequencer with sliders](#sequencer-with-sliders).
 
+### Evolving melody
+
+<!-- search: shift register, loop, lock, chance, probability, generative, rhythm, random, mutate, scale, seed -->
+
+Notes and a rhythm that repeat, and change as much as you let them:
+
+```c
+const { randomTrig, shiftReg } = useLib('std_random');
+const { hold, stepTrig } = useLib('std_seq');
+const { SCALES, stepToNote } = useLib('std_scales');
+const { sine } = useLib('std_osc');
+const chance = createParam(0, 1, 0.05);
+const length = createParam(1, 32, 16, { step: 1 });
+const seed = createParam(0, 100, 0, { step: 1 });
+const range = createParam(1, 21, 12, { step: 1 });
+
+const trig = stepTrig(beats * 4);
+const melody = shiftReg(randomTrig(trig), trig, { length, chance, seed });
+const rhythm = shiftReg(randomTrig(trig), trig, { length, chance, seed: seed + 1000 });
+
+const hit = trig && rhythm >= 0.5;
+const note = hold(stepToNote(melody * range, { root: 48, scale: SCALES.minorPentatonic }), hit);
+
+const timer = createTimer();
+timer.restart(hit);
+const env = segments(timer.read(), 0, msToSamples(3), 1, beatsToSamples(0.6), curve(0, 4));
+out[0] = sine(noteToHz(note)) * env * 0.3;
+```
+
+- Each [`shiftReg`](libs.md#shiftreg) is a loop of `length` steps. At a `chance` of 0, it stays as it is. Turn the knob up until you like what you hear, and back down to keep it.
+- `seed` picks what the loops start with. Notes that came by chance are lost when you change the code, but those of a seed at a chance of 0 always come back.
+- The rhythm has a seed of its own, because it would follow the melody otherwise. About half of the steps have a note.
+- [`hold`](libs.md#hold) keeps the pitch while a note rings out over a rest.
+- With two lengths, such as 16 for the melody and 12 for the rhythm, the loops shift against each other. A chance for each lets you keep the rhythm while the notes change.
+
 ### Arpeggio
 
 <!-- search: melody, chords, chord progression, synth, sequencer, generative, test source, machine, echo, dotted, tempo, delay, polyblep, FM -->
