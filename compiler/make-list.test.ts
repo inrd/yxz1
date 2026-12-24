@@ -112,15 +112,45 @@ describe('a list from a table', () => {
   })
 })
 
+describe('a list from a matrix', () => {
+  const named = "const m = createParamMatrix(['a', 'b'], ['c', 'd', 'e'], 0, 9, [[1, 2, 3], [4, 5, 6]]);"
+  const numbered = 'const m = createParamMatrix(2, 3, 0, 9, [[1, 2, 3], [4, 5, 6]]);'
+
+  test('has a list for each row, with names as with numbers', () => {
+    for (const matrix of [named, numbered]) {
+      expect(compute(`${matrix} const list = makeList(m); out[0] = list.length; out[1] = list[0].length; out[2] = list[1][0]; out[3] = list[0][2];`)).toEqual([2, 3, 4, 3])
+    }
+    expect(compute('const m = createParamMatrix(1, 1, 0, 9, 5); const list = makeList(m); out[0] = list.length; out[1] = list[0][0];')).toEqual([1, 5])
+  })
+
+  test('gives the same as reading each amount', () => {
+    const code = (list: string) => `${numbered} const list = ${list}; const row = list[in[0] * 9]; out[0] = row[in[1] * 9] + list[1][2];`
+    expect(play(code('makeList(m)'))).toEqual(play(code('[[m.read(0, 0), m.read(0, 1), m.read(0, 2)], [m.read(1, 0), m.read(1, 1), m.read(1, 2)]]')))
+  })
+
+  test('follows the amounts', () => {
+    const { instance, play } = start(`${named} const list = makeList(m); out[0] = list[1][0] * 10 + list[0][1];`)
+    expect(play(1)[0]![0]).toBe(42)
+    instance.setParam(3, 7)
+    expect(play(1)[0]![0]).toBe(72)
+  })
+
+  test('can be made in a function, which then takes a table or a matrix', () => {
+    const count = 'fn count(x) => makeList(x).length;'
+    expect(compute(`${count} ${named} const t = createTable([1, 2, 3, 4, 5]); out[0] = count(m); out[1] = count(t);`)).toEqual([2, 5])
+    expect(compute(`fn read(x) { const list = makeList(x); return list[1][2] + x.read('a', 'c'); } ${named} out[0] = read(m);`)).toEqual([7])
+  })
+})
+
 describe('errors', () => {
   const known = 'so it cannot depend on inputs, params, zbufs, delays, timers, tables, matrices, the sample rate, the tempo or "let" variables'
 
   test.each([
-    ['makeList()', 'error 1:16 [makeList()] "makeList" takes the number of items and a function that gives each, or a table, as in "makeList(8, fn(i) => i * 100)"'],
-    ['makeList(1, abs, 2)', 'error 1:16 [makeList(1, abs, 2)] "makeList" takes the number of items and a function that gives each, or a table, as in "makeList(8, fn(i) => i * 100)"'],
-    ['makeList(8)', 'error 1:25 [8] This is a number, but by itself, "makeList" only takes a table. After the number of items has to follow a function that gives each, as in "makeList(8, fn(i) => i * 100)"'],
+    ['makeList()', 'error 1:16 [makeList()] "makeList" takes the number of items and a function that gives each, or a table or a matrix, as in "makeList(8, fn(i) => i * 100)"'],
+    ['makeList(1, abs, 2)', 'error 1:16 [makeList(1, abs, 2)] "makeList" takes the number of items and a function that gives each, or a table or a matrix, as in "makeList(8, fn(i) => i * 100)"'],
+    ['makeList(8)', 'error 1:25 [8] This is a number, but by itself, "makeList" only takes a table or a matrix. After the number of items has to follow a function that gives each, as in "makeList(8, fn(i) => i * 100)"'],
     ['makeList([1, 2])', 'error 1:25 [[1, 2]] This is already a list, so it needs no "makeList"'],
-    ["makeList('a')", `error 1:25 ['a'] 'a' is a symbol, but by itself, "makeList" only takes a table`],
+    ["makeList('a')", `error 1:25 ['a'] 'a' is a symbol, but by itself, "makeList" only takes a table or a matrix`],
     ['makeList([1, 2], abs)', 'error 1:25 [[1, 2]] This is a list, not the number of items. To compute something from each of its items, write "makeList(list.length, fn(i) => list[i] * 2)"'],
     ['makeList(2.5, abs)', 'error 1:25 [2.5] The number of items in a list has to be a whole number from 0 on, not 2.5'],
     ['makeList(-1, abs)', 'error 1:25 [-1] The number of items in a list has to be a whole number from 0 on, not -1'],
@@ -147,7 +177,7 @@ describe('errors', () => {
     expect(check('fn count(n) => makeList(n, abs).length;\nout[0] = count(2.5);')).toEqual([
       'error 2:10 [count(2.5)] This call does not fit "count". The number of items in a list has to be a whole number from 0 on, not 2.5',
     ])
-    expect(check('fn count(t) => makeList(t).length;\nout[0] = count([1, 2]);')).toEqual(['error 2:10 [count([1, 2])] This call does not fit "count". "t" has to be a table, not a list'])
+    expect(check('fn count(t) => makeList(t).length;\nout[0] = count([1, 2]);')).toEqual(['error 2:10 [count([1, 2])] This call does not fit "count". "t" has to be a table or a matrix, not a list'])
     expect(check('fn count(f) => makeList(2, f).length;\nout[0] = count(2);')).toEqual([
       'error 2:10 [count(2)] This call does not fit "count". After the number of items, "makeList" takes a function that gives each item, not a number, as in "makeList(8, fn(i) => i * 100)"',
     ])
@@ -158,7 +188,7 @@ describe('errors', () => {
       'error 2:19 [t] The length of "t" depends on the sample rate, but how many items a list has needs to be known while compiling',
     ])
     expect(check('const zs = createZbufs(2);\nzs[0].write(1);\nzs[1].write(1);\nout[0] = makeList(zs)[0];')).toEqual([
-      'error 4:19 [zs] "zs" is a list of zbufs, but by itself, "makeList" only takes a table',
+      'error 4:19 [zs] "zs" is a list of zbufs, but by itself, "makeList" only takes a table or a matrix',
     ])
   })
 

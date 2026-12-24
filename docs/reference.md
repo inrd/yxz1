@@ -290,7 +290,7 @@ out[1] = right;
 - `minimum` and `maximum` are the same for all of the amounts. What is said about [params](#createparam) goes for them and the default too.
 - `default` is a number for all of the amounts, or a list with a list for each row, which has a number for each column.
 - `mid` and `step` are [options](language.md#options) that do the same as for a [param](#createparam).
-- There is no `write` and no `length`.
+- There is no `write` and no `length`. [`makeList(amounts)`](#makelist) gives all of the amounts as a list of rows, also for a matrix with names.
 - It takes the name of the variable, and has to be created where a [param](#createparam) can be: outside of functions, loops and branches. A function only uses it as an [argument](language.md#memory-as-an-argument).
 
 ## Keywords
@@ -1000,11 +1000,11 @@ out[0] = crossfade(signals, source, msToSamples(20));
 
 ### `makeList`
 
-<!-- search: array, generate, compute, map, fill, repeat, weights, table to list, sliders, length, item -->
+<!-- search: array, generate, compute, map, fill, repeat, weights, table to list, matrix to list, grid, sliders, length, item -->
 
-`makeList(count, item)` or `makeList(table)`
+`makeList(count, item)`, `makeList(table)` or `makeList(matrix)`
 
-Makes a [list](language.md#computed-lists) from a function or a table.
+Makes a [list](language.md#computed-lists) from a function, a table or a matrix.
 
 ```c
 // Four sine waves, each quieter than the one before.
@@ -1019,6 +1019,7 @@ out[0] = (waves[0] + waves[1] + waves[2] + waves[3]) * 0.2;
 - `count` has to be a [constant expression](language.md#constant-expressions) and a whole number. With 0, the list is empty.
 - The result is the same as with all calls written out in brackets. So each item has [memory of its own](language.md#memory-of-a-function), and counts towards the [size of a patch](language.md#functions-that-call-others).
 - `table` is a [table](#createtable), also [one with sliders](#createparamtable). The list has the values that its items have at this point of the code. All of them are read on every sample, whether they are used or not. The length of the table has to be constant, so it cannot depend on the sample rate.
+- `matrix` is a [matrix](#createparammatrix). The list has a list for each row, with the amount for each column, so `makeList(amounts)[0][1]` is the one in the first row and the second column. The rows and columns are counted from 0, also if they have names. As with a table, all amounts are read on every sample.
 - Unlike what the [creators](#creators) make, a list is a value. So the call can stand anywhere, such as after `return` or as an argument.
 
 ## Limits

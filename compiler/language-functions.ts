@@ -103,7 +103,7 @@ export const languageFunctions = new Map<string, LanguageFunction>([
   }],
   ['makeList', {
     count: {
-      description: 'the number of items and a function that gives each, or a table',
+      description: 'the number of items and a function that gives each, or a table or a matrix',
       findProblem: (count) => (count === 1 || count === 2 ? null : ''),
     },
     example: 'makeList(8, fn(i) => i * 100)',

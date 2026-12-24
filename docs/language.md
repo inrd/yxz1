@@ -1069,7 +1069,7 @@ out[0] = sin(2 * pi * phase.read()) * 0.2;
 - The result is a list like any other, as if its items were written out in brackets. They can change on every sample, or be objects, functions and lists as well.
 - The number of items has to be known while compiling, like [that of the passes of a loop](#the-number-of-passes).
 - The function can have [memory](#memory-of-a-function), and each item gets its own: `makeList(8, fn(i) => noise())` gives eight different noises.
-- With a [table](#tables) alone, `makeList` gives a list of its items. A function that goes through a list, such as [`pick`](libs.md#pick), can then use values from [sliders](#sliders).
+- With a [table](#tables) alone, `makeList` gives a list of its items. A function that goes through a list, such as [`pick`](libs.md#pick), can then use values from [sliders](#sliders). With a [matrix](#matrices), it gives a list of the rows, each a list of amounts.
 
 ## Loops
 
@@ -1354,6 +1354,8 @@ for (let i = 0; i < 2; i++) out[i] = mixed[i];
 ```
 
 The default is a list here, with a list for each row that has a number for each column. This works with names as well.
+
+To use the amounts for something other than mixing, [`makeList(routing)`](reference.md#makelist) gives them as a list of rows. A matrix can then be a grid of numbers for any purpose.
 
 ## Functions as values
 

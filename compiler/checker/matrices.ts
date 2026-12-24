@@ -53,6 +53,7 @@ export function createMatrixChecker(
     return readAmount(matrix, index)
   }
 
+  /** A single amount, by its position in the table with the params. */
   function readAmount({ table }: Matrix, index: IrExpression): IrExpression {
     const constant = evaluateConstant(index)
     return shareValue({ kind: 'readTable', type: 'sample', table, index: constant === null ? index : createConstant(constant) })
@@ -185,7 +186,7 @@ export function createMatrixChecker(
     })
   }
 
-  return { checkMatrixCall }
+  return { checkMatrixCall, readAmount }
 }
 
 /** How code writes the name of a row or a column. */

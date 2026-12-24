@@ -4,12 +4,13 @@ import { createConstant } from '../ir'
 import type { Expression } from '../syntax'
 import type { CodeChecker, Place } from './context'
 import type { GrowthChecker } from './growth'
+import type { MatrixChecker } from './matrices'
 import { describeKind, describePassed, describePath, describeSubject, describeUse } from './messages'
 import type { OwnerChecker } from './owners'
 import type { Reporter } from './reporter'
 import { findFillProblem, translateTableRead } from './tables'
 import { undecided, type ValueTracker } from './value-tracker'
-import { canBeFunction, isComplete, isFunction, isMemory, type CallResult, type FunctionValue, type ListValue, type Table, type Value } from './values'
+import { canBeFunction, isComplete, isFunction, isMemory, type CallResult, type FunctionValue, type ListValue, type Matrix, type Table, type Value } from './values'
 
 /** Calls a function with the position of an item alone. */
 export type CallFill = (fill: FunctionValue, position: number, expression: Expression, span: Span) => CallResult
@@ -20,20 +21,21 @@ export type MakeListChecker = ReturnType<typeof createMakeListChecker>
 
 /**
  * Creates what checks calls of `makeList`. It gives the same as a list in brackets with a call of the
- * function for each item, or a `read` for each item of a table.
+ * function for each item, or a `read` for each item of a table or amount of a matrix.
  */
 export function createMakeListChecker(
   current: Place,
   { reportMismatch, reportValue }: Reporter,
   { createUnknown, findUnknown, findKind, narrowStores, requireNumber, isUndecided, settleValue, shareValue }: ValueTracker,
   { checkOwner }: OwnerChecker,
+  { readAmount }: MatrixChecker,
   { isTooLarge, reportRepetitionGrowth }: GrowthChecker,
   { checkValue }: CodeChecker,
 ) {
   /** Takes one or two values. Null if there was an error. */
   function checkMakeList(args: readonly Expression[], span: Span, callFill: CallFill): Value | null {
     const [first, second] = args as [Expression, Expression | undefined]
-    if (!second) return checkTable(first, span)
+    if (!second) return checkStore(first, span)
     const count = evaluateCount(first)
     const fill = checkFill(second)
     if (count === null || !fill) return null
@@ -95,13 +97,14 @@ export function createMakeListChecker(
     return fill.kind === 'function' && fill.checked.hasErrors ? null : fill
   }
 
-  /** The list with the items of a table, as they are at this point. Null if there was an error. */
-  function checkTable(expression: Expression, span: Span): Value | null {
+  /** The list with what a table or a matrix has at this point. Null if there was an error. */
+  function checkStore(expression: Expression, span: Span): Value | null {
     const owner = checkOwner(expression)
     if (!owner) return null
     if (owner.kind === 'table') return readTable(owner, expression, span)
+    if (owner.kind === 'matrix') return readMatrix(owner, span)
     const unknown = isMemory(owner) ? undefined : findUnknown(owner)
-    if (unknown && (unknown.use === null || unknown.use === 'memory') && narrowStores(unknown, ['table'])) {
+    if (unknown && (unknown.use === null || unknown.use === 'memory') && narrowStores(unknown, ['table', 'matrix'])) {
       unknown.use = 'memory'
       return createUnknownList()
     }
@@ -110,7 +113,7 @@ export function createMakeListChecker(
     reportMismatch(
       owner.kind === 'list'
         ? `${describeSubject(expression)} is already a list, so it needs no "makeList"`
-        : `${describeSubject(expression)} is ${kind}, but by itself, "makeList" only takes a table${hint}`,
+        : `${describeSubject(expression)} is ${kind}, but by itself, "makeList" only takes a table or a matrix${hint}`,
       expression.span,
     )
     return null
@@ -127,6 +130,14 @@ export function createMakeListChecker(
     }
     // Read at this point, because a later statement can change it in the same sample.
     return createList(count, span, (position) => current.builder.createLocal(translateTableRead(table, createConstant(position), shareValue)))
+  }
+
+  /** A list for each row, with an amount for each column. Null if there was an error. */
+  function readMatrix(matrix: Matrix, span: Span): Value | null {
+    matrix.isRead = true
+    const { rows, columns } = matrix
+    const width = columns.names.length
+    return createList(rows.names.length, span, (row) => createList(width, span, (column) => readAmount(matrix, createConstant(row * width + column))))
   }
 
   /** Stops at the first item with an error, and gives null then. */
