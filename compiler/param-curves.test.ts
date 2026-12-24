@@ -143,6 +143,51 @@ test('a machine can have one, with the name of the instance, but a call cannot s
   expect(diagnostics.map(({ message }) => message)).toEqual(['"c" of "shaper" is a curve, whose points can only be set on the page'])
 })
 
+describe('marks', () => {
+  const params = 'const a = createParam(0, 1, 0.25); const b = createParam(0.5, 1, 0.75, { step: 0.25 });'
+  const getCurve = (marks: string) => `const c = createParamCurve(0, 1, [[0, 0], [1, 1]], { marks: ${marks} }); out[0] = c.read(0);`
+  const findMarks = (source: string, machine?: string) => {
+    const { patch, diagnostics } = compile(source, new Map(), { machines: new Map([['Shaper', machine ?? '']]) })
+    expect(diagnostics).toEqual([])
+    return (patch!.params.find(({ points }) => points) as CurveParam).marks
+  }
+
+  test('are the names of params', () => {
+    expect(findMarks(params + getCurve('[a, b]'))).toEqual(['a', 'b'])
+    expect(findMarks(`${params} const ends = [b, a]; ${getCurve('ends')} out[1] = a + b;`)).toEqual(['b', 'a'])
+    expect(findMarks(getCurve('[]'))).toBeUndefined()
+    expect(findMarks('const c = createParamCurve(0, 1, [[0, 0], [1, 1]], {}); out[0] = c.read(0);')).toBeUndefined()
+  })
+
+  test('change nothing in the patch', () => {
+    const getBytes = (options: string) => compile(`${params} const c = createParamCurve(0, 1, [[0, 0], [1, 1]]${options}); out[0] = c.read(a + b);`).patch!.bytes
+    expect(getBytes(', { marks: [a, b] }')).toEqual(getBytes(''))
+  })
+
+  test('have the name of the instance in a machine, without those that its call sets', () => {
+    const machine = params + getCurve('[a, b]')
+    const getSource = (options: string) => `const x = createParam(0, 1, 0); const shaper = useMachine('Shaper'); out[0] = shaper(${options}) + x;`
+    expect(findMarks(getSource(''), machine)).toEqual(['shaper.a', 'shaper.b'])
+    expect(findMarks(getSource('{ a: 0.5 }'), machine)).toEqual(['shaper.b'])
+    expect(findMarks(getSource('{ a: x, b: 1 }'), machine)).toBeUndefined()
+  })
+
+  const kind = 'A mark of a curve has to be a param with a range of numbers itself, with nothing computed from it, as in "{ marks: [loopStart, loopEnd] }"'
+  test.each([
+    ['a', '[a] The marks of a curve have to be a list of params, as in "{ marks: [loopStart, loopEnd] }", not a number'],
+    ['[a, 0.5]', `[0.5] ${kind}`],
+    ['[a / 2]', `[a / 2] ${kind}`],
+    ['[button]', `[button] ${kind}`],
+    ['[choice]', `[choice] ${kind}`],
+    ["['a']", `['a'] ${kind}`],
+    ['[a, wide]', '[wide] A mark is a position from 0 to 1, but "wide" goes from 0 to 2'],
+    ['[later]', '[later] Unknown name "later"'],
+  ])('cannot be %s', (marks, message) => {
+    const others = "const button = createButton(); const choice = createParam({ choices: ['x', 'y'] }); const wide = createParam(0, 2, 1); out[1] = button + wide + (choice == 'x');"
+    expect(getMessages(params + others + getCurve(marks)).filter((text) => !text.startsWith('warning'))).toEqual([message])
+  })
+})
+
 const example = 'const shape = createParamCurve(0, 1, [[0, 0], [0.1, 1], [1, 0, 4]]);'
 
 describe('messages', () => {
@@ -151,7 +196,9 @@ describe('messages', () => {
   test.each([
     ['createParamCurve()', `[createParamCurve()] ${takes}`],
     ['createParamCurve(0, 1)', `[createParamCurve(0, 1)] ${takes}`],
-    ['createParamCurve(0, 1, [[0, 0], [1, 1]], {})', `[createParamCurve(0, 1, [[0, 0], [1, 1]], {})] ${takes}`],
+    ['createParamCurve(0, 1, [[0, 0], [1, 1]], {}, 1)', `[createParamCurve(0, 1, [[0, 0], [1, 1]], {}, 1)] ${takes}. Options can follow in braces, as in "{ marks: [loopStart, loopEnd] }"`],
+    ['createParamCurve(0, 1, [[0, 0], [1, 1]], 1)', '[1] The options of "createParamCurve" have to be in braces, as in "{ marks: [loopStart, loopEnd] }"'],
+    ['createParamCurve(0, 1, [[0, 0], [1, 1]], { mark: 1 })', '[mark] "createParamCurve" has no option "mark". It has "marks"'],
     ['createParamCurve(1, 1, [[0, 1], [1, 1]])', '[1, 1] The minimum of a curve has to be less than its maximum, but 1 is not less than 1'],
     ['createParamCurve(0, 1, 5)', '[5] The points of a curve have to be a list with a list for each, as in "[[0, 0], [0.1, 1], [1, 0]]", not a number'],
     ['createParamCurve(0, 1, [[0, 0]])', '[[[0, 0]]] A curve can have from 2 to 16 points, not 1'],

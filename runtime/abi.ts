@@ -108,6 +108,11 @@ export interface CurveParam {
    * upwards or downwards.
    */
   points: readonly CurvePoint[]
+  /**
+   * The names of the params whose values are positions that matter in the curve, such as the ends of a loop. Each is a
+   * `RangeParam` within 0 to 1. Only for what shows the curve: the patch reads it in the same way without them.
+   */
+  marks?: readonly string[]
 }
 
 interface ParamBase {

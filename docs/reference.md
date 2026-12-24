@@ -297,7 +297,7 @@ out[1] = right;
 
 <!-- search: curve, breakpoints, points, envelope, function, draw, shape, lfo, waveshaper, automation, params, read, bend, jump -->
 
-`createParamCurve(minimum, maximum, points)`
+`createParamCurve(minimum, maximum, points, { marks })`
 
 Creates a [curve](language.md#drawn-curves) to draw. Its points can be [changed on the page](app.md#curves) while the patch plays, and the patch only reads the curve.
 
@@ -313,6 +313,7 @@ out[0] = in[0] * shape.read(fract(beats));
 - A third number bends the segment that leads to the point, from the one before. It is the amount of a [`curve`](#curve), from -700 to 700: with a positive one, the segment is fast at first, with a negative one slow, and without one, it is a straight line. The first point cannot have one, because no segment leads to it.
 - Two points at the same position make a jump. At the position itself, the curve already has the height of the second one.
 - However many points there are, only the segment at the position is computed. One with a bend takes longer than a straight one.
+- `marks` is a list of [params](#createparam) whose values are positions in the curve, such as `[loopStart, loopEnd]`. The page [shows them](app.md#curves) as lines on the curve, and the sound stays the same. They have to be created above the curve, with a range within 0 to 1, and nothing can be computed from them there. It can be left out.
 - There is no `write` and no `length`. The points cannot be read either, only the curve.
 - It takes the name of the variable, and has to be created where a [param](#createparam) can be: outside of functions, loops and branches. A function only reads it as an [argument](language.md#memory-as-an-argument).
 
