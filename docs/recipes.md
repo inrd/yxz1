@@ -1463,13 +1463,14 @@ Plays a note for as long as a [button](language.md#buttons) is held, and repeats
 
 ```c
 const { curvePosition } = useLib('std_env');
-const level = createParamCurve(0, 1, [[0, 0], [0.05, 1], [0.25, 0.5, 4], [0.375, 0.8], [0.5, 0.5], [1, 0, 4]]);
-// In semitones.
-const pitch = createParamCurve(-12, 12, [[0, -5], [0.1, 0, 5], [0.25, 0], [0.375, 0.3], [0.5, 0], [1, 0]]);
-const play = createButton();
-const lengthMs = createParam(100, 8000, 2000, { mid: 1500 });
+// The ends of the loop, as positions in both curves.
 const loopStart = createParam(0, 1, 0.25);
 const loopEnd = createParam(0, 1, 0.5);
+const level = createParamCurve(0, 1, [[0, 0], [0.05, 1], [0.25, 0.5, 4], [0.375, 0.8], [0.5, 0.5], [1, 0, 4]], { marks: [loopStart, loopEnd] });
+// In semitones.
+const pitch = createParamCurve(-12, 12, [[0, -5], [0.1, 0, 5], [0.25, 0], [0.375, 0.3], [0.5, 0], [1, 0]], { marks: [loopStart, loopEnd] });
+const play = createButton();
+const lengthMs = createParam(100, 8000, 2000, { mid: 1500 });
 const note = createParam(24, 84, 57, { step: 1 });
 
 const position = curvePosition(play, { length: msToSamples(lengthMs), loopStart, loopEnd });
@@ -1481,7 +1482,7 @@ out[0] = sin(2 * pi * phase.read()) * smooth(level.read(position), msToSamples(5
 ```
 
 - [`curvePosition`](libs.md#curveposition) goes from 0 to 1 within the length. While the button is held, it goes round between `loopStart` and `loopEnd`, and once you let go, it goes on to 1, which is the release.
-- Each [curve](language.md#drawn-curves) has the same height at both ends of the loop, so nothing jumps there. The [field for the position](app.md#curves) of a point tells where it is, and `loopStart` and `loopEnd` can be typed to match.
+- Each [curve](language.md#drawn-curves) has the same height at both ends of the loop, so nothing jumps there. The option `marks` shows both ends [as lines on the curves](app.md#curves), so turn the knobs until each line is at a point. For the exact place, type the position of the point.
 - Set `loopStart` and `loopEnd` to the same position to hold the note there, like the sustain of [`adsr`](libs.md#adsr).
 - Keep the last point of `level` at 0, or the note never ends.
 
