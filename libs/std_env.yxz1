@@ -56,3 +56,42 @@ export fn ad(trig, { attack, decay, bend = 4, loop = 0 }) {
   lastLevel.write(level);
   return level;
 }
+
+// Rises to 1 while a gate is open, falls to the sustain level and stays there, and falls to 0 once it closes.
+// Whenever the gate changes, it goes on from the level reached so far. Lengths are in samples.
+export fn adsr(gate, { attack, decay, sustain, release, bend = 4 }) {
+  // From 0 to 1 is the attack, from 1 to 2 the decay, and 2 is the sustain.
+  // Once the gate is closed, from 2 to 3 is the release, and 3 is the end.
+  const lastPosition = createZbuf(3);
+  const lastStart = createZbuf();
+  const lastLevel = createZbuf();
+  const lastOpen = createZbuf();
+  let position = lastPosition.read();
+  let start = lastStart.read();
+  let time = 1;
+  const isOpen = gate != 0;
+  if (isOpen != lastOpen.read()) {
+    position = isOpen ? 0 : 2;
+    start = lastLevel.read();
+    // The sample on which the gate changes is the time 0.
+    time = 0;
+  }
+  let level = 0;
+  if (isOpen) {
+    const risen = moveOn(position, 1, attack, time);
+    position = risen.position;
+    if (position >= 1) position = moveOn(position, 2, decay, risen.time).position;
+    level = segments(position, start, 1, 1, 1, curve(sustain, bend));
+  } else {
+    position = moveOn(position, 3, release, time).position;
+    level = segments(position - 2, start, 1, curve(0, bend));
+  }
+  lastPosition.write(position);
+  lastStart.write(start);
+  lastLevel.write(level);
+  lastOpen.write(isOpen);
+  return level;
+}
+
+// Rises to 1 while a gate is open and stays there, and falls to 0 once it closes. Otherwise like adsr.
+export fn ar(gate, { attack, release, bend = 4 }) => adsr(gate, { attack, decay: 0, sustain: 1, release, bend });

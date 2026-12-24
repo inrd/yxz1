@@ -19,8 +19,8 @@ test.each([...standardLibs])('%s has no errors or warnings', (name, code) => {
 })
 
 describe('env', () => {
-  const lib = "const { ad } = useLib('std_env');"
-  const play = (call: string, input: number[]) => [...run(`${lib} out[0] = ${call};`, new Float32Array(input))]
+  const use = (name: string) => `const { ${name} } = useLib('std_env');`
+  const play = (call: string, input: number[]) => [...run(`${use(call.slice(0, call.indexOf('(')))} out[0] = ${call};`, new Float32Array(input))]
   /** A trigger on each of the given samples. */
   const trigsAt = (length: number, ...places: number[]) => Array.from({ length }, (_, i) => Number(places.includes(i)))
 
@@ -35,7 +35,7 @@ describe('env', () => {
   })
 
   test('ad has the shape of segments with a curve', () => {
-    const source = (bend: string, amount: number) => `${lib} const timer = createTimer(); timer.restart(in[0]);
+    const source = (bend: string, amount: number) => `${use('ad')} const timer = createTimer(); timer.restart(in[0]);
       const last = createZbuf(); last.write(ad(in[0], { attack: 480, decay: 9600${bend} }));
       out[0] = last.read() - segments(timer.read(), 0, 480, 1, 9600, curve(0, ${amount}));`
     for (const [bend, amount] of [['', 4], [', bend: 4', 4], [', bend: -3', -3]] as const) {
@@ -118,6 +118,118 @@ describe('env', () => {
   test('ad does not come back after its end when a length grows', () => {
     const values = play('ad(in[0] == 1, { attack: 1, decay: in[0] == 2 ? 1000 : 2 })', [1, 0, 0, 0, 2, 2, 2])
     expect(values.slice(3)).toEqual([0, 0, 0, 0])
+  })
+
+  /** A gate that is open from one sample up to another. */
+  const gateAt = (length: number, from: number, to: number) => Array.from({ length }, (_, i) => Number(i >= from && i < to))
+
+  test('ar rises to 1, stays there and falls to 0, from the samples on which the gate changes', () => {
+    expectClose(play('ar(in[0], { attack: 4, release: 2, bend: 0 })', gateAt(12, 1, 8)), [0, 0, 0.25, 0.5, 0.75, 1, 1, 1, 1, 0.5, 0, 0])
+    expectClose(play('ar(in[0], { attack: 2.5, release: 2.5, bend: 0 })', gateAt(9, 0, 4)), [0, 0.4, 0.8, 1, 1, 0.6, 0.2, 0, 0])
+  })
+
+  test('adsr falls to the sustain level and stays there until the gate closes', () => {
+    const call = (attack: number) => `adsr(in[0], { attack: ${attack}, decay: 2, sustain: 0.6, release: 3, bend: 0 })`
+    expectClose(play(call(2), gateAt(12, 1, 7)), [0, 0, 0.5, 1, 0.8, 0.6, 0.6, 0.6, 0.4, 0.2, 0, 0])
+    // The decay gets the rest of the sample in which the attack ends.
+    expectClose(play(call(1.5), gateAt(6, 0, 6)), [0, 2 / 3, 0.9, 0.7, 0.6, 0.6])
+  })
+
+  test('adsr has the shape of segments with a curve, in the decay and the release', () => {
+    const source = (bend: string, amount: number) => `${use('adsr')}
+      const opened = createTimer(); opened.restart(in[0]); const closed = createTimer(); closed.restart(!in[0]);
+      const last = createZbuf(); last.write(adsr(in[0], { attack: 480, decay: 2400, sustain: 0.3, release: 4800${bend} }));
+      out[0] = last.read() - (opened.read() < closed.read()
+        ? segments(opened.read(), 0, 480, 1, 2400, curve(0.3, ${amount}))
+        : segments(closed.read(), 0.3, 4800, curve(0, ${amount})));`
+    for (const [bend, amount] of [['', 4], [', bend: 4', 4], [', bend: -3', -3]] as const) {
+      // Before the gate opens for the first time, the timers give a release that adsr does not have.
+      const difference = run(source(bend, amount), new Float32Array(gateAt(12000, 100, 6000))).slice(101)
+      expect(difference.every((value) => Math.abs(value) < 1e-9)).toBe(true)
+    }
+  })
+
+  test('ar bends the release by 4 if bend is left out', () => {
+    const call = (bend: string) => play(`ar(in[0], { attack: 5, release: 50${bend} })`, gateAt(80, 0, 20))
+    expect(call('')).toEqual(call(', bend: 4'))
+    expect(call('')).not.toEqual(call(', bend: 3'))
+  })
+
+  test('ar and adsr are exactly 0 before the gate and after the release', () => {
+    for (const [attack, release] of [[3, 7], [49, 1000], [143.3, 4800.7]] as const) {
+      for (const call of [`ar(in[0], { attack: ${attack}, release: ${release} })`, `adsr(in[0], { attack: ${attack}, decay: 99.9, sustain: 0.7, release: ${release} })`]) {
+        const values = play(call, gateAt(8000, 10, 1000))
+        const end = 1000 + Math.ceil(release)
+        expect(values.slice(0, 11).every((value) => value === 0)).toBe(true)
+        expect(values.slice(11, end).every((value) => value > 0 && value <= 1)).toBe(true)
+        expect(values[999]).toBe(call.startsWith('ar') ? 1 : 0.7)
+        expect(values.slice(end).every((value) => value === 0)).toBe(true)
+      }
+    }
+  })
+
+  test('a gate that closes during the attack or the decay releases from the level reached so far', () => {
+    const call = 'adsr(in[0], { attack: 4, decay: 4, sustain: 0.2, release: 2, bend: 0 })'
+    expectClose(play(call, gateAt(7, 0, 3)), [0, 0.25, 0.5, 0.5, 0.25, 0, 0])
+    expectClose(play(call, gateAt(10, 0, 7)), [0, 0.25, 0.5, 0.75, 1, 0.8, 0.6, 0.6, 0.3, 0])
+    expectClose(play('ar(in[0], { attack: 4, release: 2, bend: 0 })', gateAt(7, 0, 3)), [0, 0.25, 0.5, 0.5, 0.25, 0, 0])
+  })
+
+  test('a gate that opens during the release starts the attack from the level reached so far', () => {
+    const gate = [1, 1, 1, 0, 0, 0, 1, 1, 1, 1, 1, 1]
+    expectClose(play('ar(in[0], { attack: 2, release: 4, bend: 0 })', gate), [0, 0.5, 1, 1, 0.75, 0.5, 0.5, 0.75, 1, 1, 1, 1])
+    expectClose(play('adsr(in[0], { attack: 2, decay: 2, sustain: 0.4, release: 4, bend: 0 })', gate), [0, 0.5, 1, 1, 0.75, 0.5, 0.5, 0.75, 1, 0.7, 0.4, 0.4])
+  })
+
+  test('a gate of one sample only releases from where the attack got to', () => {
+    expect(play('ar(in[0], { attack: 4, release: 4 })', trigsAt(6, 1))).toEqual([0, 0, 0, 0, 0, 0])
+    expectClose(play('ar(in[0], { attack: 0, release: 2, bend: 0 })', trigsAt(6, 1)), [0, 1, 1, 0.5, 0, 0])
+    // During a release, it starts that again, from the level reached so far.
+    expectClose(play('ar(in[0], { attack: 4, release: 4, bend: 0 })', [1, 1, 1, 1, 1, 0, 0, 1, 0, 0, 0, 0, 0]), [0, 0.25, 0.5, 0.75, 1, 1, 0.75, 0.75, 0.75, 0.5625, 0.375, 0.1875, 0])
+  })
+
+  test('any level other than 0 keeps the gate open', () => {
+    expectClose(play('ar(in[0], { attack: 2, release: 2, bend: 0 })', [0.5, 2, -1, 3, 0, 0, 0]), [0, 0.5, 1, 1, 1, 0.5, 0])
+  })
+
+  test('adsr takes a sustain of 0 and 1', () => {
+    const call = (sustain: number) => play(`adsr(in[0], { attack: 2, decay: 2, sustain: ${sustain}, release: 2, bend: 0 })`, gateAt(9, 0, 6))
+    expectClose(call(0), [0, 0.5, 1, 0.5, 0, 0, 0, 0, 0])
+    expect(call(0).slice(4)).toEqual([0, 0, 0, 0, 0])
+    expectClose(call(1), [0, 0.5, 1, 1, 1, 1, 1, 0.5, 0])
+  })
+
+  test('adsr follows a sustain that moves at once, but not during the release', () => {
+    // The input is the sustain level while the gate is open, and the release starts from the last one.
+    const call = 'adsr(in[0] < 2, { attack: 1, decay: 2, sustain: in[0], release: 2, bend: 0 })'
+    expectClose(play(call, [0.5, 0.5, 0.5, 0.25, 0.75, 0.5, 2, 3, 4]), [0, 1, 0.75, 0.25, 0.75, 0.5, 0.5, 0.25, 0])
+  })
+
+  test('ar and adsr take lengths of 0 or below as a jump', () => {
+    for (const none of [0, -5]) {
+      expect(play(`ar(in[0], { attack: ${none}, release: ${none} })`, gateAt(5, 1, 3))).toEqual([0, 1, 1, 0, 0])
+      const adsr = (attack: number, decay: number, release: number) =>
+        play(`adsr(in[0], { attack: ${attack}, decay: ${decay}, sustain: 0.5, release: ${release}, bend: 0 })`, gateAt(8, 1, 5))
+      expectClose(adsr(none, 2, 2), [0, 1, 0.75, 0.5, 0.5, 0.5, 0.25, 0])
+      expectClose(adsr(2, none, 2), [0, 0, 0.5, 0.5, 0.5, 0.5, 0.25, 0])
+      expectClose(adsr(2, 2, none), [0, 0, 0.5, 1, 0.75, 0, 0, 0])
+      expectClose(adsr(none, none, none), [0, 0.5, 0.5, 0.5, 0.5, 0, 0, 0])
+    }
+  })
+
+  test('adsr goes on from the same place in the shape when a length changes', () => {
+    // From 2 on, all of the lengths are four times as long. The gate is open at 0 and 2.
+    const call = 'adsr(in[0] == 0 || in[0] == 2, { attack: in[0] >= 2 ? 8 : 2, decay: in[0] >= 2 ? 8 : 2, sustain: 0.5, release: in[0] >= 2 ? 8 : 2, bend: 0 })'
+    expectClose(play(call, [0, 0, 2, 2, 0, 0, 0]), [0, 0.5, 0.625, 0.75, 0.875, 0.625, 0.5])
+    expectClose(play(call, [0, 0, 0, 0, 2, 2, 2]), [0, 0.5, 1, 0.75, 0.6875, 0.625, 0.5625])
+    expectClose(play(call, [0, 0, 0, 0, 0, 1, 1, 3, 3, 1, 1]), [0, 0.5, 1, 0.75, 0.5, 0.5, 0.25, 0.1875, 0.125, 0, 0])
+  })
+
+  test('ar and adsr do not come back after the release when it grows', () => {
+    for (const call of ['ar(in[0] == 1, { attack: 1,', 'adsr(in[0] == 1, { attack: 1, decay: 1, sustain: 0.5,']) {
+      const values = play(`${call} release: in[0] == 2 ? 1000 : 2 })`, [1, 1, 1, 1, 0, 0, 0, 2, 2, 2])
+      expect(values.slice(6)).toEqual([0, 0, 0, 0])
+    }
   })
 })
 

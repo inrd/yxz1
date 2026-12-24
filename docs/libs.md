@@ -10,9 +10,11 @@ What is in them stays as it is, so that your patches keep their sound. Only new 
 
 [Envelopes](recipes.md#envelopes) in a single call. They give a level from 0 to 1, to multiply a sound with or to move anything else. Lengths are in samples, so [`msToSamples`](reference.md#mstosamples) and [`beatsToSamples`](reference.md#beatstosamples) both work.
 
+[`ad`](#ad) is for triggers: it always runs to its end. [`adsr`](#adsr) and [`ar`](#ar) are for gates: they last until the gate closes.
+
 ### `ad`
 
-<!-- search: envelope, attack, decay, percussive, percussion, pluck, drum, AR, LFO, loop, cycle, retrigger, trigger, curve, bend, one-shot -->
+<!-- search: envelope, attack, decay, percussive, percussion, pluck, drum, LFO, loop, cycle, retrigger, trigger, curve, bend, one-shot -->
 
 `ad(trig, { attack, decay, bend, loop })`
 
@@ -36,6 +38,58 @@ out[0] = sine(330) * env * (0.2 + 0.8 * swell) * 0.3;
 - A length of 0 or below is a jump. If both are, the level stays at 0.
 - The lengths can change at any time. The envelope then goes on from the same place in its shape, faster or slower.
 - For notes of different levels, multiply: `env * hold(level, trig)`. If a note can start before the last one has ended, the level jumps there.
+
+### `adsr`
+
+<!-- search: envelope, attack, decay, sustain, release, gate, button, held note, keyboard, note on, note off, synth, retrigger, bend -->
+
+`adsr(gate, { attack, decay, sustain, release, bend })`
+
+An envelope with a sustain level, for gates.
+
+```c
+// A tone that is open for half of every second beat.
+const { adsr } = useLib('std_env');
+const { sine } = useLib('std_osc');
+const sustain = createParam(0, 1, 0.4);
+const env = adsr(fract(beats / 2) < 0.5, {
+  attack: msToSamples(10),
+  decay: msToSamples(200),
+  sustain,
+  release: msToSamples(500),
+});
+out[0] = sine(330) * env * 0.3;
+```
+
+- It rises from 0 to 1 in a straight line during `attack`, falls to the level `sustain` during `decay`, and stays there. Once the gate closes, it falls to 0 during `release`. After that, it is exactly 0, as before the gate opens for the first time, so `if (env > 0)` can [skip](language.md#running-only-one-side) what would be silent.
+- `gate` is any [condition](language.md#conditions), such as a [button](language.md#buttons). The attack and the release start on the sample on which it changes. A gate that is open from the start begins with the attack.
+- Whenever the gate changes, the envelope goes on from the level reached so far, so it does not click. This goes for a gate that closes during the attack or the decay, and for one that opens during the release. Each part still takes its full length.
+- A trigger, which is a gate of a single sample, closes before the attack gets anywhere. Unless `attack` is 0, nothing is heard. For triggers, use [`ad`](#ad).
+- `sustain` is a level from 0 to 1. It can move while the gate is open, and the envelope follows it at once. To avoid clicks from a knob, [`smooth`](reference.md#smooth) it. The release starts from the last level.
+- `bend` is the amount of [`curve`](reference.md#curve) for the decay and the release. If it is left out, it is 4, which falls quickly at first. 0 is a straight line, and a negative amount falls slowly at first.
+- A length of 0 or below is a jump.
+- The lengths can change at any time. The envelope then goes on from the same place in its shape, faster or slower.
+- The recipe [Sustain and release](recipes.md#sustain-and-release) shows how to build an envelope like this one by hand.
+
+### `ar`
+
+<!-- search: envelope, attack, release, gate, button, held note, pad, organ, fade in, fade out, ASR, bend -->
+
+`ar(gate, { attack, release, bend })`
+
+An envelope that stays up while a gate is open.
+
+```c
+// A tone for as long as the button is held.
+const { ar } = useLib('std_env');
+const { sine } = useLib('std_osc');
+const play = createButton();
+const env = ar(play, { attack: msToSamples(50), release: msToSamples(800) });
+out[0] = sine(330) * env * 0.3;
+```
+
+- It rises from 0 to 1 in a straight line during `attack`, and stays at 1. Once the gate closes, it falls back to 0 during `release`.
+- Everything else is the same as for [`adsr`](#adsr).
 
 ## `std_filters`
 
