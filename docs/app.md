@@ -108,6 +108,29 @@ Tab goes to the grid, or to the cell that was used last, and the arrow keys from
 
 When the patch is compiled again, each amount stays with its two names. A signal or a destination can therefore be added, removed or moved, and all of the other amounts stay as they are. If a matrix has numbers instead of names, the amounts stay with these. Those that go away are kept like the values of sliders, and come back with their names, but a new name starts at the default.
 
+### Curves
+
+<!-- search: curve, breakpoints, points, envelope, draw, bend, segment, jump, add, delete, double click, alt, shift, arrow keys -->
+
+A [curve](language.md#drawn-curves) is a plot with its points. The one that is selected is yellow, and so is the segment that leads to it. The fields below have its position, its height and the bend of that segment, and take [typed numbers](#knobs-and-menus) as well. The sound follows while you drag.
+
+- Press on a free place to add a point there, and go on dragging to move it. Close to the curve, it is put on it, so that the shape stays the same.
+- Drag a point to move it, with Shift held for small changes. It stops at the points next to it. Two at the same position make a jump. The first and the last one only move up and down.
+- Drag up or down with Alt held to bend the segment above or below the pointer. Shift makes this finer too.
+- Double-click a point to remove it. The first and the last one always stay.
+
+Next to the name stands how many points there are, and how many there can be. Once it says "full", one has to go before another can be added.
+
+Tab goes to the selected point, then to the fields. On a point, these keys work:
+
+- The left and right arrow keys go from point to point.
+- The up and down arrow keys change the height by a hundredth of the range, Page Up and Page Down by a tenth, and Home and End set it to the minimum and the maximum. A typed number replaces it, and Enter opens it for editing. Enter then applies the number, and Escape drops it.
+- With Alt held, the left and right arrow keys move the point sideways, and the up and down arrow keys, Page Up and Page Down bend the segment.
+- Shift makes all of these steps ten times smaller.
+- `+` or Insert adds a point halfway to the next one, and Delete or Backspace removes the selected one.
+
+When the patch is compiled again, a curve keeps all of its points, even if those in the code are different. Only the heights are limited to the new range. Reset brings back the points in the code.
+
 ## Test source
 
 <!-- search: input, signal, sine, saw, square, white noise, oscillator, arpeggio, beat, drums, rhythm, pad, ambient, chords, drone, machine, melody, randomize, generative, random, level, frequency -->

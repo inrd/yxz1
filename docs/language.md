@@ -1361,7 +1361,7 @@ To use the amounts for something other than mixing, [`makeList(routing)`](refere
 
 <!-- search: curve, breakpoints, points, envelope, function, draw, shape, lfo, waveshaper, automation, params, createParamCurve -->
 
-The [sliders](#sliders) of a table are evenly spaced, so a shape that changes quickly in one place needs many of them. [`createParamCurve`](reference.md#createparamcurve) creates a curve with points that can be anywhere. It takes the minimum and the maximum of its height, and the points that it starts with, each with a position from 0 to 1 and a height:
+The [sliders](#sliders) of a table are evenly spaced, so a shape that changes quickly in one place needs many of them. [`createParamCurve`](reference.md#createparamcurve) creates a curve with points that can be anywhere, and that you [edit on the page](app.md#curves). It takes the minimum and the maximum of its height, and the points that it starts with, each with a position from 0 to 1 and a height:
 
 ```c
 // A short tone that starts anew twice per second.
@@ -1384,7 +1384,7 @@ The curve does not know what it is for. The position decides that:
 - `shape.read(abs(in[0]))` distorts the input.
 - `shape.read(fract(beats / 16))` moves something over 16 [beats](#beats).
 
-Like the values of [params](#params), the points are set from outside and saved with the patch, and the patch can only read the curve.
+Like the values of [params](#params), the points are saved with the patch, and the patch can only read the curve.
 
 ## Functions as values
 

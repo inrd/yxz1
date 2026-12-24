@@ -299,7 +299,7 @@ out[1] = right;
 
 `createParamCurve(minimum, maximum, points)`
 
-Creates a [curve](language.md#drawn-curves) to draw. Its points can be changed while the patch plays, and the patch only reads the curve.
+Creates a [curve](language.md#drawn-curves) to draw. Its points can be [changed on the page](app.md#curves) while the patch plays, and the patch only reads the curve.
 
 ```c
 // Opens within a fiftieth of a beat and closes until its end, on every beat.
