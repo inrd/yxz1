@@ -1211,6 +1211,118 @@ input[type='checkbox'] {
   pointer-events: none;
 }
 
+/* A curve: its plot below the name, and below that the numbers of the selected point. */
+.curve {
+  grid-column: 1 / -1;
+  grid-template: 16px 112px 16px var(--control-height) / repeat(3, minmax(0, 1fr));
+  width: auto;
+  max-width: 428px;
+  font-variant-numeric: tabular-nums;
+}
+
+.curve > .point-count {
+  grid-column: span 2;
+  padding-top: 2px;
+  color: #5d5546;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.curve > .full {
+  color: #9c2f12;
+}
+
+.curve > label {
+  grid-row: 3;
+}
+
+.curve > input {
+  grid-row: 4;
+}
+
+.curve > input:disabled {
+  opacity: 0.5;
+}
+
+/* With room around the points at the edges. */
+.curve-plot {
+  grid-column: 1 / -1;
+  padding: 8px;
+  background: #1c1a18;
+  border-radius: 3px;
+  touch-action: none;
+  user-select: none;
+}
+
+.curve-plot:has(:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+.curve-plot > div {
+  position: relative;
+  height: 100%;
+  /* Every other eighth, to find a position without counting. */
+  background: repeating-linear-gradient(90deg, transparent 0 12.5%, #ffffff14 12.5% 25%);
+}
+
+/* Filled from 0 to the curve, with a light edge, as the sliders of a table. */
+.curve-plot svg {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.curve-plot path {
+  fill: none;
+  stroke: #fbfaf7;
+  stroke-width: 2px;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.curve-plot .filling {
+  fill: var(--ring);
+  fill-opacity: 0.6;
+  stroke: none;
+}
+
+/* The one that the bend is for. */
+.curve-plot .segment {
+  stroke: #ffbe3d;
+}
+
+.curve-plot span {
+  position: absolute;
+  left: calc(var(--x) * 100%);
+  bottom: calc(var(--y) * 100%);
+  width: 9px;
+  height: 9px;
+  background: #fbfaf7;
+  border: 1px solid #1c1a18;
+  border-radius: 50%;
+  translate: -50% 50%;
+}
+
+.curve-plot .current {
+  z-index: 1;
+  width: 11px;
+  height: 11px;
+  background: #ffbe3d;
+}
+
+/* Only for the keyboard and screen readers. The plot takes the pointer. */
+.curve-plot input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
 /* A matrix: its cells below the name, as wide as they need, and at least so that the readout has room. */
 .matrix {
   /* Behind what stays in place while the cells scroll. */

@@ -186,6 +186,8 @@ async function main(): Promise<void> {
   /** Counts how often the controls of the params were replaced. */
   let paramControlsVersion = 0
   const openGroups = createOpenGroups(getTabStorage())
+  /** The points of its curves that are selected, for the patch with this id. */
+  let selection = { id: '', points: new Map<string, number>() }
   const player = new PatchPlayer({ libraries: [patches, machines], getSources, getMachineValues: (name, isStandard) => machines.find(name, isStandard)?.params, onParams: showParams })
   const machinePlayer = new MachinePlayer({
     loadSeed: (name) => loadForTab(`machine.${name}`),
@@ -403,6 +405,7 @@ async function main(): Promise<void> {
     resetParamsButton.disabled = !params.some(hasValue)
     const emptyNote = player.name === undefined ? 'No patch is playing' : 'This patch has no params'
     const version = ++paramControlsVersion
+    if (id !== selection.id) selection = { id, points: new Map() }
     showParamControls(paramControls, groupParams(params, instances), {
       values: paramValues,
       emptyNote,
@@ -419,6 +422,7 @@ async function main(): Promise<void> {
       },
       isOpen: (path) => openGroups.isOpen(id, path),
       onToggle: (path, isOpen) => openGroups.setOpen(id, path, isOpen),
+      selectedPoints: selection.points,
     })
   }
 

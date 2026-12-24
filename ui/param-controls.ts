@@ -1,9 +1,10 @@
-import type { ButtonParam, ChoiceParam, CurveParam, ParamInfo, RangeParam } from '../runtime/abi'
+import type { ButtonParam, ChoiceParam, ParamInfo, RangeParam } from '../runtime/abi'
 import { getPosition } from '../runtime/params'
+import { createCurvePlot } from './curve-plot'
 import { setUpKnob } from './knob'
 import { createMatrixGrid } from './matrix-grid'
 import { getShortName, type ParamGroup, type ParamList } from './param-groups'
-import { listAmounts, moveByKey, parseEntry, setAmounts, turnTo, type ParamValue, type ParamValuesByName, type ValueParam } from './param-values'
+import { listAmounts, moveByKey, parseEntry, setAmounts, turnTo, type CurveValue, type ParamValue, type ParamValuesByName, type ValueParam } from './param-values'
 import { createSliderRow } from './slider-row'
 
 export interface ParamControlOptions {
@@ -17,11 +18,13 @@ export interface ParamControlOptions {
   /** Whether the group of an instance is open, by its path. */
   isOpen: (path: string) => boolean
   onToggle: (path: string, isOpen: boolean) => void
+  /** The selected point of each curve, by the name of the param. Kept up to date here. */
+  selectedPoints: Map<string, number>
 }
 
 /**
  * Fills the container with a control for each param, in place of what it held: a menu for one with choices, a row
- * of sliders for a table, a grid for a matrix, a button for a button, otherwise a knob and a number field. Those of
+ * of sliders for a table, a grid for a matrix, a plot for a curve, a button for a button, otherwise a knob and a number field. Those of
  * a machine stand in a group that opens and closes.
  */
 export function showParamControls(container: HTMLElement, list: ParamList, options: ParamControlOptions): void {
@@ -36,14 +39,22 @@ export function showParamControls(container: HTMLElement, list: ParamList, optio
 }
 
 function createControls({ params, groups }: ParamList, options: ParamControlOptions): HTMLElement[] {
-  // A curve has no control yet.
-  return [...params.flatMap((param) => (param.points ? [] : createParamControl(param, options))), ...groups.map((group) => createGroup(group, options))]
+  return [...params.map((param) => createParamControl(param, options)), ...groups.map((group) => createGroup(group, options))]
 }
 
-function createParamControl(param: Exclude<ParamInfo, CurveParam>, { values, onChange, onButton }: ParamControlOptions): HTMLElement {
+function createParamControl(param: ParamInfo, { values, onChange, onButton, selectedPoints }: ParamControlOptions): HTMLElement {
   if (param.isButton) return createButton(param, (isHeld) => onButton(param, isHeld))
   const value = values.get(param.name)!
   if (param.rows) return createMatrixGrid(param, listAmounts(param, value), (amounts) => onChange(param, setAmounts(param, value, amounts)))
+  if (param.points) {
+    return createCurvePlot(param, {
+      points: value as CurveValue,
+      // The first one that can have a bend.
+      selected: selectedPoints.get(param.name) ?? 1,
+      onChange: (points) => onChange(param, points),
+      onSelect: (index) => selectedPoints.set(param.name, index),
+    })
+  }
   if (param.items) return createSliderRow(param, value as readonly number[], (values) => onChange(param, values))
   return param.choices
     ? createMenu(param, String(value), (value) => onChange(param, value))
