@@ -514,6 +514,8 @@ out[0] = in[0] * (timer.read() < msToSamples(50));
 
 What restarts a timer is a trigger: the moment when a [condition](#conditions) that did not hold begins to hold. There is nothing special to create for it. How long it goes on to hold does not matter. It has to stop holding before it can trigger again.
 
+A condition that holds for one sample only is called a trigger as well, and one that holds for longer a gate. A timer takes both. Where something should happen once per gate without a timer, [`gateTrig`](libs.md#gatetrig) turns the gate into a trigger.
+
 Any condition can be a trigger, so one that looks at the [beats](#beats) makes a steady [clock](recipes.md#clock), and one that looks at the level of the input [reacts to a sound](recipes.md#trigger-from-the-input). What follows a trigger is often an [envelope](recipes.md#envelopes).
 
 `timer.read() == 0` holds for a single sample after each trigger. This helps to do something once, such as [keeping a value](recipes.md#sample-and-hold).
@@ -554,21 +556,15 @@ The page has a [tempo](app.md#tempo), and counts beats at that. [`beats`](refere
 
 <!-- search: trigger, new step, note on, metronome, sequencer, play, stop, clock -->
 
-What a sequencer plays starts with a [trigger](#triggers) at each new step. That is when the time goes past the number of the step:
+What a sequencer plays starts with a [trigger](#triggers) at each new step. That is when the time goes past the number of the step. [`stepTrig`](libs.md#steptrig) notices this. It comes from a [lib](#libs) that is always there:
 
 ```c
 // Lets the input through at the start of every sixteenth note.
-const time = beats * 4;
-const step = floor(time);
-const last = createZbuf(1e9);
-last.write(time);
-
+const { stepTrig } = useLib('std_seq');
 const timer = createTimer();
-timer.restart(last.read() <= step && step < time);
+timer.restart(stepTrig(beats * 4));
 out[0] = in[0] * (timer.read() < msToSamples(50));
 ```
-
-`last` holds the time of the sample before. If that was not past `step` yet, and `time` is, the step has just begun. At first, `last` is higher than any step, so a patch that starts in the middle of one waits for the next.
 
 While [Play](app.md#tempo) is off, the beats stand still. The time does not go past any number then, so no step starts, and what follows from the timer comes to its end: an [envelope](recipes.md#envelopes) fades out, and the patch is silent. What follows from `beats` itself stops where it is, so a level such as `fract(beats * 4)` would let a note go on without end. When Play is switched on again, the beats start from 0, and the first step is a trigger again.
 
@@ -1483,7 +1479,7 @@ out[0] = lowpass(in[0], 800);
 
 A function of a lib works like one of the patch, and also has [memory](#memory-of-a-function) of its own for each call. If the lib changes, so do all of the patches that use it. To keep a version, [duplicate the lib](app.md#libs).
 
-Some libs are always there, with filters and oscillators to start from. They have [a page of their own](libs.md).
+Some libs are always there, such as those with filters and oscillators to start from. They have [a page of their own](libs.md).
 
 ### What a lib can contain
 

@@ -2,6 +2,7 @@
 // Randomize picks the values of all params, so each range only has what sounds good.
 // Without an echo or a reverb, which could be mistaken for what the patch behind it does.
 const { SCALES, stepToNote } = useLib('std_scales');
+const { stepTrig } = useLib('std_seq');
 
 // The pattern
 const stepsPerBeat = createParam(2, 4, 4, { step: 1 });
@@ -75,16 +76,10 @@ const count = floor(time);
 const chord = wrap(floor(count / stepsPerChord), 0, chords.length);
 const step = wrap(count, 0, stepsPerChord);
 
-// A step starts when the time goes past its number, so none does while the beats stand still. The high
-// start value makes a patch that comes in later wait for the next step.
-const lastTime = createZbuf(1e9);
-lastTime.write(time);
-const isStart = lastTime.read() <= count && count < time;
-
 // Each chord starts with a note, so that it can be heard.
 const isPlayed = step == 0 || rests.read(step) < density;
 const timer = createTimer();
-timer.restart(isPlayed && isStart);
+timer.restart(isPlayed && stepTrig(time));
 
 // The last note goes on where there is a rest.
 const pitch = createZbuf(440);

@@ -277,6 +277,8 @@ out[0] = pink * 0.3 * dbToGain(level);
 Noise between about 6 and 12 kHz, in short bursts:
 
 ```c
+const { stepTrig } = useLib('std_seq');
+
 fn lowpass(x, hz) {
   const z = createZbuf();
   const y = lerp(z.read(), x, 1 - exp(-hzToRadians(hz)));
@@ -286,12 +288,8 @@ fn lowpass(x, hz) {
 
 const decayMs = createParam(10, 300, 40, { mid: 60 });
 
-const time = beats * 4;
-const step = floor(time);
-const last = createZbuf(1e9);
-last.write(time);
 const timer = createTimer();
-timer.restart(last.read() <= step && step < time);
+timer.restart(stepTrig(beats * 4));
 
 const hiss = noise();
 const metal = lowpass(hiss - lowpass(hiss, 6000), 12000);
@@ -679,16 +677,15 @@ out[0] = (in[0] + played) * 0.5;
 A melody of eight steps, which can be changed while it plays:
 
 ```c
+const { stepTrig } = useLib('std_seq');
 const rec = createButton();
 const note = createParam(36, 84, 60, { step: 1 });
 const notes = createTable([57, 60, 64, 67, 69, 67, 64, 60]);
 
 const time = beats * 2;
 const step = floor(time);
-const last = createZbuf(1e9);
-last.write(time);
 const timer = createTimer();
-timer.restart(last.read() <= step && step < time);
+timer.restart(stepTrig(time));
 if (rec) notes.write(step, note);
 
 const phase = createZbuf();
@@ -710,15 +707,14 @@ out[0] = sin(2 * pi * phase.read()) * env * 0.3;
 A melody of sixteen steps, with a slider for the pitch and one for the level of each:
 
 ```c
+const { stepTrig } = useLib('std_seq');
 const pitches = createParamTable(16, 36, 72, [45, 45, 57, 45, 48, 45, 55, 57, 45, 45, 57, 60, 48, 55, 52, 43], { step: 1 });
 const levels = createParamTable(16, 0, 1, [1, 0.4, 0.7, 0, 1, 0.4, 0.7, 0.5, 1, 0, 0.7, 0.5, 1, 0.4, 0.7, 0.5]);
 
 const time = beats * 4;
 const step = floor(time);
-const last = createZbuf(1e9);
-last.write(time);
 const timer = createTimer();
-timer.restart(last.read() <= step && step < time);
+timer.restart(stepTrig(time));
 
 const phase = createZbuf();
 phase.write(fract(phase.read() + hzToPhase(noteToHz(pitches.read(step)))));
@@ -739,6 +735,7 @@ out[0] = tanh(3 * sin(2 * pi * phase.read())) * env * levels.read(step) * 0.3;
 A saw through a resonant filter, with eight steps that open the filter more or less:
 
 ```c
+const { stepTrig } = useLib('std_seq');
 const cutoff = createParam(50, 2000, 300, { mid: 400 });
 const resonance = createParam(0.5, 10, 4, { mid: 2.2 });
 const drive = createParam(0.5, 10, 2, { mid: 2.5 });
@@ -758,10 +755,8 @@ fn lowpass(x, hz, q) {
 
 const time = beats * 4;
 const step = floor(time);
-const last = createZbuf(1e9);
-last.write(time);
 const timer = createTimer();
-timer.restart(last.read() <= step && step < time);
+timer.restart(stepTrig(time));
 const env = segments(timer.read(), 0, msToSamples(5), 1, beatsToSamples(0.2), curve(0, 4));
 
 const phase = createZbuf();
@@ -784,16 +779,13 @@ Random notes that stay in a scale:
 ```c
 const { SCALES, stepToNote } = useLib('std_scales');
 const { sine } = useLib('std_osc');
+const { stepTrig } = useLib('std_seq');
 const root = createParam(36, 72, 57, { step: 1 });
 const range = createParam(1, 21, 10, { step: 1 });
 const name = createParam({ choices: ['minorPentatonic', 'major', 'minor', 'dorian', 'hiraJoshi', 'wholeTone'] });
 
-const time = beats * 2;
-const step = floor(time);
-const last = createZbuf(1e9);
-last.write(time);
 const timer = createTimer();
-timer.restart(last.read() <= step && step < time);
+timer.restart(stepTrig(beats * 2));
 
 const random = createZbuf();
 if (timer.read() == 0) random.write(noise() * 0.5 + 0.5);
@@ -817,6 +809,7 @@ Four chords, one note after the other, with an echo in time:
 
 ```c
 const { SCALES, stepToNote } = useLib('std_scales');
+const { stepTrig } = useLib('std_seq');
 
 const stepsPerBeat = createParam(2, 4, 4, { step: 1 });
 const beatsPerChord = createParam(1, 8, 4, { step: 1 });
@@ -881,11 +874,8 @@ const count = floor(time);
 const chord = wrap(floor(count / stepsPerChord), 0, chords.length);
 const step = wrap(count, 0, stepsPerChord);
 
-const lastTime = createZbuf(1e9);
-lastTime.write(time);
-const isStart = lastTime.read() <= count && count < time;
 const timer = createTimer();
-timer.restart(accents.read(step) > 0 && isStart);
+timer.restart(accents.read(step) > 0 && stepTrig(time));
 
 // The last note goes on where there is a rest.
 const pitch = createZbuf(440);
@@ -930,19 +920,16 @@ out[0] = tanh(tone + delayed * echoLevel) * 0.5;
 Cuts the input into pieces of 50 ms, in time with the [tempo](app.md#tempo):
 
 ```c
+const { stepTrig } = useLib('std_seq');
 const perBeat = createParam(1, 8, 2, { step: 1 });
 
-const time = beats * perBeat;
-const step = floor(time);
-const last = createZbuf(1e9);
-last.write(time);
 const timer = createTimer();
-timer.restart(last.read() <= step && step < time);
+timer.restart(stepTrig(beats * perBeat));
 
 out[0] = in[0] * (timer.read() < msToSamples(50));
 ```
 
-`time` counts the steps, and the timer restarts [whenever a new one begins](language.md#steps-in-time). What follows from `timer` then happens once per step, `perBeat` times in each [beat](language.md#beats). For steps that are longer than a beat, divide: with `beats / 4`, there is one per bar.
+[`stepTrig`](libs.md#steptrig) gives a trigger [whenever a new step begins](language.md#steps-in-time), which restarts the timer. What follows from `timer` then happens once per step, `perBeat` times in each [beat](language.md#beats). For steps that are longer than a beat, divide: with `beats / 4`, there is one per bar.
 
 For a clock that has nothing to do with the tempo, use a phase, as in [sample and hold](#sample-and-hold).
 
@@ -999,15 +986,12 @@ An envelope is a shape that a sound follows after each [trigger](language.md#tri
 Turns the input into a series of plucked sounds. [`segments`](reference.md#segments) makes the envelope from the time since the trigger and a list of levels with the lengths between them:
 
 ```c
+const { stepTrig } = useLib('std_seq');
 const attackMs = createParam(0, 100, 5, { mid: 10 });
 const decayMs = createParam(10, 1000, 300, { mid: 100 });
 
-const time = beats * 2;
-const step = floor(time);
-const last = createZbuf(1e9);
-last.write(time);
 const timer = createTimer();
-timer.restart(last.read() <= step && step < time);
+timer.restart(stepTrig(beats * 2));
 
 const env = segments(timer.read(), 0,
   msToSamples(attackMs), 1,
@@ -1027,14 +1011,11 @@ Many sounds fade by losing the same part of their level again and again, so that
 
 ```c
 // Turns the input into a series of sounds that ring out.
+const { stepTrig } = useLib('std_seq');
 const decayMs = createParam(10, 1000, 100, { mid: 100 });
 
-const time = beats * 2;
-const step = floor(time);
-const last = createZbuf(1e9);
-last.write(time);
 const timer = createTimer();
-timer.restart(last.read() <= step && step < time);
+timer.restart(stepTrig(beats * 2));
 
 out[0] = in[0] * exp(-timer.read() / msToSamples(decayMs));
 ```
@@ -1110,6 +1091,8 @@ out[0] = sin(2 * pi * phase.read()) * env * 0.3;
 If a trigger comes while an envelope is still above 0, a shape that starts at 0 jumps down, which can be heard as a click. The [gate above](#sustain-and-release) does this if it closes for a short time only. This [function](language.md#your-own-functions) starts the shape from the level reached so far instead:
 
 ```c
+const { stepTrig } = useLib('std_seq');
+
 fn envelope(trigger, attackMs, decayMs) {
   const timer = createTimer();
   timer.restart(trigger);
@@ -1124,13 +1107,8 @@ fn envelope(trigger, attackMs, decayMs) {
   return env;
 }
 
-const time = beats * 2;
-const step = floor(time);
-const lastTime = createZbuf(1e9);
-lastTime.write(time);
-
 // The decay is longer than the time between two triggers.
-out[0] = in[0] * envelope(lastTime.read() <= step && step < time, 20, 800);
+out[0] = in[0] * envelope(stepTrig(beats * 2), 20, 800);
 ```
 
 `last` holds the envelope of the previous sample. Right after a trigger, `from` takes that level, and `start` keeps it until the next trigger.
