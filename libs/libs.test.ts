@@ -914,6 +914,49 @@ describe('seq', () => {
     expect(stretch('[in[0] < 4 ? 1 : 2, 2]', [0, 1, 2, 3, 4, 5, 6])).toEqual([0, 1, 1.5, 2, 2, 2.5, 3])
   })
 
+  /** The time that jump gives for others. */
+  const jump = (lengths: string, next: string, times: number[]) => [...run(`${lib} out[0] = seq.jump(in[0], ${lengths}, ${next});`, new Float32Array(times))]
+
+  test('jump gives the same as stretch if each length leads to the next one', () => {
+    const times = countSteps(200, 16)
+    for (const lengths of ['[4, 1, 2]', '[3, 0.5, 0.25, 7]', '[2]']) {
+      const expected = stretch(lengths, times)
+      jump(lengths, 'fn(i, count) => i + 1', times).forEach((time, i) => expect(time).toBeCloseTo(expected[i]!, 8))
+    }
+  })
+
+  test('jump goes where the function says, and always further on', () => {
+    // 0, 2, 1, and then 1 again and again.
+    expect(jump('[2, 1, 4]', 'fn(i, count) => [2, 1, 1][i]', [0, 1, 2, 4, 6, 6.5, 7, 7.5, 8])).toEqual([0, 0.5, 2, 2.5, 4, 4.5, 7, 7.5, 10])
+    expect(trigger('stepTrig(seq.jump(in[0], [2, 1, 4], fn(i, count) => [2, 1, 1][i]))', countSteps(9, 16))).toEqual([1, 33, 97, 113, 129])
+  })
+
+  test('jump tells the function where it is and counts the jumps', () => {
+    // The number of the jump leads from 0 to 1, 2, 3 and round to 0.
+    expect(jump('[1, 1, 1, 1]', 'fn(i, count) => count', [0, 1, 2, 3, 4, 5]).map((time) => time % 4)).toEqual([0, 1, 2, 3, 0, 1])
+    expect(jump('[1, 1, 1, 1]', 'fn(i, count) => i - 1.5', [0, 1, 2, 3]).map((time) => time % 4)).toEqual([0, 2, 0, 2])
+  })
+
+  test('jump can stay in a length that never ends', () => {
+    expect(jump('[1, 1e9]', 'fn(i, count) => 1', [0, 0.5, 1, 50, 1000]).map(Math.floor)).toEqual([0, 0, 1, 1, 1])
+  })
+
+  test('jump starts over when the time goes back', () => {
+    expect(jump('[2, 4]', 'fn(i, count) => count', [0, 2, 4, 6, 0, 1, 2, 4])).toEqual([0, 1, 1.5, 2, 0, 0.5, 1, 1.5])
+  })
+
+  test('jump catches up by one length per sample, with a single trigger at the end', () => {
+    // One round of 7, then 2 and 1, and a quarter of the 4.
+    expect(jump('[2, 1, 4]', 'fn(i, count) => i + 1', Array(8).fill(11))).toEqual([1, 2, 3, 4, 5.25, 5.25, 5.25, 5.25])
+    expect(trigger('stepTrig(seq.jump(in[0], [2, 1, 4], fn(i, count) => i + 1))', Array(8).fill(11))).toEqual([4])
+  })
+
+  test('jump gives no trigger for a length of 0 or below', () => {
+    const times = countSteps(6, 16)
+    expect(trigger('stepTrig(seq.jump(in[0], [2, 0, 1], fn(i, count) => i + 1))', times)).toEqual([1, 33, 49, 81])
+    expect(jump('[0, -1]', 'fn(i, count) => i + 1', times).every(Number.isInteger)).toBe(true)
+  })
+
   test.each([
     ['4', [0, 1, 2, 3, 2, 1]],
     ['4.9', [0, 1, 2, 3, 2, 1]],

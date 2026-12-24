@@ -665,7 +665,7 @@ out[0] = sine(noteToHz(note)) * 0.2;
 
 Triggers for sequences, and what follows from them. A [trigger](language.md#triggers) is 1 for a single sample, and 0 otherwise. It can restart a [timer](reference.md#createtimer), or be the condition of an [`if`](reference.md#if).
 
-- [`stepTrig`](#steptrig) and [`gateTrig`](#gatetrig) give triggers. [`euclid`](#euclid) and [`trigProbability`](#trigprobability) decide which of them count, and [`swing`](#swing) and [`stretch`](#stretch) when they come.
+- [`stepTrig`](#steptrig) and [`gateTrig`](#gatetrig) give triggers. [`euclid`](#euclid) and [`trigProbability`](#trigprobability) decide which of them count, and [`swing`](#swing), [`stretch`](#stretch) and [`jump`](#jump) when they come.
 - [`hold`](#hold) and [`advance`](#advance) give a value that only changes with a trigger, such as the pitch of a note.
 - Another time gives another sequence: `time + 1` starts one step further, `time * 2` is twice as fast, and [`bounce`](#bounce) goes back and forth. `-time` runs [backwards](recipes.md#melody-with-a-variation).
 - Triggers are conditions, so they need no functions to [combine](language.md#combining-conditions) them: `a || b` merges two, and `a && !mute` leaves some out.
@@ -826,6 +826,37 @@ out[0] = sine(noteToHz(note)) * smooth(isOn, msToSamples(5)) * 0.2;
 - A step with a length of 0 or below is skipped, along with its values. If all of them are, the time stays at 0.
 - It follows from the time alone, so it is right wherever playback starts. The lengths can change, but as the past counts with the new ones too, the sequence may jump to another place.
 - To swing it, swing what goes in: `stretch(swing(beats * 4, 0.2), lengths)`.
+- With long lengths, the steps are the sections of a piece: `stretch(beats, [32, 64, 32])`. The beats since a section began are `fract(time) * lengths[time]`. A last section of silence with a length of `1e9` is an end, because it never gets past that.
+- For the notes in a section, take the triggers from `beats`. The beats since the section began jump back to 0 with each new one, so [`stepTrig`](#steptrig) would mostly miss its first note.
+
+### `jump`
+
+<!-- search: sections, form, song, structure, arrangement, next, order, random durations, chance, route, Markov chain, goto, end -->
+
+`jump(time, lengths, next)`
+
+Gives each step a length, in any order. It is like [`stretch`](#stretch), but a function picks which length comes next.
+
+```c
+// Four notes, each with its own length, in an order that chance decides.
+const { jump, stepTrig } = useLib('std_seq');
+const { randomAt } = useLib('std_random');
+const { sine } = useLib('std_osc');
+const lengths = [3, 1, 2, 1];
+const time = jump(beats * 4, lengths, fn(i, count) => randomAt(count) * lengths.length);
+const timer = createTimer();
+timer.restart(stepTrig(time));
+const note = [57, 64, 60, 67][time];
+out[0] = sine(noteToHz(note)) * exp(-timer.read() / msToSamples(120)) * 0.2;
+```
+
+- It gives a time in steps as [`stretch`](#stretch) does, so a [list](language.md#picking-by-number) reads the value for the current length, `fract(time)` is how far through it is, and [`stepTrig`](#steptrig) gives a trigger at each jump. The time always goes on counting, also when it jumps to an earlier item or to the same one again.
+- It starts with the first length. At the end of each, `next(i, count)` gives the position of the one that follows, counted from 0. `i` is the position of the current one, and `count` the number of the jump, from 1 on. The function has to take both, even if it only uses one. Fractions are rounded down, and past the ends it goes round.
+- A list is a fixed route: `fn(i, count) => [2, 0, 1][i]`. For chances that depend on where it is, give each item a list of weights: `fn(i, count) => pick(weights[i], randomAt(count, { seed }))`, with [`pick`](#pick) and [`randomAt`](#randomat).
+- An item with a length of `1e9` is an end, since no jump leaves it.
+- When the time goes back, as when Play starts the beats again, it starts over. If the choice only depends on `i` and `count`, the same order comes again.
+- If the time is far ahead, as after a change of the code while the beats go on, it catches up by one length per sample, so it is soon where it would have been.
+- A changed length counts for the current item, and from then on. One of 0 or below is passed without a trigger.
 
 ### `bounce`
 

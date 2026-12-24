@@ -57,6 +57,37 @@ export fn stretch(time, lengths) {
   return round * lengths.length + place;
 }
 
+// Like stretch, but a function picks which length comes next.
+// It gets the position of the current one, and the number of the jump, counted from 1.
+export fn jump(time, lengths, next) {
+  const lastTime = createZbuf();
+  const lastPlace = createZbuf();
+  const lastStart = createZbuf();
+  const lastCount = createZbuf();
+  lastTime.write(time);
+  // A time that goes back starts over.
+  const isBack = time < lastTime.read();
+  let place = isBack ? 0 : lastPlace.read();
+  let start = isBack ? 0 : lastStart.read();
+  let count = isBack ? 0 : lastCount.read();
+  // If it is behind, for example after a change of the code, it catches up by one length per sample.
+  const end = start + max(lengths[place], 0);
+  if (time >= end) {
+    count += 1;
+    const from = wrap(place, 0, lengths.length);
+    const to = wrap(floor(next(from, count)), 0, lengths.length);
+    // Always further on, so that each jump goes past a whole number.
+    place += to > from ? to - from : to - from + lengths.length;
+    start = end;
+  }
+  lastPlace.write(place);
+  lastStart.write(start);
+  lastCount.write(count);
+  // Outside of the length, it is still catching up. Rounding errors must not take it beyond the end.
+  const position = (time - start) / max(lengths[place], 0);
+  return place + (position >= 0 && position < 1 ? min(position, 1 - 1e-9) : 0);
+}
+
 // A position that goes back and forth, without the ends being played twice.
 export fn bounce(step, length) {
   const last = floor(length) - 1;
