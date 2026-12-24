@@ -1453,6 +1453,37 @@ out[0] = sin(2 * pi * phase.read()) * level.read(position) * 0.3;
 - After the length, both curves stay at their last point. Keep that of `level` at 0, or the note never ends.
 - A level that jumps can click, such as at a start above 0. Leave a little room between the points for a fade.
 - For something else to follow a shape, add a curve and read it at the same `position`, for example for the cutoff of a filter.
+- For a note that lasts as long as a gate is open, see the [next recipe](#held-drawn-note).
+
+### Held drawn note
+
+<!-- search: draw, curve, breakpoints, sustain, hold, loop, button, gate, envelope, vibrato, tremolo, pad, synth -->
+
+Plays a note for as long as a [button](language.md#buttons) is held, and repeats a part of the shapes that you draw until then:
+
+```c
+const { curvePosition } = useLib('std_env');
+const level = createParamCurve(0, 1, [[0, 0], [0.05, 1], [0.25, 0.5, 4], [0.375, 0.8], [0.5, 0.5], [1, 0, 4]]);
+// In semitones.
+const pitch = createParamCurve(-12, 12, [[0, -5], [0.1, 0, 5], [0.25, 0], [0.375, 0.3], [0.5, 0], [1, 0]]);
+const play = createButton();
+const lengthMs = createParam(100, 8000, 2000, { mid: 1500 });
+const loopStart = createParam(0, 1, 0.25);
+const loopEnd = createParam(0, 1, 0.5);
+const note = createParam(24, 84, 57, { step: 1 });
+
+const position = curvePosition(play, { length: msToSamples(lengthMs), loopStart, loopEnd });
+
+const phase = createZbuf();
+phase.write(fract(phase.read() + hzToPhase(noteToHz(note + pitch.read(position)))));
+// Without smooth, a press during the end of a note would click.
+out[0] = sin(2 * pi * phase.read()) * smooth(level.read(position), msToSamples(5)) * 0.3;
+```
+
+- [`curvePosition`](libs.md#curveposition) goes from 0 to 1 within the length. While the button is held, it goes round between `loopStart` and `loopEnd`, and once you let go, it goes on to 1, which is the release.
+- Each [curve](language.md#drawn-curves) has the same height at both ends of the loop, so nothing jumps there. The [field for the position](app.md#curves) of a point tells where it is, and `loopStart` and `loopEnd` can be typed to match.
+- Set `loopStart` and `loopEnd` to the same position to hold the note there, like the sustain of [`adsr`](libs.md#adsr).
+- Keep the last point of `level` at 0, or the note never ends.
 
 ### Retriggering without a click
 

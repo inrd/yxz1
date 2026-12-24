@@ -1380,11 +1380,12 @@ out[0] = sin(2 * pi * tone.read()) * shape.read(phase.read()) * 0.2;
 The curve does not know what it is for. The position decides that:
 
 - `shape.read(timer.read() / secToSamples(2))` is an envelope of two seconds, with a [timer](#timers). Afterwards, it stays at the last point.
+- `shape.read(curvePosition(gate, { length: secToSamples(2), loopEnd: 0.5 }))` waits in the middle until a gate closes, with [`curvePosition`](libs.md#curveposition) of the lib `std_env`. It can also repeat a part until then.
 - `shape.read(phase.read())` repeats it, as above.
 - `shape.read(abs(in[0]))` distorts the input.
 - `shape.read(fract(beats / 16))` moves something over 16 [beats](#beats).
 
-Like the values of [params](#params), the points are saved with the patch, and the patch can only read the curve. The [drawn note](recipes.md#drawn-note) recipe has one for the level and one for the pitch.
+Like the values of [params](#params), the points are saved with the patch, and the patch can only read the curve. The [drawn note](recipes.md#drawn-note) recipe has one for the level and one for the pitch, and the [held drawn note](recipes.md#held-drawn-note) repeats a part of its curves.
 
 ## Functions as values
 
