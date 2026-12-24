@@ -381,6 +381,7 @@ describe('gives the same patch', () => {
   test.each([
     ['std_filters', 'out[0] = lib.lpf1(in[0], 300) + lib.hpf1(in[1], 900) + lib.allpass(in[0], 90) + lib.svf(in[1], 700, { resonance: 0.8, drive: 2 }).band + lib.biquad(in[0], 500, { type: \'bell\', gain: 6 }) + lib.rawBiquad(in[1], { b0: 0.5, b1: 0, b2: 0.1, a1: -0.4, a2: 0.2 }) + lib.dcBlocker(in[1]);'],
     ['std_osc', 'const wave = createTable([0, 1, 0, -1]); out[0] = lib.phasor(3) + lib.sine(440) + lib.table(wave, 100);'],
+    ['std_random', 'const trig = in[0] > 0; const r = lib.randomTrig(trig); out[0] = lib.randomAt(beats * 1000, { seed: 3 }) + lib.pick([1, 2, 3], r) + lib.pickOther(5, r, trig) + lib.shuffleAt(beats * 1000, 6) + lib.walk(r, trig, { low: 0, high: 5, step: 1 });'],
     ['std_scales', "const name = createParam({ choices: ['major', 'blues'] }); const scale = lib.SCALES[name]; out[0] = lib.quantize(in[0] * 30, { root: 2, scale }) + lib.stepToNote(in[1] * 20, { scale });"],
     ['std_seq', 'out[0] = lib.stepTrig(beats * 1000) + 2 * lib.gateTrig(in[0] > 0);'],
   ])('with calls of %s', (name, calls) => {

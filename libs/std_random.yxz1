@@ -1,0 +1,103 @@
+// The largest prime below 2 ^ 26, so that the products below are exact.
+const SIZE = 67108859;
+
+// Gives each whole number from 0 up to SIZE another one that seems unrelated. No two give the same.
+fn scramble(x) {
+  let y = x;
+  for (const offset of [12345701, 45678923, 31415927]) {
+    y = wrap(y + offset, 0, SIZE);
+    y = wrap(wrap(y * y, 0, SIZE) * y, 0, SIZE);
+  }
+  return y;
+}
+
+// The place of a seed, from which its steps are counted.
+fn startOf(seed) => scramble(wrap(floor(seed), 0, SIZE));
+
+// The number of a step, from 0 to 1.
+fn read(start, step) => scramble(wrap(start + floor(step), 0, SIZE)) / SIZE;
+
+// A random number from 0 to 1, always the same for the same step and seed.
+export fn randomAt(step, { seed = 0 }) => read(startOf(seed), step);
+
+// A new random number from 0 to 1 on each trigger, which stays until the next one.
+export fn randomTrig(trig) {
+  const held = createZbuf();
+  const x = noise() * 0.5 + 0.5;
+  const y = trig ? x : held.read();
+  held.write(y);
+  return y;
+}
+
+// Turns a random number into a position in a list of weights.
+// The higher a weight, the more often it is picked.
+export fn pick(weights, random) {
+  let total = 0;
+  for (const weight of weights) total += max(weight, 0);
+  let rest = random * total;
+  let found = 0;
+  for (let i = 0; i < weights.length; i++) {
+    const weight = max(weights[i], 0);
+    // Below 0 from the one after the right one on.
+    if (weight > 0 && rest >= 0) found = i;
+    rest -= weight;
+  }
+  return found;
+}
+
+// Picks a position on each trigger, but never the same one twice in a row.
+export fn pickOther(length, random, trig) {
+  const last = createZbuf(-1);
+  let position = last.read();
+  if (trig) {
+    // The first one can be any. After that, it moves on by less than a whole round.
+    const isFirst = position < 0;
+    const count = isFirst ? length : length - 1;
+    const x = min(floor(random * count), count - 1);
+    position = isFirst ? x : wrap(position + 1 + x, 0, length);
+  }
+  last.write(position);
+  return max(position, 0);
+}
+
+// Gives every position once per round, in another order each time.
+// The order is always the same for the same round and seed.
+export fn shuffleAt(step, length, { seed = 0 }) {
+  const n = floor(step);
+  const isReady = createZbuf();
+  const lastN = createZbuf();
+  const lastSeed = createZbuf();
+  const held = createZbuf();
+  isReady.write(1);
+  lastN.write(n);
+  lastSeed.write(seed);
+
+  // Only computed when the step changes, to save time.
+  let position = held.read();
+  if (!isReady.read() || n != lastN.read() || seed != lastSeed.read()) {
+    // Scrambled once more, so that it has other numbers than randomAt with the same seed.
+    const start = scramble(startOf(seed));
+    const first = floor(n / length) * length;
+    position = n - first;
+    // Follows one place through all the swaps that would shuffle a list.
+    for (let i = length - 1; i > 0; i--) {
+      const other = floor(read(start, first + i) * (i + 1));
+      position = position == i ? other : position == other ? i : position;
+    }
+  }
+  held.write(position);
+  return position;
+}
+
+// Moves up or down by a random amount on each trigger, up to "step".
+// It starts in the middle, and turns back at "low" and "high".
+export fn walk(random, trig, { low, high, step }) {
+  const range = high - low;
+  const most = range == 0 ? 0 : min(abs(step / range), 1);
+  // From 0 to 1, so that it stays between the limits when they move.
+  const last = createZbuf(0.5);
+  const next = last.read() + (random * 2 - 1) * most;
+  const place = trig ? (next < 0 ? -next : next > 1 ? 2 - next : next) : last.read();
+  last.write(place);
+  return low + place * range;
+}

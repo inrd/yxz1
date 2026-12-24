@@ -1,6 +1,7 @@
 import type { Libs } from '../compiler/compile'
 import filters from './std_filters.yxz1?raw'
 import osc from './std_osc.yxz1?raw'
+import random from './std_random.yxz1?raw'
 import scales from './std_scales.yxz1?raw'
 import seq from './std_seq.yxz1?raw'
 
@@ -11,6 +12,7 @@ import seq from './std_seq.yxz1?raw'
 export const standardLibs: Libs = new Map([
   ['std_filters', filters],
   ['std_osc', osc],
+  ['std_random', random],
   ['std_scales', scales],
   ['std_seq', seq],
 ])

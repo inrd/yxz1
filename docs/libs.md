@@ -217,6 +217,154 @@ out[0] = osc.table(wave, 110) * 0.3;
 - Between two items it gives a value on a straight line, also from the last to the first one, unless the `ends` of the table are `'clamp'`.
 - Waves with many harmonics have aliasing, which is heard at high frequencies.
 
+## `std_random`
+
+<!-- search: standard library, probability, chance, generative, stochastic -->
+
+Chance for melodies, rhythms and sounds. It comes in two parts: a random number from 0 to 1, and functions that turn it into a choice.
+
+- [`randomAt`](#randomat) gives a number that belongs to a step, so what follows from it repeats. [`randomTrig`](#randomtrig) gives a new one on each [trigger](language.md#triggers), so it goes on without repeating.
+- [`pick`](#pick), [`pickOther`](#pickother) and [`walk`](#walk) take either of them as `random`. One number can also decide several things, such as a note and its level.
+- What picks gives a position, counted from 0, for a [list](language.md#lists) or a [table](language.md#tables). For an even choice, multiply the number by the length: `notes[random * notes.length]`. For a table, round that down with [`floor`](reference.md#floor), because it [blends](language.md#positions) between two items.
+- A trigger has to hold for one sample only, or there is another choice on each sample. [`gateTrig`](#gatetrig) makes one from a button or another gate.
+
+### `randomAt`
+
+<!-- search: seed, hash, repeatable, deterministic, loop, random by position -->
+
+`randomAt(step, { seed })`
+
+The random number of a step.
+
+```c
+// A random melody of 16 steps. Each seed gives another one.
+const { randomAt } = useLib('std_random');
+const { sine } = useLib('std_osc');
+const seed = createParam(0, 100, 1, { step: 1 });
+const step = wrap(floor(beats * 4), 0, 16);
+const notes = [48, 51, 55, 58, 60, 63];
+const note = notes[randomAt(step, { seed }) * notes.length];
+out[0] = sine(noteToHz(note)) * 0.2;
+```
+
+- The same step and seed always give the same number, wherever playback starts.
+- [Wrap](reference.md#wrap) the step to repeat a loop. Without that, the numbers repeat after 67108859 steps.
+- If `seed` is left out, it is 0. Two calls with the same step and seed give the same number, so use another seed for something that should be independent.
+- Fractions of `step` and `seed` are rounded down, and both can be negative.
+
+### `randomTrig`
+
+<!-- search: sample and hold, S&H, noise, random voltage, dice -->
+
+`randomTrig(trig)`
+
+A new random number on each trigger.
+
+```c
+// Another cutoff on every eighth note.
+const { randomTrig } = useLib('std_random');
+const { stepTrig } = useLib('std_seq');
+const { svf } = useLib('std_filters');
+const hz = 200 * pow(20, randomTrig(stepTrig(beats * 2)));
+out[0] = svf(in[0], hz, { resonance: 0.8 }).low * 0.3;
+```
+
+- It keeps the number until the next trigger. Before the first one, it is 0.
+- The numbers come from [`noise`](reference.md#noise), so they start over when the patch does, but not with Play.
+
+### `pick`
+
+<!-- search: weighted choice, weights, probability, wchoose, distribution, random choice -->
+
+`pick(weights, random)`
+
+Picks a position by weight.
+
+```c
+// Mostly the root, sometimes the fifth, and rarely the octave.
+const { pick, randomTrig } = useLib('std_random');
+const { stepTrig } = useLib('std_seq');
+const { sine } = useLib('std_osc');
+const random = randomTrig(stepTrig(beats * 4));
+const note = [45, 52, 57][pick([6, 3, 1], random)];
+out[0] = sine(noteToHz(note)) * 0.2;
+```
+
+- `weights` is a list, whose items can change at any time. They do not have to add up to 1: with `[6, 3, 1]`, the first position comes six times as often as the last.
+- A weight of 0 or below is never picked. If there is no other, the position is 0.
+- It has no memory, so the choice changes whenever `random` or a weight does.
+
+### `pickOther`
+
+<!-- search: no repeat, never twice, xrand, random choice, different -->
+
+`pickOther(length, random, trig)`
+
+Picks a position that is not the last one.
+
+```c
+// A random note on every eighth, but never the same one twice in a row.
+const { pickOther, randomTrig } = useLib('std_random');
+const { stepTrig } = useLib('std_seq');
+const { sine } = useLib('std_osc');
+const trig = stepTrig(beats * 2);
+const notes = [57, 60, 62, 64, 67];
+const note = notes[pickOther(notes.length, randomTrig(trig), trig)];
+out[0] = sine(noteToHz(note)) * 0.2;
+```
+
+- All positions below `length` other than the last one are equally likely.
+- It keeps the position until the next trigger. Before the first one, it is 0.
+- Each choice depends on the one before. With [`randomAt`](#randomat), it therefore only repeats if it also starts at the same step.
+
+### `shuffleAt`
+
+<!-- search: shuffle, bag, permutation, order, urn, random order, deck -->
+
+`shuffleAt(step, length, { seed })`
+
+Every position once per round, in random order.
+
+```c
+// All eight notes of the scale in each bar, always in another order.
+const { shuffleAt } = useLib('std_random');
+const { sine } = useLib('std_osc');
+const notes = [60, 62, 64, 65, 67, 69, 71, 72];
+const note = notes[shuffleAt(beats * 2, notes.length)];
+out[0] = sine(noteToHz(note)) * 0.2;
+```
+
+- A round is `length` steps long. The order is always the same for the same round and seed, wherever playback starts.
+- To repeat a number of rounds, wrap the step. `wrap(step, 0, length)` repeats a single one.
+- The last position of a round can also be the first of the next one.
+- `length` has to be [known while compiling](language.md#the-number-of-passes), and the time it takes when the step changes grows with it.
+- If `seed` is left out, it is 0.
+
+### `walk`
+
+<!-- search: random walk, brownian, drunk, drift, wander, pbrown -->
+
+`walk(random, trig, { low, high, step })`
+
+A value that wanders between two limits.
+
+```c
+// A melody that wanders up and down the scale.
+const { randomTrig, walk } = useLib('std_random');
+const { stepTrig } = useLib('std_seq');
+const { SCALES, stepToNote } = useLib('std_scales');
+const { sine } = useLib('std_osc');
+const trig = stepTrig(beats * 4);
+const place = walk(randomTrig(trig), trig, { low: 0, high: 14, step: 2 });
+const note = stepToNote(place, { root: 48, scale: SCALES.minorPentatonic });
+out[0] = sine(noteToHz(note)) * 0.2;
+```
+
+- On each trigger, it moves up or down by any amount up to `step`. At the limits, it turns back.
+- It starts in the middle, and keeps its value between the triggers.
+- The value has fractions. For a position in a table, round it down with [`floor`](reference.md#floor).
+- When the limits move, the value moves with them, so it is always between them.
+
 ## `std_scales`
 
 <!-- search: standard library, music, key, mode, notes, melody, chord -->

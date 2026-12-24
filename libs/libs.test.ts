@@ -268,6 +268,151 @@ describe('osc', () => {
   })
 })
 
+describe('random', () => {
+  const lib = "const random = useLib('std_random');"
+  const steps = (count: number, first = 0) => Float32Array.from({ length: count }, (_, i) => first + i)
+  /** What an expression gives for each input. */
+  const list = (expression: string, input: Float32Array<ArrayBuffer>) => [...run(`${lib} out[0] = ${expression};`, input)]
+  const count = 100000
+
+  /** How often each of the whole numbers below `size` comes. */
+  function tally(values: readonly number[], size: number): number[] {
+    const counts = Array<number>(size).fill(0)
+    for (const value of values) {
+      expect(Number.isInteger(value) && value >= 0 && value < size).toBe(true)
+      counts[value]!++
+    }
+    return counts
+  }
+
+  /** Chi-squared in standard deviations from its mean, for numbers that should all come equally often. */
+  function measureUnevenness(counts: readonly number[]): number {
+    const expected = counts.reduce((sum, n) => sum + n) / counts.length
+    const free = counts.length - 1
+    return (counts.reduce((sum, n) => sum + (n - expected) ** 2 / expected, 0) - free) / Math.sqrt(2 * free)
+  }
+
+  const calls = ['randomAt(in[0])', 'randomAt(in[0], { seed: 7 })', 'randomAt(-in[0], { seed: -7 })', 'randomAt(3, { seed: in[0] })', 'randomTrig(1)']
+  test.each(calls)('%s is even, and neighbors are independent', (call) => {
+    const values = list(`random.${call}`, steps(count))
+    expect(values.every((value) => value >= 0 && value < 1)).toBe(true)
+    expect(measureUnevenness(tally(values.map((value) => Math.floor(value * 100)), 100))).toBeLessThan(4)
+    for (const lag of [1, 2, 8]) {
+      const pairs = values.slice(lag).map((value, i) => Math.floor(value * 16) * 16 + Math.floor(values[i]! * 16))
+      expect(measureUnevenness(tally(pairs, 256))).toBeLessThan(4)
+    }
+  })
+
+  test('randomAt is exact, also for large steps and seeds', () => {
+    const size = 67108859n
+    const modulo = (x: bigint) => ((x % size) + size) % size
+    const scramble = (x: bigint) => [12345701n, 45678923n, 31415927n].reduce((y, offset) => modulo((y + offset) ** 3n), x)
+    for (const [first, seed] of [[0, 0], [-500, 3], [67108300, -1], [16777216 * 512, 1e12]] as const) {
+      const values = list(`random.randomAt(in[0] + ${first}, { seed: ${seed} })`, steps(1000))
+      values.forEach((value, i) => expect(value).toBe(Number(scramble(modulo(scramble(modulo(BigInt(seed))) + BigInt(first + i)))) / Number(size)))
+    }
+  })
+
+  test('randomAt rounds down, and has a seed of 0 if it is left out', () => {
+    const values = list('random.randomAt(in[0] / 4)', steps(400, -200))
+    expect(values).toEqual(list('random.randomAt(floor(in[0] / 4), { seed: 0.9 })', steps(400, -200)))
+    expect(new Set(values).size).toBe(100)
+  })
+
+  test('randomTrig keeps its number until the next trigger', () => {
+    const values = list('random.randomTrig(in[0])', new Float32Array([0, 0, 1, 0, 0, 1, 1, 0]))
+    expect(values.slice(0, 2)).toEqual([0, 0])
+    expect(new Set(values.slice(2, 5)).size).toBe(1)
+    expect(new Set(values).size).toBe(4)
+    expect(values[7]).toBe(values[6]!)
+  })
+
+  test('pick divides the range from 0 to 1 by the weights', () => {
+    const tenths = Float32Array.from({ length: 10 }, (_, i) => (i + 0.5) / 10)
+    expect(list('random.pick([6, 3, 1], in[0])', tenths)).toEqual([0, 0, 0, 0, 0, 0, 1, 1, 1, 2])
+    expect(list('random.pick([0.1, 0, -5, 0.1, 0], in[0])', tenths)).toEqual([0, 0, 0, 0, 0, 3, 3, 3, 3, 3])
+  })
+
+  test('pick never gives a weight of 0 at the ends, unless there is no other', () => {
+    const ends = new Float32Array([0, 1])
+    expect(list('random.pick([0, 0.1, 0.2, 0.3, 0], in[0])', ends)).toEqual([1, 3])
+    expect(list('random.pick([0, 0, 0], in[0])', ends)).toEqual([0, 0])
+    expect(list('random.pick([2], in[0])', ends)).toEqual([0, 0])
+  })
+
+  test('pick follows weights that change', () => {
+    expect(list('random.pick([in[0], 1 - in[0]], 0.5)', new Float32Array([1, 0, 0.75, 0.25]))).toEqual([0, 1, 0, 1])
+  })
+
+  test.each([2, 3, 8])('pickOther never repeats one of %d positions, and is even', (length) => {
+    const values = list(`random.pickOther(${length}, random.randomAt(in[0]), 1)`, steps(count))
+    expect(values.every((value, i) => value !== values[i - 1])).toBe(true)
+    const moves = values.slice(1).map((value, i) => (value - values[i]! + length) % length - 1)
+    if (length > 2) expect(measureUnevenness(tally(moves, length - 1))).toBeLessThan(4)
+    expect(measureUnevenness(tally(values, length))).toBeLessThan(4)
+  })
+
+  test('pickOther waits for a trigger, and takes the ends of the range', () => {
+    const input = new Float32Array([0, 0, 1, 0, 1, 1])
+    expect(list('random.pickOther(4, 1, in[0])', input)).toEqual([0, 0, 3, 3, 2, 1])
+    expect(list('random.pickOther(4, 0, in[0])', input)).toEqual([0, 0, 0, 0, 1, 2])
+    expect(list('random.pickOther(1, 0.5, in[0])', input)).toEqual([0, 0, 0, 0, 0, 0])
+  })
+
+  test.each([1, 2, 3, 8, 16])('shuffleAt gives all of %d positions once per round, each equally often in each place', (length) => {
+    const rounds = 6000
+    const values = list(`random.shuffleAt(in[0], ${length}, { seed: 4 })`, steps(rounds * length, -10 * length))
+    const places = Array.from({ length }, () => [] as number[])
+    for (let i = 0; i < values.length; i += length) {
+      const round = values.slice(i, i + length)
+      expect(new Set(round).size).toBe(length)
+      round.forEach((value, place) => places[place]!.push(value))
+    }
+    if (length > 1) for (const place of places) expect(measureUnevenness(tally(place, length))).toBeLessThan(4.5)
+  })
+
+  test('shuffleAt gives all orders of three equally often', () => {
+    const values = list('random.shuffleAt(in[0], 3)', steps(60000))
+    const orders = Array.from({ length: 20000 }, (_, i) => values.slice(3 * i, 3 * i + 3).join(''))
+    const counts = Map.groupBy(orders, (order) => order)
+    expect(counts.size).toBe(6)
+    expect(measureUnevenness([...counts.values()].map((same) => same.length))).toBeLessThan(4)
+  })
+
+  test('shuffleAt depends on the step and the seed only, however they move', () => {
+    const inOrder = list('random.shuffleAt(in[0], 8, { seed: 2 })', steps(64))
+    const jumps = Float32Array.from({ length: 200 }, (_, i) => (i * 37) % 64)
+    expect(list('random.shuffleAt(in[0], 8, { seed: 2 })', jumps)).toEqual([...jumps].map((step) => inOrder[step]!))
+    // Goes to another seed and back within a step.
+    const seeds = Float32Array.from({ length: 30 }, (_, i) => i % 3)
+    const bySeed = [0, 1, 2].map((seed) => list(`random.shuffleAt(5, 8, { seed: ${seed} })`, steps(1))[0]!)
+    expect(list('random.shuffleAt(5, 8, { seed: in[0] })', seeds)).toEqual([...seeds].map((seed) => bySeed[seed]!))
+  })
+
+  test('walk stays between its limits, moves by up to the step and gets everywhere', () => {
+    const values = list('random.walk(random.randomAt(in[0]), 1, { low: -3, high: 5, step: 1 })', steps(count))
+    const moves = values.slice(1).map((value, i) => Math.abs(value - values[i]!))
+    expect(values.reduce((most, value) => Math.max(most, value))).toBeGreaterThan(4.9)
+    expect(values.every((value) => value >= -3 && value <= 5)).toBe(true)
+    expect(moves.every((move) => move <= 1 + 1e-9)).toBe(true)
+    const counts = tally(values.map((value) => Math.min(Math.floor(value + 3), 7)), 8)
+    for (const n of counts) expect(Math.abs(n / count - 1 / 8)).toBeLessThan(0.03)
+  })
+
+  test('walk starts in the middle, waits for a trigger and turns back at the limits', () => {
+    const input = new Float32Array([0, 1, 0, 1, 1])
+    expect(list('random.walk(1, in[0], { low: 0, high: 4, step: 1.5 })', input)).toEqual([2, 3.5, 3.5, 3, 3.5])
+    expect(list('random.walk(0, in[0], { low: 0, high: 4, step: 1.5 })', input)).toEqual([2, 0.5, 0.5, 1, 0.5])
+  })
+
+  test('walk stays within any limits, also if the step is larger than their distance', () => {
+    for (const [low, high] of [[0, 1], [1, 0], [2, 2]] as const) {
+      const values = list(`random.walk(random.randomAt(in[0]), 1, { low: ${low}, high: ${high}, step: 100 })`, steps(1000))
+      expect(values.every((value) => value >= Math.min(low, high) && value <= Math.max(low, high))).toBe(true)
+    }
+  })
+})
+
 describe('scales', () => {
   const lib = "const scales = useLib('std_scales');"
   const { SCALES } = readScales()
