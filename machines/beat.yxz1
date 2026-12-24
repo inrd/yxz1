@@ -2,6 +2,7 @@
 // Randomize picks the values of all params, so each range only has what sounds good.
 // Without an echo or a reverb, which could be mistaken for what the patch behind it does.
 const { dcBlocker } = useLib('std_filters');
+const seq = useLib('std_seq');
 
 // The pattern
 const swing = createParam(0, 0.3, 0.1);
@@ -75,33 +76,16 @@ const SNARES = {
 const ROLLS = [2, 3, 4, 6, 8];
 
 // The time in steps. With swing, every other step comes later.
-const pair = floor(beats * 2) * 2;
-const offset = beats * 4 - pair;
-const isLate = offset >= 1 + swing;
-const time = pair + (isLate ? 1 + (offset - 1 - swing) / (1 - swing) : offset / (1 + swing));
-// The high start value makes a patch that comes in later wait for the next hit.
-const lastTime = createZbuf(1e9);
-lastTime.write(time);
-const before = lastTime.read();
+const time = seq.swing(beats * 4, swing);
 
 // The place in the loop, and in its step.
 const step = wrap(floor(time), 0, 64);
 const position = fract(time);
 
-// Gives x when the condition holds, and the last such x in between.
-fn hold(x, condition) {
-  const state = createZbuf();
-  const y = condition ? x : state.read();
-  state.write(y);
-  return y;
-}
-
-// The time since the last hit of a drum. "count" hits fill the step evenly. A hit starts when the time
-// goes past its place, so none does while the beats stand still.
+// The time since the last hit of a drum. "count" hits fill the step evenly.
 fn play(isHit, count) {
-  const place = floor(time) + floor(fract(time) * count) / count;
   const timer = createTimer();
-  timer.restart(isHit && before <= place && place < time);
+  timer.restart(isHit && seq.stepTrig(time, { count }));
   return timer.read();
 }
 
@@ -136,8 +120,8 @@ fn drum(t, level, { hz, bend = 0, bendMs = 5, ratio, depth, hiss = 0, feedback =
 
   // Fades out what is left of the last hit, so that it does not click.
   const lastY = createZbuf();
-  const rest = hold(lastY.read(), isStart) * exp(-t / msToSamples(1));
-  const y = sin(phase) * env * hold(level, isStart) + rest;
+  const rest = seq.hold(lastY.read(), isStart) * exp(-t / msToSamples(1));
+  const y = sin(phase) * env * seq.hold(level, isStart) + rest;
   lastY.write(y);
   return y;
 }
@@ -173,14 +157,14 @@ const snare = drum(snareTime, isMain ? max(level, 0.8) : level * 0.6, {
 
 // The steps that only just have a hit ring longer.
 const metalTime = play(isMetal, count);
-const isOpen = hold(metals.read(metalStep) > metalDensity * 0.85, metalTime == 0);
+const isOpen = seq.hold(metals.read(metalStep) > metalDensity * 0.85, metalTime == 0);
 const metal = drum(metalTime, level, {
   hz: metalHz, ratio: metalRatio, depth: metalDepth, hiss: metalHiss, feedback: 1.2,
   decayMs: isOpen ? metalDecayMs * metalOpen : metalDecayMs,
 });
 
 const blipTime = play(isBlip, count);
-const blipNote = hold(blipNotes.read(wrap(blipStep, 0, 16)), blipTime == 0);
+const blipNote = seq.hold(blipNotes.read(wrap(blipStep, 0, 16)), blipTime == 0);
 const blip = drum(blipTime, level, {
   hz: blipHz * pow(2, blipNote / 12), bend: blipBend, bendMs: blipBendMs, ratio: blipRatio, depth: blipDepth, decayMs: blipDecayMs,
 });
