@@ -2,7 +2,7 @@
 
 The standard [libs](language.md#libs), which every patch can use with [`useLib`](reference.md#uselib). Their code can be [read in the app](app.md#libs), and copied to make a lib of your own from it.
 
-What is in them stays as it is, so that your patches keep their sound. Only new functions are added.
+What is in them stays as it is, so that your patches keep their sound. Only new functions and options are added.
 
 ## `std_env`
 
@@ -410,15 +410,44 @@ out[0] = sine(noteToHz(notes[time])) * exp(-timer.read() / msToSamples(80)) * 0.
 
 ## `std_osc`
 
-<!-- search: standard library, oscillator, wave -->
+<!-- search: standard library, oscillator, wave, start phase, offset, reset, restart, retrigger, phase modulation, PM, hard sync, kick -->
 
-Oscillators. They start with the patch, and `hz` can be different for every sample. If it is negative, they run backwards.
+Oscillators. They start with the patch, or again with each trigger, and `hz` can be different for every sample. If it is negative, they run backwards.
+
+All of them take two more options:
+
+- `phase` moves the place in the wave, as a part of a period: 0.25 is a quarter further. Any number works, and only its fraction counts. If it is left out, it is 0.
+- `reset` is a [trigger](language.md#triggers) that restarts the oscillator. On that sample, it is at `phase`, like at the start of the patch. A gate restarts it once, when it opens.
+
+```c
+// A kick on every beat. The reset gives each one the same attack.
+const { ad } = useLib('std_env');
+const { sine } = useLib('std_osc');
+const { stepTrig } = useLib('std_seq');
+const trig = stepTrig(beats);
+const hz = 50 + 250 * ad(trig, { attack: 0, decay: msToSamples(80) });
+const level = ad(trig, { attack: msToSamples(1), decay: msToSamples(300) });
+out[0] = sine(hz, { reset: trig }) * level * 0.6;
+```
+
+```c
+// Two LFOs, a quarter of a period apart, move a tone around between the sides.
+const { sine } = useLib('std_osc');
+const apart = createParam(0, 1, 0.25);
+const tone = sine(330) * 0.2;
+out[0] = tone * (0.5 + 0.5 * sine(0.5));
+out[1] = tone * (0.5 + 0.5 * sine(0.5, { phase: apart }));
+```
+
+- A reset in the middle of the wave is a jump, which clicks if it is heard. It does not where the level is 0. [`ad`](#ad) and [`adsr`](#adsr) go on from the level reached so far, so with them, the sound has to end before the next trigger.
+- A reset always falls on a sample. It is not meant for hard sync, where another oscillator restarts this one at audio rate: that has a lot of aliasing.
+- `phase` can change on every sample, which is phase modulation: `sine(220, { phase: 0.3 * sine(440) })`. In `saw`, `pulse` and `triangle`, fast changes add aliasing, because the rounding only follows `hz`.
 
 ### `phasor`
 
 <!-- search: ramp, sawtooth, saw, phase, LFO -->
 
-`phasor(hz)`
+`phasor(hz, { phase, reset })`
 
 Goes from 0 to 1, `hz` times per second.
 
@@ -429,13 +458,14 @@ out[0] = in[0] * osc.phasor(2);
 ```
 
 - It starts at 0, and starts over before it gets to 1.
+- [`phase` and `reset`](#std_osc) work as in all oscillators.
 - As a sawtooth wave it has aliasing, which is heard at high frequencies. For a sound, use [`saw`](#saw).
 
 ### `sine`
 
 <!-- search: sin, oscillator, LFO, vibrato, tremolo -->
 
-`sine(hz)`
+`sine(hz, { phase, reset })`
 
 A sine wave from -1 to 1.
 
@@ -446,12 +476,13 @@ out[0] = osc.sine(440 + 6 * osc.sine(5)) * 0.3;
 ```
 
 - It starts at 0, and goes up first.
+- [`phase` and `reset`](#std_osc) work as in all oscillators.
 
 ### `table`
 
 <!-- search: wavetable, oscillator, waveform -->
 
-`table(wave, hz)`
+`table(wave, hz, { phase, reset })`
 
 Plays a table as one cycle of a wave.
 
@@ -465,12 +496,13 @@ out[0] = osc.table(wave, 110) * 0.3;
 - `wave` is a [table](reference.md#createtable) of any length, or one [set by sliders](reference.md#createparamtable). It starts with the first item.
 - Between two items it gives a value on a straight line, also from the last to the first one, unless the `ends` of the table are `'clamp'`.
 - Waves with many harmonics have aliasing, which is heard at high frequencies.
+- [`phase` and `reset`](#std_osc) work as in all oscillators.
 
 ### `saw`
 
 <!-- search: sawtooth, oscillator, waveform, antialiasing, anti-aliased, aliasing, bandlimited, band-limited, polyblep, synth, bass, lead, strings -->
 
-`saw(hz)`
+`saw(hz, { phase, reset })`
 
 A sawtooth wave from -1 to 1, with little aliasing.
 
@@ -482,6 +514,7 @@ out[0] = (saw(frequency * 1.003) + saw(frequency / 1.003)) * 0.15;
 ```
 
 - It starts at -1, and rises. If `hz` is negative, it falls.
+- [`phase` and `reset`](#std_osc) work as in all oscillators.
 - Its phase is that of [`phasor`](#phasor), so it is the same as `2 * phasor(hz) - 1`, except for the samples right before and after each jump. These are rounded (2-point polyBLEP), which also holds while `hz` changes fast.
 - The rounding makes the highest harmonics a little quieter: at 48 kHz, by 1.3 dB at 10 kHz and 3 dB at 15 kHz.
 - `hz` is limited to half the [sample rate](reference.md#samplerate) in both directions.
@@ -491,7 +524,7 @@ out[0] = (saw(frequency * 1.003) + saw(frequency / 1.003)) * 0.15;
 
 <!-- search: square, rectangle, PWM, pulse width, duty cycle, oscillator, waveform, antialiasing, anti-aliased, aliasing, bandlimited, band-limited, polyblep, synth, bass, lead -->
 
-`pulse(hz, { width })`
+`pulse(hz, { width, phase, reset })`
 
 A square or pulse wave, with little aliasing.
 
@@ -503,6 +536,7 @@ out[0] = pulse(110, { width: 0.5 + 0.4 * sine(0.3) }) * 0.2;
 
 - `width` is the part of each period for which it is high, from 0 to 1. If it is left out, it is 0.5, which makes a square wave. It can change at any time.
 - It starts with the high part. If `hz` is negative, it runs backwards.
+- [`phase` and `reset`](#std_osc) work as in all oscillators.
 - It has no DC offset at any width, so it does not always go from -1 to 1. It is high at `2 - 2 * width` and low at `-2 * width`: from -1 to 1 with 0.5, and from -0.2 to 1.8 with 0.1. Leave room for peaks of up to 2 if it can get narrow.
 - The narrower or wider it gets, the quieter it is. At 0 and 1, it is silent.
 - For a gate or an LFO that is 0 or 1, compare a phase instead, as in `phasor(2) < width`.
@@ -512,7 +546,7 @@ out[0] = pulse(110, { width: 0.5 + 0.4 * sine(0.3) }) * 0.2;
 
 <!-- search: triangular, ramp, skew, slope, asymmetric, variable shape, LFO, oscillator, waveform, antialiasing, anti-aliased, aliasing, bandlimited, band-limited, polyblamp, synth, bass, lead, flute -->
 
-`triangle(hz, { rise })`
+`triangle(hz, { rise, phase, reset })`
 
 A triangle wave from -1 to 1, with little aliasing.
 
@@ -526,6 +560,7 @@ out[0] = triangle(220, { rise: 0.75 + 0.25 * triangle(0.2) }) * 0.3;
 - `rise` is the part of each period for which it rises, from 0 to 1. If it is left out, it is 0.5, which makes a triangle. With 1 it is a saw that rises, and with 0 one that falls. It can change at any time.
 - At any `rise`, it goes through 0 where a sine does, and has no DC offset. With a `rise` of 1, it is therefore half a period apart from [`saw`](#saw).
 - If `hz` is negative, it runs backwards, so it falls for the part that `rise` says.
+- [`phase` and `reset`](#std_osc) work as in all oscillators.
 - The samples right before and after each corner are rounded (2-point polyBLAMP), which also holds while `hz` changes fast. At high frequencies, it therefore does not quite reach -1 and 1: at 48 kHz, it gets to about 0.9 at 4 kHz.
 - The highest harmonics get quieter by as much as those of [`saw`](#saw), and the limits of `hz` are the same.
 

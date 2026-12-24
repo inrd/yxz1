@@ -889,6 +889,70 @@ describe('osc', () => {
       expect(play(`out[0] = osc.${call}(-1e9);`, 100)).toEqual(play(`out[0] = osc.${call}(-24000);`, 100))
     }
   })
+
+  /** A call of each oscillator, with "OPTIONS" after its own ones. */
+  const oscillators = ['phasor(HZ, { OPTIONS })', 'sine(HZ, { OPTIONS })', 'table(wave, HZ, { OPTIONS })', 'saw(HZ, { OPTIONS })',
+    'pulse(HZ, { width: 0.3, OPTIONS })', 'triangle(HZ, { rise: 0.3, OPTIONS })']
+  /** What an oscillator plays with the options. The input can be used in them. */
+  const playWith = (oscillator: string, options: string, input: ArrayLike<number>, hz = '441') => {
+    const call = oscillator.replace('HZ', hz).replace('OPTIONS', options)
+    const wave = call.includes('wave') ? 'const wave = createTable(8, fn(i) => i * i - 9);' : ''
+    return [...run(`const osc = useLib('std_osc'); ${wave} out[0] = osc.${call};`, Float32Array.from(input))]
+  }
+  const trigsAt = (length: number, ...places: number[]) => Array.from({ length }, (_, i) => Number(places.includes(i)))
+
+  test.each(oscillators)('%s is the same without a phase and a reset as with 0 for both', (oscillator) => {
+    const input = Array.from({ length: 2000 }, (_, i) => 440 + 30000 * Math.sin(i * 0.37) * Math.sin(i * 0.011))
+    expect(playWith(oscillator, 'phase: 0, reset: 0', input, 'in[0]')).toEqual(playWith(oscillator, '', input, 'in[0]'))
+  })
+
+  test.each(oscillators)('%s starts again with a trigger, exactly as with the patch', (oscillator) => {
+    for (const hz of ['441', '-5000', '12000']) {
+      for (const options of ['', 'phase: 0.4,']) {
+        const fromStart = playWith(oscillator, options, trigsAt(500), hz)
+        const values = playWith(oscillator, `${options} reset: in[0]`, trigsAt(1000, 100, 333, 500), hz)
+        expect(values.slice(0, 100)).toEqual(fromStart.slice(0, 100))
+        expect(values.slice(100, 333)).toEqual(fromStart.slice(0, 233))
+        expect(values.slice(333, 500)).toEqual(fromStart.slice(0, 167))
+        expect(values.slice(500)).toEqual(fromStart)
+      }
+    }
+  })
+
+  test.each(oscillators)('%s takes a gate as one trigger, when it opens', (oscillator) => {
+    const gate = Array.from({ length: 300 }, (_, i) => Number(i >= 100 && i < 200))
+    expect(playWith(oscillator, 'reset: in[0]', gate)).toEqual(playWith(oscillator, 'reset: in[0]', trigsAt(300, 100)))
+    expect(playWith(oscillator, 'reset: 1', gate)).toEqual(playWith(oscillator, '', gate))
+  })
+
+  test.each(oscillators)('%s is further in the wave by the phase', (oscillator) => {
+    // At 480 Hz, a period has 100 samples.
+    const wave = playWith(oscillator, '', trigsAt(400), '480')
+    for (const [phase, samples] of [[0.25, 25], [0.5, 50], [-0.25, 75], [3.1, 10]] as const) {
+      const values = playWith(oscillator, `phase: ${phase}`, trigsAt(300), '480')
+      // The first sample has no step before it. Right at a jump, a rounding error decides the side.
+      values.slice(1, 200).forEach((value, i) => {
+        if ((i + 1 + samples) % 100 !== 0) expect(value).toBeCloseTo(wave[i + 1 + samples]!, 9)
+      })
+    }
+  })
+
+  test('the phase can change on every sample', () => {
+    const phases = Array.from({ length: 1000 }, (_, i) => Math.fround(Math.sin(i * 0.1) * 0.7))
+    playWith(oscillators[1]!, 'phase: in[0]', phases).forEach((value, i) => {
+      expect(value).toBeCloseTo(Math.sin(2 * Math.PI * ((441 * i) / 48000 + phases[i]!)), 9)
+    })
+  })
+
+  test('saw, pulse and triangle stay in their range when the phase and the reset change fast', () => {
+    const input = Array.from({ length: 20000 }, (_, i) => Math.sin(i * 0.7) * 5 * Math.sin(i * 0.0011))
+    for (const call of ['saw(HZ, { OPTIONS })', 'pulse(HZ, { OPTIONS })', 'triangle(HZ, { rise: 0.001, OPTIONS })']) {
+      for (const hz of ['3000', '20000 * in[0]']) {
+        const values = playWith(call, 'phase: in[0], reset: in[0] > 0.5', input, hz)
+        expect(Math.max(...values.map(Math.abs)), call).toBeLessThanOrEqual(1 + 1e-9)
+      }
+    }
+  })
 })
 
 describe('random', () => {

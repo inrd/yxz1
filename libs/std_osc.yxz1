@@ -1,32 +1,40 @@
+const { gateTrig } = useLib('std_seq');
+
+// All oscillators take the same options. "phase" moves the place in the wave, as a part of a period, and can
+// change at any time. "reset" is a trigger that goes back to where the oscillator started.
+
+fn restartablePhase(hz, phase, isRestart) {
+  const state = createZbuf();
+  const position = isRestart ? 0 : state.read();
+  state.write(fract(position + hzToPhase(hz)));
+  return fract(position + phase);
+}
+
 // Goes from 0 to 1, hz times per second.
 // Runs backwards if hz is negative.
-export fn phasor(hz) {
-  const state = createZbuf();
-  const phase = state.read();
-  state.write(fract(phase + hzToPhase(hz)));
-  return phase;
-}
+export fn phasor(hz, { phase = 0, reset = 0 }) => restartablePhase(hz, phase, gateTrig(reset));
 
 // A sine wave from -1 to 1.
-export fn sine(hz) {
-  const phase = phasor(hz);
-  return sin(2 * pi * phase);
-}
+export fn sine(hz, { phase = 0, reset = 0 }) => sin(2 * pi * phasor(hz, { phase, reset }));
 
 // Plays a table as one cycle of a wave.
-export fn table(wave, hz) {
-  const position = phasor(hz) * wave.length;
+export fn table(wave, hz, { phase = 0, reset = 0 }) {
+  const position = phasor(hz, { phase, reset }) * wave.length;
   return wave.read(position);
 }
 
-// The phase of saw, pulse and triangle, with the step that led to it and the one that follows. Above half the
-// sample rate, a wave would come back as a lower one.
-fn steppedPhase(hz) {
+// The place of saw, pulse and triangle in their wave, with the step that led to it and the one that follows.
+// Above half the sample rate, a wave would come back as a lower one. The steps leave out how "phase" moves,
+// because its next value is not known yet.
+fn steppedPhase(hz, { phase, reset }) {
   const limited = clamp(hz, -samplerate / 2, samplerate / 2);
   const steps = createZbuf();
   const next = hzToPhase(limited);
   steps.write(next);
-  return { phase: phasor(limited), last: steps.read(), next };
+  const isRestart = gateTrig(reset);
+  // No step leads to the start, so there is no jump or corner before it to round.
+  const last = isRestart ? 0 : steps.read();
+  return { place: restartablePhase(limited, phase, isRestart), last, next };
 }
 
 // How close a sample is to a jump or a corner, from 1 right at it to 0 a whole step away. "distance" is
@@ -50,17 +58,17 @@ fn sawAt(phase, last, next) {
 }
 
 // A sawtooth wave from -1 to 1, antialiased.
-export fn saw(hz) {
-  const { phase, last, next } = steppedPhase(hz);
-  return sawAt(phase, last, next);
+export fn saw(hz, { phase = 0, reset = 0 }) {
+  const { place, last, next } = steppedPhase(hz, { phase, reset });
+  return sawAt(place, last, next);
 }
 
 // A pulse wave without a DC offset, antialiased. "width" is the part of the time for which it is high.
 // The difference of two saws, so it always spans 2, and gets up to 2 if it is narrow.
-export fn pulse(hz, { width = 0.5 }) {
-  const { phase, last, next } = steppedPhase(hz);
-  const shifted = fract(phase + 1 - clamp(width, 0, 1));
-  return sawAt(shifted, last, next) - sawAt(phase, last, next);
+export fn pulse(hz, { width = 0.5, phase = 0, reset = 0 }) {
+  const { place, last, next } = steppedPhase(hz, { phase, reset });
+  const shifted = fract(place + 1 - clamp(width, 0, 1));
+  return sawAt(shifted, last, next) - sawAt(place, last, next);
 }
 
 // How much to round a sample that is "distance" away from a corner, for a slope that changes by 6.
@@ -78,14 +86,14 @@ fn roundCornerAt(distance, last, next) {
 
 // A triangle wave from -1 to 1, antialiased. "rise" is the part of the time for which it rises.
 // With 2-point polyBLAMP, the integral of polyBLEP: it changes one sample before and one after each corner.
-export fn triangle(hz, { rise = 0.5 }) {
-  const { phase, last, next } = steppedPhase(hz);
+export fn triangle(hz, { rise = 0.5, phase = 0, reset = 0 }) {
+  const { place, last, next } = steppedPhase(hz, { phase, reset });
   // At 0 and 1 it would have an infinite slope. This close to them, it sounds the same as a saw.
   const peak = clamp(rise, 0.000001, 0.999999);
   const up = 2 / peak;
   const down = -2 / (1 - peak);
   // Counted from the lowest point, half a rise before the wave goes through 0.
-  const position = fract(phase + peak / 2);
+  const position = fract(place + peak / 2);
   const rising = position < peak;
   const wave = rising ? position * up - 1 : (position - peak) * down + 1;
   const corners = roundCornerAt(position, last, next) - roundCornerAt(fract(position - peak), last, next);
