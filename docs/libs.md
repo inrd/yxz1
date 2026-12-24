@@ -852,7 +852,7 @@ out[0] = sine(noteToHz(note)) * exp(-timer.read() / msToSamples(120)) * 0.2;
 
 - It gives a time in steps as [`stretch`](#stretch) does, so a [list](language.md#picking-by-number) reads the value for the current length, `fract(time)` is how far through it is, and [`stepTrig`](#steptrig) gives a trigger at each jump. The time always goes on counting, also when it jumps to an earlier item or to the same one again.
 - It starts with the first length. At the end of each, `next(i, count)` gives the position of the one that follows, counted from 0. `i` is the position of the current one, and `count` the number of the jump, from 1 on. The function has to take both, even if it only uses one. Fractions are rounded down, and past the ends it goes round.
-- A list is a fixed route: `fn(i, count) => [2, 0, 1][i]`. For chances that depend on where it is, give each item a list of weights: `fn(i, count) => pick(weights[i], randomAt(count, { seed }))`, with [`pick`](#pick) and [`randomAt`](#randomat).
+- A list is a fixed route: `fn(i, count) => [2, 0, 1][i]`. For chances that depend on where it is, give each item a list of weights: `fn(i, count) => pick(weights[i], randomAt(count, { seed }))`, with [`pick`](#pick) and [`randomAt`](#randomat). The [piece with sections](recipes.md#piece-with-sections) does this.
 - An item with a length of `1e9` is an end, since no jump leaves it.
 - When the time goes back, as when Play starts the beats again, it starts over. If the choice only depends on `i` and `count`, the same order comes again.
 - If the time is far ahead, as after a change of the code while the beats go on, it catches up by one length per sample, so it is soon where it would have been.

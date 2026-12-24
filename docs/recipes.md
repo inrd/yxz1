@@ -1027,6 +1027,132 @@ out[1] = grind(dry[1] * 0.4 + wetRight);
 - The [reverb](#reverb) has longer delays, which all drift a little. This bends the pitch of what is already in them, and blurs the chords into each other. `decay` is its time in seconds.
 - The distortion comes after the reverb. The tails of several chords therefore go through [`tanh`](reference.md#tanh) together, which adds the deep rumble between them. `grit` is how hard they push into it, and also makes everything louder.
 
+### Piece with sections
+
+<!-- search: form, song, structure, arrangement, sections, intro, break, end, ending, compose, composition, generative, glitch, stutter, broken beat, drums, ambient, melancholic, tape, tail, fade out -->
+
+A broken machine in front of a distant, blurred melody, in sections that chance puts in order until the piece ends:
+
+```c
+const { pick, randomAt } = useLib('std_random');
+const { hold, jump, stepTrig, swing } = useLib('std_seq');
+const { sine } = useLib('std_osc');
+const { lpf1 } = useLib('std_filters');
+const seed = createParam(0, 100, 1, { step: 1 });
+
+// The sections: their length in beats, how much they have of everything, and the weights of those that can follow.
+const SECTIONS = [
+  // Far away
+  { length: 32, haze: 0.8, beat: 0.1, glitch: 0, next: [0, 1, 0, 0, 0, 0] },
+  // The machine
+  { length: 64, haze: 0.6, beat: 0.8, glitch: 0.15, next: [0, 0, 2, 1, 0, 0] },
+  // It breaks
+  { length: 32, haze: 0.7, beat: 1.3, glitch: 0.5, next: [0, 1, 0, 2, 2, 0] },
+  // Only the haze
+  { length: 32, haze: 1, beat: 0, glitch: 0, next: [0, 1, 2, 0, 0, 0] },
+  // It runs down
+  { length: 32, haze: 0.7, beat: 0.4, glitch: 0.7, next: [0, 0, 0, 0, 0, 1] },
+  // The end
+  { length: 1e9, haze: 0, beat: 0, glitch: 0, next: [0, 0, 0, 0, 0, 1] },
+];
+const lengths = makeList(SECTIONS.length, fn(i) => SECTIONS[i].length);
+const form = jump(beats, lengths, fn(i, count) => pick(SECTIONS[i].next, randomAt(count, { seed })));
+const now = SECTIONS[form];
+const left = now.length * (1 - fract(form));
+
+// Random numbers for each step. They repeat after two bars, and every section has its own.
+const time = swing(beats * 4, 0.12);
+const trig = stepTrig(time);
+const step = wrap(floor(time), 0, 32) + 32 * floor(form);
+fn chance(voice) {
+  const last = createZbuf();
+  let x = last.read();
+  if (trig) x = randomAt(step, { seed: seed * 10 + voice });
+  last.write(x);
+  return x;
+}
+
+// A short tone, bent by another one. Its level and pitch only count at the start.
+fn drum(hit, level, { hz, bend = 0, ratio, depth, ms }) {
+  const timer = createTimer();
+  timer.restart(hit);
+  const t = samplesToMs(timer.read());
+  const gain = hold(level, hit);
+  const pitch = hold(hz, hit);
+  // Takes no time once it is silent.
+  if (t > ms * 9) return 0;
+  const env = exp(-t / ms);
+  const phase = pitch * t / 1000 + bend * (1 - exp(-t / 12));
+  return sin(2 * pi * phase + depth * env * sin(2 * pi * phase * ratio)) * env * gain;
+}
+
+const KICKS = [1, 0, 0, 0.4, 0, 0, 0.6, 0.2, 0, 0.3, 0.8, 0, 0, 0.4, 0, 0.3];
+const SNARES = [0, 0, 0, 0.1, 0, 0.2, 0, 0.3, 2, 0, 0.1, 0.2, 0, 0.1, 0.4, 0.2];
+const kick = trig && chance(1) < KICKS[time] * now.beat;
+const snare = trig && chance(2) < SNARES[time] * now.beat;
+const count = chance(3) < now.glitch ? [2, 3, 4, 8][chance(4) * 4] : 1;
+const metal = stepTrig(time, { count }) && chance(5) < now.beat * 0.7;
+const tone = chance(6);
+let beat = drum(kick, 0.8, { hz: 47, bend: 2.5, ratio: 1.5, depth: 0.8, ms: 95 })
+  + drum(snare, 0.4, { hz: 190, bend: 0.7, ratio: 2.3, depth: 9, ms: 45 })
+  + drum(metal, 0.05 + 0.15 * tone, { hz: 2500 + 4000 * tone, ratio: 1.47, depth: 4, ms: 10 })
+  + drum(trig && tone < now.beat * 0.2, 0.2, { hz: 200 + 6000 * tone, ratio: 3.01, depth: 2, ms: 22 });
+
+// Now and then, the beat gets stuck, and a short piece of it repeats. The last two beats of a section always do.
+const slice = createDelay(secToSamples(0.4));
+const isLast = left < 2;
+const size = isLast ? max(left / 8, 1 / 32) : [0.25, 0.125, 1 / 12, 1 / 24][chance(7) * 4];
+if (now.beat > 0 && (isLast || chance(8) < now.glitch * 0.6)) beat = slice.read(beatsToSamples(size));
+slice.write(beat);
+
+// Slow chords and a melody, in which 0 is a rest, on a worn tape whose speed is never quite right.
+const CHORDS = [[41, 56, 60, 63, 67], [37, 56, 60, 63, 65], [34, 56, 60, 61, 65], [36, 55, 58, 63, 65]];
+const MELODY = [79, 0, 77, 75, 72, 0, 0, 75, 77, 0, 75, 72, 70, 0, 0, 67];
+const wow = pow(2, 0.01 * sine(0.37) + 0.006 * sine(0.91));
+fn tape(hz) => sine(hz * wow) + 0.3 * sine(hz * 2.004);
+const level = smooth(now.haze, secToSamples(5));
+let haze = 0;
+for (let i = 0; i < 5; i++) {
+  haze += tape(smooth(noteToHz(CHORDS[beats / 8][i]), secToSamples(2))) * (0.6 + 0.4 * sine(0.05 + 0.017 * i)) * level * 0.08;
+}
+const note = MELODY[beats / 2];
+const sung = stepTrig(beats / 2) && note > 0;
+const age = createTimer();
+age.restart(sung);
+const breath = segments(age.read(), 0, msToSamples(180), 1, secToSamples(3), curve(0, 4));
+haze += tape(noteToHz(hold(note, sung))) * breath * hold(now.haze, sung) * 0.2;
+if (noise() > 0.9998) haze += noise() * level;
+
+// A long, dark reverb, whose delays drift.
+const lines = createDelays([2039, 2713, 3331, 4127, 5059, 6011, 7019, 8209]);
+const drift = 14 * sine(0.17) - 15;
+let sum = 0;
+for (const line of lines) sum += line.read(line.length + drift);
+let wetLeft = 0;
+for (let i = 0; i < lines.length; i++) {
+  const own = lines[i].read(lines[i].length + drift);
+  if (wrap(i, 0, 2) == 0) wetLeft += own;
+  const gain = dbToGain(-60 * lines[i].length / secToSamples(9));
+  lines[i].write((haze + beat * 0.04) * 0.5 * sqrt(1 - gain * gain) + lpf1(own - sum / 4, 3800) * gain);
+}
+
+// Every kick pushes the haze away for a moment.
+const push = createTimer();
+push.restart(kick);
+const duck = segments(push.read(), 1, msToSamples(8), 0.45, msToSamples(320), 1);
+out[0] = tanh(lpf1(haze * 0.25 + wetLeft * 1.2, 1900) * duck + beat) * 0.7;
+out[1] = tanh(lpf1(haze * 0.25 + (sum - wetLeft) * 1.2, 1900) * duck + beat) * 0.7;
+```
+
+- Each section is an [object](language.md#picking-objects-and-lists) with its length, its levels and what can follow. `now` is the one that plays, so everything below asks for `now.beat` or `now.glitch` and knows nothing else about the form. To change the form, edit this list.
+- [`jump`](libs.md#jump) goes through the sections. At the end of each, [`pick`](libs.md#pick) chooses the next one by the weights in `next`. For a fixed order, use [`stretch`](libs.md#stretch) instead: `stretch(beats, lengths)`.
+- `seed` gives another order and another beat. The same seed always plays the same piece, apart from the crackle, and Play starts it from the beginning. With a seed of 1, it lasts 256 beats.
+- The last section has no sound, and no jump leaves it. What still rings fades out, and then it stays silent.
+- Nothing is cut off between two sections. A note keeps the level that it starts with, because of [`hold`](libs.md#hold), and [`smooth`](reference.md#smooth) moves that of the chords. The `return` in `drum` saves the time for a drum that has faded out. This is better than an [`if`](language.md#memory-and-branches) for each section, which would stop its sounds dead.
+- `left` is the number of beats until the next section. In the last two, the beat gets stuck: it is replaced by what it was a moment ago, again and again, in shorter and shorter pieces.
+- The rhythms are weights too. `KICKS` and `SNARES` say how likely each step of a bar is to have a hit, and `now.beat` raises or lowers them all. Each section repeats its own random numbers every two bars, so it sounds like a pattern and not like chance.
+- The melody and the chords go through a [reverb](#reverb) of nine seconds and a [lowpass](libs.md#lpf1) at 1900 Hz. That puts them far away, while the beat stays dry and close.
+
 ### Arpeggio
 
 <!-- search: melody, chords, chord progression, synth, sequencer, generative, test source, machine, echo, dotted, tempo, delay, polyblep, FM -->
