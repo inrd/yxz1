@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import type { CurveParam, CurvePoint } from '../runtime/abi'
 import { getCurveHeight } from '../runtime/param-curves'
-import { addPointAfter, addPointAt, bendSegmentBy, changeByKey, findPoint, findSegment, findStack, getBaseline, movePointBy, traceSegment } from './curve-places'
+import { addPointAfter, addPointAt, bendSegmentBy, changeByKey, findPoint, findSegment, findStack, getBaseline, movePointBy, removePoint, traceSegment } from './curve-places'
 
 const param: CurveParam = { id: 0, name: 'c', min: 0, max: 2, points: [[0, 0], [1, 1]] }
 const points: CurvePoint[] = [[0, 0], [0.25, 1, 2], [0.75, 0.5], [1, 0, -3]]
@@ -75,6 +75,12 @@ describe('adding', () => {
   test('rounds both parts of a bend', () => {
     const added = addPointAt(param, [[0, 0], [1, 1, 1]], { x: 0.333, y: 0.2 }, size)!
     expect(added.points.map(([, , bend]) => bend)).toEqual([undefined, 0.33, 0.67])
+  })
+
+  test('is undone by removing the point', () => {
+    const bent: CurvePoint[] = [[0, 0], [1, 1, 3]]
+    for (const x of [0.1, 0.333, 0.857]) expect(removePoint(addPointAt(param, bent, { x, y: 0.1 }, size)!.points, 1)).toEqual(bent)
+    expect(removePoint(points, 3)).toEqual(points)
   })
 
   test('is not possible with 16 points', () => {

@@ -5,7 +5,7 @@
 import type { CurveParam, CurvePoint, RangeParam } from '../runtime/abi'
 import { getCurveHeight } from '../runtime/param-curves'
 import { getPosition, limitToRange } from '../runtime/params'
-import { addPoint, bendSegment, movePoint } from './curve-points'
+import { addPoint, bendSegment, deletePoint, movePoint } from './curve-points'
 import { fineFactor } from './knob'
 import { turnTo } from './param-values'
 
@@ -104,10 +104,17 @@ export function addPointAfter(param: CurveParam, points: Points, index: number):
 function addRounded(param: CurveParam, points: Points, position: number, y: number): { points: CurvePoint[]; index: number } | null {
   const added = addPoint(param, points, position, turnTo(getHeightRange(param), y))
   if (!added) return null
-  // Both have a part of the bend that was there.
+  // Both parts together still have the bend that was there.
   const { index } = added
-  const round = (points: CurvePoint[], index: number) => bendSegment(points, index, roundBend(points[index]![2] ?? 0))
-  return { points: round(round(added.points, index), index + 1), index }
+  const [first = 0, second = 0] = [added.points[index]![2], added.points[index + 1]![2]]
+  const rounded = roundBend(first)
+  return { points: bendSegment(bendSegment(added.points, index, rounded), index + 1, roundBend(first + second - rounded)), index }
+}
+
+/** Removes a point, unless it is the first or the last one. */
+export function removePoint(points: Points, index: number): CurvePoint[] {
+  const next = deletePoint(points, index)
+  return next.length === points.length ? next : bendSegment(next, index, roundBend(next[index]![2] ?? 0))
 }
 
 /** Moves a point by a distance on the plot. A direction in which it does not move keeps its exact value. */
@@ -125,9 +132,13 @@ export function movePointBy(param: CurveParam, points: Points, index: number, di
 
 /** Bends the segment that leads to a point upwards, or downwards for a distance below 0, where 1 is the height of the plot. */
 export function bendSegmentBy(points: Points, index: number, distance: number): CurvePoint[] {
-  const [, height, bend = 0] = points[index]!
-  const isFalling = index > 0 && height < points[index - 1]![1]
-  return distance === 0 ? [...points] : bendSegment(points, index, roundBend(bend + distance * bendTravel * (isFalling ? -1 : 1)))
+  const isFalling = index > 0 && points[index]![1] < points[index - 1]![1]
+  return distance === 0 ? [...points] : increaseBend(points, index, isFalling ? -distance : distance)
+}
+
+/** Raises the number for the bend, by a part of its travel. */
+export function increaseBend(points: Points, index: number, distance: number): CurvePoint[] {
+  return bendSegment(points, index, roundBend((points[index]![2] ?? 0) + distance * bendTravel))
 }
 
 function roundBend(bend: number): number {

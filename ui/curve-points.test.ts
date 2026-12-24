@@ -50,8 +50,10 @@ test('bendSegment sets the bend of a segment, or none', () => {
   expect(bendSegment(points, 0, 5)).toEqual(points)
 })
 
-test('deletePoint keeps the ends', () => {
-  expect(deletePoint(points, 1)).toEqual([[0, 0], [0.75, 0.5], [1, 0, -3]])
+test('deletePoint joins the bends, and keeps the ends', () => {
+  expect(deletePoint(points, 1)).toEqual([[0, 0], [0.75, 0.5, 2], [1, 0, -3]])
+  expect(deletePoint(points, 2)).toEqual([[0, 0], [0.25, 1, 2], [1, 0, -3]])
+  expect(deletePoint(addPoint(param, points, 0.125, 2)!.points, 1)).toEqual(points)
   expect(deletePoint(points, 0)).toEqual(points)
   expect(deletePoint(points, 3)).toEqual(points)
 })

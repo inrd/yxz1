@@ -36,9 +36,14 @@ export function bendSegment(points: Points, index: number, bend: number): CurveP
   return index === 0 ? [...points] : points.with(index, createPoint(position, height, limit(bend, -maxCurveBend, maxCurveBend)))
 }
 
-/** Removes a point. The segment after it goes on from the one before, with its own bend. The first and the last one always stay. */
+/**
+ * Removes a point. The segment after it goes on from the one before, with the bends of both together, so it gets
+ * back the shape that it had before a point was added. The first and the last one always stay.
+ */
 export function deletePoint(points: Points, index: number): CurvePoint[] {
-  return index === 0 || index === points.length - 1 ? [...points] : points.toSpliced(index, 1)
+  if (index === 0 || index === points.length - 1) return [...points]
+  const [before = 0, after = 0] = [points[index]![2], points[index + 1]![2]]
+  return bendSegment(points.toSpliced(index, 1), index, before + after)
 }
 
 function limit(value: number, min: number, max: number): number {
