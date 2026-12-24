@@ -1384,7 +1384,7 @@ The curve does not know what it is for. The position decides that:
 - `shape.read(abs(in[0]))` distorts the input.
 - `shape.read(fract(beats / 16))` moves something over 16 [beats](#beats).
 
-Like the values of [params](#params), the points are saved with the patch, and the patch can only read the curve.
+Like the values of [params](#params), the points are saved with the patch, and the patch can only read the curve. The [drawn note](recipes.md#drawn-note) recipe has one for the level and one for the pitch.
 
 ## Functions as values
 

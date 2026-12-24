@@ -1425,6 +1425,35 @@ out[0] = sin(2 * pi * phase.read()) * env * 0.3;
 - The envelope always goes on from where it is. A press during the release therefore makes no click.
 - For a level that falls after the attack while the button is still held, use [`adsr`](libs.md#adsr).
 
+### Drawn note
+
+<!-- search: draw, curve, breakpoints, function, pitch envelope, drum, kick, bass, envelope -->
+
+Plays a note on every second beat, whose level and pitch follow shapes that you draw:
+
+```c
+const { stepTrig } = useLib('std_seq');
+const level = createParamCurve(0, 1, [[0, 0], [0.01, 1], [0.3, 0.4, 4], [0.7, 0.3], [1, 0, 3]]);
+// In semitones.
+const pitch = createParamCurve(-12, 12, [[0, 12], [0.1, 0, 5], [1, 0]]);
+const lengthMs = createParam(50, 4000, 800, { mid: 500 });
+const note = createParam(24, 84, 45, { step: 1 });
+
+const timer = createTimer();
+timer.restart(stepTrig(beats / 2));
+const position = timer.read() / msToSamples(lengthMs);
+
+const phase = createZbuf();
+phase.write(fract(phase.read() + hzToPhase(noteToHz(note + pitch.read(position)))));
+out[0] = sin(2 * pi * phase.read()) * level.read(position) * 0.3;
+```
+
+- `position` goes from 0 to 1 within the length of the note, so [`lengthMs`](language.md#times) stretches both [curves](language.md#drawn-curves) without changing their shapes.
+- [Drag the points](app.md#curves) while it plays. With a low note, a short length and a deeper fall of the pitch, it becomes a drum.
+- After the length, both curves stay at their last point. Keep that of `level` at 0, or the note never ends.
+- A level that jumps can click, such as at a start above 0. Leave a little room between the points for a fade.
+- For something else to follow a shape, add a curve and read it at the same `position`, for example for the cutoff of a filter.
+
 ### Retriggering without a click
 
 <!-- search: retrigger, current level, legato, envelope -->
