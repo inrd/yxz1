@@ -770,6 +770,36 @@ out[0] = tanh(y * drive) * env * 0.3;
 - `drive` is the level at which the sound goes into [`tanh`](reference.md#tanh). Higher values make it rougher, and also flatten the resonance.
 - If you raise the maximum of `cutoff`, seven times that still has to stay below half the [sample rate](reference.md#samplerate).
 
+### Concurrent sequences
+
+<!-- search: polymeter, polyrhythm, phasing, pattern, generative, layers, lists, lengths, evolving, bass -->
+
+Three short sequences of different lengths, which together take long to repeat:
+
+```c
+const { stepTrig } = useLib('std_seq');
+const { sine } = useLib('std_osc');
+const { svf } = useLib('std_filters');
+
+const time = beats * 4;
+const trig = stepTrig(time) && [1, 1, 0, 1][time];
+const cutoff = [300, 1200, 700, 2500, 500][time];
+const note = [33, 36, 40, 33, 43, 38, 45][time / 2];
+
+const timer = createTimer();
+timer.restart(trig);
+const env = segments(timer.read(), 0, msToSamples(3), 1, beatsToSamples(0.4), curve(0, 4));
+const tone = tanh(6 * sine(noteToHz(note)));
+out[0] = svf(tone, cutoff, { resonance: 0.6 }).low * env * 0.25;
+```
+
+- Each list has a length of its own, and [goes round](language.md#picking-by-number) when `time` counts past its end. The rhythm has 4 steps, the cutoff 5, and the notes 7 that take two steps each. All of them start together again after 140 steps, which is almost nine bars. Nothing in it is random, though it can sound like it.
+- A list whose length shares no divisor with the others makes it the longest. With 4 cutoffs instead of 5, it repeats after 28 steps.
+- For another speed, change the time: `time / 2` is half as fast, and `time + 1` starts one step further.
+- The pitch can change while a note rings out. [`hold(note, trig)`](libs.md#hold) keeps the one that the note starts with.
+- A note that falls on a rest is skipped. With [`advance`](libs.md#advance), the notes move on with each trigger instead.
+- [`euclid`](libs.md#euclid) is another source for the rhythm, and [`swing`](libs.md#swing) moves every other step.
+
 ### Random melody
 
 <!-- search: scale, key, notes, noise, generative, quantize, sample and hold, arpeggio -->
