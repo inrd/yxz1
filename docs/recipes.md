@@ -893,6 +893,50 @@ out[0] = sine(noteToHz(note)) * env * 0.3;
 - [`hold`](libs.md#hold) keeps the pitch while a note rings out over a rest.
 - With two lengths, such as 16 for the melody and 12 for the rhythm, the loops shift against each other. A chance for each lets you keep the rhythm while the notes change.
 
+### Melody that drifts away
+
+<!-- search: sliders, draw, mutate, shuffle, evolve, slow change, generative, button, reset, param table, original, pattern -->
+
+A melody drawn with sliders, which changes a little in each round until a button brings it back:
+
+```c
+const { follow, shuffle } = useLib('std_tables');
+const { randomTrig } = useLib('std_random');
+const { hold, stepTrig, trigProbability } = useLib('std_seq');
+const { SCALES, stepToNote } = useLib('std_scales');
+const { sine } = useLib('std_osc');
+const drawn = createParamTable(16, 0, 15, [1, 0, 6, 8, 0, 6, 5, 0, 3, 0, 5, 6, 0, 11, 10, 8], { step: 1 });
+const back = createButton();
+const swaps = createParam(0, 1, 0.1);
+const chance = createParam(0, 1, 0.5);
+
+const time = beats * 4;
+const step = floor(time);
+const trig = stepTrig(time);
+
+const steps = createTable(drawn.length);
+follow(steps, drawn, { reset: back });
+const round = stepTrig(time / steps.length) && step > 0;
+shuffle(steps, randomTrig(round), round, { amount: swaps });
+const change = trigProbability(round, chance, randomTrig(round));
+if (change) steps.write(randomTrig(round) * steps.length, floor(randomTrig(round) * 16));
+
+const x = steps.read(step);
+const hit = trig && x > 0;
+const note = hold(stepToNote(x - 1, { root: 45, scale: SCALES.minorPentatonic }), hit);
+const timer = createTimer();
+timer.restart(hit);
+const env = segments(timer.read(), 0, msToSamples(3), 1, beatsToSamples(0.6), curve(0, 4));
+out[0] = sine(noteToHz(note)) * env * 0.3;
+```
+
+- Each slider is a note of the scale, counted from 1. At 0, the step is a rest, so the rhythm changes along with the melody.
+- A patch cannot move the sliders, so [`follow`](libs.md#follow) copies them into a table. Press `back` to hear them again. If you move a slider, only that step goes back to it.
+- At the start of each round, [`shuffle`](libs.md#shuffle) lets some steps change places, more with a higher `swaps`. This keeps the notes, and only changes their order. `chance` is how often a random step also gets a new note or a rest.
+- With both knobs at 0, the melody stays as it is, so turn them down when you like what you hear. It is lost when you change the code, because only the sliders are saved.
+- For a slower change, let it happen every fourth round, with `stepTrig(time / steps.length / 4)`.
+- For a loop that is random from the start, see the [evolving melody](#evolving-melody).
+
 ### Drifting chords
 
 <!-- search: ambient, drone, chord progression, harmony, Markov chain, matrix, weights, grid, organ, noise, distortion, reverb, generative, slow, texture -->
