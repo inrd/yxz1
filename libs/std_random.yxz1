@@ -101,3 +101,27 @@ export fn walk(random, trig, { low, high, step }) {
   last.write(place);
   return low + place * range;
 }
+
+// A loop of bits that moves on with each trigger, as a value from 0 to 1. The newest bit counts most.
+// The oldest one comes back, and the chance decides whether it is flipped.
+export fn shiftReg(random, trig, { length, chance, seed = 0 }) {
+  // The last 32 bits as a whole number. Below 0, it has not started yet.
+  const last = createZbuf(-1);
+  const lastSeed = createZbuf();
+  let bits = last.read();
+  if (trig) {
+    if (bits < 0 || floor(seed) != lastSeed.read()) {
+      // Starts with a 1 and a 0, so that no loop has equal bits only.
+      // With this step, a seed of 0 uses the full length for every length.
+      bits = floor((2 + read(startOf(seed), -34)) * pow(2, 30));
+    } else {
+      // Whole powers of 2 are exact.
+      const oldest = wrap(floor(bits / pow(2, 32 - clamp(floor(length), 1, 32))), 0, 2);
+      const newest = random < chance ? 1 - oldest : oldest;
+      bits = floor(bits / 2) + newest * pow(2, 31);
+    }
+    lastSeed.write(floor(seed));
+  }
+  last.write(bits);
+  return max(bits, 0) / pow(2, 32);
+}

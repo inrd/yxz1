@@ -495,6 +495,95 @@ describe('random', () => {
       expect(values.every((value) => value >= Math.min(low, high) && value <= Math.max(low, high))).toBe(true)
     }
   })
+
+  /** The value of a register with the newest bit first. */
+  const toValue = (bits: readonly number[]) => bits.reduce((sum, bit, i) => sum + bit / 2 ** (i + 1), 0)
+  /** The newest 32 bits of a value of shiftReg, the newest first. */
+  const toBits = (value: number) => Array.from({ length: 32 }, (_, i) => Math.floor(value * 2 ** (i + 1)) % 2)
+  const lengths = Array.from({ length: 32 }, (_, i) => i + 1)
+
+  test('shiftReg brings back the oldest bit exactly, for every length, chance and seed', () => {
+    const flips = list('random.randomAt(in[0])', steps(300))
+    for (const length of lengths) {
+      for (const chance of [0, 0.3, 1]) {
+        const values = list(`random.shiftReg(random.randomAt(in[0]), 1, { length: ${length}, chance: ${chance}, seed: ${length} })`, steps(300))
+        let bits = toBits(values[0]!)
+        const expected = flips.map((flip, i) => {
+          const oldest = bits[length - 1]!
+          if (i > 0) bits = [flip < chance ? 1 - oldest : oldest, ...bits.slice(0, 31)]
+          return toValue(bits)
+        })
+        expect(values).toEqual(expected)
+      }
+    }
+  })
+
+  test('shiftReg repeats after its length at 0 and after twice as long at 1, but not earlier', () => {
+    const findPeriod = (values: readonly number[]) => lengths.concat(lengths.map((n) => n + 32)).find((n) => values.slice(n).every((value, i) => value === values[i]))
+    for (const length of lengths) {
+      for (const chance of [0, 1]) {
+        const values = list(`random.shiftReg(0.5, 1, { length: ${length}, chance: ${chance} }) >= 0.5`, steps(200))
+        expect(findPeriod(values)).toBe(length * (chance + 1))
+      }
+    }
+  })
+
+  test('shiftReg is random at a chance of 0.5', () => {
+    const values = list('random.shiftReg(random.randomAt(in[0]), 1, { length: 8, chance: 0.5 })', steps(count))
+    expect(values.every((value) => value >= 0 && value < 1)).toBe(true)
+    // Neighbors share their bits, so only every eighth value is independent.
+    const apart = values.filter((_, i) => i % 8 === 0).map((value) => Math.floor(value * 100))
+    expect(measureUnevenness(tally(apart, 100))).toBeLessThan(4)
+  })
+
+  test('shiftReg moves on the sample of the trigger, and starts with 0', () => {
+    const values = list('random.shiftReg(0, in[0], { length: 8, chance: 0 })', new Float32Array([0, 0, 1, 0, 1, 1, 0]))
+    const [first, second, third] = list('random.shiftReg(0, 1, { length: 8, chance: 0 })', steps(3)) as [number, number, number]
+    expect(values).toEqual([0, 0, first, first, second, third, third])
+    expect(new Set(values).size).toBe(4)
+  })
+
+  test('shiftReg limits the length from 1 to 32, and rounds it down', () => {
+    const play = (length: number) => list(`random.shiftReg(0, 1, { length: ${length}, chance: 0 })`, steps(100))
+    for (const [length, same] of [[0, 1], [-3, 1], [8.9, 8], [33, 32], [1000, 32]] as const) expect(play(length)).toEqual(play(same))
+  })
+
+  test('shiftReg only takes another length on the next trigger', () => {
+    // The length changes on every sample, but only the first one has a trigger.
+    expect(new Set(list('random.shiftReg(0, in[0] == 0, { length: in[0] + 1, chance: 0 })', steps(40))).size).toBe(1)
+    const changed = list('random.shiftReg(0, 1, { length: in[0] < 20 ? 16 : 5, chance: 0 }) >= 0.5', steps(60))
+    const before = list('random.shiftReg(0, 1, { length: 16, chance: 0 }) >= 0.5', steps(20))
+    expect(changed.slice(0, 20)).toEqual(before)
+    changed.slice(20).forEach((bit, i) => expect(bit).toBe(changed[15 + i]!))
+  })
+
+  test('shiftReg leaves a loop of equal bits', () => {
+    // Flips every bit that is not the wanted one, and then waits for the chance.
+    for (const wanted of [0, 1]) {
+      const source = `${lib}
+        const newest = createZbuf();
+        const isFilling = in[0] < 40;
+        // With a length of 1, the oldest bit is also the newest.
+        const chance = isFilling ? newest.read() != ${wanted} : in[0] == 60;
+        const x = random.shiftReg(0, 1, { length: 1, chance });
+        newest.write(x >= 0.5);
+        out[0] = x;`
+      const values = [...run(source, steps(62))]
+      const stuck = wanted ? 1 - 2 ** -32 : 0
+      expect(values.slice(40, 60).every((value) => value === stuck)).toBe(true)
+      expect(values[60]).toBe(wanted ? 0.5 - 2 ** -32 : 0.5)
+    }
+  })
+
+  test('shiftReg starts again with the bits of a new seed, which never gives equal bits only', () => {
+    const play = (seed: string) => list(`random.shiftReg(0, 1, { length: 8, chance: 0, seed: ${seed} })`, steps(20))
+    // Fractions belong to the same seed.
+    expect(play('in[0] < 10 ? in[0] / 10 : 5')).toEqual([...play('0').slice(0, 10), ...play('5').slice(0, 10)])
+    // A new seed on every sample gives its first value, in which the two newest bits are 1 and 0.
+    const starts = list('random.shiftReg(0, 1, { length: 8, chance: 0, seed: in[0] })', steps(10000))
+    expect(starts.every((value) => value >= 0.5 && value < 0.75)).toBe(true)
+    expect(measureUnevenness(tally(starts.map((value) => Math.floor((value - 0.5) * 400)), 100))).toBeLessThan(4)
+  })
 })
 
 describe('scales', () => {

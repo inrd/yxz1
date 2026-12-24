@@ -358,7 +358,7 @@ out[0] = osc.table(wave, 110) * 0.3;
 Chance for melodies, rhythms and sounds. It comes in two parts: a random number from 0 to 1, and functions that turn it into a choice.
 
 - [`randomAt`](#randomat) gives a number that belongs to a step, so what follows from it repeats. [`randomTrig`](#randomtrig) gives a new one on each [trigger](language.md#triggers), so it goes on without repeating.
-- [`pick`](#pick), [`pickOther`](#pickother) and [`walk`](#walk) take either of them as `random`. One number can also decide several things, such as a note and its level.
+- [`pick`](#pick), [`pickOther`](#pickother), [`walk`](#walk) and [`shiftReg`](#shiftreg) take either of them as `random`. One number can also decide several things, such as a note and its level.
 - What picks gives a position, counted from 0, for a [list](language.md#lists) or a [table](language.md#tables). For an even choice, multiply the number by the length: `notes[random * notes.length]`. For a table, round that down with [`floor`](reference.md#floor), because it [blends](language.md#positions) between two items.
 - A trigger has to hold for one sample only, or there is another choice on each sample. [`gateTrig`](#gatetrig) makes one from a button or another gate.
 
@@ -498,6 +498,35 @@ out[0] = sine(noteToHz(note)) * 0.2;
 - It starts in the middle, and keeps its value between the triggers.
 - The value has fractions. For a position in a table, round it down with [`floor`](reference.md#floor).
 - When the limits move, the value moves with them, so it is always between them.
+
+### `shiftReg`
+
+<!-- search: shift register, loop, looping, bits, lock, evolving, mutate, generative, random sequence, chance -->
+
+`shiftReg(random, trig, { length, chance, seed })`
+
+A random loop that changes by chance.
+
+```c
+// A melody of eight notes. Turn the chance up for other notes, and down to 0 to keep them.
+const { randomTrig, shiftReg } = useLib('std_random');
+const { stepTrig } = useLib('std_seq');
+const { SCALES, stepToNote } = useLib('std_scales');
+const { sine } = useLib('std_osc');
+const chance = createParam(0, 1, 0.1);
+const trig = stepTrig(beats * 4);
+const x = shiftReg(randomTrig(trig), trig, { length: 8, chance });
+const note = stepToNote(x * 14, { root: 48, scale: SCALES.minorPentatonic });
+out[0] = sine(noteToHz(note)) * 0.2;
+```
+
+- It is a row of bits, each of them 0 or 1. On each trigger, the one from `length` triggers ago comes back as the newest, and is flipped if `random` is below `chance`.
+- With a `chance` of 0, the loop repeats as it is. With 0.5, every bit is random, so nothing repeats. With 1, every bit is flipped, so the loop takes twice as long to repeat.
+- The result goes from 0 to just below 1, and is made from the last 32 bits. The newest counts for a half, the one before for a quarter, and so on. A flipped bit is therefore heard at once, and fades over the next steps until it comes back.
+- For a rhythm, take the newest bit alone: `trig && x >= 0.5`.
+- `length` goes from 1 to 32, and fractions are rounded down. It can change at any time, and counts from the next trigger. The value of a very short loop needs a few rounds to settle, because it also depends on older bits.
+- `seed` picks the bits that it starts with, on the first trigger and whenever the seed changes. If it is left out, it is 0, and the loop has no shorter one inside, whatever its length. With others, a loop of 4 may be one of 2 played twice, for example.
+- It keeps its value between the triggers. Before the first one, it is 0.
 
 ## `std_scales`
 
