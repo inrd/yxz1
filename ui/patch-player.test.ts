@@ -17,8 +17,8 @@ class FakeEngine {
     this.calls.push('silence')
   }
 
-  setParam(id: number, value: number): void {
-    this.calls.push(`set ${id} to ${value}`)
+  setParams(params: ReadonlyArray<readonly [number, number]>): void {
+    this.calls.push(`set ${params.map(([id, value]) => `${id} to ${value}`).join(' and ')}`)
   }
 
   setButton(id: number, isHeld: boolean): void {

@@ -21,7 +21,7 @@ export interface PatchPlayerOptions {
   onParams: () => void
 }
 
-type PlayingEngine = Pick<Engine, 'swap' | 'silence' | 'setParam' | 'setButton'>
+type PlayingEngine = Pick<Engine, 'swap' | 'silence' | 'setParams' | 'setButton'>
 
 /**
  * The patch or the machine that plays, with the values of its params. It is the one in the editor, or
@@ -174,7 +174,8 @@ export class PatchPlayer {
 
   setParam(param: ValueParam, value: ParamValue): void {
     if (this.isOpening) return
-    for (const [id, number] of listSettings(param, value, this.values.get(param.name))) this.engine?.setParam(id, number)
+    const settings = listSettings(param, value, this.values.get(param.name))
+    if (settings.length > 0) this.engine?.setParams(settings)
     this.values.set(param.name, value)
     this.isChanged = true
     this.save()
@@ -224,7 +225,7 @@ export class PatchPlayer {
   }
 
   private sendParams(): void {
-    for (const [id, value] of this.listSettings()) this.engine?.setParam(id, value)
+    this.engine?.setParams(this.listSettings())
   }
 
   /** Before a swap, so that a button that is held is let go in the patch that it belongs to. */

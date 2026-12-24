@@ -96,9 +96,9 @@ export class Engine {
     this.post({ type: 'silence' })
   }
 
-  /** Sets a parameter of the patch most recently swapped in. Has no effect if that one cannot start. */
-  setParam(id: number, value: number): void {
-    this.post({ type: 'setParam', id, value })
+  /** Sets parameters of the patch most recently swapped in, all of them at once. Has no effect if that one cannot start. */
+  setParams(params: ParamValues): void {
+    this.post({ type: 'setParams', params })
   }
 
   /**

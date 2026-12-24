@@ -28,7 +28,8 @@ export type HostMessage =
   | { type: 'swap'; number: number; patch: PatchModule; params: ParamValues; otherwise: 'previous' | 'silence' }
   /** Fades out the patch, until the next swap. */
   | { type: 'silence' }
-  | { type: 'setParam'; id: number; value: number }
+  /** All of them together, with no block in between, because those of a curve only make sense together. */
+  | { type: 'setParams'; params: ParamValues }
   | { type: 'setButton'; id: number; isHeld: boolean }
   | { type: 'unmute' }
   /** For the machines too. Applies from this sample on. */

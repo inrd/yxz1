@@ -49,8 +49,8 @@ class PatchHost extends AudioWorkletProcessor {
         this.hasStarted = false
         this.player.swap(silentPatch)
         break
-      case 'setParam':
-        if (this.hasStarted) this.player.setParam(message.id, message.value)
+      case 'setParams':
+        if (this.hasStarted) for (const [id, value] of message.params) this.player.setParam(id, value)
         break
       case 'setButton':
         if (this.hasStarted) this.player.setButton(message.id, message.isHeld)
