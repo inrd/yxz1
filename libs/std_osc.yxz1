@@ -19,7 +19,7 @@ export fn table(wave, hz) {
   return wave.read(position);
 }
 
-// The phase of saw and pulse, with the step that led to it and the one that follows. Above half the
+// The phase of saw, pulse and triangle, with the step that led to it and the one that follows. Above half the
 // sample rate, a wave would come back as a lower one.
 fn steppedPhase(hz) {
   const limited = clamp(hz, -samplerate / 2, samplerate / 2);
@@ -29,11 +29,16 @@ fn steppedPhase(hz) {
   return { phase: phasor(limited), last: steps.read(), next };
 }
 
-// How much to round a sample that is "distance" away from a jump by 2, in terms of the phase.
-// "step" goes towards the jump or away from it. If it is negative, there is none on this side.
+// How close a sample is to a jump or a corner, from 1 right at it to 0 a whole step away. "distance" is
+// in terms of the phase. "step" goes towards it or away from it. If it is negative, there is none on this side.
+fn closeness(distance, step) {
+  return step > 0 ? max(1 - distance / step, 0) : 0;
+}
+
+// How much to round a sample that is "distance" away from a jump by 2.
 fn roundJump(distance, step) {
-  const rest = step > 0 ? max(1 - distance / step, 0) : 0;
-  return rest * rest;
+  const near = closeness(distance, step);
+  return near * near;
 }
 
 // A saw with 2-point polyBLEP: it changes one sample before and one after each jump. Each has the step
@@ -56,4 +61,36 @@ export fn pulse(hz, { width = 0.5 }) {
   const { phase, last, next } = steppedPhase(hz);
   const shifted = fract(phase + 1 - clamp(width, 0, 1));
   return sawAt(shifted, last, next) - sawAt(phase, last, next);
+}
+
+// How much to round a sample that is "distance" away from a corner, for a slope that changes by 6.
+fn roundCorner(distance, step) {
+  const near = closeness(distance, step);
+  return near * near * near * step;
+}
+
+// The same for both sides of a corner, "distance" after it.
+fn roundCornerAt(distance, last, next) {
+  const after = roundCorner(distance, last) + roundCorner(distance, -next);
+  const before = roundCorner(1 - distance, next) + roundCorner(1 - distance, -last);
+  return after + before;
+}
+
+// A triangle wave from -1 to 1, antialiased. "rise" is the part of the time for which it rises.
+// With 2-point polyBLAMP, the integral of polyBLEP: it changes one sample before and one after each corner.
+export fn triangle(hz, { rise = 0.5 }) {
+  const { phase, last, next } = steppedPhase(hz);
+  // At 0 and 1 it would have an infinite slope. This close to them, it sounds the same as a saw.
+  const peak = clamp(rise, 0.000001, 0.999999);
+  const up = 2 / peak;
+  const down = -2 / (1 - peak);
+  // Counted from the lowest point, half a rise before the wave goes through 0.
+  const position = fract(phase + peak / 2);
+  const rising = position < peak;
+  const wave = rising ? position * up - 1 : (position - peak) * down + 1;
+  const corners = roundCornerAt(position, last, next) - roundCornerAt(fract(position - peak), last, next);
+  // A change of hz is a corner too. On a steep side it is a sharp one, so without this, the wave could
+  // go far beyond 1.
+  const bend = (rising ? up : down) * (next - last);
+  return wave + (corners * (up - down) + bend) / 6;
 }

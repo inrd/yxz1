@@ -508,6 +508,27 @@ out[0] = pulse(110, { width: 0.5 + 0.4 * sine(0.3) }) * 0.2;
 - For a gate or an LFO that is 0 or 1, compare a phase instead, as in `phasor(2) < width`.
 - The antialiasing and the limits of `hz` are the same as for [`saw`](#saw).
 
+### `triangle`
+
+<!-- search: triangular, ramp, skew, slope, asymmetric, variable shape, LFO, oscillator, waveform, antialiasing, anti-aliased, aliasing, bandlimited, band-limited, polyblamp, synth, bass, lead, flute -->
+
+`triangle(hz, { rise })`
+
+A triangle wave from -1 to 1, with little aliasing.
+
+```c
+// A soft tone that slowly gets brighter, up to a saw, and soft again.
+const { triangle } = useLib('std_osc');
+out[0] = triangle(220, { rise: 0.75 + 0.25 * triangle(0.2) }) * 0.3;
+```
+
+- It starts at 0 and goes up first, like [`sine`](#sine).
+- `rise` is the part of each period for which it rises, from 0 to 1. If it is left out, it is 0.5, which makes a triangle. With 1 it is a saw that rises, and with 0 one that falls. It can change at any time.
+- At any `rise`, it goes through 0 where a sine does, and has no DC offset. With a `rise` of 1, it is therefore half a period apart from [`saw`](#saw).
+- If `hz` is negative, it runs backwards, so it falls for the part that `rise` says.
+- The samples right before and after each corner are rounded (2-point polyBLAMP), which also holds while `hz` changes fast. At high frequencies, it therefore does not quite reach -1 and 1: at 48 kHz, it gets to about 0.9 at 4 kHz.
+- The highest harmonics get quieter by as much as those of [`saw`](#saw), and the limits of `hz` are the same.
+
 ## `std_random`
 
 <!-- search: standard library, probability, chance, generative, stochastic -->

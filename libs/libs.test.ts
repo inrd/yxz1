@@ -706,7 +706,7 @@ describe('osc', () => {
   const toDb = (gain: number) => 20 * Math.log10(gain)
 
   // The waves repeat every 4800 samples, so that each harmonic and each alias is at a multiple of 10 Hz.
-  test.each(['osc.saw(HZ)', 'osc.saw(-HZ)', 'osc.pulse(HZ)', 'osc.pulse(-HZ, { width: 0.2 })'])('%s has little aliasing', (call) => {
+  test.each(['osc.saw(HZ)', 'osc.saw(-HZ)', 'osc.pulse(HZ)', 'osc.pulse(-HZ, { width: 0.2 })', 'osc.triangle(HZ, { rise: 0 })'])('%s has little aliasing', (call) => {
     for (const hz of [1070, 2090, 4190]) {
       const values = play(`out[0] = ${call.replace('HZ', String(hz))};`, 9600).subarray(4800)
       const [fundamental] = measureLevels(values, [hz / 10])
@@ -780,8 +780,111 @@ describe('osc', () => {
     }
   })
 
-  test('saw and pulse do not get higher than half the sample rate', () => {
-    for (const call of ['saw', 'pulse']) {
+  test('triangle goes up from 0 first, and only changes the samples next to a corner', () => {
+    // The first sample is that of a wave that stood still before. The corners are in the middle between two samples.
+    const expected = [0.4 / 6, 0.4, 0.8 - 1 / 60, 0.8 - 1 / 60, 0.4, 0, -0.4, 1 / 60 - 0.8, 1 / 60 - 0.8, -0.4, 0, 0.4]
+    play('out[0] = osc.triangle(4800);', 12).forEach((value, i) => expect(value).toBeCloseTo(expected[i]!, 9))
+    expect(play('out[0] = osc.triangle(440);', 1000)).toEqual(play('out[0] = osc.triangle(440, { rise: 0.5 });', 1000))
+  })
+
+  test('triangle rises for the part of the time that rise says, and goes through 0 where sine does', () => {
+    for (const rise of [0.1, 0.5, 0.8]) {
+      const values = play(`out[0] = osc.triangle(48, { rise: ${rise} });`, 2000).subarray(1000)
+      const rising = values.filter((value, i) => values[(i + 1) % 1000]! > value).length
+      // Both corners can fall between two samples.
+      expect(Math.abs(rising - 1000 * rise)).toBeLessThanOrEqual(2)
+      expect(values[0]).toBeCloseTo(0, 6)
+      expect(values[500]).toBeCloseTo(0, 6)
+      expect(Math.max(...values)).toBeGreaterThan(0.98)
+      expect(Math.min(...values)).toBeLessThan(-0.98)
+    }
+  })
+
+  test('triangle is a saw at a rise of 0 and 1, and beyond', () => {
+    const saw = play('out[0] = osc.saw(3000);', 208)
+    // The rising one is half a period, so 8 samples, apart from saw.
+    for (const [rise, sign, offset] of [[-1, -1, 0], [0, -1, 0], [1, 1, 8], [3, 1, 8]] as const) {
+      const values = play(`out[0] = osc.triangle(3000, { rise: ${rise} });`, 200)
+      for (let i = 1; i < 200; i++) expect(values[i]).toBeCloseTo(sign * saw[i + offset]!, 5)
+    }
+  })
+
+  test.each([['osc.triangle(HZ)', -77], ['osc.triangle(-HZ, { rise: 0.2 })', -75]] as const)('%s has very little aliasing', (call, limit) => {
+    // Without antialiasing, this is above -52 dB at the two higher ones.
+    for (const hz of [1070, 2090, 4190]) {
+      const values = play(`out[0] = ${call.replace('HZ', String(hz))};`, 9600).subarray(4800)
+      const [fundamental] = measureLevels(values, [hz / 10])
+      const others = Array.from({ length: 1000 }, (_, i) => i).filter((i) => i % (hz / 10) !== 0)
+      expect(toDb(Math.max(...measureLevels(values, others)) / fundamental!), `${hz} Hz`).toBeLessThan(limit)
+    }
+  })
+
+  test('triangle has the harmonics of a triangle wave, with only the highest ones quieter', () => {
+    const levels = measureLevels(play('out[0] = osc.triangle(200);', 9600).subarray(4800), [20, 100, 1020])
+    const losses = [1, 5, 51].map((harmonic, i) => toDb(levels[i]! / (8 / Math.PI ** 2 / harmonic ** 2)))
+    expect(losses[0]).toBeCloseTo(0, 2)
+    expect(losses[1]).toBeCloseTo(0, 1)
+    expect(losses[2]).toBeGreaterThan(-1.4)
+    expect(losses[2]).toBeLessThan(-1.1)
+  })
+
+  test('triangle has no DC offset at any rise', () => {
+    for (const hz of [30, 440, 5010, -11110, 23990]) {
+      for (const rise of [0, 0.001, 0.1, 0.5, 0.8, 1]) {
+        const values = play(`out[0] = osc.triangle(${hz}, { rise: ${rise} });`, 9600).subarray(4800)
+        expect(values.reduce((sum, value) => sum + value) / values.length, `${hz} Hz, ${rise}`).toBeCloseTo(0, 9)
+      }
+    }
+  })
+
+  test('triangle stands still at 0 Hz, also right at a corner', () => {
+    for (const rise of [0, 0.5, 1]) {
+      expect(follow(`osc.triangle(in[0], { rise: ${rise} })`, [0, 0, 0]).every((value) => Math.abs(value) < 1e-9)).toBe(true)
+    }
+    // It gets to the peak and stays there. What comes before and after a stop is rounded.
+    const values = follow('osc.triangle(in[0])', [12000, 0, 0, 0, 1e-30, -1e-30, 0])
+    const expected = [1 / 6, 5 / 6, 1, 1, 1, 1, 1]
+    values.forEach((value, i) => expect(value).toBeCloseTo(expected[i]!, 9))
+  })
+
+  test('triangle runs backwards if hz is negative', () => {
+    for (const rise of [0.2, 0.5]) {
+      const forwards = play(`out[0] = osc.triangle(440, { rise: ${rise} });`, 1000)
+      play(`out[0] = osc.triangle(-440, { rise: ${rise} });`, 1000).forEach((value, i) => expect(value).toBeCloseTo(-forwards[i]!, 9))
+    }
+  })
+
+  test('triangle is rounded in the same way while hz changes fast, through 0 and backwards', () => {
+    // Each sample is the average of the wave around it, up to one sample away and weighted by how close it is.
+    const frequencies = Array.from({ length: 300 }, (_, i) => Math.fround(440 + 30000 * Math.sin(i * 0.37) * Math.sin(i * 0.011)))
+    const steps = frequencies.map((hz) => Math.max(-0.5, Math.min(0.5, hz / 48000)))
+    for (const rise of [0.1, 0.5]) {
+      const waveAt = (phase: number) => {
+        const position = phase + rise / 2 - Math.floor(phase + rise / 2)
+        return position < rise ? (2 * position) / rise - 1 : 1 - (2 * (position - rise)) / (1 - rise)
+      }
+      let phase = 0
+      follow(`osc.triangle(in[0], { rise: ${rise} })`, frequencies).forEach((value, i) => {
+        let average = 0
+        for (let k = 0; k < 1000; k++) {
+          const time = (k + 0.5) / 1000
+          average += ((1 - time) * (waveAt(phase + time * steps[i]!) + waveAt(phase - time * (steps[i - 1] ?? 0)))) / 1000
+        }
+        expect(value).toBeCloseTo(average, 5)
+        phase += steps[i]!
+      })
+    }
+  })
+
+  test('triangle stays in its range when hz and rise move fast', () => {
+    const frequencies = Array.from({ length: 20000 }, (_, i) => 440 + 30000 * Math.sin(i * 0.037) * Math.sin(i * 0.0011))
+    for (const rise of ['0', '0.001', '0.5', '1', '0.5 + 0.5 * osc.sine(700)']) {
+      expect(Math.max(...follow(`osc.triangle(in[0], { rise: ${rise} })`, frequencies).map(Math.abs)), rise).toBeLessThanOrEqual(1 + 1e-9)
+    }
+  })
+
+  test('saw, pulse and triangle do not get higher than half the sample rate', () => {
+    for (const call of ['saw', 'pulse', 'triangle']) {
       expect(play(`out[0] = osc.${call}(30000);`, 100)).toEqual(play(`out[0] = osc.${call}(24000);`, 100))
       expect(play(`out[0] = osc.${call}(-1e9);`, 100)).toEqual(play(`out[0] = osc.${call}(-24000);`, 100))
     }

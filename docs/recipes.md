@@ -197,6 +197,7 @@ out[0] = clamp(triangle, -0.5, 0.5) * 0.3;
 - `phase` is the same as for the [sine](#sine).
 - `abs(phase.read() - 0.5)` is the distance to the middle of the period, which falls from 0.5 to 0 and rises again. The rest of the line turns it into a wave from -1 to 1.
 - `clamp(triangle, -0.5, 0.5)` cuts off what is above 0.5 or below -0.5. Use `triangle` itself to keep the peaks.
+- It has a little aliasing at high frequencies. [`triangle`](libs.md#triangle) of the standard libs has much less.
 
 ### Square and saw
 
