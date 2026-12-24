@@ -38,6 +38,32 @@ export fn swing(time, amount) {
   return pair + (offset >= middle ? 1 + (offset - middle) / (1 - amount) : offset / middle);
 }
 
+// Turns a time into one in which each step of a list of lengths takes a whole number.
+// Steps with a length of 0 or below are skipped.
+export fn stretch(time, lengths) {
+  let total = 0;
+  for (const length of lengths) total += max(length, 0);
+  if (total == 0) return 0;
+  const round = floor(time / total);
+  const offset = time - round * total;
+  let start = 0;
+  let place = 0;
+  for (let i = 0; i < lengths.length; i++) {
+    const length = max(lengths[i], 0);
+    // The last one that has begun counts. Rounding errors must not take it beyond its end.
+    if (length > 0 && offset >= start) place = i + min((offset - start) / length, 1);
+    start += length;
+  }
+  return round * lengths.length + place;
+}
+
+// A position that goes back and forth, without the ends being played twice.
+export fn bounce(step, length) {
+  const last = floor(length) - 1;
+  if (last <= 0) return 0;
+  return last - abs(wrap(floor(step), 0, 2 * last) - last);
+}
+
 // Keeps the value that x had at the last trigger.
 export fn hold(x, trig) {
   const last = createZbuf();

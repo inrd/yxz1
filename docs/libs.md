@@ -469,8 +469,9 @@ out[0] = sine(noteToHz(note)) * 0.2;
 
 Triggers for sequences, and what follows from them. A [trigger](language.md#triggers) is 1 for a single sample, and 0 otherwise. It can restart a [timer](reference.md#createtimer), or be the condition of an [`if`](reference.md#if).
 
-- [`stepTrig`](#steptrig) and [`gateTrig`](#gatetrig) give triggers. [`euclid`](#euclid) and [`trigProbability`](#trigprobability) decide which of them count, and [`swing`](#swing) when they come.
+- [`stepTrig`](#steptrig) and [`gateTrig`](#gatetrig) give triggers. [`euclid`](#euclid) and [`trigProbability`](#trigprobability) decide which of them count, and [`swing`](#swing) and [`stretch`](#stretch) when they come.
 - [`hold`](#hold) and [`advance`](#advance) give a value that only changes with a trigger, such as the pitch of a note.
+- Another time gives another sequence: `time + 1` starts one step further, `time * 2` is twice as fast, and [`bounce`](#bounce) goes back and forth. `-time` runs backwards.
 - Triggers are conditions, so they need no functions to [combine](language.md#combining-conditions) them: `a || b` merges two, and `a && !mute` leaves some out.
 - For a timer, triggers on neighboring samples count as one, because the condition does not stop holding in between.
 - Call these functions outside of an `if`, and use the result in it. In a branch that does not run, their [memory stands still](language.md#memory-and-branches), so they miss what happens in the meantime.
@@ -601,6 +602,59 @@ out[0] = sine(1200) * (timer.read() < msToSamples(20)) * 0.2;
 - The first step of a pair stays where it is, so it is still in time with everything else.
 - The time inside of a step gets slower or faster to match, so [rolls](#steptrig) fill the longer and the shorter steps evenly.
 - To swing the eighth notes of a pattern in sixteenths, count in eighths inside: `swing(beats * 2, 0.2) * 2`.
+
+### `stretch`
+
+<!-- search: durations, note lengths, long, short, uneven, irregular, rhythm, dotted, warp, sections -->
+
+`stretch(time, lengths)`
+
+Gives each step a length of its own.
+
+```c
+// A long note, a short one and one in between.
+const { stepTrig, stretch } = useLib('std_seq');
+const { sine } = useLib('std_osc');
+const lengths = [3, 1, 2];
+const time = stretch(beats * 4, lengths);
+const timer = createTimer();
+timer.restart(stepTrig(time));
+const note = [57, 64, 60][time];
+const isOn = timer.read() < beatsToSamples(lengths[time] / 4) * 0.8;
+out[0] = sine(noteToHz(note)) * smooth(isOn, msToSamples(5)) * 0.2;
+```
+
+- It gives a time in steps again, in which each item of `lengths` takes a whole number, however long it is. So [`stepTrig`](#steptrig) gives a trigger at the start of each, a [list](language.md#picking-by-number) or a table reads its own value for each, and `fract(time)` runs from 0 to 1 within each.
+- The lengths are in steps of the time that goes in. With `beats * 4`, a 3 is three sixteenth notes. Fractions work too. `lengths[time]` is the length of the current step, which lets a note last as long as that.
+- After the last length, it starts over with the first one, while the time goes on counting. A list with as many items as there are lengths stays together with them, and one with another number shifts against them.
+- A step with a length of 0 or below is skipped, along with its values. If all of them are, the time stays at 0.
+- It follows from the time alone, so it is right wherever playback starts. The lengths can change, but as the past counts with the new ones too, the sequence may jump to another place.
+- To swing it, swing what goes in: `stretch(swing(beats * 4, 0.2), lengths)`.
+
+### `bounce`
+
+<!-- search: ping-pong, back and forth, up and down, pendulum, triangle, mirror, palindrome, reverse, arpeggio, position, index -->
+
+`bounce(step, length)`
+
+A position that goes back and forth.
+
+```c
+// Up and down through four notes.
+const { bounce, stepTrig } = useLib('std_seq');
+const { sine } = useLib('std_osc');
+const time = beats * 4;
+const notes = [57, 60, 64, 67];
+const timer = createTimer();
+timer.restart(stepTrig(time));
+const note = notes[bounce(time, notes.length)];
+out[0] = sine(noteToHz(note)) * exp(-timer.read() / msToSamples(80)) * 0.2;
+```
+
+- The ends are not played twice: a length of 4 gives 0, 1, 2, 3, 2, 1, and then starts over with 0. So it repeats after `2 * length - 2` steps.
+- It gives whole positions, for a [list](language.md#lists) or a [table](language.md#tables). Fractions are rounded down.
+- With a length of 1 or below, it is always 0.
+- It follows from the step alone, so it is right wherever playback starts.
 
 ### `hold`
 

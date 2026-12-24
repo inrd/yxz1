@@ -643,6 +643,56 @@ describe('seq', () => {
     expect(trigger('stepTrig(seq.swing(in[0], 0.25))', countSteps(4, 16))).toEqual([1, 21, 33, 53])
   })
 
+  /** The time that stretch gives for others. */
+  const stretch = (lengths: string, times: number[]) => [...run(`${lib} out[0] = seq.stretch(in[0], ${lengths});`, new Float32Array(times))]
+
+  test('stretch gives each length a whole number, and goes on counting after the last one', () => {
+    expect(stretch('[4, 1, 2]', [0, 1, 2, 3, 4, 4.5, 5, 6, 7, 9, 11])).toEqual([0, 0.25, 0.5, 0.75, 1, 1.5, 2, 2.5, 3, 3.5, 4])
+    expect(stretch('[4, 1, 2]', [-7, -5, -3, -2, -1])).toEqual([-3, -2.5, -2, -1, -0.5])
+    const times = countSteps(6, 16)
+    expect(stretch('[1, 1, 1, 1]', times)).toEqual(times)
+  })
+
+  test('stretch skips a length of 0 or below, and stays at 0 if there is no other', () => {
+    expect(stretch('[2, 0, 1]', [0, 1, 2, 2.5, 3, 4])).toEqual([0, 0.5, 2, 2.5, 3, 3.5])
+    expect(stretch('[2, -3, 1]', [0, 1, 2, 2.5, 3, 4])).toEqual([0, 0.5, 2, 2.5, 3, 3.5])
+    expect(stretch('[0, 1, 1]', [0, 0.5, 1, 1.5, 2])).toEqual([1, 1.5, 2, 2.5, 4])
+    expect(stretch('[0, 0]', [0, 1, 2.5])).toEqual([0, 0, 0])
+  })
+
+  test('stretch gives one trigger for each length, and none for one that is skipped', () => {
+    const times = countSteps(12, 16)
+    expect(trigger('stepTrig(seq.stretch(in[0], [3, 1, 2]))', times)).toEqual([1, 49, 65, 97, 145, 161])
+    expect(trigger('stepTrig(seq.stretch(in[0], [3, 0, 1, 2]))', times)).toEqual([1, 49, 65, 97, 145, 161])
+    expect(trigger('stepTrig(seq.stretch(in[0], [0, 3, 1, 2, 0]))', times)).toEqual([1, 49, 65, 97, 145, 161])
+  })
+
+  test('stretch never goes back while the time goes on, also with lengths that are rounded', () => {
+    const times = countSteps(200, 40)
+    const stretched = stretch('[0.1, 0.7, 1 / 3]', times)
+    expect(stretched.slice(1).every((time, i) => time >= stretched[i]!)).toBe(true)
+    // 176 whole rounds of 17 / 15, and all three steps of the next one have begun.
+    expect(trigger('stepTrig(seq.stretch(in[0], [0.1, 0.7, 1 / 3]))', times)).toHaveLength(3 * 176 + 2)
+  })
+
+  test('stretch takes lengths that change', () => {
+    // 1 and 2 at first, and then 2 and 2.
+    expect(stretch('[in[0] < 4 ? 1 : 2, 2]', [0, 1, 2, 3, 4, 5, 6])).toEqual([0, 1, 1.5, 2, 2, 2.5, 3])
+  })
+
+  test.each([
+    ['4', [0, 1, 2, 3, 2, 1]],
+    ['4.9', [0, 1, 2, 3, 2, 1]],
+    ['3', [0, 1, 2, 1]],
+    ['2', [0, 1]],
+    ['1', [0]],
+    ['0', [0]],
+  ])('bounce(step, %s) goes back and forth', (length, expected) => {
+    // Two rounds, and one before 0.
+    const steps = readSteps(`out[0] = seq.bounce(in[0], ${length});`, 3 * expected.length, -expected.length)
+    expect(steps).toEqual([...expected, ...expected, ...expected])
+  })
+
   test('hold keeps the value of the last trigger', () => {
     const counter = 'const count = createZbuf(1); count.write(count.read() + 1);'
     const values = run(`${lib} ${counter} out[0] = seq.hold(count.read(), in[0]);`, new Float32Array([0, 0, 1, 0, 0, 1, 1, 0]))
