@@ -19,7 +19,7 @@ import {
 } from './curve-places'
 import { bendSegment, movePoint } from './curve-points'
 import { fineFactor } from './knob'
-import { getShortName } from './param-groups'
+import { getShortLabels, getShortName } from './param-groups'
 import { parseEntry, turnTo } from './param-values'
 
 export interface CurvePlotOptions {
@@ -28,6 +28,12 @@ export interface CurvePlotOptions {
   selected: number
   onChange: (points: readonly CurvePoint[]) => void
   onSelect: (index: number) => void
+}
+
+export interface CurvePlot {
+  control: HTMLElement
+  /** Shows the marks at their positions, in the order of the param. To be called at first and whenever one changes. */
+  showMarks: (positions: readonly number[]) => void
 }
 
 /** What is dragged: a point, or with `isBend` the segment that leads to it. */
@@ -51,9 +57,9 @@ const clearDistance = 3
  * Creates a plot of a curve, whose points are dragged with the mouse, and fields for the numbers of the selected
  * one. A press on a free place adds a point, a double click removes one, and with Alt held, a drag bends a segment.
  * Tab stops at the selected point, and the left and right arrow keys lead from point to point. `onChange` gets all
- * of the points.
+ * of the points. The marks are lines with a short label, which cannot be dragged.
  */
-export function createCurvePlot(param: CurveParam, options: CurvePlotOptions): HTMLElement {
+export function createCurvePlot(param: CurveParam, options: CurvePlotOptions): CurvePlot {
   const { id, name } = param
   const heightRange = getHeightRange(param)
   let { points } = options
@@ -79,6 +85,22 @@ export function createCurvePlot(param: CurveParam, options: CurvePlotOptions): H
     return path
   }) as [SVGElement, SVGElement, SVGElement]
   area.append(picture)
+  const markNames = param.marks ?? []
+  const markLabels = getShortLabels(markNames)
+  const marks = markNames.map((name, i) => {
+    const mark = document.createElement('div')
+    mark.className = 'mark'
+    // The control of the param tells its value already.
+    mark.ariaHidden = 'true'
+    // Each label on a line of its own, so that those of marks close to each other can be read.
+    mark.style.setProperty('--line', String(i))
+    const label = document.createElement('b')
+    label.textContent = markLabels[i]!
+    label.title = getShortName(name)
+    mark.append(label)
+    return mark
+  })
+  area.append(...marks)
   const plot = document.createElement('div')
   plot.className = 'curve-plot'
   plot.append(area)
@@ -319,8 +341,17 @@ export function createCurvePlot(param: CurveParam, options: CurvePlotOptions): H
     pressed = []
   })
 
+  function showMarks(positions: readonly number[]): void {
+    for (const [i, mark] of marks.entries()) {
+      const x = positions[i]!
+      mark.style.setProperty('--x', String(x))
+      // The label stands where there is more room.
+      mark.classList.toggle('late', x > 0.5)
+    }
+  }
+
   draw()
-  return control
+  return { control, showMarks }
 }
 
 function createPart(name: 'svg' | 'path'): SVGElement {

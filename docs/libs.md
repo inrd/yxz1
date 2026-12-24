@@ -117,7 +117,7 @@ out[0] = sine(330) * shape.read(position) * 0.3;
 - The loop makes a jump as well, unless the curve has the same height at both ends. A round takes exactly `(loopEnd - loopStart) * length` samples, also if that is a fraction, so it stays in time.
 - `length` can change at any time. The position then goes on from the same place, faster or slower. With 0 or below, it jumps to `loopEnd`, and to 1 once the gate closes.
 - The loop can change as well. If `loopEnd` moves back past the position, that jumps into the loop. If it moves further on, the position goes there at its normal speed.
-- Both ends are limited to the range from 0 to 1, and a `loopStart` beyond `loopEnd` counts as the same. They are positions, not points, so they stay where they are when you move a point [on the page](app.md#curves).
+- Both ends are limited to the range from 0 to 1, and a `loopStart` beyond `loopEnd` counts as the same. They are positions, not points, so they stay where they are when you move a point [on the page](app.md#curves). If they are params, the option `marks` of [`createParamCurve`](reference.md#createparamcurve) shows them there.
 
 ## `std_filters`
 

@@ -8,6 +8,7 @@ import { listAmounts, moveByKey, parseEntry, setAmounts, turnTo, type CurveValue
 import { createSliderRow } from './slider-row'
 
 export interface ParamControlOptions {
+  /** Has to have each new value once `onChange` returns. */
   values: ParamValuesByName
   /** Shown if there are no params. */
   emptyNote: string
@@ -20,6 +21,11 @@ export interface ParamControlOptions {
   onToggle: (path: string, isOpen: boolean) => void
   /** The selected point of each curve, by the name of the param. Kept up to date here. */
   selectedPoints: Map<string, number>
+}
+
+interface InnerOptions extends ParamControlOptions {
+  /** Called after each value that the user sets. */
+  followers: Array<() => void>
 }
 
 /**
@@ -35,25 +41,38 @@ export function showParamControls(container: HTMLElement, list: ParamList, optio
     container.replaceChildren(note)
     return
   }
-  container.replaceChildren(...createControls(list, options))
+  /** What shows the values of other params, and has to follow them. */
+  const followers: Array<() => void> = []
+  const onChange: ParamControlOptions['onChange'] = (param, value) => {
+    options.onChange(param, value)
+    for (const follow of followers) follow()
+  }
+  container.replaceChildren(...createControls(list, { ...options, onChange, followers }))
 }
 
-function createControls({ params, groups }: ParamList, options: ParamControlOptions): HTMLElement[] {
+function createControls({ params, groups }: ParamList, options: InnerOptions): HTMLElement[] {
   return [...params.map((param) => createParamControl(param, options)), ...groups.map((group) => createGroup(group, options))]
 }
 
-function createParamControl(param: ParamInfo, { values, onChange, onButton, selectedPoints }: ParamControlOptions): HTMLElement {
+function createParamControl(param: ParamInfo, { values, onChange, onButton, selectedPoints, followers }: InnerOptions): HTMLElement {
   if (param.isButton) return createButton(param, (isHeld) => onButton(param, isHeld))
   const value = values.get(param.name)!
   if (param.rows) return createMatrixGrid(param, listAmounts(param, value), (amounts) => onChange(param, setAmounts(param, value, amounts)))
   if (param.points) {
-    return createCurvePlot(param, {
+    const { control, showMarks } = createCurvePlot(param, {
       points: value as CurveValue,
       // The first one that can have a bend.
       selected: selectedPoints.get(param.name) ?? 1,
       onChange: (points) => onChange(param, points),
       onSelect: (index) => selectedPoints.set(param.name, index),
     })
+    const { marks } = param
+    if (marks) {
+      const follow = () => showMarks(marks.map((name) => Number(values.get(name))))
+      followers.push(follow)
+      follow()
+    }
+    return control
   }
   if (param.items) return createSliderRow(param, value as readonly number[], (values) => onChange(param, values))
   return param.choices
@@ -62,7 +81,7 @@ function createParamControl(param: ParamInfo, { values, onChange, onButton, sele
 }
 
 /** The params of an instance and the groups of those that it uses, below a title that opens and closes them. */
-function createGroup({ instance: { path, machine }, ...list }: ParamGroup, options: ParamControlOptions): HTMLElement {
+function createGroup({ instance: { path, machine }, ...list }: ParamGroup, options: InnerOptions): HTMLElement {
   const content = document.createElement('div')
   content.id = `param-group-${path}`
   content.className = 'param-grid'

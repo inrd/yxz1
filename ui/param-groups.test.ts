@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { compileCode, standardSources } from './code-sources'
-import { getShortName, groupParams, type ParamList } from './param-groups'
+import { getShortLabels, getShortName, groupParams, type ParamList } from './param-groups'
 
 const machines = new Map([
   ['Kick', 'const decay = createParam(0, 1, 0.5); const steps = createParamTable(2, 0, 1, 0); const hit = createButton(); out[0] = decay + steps.read(0) + hit;'],
@@ -38,4 +38,23 @@ test('machines in machines have groups in the group, and none without params', (
 
 test('the short name is the one in the machine', () => {
   expect(['level', 'drums.kick.decay'].map(getShortName)).toEqual(['level', 'decay'])
+})
+
+test.each([
+  [['loopStart', 'loopEnd'], ['S', 'E']],
+  [['startLoop', 'endLoop'], ['S', 'E']],
+  [['v.LOOP_START', 'v.loopEnd'], ['S', 'E']],
+  [['start', 'end', 'hold'], ['S', 'E', 'H']],
+  // Which word matters is not clear.
+  [['loopStart', 'hold'], ['loopStart', 'H']],
+  [['v.holdPosition'], ['holdPosition']],
+  [['hold'], ['hold']],
+  // The same letter.
+  [['loopStart', 'loopStop', 'loopEnd'], ['loopStart', 'loopStop', 'E']],
+  [['start1', 'start2'], ['start1', 'start2']],
+  [['a', 'a'], ['a', 'a']],
+  [['_', 'b'], ['_', 'B']],
+  [[], []],
+])('the short labels for %j are %j', (names, labels) => {
+  expect(getShortLabels(names)).toEqual(labels)
 })

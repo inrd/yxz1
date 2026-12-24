@@ -1385,6 +1385,16 @@ The curve does not know what it is for. The position decides that:
 - `shape.read(abs(in[0]))` distorts the input.
 - `shape.read(fract(beats / 16))` moves something over 16 [beats](#beats).
 
+If params hold positions in the curve, such as the two ends of a loop, the [option](#options) `marks` shows them as lines on it. This only changes what the page shows:
+
+```c
+const { curvePosition } = useLib('std_env');
+const loopStart = createParam(0, 1, 0.25);
+const loopEnd = createParam(0, 1, 0.75);
+const shape = createParamCurve(0, 1, [[0, 0], [0.25, 1], [0.5, 0.3], [0.75, 1], [1, 0]], { marks: [loopStart, loopEnd] });
+out[0] = in[0] * shape.read(curvePosition(fract(beats / 4) < 0.7, { length: beatsToSamples(1), loopStart, loopEnd }));
+```
+
 Like the values of [params](#params), the points are saved with the patch, and the patch can only read the curve. The [drawn note](recipes.md#drawn-note) recipe has one for the level and one for the pitch, and the [held drawn note](recipes.md#held-drawn-note) repeats a part of its curves.
 
 ## Functions as values

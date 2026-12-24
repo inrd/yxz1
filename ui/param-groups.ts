@@ -31,3 +31,20 @@ function groupBelow(prefix: string, params: readonly ParamInfo[], instances: rea
 export function getShortName(name: string): string {
   return name.slice(name.lastIndexOf('.') + 1)
 }
+
+/**
+ * Short labels for params that are shown together where there is little room. Without the words that all of them
+ * have in common, "loopStart" and "loopEnd" are "S" and "E", as are "startLoop" and "endLoop". A name stays whole if
+ * that does not leave a single word, as for a param on its own, or if another one would have the same letter.
+ */
+export function getShortLabels(names: readonly string[]): string[] {
+  const words = names.map((name) => getShortName(name).split(/_+|(?<=[a-z0-9])(?=[A-Z])/).filter((word) => word !== '').map((word) => word.toUpperCase()))
+  const letters = words.map((own) => {
+    const left = own.filter((word) => !words.every((others) => others.includes(word)))
+    return left.length === 1 ? left[0]!.charAt(0) : null
+  })
+  return names.map((name, i) => {
+    const letter = letters[i] ?? null
+    return letter === null || letters.indexOf(letter) !== letters.lastIndexOf(letter) ? getShortName(name) : letter
+  })
+}

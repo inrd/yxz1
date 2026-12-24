@@ -1293,6 +1293,49 @@ input[type='checkbox'] {
   stroke: #ffbe3d;
 }
 
+/* A position that a param has, over the whole height, with a short label next to its top. */
+.curve-plot .mark {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--x) * 100%);
+  padding: calc(var(--line) * 13px) 3px 0;
+  color: #7fd0e8;
+  font-size: 11px;
+  line-height: 13px;
+  white-space: nowrap;
+  border-left: 1px dashed;
+  translate: -0.5px;
+  pointer-events: none;
+}
+
+/* Several marks are told apart by their colors too. The fifth one starts over. */
+.curve-plot .mark:nth-of-type(4n + 2) {
+  color: #ff9fc8;
+}
+
+.curve-plot .mark:nth-of-type(4n + 3) {
+  color: #a5e08a;
+}
+
+.curve-plot .mark:nth-of-type(4n + 4) {
+  color: #c9b3ff;
+}
+
+/* For the name on hover. A press still goes to the plot, which is around it. */
+.curve-plot .mark b {
+  pointer-events: auto;
+}
+
+/* With the label on the left of the line. */
+.curve-plot .late {
+  right: calc((1 - var(--x)) * 100%);
+  left: auto;
+  border-right: 1px dashed;
+  border-left: none;
+  translate: 0.5px;
+}
+
 .curve-plot span {
   position: absolute;
   left: calc(var(--x) * 100%);
