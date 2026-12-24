@@ -893,6 +893,96 @@ out[0] = sine(noteToHz(note)) * env * 0.3;
 - [`hold`](libs.md#hold) keeps the pitch while a note rings out over a rest.
 - With two lengths, such as 16 for the melody and 12 for the rhythm, the loops shift against each other. A chance for each lets you keep the rhythm while the notes change.
 
+### Drifting chords
+
+<!-- search: ambient, drone, chord progression, harmony, Markov chain, matrix, weights, grid, organ, noise, distortion, reverb, generative, slow, texture -->
+
+A worn organ in a cloud of noise and distortion, whose chords lead to each other by chance:
+
+```c
+const { markov, randomTrig } = useLib('std_random');
+const { stepTrig } = useLib('std_seq');
+const { sine } = useLib('std_osc');
+const { hpf1, lpf1, svf } = useLib('std_filters');
+
+// Each row is a chord, with the weights of those that can follow.
+const names = ['Dm', 'Bb', 'F', 'Gm', 'Am'];
+const next = createParamMatrix(names, names, 0, 1, [
+  [0, 0.8, 0.3, 0.3, 0],
+  [0.2, 0, 0.8, 0.3, 0],
+  [0.2, 0, 0, 0.5, 0.6],
+  [0.6, 0.4, 0, 0, 0.3],
+  [0.8, 0.5, 0, 0, 0],
+]);
+const beatsPerChord = createParam(1, 32, 12, { step: 1 });
+const brightness = createParam(200, 8000, 2400, { mid: 1500 });
+const flicker = createParam(0, 1, 0.6);
+const dust = createParam(0, 1, 0.5);
+const decay = createParam(1, 30, 12, { mid: 8 });
+const grit = createParam(2, 20, 9, { mid: 6 });
+
+// The bass and three notes that move as little as possible.
+const chords = [
+  [38, 57, 60, 65],
+  [34, 57, 62, 65],
+  [29, 57, 60, 67],
+  [31, 58, 62, 65],
+  [33, 55, 60, 64],
+];
+const trig = stepTrig(beats / beatsPerChord);
+const chord = chords[markov(makeList(next), randomTrig(trig), trig)];
+
+// A worn organ: every note slides to the next chord, swells and flickers by itself.
+fn tone(hz) => tanh(3 * sine(hz) + 1.5 * sine(hz * 2.003) + 0.5);
+const pulse = stepTrig(beats * 2);
+let left = 0;
+let right = 0;
+for (let i = 0; i < chord.length; i++) {
+  const hz = smooth(noteToHz(chord[i]), secToSamples(1.5));
+  const swell = 0.55 + 0.45 * sine(0.031 + 0.013 * i);
+  const level = swell * (1 - flicker * smooth(randomTrig(pulse), msToSamples(60)));
+  left += tone(hz * 0.997) * level;
+  right += tone(hz * 1.003) * level;
+}
+
+// Noise that is tuned to the highest note, and comes in waves.
+const air = smooth(noteToHz(chord[3] + 12), secToSamples(3));
+const wave = pow(0.5 + 0.5 * sine(0.043), 2) * dust;
+const cutoff = brightness * pow(2, sine(0.05));
+fn color(x) => svf(x, cutoff, { resonance: 0.3 }).low * 0.12 + svf(noise(), air, { resonance: 0.9 }).band * wave * 0.25;
+const dry = [color(left), color(right)];
+
+// A long reverb, whose delays drift a little, so that the pitch blurs.
+const lines = createDelays([2039, 2713, 3331, 4127, 5059, 6011, 7019, 8209]);
+const drift = 12 * sine(0.13) - 13;
+let sum = 0;
+for (const line of lines) sum += line.read(line.length + drift);
+
+let wetLeft = 0;
+let wetRight = 0;
+for (let i = 0; i < lines.length; i++) {
+  const side = wrap(i, 0, 2);
+  const own = lines[i].read(lines[i].length + drift);
+  if (side == 0) wetLeft += own;
+  else wetRight += own;
+  const gain = dbToGain(-60 * lines[i].length / secToSamples(decay));
+  lines[i].write(dry[side] * 0.4 * sqrt(1 - gain * gain) + lpf1(own - sum * 2 / lines.length, 7000) * gain);
+}
+
+// The distortion comes last, so it grinds the whole cloud together.
+fn grind(x) => hpf1(tanh(x * grit), 40) * 0.3;
+out[0] = grind(dry[0] * 0.4 + wetLeft);
+out[1] = grind(dry[1] * 0.4 + wetRight);
+```
+
+- The chords are the states of a [Markov chain](libs.md#markov). The row of the [grid](app.md#matrices) is the chord that plays, and its cells are the weights of those that can follow. Raise one cell and lower the others in its row to force a move, or fill the diagonal to let chords stay for longer.
+- A new chord comes every `beatsPerChord` [beats](language.md#beats). While Play is off, the last one goes on forever.
+- To add a chord, add its name, a row and a column of weights, and a list with its four notes. The notes slide from one chord to the next, so keep them close to each other. For a clearer change, shorten the 1.5 seconds.
+- Each note has a slow [`sine`](libs.md#sine) for its swell and a random level on every half beat, which [`smooth`](reference.md#smooth) rounds off. `flicker` is how deep these levels go, from a steady drone at 0 to loose fragments at 1.
+- `dust` is the noise. It goes through a resonant [`svf`](libs.md#svf) an octave above the highest note, so it follows the harmony like a breath.
+- The [reverb](#reverb) has longer delays, which all drift a little. This bends the pitch of what is already in them, and blurs the chords into each other. `decay` is its time in seconds.
+- The distortion comes after the reverb. The tails of several chords therefore go through [`tanh`](reference.md#tanh) together, which adds the deep rumble between them. `grit` is how hard they push into it, and also makes everything louder.
+
 ### Arpeggio
 
 <!-- search: melody, chords, chord progression, synth, sequencer, generative, test source, machine, echo, dotted, tempo, delay, polyblep, FM -->
