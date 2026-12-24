@@ -1398,6 +1398,7 @@ out[0] = in[0] * env;
 - While the gate is open, the envelope stays at `sustain` after the last segment, however long that takes.
 - The condition compares the timers instead of using `gate`, because they restart one sample after the gate changes. For that one sample, `gate` would choose a timer that still has its old time.
 - `held` is only written while the gate is open. After that it keeps the last level, so the fade starts there, even if the gate closes before `sustain` is reached. It starts at 0, so nothing is heard if the gate is closed at first.
+- If the gate opens again during the fade, this envelope jumps down to 0. [`adsr`](libs.md#adsr) makes the whole envelope in a single call, and goes on from the current level instead.
 
 ### Held note
 
@@ -1407,24 +1408,22 @@ Plays a note for as long as a [button](language.md#buttons) is held:
 
 ```c
 // Fades in while the button is held, and out once it is released.
+const { ar } = useLib('std_env');
 const play = createButton();
 const note = createParam(36, 84, 57, { step: 1 });
 const attackMs = createParam(1, 1000, 20, { mid: 100 });
-const releaseMs = createParam(1, 4000, 300, { mid: 300 });
+const releaseMs = createParam(1, 4000, 800, { mid: 300 });
 
-const last = createZbuf();
-const ms = play ? attackMs : releaseMs;
-const env = lerp(play, last.read(), exp(-1 / msToSamples(ms)));
-last.write(env);
+const env = ar(play, { attack: msToSamples(attackMs), release: msToSamples(releaseMs) });
 
 const phase = createZbuf();
 phase.write(fract(phase.read() + hzToPhase(noteToHz(note))));
 out[0] = sin(2 * pi * phase.read()) * env * 0.3;
 ```
 
-- `play` is 1 or 0, and the envelope moves towards it, by the same part of the remaining way on every sample. After `attackMs` or `releaseMs`, about a third of the way is left.
+- `play` is 1 while the button is held, and 0 otherwise, so it can be the gate of an envelope. [`ar`](libs.md#ar) rises while it is open, stays at the full level, and falls once it closes.
 - The envelope always goes on from where it is. A press during the release therefore makes no click.
-- For a level that falls to `sustain` after the attack, use the button as the `gate` of the [envelope above](#sustain-and-release).
+- For a level that falls after the attack while the button is still held, use [`adsr`](libs.md#adsr).
 
 ### Retriggering without a click
 
@@ -1453,4 +1452,4 @@ fn envelope(trigger, attackMs, decayMs) {
 out[0] = in[0] * envelope(stepTrig(beats * 2), 20, 800);
 ```
 
-`last` holds the envelope of the previous sample. Right after a trigger, `from` takes that level, and `start` keeps it until the next trigger. The lib function [`ad`](libs.md#ad) starts from the current level as well.
+`last` holds the envelope of the previous sample. Right after a trigger, `from` takes that level, and `start` keeps it until the next trigger. The envelopes of the lib [`std_env`](libs.md#std_env) start from the current level as well.
