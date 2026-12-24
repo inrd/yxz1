@@ -676,6 +676,116 @@ describe('osc', () => {
     const wave = 'const wave = createParamTable(4, -1, 1, [0, 1, 0, -1]);'
     expect([...play(`${wave} out[0] = osc.table(wave, 6000);`, 8)]).toEqual([0, 0.5, 1, 0.5, 0, -0.5, -1, -0.5])
   })
+
+  test('saw rises from -1 to 1 with the phase of phasor, and only changes the samples next to a jump', () => {
+    const values = play('out[0] = osc.saw(4800);', 20)
+    values.forEach((value, i) => expect(value).toBeCloseTo(i === 10 ? 0 : (i % 10) / 5 - 1, 9))
+  })
+
+  test('pulse is high first, for the part of the time that width says', () => {
+    const values = play('out[0] = osc.pulse(4800, { width: 0.35 });', 10)
+    // The edge is in the middle between two samples, so both are rounded, by 0.25.
+    const expected = [1.3, 1.3, 1.3, 1.05, -0.45, -0.7, -0.7, -0.7, -0.7, -0.7]
+    values.forEach((value, i) => expect(value).toBeCloseTo(expected[i]!, 9))
+    expect(play('out[0] = osc.pulse(440);', 1000)).toEqual(play('out[0] = osc.pulse(440, { width: 0.5 });', 1000))
+  })
+
+  /** The levels of whole numbers of periods within a second of the values, which has to be periodic. */
+  function measureLevels(values: Float64Array, periods: readonly number[]): number[] {
+    return periods.map((count) => {
+      let re = 0
+      let im = 0
+      values.forEach((value, i) => {
+        const angle = (2 * Math.PI * ((count * i) % values.length)) / values.length
+        re += value * Math.cos(angle)
+        im += value * Math.sin(angle)
+      })
+      return (2 * Math.hypot(re, im)) / values.length
+    })
+  }
+  const toDb = (gain: number) => 20 * Math.log10(gain)
+
+  // The waves repeat every 4800 samples, so that each harmonic and each alias is at a multiple of 10 Hz.
+  test.each(['osc.saw(HZ)', 'osc.saw(-HZ)', 'osc.pulse(HZ)', 'osc.pulse(-HZ, { width: 0.2 })'])('%s has little aliasing', (call) => {
+    for (const hz of [1070, 2090, 4190]) {
+      const values = play(`out[0] = ${call.replace('HZ', String(hz))};`, 9600).subarray(4800)
+      const [fundamental] = measureLevels(values, [hz / 10])
+      const others = Array.from({ length: 1000 }, (_, i) => i).filter((i) => i % (hz / 10) !== 0)
+      // Without antialiasing, this is above -32 dB.
+      expect(toDb(Math.max(...measureLevels(values, others)) / fundamental!), `${hz} Hz`).toBeLessThan(-46)
+    }
+  })
+
+  test('saw has the harmonics of a sawtooth wave, with only the highest ones quieter', () => {
+    const levels = measureLevels(play('out[0] = osc.saw(200);', 9600).subarray(4800), [20, 100, 1000])
+    const losses = [1, 5, 50].map((harmonic, i) => toDb(levels[i]! / (2 / Math.PI / harmonic)))
+    expect(losses[0]).toBeCloseTo(0, 2)
+    expect(losses[1]).toBeCloseTo(0, 1)
+    expect(losses[2]).toBeGreaterThan(-1.4)
+    expect(losses[2]).toBeLessThan(-1.1)
+  })
+
+  test('saw and pulse stay in their range, and have no DC offset at any width', () => {
+    for (const hz of [30, 440, 5010, -11110, 23990]) {
+      expect(Math.max(...play(`out[0] = osc.saw(${hz});`, 4800).map(Math.abs))).toBeLessThanOrEqual(1)
+      for (const width of [0.001, 0.1, 0.5, 0.8]) {
+        const values = play(`out[0] = osc.pulse(${hz}, { width: ${width} });`, 9600).subarray(4800)
+        const context = `${hz} Hz, ${width}`
+        expect(Math.max(...values), context).toBeLessThanOrEqual(2 - 2 * width + 1e-9)
+        expect(Math.min(...values), context).toBeGreaterThanOrEqual(-2 * width - 1e-9)
+        expect(values.reduce((sum, value) => sum + value) / values.length, context).toBeCloseTo(0, 9)
+      }
+    }
+  })
+
+  test('pulse is silent at a width of 0 and 1, and beyond', () => {
+    for (const width of [-1, 0, 1, 3]) {
+      expect(Math.max(...play(`out[0] = osc.pulse(440, { width: ${width} });`, 1000).map(Math.abs))).toBeLessThan(1e-9)
+    }
+  })
+
+  /** The first output of a call that gets its frequencies from the input. */
+  const follow = (call: string, frequencies: number[]) => [...run(`const osc = useLib('std_osc'); out[0] = ${call};`, new Float32Array(frequencies))]
+
+  test('saw and pulse stand still at 0 Hz, also right at the jump', () => {
+    expect(follow('osc.saw(in[0])', [0, 0, 0])).toEqual([-1, -1, -1])
+    expect(follow('osc.pulse(in[0])', [0, 0, 0])).toEqual([1, 1, 1])
+    const values = follow('osc.saw(in[0])', [12000, 12000, 0, 0, 0, 12000])
+    expect(values).toEqual([-1, -0.5, 0, 0, 0, 0])
+    for (const call of ['osc.saw(in[0])', 'osc.pulse(in[0])']) {
+      const stopped = follow(call, [12000, 12000, 12000, 12000, 0, 0, 0, 1e-30, -1e-30, 0])
+      expect(stopped.every((value) => Math.abs(value) <= 1)).toBe(true)
+    }
+  })
+
+  test('saw falls if hz is negative', () => {
+    const forwards = play('out[0] = osc.saw(440);', 1000)
+    play('out[0] = osc.saw(-440);', 1000).forEach((value, i) => {
+      // Both start at -1, which is where one of them ends and the other begins.
+      if (i > 0) expect(value).toBeCloseTo(-forwards[i]!, 9)
+    })
+  })
+
+  test('saw rounds each side of a jump with the step that crosses it, when hz changes', () => {
+    // The phase goes 0, 0.5, 0.9, 0.3, 0.31: the jump is a quarter of the third step after 0.9.
+    const values = follow('osc.saw(in[0])', [24000, 19200, 19200, 480, 480])
+    const expected = [-1, 0, 0.8 - 0.75 ** 2, -0.4 + 0.25 ** 2, -0.38]
+    values.forEach((value, i) => expect(value).toBeCloseTo(expected[i]!, 6))
+  })
+
+  test('saw stays in its range when hz moves fast, through 0 and beyond the limit', () => {
+    const frequencies = Array.from({ length: 20000 }, (_, i) => 440 + 30000 * Math.sin(i * 0.037) * Math.sin(i * 0.0011))
+    for (const call of ['osc.saw(in[0])', 'osc.pulse(in[0])']) {
+      expect(follow(call, frequencies).every((value) => Math.abs(value) <= 1 + 1e-9)).toBe(true)
+    }
+  })
+
+  test('saw and pulse do not get higher than half the sample rate', () => {
+    for (const call of ['saw', 'pulse']) {
+      expect(play(`out[0] = osc.${call}(30000);`, 100)).toEqual(play(`out[0] = osc.${call}(24000);`, 100))
+      expect(play(`out[0] = osc.${call}(-1e9);`, 100)).toEqual(play(`out[0] = osc.${call}(-24000);`, 100))
+    }
+  })
 })
 
 describe('random', () => {

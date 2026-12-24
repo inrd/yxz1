@@ -18,3 +18,42 @@ export fn table(wave, hz) {
   const position = phasor(hz) * wave.length;
   return wave.read(position);
 }
+
+// The phase of saw and pulse, with the step that led to it and the one that follows. Above half the
+// sample rate, a wave would come back as a lower one.
+fn steppedPhase(hz) {
+  const limited = clamp(hz, -samplerate / 2, samplerate / 2);
+  const steps = createZbuf();
+  const next = hzToPhase(limited);
+  steps.write(next);
+  return { phase: phasor(limited), last: steps.read(), next };
+}
+
+// How much to round a sample that is "distance" away from a jump by 2, in terms of the phase.
+// "step" goes towards the jump or away from it. If it is negative, there is none on this side.
+fn roundJump(distance, step) {
+  const rest = step > 0 ? max(1 - distance / step, 0) : 0;
+  return rest * rest;
+}
+
+// A saw with 2-point polyBLEP: it changes one sample before and one after each jump. Each has the step
+// that crosses the jump, so this is exact while hz moves, and also where it changes direction.
+fn sawAt(phase, last, next) {
+  const low = roundJump(phase, last) + roundJump(phase, -next);
+  const high = roundJump(1 - phase, next) + roundJump(1 - phase, -last);
+  return 2 * phase - 1 + low - high;
+}
+
+// A sawtooth wave from -1 to 1, antialiased.
+export fn saw(hz) {
+  const { phase, last, next } = steppedPhase(hz);
+  return sawAt(phase, last, next);
+}
+
+// A pulse wave without a DC offset, antialiased. "width" is the part of the time for which it is high.
+// The difference of two saws, so it always spans 2, and gets up to 2 if it is narrow.
+export fn pulse(hz, { width = 0.5 }) {
+  const { phase, last, next } = steppedPhase(hz);
+  const shifted = fract(phase + 1 - clamp(width, 0, 1));
+  return sawAt(shifted, last, next) - sawAt(phase, last, next);
+}

@@ -429,7 +429,7 @@ out[0] = in[0] * osc.phasor(2);
 ```
 
 - It starts at 0, and starts over before it gets to 1.
-- As a sawtooth wave it has aliasing, which is heard at high frequencies.
+- As a sawtooth wave it has aliasing, which is heard at high frequencies. For a sound, use [`saw`](#saw).
 
 ### `sine`
 
@@ -465,6 +465,48 @@ out[0] = osc.table(wave, 110) * 0.3;
 - `wave` is a [table](reference.md#createtable) of any length, or one [set by sliders](reference.md#createparamtable). It starts with the first item.
 - Between two items it gives a value on a straight line, also from the last to the first one, unless the `ends` of the table are `'clamp'`.
 - Waves with many harmonics have aliasing, which is heard at high frequencies.
+
+### `saw`
+
+<!-- search: sawtooth, oscillator, waveform, antialiasing, anti-aliased, aliasing, bandlimited, band-limited, polyblep, synth, bass, lead, strings -->
+
+`saw(hz)`
+
+A sawtooth wave from -1 to 1, with little aliasing.
+
+```c
+// Two saws, slightly out of tune with each other.
+const { saw } = useLib('std_osc');
+const frequency = createParam(20, 2000, 110, { mid: 200 });
+out[0] = (saw(frequency * 1.003) + saw(frequency / 1.003)) * 0.15;
+```
+
+- It starts at -1, and rises. If `hz` is negative, it falls.
+- Its phase is that of [`phasor`](#phasor), so it is the same as `2 * phasor(hz) - 1`, except for the samples right before and after each jump. These are rounded (2-point polyBLEP), which also holds while `hz` changes fast.
+- The rounding makes the highest harmonics a little quieter: at 48 kHz, by 1.3 dB at 10 kHz and 3 dB at 15 kHz.
+- `hz` is limited to half the [sample rate](reference.md#samplerate) in both directions.
+- At 0 Hz it stands still, which is a DC offset.
+
+### `pulse`
+
+<!-- search: square, rectangle, PWM, pulse width, duty cycle, oscillator, waveform, antialiasing, anti-aliased, aliasing, bandlimited, band-limited, polyblep, synth, bass, lead -->
+
+`pulse(hz, { width })`
+
+A square or pulse wave, with little aliasing.
+
+```c
+// A tone whose width moves slowly.
+const { pulse, sine } = useLib('std_osc');
+out[0] = pulse(110, { width: 0.5 + 0.4 * sine(0.3) }) * 0.2;
+```
+
+- `width` is the part of each period for which it is high, from 0 to 1. If it is left out, it is 0.5, which makes a square wave. It can change at any time.
+- It starts with the high part. If `hz` is negative, it runs backwards.
+- It has no DC offset at any width, so it does not always go from -1 to 1. It is high at `2 - 2 * width` and low at `-2 * width`: from -1 to 1 with 0.5, and from -0.2 to 1.8 with 0.1. Leave room for peaks of up to 2 if it can get narrow.
+- The narrower or wider it gets, the quieter it is. At 0 and 1, it is silent.
+- For a gate or an LFO that is 0 or 1, compare a phase instead, as in `phasor(2) < width`.
+- The antialiasing and the limits of `hz` are the same as for [`saw`](#saw).
 
 ## `std_random`
 

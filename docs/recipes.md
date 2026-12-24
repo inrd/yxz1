@@ -212,7 +212,7 @@ phase.write(fract(phase.read() + hzToPhase(frequency)));
 out[0] = (phase.read() < width ? 1 : -1) * 0.2;
 ```
 
-`phase` is the same as for the [sine](#sine). The wave is at 1 until `phase` reaches `width`, and at -1 for the rest of the period. `phase.read() * 2 - 1` in the place of the parentheses makes a saw, which rises from -1 to 1.
+`phase` is the same as for the [sine](#sine). The wave is at 1 until `phase` reaches `width`, and at -1 for the rest of the period. `phase.read() * 2 - 1` in the place of the parentheses makes a saw, which rises from -1 to 1. Both have aliasing at high frequencies. [`pulse`](libs.md#pulse) and [`saw`](libs.md#saw) of the standard libs have much less.
 
 ### Wavetable
 
