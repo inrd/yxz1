@@ -1145,11 +1145,12 @@ out[1] = tanh(lpf1(haze * 0.25 + (sum - wetLeft) * 1.2, 1900) * duck + beat) * 0
 
 ### Arpeggio
 
-<!-- search: melody, chords, chord progression, synth, sequencer, generative, test source, machine, echo, dotted, tempo, delay, polyblep, FM -->
+<!-- search: melody, chords, chord progression, synth, sequencer, generative, test source, machine, echo, dotted, tempo, delay, saw, pulse, FM -->
 
 Four chords, one note after the other, with an echo in time:
 
 ```c
+const { phasor, pulse, saw } = useLib('std_osc');
 const { SCALES, stepToNote } = useLib('std_scales');
 const { stepTrig } = useLib('std_seq');
 
@@ -1169,24 +1170,10 @@ const echoSteps = createParam(1, 8, 3, { step: 1 });
 const feedback = createParam(0, 0.9, 0.5);
 const echoLevel = createParam(0, 1, 0.5);
 
-fn phasor(hz) {
-  const state = createZbuf();
-  state.write(fract(state.read() + hzToPhase(hz)));
-  return state.read();
-}
-
-// Rounds the jump of a saw, which would have aliasing.
-fn saw(phase, hz) {
-  const d = hzToPhase(hz);
-  const a = min(phase / d, 1) - 1;
-  const b = max((phase - 1) / d, -1) + 1;
-  return 2 * phase - 1 + a * a - b * b;
-}
-
 fn oscillator(hz, env) {
+  if (wave == 'saw') return saw(hz);
+  if (wave == 'pulse') return pulse(hz, { width: 0.3 });
   const phase = phasor(hz);
-  if (wave == 'saw') return saw(phase, hz);
-  if (wave == 'pulse') return saw(phase, hz) - saw(fract(phase + 0.3), hz);
   return sin(2 * pi * phase + 1.5 * env * sin(4 * pi * phase));
 }
 

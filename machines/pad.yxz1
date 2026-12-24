@@ -1,6 +1,7 @@
 // Holds four chords one after the other, again and again, with notes that swell and fade.
 // Randomize picks the values of all params, so each range only has what sounds good.
 // Without an echo or a reverb, which could be mistaken for what the patch behind it does.
+const { phasor, pulse, saw } = useLib('std_osc');
 const { SCALES, stepToNote } = useLib('std_scales');
 
 // The notes
@@ -35,25 +36,13 @@ const VOICINGS = {
 };
 const LEVELS = [1, 0.8, 0.7, 0.6, 0.5];
 
-fn phasor(hz) {
-  const state = createZbuf();
-  state.write(fract(state.read() + hzToPhase(hz)));
-  return state.read();
-}
-
-// Rounds the jump of a saw, which would have aliasing.
-fn saw(phase, hz) {
-  const d = hzToPhase(hz);
-  const a = min(phase / d, 1) - 1;
-  const b = max((phase - 1) / d, -1) + 1;
-  return 2 * phase - 1 + a * a - b * b;
-}
-
 // "move" goes slowly from -1 to 1 and back.
 fn oscillator(hz, env, move) {
+  if (wave == 'saw') return saw(hz);
+  // Backwards, so that the start of the high part moves with the width and not its end. The voices would
+  // add up differently otherwise.
+  if (wave == 'pulse') return pulse(-hz, { width: 0.5 + 0.5 * motion * move });
   const phase = phasor(hz);
-  if (wave == 'saw') return saw(phase, hz);
-  if (wave == 'pulse') return saw(phase, hz) - saw(fract(phase + 0.5 + 0.5 * motion * move), hz);
   return sin(2 * pi * phase + depth * env * (1 + motion * move) * sin(2 * pi * fract(phase * ratio)));
 }
 

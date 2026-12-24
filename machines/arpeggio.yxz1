@@ -1,6 +1,7 @@
 // Plays the notes of four chords one after the other, again and again.
 // Randomize picks the values of all params, so each range only has what sounds good.
 // Without an echo or a reverb, which could be mistaken for what the patch behind it does.
+const { phasor, pulse, saw } = useLib('std_osc');
 const { SCALES, stepToNote } = useLib('std_scales');
 const { stepTrig } = useLib('std_seq');
 
@@ -28,24 +29,10 @@ const sweep = createParam(0, 10, 4);
 const resonance = createParam(0.7, 3, 1.5);
 const decayMs = createParam(150, 700, 300, { mid: 300 });
 
-fn phasor(hz) {
-  const state = createZbuf();
-  state.write(fract(state.read() + hzToPhase(hz)));
-  return state.read();
-}
-
-// Rounds the jump of a saw, which would have aliasing.
-fn saw(phase, hz) {
-  const d = hzToPhase(hz);
-  const a = min(phase / d, 1) - 1;
-  const b = max((phase - 1) / d, -1) + 1;
-  return 2 * phase - 1 + a * a - b * b;
-}
-
 fn oscillator(hz, env) {
+  if (wave == 'saw') return saw(hz);
+  if (wave == 'pulse') return pulse(hz, { width });
   const phase = phasor(hz);
-  if (wave == 'saw') return saw(phase, hz);
-  if (wave == 'pulse') return saw(phase, hz) - saw(fract(phase + width), hz);
   return sin(2 * pi * phase + depth * env * sin(2 * pi * fract(phase * ratio)));
 }
 
