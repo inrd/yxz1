@@ -467,19 +467,21 @@ out[0] = sine(noteToHz(note)) * 0.2;
 
 <!-- search: standard library, sequencer, sequencing, rhythm, composing -->
 
-Triggers for sequences. A [trigger](language.md#triggers) is 1 for a single sample, and 0 otherwise. It can restart a [timer](reference.md#createtimer), or be the condition of an [`if`](reference.md#if).
+Triggers for sequences, and what follows from them. A [trigger](language.md#triggers) is 1 for a single sample, and 0 otherwise. It can restart a [timer](reference.md#createtimer), or be the condition of an [`if`](reference.md#if).
 
+- [`stepTrig`](#steptrig) and [`gateTrig`](#gatetrig) give triggers. [`euclid`](#euclid) and [`trigProbability`](#trigprobability) decide which of them count, and [`swing`](#swing) when they come.
+- [`hold`](#hold) and [`advance`](#advance) give a value that only changes with a trigger, such as the pitch of a note.
 - Triggers are conditions, so they need no functions to [combine](language.md#combining-conditions) them: `a || b` merges two, and `a && !mute` leaves some out.
 - For a timer, triggers on neighboring samples count as one, because the condition does not stop holding in between.
 - Call these functions outside of an `if`, and use the result in it. In a branch that does not run, their [memory stands still](language.md#memory-and-branches), so they miss what happens in the meantime.
 
 ### `stepTrig`
 
-<!-- search: new step, trigger, clock, metronome, pulse, beat, bar, sixteenth, note on -->
+<!-- search: new step, trigger, clock, metronome, pulse, beat, bar, sixteenth, note on, roll, ratchet, repeat, rest, pattern -->
 
-`stepTrig(time)`
+`stepTrig(time, { count })`
 
-A trigger at the start of each step.
+A trigger at the start of each step, or several.
 
 ```c
 // A short tone on every beat, and a higher one at the start of each bar.
@@ -494,6 +496,8 @@ out[0] = sine(hz) * (beat.read() < msToSamples(30)) * 0.2;
 ```
 
 - `time` counts the steps, and a new one starts whenever it goes past a whole number. `beats * 4` gives four steps per [beat](language.md#beats), and `beats / 4` one per bar of four beats.
+- `count` is how many triggers a step has, evenly spread, which makes a roll. If it is left out, it is 1. With 0, the step is a rest. Fractions are rounded down.
+- The count can be another one for each step, so a list of counts is a whole pattern: `stepTrig(time, { count: [1, 0, 3, 2][time] })`.
 - While the time stands still, there are no triggers. If it starts from 0, the first one comes as soon as it moves.
 - A patch that starts in the middle of a step waits for the next one.
 - A time that jumps back gives no trigger, unless it lands exactly on a whole number. To repeat a pattern, pass on the time as it is, and [wrap](reference.md#wrap) only the number of the step.
@@ -520,3 +524,129 @@ out[0] = sine(noteToHz(note.read())) * 0.2;
 - A gate that is open from the start gives a trigger at once.
 - For when a gate closes, invert it: `gateTrig(!gate)`. This also gives a trigger at the start if the gate is closed then.
 - A timer needs no `gateTrig`, because its `restart` only reacts when the condition begins to hold.
+
+### `trigProbability`
+
+<!-- search: chance, random, probability, skip, coin, mute, generative -->
+
+`trigProbability(trig, chance, random)`
+
+Lets a trigger through with a given chance.
+
+```c
+// Sixteenth notes, of which about half are left out, the same ones in each bar.
+const { stepTrig, trigProbability } = useLib('std_seq');
+const { randomAt } = useLib('std_random');
+const { sine } = useLib('std_osc');
+const chance = createParam(0, 1, 0.5);
+const time = beats * 4;
+const timer = createTimer();
+timer.restart(trigProbability(stepTrig(time), chance, randomAt(wrap(time, 0, 16))));
+out[0] = sine(880) * (timer.read() < msToSamples(30)) * 0.2;
+```
+
+- `chance` goes from 0, which lets nothing through, to 1, which lets everything through.
+- `random` is a number from 0 to 1. With [`randomAt`](#randomat), a loop leaves out the same steps each time, and a higher chance only adds some. With [`randomTrig(trig)`](#randomtrig), each trigger has a new chance.
+- It takes a trigger, not a gate. For a gate, use [`gateTrig`](#gatetrig) first.
+
+### `euclid`
+
+<!-- search: euclidean rhythm, bjorklund, polyrhythm, pattern, tresillo, rotation, hits, pulses -->
+
+`euclid(step, hits, length, { shift })`
+
+Whether a step has a hit in an even rhythm.
+
+```c
+// Three hits in eight steps, and five in sixteen on another note.
+const { euclid, stepTrig } = useLib('std_seq');
+const { sine } = useLib('std_osc');
+const time = beats * 4;
+const trig = stepTrig(time);
+const low = createTimer();
+low.restart(trig && euclid(time, 3, 8));
+const high = createTimer();
+high.restart(trig && euclid(time, 5, 16, { shift: 2 }));
+const length = msToSamples(30);
+out[0] = (sine(440) * (low.read() < length) + sine(1100) * (high.read() < length)) * 0.2;
+```
+
+- The hits are spread over the steps as evenly as possible: 3 in 8 give `x..x..x.`, and 7 in 16 give `x..x.x.x..x.x.x.`. The pattern repeats after `length` steps.
+- It is a [condition](language.md#conditions) that holds for the whole step, not a trigger. Combine it with [`stepTrig`](#steptrig), as in the example.
+- `shift` moves the hits later by a number of steps, and a negative one earlier. If it is left out, it is 0, and the first step has a hit.
+- With 0 hits, no step has one, and with `length` or more, all of them have.
+- It follows from the step alone, so it is right wherever playback starts, and everything can change at any time. Fractions are rounded down.
+
+### `swing`
+
+<!-- search: shuffle, groove, triplet, feel, humanize, late, timing -->
+
+`swing(time, amount)`
+
+Moves every other step of a time later.
+
+```c
+// Sixteenth notes that swing.
+const { stepTrig, swing } = useLib('std_seq');
+const { sine } = useLib('std_osc');
+const amount = createParam(0, 0.5, 0.2);
+const time = swing(beats * 4, amount);
+const timer = createTimer();
+timer.restart(stepTrig(time));
+out[0] = sine(1200) * (timer.read() < msToSamples(20)) * 0.2;
+```
+
+- It gives a time in steps again. Use that for everything that should swing: the triggers, and the number of the step.
+- `amount` is how much later the second step of each pair comes, as a part of a step. 0 is straight, and `1 / 3` gives triplets. It has to be below 1, and one below 0 makes the step come earlier, down to -1.
+- The first step of a pair stays where it is, so it is still in time with everything else.
+- The time inside of a step gets slower or faster to match, so [rolls](#steptrig) fill the longer and the shorter steps evenly.
+- To swing the eighth notes of a pattern in sixteenths, count in eighths inside: `swing(beats * 2, 0.2) * 2`.
+
+### `hold`
+
+<!-- search: sample and hold, S&H, latch, keep, freeze, note, pitch -->
+
+`hold(x, trig)`
+
+Keeps a value from one trigger to the next.
+
+```c
+// The pitch follows a slow wave, but each note keeps the one it starts with.
+const { hold, stepTrig } = useLib('std_seq');
+const { sine } = useLib('std_osc');
+const trig = stepTrig(beats * 2);
+const timer = createTimer();
+timer.restart(trig);
+const note = hold(60 + 12 * sine(0.3), trig);
+out[0] = sine(noteToHz(note)) * exp(-timer.read() / msToSamples(150)) * 0.2;
+```
+
+- On the trigger itself, it already gives the new value. Before the first one, it is 0.
+- With a gate instead of a trigger, it follows `x` for as long as the gate is open, and keeps the last value after that.
+- For a new random number on each trigger, there is [`randomTrig`](#randomtrig).
+
+### `advance`
+
+<!-- search: counter, count, next, sequence, position, index, reset, restart, rest -->
+
+`advance(length, trig, { reset })`
+
+A position that moves on with each trigger.
+
+```c
+// Every note of the list is heard, although the rhythm has rests.
+const { advance, stepTrig } = useLib('std_seq');
+const { sine } = useLib('std_osc');
+const time = beats * 4;
+const trig = stepTrig(time) && [1, 0, 0, 1, 0, 1, 1, 0][time];
+const notes = [57, 60, 64, 67, 69];
+const timer = createTimer();
+timer.restart(trig);
+const position = advance(notes.length, trig, { reset: stepTrig(beats / 16) });
+out[0] = sine(noteToHz(notes[position])) * exp(-timer.read() / msToSamples(80)) * 0.2;
+```
+
+- The first trigger gives position 0, for the first item of a [list](language.md#lists) or a [table](language.md#tables). After `length` positions, it starts over.
+- With `notes[time]`, a note that falls on a rest is skipped. Here, it waits for the next trigger.
+- `reset` is another trigger, after which the next `trig` gives position 0 again. Until then, the position stays, so a note that rings out keeps its pitch. If both come at once, that one is the first already.
+- Without `reset`, it goes on where it was when Play starts the beats again. `stepTrig(beats / 16)` starts it over then, and also every 16 beats.

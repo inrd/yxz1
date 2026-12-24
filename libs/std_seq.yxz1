@@ -1,11 +1,14 @@
 // A trigger whenever a time in steps passes a whole number.
+// With a count above 1, further ones follow, which divide the step evenly. With 0, there is none.
 // None comes while the time stands still, goes backwards or jumps back.
-export fn stepTrig(time) {
+export fn stepTrig(time, { count = 1 }) {
   // The high start value makes a patch that comes in later wait for the next step.
   const last = createZbuf(1e9);
   last.write(time);
-  const step = floor(time);
-  return last.read() <= step && step < time;
+  const n = floor(count);
+  // Where the latest trigger belongs. With a count of 0, it is NaN, so nothing below holds.
+  const place = floor(time) + floor(fract(time) * n) / n;
+  return last.read() <= place && place < time;
 }
 
 // A trigger whenever a gate opens.
@@ -15,4 +18,43 @@ export fn gateTrig(gate) {
   // As 1 or 0, because a zbuf does not keep the tiniest values.
   last.write(gate != 0);
   return gate && !last.read();
+}
+
+// Lets a trigger through with a chance from 0 to 1, which a random number decides.
+export fn trigProbability(trig, chance, random) => trig && random < chance;
+
+// Whether a step has a hit, when the hits are spread over the length as evenly as possible.
+export fn euclid(step, hits, length, { shift = 0 }) {
+  const n = floor(hits);
+  return wrap((floor(step) - floor(shift)) * n, 0, floor(length)) < n;
+}
+
+// Moves every other step of a time later, by a part of a step.
+export fn swing(time, amount) {
+  const pair = floor(time / 2) * 2;
+  const offset = time - pair;
+  // The first step of the pair gets longer, and the second one shorter.
+  const middle = 1 + amount;
+  return pair + (offset >= middle ? 1 + (offset - middle) / (1 - amount) : offset / middle);
+}
+
+// Keeps the value that x had at the last trigger.
+export fn hold(x, trig) {
+  const last = createZbuf();
+  const y = trig ? x : last.read();
+  last.write(y);
+  return y;
+}
+
+// A position that moves on with each trigger, and starts over after the length.
+// After a reset, the next trigger gives the first one. Until then, it stays where it is.
+export fn advance(length, trig, { reset = 0 }) {
+  const last = createZbuf();
+  const isFirst = createZbuf(1);
+  const startsOver = reset || isFirst.read();
+  isFirst.write(startsOver && !trig);
+  const next = startsOver ? 0 : wrap(last.read() + 1, 0, floor(length));
+  const position = trig ? next : last.read();
+  last.write(position);
+  return position;
 }

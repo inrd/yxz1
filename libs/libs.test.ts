@@ -556,6 +556,110 @@ describe('seq', () => {
     triggers.forEach((sample, i) => expect(Math.abs(sample - expected[i]!)).toBeLessThanOrEqual(1))
   })
 
+  /** A time that counts up in steps, with a number of samples for each. */
+  const countSteps = (steps: number, perStep: number) => Array.from({ length: steps * perStep }, (_, i) => i / perStep)
+  /** The samples that something gives for each step, taken in the middle of it. */
+  const readSteps = (code: string, steps: number, first = 0) =>
+    [...run(`${lib} ${code}`, Float32Array.from({ length: steps }, (_, i) => first + i + 0.5))]
+
+  test('stepTrig spreads a count of triggers over each step', () => {
+    // Each comes one sample after its place, because the time has to go past that.
+    expect(trigger('stepTrig(in[0], { count: 4 })', countSteps(2, 16))).toEqual([1, 5, 9, 13, 17, 21, 25, 29])
+    expect(trigger('stepTrig(in[0], { count: 3 })', countSteps(1, 12))).toHaveLength(3)
+    expect(trigger('stepTrig(in[0], { count: 1 })', countSteps(3, 16))).toEqual(trigger('stepTrig(in[0])', countSteps(3, 16)))
+  })
+
+  test('stepTrig takes another count for each step, with 0 for a rest', () => {
+    expect(trigger('stepTrig(in[0], { count: [2, 0, 1, 4, 1][in[0]] })', countSteps(5, 16))).toEqual([1, 9, 33, 49, 53, 57, 61, 65])
+  })
+
+  test('stepTrig rounds the count down, and gives none below 1', () => {
+    expect(trigger('stepTrig(in[0], { count: 2.9 })', countSteps(1, 16))).toEqual([1, 9])
+    for (const count of [0.9, 0, -0.5, -1, -2.5]) expect(trigger(`stepTrig(in[0], { count: ${count} })`, countSteps(3, 16))).toEqual([])
+  })
+
+  test('stepTrig gives no extra trigger when the count changes in the middle of a step', () => {
+    expect(trigger('stepTrig(in[0], { count: in[0] < 0.6 ? 1 : 4 })', countSteps(1, 16))).toEqual([1, 13])
+    expect(trigger('stepTrig(in[0], { count: in[0] < 0.6 ? 4 : 1 })', countSteps(1, 16))).toEqual([1, 5, 9])
+  })
+
+  test('trigProbability lets a trigger through if the random number is below the chance', () => {
+    expect(trigger('trigProbability(in[0], 0.5, 0.4)', [0, 1, 1, 0])).toEqual([1, 2])
+    expect(trigger('trigProbability(in[0], 0.5, 0.5)', [0, 1, 1, 0])).toEqual([])
+    const count = (chance: number) => {
+      const source = `${lib} const random = useLib('std_random'); const trig = in[0]; out[0] = seq.trigProbability(trig, ${chance}, random.randomTrig(trig));`
+      return findTriggers(run(source, new Float32Array(4000).fill(1))).length
+    }
+    expect(count(0)).toBe(0)
+    expect(count(1)).toBe(4000)
+    expect(count(0.25) / 4000).toBeCloseTo(0.25, 1)
+  })
+
+  test.each([
+    ['3, 8', 'x..x..x.'],
+    ['5, 8', 'x.x.xx.x'],
+    ['7, 16', 'x..x.x.x..x.x.x.'],
+    ['3, 8, { shift: 1 }', '.x..x..x'],
+    ['3, 8, { shift: 2 }', 'x.x..x..'],
+    ['3, 8, { shift: -1 }', '..x..x.x'],
+    ['3, 8, { shift: 9.5 }', '.x..x..x'],
+    ['3.9, 8.9', 'x..x..x.'],
+    ['0, 8', '........'],
+    ['8, 8', 'xxxxxxxx'],
+    ['12, 8', 'xxxxxxxx'],
+  ])('euclid(step, %s) gives %s', (args, expected) => {
+    const length = expected.length
+    // Two rounds, and one before 0.
+    const steps = readSteps(`out[0] = seq.euclid(in[0], ${args});`, 3 * length, -length)
+    expect(steps.map((isHit) => (isHit ? 'x' : '.')).join('')).toBe(expected.repeat(3))
+  })
+
+  test('euclid always has the number of hits, with gaps that differ by one step at most', () => {
+    for (let length = 1; length <= 16; length++) {
+      for (let hits = 1; hits <= length; hits++) {
+        const steps = readSteps(`out[0] = seq.euclid(in[0], ${hits}, ${length});`, 2 * length)
+        const places = steps.flatMap((isHit, step) => (isHit ? [step] : []))
+        expect(places).toHaveLength(2 * hits)
+        const gaps = places.slice(1).map((place, i) => place - places[i]!)
+        expect(Math.max(...gaps) - Math.min(...gaps), `${hits} in ${length}`).toBeLessThanOrEqual(1)
+      }
+    }
+  })
+
+  test('swing moves every other step later, and stretches the time in between', () => {
+    const swing = (amount: number, times: number[]) => [...run(`${lib} out[0] = seq.swing(in[0], ${amount});`, new Float32Array(times))]
+    expect(swing(0.5, [0, 0.75, 1.5, 1.75, 2, 2.75, 3.5])).toEqual([0, 0.5, 1, 1.5, 2, 2.5, 3])
+    expect(swing(-0.5, [0, 0.25, 0.5, 1.25, 2])).toEqual([0, 0.5, 1, 1.5, 2])
+    expect(swing(0.5, [-2, -0.5])).toEqual([-2, -1])
+    const times = countSteps(6, 16)
+    expect(swing(0, times)).toEqual(times)
+    for (const amount of [-0.9, 0.2, 1 / 3, 0.9]) {
+      const swung = swing(amount, times)
+      expect(swung.slice(1).every((time, i) => time > swung[i]!)).toBe(true)
+    }
+  })
+
+  test('swing makes the triggers of stepTrig later', () => {
+    expect(trigger('stepTrig(seq.swing(in[0], 0.25))', countSteps(4, 16))).toEqual([1, 21, 33, 53])
+  })
+
+  test('hold keeps the value of the last trigger', () => {
+    const counter = 'const count = createZbuf(1); count.write(count.read() + 1);'
+    const values = run(`${lib} ${counter} out[0] = seq.hold(count.read(), in[0]);`, new Float32Array([0, 0, 1, 0, 0, 1, 1, 0]))
+    expect([...values]).toEqual([0, 0, 3, 3, 3, 6, 7, 7])
+  })
+
+  test('advance moves on with each trigger and goes round', () => {
+    expect([...run(`${lib} out[0] = seq.advance(3, in[0]);`, new Float32Array([0, 1, 0, 1, 1, 0, 1, 1]))]).toEqual([0, 0, 0, 1, 2, 2, 0, 1])
+    expect([...run(`${lib} out[0] = seq.advance(2.5, in[0]);`, new Float32Array(5).fill(1))]).toEqual([0, 1, 0, 1, 0])
+  })
+
+  test('advance starts over with the next trigger after a reset', () => {
+    // 1 is a trigger, 2 a reset, and 3 both at once.
+    const values = run(`${lib} out[0] = seq.advance(4, in[0] == 1 || in[0] == 3, { reset: in[0] >= 2 });`, new Float32Array([1, 1, 1, 2, 0, 1, 1, 3, 1]))
+    expect([...values]).toEqual([0, 1, 2, 2, 2, 0, 1, 0, 1])
+  })
+
   test('gateTrig gives a trigger when a gate opens', () => {
     expect(trigger('gateTrig(in[0])', [0, 1, 1, 1, 0, 0, 1, 0, 1, 1])).toEqual([1, 6, 8])
     expect(trigger('gateTrig(!in[0])', [1, 1, 0, 0, 1])).toEqual([2])
