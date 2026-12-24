@@ -10,7 +10,7 @@ What is in them stays as it is, so that your patches keep their sound. Only new 
 
 [Envelopes](recipes.md#envelopes) in a single call. They give a level from 0 to 1, to multiply a sound with or to move anything else. Lengths are in samples, so [`msToSamples`](reference.md#mstosamples) and [`beatsToSamples`](reference.md#beatstosamples) both work.
 
-[`ad`](#ad) is for triggers: it always runs to its end. [`adsr`](#adsr) and [`ar`](#ar) are for gates: they last until the gate closes.
+[`ad`](#ad) is for triggers: it always runs to its end. [`adsr`](#adsr) and [`ar`](#ar) are for gates: they last until the gate closes. For a shape that you draw, [`curvePosition`](#curveposition) gives the place in it.
 
 ### `ad`
 
@@ -90,6 +90,34 @@ out[0] = sine(330) * env * 0.3;
 
 - It rises from 0 to 1 in a straight line during `attack`, and stays at 1. Once the gate closes, it falls back to 0 during `release`.
 - Everything else is the same as for [`adsr`](#adsr).
+
+### `curvePosition`
+
+<!-- search: envelope, drawn, breakpoints, multi-segment, multisegment, MSEG, sustain, hold, loop, gate, button, held note, playhead, phase, position, createParamCurve -->
+
+`curvePosition(gate, { length, loopStart, loopEnd })`
+
+The position to read in a curve, for a gate.
+
+```c
+// A tone on every second beat, which pulses until its gate closes.
+const { curvePosition } = useLib('std_env');
+const { sine } = useLib('std_osc');
+const shape = createParamCurve(0, 1, [[0, 0], [0.05, 1], [0.2, 0.3], [0.4, 0.8], [0.6, 0.3], [1, 0, 4]]);
+const position = curvePosition(fract(beats / 2) < 0.7, { length: secToSamples(1), loopStart: 0.2, loopEnd: 0.6 });
+out[0] = sine(330) * shape.read(position) * 0.3;
+```
+
+- Once the gate opens, it goes from 0 to 1 within `length` samples. A [drawn curve](language.md#drawn-curves) that is read there becomes an envelope, and several curves can share the position.
+- With `loopStart` and `loopEnd`, which are positions too, it goes round between the two for as long as the gate is open. Once the gate closes, it goes on from where it is to 1. If the gate closes before the loop, it goes straight through.
+- With `loopEnd` only, or with both the same, it stays there until the gate closes, which makes a sustain. With `loopStart` only, the loop ends at 1. Without either, it goes to 1 however long the gate is open.
+- Before the gate opens for the first time and after the end, it is exactly 1. A curve that ends at 0 is therefore silent then, and one that ends above 0 is never silent.
+- `gate` is any [condition](language.md#conditions). The position is 0 on the sample on which it opens. A trigger plays the curve once.
+- If the gate opens again before the end, the position goes back to 0. If the curve has another height there, that is a jump, which can click. To soften it, [`smooth`](reference.md#smooth) what the curve gives, as in `smooth(shape.read(position), msToSamples(5))`. [`adsr`](#adsr) does not have this problem.
+- The loop makes a jump as well, unless the curve has the same height at both ends. A round takes exactly `(loopEnd - loopStart) * length` samples, also if that is a fraction, so it stays in time.
+- `length` can change at any time. The position then goes on from the same place, faster or slower. With 0 or below, it jumps to `loopEnd`, and to 1 once the gate closes.
+- The loop can change as well. If `loopEnd` moves back past the position, that jumps into the loop. If it moves further on, the position goes there at its normal speed.
+- Both ends are limited to the range from 0 to 1, and a `loopStart` beyond `loopEnd` counts as the same. They are positions, not points, so they stay where they are when you move a point [on the page](app.md#curves).
 
 ## `std_filters`
 

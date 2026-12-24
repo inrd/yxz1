@@ -95,3 +95,35 @@ export fn adsr(gate, { attack, decay, sustain, release, bend = 4 }) {
 
 // Rises to 1 while a gate is open and stays there, and falls to 0 once it closes. Otherwise like adsr.
 export fn ar(gate, { attack, release, bend = 4 }) => adsr(gate, { attack, decay: 0, sustain: 1, release, bend });
+
+// The position to read in a curve: goes from 0 to 1 once a gate opens, in a length in samples.
+// While the gate is open, it goes round between the ends of the loop, or stays there if they are the same.
+export fn curvePosition(gate, { length, loopEnd = 1, loopStart = loopEnd }) {
+  const lastPosition = createZbuf(1);
+  const lastOpen = createZbuf();
+  const isOpen = gate != 0;
+  const wasOpen = lastOpen.read();
+  let position = lastPosition.read();
+  let time = 1;
+  if (isOpen && !wasOpen) {
+    position = 0;
+    time = 0;
+  }
+  const end = clamp(loopEnd, 0, 1);
+  // On the sample on which the gate closes, the time since the last one still belongs to the open gate.
+  // A loop that moves back on that sample must not take the position with it.
+  if (isOpen || (wasOpen && position <= end)) {
+    const size = end - clamp(loopStart, 0, end);
+    const moved = moveOn(position, end, length, time);
+    position = moved.position;
+    if (position >= end) {
+      // The next round gets the rest of the time.
+      position = size > 0 && length > 0 ? end - size + wrap(moved.time / length, 0, size) : end;
+    }
+    time = 0;
+  }
+  if (!isOpen) position = moveOn(position, 1, length, time).position;
+  lastPosition.write(position);
+  lastOpen.write(isOpen);
+  return position;
+}

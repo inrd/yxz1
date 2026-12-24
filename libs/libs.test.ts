@@ -231,6 +231,117 @@ describe('env', () => {
       expect(values.slice(6)).toEqual([0, 0, 0, 0])
     }
   })
+
+  test('curvePosition goes from 0 to 1 once the gate opens, and is 1 before and after', () => {
+    expectClose(play('curvePosition(in[0], { length: 4 })', gateAt(8, 1, 8)), [1, 0, 0.25, 0.5, 0.75, 1, 1, 1])
+    expectClose(play('curvePosition(in[0], { length: 2.5 })', gateAt(5, 0, 5)), [0, 0.4, 0.8, 1, 1])
+    for (const length of [3, 7, 49, 143.3, 4800.7]) {
+      const values = play(`curvePosition(in[0], { length: ${length} })`, trigsAt(6000, 10))
+      const end = 10 + Math.ceil(length)
+      expect(values.slice(0, 10).every((value) => value === 1)).toBe(true)
+      expect(values[10]).toBe(0)
+      expect(values.slice(10, end).every((value) => value >= 0 && value < 1)).toBe(true)
+      expect(values.slice(end).every((value) => value === 1)).toBe(true)
+    }
+  })
+
+  test('a curve that ends at 0 is exactly 0 before the gate and after the end', () => {
+    const values = [...run(`${use('curvePosition')} const shape = createParamCurve(0, 1, [[0, 0.5], [0.3, 1], [1, 0, 4]]);
+      out[0] = shape.read(curvePosition(in[0], { length: 49, loopEnd: 0.3 }));`, new Float32Array(gateAt(200, 10, 100)))]
+    expect(values.slice(0, 10).every((value) => value === 0)).toBe(true)
+    expect(values.slice(10, 134).every((value) => value > 0)).toBe(true)
+    expect(values.slice(136).every((value) => value === 0)).toBe(true)
+  })
+
+  test('curvePosition holds at the end of a loop without a size until the gate closes', () => {
+    const expected = [0, 0.25, 0.5, 0.5, 0.5, 0.5, 0.75, 1, 1]
+    expectClose(play('curvePosition(in[0], { length: 4, loopEnd: 0.5 })', gateAt(9, 0, 5)), expected)
+    expectClose(play('curvePosition(in[0], { length: 4, loopStart: 0.5, loopEnd: 0.5 })', gateAt(9, 0, 5)), expected)
+    // A start beyond the end counts as the end.
+    expectClose(play('curvePosition(in[0], { length: 4, loopStart: 0.75, loopEnd: 0.5 })', gateAt(9, 0, 5)), expected)
+    // The hold has exactly its position, also if the steps do not add up to it.
+    expect(play('curvePosition(in[0], { length: 7.3, loopEnd: 0.3 })', gateAt(9, 0, 9)).slice(3)).toEqual([0.3, 0.3, 0.3, 0.3, 0.3, 0.3])
+  })
+
+  test('curvePosition goes round in the loop, and on from where it is once the gate closes', () => {
+    const call = 'curvePosition(in[0], { length: 8, loopStart: 0.25, loopEnd: 0.75 })'
+    expectClose(play(call, gateAt(17, 0, 12)), [0, 1, 2, 3, 4, 5, 2, 3, 4, 5, 2, 3, 4, 5, 6, 7, 8].map((step) => step / 8))
+    // Without an end, the loop ends at 1.
+    expectClose(play('curvePosition(in[0], { length: 4, loopStart: 0.5 })', gateAt(9, 0, 7)), [0, 0.25, 0.5, 0.75, 0.5, 0.75, 0.5, 0.75, 1])
+    // The whole curve, for as long as the gate is open.
+    expectClose(play('curvePosition(in[0], { length: 4, loopStart: 0 })', gateAt(12, 0, 9)), [0, 0.25, 0.5, 0.75, 0, 0.25, 0.5, 0.75, 0, 0.25, 0.5, 0.75])
+  })
+
+  test('a gate that closes on the end of the loop still goes round once', () => {
+    const call = 'curvePosition(in[0], { length: 8, loopStart: 0.25, loopEnd: 0.75 })'
+    expectClose(play(call, gateAt(9, 0, 6)), [0, 1, 2, 3, 4, 5, 2, 3, 4].map((step) => step / 8))
+    expectClose(play(call, gateAt(9, 0, 5)), [0, 1, 2, 3, 4, 5, 6, 7, 8].map((step) => step / 8))
+  })
+
+  test('a loop of curvePosition keeps its length, also if that is a fraction', () => {
+    const [length, start, end] = [103.37, 0.2, 0.61]
+    const values = play(`curvePosition(in[0], { length: ${length}, loopStart: ${start}, loopEnd: ${end} })`, gateAt(48000, 0, 48000))
+    const size = (end - start) * length
+    const difference = values.map((value, i) => {
+      const time = i < end * length ? i : start * length + ((i - end * length) % size)
+      const distance = Math.abs(value - time / length)
+      // Close to the ends, rounding decides on which side a sample is.
+      return Math.min(distance, Math.abs(distance - (end - start)))
+    })
+    expect(Math.max(...difference)).toBeLessThan(1e-5)
+  })
+
+  test('curvePosition stays in a loop that is shorter than a sample', () => {
+    const values = play('curvePosition(in[0], { length: 10, loopStart: 0.5, loopEnd: 0.53 })', gateAt(100, 0, 100))
+    expect(values.slice(6).every((value) => value >= 0.5 && value < 0.53 + 1e-9)).toBe(true)
+    expect(new Set(values.slice(6)).size).toBeGreaterThan(1)
+  })
+
+  test('a gate that closes before the loop goes through without a stop, also after a single sample', () => {
+    for (const to of [2, 3, 4]) {
+      const call = 'curvePosition(in[0], { length: 5, loopStart: 0.6, loopEnd: 0.8 })'
+      expectClose(play(call, gateAt(8, 1, to)), [1, 0, 0.2, 0.4, 0.6, 0.8, 1, 1])
+    }
+  })
+
+  test('a gate that opens again before the end goes back to the start', () => {
+    const call = 'curvePosition(in[0], { length: 4, loopEnd: 0.5 })'
+    expectClose(play(call, [1, 1, 1, 1, 0, 0, 1, 1, 1, 1]), [0, 0.25, 0.5, 0.5, 0.5, 0.75, 0, 0.25, 0.5, 0.5])
+    expectClose(play(call, [1, 0, 1, 0, 0, 0, 0]), [0, 0.25, 0, 0.25, 0.5, 0.75, 1])
+  })
+
+  test('curvePosition limits the loop to the curve', () => {
+    const loop = (options: string) => play(`curvePosition(in[0], { length: 4, ${options} })`, gateAt(12, 0, 10))
+    expect(loop('loopStart: -3, loopEnd: 0.5')).toEqual(loop('loopStart: 0, loopEnd: 0.5'))
+    expect(loop('loopStart: 0.5, loopEnd: 7')).toEqual(loop('loopStart: 0.5, loopEnd: 1'))
+    expectClose(loop('loopStart: 2, loopEnd: 7'), [0, 0.25, 0.5, 0.75, 1, 1, 1, 1, 1, 1, 1, 1])
+    expectClose(loop('loopStart: -2, loopEnd: -1'), [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0.25])
+  })
+
+  test('curvePosition takes a length of 0 or below as a jump', () => {
+    for (const none of [0, -5]) {
+      expect(play(`curvePosition(in[0], { length: ${none} })`, gateAt(6, 1, 4))).toEqual([1, 1, 1, 1, 1, 1])
+      expect(play(`curvePosition(in[0], { length: ${none}, loopStart: 0.25, loopEnd: 0.5 })`, gateAt(6, 1, 4))).toEqual([1, 0.5, 0.5, 0.5, 1, 1])
+    }
+  })
+
+  test('curvePosition goes on from the same place when the length changes', () => {
+    // From 2 on, the length is four times as long. The gate is open at 1 and 2.
+    const call = 'curvePosition(in[0] == 1 || in[0] == 2, { length: in[0] >= 2 ? 16 : 4, loopStart: 0.25, loopEnd: 0.5 })'
+    expectClose(play(call, [1, 1, 2, 2, 2, 2, 2, 1, 3, 3, 0, 0]), [0, 4, 5, 6, 7, 4, 5, 5, 6, 7, 11, 15].map((step) => step / 16))
+    // After the end, a length that grows brings nothing back.
+    expect(play('curvePosition(in[0] == 1, { length: in[0] == 2 ? 1000 : 2 })', [1, 0, 0, 0, 2, 2]).slice(2)).toEqual([1, 1, 1, 1])
+  })
+
+  test('curvePosition follows a loop that moves', () => {
+    // The input is the end while the gate is open. Further back is a jump, and further on takes its time.
+    // On the last sample, the end moves to 0 as the gate closes, which changes nothing any more.
+    expectClose(play('curvePosition(in[0], { length: 10, loopEnd: in[0] })', [0.25, 0.25, 0.25, 0.25, 0.125, 0.5, 0.5, 0.5, 0.5, 0]),
+      [0, 0.1, 0.2, 0.25, 0.125, 0.225, 0.325, 0.425, 0.5, 0.6])
+    // A loop that ends before the current place goes on from its start.
+    expectClose(play('curvePosition(1, { length: 8, loopStart: 0.25, loopEnd: in[0] })', [1, 1, 1, 1, 1, 1, 0.5, 0.5, 0.5]),
+      [0, 1, 2, 3, 4, 5, 3, 2, 3].map((step) => step / 8))
+  })
 })
 
 describe('filters', () => {
