@@ -159,6 +159,140 @@ out[0] = filters.dcBlocker(tanh(in[0] * 4 + 0.5)) * 0.5;
 - It is a highpass at 10 Hz with 6 dB per octave, at any sample rate.
 - An offset that appears at once passes at first, and is down to 1% after about 75 ms.
 
+## `std_lists`
+
+<!-- search: standard library, array, sequence, pattern, operators -->
+
+Functions that take [lists](language.md#lists) and give new ones. They can be chained, as in `reverse(join(a, b))`.
+
+- They are for combining lists, and for giving a new one to something else, such as [`stretch`](#stretch) or [`pick`](#pick). To only read a list in another order, change the index, which [goes round](language.md#picking-by-number): `list[-1 - floor(time)]` is backwards, and `list[time + 1]` starts with the second item.
+- The items can be anything that a list can hold, and the lists that go in stay as they are.
+- How many items a list has must be known while compiling. For the values of a table or of sliders, make a list of them first, as in `reverse(makeList(sliders))`.
+- An index that changes [computes all items](language.md#picking-by-number) on every sample. For a long pattern of constant values, a [table](reference.md#createtable) made from the result is cheaper: `createTable(join(a, b))`.
+
+### `reverse`
+
+<!-- search: backwards, retrograde, mirror, palindrome, flip -->
+
+`reverse(list)`
+
+The items from the last to the first.
+
+```c
+// A melody that is played forwards and then backwards.
+const { join, reverse } = useLib('std_lists');
+const { sine } = useLib('std_osc');
+const { stepTrig } = useLib('std_seq');
+const time = beats * 4;
+const melody = [57, 60, 64, 62];
+const notes = join(melody, reverse(melody));
+const timer = createTimer();
+timer.restart(stepTrig(time));
+out[0] = sine(noteToHz(notes[time])) * exp(-timer.read() / msToSamples(80)) * 0.2;
+```
+
+- The ends are played twice here. [`bounce`](#bounce) goes back and forth without that.
+
+### `rotate`
+
+<!-- search: shift, move, offset, phase, canon, rotation, later, earlier -->
+
+`rotate(list, shift)`
+
+Moves all items later by a number of positions.
+
+```c
+// Two voices with the same lengths, of which the second one starts with the last length.
+const { rotate } = useLib('std_lists');
+const { sine } = useLib('std_osc');
+const { stepTrig, stretch } = useLib('std_seq');
+fn play(lengths, note) {
+  const timer = createTimer();
+  timer.restart(stepTrig(stretch(beats * 4, lengths)));
+  return sine(noteToHz(note)) * exp(-timer.read() / msToSamples(80)) * 0.2;
+}
+const lengths = [3, 3, 4, 2, 4];
+out[0] = play(lengths, 57);
+out[1] = play(rotate(lengths, 1), 64);
+```
+
+- `rotate([1, 2, 3, 4], 1)` gives 4, 1, 2, 3, so what leaves the end comes to the front. A negative `shift` moves the items earlier. Fractions are rounded down.
+- `shift` can change while the patch plays, if the items are numbers, or [objects or lists of the same shape](language.md#picking-objects-and-lists). Each item is then picked from all others, which takes a lot of time for a long list: twice as many items take four times as long. If only one item is read at a time, `list[time - floor(shift)]` gives the same for much less.
+
+### `join`
+
+<!-- search: concatenate, append, add, combine, chain, sections, song, form -->
+
+`join(a, b)`
+
+The items of one list, then those of another.
+
+```c
+// The first bar three times, and then another one.
+const { join, slice } = useLib('std_lists');
+const { sine } = useLib('std_osc');
+const { stepTrig } = useLib('std_seq');
+const time = beats * 2;
+const a = [57, 60, 64, 60];
+const b = [55, 59, 62, 67];
+const notes = join(slice(a, 0, 3 * a.length), b);
+const timer = createTimer();
+timer.restart(stepTrig(time));
+out[0] = sine(noteToHz(notes[time])) * exp(-timer.read() / msToSamples(120)) * 0.2;
+```
+
+- For more than two, join the result again: `join(a, join(b, c))`.
+- One of them can be empty, and the result is then the same as the other one.
+
+### `slice`
+
+<!-- search: part, section, window, sublist, segment, repeat, loop, take, crop -->
+
+`slice(list, start, count)`
+
+A number of items from a position on.
+
+```c
+// Four notes of a longer melody. The param moves on to others.
+const { slice } = useLib('std_lists');
+const { sine } = useLib('std_osc');
+const { stepTrig } = useLib('std_seq');
+const start = createParam(0, 7, 0, { step: 1 });
+const time = beats * 4;
+const melody = [57, 60, 64, 62, 67, 64, 69, 72];
+const notes = slice(melody, start, 4);
+const timer = createTimer();
+timer.restart(stepTrig(time));
+out[0] = sine(noteToHz(notes[time])) * exp(-timer.read() / msToSamples(80)) * 0.2;
+```
+
+- `slice([1, 2, 3, 4], 1, 2)` gives 2, 3. The first item has the position 0. A negative `start` counts from the end, and fractions are rounded down.
+- Past the end, it goes on with the first item. So a `count` above the length repeats the list: `slice(list, 0, 2 * list.length)` has it twice.
+- `count` has to be a [constant expression](language.md#constant-expressions) and a whole number. `start` can change while the patch plays, with the same limits as the shift of [`rotate`](#rotate).
+
+### `interleave`
+
+<!-- search: alternate, zip, lace, weave, in turns, merge, mix -->
+
+`interleave(a, b)`
+
+The items of two lists in turns.
+
+```c
+// A melody, with a low note after each of its notes.
+const { interleave } = useLib('std_lists');
+const { sine } = useLib('std_osc');
+const { stepTrig } = useLib('std_seq');
+const time = beats * 4;
+const notes = interleave([69, 72, 76, 74], [45, 45, 48, 43]);
+const timer = createTimer();
+timer.restart(stepTrig(time));
+out[0] = sine(noteToHz(notes[time])) * exp(-timer.read() / msToSamples(80)) * 0.2;
+```
+
+- `interleave([1, 2], [7, 8])` gives 1, 7, 2, 8.
+- What a longer list has left comes at the end: `interleave([1, 2, 3], [7])` gives 1, 7, 2, 3. So every item is there exactly once.
+
 ## `std_osc`
 
 <!-- search: standard library, oscillator, wave -->

@@ -243,6 +243,90 @@ describe('filters', () => {
   })
 })
 
+describe('lists', () => {
+  const lib = "const { reverse, rotate, join, slice, interleave } = useLib('std_lists');"
+  /** Compiles without the warnings about the operators that are not used. */
+  const compileCall = (code: string) => {
+    const source = `${lib}\n${code}`
+    const { patch, diagnostics } = compile(source, standardLibs)
+    return { patch, errors: describeDiagnostics(source, diagnostics.filter(({ severity }) => severity === 'error')) }
+  }
+  const compute = (code: string, x = 0) => {
+    const { patch, errors } = compileCall(code)
+    expect(errors).toEqual([])
+    const { bytes, ...rest } = patch!
+    const instance = new WasmPatch({ module: new WebAssembly.Module(bytes), ...rest }, 48000, 1)
+    return instance.process([new Float32Array([x])]).map((output) => output[0]!)
+  }
+  /** The items of a list, in which x is the input. */
+  const list = (call: string, x = 0) => {
+    const [length, ...items] = compute(`const x = in[0]; const list = ${call}; out[0] = list.length + x * 0; for (let i = 0; i < list.length; i++) out[i + 1] = list[i];`, x)
+    expect(items.length).toBe(length!)
+    return items
+  }
+
+  test.each([
+    ['reverse([1, 2, 3])', [3, 2, 1]],
+    ['rotate([1, 2, 3, 4], 0)', [1, 2, 3, 4]],
+    ['rotate([1, 2, 3, 4], 1)', [4, 1, 2, 3]],
+    ['rotate([1, 2, 3, 4], -1)', [2, 3, 4, 1]],
+    ['rotate([1, 2, 3, 4], 9)', [4, 1, 2, 3]],
+    ['rotate([1, 2, 3, 4], 1.9)', [4, 1, 2, 3]],
+    ['rotate([1, 2, 3, 4], -0.5)', [2, 3, 4, 1]],
+    ['join([1, 2, 3], [7, 8])', [1, 2, 3, 7, 8]],
+    ['slice([1, 2, 3, 4], 1, 2)', [2, 3]],
+    ['slice([1, 2, 3, 4], 1.9, 2)', [2, 3]],
+    ['slice([1, 2, 3, 4], 3, 2)', [4, 1]],
+    ['slice([1, 2, 3, 4], -2, 2)', [3, 4]],
+    ['slice([1, 2, 3], 0, 7)', [1, 2, 3, 1, 2, 3, 1]],
+    ['slice([1, 2, 3], 1, 0)', []],
+    ['interleave([1, 2], [7, 8])', [1, 7, 2, 8]],
+    ['interleave([1, 2, 3, 4], [7])', [1, 7, 2, 3, 4]],
+    ['interleave([1], [7, 8, 9])', [1, 7, 8, 9]],
+    ['reverse(join([1, 2], rotate(slice([3, 4, 5, 6], 0, 3), 1)))', [4, 3, 5, 2, 1]],
+  ])('%s', (call, expected) => expect(list(call)).toEqual(expected))
+
+  test.each([
+    ['reverse([])', []],
+    ['rotate([], 1)', []],
+    ['join([], [])', []],
+    ['join([], [1])', [1]],
+    ['join([1], [])', [1]],
+    ['slice([], 0, 0)', []],
+    ['interleave([], [])', []],
+    ['interleave([], [1, 2])', [1, 2]],
+    ['interleave([1, 2], [])', [1, 2]],
+  ])('%s, with an empty list', (call, expected) => expect(list(call)).toEqual(expected))
+
+  test('rotate and slice take a position that changes, and give the same as for a constant', () => {
+    for (const x of [-5, -1.5, 0, 0.5, 1, 3, 4.25]) {
+      expect(list('rotate([1, 2, 3, 4], x)', x)).toEqual(list(`rotate([1, 2, 3, 4], ${x})`))
+      expect(list('slice([1, 2, 3, 4], x, 6)', x)).toEqual(list(`slice([1, 2, 3, 4], ${x}, 6)`))
+    }
+  })
+
+  test('rotate moves a rhythm like the shift of euclid', () => {
+    const steps = 'fn(i) => euclid(i, 3, 8'
+    for (const shift of [-1, 2]) {
+      const code = (call: string) => `const { euclid } = useLib('std_seq'); const list = ${call}; for (let i = 0; i < 8; i++) out[i] = list[i];`
+      expect(compute(code(`rotate(makeList(8, ${steps})), ${shift})`))).toEqual(compute(code(`makeList(8, ${steps}, { shift: ${shift} }))`)))
+    }
+  })
+
+  test('take items of any kind', () => {
+    expect(compute("out[0] = rotate(['a', 'b'], 1)[0] == 'b'; out[1] = reverse([abs, sqrt])[0](4);")).toEqual([1, 2])
+    expect(compute('out[0] = rotate([{ x: 1 }, { x: 2 }], in[0])[0].x; out[1] = join([1], [{ x: 5 }])[1].x;', 1)).toEqual([2, 5])
+  })
+
+  test('report a wrong call where it is', () => {
+    const { errors: count } = compileCall('out[0] = slice([1, 2], 0, in[0])[0];')
+    expect(count).toHaveLength(1)
+    expect(count[0]).toStartWith('error 2:10 [slice([1, 2], 0, in[0])] This call does not fit "slice". The number of items in a list has to be known while compiling')
+    expect(compileCall('out[0] = join([1], 2)[0];').errors).toEqual(['error 2:10 [join([1], 2)] This call does not fit "join". "b" is a number, so it has no member "length"'])
+    expect(compileCall('out[0] = slice([], 0, 2)[0];').errors).toEqual(['error 2:10 [slice([], 0, 2)] This call does not fit the function. "list" has no items, so there is none to read'])
+  })
+})
+
 describe('osc', () => {
   const play = (call: string, count: number) => run(`const osc = useLib('std_osc'); ${call}`, new Float32Array(count))
 

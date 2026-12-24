@@ -1,0 +1,22 @@
+// The items of a list from the last to the first.
+export fn reverse(list) => makeList(list.length, fn(i) => list[list.length - 1 - i]);
+
+// Moves all items later by a number of positions. Those that leave the end come first.
+export fn rotate(list, shift) => makeList(list.length, fn(i) => list[wrap(i - floor(shift), 0, list.length)]);
+
+// The items of one list, and then those of another.
+export fn join(a, b) => makeList(a.length + b.length, fn(i) => i < a.length ? a[i] : b[i - a.length]);
+
+// A number of items from a position on. Past the end, it goes on with the first item.
+export fn slice(list, start, count) => makeList(count, fn(i) => list[wrap(floor(start) + i, 0, list.length)]);
+
+// The items of two lists in turns. What a longer one has left comes at the end.
+export fn interleave(a, b) {
+  const both = 2 * min(a.length, b.length);
+  // Behind the turns, the position in the longer list is behind by the length of the shorter one.
+  const rest = a.length > b.length ? a : b;
+  return makeList(a.length + b.length, fn(i) {
+    if (i >= both) return rest[i - both / 2];
+    return wrap(i, 0, 2) == 0 ? a[i / 2] : b[(i - 1) / 2];
+  });
+}

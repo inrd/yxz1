@@ -1049,7 +1049,7 @@ const levels = makeList(8, fn(i) => 1 / (i + 1));
 out[0] = in[0] * levels[beats];
 ```
 
-In a function of your own, the number of items can come from an argument. This way, it can make a new list from others:
+In a function of your own, the number of items can come from an argument. This way, it can make a new list from others, like those in [`std_lists`](libs.md#std_lists):
 
 ```c
 fn reverse(list) {
