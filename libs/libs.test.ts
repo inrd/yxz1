@@ -18,6 +18,109 @@ test.each([...standardLibs])('%s has no errors or warnings', (name, code) => {
   expect(describeDiagnostics(code, diagnoseLib(code, { name, libs: standardLibs, standardLibs }))).toEqual([])
 })
 
+describe('env', () => {
+  const lib = "const { ad } = useLib('std_env');"
+  const play = (call: string, input: number[]) => [...run(`${lib} out[0] = ${call};`, new Float32Array(input))]
+  /** A trigger on each of the given samples. */
+  const trigsAt = (length: number, ...places: number[]) => Array.from({ length }, (_, i) => Number(places.includes(i)))
+
+  function expectClose(values: number[], expected: number[]): void {
+    expect(values.length).toBe(expected.length)
+    for (const [i, value] of values.entries()) expect(value).toBeCloseTo(expected[i]!, 9)
+  }
+
+  test('ad rises to 1 and falls to 0, from the sample of the trigger on', () => {
+    expectClose(play('ad(in[0], { attack: 4, decay: 2, bend: 0 })', trigsAt(10, 1)), [0, 0, 0.25, 0.5, 0.75, 1, 0.5, 0, 0, 0])
+    expectClose(play('ad(in[0], { attack: 2.5, decay: 2, bend: 0 })', trigsAt(7, 0)), [0, 0.4, 0.8, 0.75, 0.25, 0, 0])
+  })
+
+  test('ad has the shape of segments with a curve', () => {
+    const source = (bend: string, amount: number) => `${lib} const timer = createTimer(); timer.restart(in[0]);
+      const last = createZbuf(); last.write(ad(in[0], { attack: 480, decay: 9600${bend} }));
+      out[0] = last.read() - segments(timer.read(), 0, 480, 1, 9600, curve(0, ${amount}));`
+    for (const [bend, amount] of [['', 4], [', bend: 4', 4], [', bend: -3', -3]] as const) {
+      const difference = run(source(bend, amount), new Float32Array(trigsAt(12000, 100)))
+      expect(difference.every((value) => Math.abs(value) < 1e-9)).toBe(true)
+    }
+  })
+
+  test('ad is exactly 0 before the first trigger and after the end, and reaches 1', () => {
+    for (const [attack, decay] of [[3, 7], [49, 1000], [143.3, 4800.7], [4800, 9600]] as const) {
+      const values = play(`ad(in[0], { attack: ${attack}, decay: ${decay} })`, trigsAt(16000, 10))
+      const end = 10 + Math.ceil(attack + decay)
+      expect(values.slice(0, 11).every((value) => value === 0)).toBe(true)
+      expect(values.slice(11, end).every((value) => value > 0 && value <= 1)).toBe(true)
+      expect(values.slice(end).every((value) => value === 0)).toBe(true)
+      if (Number.isInteger(attack)) expect(values[10 + attack]).toBeCloseTo(1, 9)
+    }
+  })
+
+  test('ad starts from the level reached so far, during the attack and the decay', () => {
+    const call = 'ad(in[0], { attack: 4, decay: 4, bend: 0 })'
+    expectClose(play(call, trigsAt(12, 0, 3)), [0, 0.25, 0.5, 0.5, 0.625, 0.75, 0.875, 1, 0.75, 0.5, 0.25, 0])
+    expectClose(play(call, trigsAt(12, 0, 7)), [0, 0.25, 0.5, 0.75, 1, 0.75, 0.5, 0.5, 0.625, 0.75, 0.875, 1])
+  })
+
+  test('ad takes a gate as one trigger, when it opens', () => {
+    const call = 'ad(in[0], { attack: 2, decay: 2, bend: 0 })'
+    expectClose(play(call, [1, 1, 1, 1, 1, 1, 1, 0, 1, 1, 0]), [0, 0.5, 1, 0.5, 0, 0, 0, 0, 0, 0.5, 1])
+  })
+
+  test('ad takes lengths of 0 or below as a jump', () => {
+    for (const none of [0, -5]) {
+      expectClose(play(`ad(in[0], { attack: ${none}, decay: 2, bend: 0 })`, trigsAt(5, 1)), [0, 1, 0.5, 0, 0])
+      expectClose(play(`ad(in[0], { attack: 2, decay: ${none}, bend: 0 })`, trigsAt(5, 1)), [0, 0, 0.5, 0, 0])
+      for (const loop of [0, 1]) expect(play(`ad(in[0], { attack: ${none}, decay: ${none}, loop: ${loop} })`, trigsAt(5, 1))).toEqual([0, 0, 0, 0, 0])
+    }
+  })
+
+  test('ad loops from the start, without a trigger', () => {
+    const loop = (attack: number, decay: number) => play(`ad(0, { attack: ${attack}, decay: ${decay}, bend: 0, loop: 1 })`, trigsAt(9))
+    expectClose(loop(2, 2), [0, 0.5, 1, 0.5, 0, 0.5, 1, 0.5, 0])
+    expectClose(loop(0, 2), [1, 0.5, 1, 0.5, 1, 0.5, 1, 0.5, 1])
+    expectClose(loop(2, 0), [0, 0.5, 0, 0.5, 0, 0.5, 0, 0.5, 0])
+  })
+
+  test('a loop of ad keeps its length, also if that is a fraction', () => {
+    const [attack, decay] = [10.3, 40.45]
+    const values = play(`ad(0, { attack: ${attack}, decay: ${decay}, bend: 0, loop: 1 })`, trigsAt(48000))
+    const expected = values.map((_, i) => {
+      const time = i % (attack + decay)
+      return time < attack ? time / attack : 1 - (time - attack) / decay
+    })
+    // Close to the ends, rounding decides on which side a sample is. The level is almost the same there.
+    expect(values.every((value, i) => Math.abs(value - expected[i]!) < 1e-4)).toBe(true)
+  })
+
+  test('a loop of ad stays within 0 and 1 if it is shorter than a sample', () => {
+    const values = play('ad(in[0], { attack: 0.3, decay: 0.2, loop: 1 })', trigsAt(100, 50))
+    expect(values.every((value) => value >= 0 && value <= 1)).toBe(true)
+  })
+
+  test('a trigger restarts a loop of ad from its level, and later rounds start at 0', () => {
+    const values = play('ad(in[0], { attack: 4, decay: 2, bend: 0, loop: 1 })', trigsAt(12, 3))
+    expectClose(values, [0, 0.25, 0.5, 0.5, 0.625, 0.75, 0.875, 1, 0.5, 0, 0.25, 0.5])
+  })
+
+  test('ad finishes its round when the loop is switched off, and starts when it is switched on', () => {
+    const values = play('ad(0, { attack: 2, decay: 2, bend: 0, loop: in[0] })', [0, 0, 1, 0, 0, 0, 0, 0, 1, 1])
+    expectClose(values, [0, 0, 0, 0.5, 1, 0.5, 0, 0, 0, 0.5])
+  })
+
+  test('ad goes on from the same place in the shape when a length changes', () => {
+    // The decay gets four times as long in the middle, and then the attack changes, which is over.
+    const values = play('ad(in[0] == 1, { attack: in[0] == 3 ? 100 : 2, decay: in[0] >= 2 ? 8 : 2, bend: 0 })', [1, 0, 0, 0, 2, 2, 3, 3, 3])
+    expectClose(values, [0, 0.5, 1, 0.5, 0.375, 0.25, 0.125, 0, 0])
+    // Within the attack, whose last half sample leaves another half for the decay.
+    expectClose(play('ad(in[0] == 1, { attack: in[0] == 2 ? 8 : 2, decay: 2, bend: 0 })', [1, 0, 2, 2, 0, 0]), [0, 0.5, 0.625, 0.75, 0.75, 0.25])
+  })
+
+  test('ad does not come back after its end when a length grows', () => {
+    const values = play('ad(in[0] == 1, { attack: 1, decay: in[0] == 2 ? 1000 : 2 })', [1, 0, 0, 0, 2, 2, 2])
+    expect(values.slice(3)).toEqual([0, 0, 0, 0])
+  })
+})
+
 describe('filters', () => {
   const createImpulse = (length: number) => new Float32Array(length).fill(1, 0, 1)
   const impulse = createImpulse(16384)

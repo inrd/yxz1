@@ -4,6 +4,39 @@ The standard [libs](language.md#libs), which every patch can use with [`useLib`]
 
 What is in them stays as it is, so that your patches keep their sound. Only new functions are added.
 
+## `std_env`
+
+<!-- search: standard library, envelope, modulation -->
+
+[Envelopes](recipes.md#envelopes) in a single call. They give a level from 0 to 1, to multiply a sound with or to move anything else. Lengths are in samples, so [`msToSamples`](reference.md#mstosamples) and [`beatsToSamples`](reference.md#beatstosamples) both work.
+
+### `ad`
+
+<!-- search: envelope, attack, decay, percussive, percussion, pluck, drum, AR, LFO, loop, cycle, retrigger, trigger, curve, bend, one-shot -->
+
+`ad(trig, { attack, decay, bend, loop })`
+
+An envelope that rises and falls on each trigger.
+
+```c
+// A soft tone on every beat, with a slow loop that makes it swell.
+const { ad } = useLib('std_env');
+const { stepTrig } = useLib('std_seq');
+const { sine } = useLib('std_osc');
+const env = ad(stepTrig(beats), { attack: msToSamples(5), decay: beatsToSamples(0.8) });
+const swell = ad(0, { attack: secToSamples(3), decay: secToSamples(3), bend: 0, loop: 1 });
+out[0] = sine(330) * env * (0.2 + 0.8 * swell) * 0.3;
+```
+
+- It rises from 0 to 1 in a straight line during `attack`, and falls back to 0 during `decay`. After that, it is exactly 0, as before the first trigger, so `if (env > 0)` can [skip](language.md#running-only-one-side) what would be silent.
+- `trig` is any [condition](language.md#conditions). A gate counts as one trigger, when it opens. The envelope starts on that sample, like the value of [`hold`](#hold).
+- A trigger before the end starts the attack again from the level reached so far, so it does not click. The attack still takes its full length.
+- `bend` is the amount of [`curve`](reference.md#curve) for the decay. If it is left out, it is 4, which falls quickly at first. 0 is a straight line, and a negative amount falls slowly at first.
+- With `loop`, it starts again whenever it ends, and needs no trigger to begin, so it works as an LFO with a shape of its own. A trigger starts the round again from the current level. `loop` can change: once it is 0, the last round still ends. If it is left out, there is no loop.
+- A length of 0 or below is a jump. If both are, the level stays at 0.
+- The lengths can change at any time. The envelope then goes on from the same place in its shape, faster or slower.
+- For notes of different levels, multiply: `env * hold(level, trig)`. If a note can start before the last one has ended, the level jumps there.
+
 ## `std_filters`
 
 <!-- search: standard library, filter -->

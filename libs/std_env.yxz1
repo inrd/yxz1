@@ -1,0 +1,58 @@
+const { gateTrig } = useLib('std_seq');
+
+// Moves a position on towards a whole number, by a time in samples. The length is that of the whole step.
+// Returns the time that is left once it is there, for what comes next. If it is not there yet, that is 0.
+fn moveOn(position, end, length, time) {
+  let next = position;
+  let rest = time;
+  if (position < end) {
+    const left = (end - position) * max(length, 0);
+    // Rounding errors must not make it a sample late.
+    const isThere = left <= time + 1e-4;
+    next = isThere ? end : position + time / length;
+    rest = isThere ? max(time - left, 0) : 0;
+  }
+  return { position: next, time: rest };
+}
+
+// The level at a position: from the start to 1 at 1, and along a curve to 0 at 2.
+fn shape(position, start, amount) => segments(position, start, 1, 1, 1, curve(0, amount));
+
+// Rises to 1 on each trigger and falls back to 0, with lengths in samples.
+// A trigger before the end starts from the level reached so far. With a loop, it starts again by itself.
+export fn ad(trig, { attack, decay, bend = 4, loop = 0 }) {
+  // From 0 to 1 is the attack, from 1 to 2 the decay, and 2 is the end.
+  // Unlike a time, it stays where it is in the shape when the lengths change.
+  const lastPosition = createZbuf(2);
+  const lastStart = createZbuf();
+  const lastLevel = createZbuf();
+  let position = lastPosition.read();
+  let start = lastStart.read();
+  // The sample on which it starts is the time 0.
+  let time = position < 2;
+  if (gateTrig(trig)) {
+    position = 0;
+    start = lastLevel.read();
+    time = 0;
+  }
+  // The second pass is for a round that ends here. The next one gets the rest of the time.
+  for (let i = 0; i < 2; i++) {
+    if (loop && position >= 2) {
+      position = 0;
+      start = 0;
+    }
+    const risen = moveOn(position, 1, attack, time);
+    position = risen.position;
+    time = risen.time;
+    if (position >= 1) {
+      const fallen = moveOn(position, 2, decay, time);
+      position = fallen.position;
+      time = fallen.time;
+    }
+  }
+  const level = shape(position, start, bend);
+  lastPosition.write(position);
+  lastStart.write(start);
+  lastLevel.write(level);
+  return level;
+}
