@@ -730,7 +730,7 @@ out[1] = in[0] * 0.5 + tap(echo, 310);
 
 A function can call those declared above it, but never itself, not even through others or through a function that it is given.
 
-Functions that call others several times can make a patch very large with a few lines of code: if each of ten functions calls the one before it twice, the last one contains the first 512 times. From a certain size on, long after such a patch has become too heavy to play, the compiler reports an error. [Loops](#loops) with many passes can get there too.
+Functions that call others several times can make a patch very large with a few lines of code: if each of ten functions calls the one before it twice, the last one contains the first 512 times. From a certain size on, long after such a patch has become too heavy to play, the compiler reports an error. [Loops](#loops) with many passes and long [computed lists](#computed-lists) can get there too.
 
 ## Objects
 
@@ -1036,6 +1036,40 @@ out[0] = tanh(in[0] * drive) * level;
 - In the end, there have to be numbers. [Symbols](#symbols) and [functions](#functions-as-values) cannot be picked while the patch plays, also not inside of an object. For functions, [choose between the results](#choosing-between-functions) instead.
 - [`crossfade`](reference.md#crossfade) takes them too, and fades all of their numbers together.
 - What is picked is a value like any other, so it keeps its numbers even if the index changes further down.
+
+### Computed lists
+
+<!-- search: generate, map, fill, reverse, rotate, join, concatenate, slice, weights, table to list -->
+
+[`makeList`](reference.md#makelist) takes the number of items and a [function](#functions-as-values) that gives the item for each position:
+
+```c
+// The levels 1, 1/2, 1/3 and so on.
+const levels = makeList(8, fn(i) => 1 / (i + 1));
+out[0] = in[0] * levels[beats];
+```
+
+In a function of your own, the number of items can come from an argument. This way, it can make a new list from others:
+
+```c
+fn reverse(list) {
+  return makeList(list.length, fn(i) => list[list.length - 1 - i]);
+}
+
+fn join(a, b) {
+  return makeList(a.length + b.length, fn(i) => i < a.length ? a[i] : b[i - a.length]);
+}
+
+const notes = reverse(join([57, 60, 64], [67, 69]));
+const phase = createZbuf();
+phase.write(fract(phase.read() + hzToPhase(noteToHz(notes[beats * 2]))));
+out[0] = sin(2 * pi * phase.read()) * 0.2;
+```
+
+- The result is a list like any other, as if its items were written out in brackets. They can change on every sample, or be objects, functions and lists as well.
+- The number of items has to be known while compiling, like [that of the passes of a loop](#the-number-of-passes).
+- The function can have [memory](#memory-of-a-function), and each item gets its own: `makeList(8, fn(i) => noise())` gives eight different noises.
+- With a [table](#tables) alone, `makeList` gives a list of its items. A function that goes through a list, such as [`pick`](libs.md#pick), can then use values from [sliders](#sliders).
 
 ## Loops
 

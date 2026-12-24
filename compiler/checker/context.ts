@@ -1,19 +1,21 @@
 import type { Diagnostic, Span } from '../diagnostics'
 import type { IrExpression } from '../ir'
 import { PatchBuilder } from '../patch-builder'
-import type { Expression, Loop, Statement } from '../syntax'
+import type { Expression, Statement } from '../syntax'
 import type { Returns } from './returns'
 import type { Settings } from './settings'
 import type { CallResult, Scope, Value } from './values'
 
-/** One time that the body of a loop is written out. */
+/** One time that the body of a loop is written out, or the function of a `makeList` is called for an item. */
 export interface Pass {
-  loop: Loop
+  kind: 'loop' | 'list'
+  /** The header of the loop, or the call. */
+  span: Span
   /** Counted from 0. */
   index: number
   /** How messages tell it from the others, as in "i = 2". */
   label: string
-  /** The `scope` and the `callSpan` of the code around the loop. */
+  /** The `scope` and the `callSpan` of the code around it. */
   scope: Scope
   callSpan: Span | null
 }
@@ -60,7 +62,7 @@ export interface Place {
    * outermost one. Null in the code of the patch or of a machine, and while a function is checked by itself.
    */
   callSpan: Span | null
-  /** The passes that contain the current code, from the outermost one on, those of the calls that led to it included. */
+  /** The passes that contain the current code, from the outermost one on, those of the calls that led to it included. The items of `makeList` count as well. */
   passes: Pass[]
   /** The innermost branch that contains the current code. Null if it runs in every sample. */
   branch: Branch | null

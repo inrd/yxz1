@@ -25,7 +25,7 @@ export interface LanguageFunction {
    * Translates a call with the right number of values. One that the result uses more than once has to
    * go through `share`. The amounts are for the values given as a `curve`, which only `segments` can have.
    * Only functions that keep values from one sample to the next use `memory`, which gives each call its own.
-   * Null for `crossfade`, whose values are not only numbers, so that the checker translates it itself.
+   * Null for `crossfade` and `makeList`, whose values are not only numbers, so that the checker translates them itself.
    */
   translate: ((values: IrExpression[], share: Share, amounts: Amounts, memory: Memory) => IrExpression) | null
   /** A value that has to be fixed once the patch starts, by its index, and how messages name it. */
@@ -38,8 +38,8 @@ type Amounts = ReadonlyMap<number, IrExpression>
 interface CountCheck {
   /** How messages tell what the function takes. */
   description: string
-  /** What is missing from a number of values. Null if nothing is. */
-  findMissing: (count: number) => string | null
+  /** What a message can add about a wrong number of values, as in "Here, the time is missing", or an empty text. Null if the number is right. */
+  findProblem: (count: number) => string | null
 }
 
 /** How messages tell the number of values. */
@@ -61,7 +61,7 @@ export const languageFunctions = new Map<string, LanguageFunction>([
   ['segments', {
     count: {
       description: 'a time, the first level, and a length and a level for each segment',
-      findMissing: findMissingOfSegments,
+      findProblem: findProblemOfSegments,
     },
     example: 'segments(timer.read(), 0, 100, 1, 2000, 0)',
     translate: translateSegments,
@@ -101,6 +101,14 @@ export const languageFunctions = new Map<string, LanguageFunction>([
     translate: null,
     fixed: { index: 2, name: 'The time of "crossfade"' },
   }],
+  ['makeList', {
+    count: {
+      description: 'the number of items and a function that gives each, or a table',
+      findProblem: (count) => (count === 1 || count === 2 ? null : ''),
+    },
+    example: 'makeList(8, fn(i) => i * 100)',
+    translate: null,
+  }],
 ])
 
 /** A constant for what is constant, so that it is not computed on every sample. */
@@ -129,8 +137,8 @@ function createConversion(example: string, convert: (value: IrExpression, sample
 /** What a message has to tell if a function is called with the wrong number of values, otherwise null. */
 export function findCountProblem(count: LanguageFunction['count'], actual: number): { expected: string; hint: string } | null {
   if (typeof count === 'number') return actual === count ? null : { expected: describeCount(count), hint: '' }
-  const missing = count.findMissing(actual)
-  return missing === null ? null : { expected: count.description, hint: `. Here, ${missing} is missing` }
+  const problem = count.findProblem(actual)
+  return problem === null ? null : { expected: count.description, hint: problem && `. ${problem}` }
 }
 
 /** With limits in the wrong order, the maximum wins. */
@@ -167,11 +175,10 @@ function translateMapRange([value, fromStart, fromEnd, toStart, toEnd]: IrExpres
   return translateLerp([toStart!, toEnd!, position], share)
 }
 
-function findMissingOfSegments(count: number): string | null {
-  if (count === 0) return 'the time'
-  if (count === 1) return 'the first level'
-  if (count === 2) return 'the first segment'
-  return count % 2 === 0 ? null : 'the level after the last length'
+function findProblemOfSegments(count: number): string | null {
+  if (count > 2 && count % 2 === 0) return null
+  const missing = ['the time', 'the first level', 'the first segment'][count] ?? 'the level after the last length'
+  return `Here, ${missing} is missing`
 }
 
 /** What a message has to tell if a value of `segments` cannot be a `curve`, otherwise null. */

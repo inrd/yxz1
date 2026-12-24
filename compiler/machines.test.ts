@@ -43,6 +43,11 @@ describe('a machine', () => {
     expect(play(chain)).toEqual(swapped)
   })
 
+  test('can make lists, also of its sliders', () => {
+    const Levels = 'const levels = createParamTable(3, 0, 9, [1, 2, 3]); let sum = 0; for (const x of makeList(levels)) sum += x; out[0] = sum + makeList(3, fn(i) => i * 10)[2];'
+    expect(play("const a = useMachine('Levels'); out[0] = a();", { Levels })[0]![0]).toBe(26)
+  })
+
   test('has memory of its own for each instance', () => {
     const [first, second] = play("const a = useMachine('Count'); const b = useMachine('Count'); out[0] = a(); out[1] = b() * 2;")
     expect(first!.slice(0, 4)).toEqual([0, 2, 4, 6])

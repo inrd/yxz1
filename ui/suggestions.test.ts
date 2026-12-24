@@ -209,6 +209,14 @@ test('suggests creators where a declaration gives a value', () => {
   expect(listNames('const { a } = |')).not.toContain('createZbuf')
 })
 
+test('suggests "makeList" wherever a value can stand', () => {
+  for (const marked of ['const a = |', 'a = 1 + |', 'for (const x of |', 'fn f(list) => |', 'fn f(list) { return |', 'a = reverse(|']) {
+    expect(listNames(marked)).toContain('makeList')
+  }
+  expect(listNames('export const a = |', true)).toContain('makeList')
+  expect(listNames('const a = makeList(4, fn(i) => |')).toContain('i')
+})
+
 test('suggests "useLib" where a declaration of the patch or the lib can take a lib', () => {
   for (const isLib of [false, true]) {
     expect(listNames('const a = |', isLib)).toContain('useLib')

@@ -4,7 +4,7 @@ import type { Span } from '../diagnostics'
 import type { IrExpression } from '../ir'
 import { curveExample, curveName, describeCount, findCountProblem, findCurveProblem } from '../language-functions'
 import { creators, languageNames, paramCreators } from '../language-names'
-import type { AnyCall, Call, MethodCall } from '../syntax'
+import type { AnyCall, Call, Expression, MethodCall } from '../syntax'
 import type { CodeChecker, Place } from './context'
 import type { CrossfadeChecker } from './crossfades'
 import { countRequired } from './declarations'
@@ -27,6 +27,7 @@ import {
 import type { NameChecker } from './names'
 import { getOptionInfo, type ObjectChecker } from './objects'
 import type { OwnerChecker } from './owners'
+import type { MakeListChecker } from './make-list'
 import type { MatrixChecker } from './matrices'
 import type { Reporter } from './reporter'
 import type { SeedTracker } from './seeds'
@@ -59,7 +60,7 @@ export type CallChecker = ReturnType<typeof createCallChecker>
 export function createCallChecker(
   current: Place,
   { report, reportUse, reportMismatch, reportInCall }: Reporter,
-  { createUnknown, findUnknown, useMember, findKind, shareValue, combinePassConstants, isUndecided }: ValueTracker,
+  { createUnknown, findUnknown, useMember, findKind, shareValue, combinePassConstants, createPassConstant, isUndecided }: ValueTracker,
   { findVariable, isFunctionAround }: NameChecker,
   { checkOwner }: OwnerChecker,
   { findMember, checkOptions }: ObjectChecker,
@@ -68,6 +69,7 @@ export function createCallChecker(
   { getSeed }: SeedTracker,
   { insertBody, findCaller }: FunctionChecker,
   { checkCrossfade }: CrossfadeChecker,
+  { checkMakeList }: MakeListChecker,
   { checkMatrixCall }: MatrixChecker,
   { checkMachineCall }: MachineChecker,
   { checkValue, checkExpression }: CodeChecker,
@@ -211,6 +213,13 @@ export function createCallChecker(
     return failedCall
   }
 
+  /** Calls a function with the position of an item alone, which has to fit. */
+  function callFill(fill: FunctionValue, position: number, expression: Expression, span: Span): CallResult {
+    if (fill.kind === 'function') return insertBody(fill, [createPassConstant(position)], span)
+    const argument: Expression = { kind: 'number', value: position, span }
+    return checkValueCall(fill, { kind: 'resultCall', callee: expression, args: [argument], span })
+  }
+
   function checkPatchFunctionCall(callee: PatchFunction, call: AnyCall, use: CallUse): CallResult {
     const { declaration, checked } = callee
     const { args, span } = call
@@ -258,6 +267,7 @@ export function createCallChecker(
     if (problem) reportCount(callee, call, problem.expected, problem.hint)
     const { translate } = languageFunction
     if (!translate) {
+      if (!problem && name === 'makeList') return checkMakeList(args, call.span, callFill)
       if (!problem) return checkCrossfade(args, memory, (time) => checkTiming(languageFunction.fixed!.name, time, args[2]!.span))
       args.forEach(checkValue)
       return null
@@ -352,5 +362,5 @@ export function createCallChecker(
     }
   }
 
-  return { checkCall, checkStoreCall, checkMemberCall, checkCallStatement, checkCallResult, checkReceiver, checkValueCall, checkArguments }
+  return { checkCall, checkStoreCall, checkMemberCall, checkCallStatement, checkCallResult, checkReceiver, checkValueCall, callFill, checkArguments }
 }

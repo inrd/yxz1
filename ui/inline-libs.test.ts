@@ -95,6 +95,17 @@ out[0] = loud(in[0]);`,
     )
   })
 
+  test('keeps the lists that it makes', () => {
+    const lib = 'const half = 0.5;\nexport fn scale(list) => makeList(list.length, fn(i) => list[i] * half + noise());'
+    expect(inlineSame("const { scale } = useLib('Lists');\nout[0] = scale(scale([1, 2]))[1];", { Lists: lib })).toBe(
+      `// From the lib "Lists": scale
+const lists_half = 0.5;
+fn scale(list) => makeList(list.length, fn(i) => list[i] * lists_half + noise());
+// End of the lib "Lists"
+out[0] = scale(scale([1, 2]))[1];`,
+    )
+  })
+
   test('is there once, however often the patch uses the lib', () => {
     const code = `const { a } = useLib('A');
 const lib = useLib('A');

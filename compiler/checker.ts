@@ -12,6 +12,7 @@ import { createLibChecker, type FindLib, type ParsedLib } from './checker/libs'
 import { createListChecker } from './checker/lists'
 import { createLoopChecker } from './checker/loops'
 import { createMachineChecker, type FindMachine, type MachineInstance } from './checker/machines'
+import { createMakeListChecker } from './checker/make-list'
 import { createMatrixChecker } from './checker/matrices'
 import { createMemoryArgumentChecker } from './checker/memory-arguments'
 import { describePath } from './checker/messages'
@@ -146,11 +147,12 @@ function createChecker(program: Program, diagnostics: Diagnostic[], { findLib = 
   const functions = createFunctionChecker(current, reporter, tracker, names, memoryArguments, growth, seeds, returns, branches, code)
   const loops = createLoopChecker(current, reporter, tracker, names, owners, growth, code)
   const crossfades = createCrossfadeChecker(current, tracker, lists, shapes, code)
+  const makeList = createMakeListChecker(current, reporter, tracker, owners, growth, code)
   const matrices = createMatrixChecker(current, reporter, tracker, selectors, shapes, code)
   const libs = createLibChecker(current, reporter, names, seeds, findLib, code)
   const machines = createMachineChecker(current, reporter, tracker, channels, growth, seeds, libs, findMachine, code)
-  const calls = createCallChecker(current, reporter, tracker, names, owners, objects, stores, memoryArguments, seeds, functions, crossfades, matrices, machines, code)
-  const tables = createTableChecker(current, reporter, tracker, objects, functions, calls, growth, code)
+  const calls = createCallChecker(current, reporter, tracker, names, owners, objects, stores, memoryArguments, seeds, functions, crossfades, makeList, matrices, machines, code)
+  const tables = createTableChecker(current, reporter, tracker, objects, calls, growth, code)
   const paramTables = createParamTableChecker(current, reporter, params, tables, code)
   const paramMatrices = createParamMatrixChecker(current, reporter, params, tables, code)
   const { report, reportMismatch } = reporter

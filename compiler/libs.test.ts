@@ -87,6 +87,17 @@ describe('a patch that uses a lib', () => {
       out[0] = sum;`)
   })
 
+  test('gets the same lists as from functions in the patch', () => {
+    const lib = 'export const SQUARES = makeList(4, fn(i) => i * i);\nexport fn reverse(list) => makeList(list.length, fn(i) => list[list.length - 1 - i]);'
+    const use = 'const list = reverse(reverse(reverse(SQUARES))); out[0] = list[0] + list[1] * 100; out[1] = list[in[0] * 9];'
+    const code = `const { SQUARES, reverse } = useLib('Lists'); ${use}`
+    const { patch, diagnostics } = compile(code, new Map([['Lists', lib]]))
+    expect(describeDiagnostics(code, diagnostics)).toEqual([])
+    const outputs = startPatch(patch!).play()
+    expect(outputs[0]![0]).toBe(409)
+    expect(outputs).toEqual(play(`${lib.replaceAll('export ', '')} ${use}`))
+  })
+
   test('shares no names with it', () => {
     getBytes("const nyquist = 3; fn lowpass(x) { return x * nyquist; } const filters = useLib('Filters'); out[0] = filters.lowpass(lowpass(in[0]), 100);")
   })
@@ -192,6 +203,7 @@ describe('a lib by itself', () => {
     ['const t = createTimer();', `error 1:11 [createTimer()] ${memory('createTimer')}`],
     ['const t = createTable([1]);', `error 1:11 [createTable([1])] ${memory('createTable')}`],
     ['export const a = noise();', `error 1:18 [noise()] ${hiddenMemory}`],
+    ['export const a = makeList(2, fn(i) => noise());', `error 1:18 [makeList(2, fn(i) => noise())] ${hiddenMemory}`],
     ['fn f() { const t = createTable([1, 2]); return t.read(0); } export const a = 1 + f();', `error 1:78 [1 + f()] ${hiddenMemory}`],
     ['export const a = 1; a = 2;', `error 1:21 [a = 2;] ${noStatement}`],
     ['if (samplerate > 5) { }', `error 1:5 [samplerate > 5] ${noStatement}`],

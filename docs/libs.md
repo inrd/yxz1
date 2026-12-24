@@ -290,7 +290,7 @@ const note = [45, 52, 57][pick([6, 3, 1], random)];
 out[0] = sine(noteToHz(note)) * 0.2;
 ```
 
-- `weights` is a list, whose items can change at any time. They do not have to add up to 1: with `[6, 3, 1]`, the first position comes six times as often as the last.
+- `weights` is a list, whose items can change at any time. To draw them, create [sliders](language.md#sliders) and write `pick(makeList(sliders), random)`, with [`makeList`](reference.md#makelist). They do not have to add up to 1: with `[6, 3, 1]`, the first position comes six times as often as the last.
 - A weight of 0 or below is never picked. If there is no other, the position is 0.
 - It has no memory, so the choice changes whenever `random` or a weight does.
 

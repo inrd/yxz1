@@ -1,13 +1,12 @@
 import { createError, type Span } from '../diagnostics'
-import type { Loop } from '../syntax'
-import type { Place } from './context'
+import type { Pass, Place } from './context'
 import { describeScope } from './messages'
 
 /**
- * How much the calls of functions, the passes of loops and the machines can insert together: how many expressions
- * are translated for them, also to check a function by itself, and how many locals a patch can have
- * then. All of them can multiply without end, so this keeps compiling fast, and the patch within what
- * browsers accept.
+ * How much the calls of functions, the passes of loops, the items of `makeList` and the machines can
+ * insert together: how many expressions are translated for them, also to check a function by itself, and
+ * how many locals a patch can have then. All of them can multiply without end, so this keeps compiling
+ * fast, and the patch within what browsers accept.
  */
 const maxInsertedExpressions = 100_000
 const maxInsertedLocals = 40_000
@@ -19,7 +18,10 @@ const maxInsertedLocals = 40_000
 const maxFillExpressions = 500_000
 
 const callReason = 'Each call inserts the whole body of the function, and of all functions that it calls in turn'
-const loopReason = 'Each pass inserts the whole body of the loop, and of all functions that it calls'
+const repetitionReasons: Record<Pass['kind'], string> = {
+  loop: 'Each pass inserts the whole body of the loop, and of all functions that it calls',
+  list: 'Each item inserts the whole body of the function that gives it, and of all functions that it calls',
+}
 
 export type GrowthChecker = ReturnType<typeof createGrowthChecker>
 
@@ -46,7 +48,8 @@ export function createGrowthChecker(current: Place) {
   /** For a call that there is no space left for. */
   function reportCallGrowth(span: Span): void {
     // With passes done already, it is rather their number that is too large.
-    if (current.passes.some(({ index }) => index > 0)) return reportLoopGrowth()
+    const pass = current.passes.find(({ index }) => index > 0)
+    if (pass) return reportRepetitionGrowth(pass)
     report(`The patch gets too large with this call. ${callReason}`, current.callSpan ?? span)
   }
 
@@ -61,12 +64,17 @@ export function createGrowthChecker(current: Place) {
     report('The patch gets too large here, because each number of an object or a list is picked separately', span)
   }
 
-  /** For a loop that there is no space left for. The outermost one that has repeated anything is the most likely reason. */
-  function reportLoopGrowth(next?: Loop): void {
+  /**
+   * For a loop or a list that there is no space left for, with the span of its header or call. The
+   * outermost one that has repeated anything is the most likely reason.
+   */
+  function reportRepetitionGrowth(next: Pick<Pass, 'kind' | 'span'>): void {
     const pass = current.passes.find(({ index }) => index > 0)
     const { scope, callSpan } = pass ?? current
-    if (callSpan) report(`The patch gets too large with this call, because of a loop in ${describeScope(scope)}. ${loopReason}`, callSpan)
-    else report(`The patch gets too large with this loop. ${loopReason}`, (pass?.loop ?? next!).headerSpan)
+    const { kind, span } = pass ?? next
+    const reason = repetitionReasons[kind]
+    if (callSpan) report(`The patch gets too large with this call, because of a ${kind} in ${describeScope(scope)}. ${reason}`, callSpan)
+    else report(`The patch gets too large with this ${kind}. ${reason}`, span)
   }
 
   /** Whether no more items of tables can be computed. */
@@ -88,5 +96,5 @@ export function createGrowthChecker(current: Place) {
     report('Computing the items of the tables takes too long. Use fewer items, or a function with less to compute for each', current.callSpan ?? span)
   }
 
-  return { isTooLarge, isFillTooLarge, countFill, reportFillGrowth, reportDepth, reportCallGrowth, reportMachineGrowth, reportPickGrowth, reportLoopGrowth }
+  return { isTooLarge, isFillTooLarge, countFill, reportFillGrowth, reportDepth, reportCallGrowth, reportMachineGrowth, reportPickGrowth, reportRepetitionGrowth }
 }

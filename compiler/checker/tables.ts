@@ -9,7 +9,6 @@ import type { Call, Expression } from '../syntax'
 import type { CallChecker } from './calls'
 import type { CodeChecker, Place } from './context'
 import { countRequired } from './declarations'
-import type { FunctionChecker } from './functions'
 import type { GrowthChecker } from './growth'
 import { describeKind, describePath, describePlace, describeUse } from './messages'
 import { findMemberExpression, type ObjectChecker, type OptionInfo } from './objects'
@@ -39,8 +38,7 @@ export function createTableChecker(
   { report, reportCreation, reportCreationValue, reportMismatch }: Reporter,
   { createUnknown, findUnknown, findKind, requireNumber, isUndecided, evaluateCreatorValue, inherit, createPassConstant }: ValueTracker,
   { checkOptions }: ObjectChecker,
-  { insertBody }: FunctionChecker,
-  { checkValueCall }: CallChecker,
+  { callFill }: CallChecker,
   { isFillTooLarge, countFill, reportFillGrowth }: GrowthChecker,
   { checkValue }: CodeChecker,
 ) {
@@ -206,11 +204,7 @@ export function createTableChecker(
 
   /** Null if there was an error. */
   function computeItem({ span }: Call, fill: FunctionValue, position: number, expression: Expression): IrExpression | null {
-    const argument: Expression = { kind: 'number', value: position, span }
-    const { value, givesValue } =
-      fill.kind === 'function'
-        ? insertBody(fill, [createPassConstant(position)], span)
-        : checkValueCall(fill, { kind: 'resultCall', callee: expression, args: [argument], span })
+    const { value, givesValue } = callFill(fill, position, expression, span)
     if (givesValue === false) reportMismatch('The function for the items of a table has to return the value of each, as in "return 1;"', expression.span)
     if (!value) return null
     const kind = findKind(value)
@@ -252,7 +246,7 @@ export function createTableChecker(
 }
 
 /** Whether a function cannot be called with the position alone. */
-function findFillProblem(fill: FunctionValue): boolean {
+export function findFillProblem(fill: FunctionValue): boolean {
   if (fill.kind === 'languageFunction') return findCountProblem(fill.languageFunction.count, 1) !== null
   return countRequired(fill.declaration) > 1 || fill.declaration.args[0]?.kind !== 'name'
 }

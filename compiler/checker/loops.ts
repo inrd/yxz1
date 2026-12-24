@@ -37,7 +37,7 @@ export function createLoopChecker(
   { createUnknown, findUnknown, isUndecided, createPassConstant }: ValueTracker,
   { checkNewName }: NameChecker,
   { checkOwner, createStandIn }: OwnerChecker,
-  { isTooLarge, reportLoopGrowth }: GrowthChecker,
+  { isTooLarge, reportRepetitionGrowth }: GrowthChecker,
   { checkExpression, checkStatement }: CodeChecker,
 ) {
   /** The scopes of all passes outside of calls, to find what none of them uses. */
@@ -60,9 +60,9 @@ export function createLoopChecker(
     const problemCount = countProblems()
     let index = 0
     for (const { content, label } of passes) {
-      if (isTooLarge()) return reportLoopGrowth(loop)
+      if (isTooLarge()) return reportRepetitionGrowth({ kind: 'loop', span: loop.headerSpan })
       current.insertedExpressions++
-      const pass: Pass = { loop, index, label, scope: current.scope, callSpan: current.callSpan }
+      const pass: Pass = { kind: 'loop', span: loop.headerSpan, index, label, scope: current.scope, callSpan: current.callSpan }
       current.passes.push(pass)
       checkBody(loop, content)
       current.passes.pop()
@@ -70,7 +70,7 @@ export function createLoopChecker(
       if (countProblems() > problemCount) return
       index++
     }
-    if (isTooLarge()) return reportLoopGrowth(loop)
+    if (isTooLarge()) return reportRepetitionGrowth({ kind: 'loop', span: loop.headerSpan })
     if (index === 0) checkBodyAlone(loop, list)
   }
 

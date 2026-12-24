@@ -237,7 +237,7 @@ out[1] = tape.read(-time.read());
 - NaN as a position stands for 0. So does an infinity if the ends wrap.
 - The table goes back to what it started with whenever a [zbuf](#createzbuf) goes back to its initial value. Nothing that was written is saved with the patch.
 - What is said about [zbufs](#createzbuf) and tiny values, infinities and NaN goes for tables as well. So does what is said there about names.
-- It is not a [list](language.md#lists): an item is read with `tape.read(3)`, not with `tape[3]`. Like a zbuf, it can be [passed to a function](language.md#memory-as-an-argument).
+- It is not a [list](language.md#lists): an item is read with `tape.read(3)`, not with `tape[3]`. [`makeList`](#makelist) makes a list of its items. Like a zbuf, it can be [passed to a function](language.md#memory-as-an-argument).
 
 ### `createParamTable`
 
@@ -995,6 +995,31 @@ out[0] = crossfade(signals, source, msToSamples(20));
 - A signal with an amount of 0 is left out, so one that is NaN or infinite only matters while it is picked, and until the fade away from it is over.
 - Each call has memory of its own, which works as that of [`smooth`](#smooth).
 - If the pick never changes, as with a [symbol](language.md#symbols) or a constant index, the result is the signal as it is, and there is no memory.
+
+## Lists
+
+### `makeList`
+
+<!-- search: array, generate, compute, map, fill, repeat, weights, table to list, sliders, length, item -->
+
+`makeList(count, item)` or `makeList(table)`
+
+Makes a [list](language.md#computed-lists) from a function or a table.
+
+```c
+// Four sine waves, each quieter than the one before.
+const phase = createZbuf();
+phase.write(fract(phase.read() + hzToPhase(110)));
+const p = phase.read();
+const waves = makeList(4, fn(i) => sin(2 * pi * p * (i + 1)) / (i + 1));
+out[0] = (waves[0] + waves[1] + waves[2] + waves[3]) * 0.2;
+```
+
+- `item` is a [function](language.md#functions-as-values) that takes the position, from 0 up to `count - 1`, and gives the item there. That can be anything that a list in brackets can hold.
+- `count` has to be a [constant expression](language.md#constant-expressions) and a whole number. With 0, the list is empty.
+- The result is the same as with all calls written out in brackets. So each item has [memory of its own](language.md#memory-of-a-function), and counts towards the [size of a patch](language.md#functions-that-call-others).
+- `table` is a [table](#createtable), also [one with sliders](#createparamtable). The list has the values that its items have at this point of the code. All of them are read on every sample, whether they are used or not. The length of the table has to be constant, so it cannot depend on the sample rate.
+- Unlike what the [creators](#creators) make, a list is a value. So the call can stand anywhere, such as after `return` or as an argument.
 
 ## Limits
 

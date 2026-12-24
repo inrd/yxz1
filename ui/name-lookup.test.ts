@@ -114,6 +114,7 @@ test.each([
 test('names of the language stay what they are', () => {
   expect(findId(`${filters} out[0] = m|in(1, 2);`)).toBe('doc-reference-min')
   expect(findId(`${filters} const z = createZbuf(); out[0] = z.re|ad();`)).toBe('doc-reference-createzbuf')
+  expect(findId('const a = make|List(4, fn(i) => i);')).toBe('doc-reference-makelist')
   expect(findId("const filters = use|Lib('std_filters');")).toBe('doc-reference-uselib')
   expect(findId(`${taken} for (const x o|f [1]) out[0] += lpf1(x, 9);`)).toBe('doc-reference-for')
 })
