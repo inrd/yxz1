@@ -1,0 +1,18 @@
+// A trigger whenever a time in steps passes a whole number.
+// None comes while the time stands still, goes backwards or jumps back.
+export fn stepTrig(time) {
+  // The high start value makes a patch that comes in later wait for the next step.
+  const last = createZbuf(1e9);
+  last.write(time);
+  const step = floor(time);
+  return last.read() <= step && step < time;
+}
+
+// A trigger whenever a gate opens.
+// One that is open from the start gives a trigger at once.
+export fn gateTrig(gate) {
+  const last = createZbuf();
+  // As 1 or 0, because a zbuf does not keep the tiniest values.
+  last.write(gate != 0);
+  return gate && !last.read();
+}

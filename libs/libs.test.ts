@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { compile, diagnoseLib } from '../compiler/compile'
 import { describeDiagnostics } from '../compiler/test-utils'
 import { WasmPatch } from '../engine/patch'
+import { Transport } from '../engine/transport'
 import { standardLibs } from '.'
 
 /** The first output of a patch that uses the libs, which has to compile without any warning. */
@@ -356,5 +357,77 @@ describe('scales', () => {
     const source = `const { NOTES } = useLib('std_scales'); const { a3, eb4 } = NOTES;
       const note = createParam(NOTES.c2, NOTES.c5, a3, { step: 1 }); const notes = createTable([a3, eb4]); out[0] = note + 1000 * notes.read(1);`
     expect(run(source, new Float32Array(1))[0]).toBe(63057)
+  })
+})
+
+describe('seq', () => {
+  const lib = "const seq = useLib('std_seq');"
+  /** The samples with a trigger, which has to be exactly 1. */
+  const findTriggers = (samples: Float64Array) => {
+    expect([...new Set(samples)].filter((value) => value !== 0 && value !== 1)).toEqual([])
+    return [...samples.keys()].filter((i) => samples[i] === 1)
+  }
+  /** The triggers for an input, whose values are the time or the gate. */
+  const trigger = (call: string, values: number[]) => findTriggers(run(`${lib} out[0] = seq.${call};`, new Float32Array(values)))
+
+  test('stepTrig gives a trigger when the time goes past a whole number', () => {
+    expect(trigger('stepTrig(in[0])', [0, 0.25, 0.5, 0.75, 1, 1.25, 1.75, 2.25, 2.5])).toEqual([1, 5, 7])
+  })
+
+  test('stepTrig gives one trigger for several steps at once', () => {
+    expect(trigger('stepTrig(in[0])', [0, 0.5, 4.5, 4.75])).toEqual([1, 2])
+  })
+
+  test('stepTrig waits for the next step if it starts in the middle of one', () => {
+    expect(trigger('stepTrig(in[0])', [3.5, 3.75, 4.25, 4.5])).toEqual([2])
+  })
+
+  test('stepTrig gives none while the time stands still or goes backwards', () => {
+    for (const time of [0, 1, 1.5]) expect(trigger('stepTrig(in[0])', Array(5).fill(time))).toEqual([])
+    expect(trigger('stepTrig(in[0])', [2.5, 1.5, 0.5, -0.5])).toEqual([])
+  })
+
+  test('stepTrig only notices a jump back that lands on a whole number', () => {
+    expect(trigger('stepTrig(in[0])', [3.5, 0, 0.5])).toEqual([2])
+    expect(trigger('stepTrig(in[0])', [3.5, 0.25, 0.5])).toEqual([])
+  })
+
+  test('stepTrig follows the beats, and starts again with Play', () => {
+    const { patch } = compile(`${lib} out[0] = seq.stepTrig(beats * 4);`, standardLibs)
+    const { bytes, ...rest } = patch!
+    const transport = new Transport(48000)
+    const instance = new WasmPatch({ module: new WebAssembly.Module(bytes), ...rest }, 48000, 100, [], transport)
+    const samples = new Float64Array(48000)
+    // At 120 bpm, a sixteenth note takes 6000 samples. Stops in the third one, and starts again at 24000.
+    const changes = new Map([[0, true], [15000, false], [24000, true]])
+    for (let i = 0; i < samples.length; i += 100) {
+      if (changes.has(i)) transport.set({ tempo: 120, isPlaying: changes.get(i)! }, i)
+      transport.moveTo(i)
+      samples.set(instance.process([])[0]!, i)
+    }
+    const triggers = findTriggers(samples)
+    const expected = [0, 6000, 12000, 24000, 30000, 36000, 42000]
+    expect(triggers).toHaveLength(expected.length)
+    triggers.forEach((sample, i) => expect(Math.abs(sample - expected[i]!)).toBeLessThanOrEqual(1))
+  })
+
+  test('gateTrig gives a trigger when a gate opens', () => {
+    expect(trigger('gateTrig(in[0])', [0, 1, 1, 1, 0, 0, 1, 0, 1, 1])).toEqual([1, 6, 8])
+    expect(trigger('gateTrig(!in[0])', [1, 1, 0, 0, 1])).toEqual([2])
+  })
+
+  test('gateTrig gives a trigger at once for a gate that is open from the start', () => {
+    expect(trigger('gateTrig(in[0])', [1, 1, 0])).toEqual([0])
+  })
+
+  test('gateTrig takes any value but 0 as an open gate', () => {
+    expect(trigger('gateTrig(in[0])', [0, -0.5, 2, NaN, 0.1, -0, 1e-40, 1e-40])).toEqual([1, 6])
+    expect(findTriggers(run(`${lib} out[0] = seq.gateTrig(1e-310);`, new Float32Array(4)))).toEqual([0])
+  })
+
+  test('a timer takes a gate and its trigger alike', () => {
+    const gate = Float32Array.from({ length: 200 }, (_, i) => Number(i % 50 > 20))
+    const difference = run(`${lib} const a = createTimer(); a.restart(in[0]); const b = createTimer(); b.restart(seq.gateTrig(in[0])); out[0] = a.read() != b.read();`, gate)
+    expect(findTriggers(difference)).toEqual([])
   })
 })

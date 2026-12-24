@@ -314,3 +314,61 @@ out[0] = sine(noteToHz(note)) * 0.2;
 - An `s` makes a note sharp and a `b` makes it flat, so `cs4` and `db4` are both 61.
 - They are [constant expressions](language.md#constant-expressions), so they can also be the range of a knob, as in `createParam(NOTES.c2, NOTES.c5, NOTES.a3, { step: 1 })`, or the items of a [table](reference.md#createtable).
 - They can be the `root` of [`quantize`](#quantize) and [`stepToNote`](#steptonote) too.
+
+## `std_seq`
+
+<!-- search: standard library, sequencer, sequencing, rhythm, composing -->
+
+Triggers for sequences. A [trigger](language.md#triggers) is 1 for a single sample, and 0 otherwise. It can restart a [timer](reference.md#createtimer), or be the condition of an [`if`](reference.md#if).
+
+- Triggers are conditions, so they need no functions to [combine](language.md#combining-conditions) them: `a || b` merges two, and `a && !mute` leaves some out.
+- For a timer, triggers on neighboring samples count as one, because the condition does not stop holding in between.
+- Call these functions outside of an `if`, and use the result in it. In a branch that does not run, their [memory stands still](language.md#memory-and-branches), so they miss what happens in the meantime.
+
+### `stepTrig`
+
+<!-- search: new step, trigger, clock, metronome, pulse, beat, bar, sixteenth, note on -->
+
+`stepTrig(time)`
+
+A trigger at the start of each step.
+
+```c
+// A short tone on every beat, and a higher one at the start of each bar.
+const { stepTrig } = useLib('std_seq');
+const { sine } = useLib('std_osc');
+const beat = createTimer();
+beat.restart(stepTrig(beats));
+const bar = createTimer();
+bar.restart(stepTrig(beats / 4));
+const hz = bar.read() < beatsToSamples(1) ? 1760 : 880;
+out[0] = sine(hz) * (beat.read() < msToSamples(30)) * 0.2;
+```
+
+- `time` counts the steps, and a new one starts whenever it goes past a whole number. `beats * 4` gives four steps per [beat](language.md#beats), and `beats / 4` one per bar of four beats.
+- While the time stands still, there are no triggers. If it starts from 0, the first one comes as soon as it moves.
+- A patch that starts in the middle of a step waits for the next one.
+- A time that jumps back gives no trigger, unless it lands exactly on a whole number. To repeat a pattern, pass on the time as it is, and [wrap](reference.md#wrap) only the number of the step.
+
+### `gateTrig`
+
+<!-- search: rise, rising edge, gate to trigger, edge detector, one-shot, button, threshold -->
+
+`gateTrig(gate)`
+
+A trigger whenever a gate opens.
+
+```c
+// Each press of the button takes another random note.
+const { gateTrig } = useLib('std_seq');
+const { sine } = useLib('std_osc');
+const next = createButton();
+const note = createZbuf(60);
+if (gateTrig(next)) note.write(60 + 12 * noise());
+out[0] = sine(noteToHz(note.read())) * 0.2;
+```
+
+- `gate` is any [condition](language.md#conditions). The trigger comes on the first sample in which it holds, and the next one only after it has stopped holding.
+- A gate that is open from the start gives a trigger at once.
+- For when a gate closes, invert it: `gateTrig(!gate)`. This also gives a trigger at the start if the gate is closed then.
+- A timer needs no `gateTrig`, because its `restart` only reacts when the condition begins to hold.
