@@ -237,7 +237,7 @@ function suggestMember(member: VisibleName, entries: readonly DocName[]): Sugges
   return { name: member.name, detail, entry: findExportEntry(member, entries) }
 }
 
-/** The methods of a zbuf, a delay, a timer, a table or a matrix, and what can be read of it. `before` is what comes before its name. */
+/** The methods of a zbuf, a delay, a timer, a table, a matrix or a curve, and what can be read of it. `before` is what comes before its name. */
 function suggestForStore(kind: StoreKind | ParamStoreKind, value: VisibleName['value'], before: readonly Token[], entries: readonly DocName[]): Suggestion[] {
   const entry = findCreator(value, entries)
   return listMethods(kind, before).map((name) => ({ name, detail: kind, entry }))
@@ -245,7 +245,7 @@ function suggestForStore(kind: StoreKind | ParamStoreKind, value: VisibleName['v
 
 /** The same for an argument, which can be any of them. */
 function suggestForArgument(before: readonly Token[]): Suggestion[] {
-  const kinds = [...(Object.keys(writers) as StoreKind[]), 'matrix' as const]
+  const kinds = [...(Object.keys(writers) as StoreKind[]), 'matrix' as const, 'curve' as const]
   const names = new Set(kinds.flatMap((kind) => listMethods(kind, before)))
   return Array.from(names, (name) => ({ name, detail: 'argument', entry: null }))
 }

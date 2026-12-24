@@ -40,13 +40,14 @@ export interface ChannelCounts {
 }
 
 /** A value that can be set from outside while the patch runs. Travels next to the module too. */
-export type ParamInfo = RangeParam | ChoiceParam | ButtonParam | TableParam | MatrixParam
+export type ParamInfo = RangeParam | ChoiceParam | ButtonParam | TableParam | MatrixParam | CurveParam
 
 /** A table whose items are set from outside, each like a param of its own. */
 export interface TableParam {
   isButton?: undefined
   choices?: undefined
   rows?: undefined
+  points?: undefined
   /** Unique within the patch. */
   name: string
   /**
@@ -60,6 +61,7 @@ export interface TableParam {
 export interface MatrixParam {
   isButton?: undefined
   choices?: undefined
+  points?: undefined
   /** Unique within the patch. */
   name: string
   /**
@@ -76,12 +78,45 @@ export interface MatrixParam {
   items: readonly RangeParam[]
 }
 
+/**
+ * A point of a curve: its position, its height, and how much the segment that leads to it is bent, by the rules
+ * of `curve` in `segments`. Without a bend, the segment is straight.
+ */
+export type CurvePoint = readonly [position: number, height: number, bend?: number]
+
+/**
+ * A curve of straight or bent segments between points, which are set from outside. It takes `curveIdCount` ids,
+ * and `listCurveNumbers` in `param-curves.ts` tells what each of them stands for. The numbers only make sense
+ * together, so the host has to set all that an edit changes between two calls of `process`. Whatever they
+ * are, what the patch reads is finite and within the range.
+ */
+export interface CurveParam {
+  isButton?: undefined
+  choices?: undefined
+  items?: undefined
+  rows?: undefined
+  /** The first of its ids, which follow each other. */
+  id: number
+  /** Unique within the patch. */
+  name: string
+  /** The range of the heights. */
+  min: number
+  max: number
+  /**
+   * The default, from 2 to `maxCurvePoints` points in the order of their positions. The first one is at 0 and the last
+   * one at 1. Those at the same position make a jump. The first one has no bend, and the others at most `maxCurveBend`,
+   * upwards or downwards.
+   */
+  points: readonly CurvePoint[]
+}
+
 interface ParamBase {
   items?: undefined
   rows?: undefined
+  points?: undefined
   /**
-   * What `setParam` takes. Counted from 0 in the order of the source, with one for each item of a table or a matrix,
-   * so another patch may use it for another param.
+   * What `setParam` takes. Counted from 0 in the order of the source, with one for each item of a table or a matrix
+   * and several for a curve, so another patch may use it for another param.
    */
   id: number
   /** Unique within the patch. */
@@ -157,6 +192,12 @@ export const maxTableParamItems = 64
 
 /** How many rows and how many columns a `MatrixParam` can have, so that there is room for all of them. */
 export const maxMatrixNames = 16
+
+/** How many points a `CurveParam` can have. */
+export const maxCurvePoints = 16
+
+/** The greatest amount that a segment can be bent by, upwards or downwards. Beyond that, `curve` changes nothing either. */
+export const maxCurveBend = 700
 
 const functionNames = ['init', 'process', 'setParam', 'setTransport', 'reset'] as const
 

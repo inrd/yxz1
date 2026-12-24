@@ -328,9 +328,9 @@ describe('an argument', () => {
   const misfit = 'This call does not fit "f".'
 
   test.each([
-    ['fn f(a) => a.read(1);\nout[0] = f(z);', `2:10 [f(z)] ${misfit} "a" has to be a delay or a table, not a zbuf`],
-    ['fn f(a) => a.read(1);\nout[0] = f(3);', `2:10 [f(3)] ${misfit} "a" has to be a delay or a table, not a number`],
-    ['fn f(a) => a.read(1);\nout[0] = f(zs);', `2:10 [f(zs)] ${misfit} "a" has to be a delay or a table, not a list of zbufs`],
+    ['fn f(a) => a.read(1);\nout[0] = f(z);', `2:10 [f(z)] ${misfit} "a" has to be a delay, a table or a curve, not a zbuf`],
+    ['fn f(a) => a.read(1);\nout[0] = f(3);', `2:10 [f(3)] ${misfit} "a" has to be a delay, a table or a curve, not a number`],
+    ['fn f(a) => a.read(1);\nout[0] = f(zs);', `2:10 [f(zs)] ${misfit} "a" has to be a delay, a table or a curve, not a list of zbufs`],
     ['fn f(a) => a.read();\nout[0] = f(t);', `2:10 [f(t)] ${misfit} "a" has to be a zbuf or a timer, not a table`],
     ['fn f(a) { a.write(1, 1); }\nf(d);', `2:1 [f(d)] ${misfit} "a" has to be a table, not a delay`],
     ['fn f(a) { a.write(1); return a.length; }\nout[0] = f(z);', `2:10 [f(z)] ${misfit} "a" has to be a delay, not a zbuf`],
@@ -343,7 +343,7 @@ describe('an argument', () => {
   })
 
   test.each([
-    ['a.read() + a.read(1)', '1:25 [read] "a.read" with one value needs a delay or a table, but "a" is also used as a zbuf or a timer'],
+    ['a.read() + a.read(1)', '1:25 [read] "a.read" with one value needs a delay, a table or a curve, but "a" is also used as a zbuf or a timer'],
     ['a.length + a.read()', '1:25 [read] "a.read" with no values needs a zbuf or a timer, but "a" is also used as a delay or a table'],
     ['a + a.read()', '1:18 [read] "a" is also used as a number, so it has no member "read"'],
     ['a.read() * a', '1:23 [a] "a" is also used as a zbuf or a timer, so it cannot be a number'],

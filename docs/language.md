@@ -698,7 +698,7 @@ The arguments and variables of a function exist only inside of it. They can have
 
 <!-- search: pass, share, reference, void, procedure, no value, write -->
 
-A function can be given a [zbuf](#zbufs), a [delay](#delays), a [timer](#timers), a [table](#tables) or a [matrix](#matrices). It reads and writes it as if its statements stood in the place of the call:
+A function can be given a [zbuf](#zbufs), a [delay](#delays), a [timer](#timers), a [table](#tables), a [matrix](#matrices) or a [curve](#drawn-curves). It reads and writes it as if its statements stood in the place of the call:
 
 ```c
 fn feed(line, x, feedback) {
@@ -719,7 +719,7 @@ out[1] = in[0] * 0.5 + tap(echo, 310);
 `feed` has no `return`, so it gives no value, and its call is a statement of its own. If such a function consists of a single `write`, `restart` or call, [`=>`](reference.md#fn) makes it short: `fn put(t, x) => t.write(0, x);`. A function that gives a value can also be called as a statement, if it writes to what it is given.
 
 - As anywhere, only [one statement](reference.md#createzbuf) can write a zbuf or a delay in the same sample, or restart a timer. This counts across calls, so a second `feed(echo, ...)` would be an error. Tables have no such limit.
-- What a function does with an argument decides what can be passed in: `line.read(time)` works for a delay and a table, `z.read()` for a zbuf and a timer.
+- What a function does with an argument decides what can be passed in: `line.read(time)` works for a delay, a table and a curve, `z.read()` for a zbuf and a timer.
 - An item of a [list of zbufs or delays](#lists-of-zbufs-and-delays) can be passed too, as in `feed(lines[i], x, 0.5)`, and so can the whole list.
 - The memory still belongs to where it was created. It only [stands still](#memory-and-branches) if that is in a branch that does not run, wherever the call stands.
 - It can only be passed as an argument of its own. It cannot be returned, be an [option](#options), be chosen with `?` and `:` or get another name with `const`. A [function within another one](#functions-without-a-name) has to be given it as well.
@@ -1357,6 +1357,35 @@ The default is a list here, with a list for each row that has a number for each 
 
 To use the amounts for something other than mixing, [`makeList(routing)`](reference.md#makelist) gives them as a list of rows. A matrix can then be a grid of numbers for any purpose, such as the chances of a [Markov chain](libs.md#markov).
 
+## Drawn curves
+
+<!-- search: curve, breakpoints, points, envelope, function, draw, shape, lfo, waveshaper, automation, params, createParamCurve -->
+
+The [sliders](#sliders) of a table are evenly spaced, so a shape that changes quickly in one place needs many of them. [`createParamCurve`](reference.md#createparamcurve) creates a curve with points that can be anywhere. It takes the minimum and the maximum of its height, and the points that it starts with, each with a position from 0 to 1 and a height:
+
+```c
+// A short tone that starts anew twice per second.
+const shape = createParamCurve(0, 1, [[0, 0], [0.02, 1], [1, 0, 4]]);
+
+const phase = createZbuf();
+phase.write(fract(phase.read() + hzToPhase(2)));
+
+const tone = createZbuf();
+tone.write(fract(tone.read() + hzToPhase(220)));
+out[0] = sin(2 * pi * tone.read()) * shape.read(phase.read()) * 0.2;
+```
+
+`read` gives the height at a position. The curve rises to 1 at the position 0.02 here, and falls back to 0 at the end. The third number of the last point bends the segment that leads there, as [`curve`](reference.md#curve) does in [`segments`](reference.md#segments).
+
+The curve does not know what it is for. The position decides that:
+
+- `shape.read(timer.read() / secToSamples(2))` is an envelope of two seconds, with a [timer](#timers). Afterwards, it stays at the last point.
+- `shape.read(phase.read())` repeats it, as above.
+- `shape.read(abs(in[0]))` distorts the input.
+- `shape.read(fract(beats / 16))` moves something over 16 [beats](#beats).
+
+Like the values of [params](#params), the points are set from outside and saved with the patch, and the patch can only read the curve.
+
 ## Functions as values
 
 <!-- search: higher-order, callback, first-class -->
@@ -1659,7 +1688,7 @@ out[LEFT] = in[RIGHT];
 out[LEFT + 1] = in[RIGHT];
 ```
 
-Not constant are inputs, variables declared with `let`, [params](#params), what a [zbuf](#zbufs), a [delay](#delays), a [timer](#timers), a [table](#tables) or a [matrix](#matrices) reads, [`samplerate`](reference.md#samplerate) and the [conversions](reference.md#time) with samples, which use it, and [`tempo`](reference.md#tempo) and [`beats`](reference.md#beats). Neither is a `const` that depends on an input, a param, a zbuf, a delay, a timer, a table, a matrix, `samplerate` or on a `let` variable, like `quiet` [above](#variables).
+Not constant are inputs, variables declared with `let`, [params](#params), what a [zbuf](#zbufs), a [delay](#delays), a [timer](#timers), a [table](#tables), a [matrix](#matrices) or a [curve](#drawn-curves) reads, [`samplerate`](reference.md#samplerate) and the [conversions](reference.md#time) with samples, which use it, and [`tempo`](reference.md#tempo) and [`beats`](reference.md#beats). Neither is a `const` that depends on an input, a param, a zbuf, a delay, a timer, a table, a matrix, a curve, `samplerate` or on a `let` variable, like `quiet` [above](#variables).
 
 ### Fixed values
 

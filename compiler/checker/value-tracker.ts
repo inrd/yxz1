@@ -120,7 +120,7 @@ export function createValueTracker(current: Place, { reportCreation, reportCreat
     if (value === null) {
       reportCreation(
         name,
-        `A value for "${creator}" has to be constant, so it cannot depend on inputs, params, zbufs, delays, timers, tables, matrices, the sample rate, the tempo or "let" variables${hint}`,
+        `A value for "${creator}" has to be constant, so it cannot depend on inputs, params, zbufs, delays, timers, tables, matrices, curves, the sample rate, the tempo or "let" variables${hint}`,
         span,
       )
       return null

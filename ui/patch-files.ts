@@ -1,4 +1,4 @@
-import { isMatrixValue, type MatrixValue, type ParamValue, type ParamValuesByName } from './param-values'
+import { isCurveValue, isMatrixValue, type CurveValue, type MatrixValue, type ParamValue, type ParamValuesByName } from './param-values'
 import { parsePatchData, type PatchContent, type SavedPatch } from './patch-library'
 import { version } from './version'
 
@@ -41,8 +41,8 @@ interface Backup {
 
 const header = '// Param values:'
 const headerPattern = /^[ \t]*\/\/[ \t]*param values:?[ \t]*$/i
-/** A number, a choice in quotes, or a list of numbers in brackets, as the language writes them. The amounts of a matrix stand in braces. The name of a param of a machine has those of the instances in front, as in "kick.decay". */
-const valuePattern = /^\s*\/\/\s*([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)\s*[=:]\s*(?:'([^']*)'|"([^"]*)"|\[([^\]]*)\]|\{([^}]*)\}|([^\s'";[\]{}]+))\s*;?\s*$/
+/** A number, a choice in quotes, or a list of numbers in brackets, as the language writes them. The points of a curve are lists in such a list. The amounts of a matrix stand in braces. The name of a param of a machine has those of the instances in front, as in "kick.decay". */
+const valuePattern = /^\s*\/\/\s*([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)\s*[=:]\s*(?:'([^']*)'|"([^"]*)"|\[((?:[^[\]]|\[[^[\]]*\])*)\]|\{([^}]*)\}|([^\s'";[\]{}]+))\s*;?\s*$/
 
 /** The line above each machine and lib that follows a patch. Exact, so that no other comment is taken for one. */
 const sectionPattern = /^\/\/ ={5} (Machine|Lib): (.*) ={5}$/
@@ -100,7 +100,8 @@ export function parsePatchFile(text: string): { content: PatchContent; sources: 
 function formatValue(value: ParamValue): string {
   if (typeof value === 'string') return `'${value}'`
   if (isMatrixValue(value)) return `{ ${Object.entries(value).map(([key, amount]) => `${key}: ${amount}`).join(', ')} }`
-  return typeof value === 'object' ? `[${value.join(', ')}]` : String(value)
+  if (typeof value === 'number') return String(value)
+  return `[${value.map((item) => (typeof item === 'number' ? item : `[${item.join(', ')}]`)).join(', ')}]`
 }
 
 /**
@@ -125,7 +126,7 @@ function findValues(text: string): { before: string; params: ParamValuesByName; 
   for (const line of end < 0 ? rest : rest.slice(0, end)) {
     const [, name, single, double, list, amounts, number] = valuePattern.exec(line) ?? []
     if (name === undefined) continue
-    const value = single ?? double ?? (list !== undefined ? parseNumbers(list) : amounts !== undefined ? parseAmounts(amounts) : parseNumber(number!))
+    const value = single ?? double ?? (list !== undefined ? (list.includes('[') ? parsePoints(list) : parseNumbers(list)) : amounts !== undefined ? parseAmounts(amounts) : parseNumber(number!))
     if (value !== null) params.set(name, value)
   }
   return { before: lines.slice(0, start).join('\n'), params, isLast: end < 0 }
@@ -141,6 +142,13 @@ function parseNumber(text: string): number | null {
 function parseNumbers(text: string): number[] | null {
   const numbers = text.replace(/,\s*$/, '').split(',').map(parseNumber)
   return numbers.every((number) => number !== null) ? numbers : null
+}
+
+/** The points of a curve, without the outer brackets. Null if they make no sense. A comma can follow the last one. */
+function parsePoints(text: string): CurveValue | null {
+  const [, inner] = /^\s*\[(.*)\]\s*,?\s*$/.exec(text) ?? []
+  const points = inner?.split(/\]\s*,\s*\[/).map(parseNumbers)
+  return isCurveValue(points) ? points : null
 }
 
 /** The amounts of a matrix, without the braces, each behind the names of its row and its column. Null if one of them makes no sense. A comma can follow the last one. */

@@ -1,4 +1,4 @@
-import type { ButtonParam, ChoiceParam, ParamInfo, RangeParam } from '../runtime/abi'
+import type { ButtonParam, ChoiceParam, CurveParam, ParamInfo, RangeParam } from '../runtime/abi'
 import { getPosition } from '../runtime/params'
 import { setUpKnob } from './knob'
 import { createMatrixGrid } from './matrix-grid'
@@ -36,10 +36,11 @@ export function showParamControls(container: HTMLElement, list: ParamList, optio
 }
 
 function createControls({ params, groups }: ParamList, options: ParamControlOptions): HTMLElement[] {
-  return [...params.map((param) => createParamControl(param, options)), ...groups.map((group) => createGroup(group, options))]
+  // A curve has no control yet.
+  return [...params.flatMap((param) => (param.points ? [] : createParamControl(param, options))), ...groups.map((group) => createGroup(group, options))]
 }
 
-function createParamControl(param: ParamInfo, { values, onChange, onButton }: ParamControlOptions): HTMLElement {
+function createParamControl(param: Exclude<ParamInfo, CurveParam>, { values, onChange, onButton }: ParamControlOptions): HTMLElement {
   if (param.isButton) return createButton(param, (isHeld) => onButton(param, isHeld))
   const value = values.get(param.name)!
   if (param.rows) return createMatrixGrid(param, listAmounts(param, value), (amounts) => onChange(param, setAmounts(param, value, amounts)))

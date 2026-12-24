@@ -293,6 +293,29 @@ out[1] = right;
 - There is no `write` and no `length`. [`makeList(amounts)`](#makelist) gives all of the amounts as a list of rows, also for a matrix with names.
 - It takes the name of the variable, and has to be created where a [param](#createparam) can be: outside of functions, loops and branches. A function only uses it as an [argument](language.md#memory-as-an-argument).
 
+### `createParamCurve`
+
+<!-- search: curve, breakpoints, points, envelope, function, draw, shape, lfo, waveshaper, automation, params, read, bend, jump -->
+
+`createParamCurve(minimum, maximum, points)`
+
+Creates a [curve](language.md#drawn-curves) to draw. Its points can be changed while the patch plays, and the patch only reads the curve.
+
+```c
+// Opens within a fiftieth of a beat and closes until its end, on every beat.
+const shape = createParamCurve(0, 1, [[0, 0], [0.02, 1], [1, 0, 4]]);
+out[0] = in[0] * shape.read(fract(beats));
+```
+
+- `shape.read(position)` is a value: the height of the curve at a position from 0 to 1. Below 0, it is that of the first point, and above 1 that of the last one, also if the position is an infinity. If it is NaN, so is the result, which [mutes the sound](app.md#loud-output) if it reaches an output.
+- `minimum` and `maximum` are the range of the heights. The minimum has to be less than the maximum, and both have to be [constant](language.md#constant-expressions), like all numbers of the points.
+- `points` is the default, a [list](language.md#lists) with 2 to 16 points. Each is a list with its position and its height, as in `[0.02, 1]`. They have to be in the order of their positions. The first one is always at 0, and the last one at 1.
+- A third number bends the segment that leads to the point, from the one before. It is the amount of a [`curve`](#curve), from -700 to 700: with a positive one, the segment is fast at first, with a negative one slow, and without one, it is a straight line. The first point cannot have one, because no segment leads to it.
+- Two points at the same position make a jump. At the position itself, the curve already has the height of the second one.
+- However many points there are, only the segment at the position is computed. One with a bend takes longer than a straight one.
+- There is no `write` and no `length`. The points cannot be read either, only the curve.
+- It takes the name of the variable, and has to be created where a [param](#createparam) can be: outside of functions, loops and branches. A function only reads it as an [argument](language.md#memory-as-an-argument).
+
 ## Keywords
 
 ### `let`
@@ -358,8 +381,8 @@ out[1] = saturate(in[1], 8);
 - A function that gives a value can be called as a statement if it writes to a zbuf, a delay, a timer or a table that it is given.
 - It has to be declared above the statements that call it, and only once. No variable of the patch can have the same name.
 - `=> value` is short for `{ return value; }`, for functions that need no other statements. A `write`, a `restart` or a call of a function that gives no value can also follow the arrow, and is then a statement: `fn put(t, x) => t.write(0, x);` is short for `fn put(t, x) { t.write(0, x); }`. Braces after the arrow are those of an [object](language.md#objects).
-- The arguments are numbers, [objects](language.md#objects-as-arguments), [symbols](language.md#symbols), [functions](language.md#functions-as-values), [lists](language.md#lists), or [zbufs, delays, timers, tables and matrices](language.md#memory-as-an-argument). They can be used like variables declared with [`const`](#const), so they cannot be assigned. Each is computed once per sample, however often the function uses it, and in the order of the call.
-- A call with constant or [fixed](language.md#fixed-values) values is constant or fixed itself, unless the result depends on a `let` variable of the function or on what a zbuf, a delay, a timer, a table or a matrix reads. If it has a `return` in an [`if`](#if), this needs a condition that is constant.
+- The arguments are numbers, [objects](language.md#objects-as-arguments), [symbols](language.md#symbols), [functions](language.md#functions-as-values), [lists](language.md#lists), or [zbufs, delays, timers, tables, matrices and curves](language.md#memory-as-an-argument). They can be used like variables declared with [`const`](#const), so they cannot be assigned. Each is computed once per sample, however often the function uses it, and in the order of the call.
+- A call with constant or [fixed](language.md#fixed-values) values is constant or fixed itself, unless the result depends on a `let` variable of the function or on what a zbuf, a delay, a timer, a table, a matrix or a curve reads. If it has a `return` in an [`if`](#if), this needs a condition that is constant.
 - Without a name, it is a value that can be [passed on](language.md#functions-without-a-name), and the statement that it is a part of ends with a semicolon as usual. Within a function, this is the only kind of `fn` there can be. To give it a name there, use `const`, as in `const double = fn(x) => x * 2;`.
 
 ### `return`
@@ -382,7 +405,7 @@ out[0] = middle(in[0], in[1]);
 - It can also stand in an [`if`](#if), and then [ends the function early](language.md#returning-early). Every way through a function that gives a value has to end with one.
 - If the condition of that `if` is not a [constant expression](language.md#constant-expressions), each `return` of the function can only give a number.
 - A [loop](#for) cannot contain it.
-- The value is a number, an [object](language.md#objects) or a [list](language.md#lists) with several values, a [symbol](language.md#symbols) or a [function](language.md#functions-that-make-functions). A function cannot return a zbuf, a delay, a timer, a table or a matrix, only what it reads.
+- The value is a number, an [object](language.md#objects) or a [list](language.md#lists) with several values, a [symbol](language.md#symbols) or a [function](language.md#functions-that-make-functions). A function cannot return a zbuf, a delay, a timer, a table, a matrix or a curve, only what it reads.
 - Without a value, it ends a function that [gives none](language.md#memory-as-an-argument). The same function cannot have both.
 
 ### `if`
@@ -534,7 +557,7 @@ out[0] = vibrato(in[0]);
 - `vibrato(inputs, { name: value })` takes the inputs: nothing if the machine has none, a number for one, and a [list](language.md#lists) for several. As many as the machine reads have to be there. After them, or alone if there are none, the braces can [set params](language.md#setting-params).
 - The call gives the outputs: a number for one, and a list for several.
 - Each instance can only be called once, and neither in a function nor in a loop. In a [branch](language.md#memory-and-branches), it stands still while that does not run.
-- A value for a param is limited to its range and its steps, and one for a [button](#createbutton) holds it as long as it is not 0. A constant that does not fit is an error. [Param tables](#createparamtable) and [matrices](#createparammatrix) cannot be set.
+- A value for a param is limited to its range and its steps, and one for a [button](#createbutton) holds it as long as it is not 0. A constant that does not fit is an error. [Param tables](#createparamtable), [matrices](#createparammatrix) and [curves](#createparamcurve) cannot be set.
 - The other [params](#createparam) of the machine are params of the patch, with the name of the variable in front, as in `vibrato.rate`.
 - It can be used for any number of machines, also [in a machine](language.md#machines-that-use-other-machines), but not in a circle.
 - A machine can use the same [libs](language.md#libs) as the patch. A [standard machine](app.md#machines) only gets the standard ones, even if you have a lib with the same name.

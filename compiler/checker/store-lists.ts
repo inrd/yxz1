@@ -76,7 +76,7 @@ export function createStoreListChecker(
     if (count === null) {
       reportCreation(
         name,
-        'The number of zbufs has to be known while compiling, so it cannot depend on inputs, params, zbufs, delays, timers, tables, matrices, the sample rate, the tempo or "let" variables',
+        'The number of zbufs has to be known while compiling, so it cannot depend on inputs, params, zbufs, delays, timers, tables, matrices, curves, the sample rate, the tempo or "let" variables',
         span,
       )
       return null

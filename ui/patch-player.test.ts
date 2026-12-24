@@ -154,6 +154,25 @@ describe('the values of params', () => {
     expect(patches.get(id)!.params.get('m')).toEqual({ 'new x': 0, 'b x': 0.5, 'a x': 0.25 })
   })
 
+  test('of a curve are set all at once, and stay when the code has other points', async () => {
+    const getCode = (args: string) => `const c = createParamCurve(${args}); out[0] = c.read(in[0]);`
+    const id = await play(getCode('0, 1, [[0, 0], [1, 1]]'))
+    engine.take()
+    const drawn: ParamValue = [[0, 0], [0.25, 0.75, 4], [1, 1]]
+    player.setParam(player.params[0] as ValueParam, drawn)
+    // The position, the height and the bend of the second point. The others are already at the end.
+    expect(engine.take()).toEqual(['set 0 to 0.25 and 16 to 0.75 and 31 to 4'])
+    player.setParam(player.params[0] as ValueParam, drawn)
+    expect(engine.take()).toEqual([])
+    player.saveCode(getCode('0, 0.5, [[0, 0], [0.5, 0.5], [1, 0]]'))
+    await player.compile()
+    expect(engine.take()).toHaveLength(1)
+    expect(patches.get(id)!.params.get('c')).toEqual([[0, 0], [0.25, 0.5, 4], [1, 0.5]])
+    player.resetParams()
+    expect(engine.take()).toHaveLength(1)
+    expect(patches.get(id)!.params.get('c')).toEqual([[0, 0], [0.5, 0.5], [1, 0]])
+  })
+
   test('are not saved just because the patch was opened', async () => {
     const id = await play(gainCode)
     expect(patches.get(id)!.params).toEqual(new Map())

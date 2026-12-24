@@ -7,6 +7,7 @@ import { creators, languageNames, paramCreators } from '../language-names'
 import type { AnyCall, Call, Expression, MethodCall } from '../syntax'
 import type { CodeChecker, Place } from './context'
 import type { CrossfadeChecker } from './crossfades'
+import type { CurveChecker } from './curves'
 import { countRequired } from './declarations'
 import { failedCall, type FunctionChecker } from './functions'
 import { noMachines, noParams } from './libs'
@@ -41,6 +42,7 @@ import {
   isStore,
   isStoreList,
   type CallResult,
+  type Curve,
   type FunctionValue,
   type LanguageFunctionValue,
   type Matrix,
@@ -71,6 +73,7 @@ export function createCallChecker(
   { checkCrossfade }: CrossfadeChecker,
   { checkMakeList }: MakeListChecker,
   { checkMatrixCall }: MatrixChecker,
+  { checkCurveRead }: CurveChecker,
   { checkMachineCall }: MachineChecker,
   { checkValue, checkExpression }: CodeChecker,
 ) {
@@ -98,7 +101,7 @@ export function createCallChecker(
 
   function checkCallStatement(call: AnyCall): void {
     const callee = call.kind === 'call' ? findCallee(call) : call.kind === 'resultCall' ? checkValue(call.callee) : checkReceiver(call, true)
-    if (call.kind === 'methodCall' && isStore(callee)) return callee.kind === 'matrix' ? rejectMatrixStatement(callee, call) : checkStoreStatement(callee, call)
+    if (call.kind === 'methodCall' && isStore(callee)) return callee.kind === 'matrix' || callee.kind === 'curve' ? rejectReadStatement(callee, call) : checkStoreStatement(callee, call)
     if (call.kind === 'methodCall' && !callee) return checkMethodArguments(call)
     if (callee && !isStore(callee) && callee.kind !== 'languageFunction') return void checkValueCall(callee, call, 'statement')
     if (callee?.kind === 'languageFunction') reportNoEffect(callee, call)
@@ -110,7 +113,7 @@ export function createCallChecker(
     const isWrite = call.kind === 'methodCall' && Object.values(writers).some(({ method }) => method === call.method)
     const callee = call.kind === 'call' ? findCallee(call) : call.kind === 'resultCall' ? checkValue(call.callee) : checkReceiver(call, isWrite)
     if (call.kind === 'methodCall' && isStore(callee)) {
-      if (!isWrite || callee.kind === 'matrix') return { value: checkStoreCall(callee, call), givesValue: true }
+      if (!isWrite || callee.kind === 'matrix' || callee.kind === 'curve') return { value: checkStoreCall(callee, call), givesValue: true }
       checkStoreStatement(callee, call)
       return { value: null, givesValue: false }
     }
@@ -122,13 +125,15 @@ export function createCallChecker(
 
   /** A call of a method that gives a value. Null if there was an error. */
   function checkStoreCall(store: Store, call: MethodCall): Value | null {
+    if (store.kind === 'curve') return checkCurveRead(store, call)
     if (store.kind !== 'matrix') return checkStoreRead(store, call)
     return checkMatrixCall(store, call, memory, (time, span) => checkTiming('The time of "mix"', time, span))
   }
 
-  function rejectMatrixStatement(matrix: Matrix, { receiver, method, args, span }: MethodCall): void {
-    const path = describePath(receiver) ?? matrix.name
-    const example = method === 'mix' ? `const mixed = ${getReadExample('matrix', path)};` : `const amount = ${path}.${method}(row, column);`
+  /** For what the patch can only read. */
+  function rejectReadStatement(store: Matrix | Curve, { receiver, method, args, span }: MethodCall): void {
+    const path = describePath(receiver) ?? store.name
+    const example = store.kind === 'curve' ? `out[0] = ${getReadExample('curve', path)};` : method === 'mix' ? `const mixed = ${getReadExample('matrix', path)};` : `const amount = ${path}.${method}(row, column);`
     reportUse(`"${path}.${method}" has no effect as a statement, only as a value, as in "${example}"`, span)
     args.forEach(checkValue)
   }
@@ -155,7 +160,7 @@ export function createCallChecker(
   function checkReceiver(call: MethodCall, isStatement = false): Store | Value | null {
     const { receiver, method, methodSpan } = call
     const name = receiver.kind === 'reference' ? receiver.name : null
-    const noMethods = name === null ? 'Only a zbuf, a delay, a timer, a table or a matrix has methods' : `"${name}" is not a zbuf, a delay, a timer, a table or a matrix, so it has no methods`
+    const noMethods = name === null ? 'Only a zbuf, a delay, a timer, a table, a matrix or a curve has methods' : `"${name}" is not a zbuf, a delay, a timer, a table, a matrix or a curve, so it has no methods`
     if (receiver.kind === 'reference' && languageNames.has(receiver.name)) {
       report(noMethods, receiver.span)
       return null
@@ -163,10 +168,10 @@ export function createCallChecker(
     const owner = checkOwner(receiver)
     if (!owner) return null
     if (isStore(owner)) {
-      const writer = owner.kind === 'matrix' ? 'mix' : writers[owner.kind].method
+      const writer = owner.kind === 'matrix' ? 'mix' : owner.kind === 'curve' ? 'read' : writers[owner.kind].method
       if (method === 'read' || method === writer) return owner
       if (method === 'length') return findMember(owner, receiver, method, methodSpan)
-      const methods = owner.kind === 'table' && owner.isParam ? 'param table only has "read"' : `${owner.kind} has "read" and "${writer}"`
+      const methods = owner.kind === 'table' && owner.isParam ? 'param table only has "read"' : owner.kind === 'curve' ? 'curve only has "read"' : `${owner.kind} has "read" and "${writer}"`
       reportUse(`Unknown method "${method}". A ${methods}`, methodSpan)
       return null
     }
@@ -291,7 +296,7 @@ export function createCallChecker(
   /** Whether a value that has to be fixed is that. The name is how messages start. */
   function checkTiming(name: string, timing: IrExpression, span: Span): boolean {
     if (isFixed(timing) || isUndecided(timing)) return true
-    const reason = 'so it cannot depend on inputs, params, zbufs, delays, timers, tables, matrices, the tempo or "let" variables'
+    const reason = 'so it cannot depend on inputs, params, zbufs, delays, timers, tables, matrices, curves, the tempo or "let" variables'
     reportInCall('does not fit', `${name} has to be fixed once the patch starts, ${reason}`, span)
     return false
   }

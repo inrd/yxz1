@@ -1,3 +1,4 @@
+import { maxCurveBend } from './abi'
 import { choose, combine, createConstant, createUnary, type IrExpression, type Share } from '../compiler/ir'
 import { translateExpMinusOne } from './exponential'
 
@@ -6,7 +7,7 @@ import { translateExpMinusOne } from './exponential'
 // consists only of IR operations that are exact or correctly rounded, so every backend gives the same bits.
 
 /** Greater amounts count as this one, so that e^c stays well within the range of numbers. */
-const maxAmount = 700
+const maxAmount = maxCurveBend
 
 /** Below this, the curve differs from the straight line by less than the rounding of an f64. */
 const minAmount = 1e-17

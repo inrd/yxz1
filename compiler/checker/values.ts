@@ -95,11 +95,20 @@ export interface Matrix extends StoreBase {
   columns: MatrixSide
 }
 
+/** A curve whose points are params. The patch can only read its height at a position. */
+export interface Curve extends StoreBase {
+  kind: 'curve'
+  /** The indices in the IR of the tables with the params, whose items are those of `CurveNumbers`. */
+  positions: number
+  heights: number
+  bends: number
+}
+
 /** What keeps values from one sample to the next, and is used through its methods. */
-export type Store = Zbuf | Delay | Timer | Table | Matrix
+export type Store = Zbuf | Delay | Timer | Table | Matrix | Curve
 
 /** Those that a patch can change, apart from a table with params. */
-export type WritableStore = Exclude<Store, Matrix>
+export type WritableStore = Exclude<Store, Matrix | Curve>
 
 /** Zbufs or delays that were created together. Each is used as if it had been created by itself. */
 export interface StoreList {
@@ -293,10 +302,10 @@ export const valueNames: Record<Exclude<Value, IrExpression>['kind'] | 'number' 
   function: 'a function',
   languageFunction: 'a function',
   machine: 'a machine',
-  memory: 'a zbuf, a delay, a timer, a table or a matrix',
+  memory: 'a zbuf, a delay, a timer, a table, a matrix or a curve',
 }
 
-export const storeKinds: readonly Store['kind'][] = ['zbuf', 'delay', 'timer', 'table', 'matrix']
+export const storeKinds: readonly Store['kind'][] = ['zbuf', 'delay', 'timer', 'table', 'matrix', 'curve']
 
 /** Whether a value is in the IR. That includes what stands for an unknown value, which can turn out to be something else. */
 export function isNumber(value: Value): value is IrExpression {

@@ -82,7 +82,7 @@ describe('saving', () => {
     const storage = new FakeStorage()
     const library = new PatchLibrary(storage)
     const { id } = library.create('Bass', content('a'))
-    const params: Array<[string, ParamValue]> = [['cutoff', 0.1 + 0.2], ['wave', 'saw'], ['steps', [1, 0.1 + 0.2]], ['amounts', { 'dry left': 0.1 + 0.2 }], ['__proto__', 1]]
+    const params: Array<[string, ParamValue]> = [['cutoff', 0.1 + 0.2], ['wave', 'saw'], ['steps', [1, 0.1 + 0.2]], ['shape', [[0, 0], [0.1 + 0.2, 1, 4], [1, 0]]], ['amounts', { 'dry left': 0.1 + 0.2 }], ['__proto__', 1]]
     library.update(id, content('b\n"\u2028', params))
     expect(new PatchLibrary(storage).get(id)).toEqual({ id, name: 'Bass', ...content('b\n"\u2028', params) })
   })

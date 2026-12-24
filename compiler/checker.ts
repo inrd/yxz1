@@ -6,6 +6,7 @@ import { createConditionChecker } from './checker/conditions'
 import type { CodeChecker, Place } from './checker/context'
 import { findDeclaredNames } from './checker/declarations'
 import { createCrossfadeChecker } from './checker/crossfades'
+import { createCurveChecker } from './checker/curves'
 import { createFunctionChecker } from './checker/functions'
 import { createGrowthChecker } from './checker/growth'
 import { createLibChecker, type FindLib, type ParsedLib } from './checker/libs'
@@ -20,6 +21,7 @@ import { createNameChecker } from './checker/names'
 import { createObjectChecker } from './checker/objects'
 import { operations } from './checker/operations'
 import { createOwnerChecker } from './checker/owners'
+import { createParamCurveChecker } from './checker/param-curves'
 import { createParamMatrixChecker } from './checker/param-matrices'
 import { createParamTableChecker } from './checker/param-tables'
 import { createParamChecker } from './checker/params'
@@ -148,13 +150,15 @@ function createChecker(program: Program, diagnostics: Diagnostic[], { findLib = 
   const loops = createLoopChecker(current, reporter, tracker, names, owners, growth, code)
   const crossfades = createCrossfadeChecker(current, tracker, lists, shapes, code)
   const matrices = createMatrixChecker(current, reporter, tracker, selectors, shapes, code)
+  const curves = createCurveChecker(current, reporter, tracker, code)
   const makeList = createMakeListChecker(current, reporter, tracker, owners, matrices, growth, code)
   const libs = createLibChecker(current, reporter, names, seeds, findLib, code)
   const machines = createMachineChecker(current, reporter, tracker, channels, growth, seeds, libs, findMachine, code)
-  const calls = createCallChecker(current, reporter, tracker, names, owners, objects, stores, memoryArguments, seeds, functions, crossfades, makeList, matrices, machines, code)
+  const calls = createCallChecker(current, reporter, tracker, names, owners, objects, stores, memoryArguments, seeds, functions, crossfades, makeList, matrices, curves, machines, code)
   const tables = createTableChecker(current, reporter, tracker, objects, calls, growth, code)
   const paramTables = createParamTableChecker(current, reporter, params, tables, code)
   const paramMatrices = createParamMatrixChecker(current, reporter, params, tables, code)
+  const paramCurves = createParamCurveChecker(current, reporter, params, tables, code)
   const { report, reportMismatch } = reporter
   const { findUnknown, requireNumber, createContent, combineConditions, combinePassConstants } = tracker
   const { findVariable, checkNewName, checkVariableRead, reportStoreValue, checkAssignedVariable } = names
@@ -169,6 +173,7 @@ function createChecker(program: Program, diagnostics: Diagnostic[], { findLib = 
   const { checkTable } = tables
   const { checkParamTable } = paramTables
   const { checkParamMatrix } = paramMatrices
+  const { checkParamCurve } = paramCurves
   const { checkReturn } = returns
   const { createFunction } = functions
   const { checkLoop } = loops
@@ -221,7 +226,8 @@ function createChecker(program: Program, diagnostics: Diagnostic[], { findLib = 
     if (value.kind === 'call' && paramCreators.has(value.name) && current.source.kind !== 'lib' && isOutsideBlocks()) {
       if (value.name === 'createParam') return checkParam(name, value)
       if (value.name === 'createButton') return checkButton(name, value)
-      return value.name === 'createParamTable' ? checkParamTable(name, value) : checkParamMatrix(name, value)
+      if (value.name === 'createParamTable') return checkParamTable(name, value)
+      return value.name === 'createParamMatrix' ? checkParamMatrix(name, value) : checkParamCurve(name, value)
     }
     if (value.kind === 'call' && value.name === 'createZbuf') return checkZbuf(name, value)
     if (value.kind === 'call' && value.name === 'createDelay') return checkDelay(name, value)

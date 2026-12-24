@@ -6,7 +6,7 @@ import { checkLinkLength, formatPatchLink, isSameContent, parsePatchLink } from 
 const page = 'https://example.com/app/'
 const content = {
   code: "// 100% & more: ü + 'a' = #1?\nout[0] = in[0] * 0.5;\n",
-  params: new Map<string, ParamValue>([['gain', 0.25], ['mode', 'hard'], ['steps', [1, 2]], ['amounts', { 'dry left': 0.5 }]]),
+  params: new Map<string, ParamValue>([['gain', 0.25], ['mode', 'hard'], ['steps', [1, 2]], ['shape', [[0, 0], [0.5, 1], [1, 0, 4]]], ['amounts', { 'dry left': 0.5 }]]),
 }
 const getHash = (link: string) => new URL(link).hash
 

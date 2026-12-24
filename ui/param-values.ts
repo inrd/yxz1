@@ -1,11 +1,16 @@
-import type { ButtonParam, MatrixParam, ParamInfo, RangeParam } from '../runtime/abi'
+import { maxCurveBend, maxCurvePoints, type ButtonParam, type CurveParam, type CurvePoint, type MatrixParam, type ParamInfo, type RangeParam } from '../runtime/abi'
+import { createPoint, listCurveNumbers, readCurveNumbers } from '../runtime/param-curves'
 import { getPosition, getSlope, getValueAt, limitToRange, limitValue, moveBySteps } from '../runtime/params'
 
 /**
  * A number, or the name of a choice, because that stays the same when choices are added or change their order.
- * For a table, the numbers of its items. There can be more of them than it has now, see `carryOver`.
+ * For a table, the numbers of its items. There can be more of them than it has now, see `carryOver`. For a curve,
+ * its points.
  */
-export type ParamValue = number | string | readonly number[] | MatrixValue
+export type ParamValue = number | string | readonly number[] | MatrixValue | CurveValue
+
+/** The points of a curve, by the rules for those of a `CurveParam`. Its heights can be out of the range that the param has now. */
+export type CurveValue = readonly CurvePoint[]
 
 /**
  * The amounts of a matrix, each by the names of its row and its column with a space in between, as in
@@ -31,7 +36,7 @@ export type ParamValuesByName = ReadonlyMap<string, ParamValue>
  * If a table has fewer items than before, the values of the others stay behind them. So typing 12 in the
  * place of 16 loses none, although the patch has a single item in between. Each amount of a matrix stays with
  * the names of its row and its column, and those of other names stay behind them in the same way.
- * Buttons have none.
+ * A curve keeps all of its points, with their heights limited to the range. Buttons have none.
  */
 export function carryOver(params: readonly ParamInfo[], previous: ParamValuesByName): Map<string, ParamValue> {
   return new Map(params.filter(hasValue).map((param) => [param.name, adapt(param, previous.get(param.name))]))
@@ -39,6 +44,7 @@ export function carryOver(params: readonly ParamInfo[], previous: ParamValuesByN
 
 function adapt(param: ValueParam, value: ParamValue | undefined): ParamValue {
   if (param.rows) return adaptMatrix(param, isMatrixValue(value) ? value : {})
+  if (param.points) return adaptCurve(param, isCurveValue(value) ? value : param.points)
   if (param.items) {
     const values = isList(value) ? value : []
     const items = param.items.map((item, i) => limitValue(item, values[i] ?? item.default))
@@ -56,12 +62,26 @@ function adaptMatrix(param: MatrixParam, amounts: MatrixValue): MatrixValue {
   return { ...own, ...Object.fromEntries(others) }
 }
 
+function adaptCurve({ min, max }: CurveParam, points: CurveValue): CurveValue {
+  return points.map(([position, height, bend]) => createPoint(position, Math.min(Math.max(height, min), max), bend))
+}
+
 function isList(value: ParamValue | undefined): value is readonly number[] {
-  return Array.isArray(value)
+  return Array.isArray(value) && !Array.isArray(value[0])
+}
+
+/** Whether anything, also from outside, is a curve that a param can have, whatever its range is. */
+export function isCurveValue(value: unknown): value is CurveValue {
+  if (!Array.isArray(value) || value.length < 2 || value.length > maxCurvePoints) return false
+  const isPoint = (point: unknown, i: number) => {
+    if (!Array.isArray(point) || point.length < 2 || point.length > (i === 0 ? 2 : 3) || !point.every(Number.isFinite)) return false
+    return Math.abs(point[2] ?? 0) <= maxCurveBend && (i === 0 ? point[0] === 0 : point[0] >= value[i - 1][0])
+  }
+  return value.every(isPoint) && value.at(-1)[0] === 1
 }
 
 export function isMatrixValue(value: ParamValue | undefined): value is MatrixValue {
-  return typeof value === 'object' && !isList(value)
+  return typeof value === 'object' && !Array.isArray(value)
 }
 
 /** Whether two patches have values for the same params, and the same ones, in whatever order. */
@@ -71,10 +91,14 @@ export function haveSameValues(a: ParamValuesByName, b: ParamValuesByName): bool
 
 function isSameValue(a: ParamValue, b: ParamValue): boolean {
   if (typeof a !== 'object' || typeof b !== 'object') return a === b
-  if (isList(a) !== isList(b)) return false
-  // The items of a list have their positions as keys.
-  const [entries, others] = [Object.entries(a), new Map(Object.entries(b))]
-  return entries.length === others.size && entries.every(([key, amount]) => others.get(key) === amount)
+  if (Array.isArray(a) !== Array.isArray(b)) return false
+  // The items of a list have their positions as keys, and the points of a curve are lists too.
+  const [entries, others] = [listEntries(a), new Map(listEntries(b))]
+  return entries.length === others.size && entries.every(([key, item]) => others.has(key) && isSameValue(item, others.get(key)!))
+}
+
+function listEntries(value: Exclude<ParamValue, number | string>): Array<[key: string, item: ParamValue]> {
+  return Object.entries(value as Readonly<Record<string, ParamValue>>)
 }
 
 /** What an amount of a matrix is saved under, by its position in the `items`. */
@@ -94,9 +118,14 @@ export function setAmounts(param: MatrixParam, value: ParamValue, amounts: reado
 
 /**
  * What a patch has to be set to for a value of one of its params: a number for each id. If the value
- * before is given, leaves out the items of a table or a matrix that still have the same number.
+ * before is given, leaves out what still has the same number in a table, a matrix or a curve. The patch has to
+ * get all of them at once.
  */
 export function listSettings(param: ValueParam, value: ParamValue, previous?: ParamValue): Array<[id: number, number: number]> {
+  if (param.points) {
+    const before = new Map(isCurveValue(previous) ? listCurveNumbers(param, previous) : [])
+    return listCurveNumbers(param, value as CurveValue).filter(([id, number]) => before.get(id) !== number)
+  }
   if (param.items) {
     const [values, before] = [value, previous].map((value) => (isList(value) ? value : param.rows && isMatrixValue(value) ? listAmounts(param, value) : []))
     return param.items.flatMap(({ id }, i) => (values![i] === undefined || values![i] === before![i] ? [] : [[id, values![i]!]]))
@@ -113,6 +142,7 @@ export function readSettings(params: readonly ParamInfo[], settings: Iterable<re
   }
   return new Map(
     params.filter(hasValue).map((param): [string, ParamValue] => {
+      if (param.points) return [param.name, readCurveNumbers(param, numbers)]
       if (param.rows) return [param.name, setAmounts(param, {}, param.items.map(read))]
       if (param.items) return [param.name, param.items.map(read)]
       if (param.choices) return [param.name, param.choices[numbers.get(param.id) ?? param.default]!]

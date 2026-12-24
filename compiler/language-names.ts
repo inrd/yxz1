@@ -13,6 +13,7 @@ export const creators = new Map([
   ['createButton', 'const play = createButton();'],
   ['createParamTable', 'const levels = createParamTable(8, 0, 1, 0.5);'],
   ['createParamMatrix', "const amounts = createParamMatrix(['dry', 'drive'], ['left', 'right'], 0, 1, 0);"],
+  ['createParamCurve', 'const shape = createParamCurve(0, 1, [[0, 0], [0.1, 1], [1, 0, 4]]);'],
   ['createZbuf', 'const z = createZbuf();'],
   ['createZbufs', 'const zs = createZbufs(4);'],
   ['createDelay', 'const echo = createDelay(secToSamples(1));'],
@@ -29,6 +30,7 @@ export const paramCreators = new Map([
   ['createButton', 'a button'],
   ['createParamTable', 'a param table'],
   ['createParamMatrix', 'a matrix'],
+  ['createParamCurve', 'a curve'],
 ])
 
 /** The names that read as a number without being declared. */

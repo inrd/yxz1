@@ -82,7 +82,7 @@ export function createChannelChecker(current: Place, { report, reportValue }: Re
     if (isUndecided(checkedIndex)) return null
     const channel = evaluateConstant(checkedIndex)
     if (channel === null) {
-      report('A channel has to be constant, so it cannot depend on inputs, params, zbufs, delays, timers, tables, matrices, the sample rate, the tempo or "let" variables', index.span)
+      report('A channel has to be constant, so it cannot depend on inputs, params, zbufs, delays, timers, tables, matrices, curves, the sample rate, the tempo or "let" variables', index.span)
       return null
     }
     if (!Number.isInteger(channel) || channel < 0 || channel >= maxChannels) {

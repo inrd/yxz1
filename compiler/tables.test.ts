@@ -171,7 +171,7 @@ describe('reading', () => {
   test('is not constant', () => {
     const table = 'const t = createTable([1, 2]); '
     expect(check(`${table}const z = createZbuf(t.read(0)); z.write(1); out[0] = z.read();`)).toEqual([
-      'error 1:53 [t.read(0)] A value for "createZbuf" has to be constant, so it cannot depend on inputs, params, zbufs, delays, timers, tables, matrices, the sample rate, the tempo or "let" variables',
+      'error 1:53 [t.read(0)] A value for "createZbuf" has to be constant, so it cannot depend on inputs, params, zbufs, delays, timers, tables, matrices, curves, the sample rate, the tempo or "let" variables',
     ])
     expect(check(`${table}const d = createDelay(t.read(0)); d.write(1); out[0] = d.read(1);`)).toHaveLength(1)
     expect(check(`${table}out[0] = in[t.read(0)];`)).toHaveLength(1)
@@ -354,7 +354,7 @@ describe('diagnostics', () => {
     ['const t = createTable(0);', 'error 1:23 [0] The number of items has to be from 1 to 10000000, not 0'],
     ['const t = createTable(-0.5);', 'error 1:23 [-0.5] The number of items has to be from 1 to 10000000, not -0.5'],
     ['const t = createTable(1e8);', 'error 1:23 [1e8] The number of items has to be from 1 to 10000000, not 100000000'],
-    ['const t = createTable(in[0]);', 'error 1:23 [in[0]] The number of items has to be fixed once the patch starts, so it cannot depend on inputs, params, zbufs, delays, timers, tables, matrices, the tempo or "let" variables'],
+    ['const t = createTable(in[0]);', 'error 1:23 [in[0]] The number of items has to be fixed once the patch starts, so it cannot depend on inputs, params, zbufs, delays, timers, tables, matrices, curves, the tempo or "let" variables'],
     ['const a = createTable(6e6); const b = createTable(6e6);', 'error 1:39 [createTable(6e6)] The tables of a patch can have up to 10000000 items together, and with this one they have more'],
     ['const t = createTable([]);', 'error 1:23 [[]] "createTable" needs a list with at least one item'],
     ['const t = createTable([1, 1 / 0]);', 'error 1:27 [1 / 0] A value for "createTable" has to be finite, not Infinity'],

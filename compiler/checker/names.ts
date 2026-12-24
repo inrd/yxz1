@@ -2,7 +2,7 @@ import type { Span } from '../diagnostics'
 import { languageNames } from '../language-names'
 import type { Assignment, Expression, Reference } from '../syntax'
 import type { Place } from './context'
-import { describeIndex, describeKind, describePassed, describePath, describeStoreList, getMatrixWriteProblem, getParamWriteProblem, getReadExample, readHints, writers } from './messages'
+import { describeIndex, describeKind, describePassed, describePath, describeStoreList, getCurveWriteProblem, getMatrixWriteProblem, getParamWriteProblem, getReadExample, readHints, writers } from './messages'
 import type { Reporter } from './reporter'
 import { isMemory, isNumber, isParam, isStore, isStoreList, type Scope, type Store, type StoreList, type Value, type Variable } from './values'
 
@@ -162,6 +162,10 @@ export function createNameChecker(current: Place, { report, reportUse }: Reporte
     }
     if (content?.kind === 'matrix') {
       report(getMatrixWriteProblem(target.name), target.span)
+      return null
+    }
+    if (content?.kind === 'curve') {
+      report(getCurveWriteProblem(target.name), target.span)
       return null
     }
     if (isStore(content) || isStoreList(content)) {

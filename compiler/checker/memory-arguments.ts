@@ -9,7 +9,7 @@ import { isMemory, isStore, isStoreList, valueNames, type PassedValue, type Stor
 
 /** The kinds of memory that have a method, by the number of values that it takes. */
 const methodOwners: Partial<Record<string, Partial<Record<number, readonly Store['kind'][]>>>> = {
-  read: { 0: ['zbuf', 'timer'], 1: ['delay', 'table'], 2: ['matrix'] },
+  read: { 0: ['zbuf', 'timer'], 1: ['delay', 'table', 'curve'], 2: ['matrix'] },
   write: { 1: ['zbuf', 'delay'], 2: ['table'] },
   restart: { 1: ['timer'] },
   mix: { 1: ['matrix'], 2: ['matrix'] },

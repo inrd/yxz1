@@ -143,7 +143,7 @@ describe('a list from a matrix', () => {
 })
 
 describe('errors', () => {
-  const known = 'so it cannot depend on inputs, params, zbufs, delays, timers, tables, matrices, the sample rate, the tempo or "let" variables'
+  const known = 'so it cannot depend on inputs, params, zbufs, delays, timers, tables, matrices, curves, the sample rate, the tempo or "let" variables'
 
   test.each([
     ['makeList()', 'error 1:16 [makeList()] "makeList" takes the number of items and a function that gives each, or a table or a matrix, as in "makeList(8, fn(i) => i * 100)"'],

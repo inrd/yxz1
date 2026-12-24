@@ -91,7 +91,7 @@ describe.each(Object.entries(machines))('%s', (_, source) => {
 /** The value of each param: the one in the settings, for all items of a table alike, or else its default. */
 function applySettings(params: readonly ParamInfo[], settings: Record<string, string | number>): ParamValues {
   return params.flatMap((param): Array<[number, number]> => {
-    if (param.isButton) return []
+    if (param.isButton || param.points) return []
     const value = settings[param.name]
     if (param.items) return param.items.map((item) => [item.id, Number(value ?? item.default)])
     if (param.choices) return [[param.id, value === undefined ? param.default : param.choices.indexOf(String(value))]]

@@ -20,7 +20,7 @@ export interface MachineParam {
 export interface MachineInfo {
   /** Null if the machine has errors. Its params are not known then either. */
   channels: ChannelCounts | null
-  /** Without those that can only be set on the page: tables, matrices, and what belongs to the machines that it uses. */
+  /** Without those that can only be set on the page: tables, matrices, curves, and what belongs to the machines that it uses. */
   params: readonly MachineParam[]
   /** The first sentence of the comment at the top of its code. Empty if there is none. */
   summary: string
@@ -74,7 +74,7 @@ function createInfo(code: string, sources: CodeSources): MachineInfo {
 
 /** What a param can be set to. Null for those that a call cannot set. */
 function describeValues(param: ParamInfo): string | null {
-  if (param.items) return null
+  if (param.items || param.points) return null
   if (param.isButton) return 'button'
   if (param.choices) return param.choices.map((choice) => `'${choice}'`).join(', ')
   const { min, max, step } = param

@@ -65,7 +65,7 @@ export function createMakeListChecker(
     const count = evaluateConstant(number)
     if (count === null) {
       reportMismatch(
-        'The number of items in a list has to be known while compiling, so it cannot depend on inputs, params, zbufs, delays, timers, tables, matrices, the sample rate, the tempo or "let" variables',
+        'The number of items in a list has to be known while compiling, so it cannot depend on inputs, params, zbufs, delays, timers, tables, matrices, curves, the sample rate, the tempo or "let" variables',
         expression.span,
       )
       return null

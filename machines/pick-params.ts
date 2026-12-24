@@ -17,13 +17,14 @@ export function parseSeed(text: string | null): number | null {
 
 /**
  * Picks a value for each param, always the same ones for the same seed. A knob has the same chance to be at
- * any place of its travel, and each step and each choice has the same chance as the others. Buttons stay released.
+ * any place of its travel, and each step and each choice has the same chance as the others. Buttons stay released, and curves keep
+ * their default, because points at random make no useful shape.
  */
 export function pickParams(params: readonly ParamInfo[], seed: number): Array<[id: number, value: number]> {
   const random = createRandom(seed)
   const pick = (param: RangeParam): [number, number] => [param.id, pickValue(param, random())]
   return params.flatMap((param) => {
-    if (param.isButton) return []
+    if (param.isButton || param.points) return []
     if (param.items) return param.items.map(pick)
     if (param.choices) return [[param.id, Math.floor(random() * param.choices.length)]]
     return [pick(param)]

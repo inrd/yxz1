@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'bun:test'
 import { compile } from '../compiler/compile'
-import type { ChoiceParam, MatrixParam, ParamInfo, RangeParam, TableParam } from '../runtime/abi'
+import type { ChoiceParam, CurveParam, CurvePoint, MatrixParam, ParamInfo, RangeParam, TableParam } from '../runtime/abi'
 import { getPosition } from '../runtime/params'
-import { carryOver, hasValue, listAmounts, listSettings, moveByKey, moveValue, parseEntry, readSettings, roundValue, setAmounts, turnTo, type ParamValue } from './param-values'
+import { carryOver, hasValue, haveSameValues, isCurveValue, listAmounts, listSettings, moveByKey, moveValue, parseEntry, readSettings, roundValue, setAmounts, turnTo, type ParamValue } from './param-values'
 
 const param = (name: string, min: number, max: number, initial: number, id = 0): RangeParam => ({
   id,
@@ -138,10 +138,70 @@ describe('carryOver', () => {
     })
   })
 
+  describe('with a curve', () => {
+    const curve = (min: number, max: number, points: CurvePoint[]): CurveParam => ({ id: 0, name: 'c', min, max, points })
+    const initial: CurvePoint[] = [[0, 0], [1, 1]]
+    const drawn: CurvePoint[] = [[0, 0.5], [0.25, 1, 4], [0.25, 0], [1, 0.75, -2]]
+    const carry = (param: ParamInfo, value?: ParamValue) => entries([param], value === undefined ? [] : [[param.name, value]])[0]![1]
+
+    test('gives the default, or keeps all of the points', () => {
+      expect(carry(curve(0, 1, initial))).toEqual(initial)
+      expect(carry(curve(0, 1, initial), drawn)).toEqual(drawn)
+      expect(carry(curve(0, 1, [[0, 0], [0.5, 1], [1, 0]]), drawn)).toEqual(drawn)
+    })
+
+    test('limits the heights to another range', () => {
+      expect(carry(curve(0.25, 0.75, [[0, 0.5], [1, 0.5]]), drawn)).toEqual([[0, 0.5], [0.25, 0.75, 4], [0.25, 0.25], [1, 0.75, -2]])
+      expect(carry(curve(-10, 10, initial), drawn)).toEqual(drawn)
+    })
+
+    test('keeps nothing of another kind of param', () => {
+      for (const value of [1, 'x', [0, 1], { 'a x': 1 }]) expect(carry(curve(0, 1, initial), value)).toEqual(initial)
+      expect(carry({ ...table(0, 9, [1, 2]), name: 'c' }, drawn)).toEqual([1, 2])
+      expect(carry({ ...matrix(['0'], ['1']), name: 'c' }, drawn)).toEqual({ '0 1': 0 })
+      expect(carry(param('c', 0, 9, 3), drawn)).toBe(3)
+    })
+  })
+
   test('drops what the patch no longer has', () => {
     expect(entries([param('a', 0, 1, 0.5)], [['b', 1]])).toEqual([['a', 0.5]])
     expect(entries([], [['b', 1]])).toEqual([])
   })
+})
+
+test.each([
+  [[[0, 0], [1, 1]], true],
+  [[[0, -1e9], [0, 5, 700], [1, 3, -700], [1, 0]], true],
+  [Array.from({ length: 16 }, (_, i) => [i / 15, 0]), true],
+  [Array.from({ length: 17 }, (_, i) => [i / 16, 0]), false],
+  [[[0, 0]], false],
+  [[], false],
+  [[[0, 0], [0.5, 1]], false],
+  [[[0.1, 0], [1, 1]], false],
+  [[[0, 0], [0.6, 1], [0.5, 1], [1, 0]], false],
+  [[[0, 0], [2, 1], [1, 0]], false],
+  [[[0, 0, 1], [1, 1]], false],
+  [[[0, 0], [1, 1, 701]], false],
+  [[[0, 0], [1, 1, 1, 1]], false],
+  [[[0, 0], [1]], false],
+  [[[0, 0], [1, null]], false],
+  [[[0, 0], [1, NaN]], false],
+  [[[0, 0], [1, '1']], false],
+  [[[0, 0], 1], false],
+  [{ 0: [0, 0], 1: [1, 1] }, false],
+  [null, false],
+])('knows whether %j is a curve', (value, isCurve) => {
+  expect(isCurveValue(value)).toBe(isCurve)
+})
+
+test('two patches are only the same with the same points', () => {
+  const have = (a: ParamValue, b: ParamValue) => haveSameValues(new Map([['c', a]]), new Map([['c', b]]))
+  const points = (): CurvePoint[] => [[0, 0], [0.5, 1, 4], [1, 0]]
+  expect(have(points(), points())).toBe(true)
+  expect(have(points(), points().with(1, [0.5, 1, 5]))).toBe(false)
+  expect(have(points(), points().with(1, [0.5, 1]))).toBe(false)
+  expect(have(points(), points().toSpliced(1, 1))).toBe(false)
+  expect(have(points(), [0, 0.5, 1])).toBe(false)
 })
 
 test('gives a patch the number of a choice', () => {
@@ -304,9 +364,10 @@ describe('moveValue', () => {
 
 test('the settings of all kinds of params can be read back as values', () => {
   const source = `const a = createParam(0, 1, 0.5); const b = createParam({ choices: ['x', 'y'] }); const c = createParamTable(2, 0, 9, 1, { step: 1 });
-    const d = createParamMatrix(['p', 'q'], ['r', 's'], 0, 1, 0); const e = createButton(); out[0] = 0;`
+    const d = createParamMatrix(['p', 'q'], ['r', 's'], 0, 1, 0); const e = createButton();
+    const f = createParamCurve(0, 1, [[0, 0], [1, 1]]); const g = createParamCurve(0, 1, [[0, 0], [0.5, 1], [1, 0]]); out[0] = 0;`
   const { params } = compile(source).patch!
-  const values = new Map<string, ParamValue>([['a', 0.25], ['b', 'y'], ['c', [3, 1]], ['d', { 'p r': 0.5, 'p s': 0, 'q r': 0, 'q s': 1 }]])
+  const values = new Map<string, ParamValue>([['a', 0.25], ['b', 'y'], ['c', [3, 1]], ['d', { 'p r': 0.5, 'p s': 0, 'q r': 0, 'q s': 1 }], ['f', [[0, 1], [0.5, 0, 3], [1, 0.5], [1, 0.25, -2]]], ['g', [[0, 0], [1, 0]]]])
   const settings = params.filter(hasValue).flatMap((param) => listSettings(param, values.get(param.name)!))
   expect(readSettings(params, settings)).toEqual(values)
 })

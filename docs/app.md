@@ -42,7 +42,7 @@ The browser remembers this setting when you close or reload the page.
 
 The editor marks errors and warnings in the code while you type. Point at one to read it, or press F8 to go to the next one. Ctrl+Shift+M (Cmd+Shift+M on a Mac) lists them all.
 
-An error inside of a function is marked there, once, however often the function is called. Some things depend on what a call passes in, such as whether the maximum of a delay is [fixed](language.md#fixed-values), whether an [object](language.md#objects-as-arguments) has the members that the function reads, whether a [function](language.md#functions-as-values) takes as many values as it is called with, or whether an argument is a [zbuf, a delay, a timer, a table or a matrix](language.md#memory-as-an-argument) that the function can use. If that is wrong, the call is marked, and the message names the function and what does not work in it. If functions call each other, the mark is at the outermost call that could be the reason.
+An error inside of a function is marked there, once, however often the function is called. Some things depend on what a call passes in, such as whether the maximum of a delay is [fixed](language.md#fixed-values), whether an [object](language.md#objects-as-arguments) has the members that the function reads, whether a [function](language.md#functions-as-values) takes as many values as it is called with, or whether an argument is a [zbuf, a delay, a timer, a table, a matrix or a curve](language.md#memory-as-an-argument) that the function can use. If that is wrong, the call is marked, and the message names the function and what does not work in it. If functions call each other, the mark is at the outermost call that could be the reason.
 
 An error inside of a [loop](language.md#loops) is marked there as well, once for all passes. If it does not happen in the first pass, the message tells in which one, as in "This happens at i = 3".
 
@@ -50,7 +50,7 @@ Compiling also lists them below the code, with their line and column. If a patch
 
 A patch without errors can still be unable to start, if its [delays](language.md#delays) or [tables](language.md#tables) are too long for the sample rate or for the memory of the device. This is shown in the same place, and what plays then is the same as with errors. It is only known while DSP is on, or once it is switched on.
 
-Warnings point out what is probably a mistake: a variable or an argument that is never read, a function that is never called, a zbuf, delay or table that is never read or never written, a timer that is never read or never restarted, or a matrix that is never used. An argument is fine without being read if its function is used [as a value](language.md#functions-as-values), because what calls it decides what it is given. They are shown once there are no errors, and the patch plays all the same.
+Warnings point out what is probably a mistake: a variable or an argument that is never read, a function that is never called, a zbuf, delay or table that is never read or never written, a timer that is never read or never restarted, a curve that is never read, or a matrix that is never used. An argument is fine without being read if its function is used [as a value](language.md#functions-as-values), because what calls it decides what it is given. They are shown once there are no errors, and the patch plays all the same.
 
 ## Knobs and menus
 
@@ -233,7 +233,7 @@ The patches, [machines](#machines) and [libs](#libs) are only in this browser, o
   // wave = 'hard'
   ```
 
-  The amounts of a matrix look like this: `// amounts = { dry left: 0.5, dry right: 0 }`.
+  The amounts of a matrix look like this: `// amounts = { dry left: 0.5, dry right: 0 }`, and the points of a [curve](language.md#drawn-curves) like this: `// shape = [[0, 0], [0.02, 1], [1, 0, 4]]`.
 
   If the patch uses libs of your own, the file contains what it needs of them in the place of `useLib`, between comments with the name of the lib, so that it works by itself. That includes the [libs that these use](language.md#libs-that-use-other-libs), and each stands there once, in front of what uses it. Most of their names get a prefix there, as in `osc_phasor`, so that none is the same as one of the patch. [Standard libs](libs.md) stay as `useLib`. If the patch or a lib has an error, the file contains the patch as it is, and a message says why.
 
@@ -300,7 +300,7 @@ What helps is a patch with less to compute for each sample. Functions such as [`
 
 <!-- search: autocomplete, completion, popup, Ctrl+Space, Tab, Enter -->
 
-While you type a name, a list below it suggests those that start the same and can stand there: names of the language, what the patch declares above, and what a [lib](language.md#libs) exports. It opens from the second letter on, and right after the dot of a lib, a [zbuf](language.md#zbufs), a [delay](language.md#delays), a [timer](language.md#timers), a [table](language.md#tables), a [matrix](language.md#matrices), an [object](language.md#objects), an item of a [list of zbufs or delays](language.md#lists-of-zbufs-and-delays), or an argument that can be [one of these](language.md#memory-as-an-argument). It also opens right away in the quotes of [`useLib`](reference.md#uselib) and [`useMachine`](reference.md#usemachine), with the names of the libs or machines. Ctrl+Space opens it anywhere.
+While you type a name, a list below it suggests those that start the same and can stand there: names of the language, what the patch declares above, and what a [lib](language.md#libs) exports. It opens from the second letter on, and right after the dot of a lib, a [zbuf](language.md#zbufs), a [delay](language.md#delays), a [timer](language.md#timers), a [table](language.md#tables), a [matrix](language.md#matrices), a [curve](language.md#drawn-curves), an [object](language.md#objects), an item of a [list of zbufs or delays](language.md#lists-of-zbufs-and-delays), or an argument that can be [one of these](language.md#memory-as-an-argument). It also opens right away in the quotes of [`useLib`](reference.md#uselib) and [`useMachine`](reference.md#usemachine), with the names of the libs or machines. Ctrl+Space opens it anywhere.
 
 - Tab takes the first name. While there is no list, it moves on to the next control as usual, or [indents the line](#editor-settings).
 - The up and down arrow keys select a name, which also shows how it is written, and then Enter takes it. Without a selection, Enter starts a new line.
@@ -308,7 +308,7 @@ While you type a name, a list below it suggests those that start the same and ca
 
 Where a new name is declared, nothing is suggested, except between the braces of a declaration like `const { sine } = useLib('std_osc');`. Once the part behind the braces is written, the list opens right away there, with the names that are still missing. The members of an object are only known if it is written in braces, or comes from a function that returns one like that.
 
-In the braces of a call of a [machine](language.md#machines), as in `kick({ })`, the list opens right away too. It has the params and buttons that the call does not set yet, with their range or choices. Param tables and matrices are missing, because a call cannot set them. If the machine has errors, nothing is suggested there.
+In the braces of a call of a [machine](language.md#machines), as in `kick({ })`, the list opens right away too. It has the params and buttons that the call does not set yet, with their range or choices. Param tables, matrices and curves are missing, because a call cannot set them. If the machine has errors, nothing is suggested there.
 
 ## Find and replace
 

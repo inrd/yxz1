@@ -8,8 +8,8 @@ export type StoreKind = keyof typeof writers
 /** A list of zbufs or of delays. */
 export type StoreListKind = 'zbufs' | 'delays'
 
-/** What is set on the page and only read here, but has methods: a table of sliders or a matrix. */
-export type ParamStoreKind = 'param table' | 'matrix'
+/** What is set on the page and only read here, but has methods: a table of sliders, a matrix or a curve. */
+export type ParamStoreKind = 'param table' | 'matrix' | 'curve'
 
 export type VisibleKind = 'let' | 'const' | 'param' | ParamStoreKind | StoreKind | StoreListKind | 'machine' | 'function' | 'argument' | 'counter'
 
@@ -45,6 +45,7 @@ const createdKinds = new Map<string, VisibleKind>([
   ['createButton', 'param'],
   ['createParamTable', 'param table'],
   ['createParamMatrix', 'matrix'],
+  ['createParamCurve', 'curve'],
   ['createZbuf', 'zbuf'],
   ['createZbufs', 'zbufs'],
   ['createDelay', 'delay'],
@@ -110,7 +111,7 @@ export function isStoreList(kind: VisibleKind): kind is StoreListKind {
 }
 
 export function isParamStore(kind: VisibleKind): kind is ParamStoreKind {
-  return kind === 'param table' || kind === 'matrix'
+  return kind === 'param table' || kind === 'matrix' || kind === 'curve'
 }
 
 /** Whether it is used through its methods or items, and not as a value. */

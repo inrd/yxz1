@@ -74,7 +74,7 @@ export function createStoreChecker(
       const tempoHint = followsTempo(checked) ? '. One beat takes at most 1.5 seconds, at the slowest tempo, so "secToSamples(1.5)" is enough for that' : ''
       reportCreation(
         name,
-        `The maximum of a delay has to be fixed once the patch starts, so it cannot depend on inputs, params, zbufs, delays, timers, tables, matrices, the tempo or "let" variables${tempoHint}${hint}`,
+        `The maximum of a delay has to be fixed once the patch starts, so it cannot depend on inputs, params, zbufs, delays, timers, tables, matrices, curves, the tempo or "let" variables${tempoHint}${hint}`,
         span,
       )
       return null

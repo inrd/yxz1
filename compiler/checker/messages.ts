@@ -171,6 +171,11 @@ export function getMatrixWriteProblem(path: string): string {
   return `"${path}" is a matrix, whose amounts can only be changed on the page, so a patch cannot write to it`
 }
 
+/** The same for a curve. */
+export function getCurveWriteProblem(path: string): string {
+  return `"${path}" is a curve, whose points can only be changed on the page, so a patch cannot write to it`
+}
+
 /** How messages introduce the example of a read. */
 export const readHints = {
   zbuf: 'Its value is',
@@ -178,11 +183,13 @@ export const readHints = {
   timer: 'Its time in samples is',
   table: 'Read it at a position, as in',
   matrix: 'Mix signals with it, as in',
+  curve: 'Read its height at a position from 0 to 1, as in',
 } as const
 
 /** How to read what messages name with `path`. */
 export function getReadExample(kind: Store['kind'], path: string): string {
   if (kind === 'matrix') return `${path}.mix(signals)`
+  if (kind === 'curve') return `${path}.read(0.5)`
   return kind === 'delay' ? `${path}.read(100)` : kind === 'table' ? `${path}.read(0)` : `${path}.read()`
 }
 
