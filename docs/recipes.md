@@ -677,6 +677,7 @@ out[0] = (in[0] + played) * 0.5;
 A melody of eight steps, which can be changed while it plays:
 
 ```c
+const { ad } = useLib('std_env');
 const { stepTrig } = useLib('std_seq');
 const rec = createButton();
 const note = createParam(36, 84, 60, { step: 1 });
@@ -684,18 +685,16 @@ const notes = createTable([57, 60, 64, 67, 69, 67, 64, 60]);
 
 const time = beats * 2;
 const step = floor(time);
-const timer = createTimer();
-timer.restart(stepTrig(time));
 if (rec) notes.write(step, note);
 
 const phase = createZbuf();
 phase.write(fract(phase.read() + hzToPhase(noteToHz(notes.read(step)))));
-const env = segments(timer.read(), 0, msToSamples(5), 1, beatsToSamples(0.4), curve(0, 4));
+const env = ad(stepTrig(time), { attack: msToSamples(5), decay: beatsToSamples(0.4) });
 out[0] = sin(2 * pi * phase.read()) * env * 0.3;
 ```
 
 - `time` counts the steps, two per [beat](language.md#beats), and each one [starts a note](language.md#steps-in-time). For sixteenth notes, change the 2 to 4, and the 0.4 to 0.2.
-- The [envelope](#plucked-sound) falls for 0.4 beats, so at any tempo it ends shortly before the next note. While Play is off, the last note fades out.
+- The envelope, [`ad`](libs.md#ad), falls for 0.4 beats, so at any tempo it ends shortly before the next note. While Play is off, the last note fades out.
 - While the [button](language.md#buttons) `rec` is held, every step that comes by takes the note of the knob. Press it briefly to change a single step, or hold it and turn the knob slowly to record a line.
 - The [table](language.md#tables) can have any number of items, and starts again after the last one, however far `step` counts. The same works for everything else that a knob can set, such as a cutoff.
 - The melody in the code comes back when the code is changed, because what was recorded is not saved with the patch. To draw a melody instead, use [sliders](#sequencer-with-sliders).
@@ -707,18 +706,17 @@ out[0] = sin(2 * pi * phase.read()) * env * 0.3;
 A melody of sixteen steps, with a slider for the pitch and one for the level of each:
 
 ```c
+const { ad } = useLib('std_env');
 const { stepTrig } = useLib('std_seq');
 const pitches = createParamTable(16, 36, 72, [45, 45, 57, 45, 48, 45, 55, 57, 45, 45, 57, 60, 48, 55, 52, 43], { step: 1 });
 const levels = createParamTable(16, 0, 1, [1, 0.4, 0.7, 0, 1, 0.4, 0.7, 0.5, 1, 0, 0.7, 0.5, 1, 0.4, 0.7, 0.5]);
 
 const time = beats * 4;
 const step = floor(time);
-const timer = createTimer();
-timer.restart(stepTrig(time));
 
 const phase = createZbuf();
 phase.write(fract(phase.read() + hzToPhase(noteToHz(pitches.read(step)))));
-const env = segments(timer.read(), 0, msToSamples(5), 1, beatsToSamples(0.2), curve(0, 4));
+const env = ad(stepTrig(time), { attack: msToSamples(5), decay: beatsToSamples(0.2) });
 out[0] = tanh(3 * sin(2 * pi * phase.read())) * env * levels.read(step) * 0.3;
 ```
 
@@ -735,6 +733,7 @@ out[0] = tanh(3 * sin(2 * pi * phase.read())) * env * levels.read(step) * 0.3;
 A saw through a resonant filter, with eight steps that open the filter more or less:
 
 ```c
+const { ad } = useLib('std_env');
 const { stepTrig } = useLib('std_seq');
 const cutoff = createParam(50, 2000, 300, { mid: 400 });
 const resonance = createParam(0.5, 10, 4, { mid: 2.2 });
@@ -755,9 +754,7 @@ fn lowpass(x, hz, q) {
 
 const time = beats * 4;
 const step = floor(time);
-const timer = createTimer();
-timer.restart(stepTrig(time));
-const env = segments(timer.read(), 0, msToSamples(5), 1, beatsToSamples(0.2), curve(0, 4));
+const env = ad(stepTrig(time), { attack: msToSamples(5), decay: beatsToSamples(0.2) });
 
 const phase = createZbuf();
 phase.write(fract(phase.read() + hzToPhase(noteToHz(pitches.read(step)))));
@@ -777,6 +774,7 @@ out[0] = tanh(y * drive) * env * 0.3;
 Three short sequences of different lengths, which together take long to repeat:
 
 ```c
+const { ad } = useLib('std_env');
 const { stepTrig } = useLib('std_seq');
 const { sine } = useLib('std_osc');
 const { svf } = useLib('std_filters');
@@ -786,9 +784,7 @@ const trig = stepTrig(time) && [1, 1, 0, 1][time];
 const cutoff = [300, 1200, 700, 2500, 500][time];
 const note = [33, 36, 40, 33, 43, 38, 45][time / 2];
 
-const timer = createTimer();
-timer.restart(trig);
-const env = segments(timer.read(), 0, msToSamples(3), 1, beatsToSamples(0.4), curve(0, 4));
+const env = ad(trig, { attack: msToSamples(3), decay: beatsToSamples(0.4) });
 const tone = tanh(6 * sine(noteToHz(note)));
 out[0] = svf(tone, cutoff, { resonance: 0.6 }).low * env * 0.25;
 ```
@@ -807,6 +803,7 @@ out[0] = svf(tone, cutoff, { resonance: 0.6 }).low * env * 0.25;
 A melody of eight notes that runs backwards every fourth time:
 
 ```c
+const { ad } = useLib('std_env');
 const { stepTrig } = useLib('std_seq');
 const { sine } = useLib('std_osc');
 
@@ -815,9 +812,7 @@ const time = beats * 4;
 const isLastRound = wrap(time / notes.length, 0, 4) >= 3;
 const note = notes[isLastRound ? -time : time];
 
-const timer = createTimer();
-timer.restart(stepTrig(time));
-const env = segments(timer.read(), 0, msToSamples(3), 1, beatsToSamples(0.4), curve(0, 4));
+const env = ad(stepTrig(time), { attack: msToSamples(3), decay: beatsToSamples(0.4) });
 out[0] = sine(noteToHz(note)) * env * 0.3;
 ```
 
@@ -834,6 +829,7 @@ out[0] = sine(noteToHz(note)) * env * 0.3;
 Random notes that stay in a scale:
 
 ```c
+const { ad } = useLib('std_env');
 const { SCALES, stepToNote } = useLib('std_scales');
 const { sine } = useLib('std_osc');
 const { stepTrig } = useLib('std_seq');
@@ -841,14 +837,13 @@ const root = createParam(36, 72, 57, { step: 1 });
 const range = createParam(1, 21, 10, { step: 1 });
 const name = createParam({ choices: ['minorPentatonic', 'major', 'minor', 'dorian', 'hiraJoshi', 'wholeTone'] });
 
-const timer = createTimer();
-timer.restart(stepTrig(beats * 2));
+const trig = stepTrig(beats * 2);
 
 const random = createZbuf();
-if (timer.read() == 0) random.write(noise() * 0.5 + 0.5);
+if (trig) random.write(noise() * 0.5 + 0.5);
 
 const note = stepToNote(random.read() * range, { root, scale: SCALES[name] });
-const env = segments(timer.read(), 0, msToSamples(5), 1, beatsToSamples(0.4), curve(0, 4));
+const env = ad(trig, { attack: msToSamples(5), decay: beatsToSamples(0.4) });
 out[0] = sine(noteToHz(note)) * env * 0.3;
 ```
 
@@ -865,6 +860,7 @@ out[0] = sine(noteToHz(note)) * env * 0.3;
 Notes and a rhythm that repeat, and change as much as you let them:
 
 ```c
+const { ad } = useLib('std_env');
 const { randomTrig, shiftReg } = useLib('std_random');
 const { hold, stepTrig } = useLib('std_seq');
 const { SCALES, stepToNote } = useLib('std_scales');
@@ -881,9 +877,7 @@ const rhythm = shiftReg(randomTrig(trig), trig, { length, chance, seed: seed + 1
 const hit = trig && rhythm >= 0.5;
 const note = hold(stepToNote(melody * range, { root: 48, scale: SCALES.minorPentatonic }), hit);
 
-const timer = createTimer();
-timer.restart(hit);
-const env = segments(timer.read(), 0, msToSamples(3), 1, beatsToSamples(0.6), curve(0, 4));
+const env = ad(hit, { attack: msToSamples(3), decay: beatsToSamples(0.6) });
 out[0] = sine(noteToHz(note)) * env * 0.3;
 ```
 
@@ -900,6 +894,7 @@ out[0] = sine(noteToHz(note)) * env * 0.3;
 A melody drawn with sliders, which changes a little in each round until a button brings it back:
 
 ```c
+const { ad } = useLib('std_env');
 const { follow, shuffle } = useLib('std_tables');
 const { randomTrig } = useLib('std_random');
 const { hold, stepTrig, trigProbability } = useLib('std_seq');
@@ -924,9 +919,7 @@ if (change) steps.write(randomTrig(round) * steps.length, floor(randomTrig(round
 const x = steps.read(step);
 const hit = trig && x > 0;
 const note = hold(stepToNote(x - 1, { root: 45, scale: SCALES.minorPentatonic }), hit);
-const timer = createTimer();
-timer.restart(hit);
-const env = segments(timer.read(), 0, msToSamples(3), 1, beatsToSamples(0.6), curve(0, 4));
+const env = ad(hit, { attack: msToSamples(3), decay: beatsToSamples(0.6) });
 out[0] = sine(noteToHz(note)) * env * 0.3;
 ```
 
@@ -1034,6 +1027,7 @@ out[1] = grind(dry[1] * 0.4 + wetRight);
 A broken machine in front of a distant, blurred melody, in sections that chance puts in order until the piece ends:
 
 ```c
+const { ad } = useLib('std_env');
 const { pick, randomAt } = useLib('std_random');
 const { hold, jump, stepTrig, swing } = useLib('std_seq');
 const { sine } = useLib('std_osc');
@@ -1117,9 +1111,7 @@ for (let i = 0; i < 5; i++) {
 }
 const note = MELODY[beats / 2];
 const sung = stepTrig(beats / 2) && note > 0;
-const age = createTimer();
-age.restart(sung);
-const breath = segments(age.read(), 0, msToSamples(180), 1, secToSamples(3), curve(0, 4));
+const breath = ad(sung, { attack: msToSamples(180), decay: secToSamples(3) });
 haze += tape(noteToHz(hold(note, sung))) * breath * hold(now.haze, sung) * 0.2;
 if (noise() > 0.9998) haze += noise() * level;
 
@@ -1137,9 +1129,7 @@ for (let i = 0; i < lines.length; i++) {
 }
 
 // Every kick pushes the haze away for a moment.
-const push = createTimer();
-push.restart(kick);
-const duck = segments(push.read(), 1, msToSamples(8), 0.45, msToSamples(320), 1);
+const duck = 1 - 0.55 * ad(kick, { attack: msToSamples(8), decay: msToSamples(320), bend: 0 });
 out[0] = tanh(lpf1(haze * 0.25 + wetLeft * 1.2, 1900) * duck + beat) * 0.7;
 out[1] = tanh(lpf1(haze * 0.25 + (sum - wetLeft) * 1.2, 1900) * duck + beat) * 0.7;
 ```
@@ -1351,7 +1341,7 @@ const env = segments(timer.read(), 0,
 out[0] = in[0] * env;
 ```
 
-- The envelope starts at 0, takes `attackMs` to get to 1 and then `decayMs` to get back to 0. There it stays until the next trigger of the [clock](#clock), which comes twice per beat. More segments make longer shapes.
+- The envelope starts at 0, takes `attackMs` to get to 1 and then `decayMs` to get back to 0. There it stays until the next trigger of the [clock](#clock), which comes twice per beat. More segments make longer shapes. For this one, [`ad`](libs.md#ad) does the same in a single call.
 - It is 0 before the first trigger too, because `segments` gives the last level for the [infinite time](reference.md#createtimer) that the timer reads until then.
 - A segment is a straight line, unless [`curve`](reference.md#curve) bends it. Here, the sound falls quickly at first and then more and more slowly, which is closer to how plucked strings and drums fade. A negative amount does the opposite: the sound stays loud for longer and then ends suddenly.
 
@@ -1463,4 +1453,4 @@ fn envelope(trigger, attackMs, decayMs) {
 out[0] = in[0] * envelope(stepTrig(beats * 2), 20, 800);
 ```
 
-`last` holds the envelope of the previous sample. Right after a trigger, `from` takes that level, and `start` keeps it until the next trigger.
+`last` holds the envelope of the previous sample. Right after a trigger, `from` takes that level, and `start` keeps it until the next trigger. The lib function [`ad`](libs.md#ad) starts from the current level as well.
