@@ -471,7 +471,7 @@ Triggers for sequences, and what follows from them. A [trigger](language.md#trig
 
 - [`stepTrig`](#steptrig) and [`gateTrig`](#gatetrig) give triggers. [`euclid`](#euclid) and [`trigProbability`](#trigprobability) decide which of them count, and [`swing`](#swing) and [`stretch`](#stretch) when they come.
 - [`hold`](#hold) and [`advance`](#advance) give a value that only changes with a trigger, such as the pitch of a note.
-- Another time gives another sequence: `time + 1` starts one step further, `time * 2` is twice as fast, and [`bounce`](#bounce) goes back and forth. `-time` runs backwards.
+- Another time gives another sequence: `time + 1` starts one step further, `time * 2` is twice as fast, and [`bounce`](#bounce) goes back and forth. `-time` runs [backwards](recipes.md#melody-with-a-variation).
 - Triggers are conditions, so they need no functions to [combine](language.md#combining-conditions) them: `a || b` merges two, and `a && !mute` leaves some out.
 - For a timer, triggers on neighboring samples count as one, because the condition does not stop holding in between.
 - Call these functions outside of an `if`, and use the result in it. In a branch that does not run, their [memory stands still](language.md#memory-and-branches), so they miss what happens in the meantime.

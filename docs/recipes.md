@@ -798,7 +798,34 @@ out[0] = svf(tone, cutoff, { resonance: 0.6 }).low * env * 0.25;
 - For another speed, change the time: `time / 2` is half as fast, and `time + 1` starts one step further.
 - The pitch can change while a note rings out. [`hold(note, trig)`](libs.md#hold) keeps the one that the note starts with.
 - A note that falls on a rest is skipped. With [`advance`](libs.md#advance), the notes move on with each trigger instead.
-- [`euclid`](libs.md#euclid) is another source for the rhythm, and [`swing`](libs.md#swing) moves every other step.
+- [`euclid`](libs.md#euclid) is another source for the rhythm, [`swing`](libs.md#swing) moves every other step, and [`stretch`](libs.md#stretch) gives each step a length of its own.
+
+### Melody with a variation
+
+<!-- search: backwards, reverse, retrograde, every, nth, fourth, fill, round, bar, change, pattern, conditional -->
+
+A melody of eight notes that runs backwards every fourth time:
+
+```c
+const { stepTrig } = useLib('std_seq');
+const { sine } = useLib('std_osc');
+
+const notes = [57, 60, 64, 67, 69, 72, 76, 74];
+const time = beats * 4;
+const isLastRound = wrap(time / notes.length, 0, 4) >= 3;
+const note = notes[isLastRound ? -time : time];
+
+const timer = createTimer();
+timer.restart(stepTrig(time));
+const env = segments(timer.read(), 0, msToSamples(3), 1, beatsToSamples(0.4), curve(0, 4));
+out[0] = sine(noteToHz(note)) * env * 0.3;
+```
+
+- `time / notes.length` counts the rounds, and [`wrap`](reference.md#wrap) lets that go from 0 to 4 again and again. From 3 on, it is the last of four. For the last of eight rounds, compare `wrap(time / notes.length, 0, 8)` with 7.
+- A time that counts down reads a list backwards, because the list [goes round](language.md#picking-by-number) at its start too: `notes[-time]` begins with the last note.
+- [`stepTrig`](libs.md#steptrig) gives no triggers for a time that goes backwards, so it takes the one that goes on.
+- `isLastRound` can choose anything else as well: another list, as in `isLastRound ? fill[time] : notes[time]`, a higher octave, or a roll with `stepTrig(time, { count: isLastRound ? 2 : 1 })`.
+- For a melody that goes back and forth all the time, there is [`bounce`](libs.md#bounce).
 
 ### Random melody
 
