@@ -1,0 +1,34 @@
+const { randomAt } = useLib('std_random');
+
+// Mixes the items of a table on each trigger. The random number decides how.
+// With a lower amount, from 1 down to 0, fewer of them change places.
+export fn shuffle(table, random, trig, { amount = 1 }) {
+  if (trig) {
+    // Every random number starts somewhere else in a long row of others.
+    const start = floor(random * 1e7);
+    for (let i = table.length - 1; i > 0; i--) {
+      const x = randomAt(start + i);
+      if (x < amount) {
+        // What is below the amount is spread evenly again, over this item and those before it.
+        const other = floor(x / min(amount, 1) * (i + 1));
+        const item = table.read(i);
+        table.write(i, table.read(other));
+        table.write(other, item);
+      }
+    }
+  }
+}
+
+// Fills a table from another one at the start and on a reset, such as from sliders.
+// In between, an item that changes there is copied alone, so what was written to the others stays.
+export fn follow(table, source, { reset = 0 }) {
+  const isReady = createZbuf();
+  const last = createTable(table.length);
+  const isAll = reset || !isReady.read();
+  isReady.write(1);
+  for (let i = 0; i < table.length; i++) {
+    const x = source.read(i);
+    if (isAll || x != last.read(i)) table.write(i, x);
+    last.write(i, x);
+  }
+}

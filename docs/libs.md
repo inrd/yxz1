@@ -900,3 +900,71 @@ out[0] = sine(noteToHz(notes[position])) * exp(-timer.read() / msToSamples(80)) 
 - With `notes[time]`, a note that falls on a rest is skipped. Here, it waits for the next trigger.
 - `reset` is another trigger, after which the next `trig` gives position 0 again. Until then, the position stays, so a note that rings out keeps its pitch. If both come at once, that one is the first already.
 - Without `reset`, it goes on where it was when Play starts the beats again. `stepTrig(beats / 16)` starts it over then, and also every 16 beats.
+
+## `std_tables`
+
+<!-- search: standard library, table, mutate, evolve, generative, shift, change, pattern -->
+
+For [tables](language.md#tables) that change while they play, so that a melody or a rhythm slowly turns into another one. The functions write to the table that they are given, and are statements of their own.
+
+- [`shuffle`](#shuffle) mixes the items. [`follow`](#follow) fills a table from [sliders](language.md#sliders), which a patch cannot write to, and gets back to them.
+- To change one random step, write to it: `if (trig) notes.write(randomTrig(trig) * notes.length, x)`. With [`trigProbability`](#trigprobability), this only happens sometimes.
+- To replace the oldest value with a new one, write to the step that is due: `if (trig) notes.write(step, x)`. The table goes round, so this forgets each value after one round.
+- What is written [counts at once](language.md#writing-at-once), so read the table after these statements. It is not saved with the patch.
+- The length of the table has to be a [constant expression](language.md#constant-expressions). The functions are meant for patterns: they insert code for each item, which gets too much for a patch from a few hundred on.
+
+### `shuffle`
+
+<!-- search: mix, permute, random order, scramble, swap, reorder, mutate, drift, evolve -->
+
+`shuffle(table, random, trig, { amount })`
+
+Mixes the items of a table on each trigger.
+
+```c
+// Two of the notes or so change places in each round.
+const { shuffle } = useLib('std_tables');
+const { randomTrig } = useLib('std_random');
+const { stepTrig } = useLib('std_seq');
+const { sine } = useLib('std_osc');
+const notes = createTable([45, 48, 52, 55, 57, 60, 64, 67]);
+const time = beats * 4;
+const trig = stepTrig(time / notes.length);
+shuffle(notes, randomTrig(trig), trig, { amount: 0.2 });
+out[0] = sine(noteToHz(notes.read(floor(time)))) * 0.2;
+```
+
+- `random` is a number from 0 to 1, which decides the whole order. With [`randomTrig`](#randomtrig), each shuffle is another one, and with [`randomAt`](#randomat), it can repeat.
+- `amount` goes from 0 to 1. If it is left out, it is 1, and every order is equally likely. With less, fewer items change places. With 0.1, these are about two of 16 on average, but sometimes none.
+- Each shuffle starts from the order that the last one left, and no item gets lost.
+- The trigger has to hold for one sample only, or the table is mixed on each sample. [`gateTrig`](#gatetrig) makes one from a button.
+- To play several tables in the same new order, such as notes and their levels, shuffle a table of positions, `createTable(16, fn(i) => i)`, and read the others there: `levels.read(order.read(step))`.
+- For another order in each round without a table, there is [`shuffleAt`](#shuffleat).
+
+### `follow`
+
+<!-- search: copy, sliders, param table, reset, restore, original, back, load, duplicate, drawn -->
+
+`follow(table, source, { reset })`
+
+Fills a table from another one, such as sliders.
+
+```c
+// Notes from the sliders, which change by chance. The button brings the drawn ones back.
+const { follow } = useLib('std_tables');
+const { randomTrig } = useLib('std_random');
+const { stepTrig } = useLib('std_seq');
+const { sine } = useLib('std_osc');
+const drawn = createParamTable(8, 36, 72, [45, 48, 52, 55, 57, 60, 64, 67], { step: 1 });
+const back = createButton();
+const notes = createTable(drawn.length);
+follow(notes, drawn, { reset: back });
+const trig = stepTrig(beats);
+if (trig) notes.write(randomTrig(trig) * notes.length, 48 + 12 * noise());
+out[0] = sine(noteToHz(notes.read(floor(beats * 4)))) * 0.2;
+```
+
+- It copies all items when the patch starts, and for as long as `reset` holds. This can be a button or a trigger.
+- In between, it copies an item whenever that changes in `source`. So a slider that is moved is heard at once, and the other steps keep what was written to them.
+- `source` can be any table. If it is shorter, its items [repeat](language.md#positions), and if it is longer, the rest is left out.
+- It compares all items on every sample, so call it outside of an `if`.

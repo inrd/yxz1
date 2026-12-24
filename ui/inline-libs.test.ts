@@ -396,6 +396,7 @@ describe('gives the same patch', () => {
     ['std_random', 'const trig = in[0] > 0; const r = lib.randomTrig(trig); out[0] = lib.randomAt(beats * 1000, { seed: 3 }) + lib.pick([1, 2, 3], r) + lib.pickOther(5, r, trig) + lib.shuffleAt(beats * 1000, 6) + lib.walk(r, trig, { low: 0, high: 5, step: 1 }) + lib.shiftReg(r, trig, { length: 8, chance: 0.5, seed: 2 }) + lib.markov([[0, 1], [1, 2]], r, trig, { start: 1, reset: in[1] > 0 });'],
     ['std_scales', "const name = createParam({ choices: ['major', 'blues'] }); const scale = lib.SCALES[name]; out[0] = lib.quantize(in[0] * 30, { root: 2, scale }) + lib.stepToNote(in[1] * 20, { scale });"],
     ['std_seq', 'const trig = lib.stepTrig(lib.swing(beats * 1000, 0.2), { count: 3 }); out[0] = trig + 2 * lib.gateTrig(in[0] > 0) + lib.trigProbability(trig, 0.5, in[1]) + lib.euclid(beats * 1000, 3, 8, { shift: 1 }) + lib.hold(in[1], trig) + lib.advance(5, trig, { reset: in[0] > 0 }) + lib.stretch(beats * 1000, [3, 1, 2]) + lib.bounce(beats * 1000, 4);'],
+    ['std_tables', 'const notes = createTable(8); const drawn = createParamTable(8, 0, 1, 0.5); lib.follow(notes, drawn, { reset: in[1] > 0 }); lib.shuffle(notes, in[0], in[0] > 0, { amount: 0.5 }); out[0] = notes.read(beats * 1000);'],
   ])('with calls of %s', (name, calls) => {
     inlineSame(`const lib = useLib('Own'); ${calls}`, { Own: standardLibs.get(name)! })
   })

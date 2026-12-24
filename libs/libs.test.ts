@@ -964,3 +964,99 @@ describe('seq', () => {
     expect(findTriggers(difference)).toEqual([])
   })
 })
+
+describe('tables', () => {
+  const lib = "const tables = useLib('std_tables');"
+  const count = 'const last = createZbuf(-1); const n = last.read() + 1; last.write(n);'
+  const order = [0, 1, 2, 3, 4, 5, 6, 7]
+  const sort = (items: number[]) => [...items].sort((a, b) => a - b)
+
+  /** The items of a table that is shuffled at the start of each round but the first, once per round. */
+  function shuffleRounds(args: string, rounds: number, length = 8): number[][] {
+    const random = args.includes('random.') ? "const random = useLib('std_random');" : ''
+    const source = `${lib} ${random} ${count} const items = createTable(${length}, fn(i) => i);
+      const trig = n > 0 && wrap(n, 0, ${length}) == 0; tables.shuffle(items, ${args}); out[0] = items.read(n);`
+    const values = [...run(source, new Float32Array(rounds * length))]
+    return Array.from({ length: rounds }, (_, round) => values.slice(round * length, (round + 1) * length))
+  }
+
+  test('shuffle mixes the items on each trigger, and loses none', () => {
+    const rounds = shuffleRounds('random.randomTrig(trig), trig', 20)
+    expect(rounds[0]).toEqual(order)
+    for (const round of rounds) expect(sort(round)).toEqual(order)
+    expect(new Set(rounds.map(String)).size).toBe(20)
+  })
+
+  test('shuffle gives every order equally often', () => {
+    const source = `${lib} const items = createTable(4); for (let i = 0; i < 4; i++) items.write(i, i);
+      tables.shuffle(items, noise() * 0.5 + 0.5, 1); out[0] = items.read(0) * 64 + items.read(1) * 16 + items.read(2) * 4 + items.read(3);`
+    const counts = new Map<number, number>()
+    for (const value of run(source, new Float32Array(48000))) counts.set(value, (counts.get(value) ?? 0) + 1)
+    expect(counts.size).toBe(24)
+    // 2000 of each are expected, with a standard deviation of 44.
+    for (const times of counts.values()) expect(Math.abs(times - 2000)).toBeLessThan(220)
+  })
+
+  test('shuffle repeats with the same random number', () => {
+    const [, first] = shuffleRounds('0.3, trig', 2)
+    expect(shuffleRounds('0.3, trig', 2)[1]).toEqual(first!)
+    expect(shuffleRounds('0.4, trig', 2)[1]).not.toEqual(first!)
+    for (const random of [0, 1]) expect(sort(shuffleRounds(`${random}, trig`, 2)[1]!)).toEqual(order)
+  })
+
+  test('shuffle moves fewer items with a lower amount', () => {
+    const countMoved = (amount: number) => {
+      const rounds = shuffleRounds(`random.randomTrig(trig), trig, { amount: ${amount} }`, 1000, 16)
+      for (const round of rounds) expect(sort(round)).toEqual(rounds[0]!)
+      return rounds.slice(1).reduce((sum, round, i) => sum + round.filter((item, k) => item !== rounds[i]![k]).length, 0) / 999
+    }
+    expect(countMoved(0)).toBe(0)
+    expect(countMoved(-1)).toBe(0)
+    const moved = [0.1, 0.5, 1].map(countMoved)
+    expect(moved[0]).toBeGreaterThan(1.5)
+    expect(moved[0]).toBeLessThan(3.5)
+    expect(moved[1]).toBeGreaterThan(moved[0]!)
+    // On average, one item stays where it is.
+    expect(moved[2]).toBeCloseTo(15, 0)
+    expect(shuffleRounds('0.3, trig, { amount: 2 }', 2)).toEqual(shuffleRounds('0.3, trig', 2))
+  })
+
+  test('shuffle leaves a table with one item alone', () => {
+    expect([...run(`${lib} const items = createTable([5]); tables.shuffle(items, 0.5, 1); out[0] = items.read(0);`, new Float32Array(3))]).toEqual([5, 5, 5])
+  })
+
+  test('follow starts with the sliders, and copies those that move', () => {
+    const { patch, diagnostics } = compile(`${lib} ${count} const drawn = createParamTable(4, 0, 100, [1, 2, 3, 4]); const items = createTable(4);
+      tables.follow(items, drawn, { reset: in[0] == 1 }); if (in[0] == 2) items.write(1, 50); out[0] = items.read(n);`, standardLibs)
+    expect(diagnostics).toEqual([])
+    const { bytes, ...rest } = patch!
+    // The first slider is set before the first sample, like one that is saved with the patch.
+    const instance = new WasmPatch({ module: new WebAssembly.Module(bytes), ...rest }, 48000, 4, [[0, 9]])
+    const play = (first = 0) => [...instance.process([new Float32Array([first, 0, 0, 0])])[0]!]
+    expect(play()).toEqual([9, 2, 3, 4])
+    expect(play(2)).toEqual([9, 50, 3, 4])
+    instance.setParam(2, 33)
+    expect(play()).toEqual([9, 50, 33, 4])
+    expect(play(1)).toEqual([9, 2, 33, 4])
+    play(2)
+    instance.setParam(1, 7)
+    expect(play()).toEqual([9, 7, 33, 4])
+    play(2)
+    instance.reset()
+    expect(play()).toEqual([9, 7, 33, 4])
+  })
+
+  test('follow repeats a shorter table, and cuts off a longer one', () => {
+    const follow = (count: number, items: string) =>
+      [...run(`${lib} const last = createZbuf(); last.write(last.read() + 1); const source = createTable(${items}); const items = createTable(${count});
+        tables.follow(items, source); out[0] = items.read(last.read());`, new Float32Array(count))]
+    expect(follow(5, '[1, 2]')).toEqual([1, 2, 1, 2, 1])
+    expect(follow(2, '[1, 2, 3]')).toEqual([1, 2])
+  })
+
+  test.each(['shuffle(drawn, 0.5, in[0])', 'follow(drawn, items)'])('%s cannot write to sliders', (call) => {
+    const { patch, diagnostics } = compile(`${lib} const drawn = createParamTable(4, 0, 1, 0); const items = createTable(4); tables.${call}; out[0] = drawn.read(0) + items.read(0);`, standardLibs)
+    expect(patch).toBeNull()
+    expect(diagnostics.map(({ message }) => message).join()).toContain('is a param table, which only its sliders can change')
+  })
+})
