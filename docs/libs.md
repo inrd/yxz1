@@ -358,7 +358,7 @@ out[0] = osc.table(wave, 110) * 0.3;
 Chance for melodies, rhythms and sounds. It comes in two parts: a random number from 0 to 1, and functions that turn it into a choice.
 
 - [`randomAt`](#randomat) gives a number that belongs to a step, so what follows from it repeats. [`randomTrig`](#randomtrig) gives a new one on each [trigger](language.md#triggers), so it goes on without repeating.
-- [`pick`](#pick), [`pickOther`](#pickother), [`walk`](#walk) and [`shiftReg`](#shiftreg) take either of them as `random`. One number can also decide several things, such as a note and its level.
+- [`pick`](#pick), [`pickOther`](#pickother), [`walk`](#walk), [`shiftReg`](#shiftreg) and [`markov`](#markov) take either of them as `random`. One number can also decide several things, such as a note and its level.
 - What picks gives a position, counted from 0, for a [list](language.md#lists) or a [table](language.md#tables). For an even choice, multiply the number by the length: `notes[random * notes.length]`. For a table, round that down with [`floor`](reference.md#floor), because it [blends](language.md#positions) between two items.
 - A trigger has to hold for one sample only, or there is another choice on each sample. [`gateTrig`](#gatetrig) makes one from a button or another gate.
 
@@ -527,6 +527,39 @@ out[0] = sine(noteToHz(note)) * 0.2;
 - `length` goes from 1 to 32, and fractions are rounded down. It can change at any time, and counts from the next trigger. The value of a very short loop needs a few rounds to settle, because it also depends on older bits.
 - `seed` picks the bits that it starts with, on the first trigger and whenever the seed changes. If it is left out, it is 0, and the loop has no shorter one inside, whatever its length. With others, a loop of 4 may be one of 2 played twice, for example.
 - It keeps its value between the triggers. Before the first one, it is 0.
+
+### `markov`
+
+<!-- search: Markov chain, state machine, transition, matrix, weights, probability, next, chord progression, generative, grid -->
+
+`markov(weights, random, trig, { start, reset })`
+
+Moves from state to state on each trigger. The current state has weights of its own, which decide what the next one is.
+
+```c
+// Each note decides which one can follow. Edit the grid while it plays.
+const { markov, randomTrig } = useLib('std_random');
+const { stepTrig } = useLib('std_seq');
+const { sine } = useLib('std_osc');
+const names = ['a', 'c', 'e', 'g'];
+const grid = createParamMatrix(names, names, 0, 1, [
+  [0, 0.8, 0.2, 0],
+  [0.3, 0, 0.7, 0],
+  [0.5, 0, 0.2, 0.3],
+  [1, 0, 0, 0],
+]);
+const trig = stepTrig(beats * 4);
+const state = markov(makeList(grid), randomTrig(trig), trig);
+out[0] = sine(noteToHz([57, 60, 64, 67][state])) * 0.2;
+```
+
+- The result is the number of the state, counted from 0, for a [list](language.md#lists) or a [table](language.md#tables).
+- `weights` is a list with a list for each state, which has a weight for each state that can follow. In `[[0, 1], [3, 1]]`, state 0 always leads to state 1, which goes back three times as often as it stays. For a grid, create a [matrix](language.md#matrices) with the same names for the rows and the columns, and pass [`makeList(grid)`](reference.md#makelist).
+- Within a row, the weights work as in [`pick`](#pick). They can change at any time, and count from the next trigger.
+- If a row has no weight above 0, it stays in that state. This can be an end, until a `reset`.
+- The first trigger gives the state `start`, and the second one makes the first move. Before that, the result is `start` too. If it is left out, it is 0.
+- `reset` is another trigger, after which the next `trig` gives `start` again. Until then, the state stays. If both come at once, that one is the start already.
+- Each state depends on the one before. With [`randomAt`](#randomat), it therefore only repeats if it also starts over at the same step.
 
 ## `std_scales`
 

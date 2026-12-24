@@ -584,6 +584,67 @@ describe('random', () => {
     expect(starts.every((value) => value >= 0.5 && value < 0.75)).toBe(true)
     expect(measureUnevenness(tally(starts.map((value) => Math.floor((value - 0.5) * 400)), 100))).toBeLessThan(4)
   })
+
+  test('markov follows the weights in the row of the current state', () => {
+    const weights = [[0, 1, 3], [2, 0, 2], [5, 4, 1]]
+    const values = list(`random.markov(${JSON.stringify(weights)}, random.randomAt(in[0]), 1)`, steps(count))
+    weights.forEach((row, state) => {
+      const counts = tally(values.slice(1).filter((_, i) => values[i] === state), 3)
+      const total = counts.reduce((sum, n) => sum + n)
+      const sum = row.reduce((a, b) => a + b)
+      row.forEach((weight, next) => {
+        if (weight === 0) expect(counts[next]).toBe(0)
+        else expect(Math.abs(counts[next]! / total - weight / sum)).toBeLessThan(0.02)
+      })
+    })
+  })
+
+  const circle = '[[0, 1, 0], [0, 0, 1], [1, 0, 0]]'
+
+  test('markov gives the start with the first trigger, and moves on the sample of the others', () => {
+    const input = new Float32Array([0, 1, 0, 1, 1, 0, 1])
+    expect(list(`random.markov(${circle}, 0.5, in[0])`, input)).toEqual([0, 0, 0, 1, 2, 2, 0])
+    expect(list(`random.markov(${circle}, 0.5, in[0], { start: 2 })`, input)).toEqual([2, 2, 2, 0, 1, 1, 2])
+  })
+
+  test('markov takes any number as the start, like the index of a list', () => {
+    for (const [start, state] of [[1.9, 1], [3, 0], [-1, 2]] as const) {
+      expect(list(`random.markov(${circle}, 0.5, in[0], { start: ${start} })`, new Float32Array([0, 1, 1]))).toEqual([state, state, (state + 1) % 3])
+    }
+  })
+
+  test('markov starts over with the next trigger after a reset', () => {
+    // 1 is a trigger, 2 a reset, and 3 both at once.
+    const call = `random.markov(${circle}, 0.5, in[0] == 1 || in[0] == 3, { start: 1, reset: in[0] >= 2 })`
+    expect(list(call, new Float32Array([1, 1, 2, 0, 1, 1, 1, 3, 1]))).toEqual([1, 2, 2, 2, 1, 2, 0, 1, 2])
+  })
+
+  test('markov stays in a state without a weight above 0, until it has one or starts over', () => {
+    expect(list('random.markov([[0, 1, 0], [0, 0, 1], [0, -1, 0]], 0.5, 1)', steps(5))).toEqual([0, 1, 2, 2, 2])
+    expect(list('random.markov([[0, 1, 0], [0, 0, 1], [0, in[0] >= 5, 0]], 0.5, 1)', steps(7))).toEqual([0, 1, 2, 2, 2, 1, 2])
+    expect(list('random.markov([[0, 1, 0], [0, 0, 1], [0, 0, 0]], 0.5, 1, { reset: in[0] == 4 })', steps(7))).toEqual([0, 1, 2, 2, 0, 1, 2])
+  })
+
+  test('markov only looks at the weights on a trigger', () => {
+    // The weights send it to the other state on every sample, but only some have a trigger.
+    const input = new Float32Array([1, 0, 0, 1, 0, 1])
+    expect(list('random.markov([[0, 1], [1, 0]], 0.5, in[0])', input)).toEqual([0, 0, 0, 1, 1, 0])
+  })
+
+  test('markov takes the weights from a matrix, which can change', () => {
+    const source = `${lib} const grid = createParamMatrix(['a', 'b'], ['a', 'b'], 0, 1, [[0, 1], [1, 0]]);
+      out[0] = random.markov(makeList(grid), 0.5, 1);`
+    const { patch, diagnostics } = compile(source, standardLibs)
+    expect(diagnostics).toEqual([])
+    const { bytes, ...rest } = patch!
+    const instance = new WasmPatch({ module: new WebAssembly.Module(bytes), ...rest }, 48000, 4)
+    const play = () => [...instance.process([new Float32Array(4)])[0]!]
+    expect(play()).toEqual([0, 1, 0, 1])
+    // From now on, b stays.
+    instance.setParam(2, 0)
+    instance.setParam(3, 1)
+    expect(play()).toEqual([1, 1, 1, 1])
+  })
 })
 
 describe('scales', () => {

@@ -125,3 +125,28 @@ export fn shiftReg(random, trig, { length, chance, seed = 0 }) {
   last.write(bits);
   return max(bits, 0) / pow(2, 32);
 }
+
+// Moves from state to state, one step per trigger. Each row of the weights belongs to a state,
+// and has the weights by which it picks the next one.
+export fn markov(weights, random, trig, { start = 0, reset = 0 }) {
+  // Below 0, there was no trigger yet.
+  const last = createZbuf(-1);
+  const isWaiting = createZbuf(1);
+  const isFirst = reset || isWaiting.read();
+  isWaiting.write(isFirst && !trig);
+
+  const first = wrap(floor(start), 0, weights.length);
+  let state = last.read();
+  if (trig) {
+    if (isFirst) {
+      state = first;
+    } else {
+      const row = weights[state];
+      const next = pick(row, random);
+      // A row without weights leads nowhere.
+      if (row[next] > 0) state = next;
+    }
+  }
+  last.write(state);
+  return state < 0 ? first : state;
+}

@@ -1355,7 +1355,7 @@ for (let i = 0; i < 2; i++) out[i] = mixed[i];
 
 The default is a list here, with a list for each row that has a number for each column. This works with names as well.
 
-To use the amounts for something other than mixing, [`makeList(routing)`](reference.md#makelist) gives them as a list of rows. A matrix can then be a grid of numbers for any purpose.
+To use the amounts for something other than mixing, [`makeList(routing)`](reference.md#makelist) gives them as a list of rows. A matrix can then be a grid of numbers for any purpose, such as the chances of a [Markov chain](libs.md#markov).
 
 ## Functions as values
 
