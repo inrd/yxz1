@@ -433,8 +433,8 @@ export fn fill(t, x) { t.write(0, x); }`
     expect(describeAll("const filters = useLib('std_filters'); out[0] = filters.|")).toEqual([
       'lpf1: fn(x, hz)', 'hpf1: fn(x, hz)', 'allpass: fn(x, hz)', 'svf: fn(x, hz, { resonance, drive })', 'biquad: fn(x, hz, { type, q, gain })', 'rawBiquad: fn(x, { b0, b1, b2, a1, a2 })', 'dcBlocker: fn(x)',
     ])
-    expect(describeAll("const o = { osc: useLib('std_osc') }; out[0] = o.osc.|")).toContain('sine: fn(hz, { phase, reset })')
-    expect(describeAll("const osc = useLib('std_osc'); const o = osc; out[0] = o.|")).toContain('sine: fn(hz, { phase, reset })')
+    expect(describeAll("const o = { osc: useLib('std_osc') }; out[0] = o.osc.|")).toContain('sine: fn(hz, { phase, reset, sync })')
+    expect(describeAll("const osc = useLib('std_osc'); const o = osc; out[0] = o.|")).toContain('sine: fn(hz, { phase, reset, sync })')
   })
 
   test('goes on with the members of an object that it exports', () => {
@@ -458,10 +458,10 @@ export fn fill(t, x) { t.write(0, x); }`
   })
 
   test('finds the lib behind the braces, whatever else is there', () => {
-    expect(inBraces('|', "useLib('std_osc')")).toContain('sine: fn(hz, { phase, reset })')
-    expect(inBraces('|', "useLib('std_osc'); out[0] = ; fn f(x) { return")).toContain('sine: fn(hz, { phase, reset })')
-    expect(describeAll("fn f(x) { return x; } const { | }\n  = useLib('std_osc');  \n")).toContain('sine: fn(hz, { phase, reset })')
-    expect(describeAll("const a = (1 + ; const { | } = useLib('std_osc');")).toContain('sine: fn(hz, { phase, reset })')
+    expect(inBraces('|', "useLib('std_osc')")).toContain('sine: fn(hz, { phase, reset, sync })')
+    expect(inBraces('|', "useLib('std_osc'); out[0] = ; fn f(x) { return")).toContain('sine: fn(hz, { phase, reset, sync })')
+    expect(describeAll("fn f(x) { return x; } const { | }\n  = useLib('std_osc');  \n")).toContain('sine: fn(hz, { phase, reset, sync })')
+    expect(describeAll("const a = (1 + ; const { | } = useLib('std_osc');")).toContain('sine: fn(hz, { phase, reset, sync })')
   })
 
   test.each([
@@ -499,12 +499,12 @@ export fn fill(t, x) { t.write(0, x); }`
     expect(describeAll(marked, new Map([['std_osc', 'export fn a() => 1;']]))).toEqual(['a: fn()'])
     expect(describeAll(marked, new Map([['std_osc', 'export fn b() => 1;']]))).toEqual(['b: fn()'])
     expect(describeAll(marked, new Map())).toEqual([])
-    expect(describeAll(marked)).toContain('sine: fn(hz, { phase, reset })')
+    expect(describeAll(marked)).toContain('sine: fn(hz, { phase, reset, sync })')
   })
 
   test('has the entries of the docs for a standard one only', () => {
     const entry = entries.find(({ name }) => name === 'sine')!
-    const item = { name: 'sine', detail: 'fn(hz, { phase, reset })', entry }
+    const item = { name: 'sine', detail: 'fn(hz, { phase, reset, sync })', entry }
     const places = ["const o = useLib('std_osc'); out[0] = o.|", "const { | } = useLib('std_osc');", "const { sine } = useLib('std_osc'); out[0] = |"]
     const replaced = new Map([['std_osc', 'export fn sine(hz) => hz;']])
     for (const place of places) {
@@ -519,7 +519,7 @@ export fn fill(t, x) { t.write(0, x); }`
     const list = (marked: string) => find(marked, true, libs)!.items.map(({ name, detail }) => `${name}: ${detail}`)
     expect(list(`${use} export fn f(x) => my.|`)).toEqual(exported)
     expect(list("const { | } = useLib('My libs (old), 2');")).toEqual(exported)
-    expect(list("const { sine } = useLib('std_osc'); export fn f(x) { return |")).toContain('sine: fn(hz, { phase, reset })')
+    expect(list("const { sine } = useLib('std_osc'); export fn f(x) { return |")).toContain('sine: fn(hz, { phase, reset, sync })')
   })
 
   test('does not include what the lib uses itself', () => {

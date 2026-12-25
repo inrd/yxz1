@@ -1052,6 +1052,129 @@ describe('osc', () => {
       }
     }
   })
+
+  describe('sync', () => {
+    const synced = ['sine(HZ, { OPTIONS })', 'saw(HZ, { OPTIONS })', 'pulse(HZ, { width: 0.3, OPTIONS })', 'triangle(HZ, { rise: 0.3, OPTIONS })']
+    const peak = (values: ArrayLike<number>) => Math.max(...Array.from(values, Math.abs))
+    /** Moves fast, through 0 and to both limits. */
+    const wild = Array.from({ length: 20000 }, (_, i) => Math.fround(Math.sin(i * 0.37) * Math.sin(i * 0.011)))
+
+    test.each(synced)('%s is exactly the same without it as with 0 or below, also if that is not constant', (oscillator) => {
+      for (const options of ['', 'phase: 0.3 * in[0], reset: in[0] > 0.5,']) {
+        const expected = playWith(oscillator, options, wild, '30000 * in[0]')
+        for (const sync of ['0', '-100', '0 * in[0]', '-abs(in[0])']) {
+          expect(playWith(oscillator, `${options} sync: ${sync}`, wild, '30000 * in[0]'), sync).toEqual(expected)
+        }
+      }
+    })
+
+    test.each(synced)('%s with it repeats with the master', (oscillator) => {
+      // The master has a period of 100 samples.
+      for (const hz of ['1300', '-1300', '200', '480', '960']) {
+        const values = playWith(oscillator, 'phase: 0.2, sync: 480', trigsAt(1000), hz)
+        for (let i = 101; i < 1000; i++) expect(values[i]).toBeCloseTo(values[i - 100]!, 7)
+      }
+    })
+
+    // The wave as it would be without samples, which saw, pulse and triangle average around each one, up to one sample
+    // away and weighted by how close it is.
+    const shapes: [string, (place: number) => number][] = [
+      ['saw(HZ, { OPTIONS })', (place) => 2 * place - 1],
+      ['pulse(HZ, { width: 0.3, OPTIONS })', (place) => (place < 0.3 ? 1.4 : -0.6)],
+      ['triangle(HZ, { OPTIONS })', (place) => (place < 0.25 ? 4 * place : place < 0.75 ? 2 - 4 * place : 4 * place - 4)],
+    ]
+    test.each(shapes)('%s restarts between two samples, and is rounded there', (oscillator, waveAt) => {
+      const input = wild.slice(0, 400)
+      // The last one is above hz, and the ones before are multiples, so that jumps of the wave meet the restarts.
+      for (const [hz, sync, phase] of [['5000 + 4000 * in[0]', '2000 + 1500 * in[0]', 0], ['20000 * in[0]', '3100', 0.3], ['-7000', '1700', 0], ['6000', '2000', 0], ['-6000', '3000', 0], ['900', '5000', 0.6]] as const) {
+        const values = playWith(oscillator, `phase: ${phase}, sync: ${sync}`, input, hz)
+        const evaluate = (code: string) => playWith('phasor(HZ, { OPTIONS })', '', input, '0').map((_, i) => Number(new Function('x', `return ${code.replaceAll('in[0]', 'x')}`)(input[i])))
+        const steps = evaluate(hz).map((value) => value / 48000)
+        const masterSteps = evaluate(sync).map((value) => value / 48000)
+        // The places on the way from each sample to the next one.
+        const count = 2000
+        const paths: number[][] = []
+        let position = 0
+        let master = 0
+        steps.forEach((step, i) => {
+          const part = master + masterSteps[i]! >= 1 ? (1 - master) / masterSteps[i]! : 1
+          paths.push(Array.from({ length: count }, (_, k) => {
+            const time = (k + 0.5) / count
+            const place = phase + (time < part ? position + time * step : (time - part) * step)
+            return waveAt(place - Math.floor(place))
+          }))
+          position = part < 1 ? (1 - part) * step : position + step
+          master = (master + masterSteps[i]!) % 1
+        })
+        for (let i = 1; i < values.length; i++) {
+          let average = 0
+          for (let k = 0; k < count; k++) {
+            const time = (k + 0.5) / count
+            average += ((1 - time) * paths[i]![k]! + time * paths[i - 1]![k]!) / count
+          }
+          // The saw does not round a change of hz.
+          if (oscillator.startsWith('saw')) average -= (steps[i]! - steps[i - 1]!) / 3
+          expect(Math.abs(values[i]! - average), `${hz}, sample ${i}`).toBeLessThan(2e-3)
+        }
+      }
+    })
+
+    // The waves repeat every 4800 samples. A reset on the sample is above -35 dB at 210 Hz, and -18 dB at 2090 Hz.
+    test.each([['saw(HZ, { OPTIONS })', -45], ['pulse(HZ, { OPTIONS })', -50], ['triangle(HZ, { OPTIONS })', -60], ['sine(HZ, { OPTIONS })', -56]] as const)('%s has little aliasing with it', (oscillator, limit) => {
+      for (const sync of [210, 1070, 2090]) {
+        const values = Float64Array.from(playWith(oscillator, `sync: ${sync}`, trigsAt(9600), String(sync * 2.6))).subarray(4800)
+        const harmonics = Array.from({ length: Math.floor(10000 / sync) }, (_, i) => ((i + 1) * sync) / 10)
+        const others = Array.from({ length: 999 }, (_, i) => i + 1).filter((i) => i % (sync / 10) !== 0)
+        const loudest = Math.max(...measureLevels(values, harmonics))
+        expect(toDb(Math.max(...measureLevels(values, others)) / loudest), `${sync} Hz`).toBeLessThan(limit)
+      }
+    })
+
+    test('works within an oversample block, with less aliasing', () => {
+      const measure = (code: string) => {
+        const values = play(code, 9600).subarray(4800)
+        const others = Array.from({ length: 999 }, (_, i) => i + 1).filter((i) => i % 107 !== 0)
+        return toDb(Math.max(...measureLevels(values, others)))
+      }
+      const call = 'osc.saw(2782, { sync: 1070 })'
+      expect(measure(`let y = 0; oversample (4) { y = ${call}; } out[0] = y;`)).toBeLessThan(measure(`out[0] = ${call};`) - 30)
+    })
+
+    test.each(synced)('%s with it starts again with a reset, together with the master', (oscillator) => {
+      for (const hz of ['4410', '-5000', '700']) {
+        const options = 'phase: 0.4, sync: 1234'
+        const fromStart = playWith(oscillator, options, trigsAt(500), hz)
+        const values = playWith(oscillator, `${options}, reset: in[0]`, trigsAt(1000, 100, 333, 500), hz)
+        expect(values.slice(100, 333)).toEqual(fromStart.slice(0, 233))
+        expect(values.slice(333, 500)).toEqual(fromStart.slice(0, 167))
+        expect(values.slice(500)).toEqual(fromStart)
+      }
+    })
+
+    test.each(synced)('%s goes on from its place when it is switched on and off', (oscillator) => {
+      const isOn = Array.from({ length: 3000 }, (_, i) => Number(i % 700 >= 350))
+      const plain = playWith(oscillator, '', isOn)
+      // So slow that the master never gets to its end.
+      playWith(oscillator, 'sync: in[0] ? 1 : 0', isOn).forEach((value, i) => expect(value).toBeCloseTo(plain[i]!, 9))
+      // The first restart comes after a whole period of the master, each time. Off again, the wave goes on without one.
+      const values = playWith(oscillator, 'sync: in[0] ? 200 : 0', isOn)
+      values.slice(0, 350 + 239).forEach((value, i) => expect(value).toBeCloseTo(plain[i]!, 9))
+      const restarted = playWith(oscillator, '', trigsAt(400))
+      values.slice(350 + 241, 1050 + 239).forEach((value, i) => {
+        if (i > 0 && i < 398) expect(value).toBeCloseTo(restarted[i + 1]!, 9)
+      })
+    })
+
+    test.each(synced)('%s with it stays in its range, whatever changes', (oscillator) => {
+      const limit = oscillator.startsWith('pulse') ? 1.4 : 1
+      for (const [hz, options] of [['3000 + 3000 * in[0]', 'sync: 900 + 800 * in[0]'], ['300', 'sync: 9000 * in[0]'], ['4000 * in[0]', 'sync: in[0] > 0 ? 1500 : 0, phase: 2 * in[0], reset: in[0] > 0.7'], ['0', 'sync: 24000 * in[0]']] as const) {
+        expect(peak(playWith(oscillator, options, wild, hz)), hz).toBeLessThanOrEqual(limit + 0.01)
+      }
+      // Up to half the sample rate and beyond, where the rounding of the sine is no longer exact.
+      const highest = peak(playWith(oscillator, 'sync: 60000 * in[0], phase: in[0], reset: in[0] > 0.7', wild, '-50000 * in[0]'))
+      expect(highest).toBeLessThanOrEqual(oscillator.startsWith('sine') ? 1.4 : limit + 0.01)
+    })
+  })
 })
 
 describe('random', () => {
