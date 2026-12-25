@@ -475,6 +475,40 @@ out[0] = freqShift(in[0], smooth(hz, msToSamples(20))) * 0.4;
 - What would get above half the sample rate comes back mirrored too. An [`oversample`](reference.md#oversample) block around it takes that away, which only matters for large shifts.
 - In a feedback, what is below 20 Hz can get up to 3 dB louder in each round, so put a highpass such as [`hpf1`](#hpf1) into the loop. The recipe [Spiral echo](recipes.md#spiral-echo) shows this.
 
+### `lowpassGate`
+
+<!-- search: lowpass gate, low-pass gate, LPG, vactrol, opto, pluck, plucked, percussion, percussive, woody, wood, drum, West Coast, VCA, VCF, envelope, trigger, gate, decay, ping, resonance, natural -->
+
+`lowpassGate(x, level, { decay, resonance, mode })`
+
+Plucks a sound: its level and its brightness fall together.
+
+```c
+// A melody from triggers alone. Every other note is softer, and so it is darker too.
+const { lowpassGate } = useLib('std_filters');
+const { stepTrig } = useLib('std_seq');
+const { saw } = useLib('std_osc');
+const decayMs = createParam(50, 4000, 1000, { mid: 600 });
+const resonance = createParam(0, 0.9, 0.2);
+const mode = createParam({ choices: ['both', 'lowpass', 'level'] });
+
+const notes = [45, 57, 52, 60, 45, 64, 57, 55];
+const time = beats * 4;
+const accent = wrap(floor(time), 0, 2) == 0 ? 1 : 0.4;
+const tone = saw(noteToHz(notes[time]));
+out[0] = lowpassGate(tone, stepTrig(time) * accent, { decay: msToSamples(decayMs), resonance, mode }) * 0.25;
+```
+
+- It is a lowpass and a level, which open and close together. What moves them behaves like a vactrol, a lamp that shines on a light-sensitive resistor: it opens fast and closes slowly, and ever more slowly towards the end. Like this, a short trigger already sounds like something that was struck, such as wood or a drum.
+- `level` goes from 0 for closed to 1 for open, and is limited to this range. It can be a trigger, a gate, an envelope or an LFO.
+- A [trigger](#std_seq) opens it fully, although it only lasts for one sample. A lower one, as in `trig * 0.4`, opens it less, which gives a softer and darker sound. One that comes while it still closes goes on from there, without a click, and does nothing if it is still open further than that.
+- It opens within 10 ms, and closes on its own once `level` is lower. If `level` falls more slowly than that, it follows it. So for a shape of your own, take an envelope from [`std_env`](#std_env) with a short `decay` here. If `level` moves as fast as a tone, it stays close to the peaks.
+- `decay` is the time in samples in which it closes from 1 to 0.001, which is by 60 dB. At a tenth of this time, it is already 20 dB down, and at about half of it 40 dB. If it is left out, it is one second, `msToSamples(1000)`, and it is limited to at least 1 ms. A softer pluck is on the slower part from the start.
+- `resonance` goes from 0 to 1 and is limited to 0.995, as in [`svf`](#svf), so the output can get much louder with a high one. If it is left out, it is 0. With more, the closing lowpass sweeps through the overtones.
+- `mode` is a [symbol](language.md#symbols), or a param with some of the modes as its [choices](language.md#choices). `'both'` moves the lowpass and the level, `'lowpass'` only the lowpass, and `'level'` only the level, without a filter. If it is left out, it is `'both'`.
+- The lowpass falls by 12 dB per octave. It is at 20000 Hz times how far the gate is open, so at 2000 Hz when the level is down by 20 dB. Fully open, it takes away at most 0.4 dB at 10000 Hz with a sample rate of 48000, and 1.6 dB at 96000.
+- Once closed, it is silent in all modes. `'lowpass'` alone lets the bass through for longest, and fades it out when it gets below 20 Hz.
+
 ### `biquad`
 
 <!-- search: EQ, equalizer, equaliser, parametric, RBJ, cookbook, peaking, peak, bell, shelf, low shelf, high shelf, bass, treble, tone, Butterworth, lowpass, highpass, bandpass, notch, Q, gain, dB -->

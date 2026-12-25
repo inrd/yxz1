@@ -377,6 +377,46 @@ export fn freqShift(x, hz) {
   return re * cos(angle) - im * sin(angle);
 }
 
+// Looking a mode up here makes a misspelled one an error.
+const GATE_MODES = { lowpass: 0, level: 1, both: 2 };
+
+// How far a vactrol is open, from 0 to 1: a lamp that shines on a resistor, which reacts fast to light and slowly to
+// the dark. "decay" is the time in samples in which it closes from 1 to 0.001.
+fn vactrol(level, decay) {
+  const lastOpen = createZbuf();
+  const lastGoal = createZbuf();
+  const last = lastOpen.read();
+  const target = clamp(level, 0, 1);
+  // It keeps opening until it has reached the highest level so far, so a trigger of a single sample opens it fully.
+  const goal = max(target, lastGoal.read());
+  let open = 0;
+  if (goal > last) {
+    // Aiming 10% too high, it arrives after 10 ms if it was closed, whatever the level is.
+    open = min(lerp(1.1 * goal, last, exp(-log(11) / msToSamples(10))), goal);
+  } else {
+    // The solution of "open' = -rate * open * (1 + 15 * open)", so it does the same at any sample rate: at first it
+    // closes 16 times as fast as at the end.
+    const rest = exp(-log(1015 / 16) / max(decay, msToSamples(1)));
+    open = max(last * rest / (1 + 15 * last * (1 - rest)), target);
+  }
+  lastOpen.write(open);
+  lastGoal.write(open < goal ? goal : 0);
+  return open;
+}
+
+// Lowpass gate: a lowpass and a level, which a vactrol opens fast and closes slowly.
+// "level" goes from 0 to 1, and can be a trigger. "decay" is in samples, and "resonance" goes from 0 to 1.
+export fn lowpassGate(x, level, { decay = msToSamples(1000), resonance = 0, mode = 'both' }) {
+  const kind = GATE_MODES[mode];
+  const open = vactrol(level, decay);
+  if (kind == GATE_MODES.level) return x * open;
+  // Below 20 Hz, the lowpass would keep an offset for long.
+  const low = svf(x, max(20000 * open, 20), { resonance }).low;
+  if (kind == GATE_MODES.both) return low * open;
+  // The lowpass alone would let the lowest frequencies through, so it fades out around 20 Hz.
+  return low * open * 1.001 / (open + 0.001);
+}
+
 // Looking a type up here makes a misspelled one an error.
 const TYPES = { low: 0, high: 1, band: 2, notch: 3, allpass: 4, bell: 5, lowShelf: 6, highShelf: 7 };
 

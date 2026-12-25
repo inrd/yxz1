@@ -1206,6 +1206,149 @@ describe('filters', () => {
     })
   })
 
+  describe('lowpassGate', () => {
+    const trigger = (length: number, level = 1) => new Float32Array(length).fill(level, 0, 1)
+    /** The gate with its level as the input, and a sound that is computed. With 1 as the sound, "level" shows how far it is open. */
+    const runGate = (options: string, level: Float32Array<ArrayBuffer>, sound = '1', sampleRate = 48000) =>
+      run(`const filters = useLib('std_filters'); const time = createZbuf(); time.write(time.read() + 1);
+        out[0] = filters.lowpassGate(${sound}, in[0], { ${options} });`, level, sampleRate)
+    const createSine = (hz: number) => `sin(2 * pi * ${hz} * time.read() / samplerate)`
+    const findPeak = (values: Float64Array) => values.reduce((peak, value) => Math.max(peak, Math.abs(value)), 0)
+    /** The peak in 20 ms from a time in ms on, in dB. */
+    const getLevel = (sound: Float64Array, ms: number) => 20 * Math.log10(findPeak(sound.subarray(ms * 48, (ms + 20) * 48)))
+    const modes = ['lowpass', 'level', 'both'] as const
+
+    test.each([44100, 48000, 96000])('a trigger of one sample opens it within 10 ms, and it closes by 60 dB in the decay at a sample rate of %d Hz', (sampleRate) => {
+      for (const [decay, level] of [[1000, 1], [1000, 0.25], [100, 1]] as const) {
+        const open = runGate(`mode: 'level', decay: msToSamples(${decay})`, trigger(1.1 * sampleRate, level), '1', sampleRate)
+        const top = open.indexOf(findPeak(open))
+        expect(open[top]).toBe(level)
+        expect(Math.abs((top / sampleRate) * 1000 - 10)).toBeLessThan(0.05)
+        // It rises all the time, and then falls all the time.
+        expect(open.every((value, i) => i === 0 || (i <= top ? value > open[i - 1]! : value < open[i - 1]!))).toBe(true)
+        if (level === 1) expect(open[top + Math.round((decay / 1000) * sampleRate)]! / 0.001).toBeCloseTo(1, 2)
+      }
+    })
+
+    test('closes ever more slowly', () => {
+      const open = runGate("mode: 'level'", trigger(96000))
+      const fall = (ms: number) => getLevel(open, ms) - getLevel(open, ms + 10)
+      expect(fall(10)).toBeGreaterThan(3)
+      expect(fall(100)).toBeLessThan(fall(10) / 2)
+      expect(fall(500)).toBeLessThan(fall(100) / 2)
+      expect(fall(1500)).toBeCloseTo(0.36, 2)
+    })
+
+    test('the level and the brightness fall together', () => {
+      const [low, high] = [220, 4400].map((hz) => runGate('', trigger(48000), createSine(hz)))
+      for (const [ms, least] of [[50, 4], [100, 10], [200, 20]] as const) {
+        expect(getLevel(low!, ms) - getLevel(high!, ms)).toBeGreaterThan(least)
+        expect(getLevel(low!, ms)).toBeLessThan(getLevel(low!, ms / 2) - 3)
+      }
+    })
+
+    test('a trigger with a lower level gives a softer and darker pluck', () => {
+      const [full, soft] = [1, 0.1].map((level) => [220, 4400].map((hz) => findPeak(runGate('', trigger(9600, level), createSine(hz)))))
+      expect(full![0]!).toBeGreaterThan(0.95)
+      expect(full![1]!).toBeGreaterThan(0.95)
+      expect(soft![0]!).toBeCloseTo(0.1, 2)
+      expect(soft![1]!).toBeLessThan(0.03)
+    })
+
+    test('stays open during a gate, and closes from its end on', () => {
+      const open = runGate("mode: 'level', decay: 4800", new Float32Array(24000).fill(1, 0, 9600))
+      expect(open.subarray(480, 9600).every((value) => value === 1)).toBe(true)
+      expect(open[9600]).toBeLessThan(1)
+      expect(open[9599 + 4800]).toBeCloseTo(0.001, 9)
+    })
+
+    test('follows a slow level, and takes a jump down to a lower one', () => {
+      const lfo = Float32Array.from({ length: 96000 }, (_, i) => 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / 96000))
+      const open = runGate("mode: 'level', decay: msToSamples(50)", lfo)
+      expect(findPeak(open.map((value, i) => value - lfo[i]!))).toBeLessThan(0.001)
+      const jump = runGate("mode: 'level'", new Float32Array(48000).fill(0.5).fill(1, 0, 4800))
+      expect(jump.subarray(4800).every((value) => value >= 0.5 && value <= 1)).toBe(true)
+      expect(jump[47999]).toBe(0.5)
+    })
+
+    test('a second trigger goes on from where it is, without a click', () => {
+      const level = trigger(24000)
+      level[4800] = 1
+      level[9600] = 0.01
+      const open = runGate("mode: 'level'", level)
+      const once = runGate("mode: 'level'", trigger(24000))
+      expect(open.subarray(0, 4800)).toEqual(once.subarray(0, 4800))
+      expect(findPeak(open.subarray(4800, 5280))).toBe(1)
+      // No step is larger than the first one, when it opens from 0.
+      expect(findPeak(open.slice(1).map((value, i) => value - open[i]!))).toBeLessThanOrEqual(open[0]!)
+      // One below the level that it still has changes nothing.
+      const without = trigger(24000)
+      without[4800] = 1
+      expect(open).toEqual(runGate("mode: 'level'", without))
+    })
+
+    test('is as bright as the input when it is open, up to the filter at 20000 Hz', () => {
+      for (const mode of ['lowpass', 'both']) {
+        const response = runGate(`mode: '${mode}'`, new Float32Array(24000).fill(1), 'time.read() == 12000 ? 1 : 0').slice(12000)
+        expect(analyze(response, 100, 48000).level).toBeCloseTo(0, 3)
+        expect(analyze(response, 10000, 48000).level).toBeCloseTo(-0.36, 1)
+        expect(analyze(response, 20000, 48000).level).toBeCloseTo(-6.02, 1)
+      }
+    })
+
+    test('each mode takes away what it should', () => {
+      const half = new Float32Array(48000).fill(0.1)
+      const [lowpass, level, both] = modes.map((mode) => [100, 7000].map((hz) => getLevel(runGate(`mode: '${mode}'`, half, createSine(hz)), 900)))
+      // At a level of 0.1, the lowpass is at 2000 Hz.
+      expect(lowpass![0]!).toBeCloseTo(0, 0)
+      expect(lowpass![1]!).toBeLessThan(-22)
+      expect(level![0]!).toBeCloseTo(-20, 1)
+      expect(level![1]!).toBeCloseTo(-20, 1)
+      expect(both![0]!).toBeCloseTo(-20, 0)
+      expect(both![1]!).toBeLessThan(-42)
+    })
+
+    test('the mode can come from a param, is both if it is left out, and a misspelled one is an error', () => {
+      const param = run("const filters = useLib('std_filters'); const mode = createParam({ choices: ['both', 'level'] }); out[0] = filters.lowpassGate(1, in[0], { mode });", trigger(4800))
+      expect(param).toEqual(runGate("mode: 'both'", trigger(4800)))
+      expect(runGate('', trigger(4800))).toEqual(param)
+      expect(compile("const { lowpassGate } = useLib('std_filters'); out[0] = lowpassGate(1, 1, { mode: 'bth' });", standardLibs).patch).toBeNull()
+    })
+
+    test('is silent before the first trigger, and again once it is closed', () => {
+      for (const mode of modes) {
+        const silent = run(`const filters = useLib('std_filters'); out[0] = filters.lowpassGate(1 + noise(), 0, { mode: '${mode}' });`, trigger(4800))
+        expect(findPeak(silent)).toBe(0)
+        const sound = runGate(`mode: '${mode}', decay: 4800`, trigger(48000), '1 + noise()')
+        expect(findPeak(sound.subarray(-4800))).toBeLessThan(1e-9)
+      }
+    })
+
+    test('sounds the same in an oversample block', () => {
+      const inside = run("const { lowpassGate } = useLib('std_filters'); let y = 0; oversample (4) y = lowpassGate(1, in[0], { mode: 'level' }); out[0] = y;", new Float32Array(24000).fill(1, 0, 4800))
+      const outside = runGate("mode: 'level'", new Float32Array(24000).fill(1, 0, 4800))
+      for (const ms of [100, 200, 400]) expect(getLevel(inside, ms)).toBeCloseTo(getLevel(outside, ms), 0)
+    })
+
+    /** Loud noise, and then silence. */
+    const count = 12000
+    let seed = 1
+    const noise = Float32Array.from({ length: 2 * count }, (_, i) => (i < count ? (seed = (seed * 48271) % 2147483647) / 1073741823.5 - 1 : 0))
+
+    test.each(['1', '0.1', '-1', '1e9', 'abs(noise())', 'noise() > 0', '1e9 * noise()', 'in[0]'])('stays bounded and fades at all limits with a level of %s', (level) => {
+      for (const mode of modes) {
+        for (const decay of ['-1', '0', '4800', '1e9']) {
+          for (const resonance of [-1, 0, 0.7, 5]) {
+            const sound = run(`const filters = useLib('std_filters'); out[0] = filters.lowpassGate(in[0], ${level}, { decay: ${decay}, resonance: ${resonance}, mode: '${mode}' });`, noise)
+            // A full resonance is a Q of 100.
+            expect(findPeak(sound)).toBeLessThan(mode === 'level' ? 1.0001 : resonance > 1 ? 100 : 8)
+            expect(findPeak(sound.subarray(-1000))).toBeLessThanOrEqual(findPeak(sound.subarray(0, count)))
+          }
+        }
+      }
+    })
+  })
+
   describe('biquad', () => {
     const types = ['low', 'high', 'band', 'notch', 'allpass', 'bell', 'lowShelf', 'highShelf'] as const
 
