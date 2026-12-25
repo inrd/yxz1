@@ -91,6 +91,105 @@ describe('drums', () => {
       }
     })
   })
+
+  describe('snare', () => {
+    test.each([44100, 48000, 96000])('gets close to 1 and not beyond at a sample rate of %d Hz', (sampleRate) => {
+      // Each hit has other noise.
+      const trigs = Object.fromEntries(Array.from({ length: 8 }, (_, i) => [10 + i * sampleRate / 2, 1]))
+      for (const options of ['', 'snap: 0', 'snap: 1', 'hz: 100', 'hz: 400', 'decay: msToSamples(100)', 'decay: msToSamples(450)']) {
+        const sound = hit(`snare(in[0], { ${options} })`, trigs, 4 * sampleRate, sampleRate)
+        for (let i = 0; i < 8; i++) {
+          const peak = findPeak(sound.subarray(i * sampleRate / 2, (i + 1) * sampleRate / 2))
+          expect(peak).toBeGreaterThan(0.85)
+          expect(peak).toBeLessThanOrEqual(1)
+        }
+      }
+    })
+
+    test('is silent before the first trigger and after the end', () => {
+      const sound = hit('snare(in[0])', { 100: 1 })
+      expect(sound.subarray(0, 101).every((value) => value === 0)).toBe(true)
+      expect(sound.subarray(24000).every((value) => value === 0)).toBe(true)
+    })
+
+    test('falls by 60 dB in the decay', () => {
+      for (const snap of [0, 0.5, 1]) {
+        for (const decay of [9600, 24000]) {
+          const sound = hit(`snare(in[0], { decay: ${decay}, snap: ${snap} })`, { 0: 1 })
+          const level = toDb(findPeak(sound.subarray(decay - 480, decay + 480)))
+          expect(Math.abs(level + 60)).toBeLessThan(3.5)
+        }
+      }
+    })
+
+    test('snap goes from the body to the noise', () => {
+      // How much it changes from one sample to the next, in relation to its level: little for a low tone.
+      const [body, both, wires] = [0, 0.5, 1].map((snap) => {
+        const sound = hit(`snare(in[0], { snap: ${snap} })`, { 0: 1 }, 9600)
+        let steps = 0
+        let power = 0
+        for (let i = 1; i < sound.length; i++) {
+          steps += (sound[i]! - sound[i - 1]!) ** 2
+          power += sound[i]! ** 2
+        }
+        return Math.sqrt(steps / power)
+      })
+      expect(body!).toBeLessThan(0.05)
+      expect(both!).toBeGreaterThan(4 * body!)
+      expect(wires!).toBeGreaterThan(1.2 * both!)
+    })
+
+    test('the body falls to its pitch', () => {
+      const sound = hit('snare(in[0], { hz: 200, decay: 96000, snap: 0 })', { 0: 1 }, 96000)
+      let rises = 0
+      // The higher sine has faded by then.
+      for (let i = 72000; i < 96000; i++) if (sound[i - 1]! < 0 && sound[i]! >= 0) rises++
+      expect(Math.abs(rises - 100)).toBeLessThanOrEqual(1)
+    })
+
+    test('gives the same body at each trigger after a silence, with other noise', () => {
+      const [body, both] = [0, 0.5].map((snap) => hit(`snare(in[0], { decay: 4800, snap: ${snap} })`, { 0: 1, 20011: 1 }))
+      expect([...body!.subarray(20011, 28000)]).toEqual([...body!.subarray(0, 7989)])
+      expect([...both!.subarray(20011, 28000)]).not.toEqual([...both!.subarray(0, 7989)])
+    })
+
+    test('the height of the trigger is the level, limited to 1', () => {
+      const [full, half, over] = [1, 0.5, 3].map((height) => hit('snare(in[0])', { 0: height }, 9600))
+      expect(findPeak(half!) / findPeak(full!)).toBeCloseTo(0.5, 9)
+      expect([...over!]).toEqual([...full!])
+    })
+
+    test('a soft hit has no rest of a loud one before it', () => {
+      const sound = hit('snare(in[0], { decay: 4800, snap: 1 })', { 0: 1, 12000: 0.01 })
+      expect(findPeak(sound.subarray(12000))).toBeGreaterThan(0.005)
+      expect(findPeak(sound.subarray(12000))).toBeLessThanOrEqual(0.01)
+    })
+
+    test('keeps the options that a hit starts with', () => {
+      const moving = 'snare(in[0], { hz: in[0] ? 150 : 90, decay: in[0] ? 9000 : 99, snap: in[0] ? 0.3 : 1 })'
+      expect([...hit(moving, { 0: 1 })]).toEqual([...hit('snare(in[0], { hz: 150, decay: 9000, snap: 0.3 })', { 0: 1 })])
+    })
+
+    test('a trigger during the sound neither jumps nor goes beyond 1', () => {
+      for (const snap of [0, 0.5, 1]) {
+        for (let place = 50; place < 6000; place += 197) {
+          const sound = hit(`snare(in[0], { snap: ${snap} })`, { 0: 1, [place]: 1 }, 8000)
+          expect(findPeak(sound)).toBeLessThanOrEqual(1)
+          // On the trigger, it still has the level of the last sample.
+          expect(Math.abs(sound[place]! - sound[place - 1]!)).toBeLessThan(1e-9)
+          // The noise sets in within a few samples and not at once.
+          expect(Math.abs(sound[place + 1]! - sound[place]!)).toBeLessThan(0.3)
+        }
+      }
+    })
+
+    test('stays finite with extreme options', () => {
+      for (const options of ['decay: 0', 'decay: -5', 'hz: 0', 'hz: -50', 'hz: 1e9', 'snap: 9', 'snap: -9']) {
+        const sound = hit(`snare(in[0], { ${options} })`, { 0: 1, 1000: 1 }, 4800)
+        expect(sound.every((value) => Math.abs(value) <= 1)).toBe(true)
+      }
+    })
+  })
 })
 
 describe('env', () => {

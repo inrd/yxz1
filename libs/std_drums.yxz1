@@ -1,4 +1,5 @@
 const { gateTrig, hold } = useLib('std_seq');
+const { lpf1, svf } = useLib('std_filters');
 
 // All drums take a trigger, whose height is the level of the hit, and keep the options that they get with it.
 
@@ -43,6 +44,34 @@ export fn kick(trig, { hz = 50, sweep = 2.5, decay = msToSamples(500), click = 0
     // Softer hits have less of it, so they are darker too.
     const tick = clamp(hold(click, isStart), 0, 1) * level * exp(-time / msToSamples(1.5));
     y = lerp(body, sin(2 * pi * fract(time * hzToPhase(3000))), tick) * level;
+  }
+  return fadeLast(y, isStart, time);
+}
+
+// A snare drum: two sines for the body, whose pitch falls a little, and noise for the wires.
+// "snap" goes from 0, only the body, to 1, only the noise.
+export fn snare(trig, { hz = 180, decay = msToSamples(250), snap = 0.5 }) {
+  const { isStart, time, level } = lastHit(trig);
+  const env = fall(time, hold(decay, isStart));
+  let y = 0;
+  // Takes no time once it has faded out, by 100 dB.
+  if (level * env > 0.00001) {
+    const bend = 0.6 * exp(-time / msToSamples(8));
+    // The higher sine has to stay below half the sample rate.
+    const pitch = clamp(hold(hz, isStart) * pow(2, bend), 0, samplerate / 6);
+    const phase = createZbuf();
+    const place = isStart ? 0 : phase.read();
+    phase.write(place + hzToPhase(pitch));
+    // The higher sine fades faster. Its ratio is not a whole number, so this sounds like a drum and not like a note.
+    const body = 0.65 * sin(2 * pi * fract(place)) + 0.35 * env * sin(2 * pi * fract(1.83 * place));
+    // The noise is only faded after the filters. So they have no rest of the last hit, just more of the same noise.
+    // The gain keeps the level in the band the same at any sample rate.
+    const hiss = lpf1(svf(noise(), 1500).high, 9000) * sqrt(samplerate / 48000);
+    // Starts at 0, so that a hit does not jump.
+    const wires = 1.4 * hiss * (1 - exp(-time / msToSamples(0.2)));
+    const angle = clamp(hold(snap, isStart), 0, 1) * pi / 2;
+    // Fuller while it is loud. This never goes beyond 1, whatever the noise is.
+    y = tanh((1.4 + 0.6 * env) * (cos(angle) * body + sin(angle) * wires)) * env * level;
   }
   return fadeLast(y, isStart, time);
 }

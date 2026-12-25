@@ -51,6 +51,31 @@ out[0] = kick(stepTrig(beats), { hz, sweep, decay: msToSamples(decayMs), click }
 - It has no noise, so all hits with the same options are exactly the same.
 - `hz` with the sweep is limited to a sixth of the [sample rate](reference.md#samplerate).
 
+### `snare`
+
+<!-- search: snare drum, SD, 808, 909, wires, rattle, noise, backbeat, snap, snappy -->
+
+`snare(trig, { hz, decay, snap })`
+
+A snare drum: two sines and filtered noise.
+
+```c
+// A snare on every second beat, with a knob for each option.
+const { snare } = useLib('std_drums');
+const { stepTrig } = useLib('std_seq');
+const hz = createParam(100, 400, 180);
+const decayMs = createParam(50, 1000, 250, { mid: 250 });
+const snap = createParam(0, 1, 0.5);
+const isBackbeat = wrap(floor(beats), 0, 2) == 1;
+out[0] = snare(stepTrig(beats) * isBackbeat, { hz, decay: msToSamples(decayMs), snap }) * 0.7;
+```
+
+- `hz` is the pitch of the lower sine. It starts about half an octave above that, and most of the fall is over after 20 ms. The other sine is 1.83 times as high and fades faster. If it is left out, it is 180.
+- `decay` is 250 ms if it is left out. It counts for the sines and the noise alike.
+- `snap` is the balance between the sines and the noise, from 0 to 1, and is limited to this range. With 0, there are only the sines, like a small tom, and with 1 only the noise. If it is left out, it is 0.5.
+- The noise is different in each hit, so the peaks are too: most are between 0.9 and 1. With a `decay` below 100 ms, they can be lower.
+- `hz` with the fall is limited to a sixth of the [sample rate](reference.md#samplerate).
+
 ## `std_env`
 
 <!-- search: standard library, envelope, modulation -->
