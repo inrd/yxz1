@@ -1,5 +1,6 @@
 import arpeggio from './arpeggio.yxz1?raw'
 import beat from './beat.yxz1?raw'
+import fm from './fm.yxz1?raw'
 import pad from './pad.yxz1?raw'
 
 /**
@@ -13,14 +14,18 @@ export type MachineName = keyof typeof machines
 
 export interface StandardMachine {
   code: string
-  /** The number for `pickParams` that its values come from. With the defaults in the code, it would sound plain. */
-  seed: number
+  /** The number for `pickParams` that its values come from. Without one, it starts with the defaults in the code. */
+  seed?: number
 }
 
-/** The machines that every patch can use, by name. The same patches, with all of their params. */
+/**
+ * The machines that every patch can use, by name: the same patches, with all of their params, and instruments that
+ * the patch plays. With the defaults in their code, the first ones would sound plain.
+ */
 export const standardMachines: ReadonlyMap<string, StandardMachine> = new Map([
   ['Arpeggio', { code: arpeggio, seed: 4 }],
   ['Beat', { code: beat, seed: 16 }],
+  ['FM', { code: fm }],
   ['Pad', { code: pad, seed: 32 }],
 ])
 

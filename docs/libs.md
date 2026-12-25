@@ -589,6 +589,7 @@ out[0] = fm(330, { ratio, depth: 4 * env }) * env * 0.3;
 - [`phase` and `reset`](#std_osc) work as in all oscillators, and count for both sines. If `ratio` is not a whole number, a jump of `phase` by 1 is heard, because the second sine is then elsewhere.
 - It has aliasing if high notes, a high `ratio` and much `depth` or `feedback` come together. This can be a sound of its own. To avoid it, lower the `depth` for high notes.
 - The same without `feedback` is `sine(hz, { phase: depth / (2 * pi) * sine(hz * ratio) })`.
+- For an instrument with an envelope and knobs, there is the machine [`FM`](app.md#machines).
 
 ## `std_random`
 

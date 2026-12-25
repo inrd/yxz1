@@ -31,5 +31,5 @@ function createId(name: string): string {
 function pickValues({ code, seed }: StandardMachine): ParamValuesByName {
   // The tests make sure that all of them compile.
   const { params } = compileCode(code).patch!
-  return readSettings(params, pickParams(params, seed))
+  return readSettings(params, seed === undefined ? [] : pickParams(params, seed))
 }

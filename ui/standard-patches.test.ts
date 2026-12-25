@@ -10,16 +10,21 @@ const machines = listStandardMachines()
 describe.each(machines)('the standard machine $name', (machine) => {
   test('has a value for each param, which is not changed when it is opened', () => {
     const { params } = compileCode(machine.code).patch!
-    expect(machine.params.size).toBe(params.length)
+    expect([...machine.params.keys()]).toEqual(params.filter(({ isButton }) => !isButton).map(({ name }) => name))
     expect(carryOver(params, machine.params)).toEqual(new Map(machine.params))
-    expect(carryOver(params, new Map())).not.toEqual(new Map(machine.params))
   })
 
   test('can be used by a patch, with all of its params', () => {
     const { patch, diagnostics } = compileCode(`const m = useMachine('${machine.name}'); out[0] = m();`, standardSources)
     expect(diagnostics).toEqual([])
-    expect(patch!.params.map(({ name }) => name)).toEqual([...machine.params.keys()].map((name) => `m.${name}`))
+    const { params } = compileCode(machine.code).patch!
+    expect(patch!.params.map(({ name }) => name)).toEqual(params.map(({ name }) => `m.${name}`))
   })
+})
+
+test('only those that play by themselves start with other values than the defaults in their code', () => {
+  const changed = machines.filter(({ code, params }) => !Bun.deepEquals(carryOver(compileCode(code).patch!.params, new Map()), new Map(params)))
+  expect(changed.map(({ name }) => name)).toEqual(['Arpeggio', 'Beat', 'Pad'])
 })
 
 test('a patch plays them with the same values as they have by themselves', async () => {

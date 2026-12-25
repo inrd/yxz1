@@ -205,7 +205,7 @@ If several tabs are open, the list is the same in all of them. If two show the s
 
 ### Machines
 
-<!-- search: instrument, voice, synth, effect, module, standard machines, built-in, arpeggio, beat, pad, move to machines, move to patches, useMachine, Machines tab -->
+<!-- search: instrument, voice, synth, effect, module, standard machines, built-in, arpeggio, beat, pad, FM, bell, electric piano, move to machines, move to patches, useMachine, Machines tab -->
 
 The list has a second tab for [machines](language.md#machines), which are patches that others can use as a part. Only what is in this tab can be used with [`useMachine`](reference.md#usemachine). A machine is written, played and saved like a patch, with the values of its params. A new one starts with a short example.
 
@@ -218,7 +218,12 @@ While a machine is open, its name has "Machine" in front of it, and it plays by 
 - Patches and other machines find a machine by its name. After it is renamed, deleted or moved to the patches, `useMachine` with the old name is an error.
 - In a patch, a machine starts with the values that are saved with it here, and the patch then [keeps its own](#params-of-machines).
 
-Below your own machines stand the standard ones, which are the arpeggio, the beat and the pad of the [test source](#test-source) with all of their params. They can be opened like the others, but they are read-only, and start with values that were picked for them. Their params can be changed, but that is not saved, and Reset brings back the picked values. To keep a change, choose Duplicate in the menu, which makes a machine of your own with the same code and the current values.
+Below your own machines stand the standard ones:
+
+- `Arpeggio`, `Beat` and `Pad` are those of the [test source](#test-source) with all of their params. They play by themselves, and start with values that were picked for them.
+- `FM` is an instrument for bells, electric pianos and basses, with the sound of [`fm`](libs.md#fm) and an envelope. It plays a note when its button `play` is pressed, or when a patch does that, as in `fm({ note: 57, play: stepTrig(beats) })`.
+
+They can be opened like the others, but they are read-only. Their params can be changed, but that is not saved, and Reset brings back the values that they started with. To keep a change, choose Duplicate in the menu, which makes a machine of your own with the same code and the current values.
 
 A machine of your own cannot get the name of a standard one. If you had one with exactly this name before, your patches still use yours. The standard ones themselves only use standard libs and machines.
 

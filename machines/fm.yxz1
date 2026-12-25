@@ -1,0 +1,30 @@
+// Plays a note on each press of a button, with a sine that a second one modulates: bells, electric pianos, basses.
+// In a patch: const fm = useMachine('FM'); out[0] = fm({ note: 57, play: stepTrig(beats) });
+const { ad } = useLib('std_env');
+const osc = useLib('std_osc');
+
+// The note
+const play = createButton();
+// Without steps, so that a patch can bend it.
+const note = createParam(24, 96, 48);
+
+// The sound. Whole numbers as the ratio are in tune, and others sound like metal.
+const ratio = createParam(0.25, 12, 2, { mid: 3 });
+const depth = createParam(0, 12, 3, { mid: 3 });
+const feedback = createParam(0, 2, 0);
+
+// The course of the level, and how fast the sound gets darker.
+const attackMs = createParam(1, 500, 2, { mid: 50 });
+const decayMs = createParam(50, 8000, 1500, { mid: 1000 });
+const depthMs = createParam(10, 8000, 600, { mid: 500 });
+
+const level = createParam(0, 1, 0.4);
+
+const attack = msToSamples(attackMs);
+const env = ad(play, { attack, decay: msToSamples(decayMs) });
+const depthEnv = ad(play, { attack, decay: msToSamples(depthMs) });
+
+// Both waves start again with a note, so that its attack does not depend on when it comes. If the last
+// one still sounds, they go on instead, because it would click.
+const reset = play && env == 0;
+out[0] = osc.fm(noteToHz(note), { ratio, depth: depth * depthEnv, feedback, reset }) * env * level;

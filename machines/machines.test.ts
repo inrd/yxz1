@@ -5,7 +5,7 @@ import { WasmPatch, type ParamValues } from '../engine/patch'
 import { Transport, type TransportSettings } from '../engine/transport'
 import { standardLibs } from '../libs'
 import type { ParamInfo } from '../runtime/abi'
-import { machines } from '.'
+import { machines, standardMachines } from '.'
 import { pickParams } from './pick-params'
 
 const blockSize = 128
@@ -247,6 +247,62 @@ describe('the pad', () => {
       expect(listen(tempo, 1), `${tempo} bpm`).toBeGreaterThan(10)
       expect(listen(tempo, 3), `${tempo} bpm`).toBeLessThan(-10)
       expect(listen(tempo, 9), `${tempo} bpm`).toBeGreaterThan(10)
+    }
+  })
+})
+
+describe('the FM machine', () => {
+  const { code } = standardMachines.get('FM')!
+  /** What a patch plays with it. The code is put in place of the machine, with what the patch sets. */
+  const playFm = (settings: string, seconds: number, sampleRate = 48000) => {
+    const source = `const fm = useMachine('FM'); out[0] = fm({ ${settings} });`
+    const sources = new Map([['FM', code]])
+    const { patch, diagnostics } = compile(source, standardLibs, { machines: sources, standardLibs, standardMachines: sources })
+    expect(describeDiagnostics(source, diagnostics)).toEqual([])
+    const { bytes, ...rest } = patch!
+    const transport = new Transport(sampleRate)
+    transport.set({ tempo: 120, isPlaying: true }, 0)
+    const instance = new WasmPatch({ module: new WebAssembly.Module(bytes), ...rest }, sampleRate, blockSize, [], transport)
+    const samples = new Float64Array(Math.ceil((seconds * sampleRate) / blockSize) * blockSize)
+    for (let i = 0; i < samples.length; i += blockSize) {
+      transport.moveTo(i)
+      samples.set(instance.process([])[0]!, i)
+    }
+    return samples
+  }
+
+  test('is silent until it is played, and once the note has ended', () => {
+    expect(getPeak(playFm('', 0.5))).toBe(0)
+    const samples = playFm('play: beats < 0.1, decayMs: 200', 1)
+    expect(getPeak(samples.subarray(0, 4800))).toBeGreaterThan(0.2)
+    expect(getPeak(samples.subarray(12000))).toBe(0)
+  })
+
+  test('plays the note', () => {
+    for (const note of [45, 57, 60]) expect(findNote(playFm(`play: 1, note: ${note}`, 0.5).subarray(2400))).toBe(note)
+  })
+
+  test('starts each note in the same way once the last one has ended', () => {
+    // A note every 24000 samples, whose pitch does not fit into that.
+    const samples = playFm('play: fract(beats) < 0.1, note: 50.3, ratio: 1.41, feedback: 1, decayMs: 300, depthMs: 200', 1)
+    expect(samples.slice(24000, 40000)).toEqual(samples.slice(0, 16000))
+  })
+
+  test('does not click when a note comes before the end of the last one', () => {
+    const getStep = (samples: Float64Array) => samples.reduce((step, sample, i) => (i ? Math.max(step, Math.abs(sample - samples[i - 1]!)) : 0), 0)
+    const settings = 'note: 36, depth: 0, attackMs: 5, decayMs: 4000'
+    expect(getStep(playFm(`play: fract(beats * 4) < 0.5, ${settings}`, 1))).toBeLessThan(getStep(playFm(`play: 1, ${settings}`, 1)) * 1.3)
+  })
+
+  test.each([22050, 48000, 192000])('stays within full scale at %d Hz, at the ends of its knobs', (sampleRate) => {
+    for (const note of [24, 96]) {
+      for (const ratio of [0.25, 12]) {
+        for (const feedback of [0, 2]) {
+          const samples = playFm(`play: 1, level: 1, depth: 12, note: ${note}, ratio: ${ratio}, feedback: ${feedback}`, 0.5, sampleRate)
+          expect(getPeak(samples)).toBeGreaterThan(0.8)
+          expect(getPeak(samples)).toBeLessThanOrEqual(1)
+        }
+      }
     }
   })
 })
