@@ -490,7 +490,7 @@ for (let i = 1; i <= 5; i += 2) out[0] += sin(mono * i * pi) * 0.3 / i;
 
 `oversample (amount, { filter }) { statements }`
 
-Runs statements several times per sample. At this higher sample rate, they alias less.
+Runs statements several times per sample. At this higher sample rate, they [alias less](language.md#oversampling).
 
 ```c
 // A saturation, and the dry signal with the same delay.
@@ -510,6 +510,7 @@ out[0] = y * 0.5;
 - `filter` is an [option](language.md#options), which tells how the signals are filtered:
   - `'linearPhase'`, the default, delays all frequencies by the same whole number of samples.
   - `'lowLatency'` delays a signal that goes through by only 3 to 4 samples, but high frequencies by more, up to about 11 samples at 20 kHz. This is not a whole number of samples, so mix with the dry signal inside, as above. It takes a little less time to compute, and removes about as much aliasing.
+- The filters can take a peak beyond a limit that it had inside, such as that of [`tanh`](#tanh) or [`clamp`](#clamp): by up to about a fifth with `'linearPhase'`, and two thirds with `'lowLatency'`.
 - Params, what is computed from them alone, and [conditions](language.md#conditions) are not filtered or delayed. They stay the same for all steps of a sample. A trigger from outside therefore holds for several steps.
 - In each step, a variable from outside starts with its value from there.
 - [`samplerate`](#samplerate) is the higher rate, also for functions such as [`msToSamples`](#mstosamples) and for libs that are used there. A length in samples that was computed outside is too short. [`beats`](#beats) moves on with each step.
@@ -1135,7 +1136,7 @@ out[0] = clamp(in[0], -limit, limit);
 
 `tanh(x)`
 
-The hyperbolic tangent of `x`, a soft limit. It is a curve in the shape of an S: around 0 the result is almost `x` itself, and further out it gets closer and closer to -1 or 1. This suits [saturation](recipes.md#saturation).
+The hyperbolic tangent of `x`, a soft limit. It is a curve in the shape of an S: around 0 the result is almost `x` itself, and further out it gets closer and closer to -1 or 1. This suits [saturation](recipes.md#saturation), best with [`oversample`](#oversample) around it.
 
 ```c
 // Rounds off the peaks of the input.

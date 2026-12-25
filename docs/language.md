@@ -1515,6 +1515,73 @@ out[0] = (shape == 'soft' ? tanh(loud) : hard(loud)) * 0.5;
 
 Functions cannot be compared with each other either.
 
+## Oversampling
+
+<!-- search: oversample, aliasing, antialiasing, alias, sample rate, distortion, nonlinear, upsample, downsample, filter, latency, linear phase -->
+
+A distortion adds overtones. Those that are too high for the sample rate do not disappear, but come back as lower frequencies that do not fit the sound. This is called aliasing, and is heard most with high notes. [`oversample`](reference.md#oversample) runs statements several times per sample, here 4 times, so that there is room for the overtones. Those that are too high are then filtered out:
+
+```c
+const drive = createParam(1, 20, 8);
+
+let y = 0;
+oversample (4) {
+  y = tanh(in[0] * drive);
+}
+out[0] = y * 0.5;
+```
+
+As with the branches of an [`if`](#running-only-one-side), what is declared inside exists only there, so the result goes into a variable from above. The filters are there by themselves, for what the statements read as well as for what they assign.
+
+The amount can be 2, 4 or 8. More of it removes more aliasing, but the statements also take that many times as long to compute. So put only into it what needs it, which is what bends the signal. A filter, a mix or a change of the level adds no overtones.
+
+### The delay of oversampling
+
+<!-- search: latency, lowLatency, linearPhase, dry, wet, mix, comb filter, phase -->
+
+The filters delay the signal by 32 samples, whatever the amount is. This is less than a millisecond, but if you add the signal from outside, some frequencies cancel each other out. So mix the two inside, where both have the same delay:
+
+```c
+const mix = createParam(0, 1, 0.5);
+
+let y = 0;
+oversample (4) {
+  y = lerp(in[0], tanh(in[0] * 8), mix);
+}
+out[0] = y * 0.5;
+```
+
+For something that you play live, or a signal that goes back into a feedback loop, there is an [option](#options) with a much shorter delay, of 3 to 4 samples for most of the sound. In exchange, it delays the highest frequencies longer than the others:
+
+```c
+let y = 0;
+oversample (4, { filter: 'lowLatency' }) {
+  y = tanh(in[0] * 8);
+}
+out[0] = y * 0.5;
+```
+
+### Memory and times inside
+
+<!-- search: zbuf, delay, timer, samplerate, msToSamples, trigger, gate, step -->
+
+Zbufs, delays and timers move on each time that the statements run, so they have to be created inside. This also goes for those of the functions that are called there. [`samplerate`](reference.md#samplerate) is the higher rate, and all [times](#times) and [frequencies](#frequencies) follow it. A filter or an oscillator therefore sounds the same inside as outside:
+
+```c
+const filters = useLib('std_filters');
+const cutoff = createParam(100, 8000, 1000, { mid: 1000 });
+
+let y = 0;
+oversample (2) {
+  y = filters.svf(tanh(in[0] * 4), cutoff, { resonance: 0.7, drive: 2 }).low;
+}
+out[0] = y * 0.5;
+```
+
+A length in samples only fits where it was computed. `msToSamples(10)` from outside is too short inside, so compute it there.
+
+[Params](#params) and [conditions](#conditions) from outside keep their value while the statements run for one sample. A [trigger](#triggers) therefore holds several times in a row. [`gateTrig`](libs.md#gatetrig) makes a single one of it again.
+
 ## Libs
 
 <!-- search: library, module, package, import, include, export, useLib, share, reuse, private, public -->

@@ -355,16 +355,23 @@ Anything else can swing in the same way, such as the cutoff of a filter or the b
 
 ### Saturation
 
-<!-- search: distortion, overdrive, drive, soft clip, waveshaper, tube, tape -->
+<!-- search: distortion, overdrive, drive, soft clip, waveshaper, tube, tape, oversampling, aliasing -->
 
 A signal that gets too loud for an amplifier or a tape is not cut off at once. Its peaks are pressed together, more so the louder they are. This adds overtones, which make the sound warmer or, with more of them, distorted. [`tanh`](reference.md#tanh) has the right shape for this:
 
 ```c
 const driveDb = createParam(0, 40, 12);
-out[0] = tanh(in[0] * dbToGain(driveDb)) * 0.5;
+
+let y = 0;
+oversample (4) {
+  y = tanh(in[0] * dbToGain(driveDb));
+}
+out[0] = y * 0.5;
 ```
 
-With little drive, the signal stays on the middle part of the curve, which is almost straight, so it hardly changes. With more, its peaks reach the flat ends, and a sine wave gets closer and closer to a square wave. The level can never get above that of the factor at the end, here 0.5.
+With little drive, the signal stays on the middle part of the curve, which is almost straight, so it hardly changes. With more, its peaks reach the flat ends, and a sine wave gets closer and closer to a square wave. The level stays at about that of the factor at the end, here 0.5.
+
+The overtones of high notes can be too high for the sample rate, and would come back as wrong notes. [`oversample`](reference.md#oversample) prevents this, by computing the curve 4 times per sample. It delays the sound by 32 samples, so to [mix](language.md#the-delay-of-oversampling) it with the input, do that inside too. Without `oversample`, the sound is rougher, takes less time to compute and has no delay.
 
 [`clamp`](reference.md#clamp) limits a signal too, but with a sharp corner where it starts to. This sounds harsher.
 
