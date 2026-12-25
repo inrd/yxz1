@@ -32,7 +32,7 @@ export type FindExports = (lib: string) => readonly VisibleName[]
 export interface Scope {
   parent: Scope | null
   /** What the statements belong to. Null for those of the patch itself. */
-  body: 'function' | 'loop' | 'branch' | null
+  body: 'function' | 'loop' | 'branch' | 'oversample' | null
   names: Map<string, VisibleName>
   /** The statement right before the point, if there is one in this scope. */
   previous: Statement | null
@@ -68,6 +68,7 @@ export function canFollowElse({ previous }: Scope): boolean {
   const { end } = statement?.span ?? {}
   while (statement && statement.span.end === end) {
     if (statement.kind === 'loop') statement = statement.body.at(-1)
+    else if (statement.kind === 'oversample') statement = statement.body.statements.at(-1)
     else if (statement.kind !== 'if') return false
     else if (!statement.whenFalse) return true
     else statement = statement.whenFalse.statements.at(-1)
@@ -80,11 +81,12 @@ export function isInFunction(scope: Scope): boolean {
   return false
 }
 
-/** The names that can be used in a scope. Inside of a function or a loop, these are not all of those around it. */
+/** The names that can be used in a scope. Inside of a function, a loop or an `oversample`, these are not all of those around it. */
 export function listVisibleNames(scope: Scope): VisibleName[] {
   const names = new Map<string, VisibleName | null>()
   let isOutside = false
   let isRepeated = false
+  let isOversampled = false
   for (let outer: Scope | null = scope; outer; outer = outer.parent) {
     for (const [name, declared] of outer.names) {
       // An inner name hides an outer one, even if it cannot be used itself.
@@ -92,14 +94,28 @@ export function listVisibleNames(scope: Scope): VisibleName[] {
     }
     if (outer.body === 'function') isOutside = true
     if (outer.body === 'loop') isRepeated = true
+    if (outer.body === 'oversample') isOversampled = true
   }
   return Array.from(names.values()).filter((name) => name !== null)
 
   function canUse(kind: VisibleKind): boolean {
     // Neither a function nor a loop can call a machine.
     if (kind === 'machine') return !isOutside && !isRepeated
+    // Of the memory from outside, an `oversample` can only read what does not move on.
+    if (isOversampled && kind !== 'table' && (isStore(kind) || isStoreList(kind))) return false
     return !isOutside || (kind !== 'let' && !isMemory(kind))
   }
+}
+
+/** Whether a statement can change a zbuf, a delay, a timer or a table that can be used in a scope. An `oversample` can only read a table from outside. */
+export function canChange(scope: Scope, { name }: VisibleName): boolean {
+  let owner: Scope | null = scope
+  let isOversampled = false
+  while (owner && !owner.names.has(name)) {
+    if (owner.body === 'oversample') isOversampled = true
+    owner = owner.parent
+  }
+  return owner?.names.get(name)?.kind !== 'table' || !isOversampled
 }
 
 export function isStore(kind: VisibleKind): kind is StoreKind {
@@ -202,7 +218,7 @@ function enter(statements: readonly Statement[], scope: Scope, offset: number): 
   return scope
 }
 
-/** Goes into the functions, loops and branches that contain the offset, from the outermost one on. */
+/** Goes into the functions, loops, branches and `oversample` blocks that contain the offset, from the outermost one on. */
 function enterNode(node: object, scope: Scope, offset: number): Scope {
   if (isFunction(node)) return enterFunction(node, scope, offset)
   if (isLoop(node)) return enterLoop(node, scope, offset)
@@ -250,7 +266,7 @@ function enterIf({ condition, whenTrue, whenFalse }: IfStatement, outer: Scope, 
 
 function enterOversample({ args, body }: OversampleStatement, outer: Scope, offset: number): Scope {
   const isInside = body.span.start <= offset && body.span.end > offset
-  return isInside ? enter(body.statements, createScope(outer, 'branch'), offset) : enterNode(args, outer, offset)
+  return isInside ? enter(body.statements, createScope(outer, 'oversample'), offset) : enterNode(args, outer, offset)
 }
 
 function declare(statement: Statement, scope: Scope): void {

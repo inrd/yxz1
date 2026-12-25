@@ -43,6 +43,7 @@ test.each([
   ['fn| f(x) { return x; }', 'fn'],
   ['fn f(x) { ret|urn x; }', 'return'],
   ['fn f|(x) { return x; }', null],
+  ['over|sample (4) { }', 'oversample'],
   ['fo|r (let i = 0; i < 4; i++) x = i;', 'for'],
   ['for (const x o|f list) y = x;', 'for'],
   ['for (const o|f of list) y = of;', null],

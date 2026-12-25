@@ -10,10 +10,11 @@ import type {
   MemberExpression,
   MethodCall,
   ObjectExpression,
+  OversampleStatement,
   Reference,
 } from '../compiler/syntax'
 
-/** A place in the code where a name is used that stands for something declared outside of all functions, loops and branches. */
+/** A place in the code where a name is used that stands for something declared outside of all functions, loops, branches and `oversample` blocks. */
 export interface NameUse {
   name: string
   /** Where the name stands, without what follows it. */
@@ -25,7 +26,7 @@ export interface NameUse {
 }
 
 /** The parts of the syntax tree that matter for names. All others are only gone through. */
-type NamingNode = FunctionNode | Loop | IfStatement | MemberDeclaration | MemberExpression | MethodCall | ObjectExpression | Reference | Call | { kind?: undefined }
+type NamingNode = FunctionNode | Loop | IfStatement | OversampleStatement | MemberDeclaration | MemberExpression | MethodCall | ObjectExpression | Reference | Call | { kind?: undefined }
 
 /**
  * Finds the uses of some names in a part of the syntax tree, in the order of the code. Where an
@@ -69,6 +70,11 @@ export function findNameUses(node: object, names: ReadonlySet<string>): NameUse[
           if (branch) visitAll(branch.statements, hide(visible, findDeclaredNames(branch.statements)))
         }
         return
+      case 'oversample': {
+        const { statements } = naming.body
+        visitAll(naming.args, visible)
+        return visitAll(statements, hide(visible, findDeclaredNames(statements)))
+      }
       case 'memberDeclaration':
         return visitOwner(naming.value, naming.names.map(({ name }) => name), visible)
       case 'member':

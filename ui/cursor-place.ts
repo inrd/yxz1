@@ -27,7 +27,7 @@ export type Place =
   | 'after dot'
   | 'nothing'
 
-/** What an opening punctuator encloses. A question mark opens what is left of the colon. */
+/** What an opening punctuator encloses. What `oversample` is given counts as a condition. A question mark opens what is left of the colon. */
 type Enclosure = 'block' | 'header' | 'condition' | 'arguments' | 'levels' | 'object' | 'names' | 'parentheses' | 'brackets' | 'choice'
 
 interface Opened {
@@ -226,7 +226,7 @@ export function findItemStart(tokens: readonly Token[]): number | null {
   return null
 }
 
-/** What is not closed at the end of the tokens, and whether they end with the header of a loop or the condition of an `if`. */
+/** What is not closed at the end of the tokens, and whether they end with the header of a loop, the condition of an `if` or what `oversample` is given. */
 function findOpened(tokens: readonly Token[]): { opened: Opened[]; isAfterHeader: boolean } {
   const opened: Opened[] = []
   let isAfterHeader = false
@@ -260,11 +260,11 @@ function findEnclosure(tokens: readonly Token[], position: number, outer: Enclos
       return 'brackets'
     case '(':
       if (previous === 'for') return 'header'
-      if (previous === 'if') return 'condition'
+      if (previous === 'if' || previous === 'oversample') return 'condition'
       if (previous === 'fn' || tokens[position - 2]?.text === 'fn') return 'arguments'
       return previous === 'segments' ? 'levels' : 'parentheses'
     default:
-      // The only braces after a parenthesis are those of a function, a loop or an `if`.
+      // The only braces after a parenthesis are those of a function, a loop, an `if` or an `oversample`.
       if (previous === ')' || previous === 'else') return 'block'
       if (previous === 'let' || previous === 'const' || outer === 'arguments') return 'names'
       return 'object'

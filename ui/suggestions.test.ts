@@ -128,6 +128,36 @@ test('only a function has "return", and only the patch itself declares functions
   expect(listNames('for (|')).toEqual(['let', 'const'])
 })
 
+test('an "oversample" can have what a branch can, except for "return"', () => {
+  for (const start of ['oversample (4) { |', 'oversample (4) |', "oversample (4, { filter: 'lowLatency' }) { |", "oversample (4, { filter: 'lowLatency' }) |", 'oversample (4) { oversample (2) { |']) {
+    expect(listNames(start)).toEqual(['out', 'let', 'const', 'if', 'for', 'oversample'])
+    expect(listNames(`fn f() { ${start}`)).toEqual(['let', 'const', 'if', 'for', 'oversample'])
+  }
+  expect(listNames('fn f() { oversample (4) { if (samplerate) { |')).not.toContain('return')
+  expect(listNames('fn f() { oversample (4) { const g = fn(x) { |')).toContain('return')
+  expect(listNames('oversample (4) { const a = |')).toContain('createZbuf')
+  for (const name of ['createParam', 'useLib', 'useMachine']) expect(listNames('oversample (4) { const a = |')).not.toContain(name)
+  expect(listNames('if (tempo) { } oversample (2) if (tempo) { } |')).toContain('else')
+  expect(listNames('oversample (2) { if (tempo) { } } |')).not.toContain('else')
+})
+
+test('the amount of an "oversample" is a value', () => {
+  expect(listOwn('const amount = 4; oversample (|')).toEqual(['amount: const'])
+  expect(listOwn('const amount = 4; const low = 1; oversample (amount, { filter: |')).toEqual(['amount: const', 'low: const'])
+})
+
+test('an "oversample" can only use memory from inside, and read tables', () => {
+  const outside = 'let y = 0; const z = createZbuf(); const zs = createZbufs(2); const d = createDelay(9); const t = createTimer(); const table = createTable(4); const m = createParamMatrix(2, 2, 0, 1, 0);'
+  expect(listOwn(`${outside} oversample (4) { const inside = createZbuf(); y = |`)).toEqual(expect.arrayContaining(['inside: zbuf', 'table: table', 'm: matrix', 'y: let']))
+  for (const name of ['z', 'zs', 'd', 't']) expect(listNames(`${outside} oversample (4) { y = |`)).not.toContain(name)
+  expect(listOwn(`${outside} oversample (4) { const inside = createZbuf(); const own = createTable(2); |`).toSorted()).toEqual(['inside: zbuf', 'own: table', 'y: let'])
+  expect(listNames(`${outside} oversample (4) { const z = createZbuf(); oversample (2) { y = |`)).not.toContain('z')
+  expect(listNames(`${outside} oversample (4) { y = table.|`)).toEqual(['read', 'length'])
+  expect(listNames(`${outside} oversample (4) { table.|`)).toEqual([])
+  expect(listNames(`${outside} oversample (4) { const own = createTable(2); own.|`)).toEqual(['write'])
+  expect(listNames(`${outside} oversample (4) { } table.|`)).toEqual(['write'])
+})
+
 test('a branch can have what the code around it can, except for functions and params', () => {
   for (const start of ['if (in[0]) { |', 'if (in[0]) |', 'if (in[0]) { } else { |', 'if (in[0]) { } else |', 'if (in[0]) { } else if (in[1]) { |']) {
     expect(listNames(start)).toEqual(['out', 'let', 'const', 'if', 'for', 'oversample'])

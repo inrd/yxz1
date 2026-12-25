@@ -13,6 +13,7 @@ import type { DocName } from './doc-index'
 import { findExportEntry, listValidEntries } from './lib-exports'
 import { isStandardMachine, readMachine } from './machine-info'
 import {
+  canChange,
   canFollowElse,
   findItem,
   isInFunction,
@@ -125,7 +126,7 @@ function suggestNames(place: Place, scope: Scope, entries: readonly DocName[], i
   const canUse = !isLib || place !== 'statement' || scope.body !== null
   const own = listVisibleNames(scope)
     // Declaring one that the language has is an error.
-    .filter((name) => canUse && !languageNames.has(name.name) && isOwnNameFor(place, name))
+    .filter((name) => canUse && !languageNames.has(name.name) && isOwnNameFor(place, name) && (place !== 'statement' || canChange(scope, name)))
     .map((name) => ({ name: name.name, detail: describe(name), entry: findExportEntry(name, entries) }))
   const others = entries.filter((entry) => isEntryFor(place, scope, entry) && (!isLib || isEntryForLib(scope, entry, isExported)))
   if (isLib) others.push(...entries.filter((entry) => isEntryOnlyForLib(place, scope, entry)))
@@ -220,6 +221,8 @@ function suggestAfterDot(tokens: readonly Token[], scope: Scope, entries: readon
   const { path, position } = found
   const owner = path.length === 1 ? find(path[0]) : undefined
   if (owner?.kind === 'argument') return suggestForArgument(tokens.slice(0, position))
+  const isStatement = findPlace(tokens.slice(0, position)) === 'statement'
+  if (owner && isStatement && !canChange(scope, owner)) return []
   if (owner && (isStore(owner.kind) || isParamStore(owner.kind))) return suggestForStore(owner.kind, owner.value, tokens.slice(0, position), entries)
   if (owner && isStoreList(owner.kind)) return [{ name: 'length', detail: owner.kind, entry: findCreator(owner.value, entries) }]
   return listMembers(scope, path).map((member) => suggestMember(member, entries))

@@ -336,6 +336,9 @@ describe('gives the same patch', () => {
       const g = 0.5; const k = 0.25; fn x(k) => k * 3;
       export fn f(k, { g = 1, h = k * 2 }) { const x = g + h; let sum = x; if (sum > 0) { const f = 2; sum *= f; } else { sum = g; } return sum + k; }
       export fn h(y) { let z = x(y) + k; for (let k = 0; k < 2; k++) { const g = k; z += g; } for (const g of [1, 2]) z += g; return z * g; }`],
+    ['an "oversample" whose variables have the name of something in the lib', "const l = useLib('L'); let y = 0; oversample (2) { y = l.f(in[0]) + l.g; } out[0] = y;", `
+      export const g = 0.5; const amount = 4; const k = 3;
+      export fn f(x) { let y = k; oversample (amount, { filter: 'lowLatency' }) { const k = x * g; const amount = createZbuf(); amount.write(k); y = k + amount.read(); } return y * k; }`],
     ['members with the name of something in the lib', "const l = useLib('L'); out[0] = l.f(in[0]).g;", `
       const g = 2; const o = { g: 3, k: { g } }; fn k(x) => x * o.g + o.k.g; const m = { k: fn(g) => g * 2, g: fn() => g };
       export fn f(k2) { const { k, g } = m; const r = { g, k: k(k2) }; return { g: r.k + r.g() + m.k(g()) }; }`],
