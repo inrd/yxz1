@@ -51,6 +51,30 @@ export fn lpf4(x, hz) => svf(svf(x, hz, FLAT1).low, hz, FLAT2).low;
 // Butterworth highpass, 24 dB per octave, at -3 dB at hz.
 export fn hpf4(x, hz) => svf(svf(x, hz, FLAT1).high, hz, FLAT2).high;
 
+// The resonance of a Butterworth filter with a single svf. Two of these in a row are one side of a crossover.
+const CROSSOVER = { resonance: 1 - sqrt(0.5) };
+
+// Splits x into bands from low to high, one more than there are "freqs", with 24 dB per octave (Linkwitz-Riley).
+// All bands together are x with its phase turned, by the allpass of each crossover.
+export fn splitBands(x, freqs) {
+  // Only passes the bands on from one crossover to the next.
+  const bands = createTable(freqs.length + 1);
+  let hz = 0;
+  let rest = x;
+  for (let i = 0; i < freqs.length; i++) {
+    hz = max(hz, freqs[i]);
+    // The bands below skip this crossover, but need its phase, or they would cancel out a part of those above.
+    for (let k = 0; k < i; k++) bands.write(k, svf(bands.read(k), hz, CROSSOVER).allpass);
+    const first = svf(rest, hz, CROSSOVER);
+    const low = svf(first.low, hz, CROSSOVER).low;
+    bands.write(i, low);
+    // The same as two highpasses in a row, also while hz moves.
+    rest = first.allpass - low;
+  }
+  bands.write(freqs.length, rest);
+  return makeList(bands);
+}
+
 // How much of its level a stage of the ladder passes on: all of it if it is quiet, and less the louder it is.
 fn computeShare(level, drive) {
   const v = drive * level;

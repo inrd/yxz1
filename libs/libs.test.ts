@@ -500,6 +500,66 @@ describe('filters', () => {
     })
   })
 
+  describe('splitBands', () => {
+    const findPeak = (values: Float64Array) => values.reduce((peak, value) => Math.max(peak, Math.abs(value)), 0)
+    const runBands = (freqs: string, result: string, input = impulse, sampleRate = 48000) =>
+      run(`const filters = useLib('std_filters'); const bands = filters.splitBands(in[0], ${freqs}); ${result}`, input, sampleRate)
+    const runBand = (freqs: string, band: number, sampleRate?: number) => runBands(freqs, `out[0] = bands[${band}];`, impulse, sampleRate)
+    const runSum = (freqs: string, input?: typeof impulse, sampleRate?: number) =>
+      runBands(freqs, 'let sum = 0; for (const band of bands) sum += band; out[0] = sum;', input, sampleRate)
+
+    test.each(['[1000]', '[200, 2000]', '[100, 1000, 8000]', '[60, 200, 700, 2000, 7000]', '[900, 1000, 1100]', '[2000, 200, 500]', '[500, 500]', '[0, 1000, 1e9]', '[-100, 0]'])(
+      'gives bands with a flat sum for %s',
+      (freqs) => {
+        for (const sampleRate of [44100, 48000, 96000]) {
+          const response = runSum(freqs, impulse, sampleRate)
+          for (const hz of [20, 60, 100, 200, 500, 1000, 2000, 5000, 8000, 20000]) expect(analyze(response, hz, sampleRate).level).toBeCloseTo(0, 4)
+        }
+      },
+    )
+
+    test.each(places)('halves the level on both sides at $hz Hz and a sample rate of $sampleRate Hz', ({ hz, sampleRate }) => {
+      const warp = (frequency: number) => Math.tan((Math.PI * frequency) / sampleRate)
+      const [low, high] = [0, 1].map((band) => runBand(`[${hz}]`, band, sampleRate))
+      for (const frequency of [hz / 4, hz / 2, hz, hz * 1.3]) {
+        const ratio = warp(frequency) / warp(hz)
+        expect(analyze(low!, frequency, sampleRate).level).toBeCloseTo(-20 * Math.log10(1 + ratio ** 4), 3)
+        expect(analyze(high!, frequency, sampleRate).level).toBeCloseTo(-20 * Math.log10(1 + ratio ** -4), 3)
+      }
+      // Both have the same phase, so they add up.
+      const phases = [low!, high!].map((response) => analyze(response, hz, sampleRate).phase)
+      expect(Math.cos(((phases[0]! - phases[1]!) * Math.PI) / 180)).toBeCloseTo(1, 6)
+    })
+
+    test('gives bands from low to high, which fall by 24 dB per octave', () => {
+      const responses = [0, 1, 2].map((band) => runBand('[200, 5000]', band, 96000))
+      const getLevel = (band: number, hz: number) => analyze(responses[band]!, hz, 96000).level
+      for (const [band, hz] of [[0, 20], [1, 1000], [2, 40000]] as const) expect(getLevel(band, hz)).toBeCloseTo(0, 1)
+      for (const [band, hz] of [[0, 200], [1, 200], [1, 5000], [2, 5000]] as const) expect(getLevel(band, hz)).toBeCloseTo(-6, 1)
+      for (const [band, near, far] of [[0, 800, 1600], [1, 50, 25], [2, 1250, 625]] as const) expect(getLevel(band, far) - getLevel(band, near)).toBeCloseTo(-24, 0)
+    })
+
+    test('raises a frequency below the one before it to that one', () => {
+      for (const band of [0, 1, 2, 3]) expect(runBand('[1000, 200, 3000]', band)).toEqual(runBand('[1000, 1000, 3000]', band))
+      expect(analyze(runBand('[1000, 200]', 1), 1000, 48000).level).toBeCloseTo(-12, 1)
+    })
+
+    test('leaves the signal as it is without a frequency', () => {
+      expect(runSum('[]')).toEqual(Float64Array.from(impulse))
+    })
+
+    test.each(['20 + 23500 * abs(noise())', 'noise() > 0 ? 24000 : 0'])('stays bounded and fades with frequencies that jump to %s', (hz) => {
+      // Loud noise, and then silence.
+      const count = 48000
+      let seed = 1
+      const noise = Float32Array.from({ length: 2 * count }, (_, i) => (i < count ? (seed = (seed * 48271) % 2147483647) / 1073741823.5 - 1 : 0))
+      const response = runBands(`[${hz}, ${hz}, ${hz}]`, 'let loudest = 0; for (const band of bands) loudest = max(loudest, abs(band)); out[0] = loudest;', noise)
+      // It gets loudest, at about 47, when they jump between their limits.
+      expect(findPeak(response)).toBeLessThan(500)
+      expect(findPeak(response.subarray(-1000))).toBeLessThan(0.001)
+    })
+  })
+
   describe('ladder', () => {
     const outputs = ['low6', 'low12', 'low18', 'low24', 'band12', 'high24'] as const
     const runLadder = (hz: number | string, options: string, output: string, input: Float32Array<ArrayBuffer>, sampleRate = 48000) =>

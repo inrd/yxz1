@@ -404,7 +404,40 @@ The overtones of high notes can be too high for the sample rate, and would come 
 
 [`clamp`](reference.md#clamp) limits a signal too, but with a sharp corner where it starts to. This sounds harsher.
 
-[`std_shapers`](libs.md#std_shapers) has this curve as [`saturate`](libs.md#saturate), with a bias that adds even harmonics, next to other shapes.
+[`std_shapers`](libs.md#std_shapers) has this curve as [`saturate`](libs.md#saturate), with a bias that adds even harmonics, next to other shapes. To distort the lows and the highs by different amounts, use [several bands](#multiband-saturation).
+
+### Multiband saturation
+
+<!-- search: multiband, crossover, bands, split, distortion, overdrive, drive, bass, exciter, low, mid, high -->
+
+Saturates the lows, the mids and the highs by themselves:
+
+```c
+const { splitBands } = useLib('std_filters');
+const { saturate } = useLib('std_shapers');
+
+const lowDrive = createParam(0, 30, 6);
+const midDrive = createParam(0, 30, 12);
+const highDrive = createParam(0, 30, 3);
+const lowSplit = createParam(50, 500, 200, { mid: 160 });
+const highSplit = createParam(1000, 10000, 2500, { mid: 3000 });
+
+const drives = [lowDrive, midDrive, highDrive];
+const bands = splitBands(in[0], [lowSplit, highSplit]);
+
+let y = 0;
+oversample (4) {
+  for (let i = 0; i < bands.length; i++) y += saturate(bands[i], { drive: drives[i] });
+}
+out[0] = y * 0.4;
+```
+
+- With a [single curve](#saturation) for everything, a loud bass presses all other sounds together with it. Here, each band only does this to itself, so the mids can be distorted while the bass stays clean.
+- [`splitBands`](libs.md#splitbands) gives the bands as a [list](language.md#lists). Without the curves, they would add up to the level of the input again. The split is outside of [`oversample`](reference.md#oversample), because filters add no overtones.
+- For more bands, add a frequency to the list in the call, and a drive to `drives`. The [loop](language.md#loops) goes through as many as there are.
+- Each band stays from -1 to 1, so three of them can get up to 3 times as loud as a single one. The 0.4 at the end leaves some room for that. With much drive in all bands, a loud input can still clip.
+
+Any other effect can take the place of `saturate`, such as a level or a [tremolo](#tremolo) for each band.
 
 ## Echo and chorus
 

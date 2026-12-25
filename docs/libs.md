@@ -240,7 +240,35 @@ out[0] = filters.hpf4(in[0], 40);
 ```
 
 - It is the counterpart of [`lpf4`](#lpf4): flat above `hz`, where the output is 3 dB quieter than the input, exactly so at any sample rate, and stable however fast `hz` moves.
-- Both with the same `hz` do not add up to the input, unlike [`lpf1`](#lpf1) and [`hpf1`](#hpf1).
+- Both with the same `hz` do not add up to the input, unlike [`lpf1`](#lpf1) and [`hpf1`](#hpf1). To split a signal, take [`splitBands`](#splitbands).
+
+### `splitBands`
+
+<!-- search: crossover, Linkwitz-Riley, LR4, multiband, band splitter, split, bands, low, mid, high, lowpass, highpass, bandpass, compressor, saturation, isolator, kill, EQ, phase -->
+
+`splitBands(x, freqs)`
+
+Splits a signal into bands that add up again.
+
+```c
+// A level for each of three bands.
+const { splitBands } = useLib('std_filters');
+const low = createParam(0, 1, 1);
+const mid = createParam(0, 1, 1);
+const high = createParam(0, 1, 1);
+
+const bands = splitBands(in[0], [200, 2000]);
+out[0] = bands[0] * low + bands[1] * mid + bands[2] * high;
+```
+
+- `freqs` is a [list](language.md#lists) with the frequencies to split at, from low to high. The result is a list too, with one band more, also from low to high. A single frequency, as in `splitBands(x, [500])`, gives two bands, and an empty list only the signal itself.
+- The bands have 24 dB per octave on each side. Where two of them meet, both are 6 dB quieter than the input, exactly so at any sample rate, and together as loud as the input. This is known as a Linkwitz-Riley crossover.
+- The sum of all bands has the level of the input at every frequency, but not its phase, which each crossover turns by up to 360 degrees. So do not mix the bands with the dry signal, or some frequencies cancel out. Take the sum of the untouched bands as the dry signal instead.
+- The same goes for an effect that delays one band. The others need the same delay.
+- The frequencies can change on every sample, and it stays stable however fast they move. The level of the sum is only the same for each frequency while they stand still.
+- A frequency below the one before it is raised to that one. The band between them is then not silent, but a narrow one around that frequency, with a peak at -12 dB.
+- Each further frequency costs more than the one before it, because all bands below have to follow its phase.
+- [Multiband saturation](recipes.md#multiband-saturation) is a complete example.
 
 ### `ladder`
 
