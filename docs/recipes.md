@@ -375,6 +375,8 @@ The overtones of high notes can be too high for the sample rate, and would come 
 
 [`clamp`](reference.md#clamp) limits a signal too, but with a sharp corner where it starts to. This sounds harsher.
 
+[`std_shapers`](libs.md#std_shapers) has this curve as [`saturate`](libs.md#saturate), with a bias that adds even harmonics, next to other shapes.
+
 ## Echo and chorus
 
 ### Echo

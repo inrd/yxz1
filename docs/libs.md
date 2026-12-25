@@ -1246,6 +1246,128 @@ out[0] = sine(noteToHz(notes[position])) * exp(-timer.read() / msToSamples(80)) 
 - `reset` is another trigger, after which the next `trig` gives position 0 again. Until then, the position stays, so a note that rings out keeps its pitch. If both come at once, that one is the first already.
 - Without `reset`, it goes on where it was when Play starts the beats again. `stepTrig(beats / 16)` starts it over then, and also every 16 beats.
 
+## `std_shapers`
+
+<!-- search: standard library, distortion, waveshaper, waveshaping, shaper, nonlinear, drive -->
+
+Distortions. Each of them bends a signal of one channel, which adds overtones. For stereo, call it once per side.
+
+Those of high notes can be too high for the sample rate, and come back as wrong notes. Nothing in the shapers prevents that, so put an [`oversample`](reference.md#oversample) block around them:
+
+```c
+const { saturate } = useLib('std_shapers');
+const drive = createParam(0, 40, 12);
+
+let y = 0;
+oversample (4) {
+  y = saturate(in[0], { drive });
+}
+out[0] = y * 0.5;
+```
+
+- [Oversampling](language.md#oversampling) explains the block. It delays the signal, so to mix it with the dry one, do that [inside](language.md#the-delay-of-oversampling). Only [`bitcrush`](#bitcrush) belongs outside of one.
+- `drive` is how much louder the signal gets before the shape, in dB. If it is left out, it is 0. It can be negative, and is limited to 100.
+- Nothing makes up for the level. More drive is louder, until the signal is at the limit most of the time. A factor behind the shape turns it down, like the 0.5 here.
+- The filters of the block can take peaks beyond the limit of a shape: by up to about a quarter, or two thirds with `{ filter: 'lowLatency' }`. If the output must not go beyond a level, leave some room, or put a [`clamp`](reference.md#clamp) after the block.
+- The options can change on every sample. For a knob, use [`smooth`](reference.md#smooth), so that it does not crackle.
+
+### `softClip`
+
+<!-- search: soft clipping, clipper, limit, distortion, overdrive, cubic, saturation, antialiasing -->
+
+`softClip(x, { drive })`
+
+Rounds off the peaks, up to a limit of 1.
+
+```c
+// The input, with its peaks rounded off.
+const { softClip } = useLib('std_shapers');
+const drive = createParam(0, 40, 12);
+let y = 0;
+oversample (4) y = softClip(in[0], { drive });
+out[0] = y * 0.5;
+```
+
+- It is the curve `x - x^3 * 4 / 27`. Quiet signals keep their level. From an input of 1.5 on, the result is exactly 1, and from -1.5 on exactly -1. An input of 1 gives 0.85.
+- There is no corner where it reaches the limit, so it sounds softer than [`hardClip`](#hardclip). [`saturate`](#saturate) bends more from the start, but never quite gets to its limit.
+
+### `hardClip`
+
+<!-- search: hard clipping, clipper, limit, clamp, distortion, fuzz, digital, square, antialiasing -->
+
+`hardClip(x, { drive })`
+
+Cuts off what is beyond -1 or 1.
+
+```c
+// The harsh sound of a signal that is far too loud.
+const { hardClip } = useLib('std_shapers');
+const drive = createParam(0, 40, 20);
+let y = 0;
+oversample (8) y = hardClip(in[0], { drive });
+out[0] = y * 0.3;
+```
+
+- What is within the limits stays exactly as it is. The corners where it starts to cut make it the harshest of the shapes, and the one with the most aliasing, so it gains the most from 8 steps.
+- It is [`clamp`](reference.md#clamp) with a drive.
+
+### `saturate`
+
+<!-- search: saturation, tanh, overdrive, distortion, warm, tube, tape, even harmonics, asymmetric, asymmetry, bias, offset, antialiasing -->
+
+`saturate(x, { drive, bias })`
+
+Presses loud signals together, like a tape.
+
+```c
+// A sine with a bias that comes and goes.
+const { saturate } = useLib('std_shapers');
+const { sine } = useLib('std_osc');
+let y = 0;
+oversample (4) {
+  const bias = 0.5 + 0.5 * sine(0.2);
+  y = saturate(sine(220), { drive: 6, bias });
+}
+out[0] = y * 0.2;
+```
+
+- Without a `bias`, it is exactly [`tanh`](reference.md#tanh), the curve of the recipe [Saturation](recipes.md#saturation). It treats both sides of the signal in the same way, which only adds odd harmonics.
+- `bias` goes from 0 to 1, and is limited to that. It moves the signal along the curve, `tanh(x + bias) - tanh(bias)`, so that one side is bent more than the other. This adds even harmonics, which sound fuller and less hollow. For a sine with a peak of 2 after the drive, the second harmonic is at -23 dB with a bias of 0.2, and at -9 dB with 1.
+- A bias also makes quiet signals quieter, by 2 dB at 0.5 and by 7.5 dB at 1. With much drive, it hardly changes the level.
+- The constant offset that comes from the bias is removed, as by a [`dcBlocker`](#dcblocker). One that the input has already is not.
+- Without a bias, the result stays from -1 to 1. With one, the peaks of a steady tone get to about 1.2, and those of a sudden start to almost 1.8.
+
+### `bitcrush`
+
+<!-- search: bitcrusher, bit crusher, bit depth, bit reduction, quantize, sample rate reduction, downsample, decimator, sample and hold, lo-fi, lofi, retro, 8-bit, digital, aliasing -->
+
+`bitcrush(x, { bits, hz })`
+
+Lowers the number of bits and the sample rate.
+
+```c
+const { bitcrush } = useLib('std_shapers');
+const bits = createParam(1, 16, 6, { step: 1 });
+const hz = createParam(500, 48000, 8000, { mid: 6000 });
+out[0] = bitcrush(in[0], { bits, hz }) * 0.5;
+```
+
+With `hz` alone, it only reduces the sample rate:
+
+```c
+// The sample rate goes up and down.
+const { bitcrush } = useLib('std_shapers');
+const { sine } = useLib('std_osc');
+const hz = 4000 * pow(4, sine(0.1));
+out[0] = bitcrush(in[0], { hz }) * 0.5;
+```
+
+- `bits` rounds each sample to the nearest of a number of steps. They are `2^(1 - bits)` apart: 1 with 1 bit, 0.5 with 2 bits, and half as far with each further one. It is rounded down to a whole number from 1 to 24. If it is left out, or 24, the signal is not rounded.
+- One of the steps is 0, so silence stays silent. What is less than half a step away from 0 becomes silent too. With 1 bit, only -1, 0 and 1 are left for a signal within full scale, and nothing is heard of one below 0.5. Turn a quiet signal up before.
+- `hz` is the lower sample rate. Each sample is held until the next one is due. It does not have to divide the real sample rate. If it is left out, or at least the real sample rate, nothing is held. At 0, the sound stands still.
+- What is too high for the lower sample rate comes back as other frequencies. This aliasing is the effect, so do not put it into an [`oversample`](reference.md#oversample) block, whose filters would take a part of it away. For a cleaner sound, put a [lowpass](#lpf1) before it.
+- It does not limit the signal. For that, use [`hardClip`](#hardclip) first.
+
 ## `std_tables`
 
 <!-- search: standard library, table, mutate, evolve, generative, shift, change, pattern -->

@@ -7,6 +7,7 @@ import osc from './std_osc.yxz1?raw'
 import random from './std_random.yxz1?raw'
 import scales from './std_scales.yxz1?raw'
 import seq from './std_seq.yxz1?raw'
+import shapers from './std_shapers.yxz1?raw'
 import tables from './std_tables.yxz1?raw'
 import utils from './std_utils.yxz1?raw'
 
@@ -23,6 +24,7 @@ export const standardLibs: Libs = new Map([
   ['std_random', random],
   ['std_scales', scales],
   ['std_seq', seq],
+  ['std_shapers', shapers],
   ['std_tables', tables],
   ['std_utils', utils],
 ])

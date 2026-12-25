@@ -1740,6 +1740,200 @@ describe('seq', () => {
   })
 })
 
+describe('shapers', () => {
+  const sampleRate = 48000
+  const compileCall = (call: string) => `const shapers = useLib('std_shapers'); out[0] = ${call};`
+  const play = (call: string, input: Float32Array<ArrayBuffer>) => run(compileCall(call), input)
+  /** Single values, which are the same as 32-bit floats. */
+  const shape = (call: string, ...input: number[]) => [...play(call, new Float32Array(input))]
+  const sine = (hz: number, gain = 1, length = sampleRate) => Float32Array.from({ length }, (_, i) => gain * Math.sin((2 * Math.PI * ((hz * i) % sampleRate)) / sampleRate))
+  const getMean = (values: Float64Array) => values.reduce((sum, value) => sum + value) / values.length
+  const getPeak = (values: Float64Array) => values.reduce((peak, value) => Math.max(peak, Math.abs(value)), 0)
+  const toDb = (gain: number) => 20 * Math.log10(gain)
+
+  /** The level of a sine with whole periods in the values. */
+  function measureLevel(values: Float64Array, periods: number): number {
+    let [re, im] = [0, 0]
+    for (const [i, value] of values.entries()) {
+      const angle = (2 * Math.PI * ((periods * i) % values.length)) / values.length
+      re += value * Math.cos(angle)
+      im += value * Math.sin(angle)
+    }
+    return (2 * Math.hypot(re, im)) / values.length
+  }
+
+  /** The levels of the first harmonics of a sine that goes through a shape, once the offset is gone. */
+  function measureHarmonics(call: string, gain: number, count: number, hz = 200): number[] {
+    const values = play(call, sine(hz, gain, 2 * sampleRate)).subarray(sampleRate)
+    return Array.from({ length: count }, (_, i) => measureLevel(values, hz * (i + 1)))
+  }
+
+  /** What is below 20 kHz and no harmonic, relative to the harmonics, in dB, for a sine of about 5 kHz. */
+  function measureAliasing(call: string, amount: number): number {
+    const [length, periods] = [2048, 213]
+    const input = Float32Array.from({ length: 16 * length }, (_, i) => Math.sin((2 * Math.PI * ((periods * i) % length)) / length))
+    const source = `const shapers = useLib('std_shapers'); let y = 0; oversample (${amount}) { y = ${call}; } out[0] = y;`
+    // An offset that is removed inside takes a while to fade.
+    const values = run(source, input).subarray(-length)
+    let [harmonics, others] = [0, 0]
+    for (let i = 1; i < (20000 * length) / sampleRate; i++) {
+      const power = measureLevel(values, i) ** 2
+      if (i % periods === 0) harmonics += power
+      else others += power
+    }
+    return 10 * Math.log10(others / harmonics)
+  }
+
+  test('softClip is a cubic curve up to an input of 1.5, and stays at the limit beyond', () => {
+    const curve = (x: number) => x - (x ** 3 * 4) / 27
+    const inputs = [0, 0.25, 0.5, 0.75, 1, 1.25]
+    shape('shapers.softClip(in[0])', ...inputs).forEach((y, i) => expect(y).toBeCloseTo(curve(inputs[i]!), 15))
+    expect(shape('shapers.softClip(in[0])', 1.5, 2, 1000, -1.5, -2, -1000)).toEqual([1, 1, 1, -1, -1, -1])
+    // The curve is flat where it reaches the limit, so there is no corner.
+    expect((1 - shape('shapers.softClip(in[0])', 1.5 - 2 ** -10)[0]!) * 2 ** 10).toBeLessThan(0.001)
+  })
+
+  test('hardClip changes nothing up to the limit', () => {
+    expect(shape('shapers.hardClip(in[0])', 0, 0.25, -0.75, 1, -1, 1.25, -1.25, 1000, -1000)).toEqual([0, 0.25, -0.75, 1, -1, 1, -1, 1, -1])
+  })
+
+  test('saturate without a bias is exactly tanh, whatever the signal is', () => {
+    const input = Float32Array.from({ length: 1000 }, (_, i) => Math.sin(i * i) * 3 + 1)
+    expect(play('shapers.saturate(in[0])', input)).toEqual(run('out[0] = tanh(in[0]);', input))
+    expect(play('shapers.saturate(in[0], { drive: 9 })', input)).toEqual(run('out[0] = tanh(in[0] * dbToGain(9));', input))
+  })
+
+  test('saturate with a bias is tanh, moved sideways, without the offset', () => {
+    // The first sample is before the offset starts to fade.
+    for (const [x, bias] of [[0.5, 0.25], [-2, 0.5], [3, 1], [-3, 1], [0, 1]] as const) {
+      expect(shape(`shapers.saturate(in[0], { bias: ${bias} })`, x)[0]).toBeCloseTo(Math.tanh(x + bias) - Math.tanh(bias), 14)
+    }
+    for (const bias of [0.2, 0.5, 1]) {
+      const values = play(`shapers.saturate(in[0], { drive: 6, bias: ${bias} })`, sine(100, 1, 2 * sampleRate)).subarray(sampleRate)
+      expect(getMean(values)).toBeCloseTo(0, 9)
+    }
+    expect(play('shapers.saturate(in[0], { bias: 1 })', new Float32Array(100)).every((y) => y === 0)).toBe(true)
+  })
+
+  test('the bias of saturate adds even harmonics, the more the higher it is', () => {
+    const second = [0, 0.2, 0.5, 1].map((bias) => {
+      const [first, second] = measureHarmonics(`shapers.saturate(in[0], { bias: ${bias} })`, 2, 2)
+      return toDb(second! / first!)
+    })
+    expect(second[0]).toBeLessThan(-140)
+    ;[-23, -15, -9].forEach((level, i) => expect(Math.abs(second[i + 1]! - level)).toBeLessThan(0.7))
+  })
+
+  test('the bias of saturate makes quiet signals quieter, by 7.5 dB at most', () => {
+    for (const [bias, level] of [[0, 0], [0.5, -2.1], [1, -7.5]] as const) {
+      const [first] = measureHarmonics(`shapers.saturate(in[0], { bias: ${bias} })`, 0.001, 1)
+      expect(toDb(first! / 0.001)).toBeCloseTo(level, 1)
+    }
+  })
+
+  test('saturate stays below 1.8 with any bias, and gets to 1.2 with a steady sine', () => {
+    const pulses = Float32Array.from({ length: sampleRate }, (_, i) => (i % 4800 < 50 ? 1 : -1))
+    for (const bias of [0.25, 0.5, 1]) {
+      const call = `shapers.saturate(in[0], { drive: 40, bias: ${bias} })`
+      expect(getPeak(play(call, pulses))).toBeLessThan(1 + Math.tanh(bias) + 1e-3)
+      for (const drive of [6, 12, 24]) {
+        expect(getPeak(play(`shapers.saturate(in[0], { drive: ${drive}, bias: ${bias} })`, sine(100, 1, 2 * sampleRate)).subarray(sampleRate))).toBeLessThan(1.2)
+      }
+    }
+  })
+
+  test.each(['softClip', 'hardClip', 'saturate'])('the drive of %s is in dB, without a make-up', (name) => {
+    const input = sine(100, 0.7, 480)
+    for (const drive of [-12, 0, 6, 30]) {
+      expect(play(`shapers.${name}(in[0], { drive: ${drive} })`, input)).toEqual(play(`shapers.${name}(in[0] * dbToGain(${drive}))`, input))
+    }
+    // No drive makes the result infinite or NaN.
+    expect(shape(`shapers.${name}(in[0], { drive: 100000 })`, 0, 1, -1)).toEqual([0, 1, -1])
+    expect(shape(`shapers.${name}(in[0], { drive: -100000 })`, 1)[0]).toBeCloseTo(0, 15)
+  })
+
+  test('the options can move on every sample', () => {
+    const input = sine(100, 1, 4800)
+    const moving = 'const move = createZbuf(); move.write(move.read() + 1 / 4800); const t = move.read();'
+    const playMoving = (call: string) => run(`${moving} ${compileCall(call)}`, input)
+    const plain = run(`${moving} out[0] = tanh(in[0] * dbToGain(t * 20));`, input)
+    expect(playMoving('shapers.saturate(in[0], { drive: t * 20 })')).toEqual(plain)
+    // The offset of the shape moves with the bias, but silence stays silent.
+    expect(run(`${moving} ${compileCall('shapers.saturate(in[0], { drive: t * 20, bias: t })')}`, new Float32Array(4800)).every((y) => y === 0)).toBe(true)
+    // Beyond the range, the bias stays at the end.
+    for (const [beyond, end] of [[-1, 0], [2, 1]]) {
+      expect(play(`shapers.saturate(in[0], { bias: ${beyond} })`, input)).toEqual(play(`shapers.saturate(in[0], { bias: ${end} })`, input))
+    }
+    const crushed = playMoving('shapers.bitcrush(in[0], { bits: 1 + t * 3 })')
+    ;[1, 2, 3].forEach((bits, i) => {
+      expect(crushed.subarray(i * 1600 + 1, (i + 1) * 1600 - 1)).toEqual(play(`shapers.bitcrush(in[0], { bits: ${bits} })`, input).subarray(i * 1600 + 1, (i + 1) * 1600 - 1))
+    })
+  })
+
+  test('bitcrush rounds to steps that are the same on both sides of 0', () => {
+    expect(shape('shapers.bitcrush(in[0], { bits: 1 })', 0, 0.49, 0.51, 1, -0.49, -0.51, -1).map((y) => y + 0)).toEqual([0, 0, 1, 1, 0, -1, -1])
+    expect(shape('shapers.bitcrush(in[0], { bits: 2 })', 0.2, 0.3, 0.7, 0.8, -0.2, -0.3, -0.7, -0.8).map((y) => y + 0)).toEqual([0, 0.5, 0.5, 1, 0, -0.5, -0.5, -1])
+    for (const bits of [1, 2, 3, 4, 8]) {
+      const ramp = Float32Array.from({ length: 4097 }, (_, i) => i / 2048 - 1)
+      const values = new Set([...play(`shapers.bitcrush(in[0], { bits: ${bits} })`, ramp)].map((y) => y + 0))
+      expect(values.size).toBe(2 ** bits + 1)
+      expect([Math.min(...values), Math.max(...values)]).toEqual([-1, 1])
+    }
+    // It does not clip.
+    expect(shape('shapers.bitcrush(in[0], { bits: 2 })', 2.1, -3.4)).toEqual([2, -3.5])
+  })
+
+  test('bitcrush takes whole bits from 1 to 24', () => {
+    const input = sine(441, 0.9, 480)
+    const crush = (bits: number) => play(`shapers.bitcrush(in[0], { bits: ${bits} })`, input)
+    for (const [bits, whole] of [[4.9, 4], [1.5, 1], [0, 1], [-3, 1], [100, 24]] as const) expect(crush(bits)).toEqual(crush(whole))
+    expect(crush(24)).toEqual(new Float64Array(input))
+    expect(play('shapers.bitcrush(in[0])', input)).toEqual(new Float64Array(input))
+    expect(getPeak(crush(23).map((y, i) => y - input[i]!))).toBeLessThanOrEqual(2 ** -23)
+  })
+
+  test('bitcrush holds each sample until the next one is due, also without bits', () => {
+    const ramp = Float32Array.from({ length: 48000 }, (_, i) => i)
+    const hold = (hz: number) => play(`shapers.bitcrush(in[0], { hz: ${hz} })`, ramp)
+    // Whole divisions of the sample rate always hold for the same number of samples.
+    for (const length of [2, 3, 7, 10, 48]) expect(hold(sampleRate / length)).toEqual(new Float64Array(ramp.map((i) => i - (i % length))))
+    // The others alternate, so that the rate is right on average.
+    for (const hz of [11025, 32000, 700.5]) {
+      const values = hold(hz)
+      expect(Math.abs(new Set(values).size - hz)).toBeLessThanOrEqual(1)
+      const holds = values.map((value, i) => i - value)
+      expect(Math.max(...holds)).toBe(Math.ceil(sampleRate / hz) - 1)
+    }
+    for (const hz of [48000, 96000]) expect(hold(hz)).toEqual(new Float64Array(ramp))
+    // At 0, it stays at the first sample.
+    for (const hz of [0, -100]) expect(play(`shapers.bitcrush(in[0], { hz: ${hz} })`, ramp.map((i) => i + 5)).every((y) => y === 5)).toBe(true)
+  })
+
+  test('bitcrush rounds what it holds', () => {
+    const input = sine(441, 0.9, 480)
+    expect(play('shapers.bitcrush(in[0], { bits: 3, hz: 9000 })', input)).toEqual(play('shapers.bitcrush(shapers.bitcrush(in[0], { hz: 9000 }), { bits: 3 })', input))
+  })
+
+  test.each([
+    ['softClip(in[0], { drive: 14 })', [-19, -43, -63, -80]],
+    ['hardClip(in[0], { drive: 14 })', [-18, -35, -44, -60]],
+    ['saturate(in[0], { drive: 14 })', [-21, -48, -94, -98]],
+    ['saturate(in[0], { drive: 14, bias: 0.5 })', [-20, -46, -94, -97]],
+  ] as const)('%s aliases less in an oversample block', (call, limits) => {
+    ;[1, 2, 4, 8].forEach((amount, i) => {
+      const aliasing = measureAliasing(`shapers.${call}`, amount)
+      expect(aliasing, `${amount}`).toBeLessThan(limits[i]!)
+      if (amount === 1) expect(aliasing).toBeGreaterThan(-30)
+    })
+  })
+
+  test('the filters of an oversample block take peaks beyond the limit', () => {
+    const getBlockPeak = (options: string) => getPeak(run(`const { hardClip } = useLib('std_shapers'); let y = 0; oversample (4${options}) { y = hardClip(in[0], { drive: 20 }); } out[0] = y;`, sine(5001)))
+    expect(getBlockPeak('')).toBeGreaterThan(1.1)
+    expect(getBlockPeak(", { filter: 'lowLatency' }")).toBeGreaterThan(1.3)
+  })
+})
+
 describe('tables', () => {
   const lib = "const tables = useLib('std_tables');"
   const count = 'const last = createZbuf(-1); const n = last.read() + 1; last.write(n);'

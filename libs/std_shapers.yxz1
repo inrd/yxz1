@@ -1,0 +1,46 @@
+const { dcBlocker } = useLib('std_filters');
+
+// All but bitcrush are plain curves, so an "oversample" block around them takes out most of the aliasing.
+// "drive" is in dB, and nothing makes up for the level.
+
+// Limited, because beyond that nothing changes anymore, and an infinite gain would give NaN.
+fn applyDrive(x, drive) => x * dbToGain(min(drive, 100));
+
+// Rounds off the peaks, and stays from -1 to 1.
+// Cubic, and flat where it reaches the limit, for an input of 1.5.
+export fn softClip(x, { drive = 0 }) {
+  const y = clamp(applyDrive(x, drive), -1.5, 1.5);
+  return y - y * y * y * 4 / 27;
+}
+
+// Cuts off what is beyond -1 or 1.
+export fn hardClip(x, { drive = 0 }) => clamp(applyDrive(x, drive), -1, 1);
+
+// Moves a curve sideways without the constant offset that comes from it. "above" and "below" are the curve at
+// the input plus and minus the shift, and "center" is the curve at the shift.
+// Only the even half can have such an offset. It is 0 without a shift, which leaves exactly the curve.
+fn shiftCurve(above, below, center) => (above + below) / 2 + dcBlocker((above - below) / 2 - center);
+
+// Presses loud signals together. "bias" from 0 to 1 does so more on one side, which adds even harmonics.
+export fn saturate(x, { drive = 0, bias = 0 }) {
+  const y = applyDrive(x, drive);
+  const shift = clamp(bias, 0, 1);
+  return shiftCurve(tanh(y + shift), tanh(y - shift), tanh(shift));
+}
+
+// Rounds to the steps of a number of bits, and holds each sample until the next one is due at "hz".
+// Without one of them, only the other does something.
+export fn bitcrush(x, { bits = 24, hz = samplerate }) {
+  // Counts the samples to take. It starts with a whole one, so that the first is taken at once.
+  const count = createZbuf(1);
+  const last = createZbuf();
+  // Rounding errors must not delay a sample, or a rate like a tenth of the sample rate would jitter.
+  const isDue = count.read() > 0.999999;
+  count.write(count.read() - isDue + clamp(hzToPhase(hz), 0, 1));
+  const held = isDue ? x : last.read();
+  last.write(held);
+  // The steps are the same on both sides of 0, and one is at 0, so that silence stays silent.
+  const wholeBits = clamp(floor(bits), 1, 24);
+  const steps = pow(2, wholeBits - 1);
+  return wholeBits < 24 ? floor(held * steps + 0.5) / steps : held;
+}
