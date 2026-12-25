@@ -1,4 +1,5 @@
-import { translateUpsample, type CreateLine } from '../../runtime/oversampling'
+import { translateLowLatencyDownsample, translateLowLatencyUpsample, type CreateAllpassState } from '../../runtime/low-latency-oversampling'
+import { translateDownsample, translateUpsample, type CreateLine } from '../../runtime/oversampling'
 import { combine, createConstant, type IrExpression } from '../ir'
 import { languageValues } from '../language-names'
 import type { LocalExpression, Steps } from '../patch-builder'
@@ -7,6 +8,9 @@ import { describePlace } from './messages'
 
 /** About as many expressions as a filter for a signal consists of. */
 const expressionsPerFilter = 100
+
+/** The same for an allpass, of which a filter with low latency has several. */
+const expressionsPerAllpass = 20
 
 const sampleRate: IrExpression = { kind: 'sampleRate', type: 'sample' }
 
@@ -36,7 +40,7 @@ export function createSignalTracker(current: Place) {
     if (builder.isHeld(source)) return source
     const table = createStepTable(steps)
     builder.addTo(steps.outer, () => {
-      const values = translateUpsample(source, steps.amount, (value) => builder.share(value), createLine)
+      const values = upsample(steps, source)
       for (const [i, value] of values.entries()) builder.block.body.push({ kind: 'writeTable', table, index: createConstant(i), value })
     })
     return createCopy(steps, key, { kind: 'readTable', type: 'sample', table, index: steps.index })
@@ -69,15 +73,41 @@ export function createSignalTracker(current: Place) {
     return current.builder.addTable(describePlace(current, 'oversample'), createConstant(amount), null)
   }
 
+  function upsample({ amount, filter }: Steps, value: IrExpression): IrExpression[] {
+    const share = (value: IrExpression) => current.builder.share(value)
+    return filter === 'lowLatency' ? translateLowLatencyUpsample(value, amount, share, createAllpassState) : translateUpsample(value, amount, share, createLine)
+  }
+
+  /** The value for this sample, from those that the steps gave, in order and shared. */
+  function downsample({ filter }: Steps, values: readonly IrExpression[]): IrExpression {
+    const share = (value: IrExpression) => current.builder.share(value)
+    return filter === 'lowLatency' ? translateLowLatencyDownsample(values, share, createAllpassState) : translateDownsample(values, share, createLine)
+  }
+
   /** Keeps the latest values of a signal for a filter, in the block where that is. */
   const createLine: CreateLine = (maximum) => {
     const { builder } = current
-    if (current.callSpan || current.passes.length > 0) current.insertedExpressions += expressionsPerFilter
+    countInserted(expressionsPerFilter)
     const delay = builder.addDelay(describePlace(current, 'oversample'), createConstant(maximum))
     return {
       read: (time) => ({ kind: 'readDelay', type: 'sample', delay, time: createConstant(time) }),
       write: (value) => void builder.block.body.push({ kind: 'writeDelay', delay, value: { kind: 'flush', type: 'sample', operand: value } }),
     }
+  }
+
+  const createAllpassState: CreateAllpassState = () => {
+    const { builder } = current
+    countInserted(expressionsPerAllpass)
+    const state = builder.addState(0)
+    return {
+      read: { kind: 'state', type: 'sample', state },
+      write: (value) => void builder.block.body.push({ kind: 'setState', state, value: { kind: 'flush', type: 'sample', operand: value } }),
+    }
+  }
+
+  /** Counts what a call or a pass of a loop adds, which limits how large these can make a patch. */
+  function countInserted(expressions: number): void {
+    if (current.callSpan || current.passes.length > 0) current.insertedExpressions += expressions
   }
 
   /** How many steps there are per second, or samples outside of an `oversample`. */
@@ -97,7 +127,7 @@ export function createSignalTracker(current: Place) {
     return combine('add', value, combine('multiply', { kind: 'beatStep', type: 'sample' }, getStepTime(steps)))
   }
 
-  return { bringSignalIn, getTarget, createStepTable, createLine, getSampleRate, findLanguageValue }
+  return { bringSignalIn, getTarget, createStepTable, downsample, getSampleRate, findLanguageValue }
 }
 
 /** How far a step is from the start of the sample, from 0 up to 1. */

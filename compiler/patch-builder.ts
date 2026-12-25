@@ -20,6 +20,9 @@ export interface Block {
   readonly steps: Steps | null
 }
 
+/** The filters that an `oversample` can have: a fixed delay for all frequencies, or as little delay as possible. */
+export type StepFilter = 'linearPhase' | 'lowLatency'
+
 /** The steps of an `oversample`, which run several times per sample. */
 export interface Steps {
   /** Those around it. Null if there are none. */
@@ -28,6 +31,8 @@ export interface Steps {
   amount: number
   /** How often they run per sample, together with those around it. */
   total: number
+  /** What the values go through on the way in and out. */
+  filter: StepFilter
   /** Where the statement stands. What is added there now runs before the steps. */
   outer: Block
   /** The statements of the steps. */
@@ -167,7 +172,7 @@ export class PatchBuilder {
   }
 
   /** Starts a block that runs several times in a row, up to `closeSteps`. */
-  openSteps(amount: number): Steps {
+  openSteps(amount: number, filter: StepFilter): Steps {
     const outer = this.block
     const parent = outer.steps
     const index = this.addLocal()
@@ -175,6 +180,7 @@ export class PatchBuilder {
       parent,
       amount,
       total: amount * (parent?.total ?? 1),
+      filter,
       outer,
       block: outer,
       start: outer,

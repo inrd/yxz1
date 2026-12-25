@@ -486,9 +486,9 @@ for (let i = 1; i <= 5; i += 2) out[0] += sin(mono * i * pi) * 0.3 / i;
 
 ### `oversample`
 
-<!-- search: oversampling, antialiasing, aliasing, upsample, downsample, sample rate, distortion -->
+<!-- search: oversampling, antialiasing, aliasing, upsample, downsample, sample rate, distortion, filter, latency, delay, phase, linearPhase, lowLatency -->
 
-`oversample (amount) { statements }`
+`oversample (amount, { filter }) { statements }`
 
 Runs statements several times per sample. At this higher sample rate, they alias less.
 
@@ -506,12 +506,15 @@ out[0] = y * 0.5;
 
 - A single statement needs no braces.
 - The amount is 2, 4 or 8, and has to be a [constant expression](language.md#constant-expressions). With 1, the statements run as if they stood there without it, and nothing is delayed.
-- Each time that the statements run is a step. What changes from sample to sample outside is upsampled for the steps, and so arrives 16 samples later. What they assign to [`out`](#out), or to a `let` variable from outside, is downsampled, which takes another 16 samples. So a signal that goes through is delayed by 32 samples, whatever the amount is. The filters are flat up to 20 kHz at a sample rate of 48 kHz.
+- Each time that the statements run is a step. What changes from sample to sample outside is upsampled for the steps, and so arrives 16 samples later with the default filter. What they assign to [`out`](#out), or to a `let` variable from outside, is downsampled, which takes another 16 samples. So a signal that goes through is delayed by 32 samples, whatever the amount is. The filters are flat up to 20 kHz at a sample rate of 48 kHz.
+- `filter` is an [option](language.md#options), which tells how the signals are filtered:
+  - `'linearPhase'`, the default, delays all frequencies by the same whole number of samples.
+  - `'lowLatency'` delays a signal that goes through by only 3 to 4 samples, but high frequencies by more, up to about 11 samples at 20 kHz. This is not a whole number of samples, so mix with the dry signal inside, as above. It takes a little less time to compute, and removes about as much aliasing.
 - Params, what is computed from them alone, and [conditions](language.md#conditions) are not filtered or delayed. They stay the same for all steps of a sample. A trigger from outside therefore holds for several steps.
 - In each step, a variable from outside starts with its value from there.
 - [`samplerate`](#samplerate) is the higher rate, also for functions such as [`msToSamples`](#mstosamples) and for libs that are used there. A length in samples that was computed outside is too short. [`beats`](#beats) moves on with each step.
 - Zbufs, delays and timers have to be created inside, and go on with each step. Those from outside cannot be used. Tables, matrices and curves from outside can be read, but not written.
-- The amounts of one inside of another multiply, also if that is in a function, and can be up to 16 together. The inner one delays by 32 of the steps around it.
+- The amounts of one inside of another multiply, also if that is in a function, and can be up to 16 together. With the default filter, the inner one delays by 32 of the steps around it.
 - The statements can be any except for [`return`](#return) and the declaration of a named [`fn`](#fn). They also cannot create a [param](#createparam). The variables that they declare exist only there.
 
 ## Libs

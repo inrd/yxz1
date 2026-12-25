@@ -40,7 +40,7 @@ const impulse: Signal = (i) => Number(i === 0)
 const silence: Signal = () => 0
 
 /** Puts a value through the steps. */
-const wrapValue = (amount: number, value: string) => `let y = 0; oversample (${amount}) { y = ${value}; } out[0] = y;`
+const wrapValue = (amount: number, value: string, options = '') => `let y = 0; oversample (${amount}${options}) { y = ${value}; } out[0] = y;`
 
 function getLargestDifference(a: readonly number[], b: readonly number[]): number {
   return Math.max(...a.map((value, i) => Math.abs(value - b[i]!)))
@@ -58,6 +58,21 @@ function getPower(samples: readonly number[], periods: number): number {
 }
 
 const windowLength = 2048
+
+/** How many samples later the energy around a frequency comes out, from the response to an impulse. */
+function measureGroupDelay(response: readonly number[], hz: number): number {
+  const getPhase = (radians: number) => {
+    let [re, im] = [0, 0]
+    for (const [i, value] of response.entries()) {
+      re += value * Math.cos(radians * i)
+      im += value * Math.sin(radians * i)
+    }
+    return Math.atan2(im, re)
+  }
+  const [center, distance] = [(2 * Math.PI * hz) / sampleRate, 1e-4]
+  const difference = getPhase(center + distance) - getPhase(center - distance)
+  return (difference - 2 * Math.PI * Math.round(difference / (2 * Math.PI))) / (2 * distance)
+}
 
 /** The power below 20 kHz that is no harmonic, relative to that of the harmonics, in dB. For a sine with an odd number of periods in the window. */
 function measureAliasing(source: string, periods: number): number {
@@ -183,7 +198,69 @@ describe.each(amounts)('oversample (%d)', (amount) => {
   })
 })
 
+describe.each(amounts)("oversample (%d, { filter: 'lowLatency' })", (amount) => {
+  const lowLatency = ", { filter: 'lowLatency' }"
+  const pass = wrapValue(amount, 'in[0]', lowLatency)
+  /** For low frequencies. */
+  const latency = { 2: 2.75, 4: 3.56, 8: 3.84 }[amount as 2]
+
+  test('delays by less than 4 samples at low frequencies, and by less than 12 up to 20 kHz', () => {
+    const slope = run(pass, 4000, (i) => i)
+    expect(3999 - slope.at(-1)!).toBeCloseTo(latency, 1)
+    const response = run(pass, 8 * windowLength, impulse)
+    for (const [hz, maximum] of [[1000, 4], [5000, 4.1], [10000, 4.8], [15000, 6.4], [20000, 11.5]]) {
+      expect(measureGroupDelay(response, hz!)).toBeLessThan(maximum!)
+      expect(measureGroupDelay(response, hz!)).toBeGreaterThan(latency - 0.05)
+    }
+  })
+
+  test('is flat up to 20 kHz, and leaves a constant value as it is', () => {
+    for (const hz of [100, 5000, 15000, 18000, 20000]) expect(Math.abs(measureGain(pass, hz))).toBeLessThan(0.001)
+    expect(run(pass, 3000, () => 0.75).at(-1)).toBeCloseTo(0.75, 12)
+  })
+
+  test('has as little aliasing as with a linear phase', () => {
+    const limits = { tanh: { 2: -48, 4: -90, 8: -95 }, clip: { 2: -34, 4: -44, 8: -58 } }
+    expect(measureAliasing(wrapValue(amount, 'tanh(in[0] * 5)', lowLatency), 213)).toBeLessThan(limits.tanh[amount as 2])
+    expect(measureAliasing(wrapValue(amount, 'clamp(in[0] * 5, -1, 1)', lowLatency), 213)).toBeLessThan(limits.clip[amount as 2])
+  })
+
+  test('starts anew after a reset, and falls silent', () => {
+    const { instance, run } = startSource(wrapValue(amount, 'tanh(in[0] * 3)', lowLatency))
+    const first = run(4 * blockSize, () => 0.5)
+    expect(run(4 * blockSize, () => 0.5)).not.toEqual(first)
+    instance.reset()
+    expect(run(4 * blockSize, () => 0.5)).toEqual(first)
+    expect(run(16 * blockSize, silence).at(-1)).toBe(0)
+  })
+
+  test('stands still in a branch that does not run', () => {
+    const source = `out[0] = 0; if (in[0] > 0.5) { const x = in[1]; oversample (${amount}${lowLatency}) out[0] = x; }`
+    const steady = run(source, 300, () => 1, sine(700))
+    const slow = run(source, 600, (i) => 1 - (i % 2), (i) => sine(700)(i / 2))
+    expect(slow.filter((_, i) => i % 2 === 0)).toEqual(steady)
+  })
+})
+
 describe('oversample', () => {
+  test('takes the filter from options, also those of a function, and has a linear phase without one', () => {
+    const low = run(wrapValue(4, 'in[0]', ", { filter: 'lowLatency' }"), 200, impulse)
+    const linear = run(wrapValue(4, 'in[0]'), 200, impulse)
+    expect(low).not.toEqual(linear)
+    expect(run(wrapValue(4, 'in[0]', ", { filter: 'linearPhase' }"), 200, impulse)).toEqual(linear)
+    expect(run(wrapValue(4, 'in[0]', ', {}'), 200, impulse)).toEqual(linear)
+    const pass = "fn pass(x, { filter = 'linearPhase' }) { let y = 0; oversample (4, { filter }) y = x; return y; }"
+    expect(run(`${pass} out[0] = pass(in[0], { filter: 'lowLatency' });`, 200, impulse)).toEqual(low)
+    expect(run(`${pass} out[0] = pass(in[0]);`, 200, impulse)).toEqual(linear)
+  })
+
+  test('nests filters of both kinds', () => {
+    const source = "let y = 0; oversample (2) { let a = in[0]; oversample (4, { filter: 'lowLatency' }) a = a * 2; y = a; } out[0] = y;"
+    const slope = run(source, 4000, (i) => i).at(-1)! / 2
+    // The inner one runs at twice the rate.
+    expect(3999 - slope).toBeCloseTo(delay + 3.56 / 2, 1)
+  })
+
   /** What a patch consists of, to tell how many filters there are. */
   const translate = (source: string) => {
     const { ir } = checkProgram(parse(tokenize(source, []), []), [])
@@ -323,8 +400,14 @@ describe('reports', () => {
   test.each([
     ['oversample (3) out[0] = in[0];', [`error 1:13 [3] ${amountProblem} 2, 4 or 8, or 1 for none, not 3`]],
     ['const a = createParam(1, 8, 2); oversample (a) out[0] = in[0];', [`error 1:45 [a] ${amountProblem} constant, so it cannot depend on inputs, params, zbufs, delays, timers, tables, matrices, curves, the sample rate, the tempo or "let" variables`]],
-    ['oversample () out[0] = in[0];', ['error 1:1 [oversample ()] "oversample" takes one value, how often its statements run per sample, as in "oversample (4) { ... }"']],
-    ['oversample (2, 4) out[0] = in[0];', ['error 1:1 [oversample (2, 4)] "oversample" takes one value, how often its statements run per sample, as in "oversample (4) { ... }"']],
+    ['oversample () out[0] = in[0];', ['error 1:1 [oversample ()] "oversample" takes how often its statements run per sample, and after that only options, as in "oversample (4) { ... }"']],
+    ['oversample (2, 4) out[0] = in[0];', [`error 1:16 [4] The options of "oversample" have to be in braces, as in "{ filter: 'lowLatency' }"`]],
+    ["oversample (2, { filter: 'fast' }) out[0] = in[0];", [`error 1:26 ['fast'] The option "filter" of "oversample" has to be 'linearPhase' or 'lowLatency', not 'fast'`]],
+    ['oversample (2, { filter: 1 }) out[0] = in[0];', [`error 1:26 [1] The option "filter" of "oversample" has to be 'linearPhase' or 'lowLatency', not a number`]],
+    ["oversample (2, { filters: 'lowLatency' }) out[0] = in[0];", ['error 1:18 [filters] "oversample" has no option "filters". It has "filter"']],
+    ["oversample ({ filter: 'lowLatency' }) out[0] = in[0];", [`error 1:13 [{ filter: 'lowLatency' }] This is an object, not a number`]],
+    ["const p = createParam({ choices: ['linearPhase', 'lowLatency'] }); oversample (2, { filter: p }) out[0] = in[0];", [`error 1:93 [p] The option "filter" of "oversample" has to be 'linearPhase' or 'lowLatency', not a param with choices`]],
+    ["fn f(x, filter) { let y = x; oversample (2, { filter }) y = x; return y; } out[0] = f(in[0], 'fast');", [`error 1:85 [f(in[0], 'fast')] This call does not fit "f". The option "filter" of "oversample" has to be 'linearPhase' or 'lowLatency', not 'fast'`]],
     ['oversample (4) { oversample (8) { out[0] = in[0]; } }', ['error 1:18 [oversample (8)] The amounts of an "oversample" inside of another one multiply, here to 32, but they can be up to 16 together']],
     ['fn f(x) { let y = x; oversample (8) y = x; return y; } oversample (8) { out[0] = f(in[0]); }', ['error 1:82 [f(in[0])] This call does not fit "f". The amounts of an "oversample" inside of another one multiply, here to 64, but they can be up to 16 together']],
     ['fn f(n) { let y = 1; oversample (n) y = 2; return y; } out[0] = f(3);', [`error 1:65 [f(3)] This call does not fit "f". ${amountProblem} 2, 4 or 8, or 1 for none, not 3`]],
