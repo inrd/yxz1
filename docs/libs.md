@@ -242,6 +242,37 @@ out[0] = filters.hpf4(in[0], 40);
 - It is the counterpart of [`lpf4`](#lpf4): flat above `hz`, where the output is 3 dB quieter than the input, exactly so at any sample rate, and stable however fast `hz` moves.
 - Both with the same `hz` do not add up to the input, unlike [`lpf1`](#lpf1) and [`hpf1`](#hpf1).
 
+### `ladder`
+
+<!-- search: transistor ladder, resonance, resonant, self-oscillation, oscillate, lowpass, low-pass, LPF, highpass, high-pass, HPF, bandpass, band-pass, four-pole, slope, saturation, drive, analog, synth, synthesizer, subtractive, bass, warm, fat, squelch, sweep, cutoff -->
+
+`ladder(x, hz, { resonance, drive, keepBass })`
+
+The round, resonant lowpass of analog synths.
+
+```c
+// A bass whose notes open the filter.
+const filters = useLib('std_filters');
+const osc = useLib('std_osc');
+const cutoff = createParam(50, 5000, 300, { mid: 500 });
+const resonance = createParam(0, 1, 0.7);
+const drive = createParam(0.5, 4, 1);
+const type = createParam({ choices: ['low24', 'low18', 'low12', 'low6', 'band12', 'high24'] });
+
+const env = exp(-6 * osc.phasor(2));
+const y = filters.ladder(osc.saw(55), cutoff * (1 + 8 * env), { resonance, drive, keepBass: 0.5 });
+out[0] = y[type] * 0.4;
+```
+
+- It follows the circuit with transistors: four simple lowpasses in a row, called stages, and a feedback around them that makes the resonance.
+- The result is an [object](language.md#objects), whose names say how many dB per octave each output falls by. `low6`, `low12`, `low18` and `low24` are the levels after each stage, so `low24` is the classic one. `band12` falls on both sides, and `high24` below `hz`. These two are mixed from the stages.
+- `resonance` goes from 0 to 1, and is limited to 0.995, where the filter rings for long. If it is left out, it is 0. `low24` is then 12 dB quieter than the input at `hz`, because each stage takes 3 dB. At 0.75 it is as loud as the input there, and at 0.95 it is 14 dB louder.
+- `drive` saturates each stage with [`tanh`](reference.md#tanh), which makes the filter warmer and rougher and holds back the resonance. Quiet signals pass as they are. It counts as a factor for the level, so 1 is subtle for a signal at half of full scale, and 4 is a lot. If it is left out or 0, the filter is linear.
+- With a `drive` of about 0.3 or more, a `resonance` of 1 lets the filter oscillate by itself, close to a sine wave and in tune at `hz`. With a drive of 1, this starts at a resonance of about 0.95. Its level in `low24` is about 0.1 with a drive of 1, and gets lower with more drive. It needs some sound to start.
+- The bass gets weaker with more resonance, as in the circuit: by 12 dB at 0.75. `keepBass` brings it back, from 0 for not at all to 1 for all of it. The resonance gets louder along with it, and with a drive, so does the saturation. It leaves the highs of `high24` as they are. If it is left out, it is 0.
+- With a drive, high notes can have aliasing. An [`oversample`](reference.md#oversample) block around the filter takes most of it away, and the cutoff stays the same inside.
+- It stays stable however fast `hz` moves. For a cleaner filter, which also takes less time to compute, take [`svf`](#svf).
+
 ### `biquad`
 
 <!-- search: EQ, equalizer, equaliser, parametric, RBJ, cookbook, peaking, peak, bell, shelf, low shelf, high shelf, bass, treble, tone, Butterworth, lowpass, highpass, bandpass, notch, Q, gain, dB -->

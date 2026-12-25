@@ -500,6 +500,123 @@ describe('filters', () => {
     })
   })
 
+  describe('ladder', () => {
+    const outputs = ['low6', 'low12', 'low18', 'low24', 'band12', 'high24'] as const
+    const runLadder = (hz: number | string, options: string, output: string, input: Float32Array<ArrayBuffer>, sampleRate = 48000) =>
+      run(`const filters = useLib('std_filters'); out[0] = filters.ladder(in[0], ${hz}, { ${options} }).${output};`, input, sampleRate)
+    const findPeak = (values: Float64Array) => values.reduce((peak, value) => Math.max(peak, Math.abs(value)), 0)
+
+    /** Loud noise, and then silence. */
+    const count = 24000
+    let seed = 1
+    const noise = Float32Array.from({ length: 2 * count }, (_, i) => (i < count ? (seed = (seed * 48271) % 2147483647) / 1073741823.5 - 1 : 0))
+
+    /** The levels in dB that the analog filter gives a frequency, which is `ratio` times its own. */
+    function computeLevels(ratio: number, resonance: number, keepBass: number): Record<(typeof outputs)[number], number> {
+      const feedback = 4 * resonance
+      // The magnitude of (1 + i * ratio)^4 + feedback.
+      const loop = Math.hypot(1 - 6 * ratio ** 2 + ratio ** 4 + feedback, 4 * ratio - 4 * ratio ** 3)
+      const db = (level: number) => 20 * Math.log10(level / loop)
+      const gain = 1 + keepBass * feedback
+      const stage = Math.hypot(1, ratio)
+      return {
+        low6: db(gain * stage ** 3),
+        low12: db(gain * stage ** 2),
+        low18: db(gain * stage),
+        low24: db(gain),
+        band12: db(gain * 4 * ratio ** 2),
+        high24: db(ratio ** 4),
+      }
+    }
+
+    test.each(places.flatMap((place) => [[0, 0], [0.5, 1], [0.8, 0.3]].map(([resonance, keepBass]) => ({ ...place, resonance: resonance!, keepBass: keepBass! }))))(
+      'has the levels of the analog filter with $hz Hz, a resonance of $resonance, $keepBass of the bass and a sample rate of $sampleRate Hz',
+      ({ hz, resonance, keepBass, sampleRate }) => {
+        // Long enough for a high resonance at a low frequency to fade.
+        const longImpulse = createImpulse(65536)
+        const warp = (frequency: number) => Math.tan((Math.PI * frequency) / sampleRate)
+        for (const output of outputs) {
+          const response = runLadder(hz, `resonance: ${resonance}, keepBass: ${keepBass}`, output, longImpulse, sampleRate)
+          for (const frequency of [hz / 2, hz, hz * 1.3]) {
+            const expected = computeLevels(warp(frequency) / warp(hz), resonance, keepBass)
+            expect(analyze(response, frequency, sampleRate).level).toBeCloseTo(expected[output], 3)
+          }
+        }
+      },
+    )
+
+    test('loses bass with resonance unless it is kept, and the highs never change', () => {
+      const getLevel = (options: string, output: string, hz: number) => analyze(runLadder(1000, options, output, createImpulse(65536)), hz, 48000).level
+      expect(getLevel('resonance: 0.75', 'low24', 10)).toBeCloseTo(20 * Math.log10(1 / 4), 1)
+      expect(getLevel('resonance: 0.75, keepBass: 1', 'low24', 10)).toBeCloseTo(0, 1)
+      for (const keepBass of [0, 1]) expect(getLevel(`resonance: 0.75, keepBass: ${keepBass}`, 'high24', 23000)).toBeCloseTo(0, 1)
+    })
+
+    const extremes = ['-100', '0', '20', '1000', '23520', '1e9', '20 + 23500 * abs(noise())', 'noise() > 0 ? 24000 : 0']
+    test.each(extremes)('stays bounded at the limits of the options with hz = %s', (hz) => {
+      for (const resonance of [-1, 0, 1, 5]) {
+        for (const drive of [-1, 0, 0.1, 1, 100]) {
+          for (const keepBass of [-1, 5]) {
+            const loudest = outputs.reduce((level, output) => `max(${level}, abs(y.${output}))`, '0')
+            const call = `filters.ladder(in[0], ${hz}, { resonance: ${resonance}, drive: ${drive}, keepBass: ${keepBass} })`
+            const response = run(`const filters = useLib('std_filters'); const y = ${call}; out[0] = ${loudest};`, noise)
+            const peak = findPeak(response.subarray(0, count))
+            // By far the loudest is a mixed output when hz jumps between its limits.
+            expect(peak).toBeLessThan(1000)
+            expect(findPeak(response.subarray(-1000))).toBeLessThanOrEqual(peak)
+          }
+        }
+      }
+    })
+
+    test.each([44100, 48000, 96000])('oscillates in tune and at a bounded level with a drive, at a sample rate of %d Hz', (sampleRate) => {
+      for (const drive of [0.5, 1, 4]) {
+        for (const hz of [220, 1000, 5000]) {
+          const y = runLadder(hz, `resonance: 1, drive: ${drive}`, 'low24', createImpulse(3 * sampleRate), sampleRate).subarray(2 * sampleRate)
+          const starts: number[] = []
+          for (let i = 1; i < y.length; i++) if (y[i - 1]! < 0 && y[i]! >= 0) starts.push(i - y[i]! / (y[i]! - y[i - 1]!))
+          const measured = (sampleRate * (starts.length - 1)) / (starts.at(-1)! - starts[0]!)
+          expect(Math.abs(1200 * Math.log2(measured / hz))).toBeLessThan(6)
+          expect(findPeak(y) * drive).toBeGreaterThan(0.05)
+          expect(findPeak(y) * drive).toBeLessThan(0.2)
+        }
+      }
+    })
+
+    test('limits the resonance to 0.995 and fades without a drive', () => {
+      const y = runLadder(1000, 'resonance: 1', 'low24', createImpulse(96000))
+      expect(y).toEqual(runLadder(1000, 'resonance: 0.995', 'low24', createImpulse(96000)))
+      expect(findPeak(y.subarray(-1000))).toBeLessThan(1e-4)
+    })
+
+    test('is linear with no resonance if the options are left out', () => {
+      const plain = run("const filters = useLib('std_filters'); out[0] = filters.ladder(in[0], 1000).low24;", noise)
+      expect(plain).toEqual(runLadder(1000, 'resonance: 0, drive: 0, keepBass: 0', 'low24', noise))
+      const half = run("const filters = useLib('std_filters'); out[0] = filters.ladder(in[0] / 2, 1000).low24 * 2;", noise)
+      expect(findPeak(half.map((value, i) => value - plain[i]!))).toBeLessThan(1e-12)
+    })
+
+    test('drive goes in smoothly from the linear filter, holds back the resonance and keeps silence silent', () => {
+      for (const output of outputs) {
+        const linear = runLadder(1000, 'resonance: 0.95', output, noise)
+        const soft = runLadder(1000, 'resonance: 0.95, drive: 0.0001', output, noise)
+        expect(findPeak(soft.map((value, i) => value - linear[i]!))).toBeLessThan(1e-5)
+      }
+      const peaks = [0, 1, 4].map((drive) => findPeak(runLadder(1000, `resonance: 0.95, drive: ${drive}`, 'low24', noise)))
+      expect(peaks[1]!).toBeLessThan(peaks[0]!)
+      expect(peaks[2]!).toBeLessThan(peaks[1]!)
+      expect(findPeak(runLadder(1000, 'resonance: 1, drive: 1', 'low24', new Float32Array(1000)))).toBe(0)
+    })
+
+    test('has the same cutoff in an oversample block', () => {
+      const play = (statement: string) => run(`const filters = useLib('std_filters'); let y = 0; ${statement} out[0] = y;`, impulse)
+      const call = 'y = filters.ladder(in[0], 1000, { resonance: 0.8, drive: 0.001 }).low24;'
+      for (const hz of [200, 1000, 2000]) {
+        expect(analyze(play(`oversample (4) { ${call} }`), hz, 48000).level).toBeCloseTo(analyze(play(call), hz, 48000).level, 0)
+      }
+    })
+  })
+
   describe('biquad', () => {
     const types = ['low', 'high', 'band', 'notch', 'allpass', 'bell', 'lowShelf', 'highShelf'] as const
 

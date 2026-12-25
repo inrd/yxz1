@@ -51,6 +51,81 @@ export fn lpf4(x, hz) => svf(svf(x, hz, FLAT1).low, hz, FLAT2).low;
 // Butterworth highpass, 24 dB per octave, at -3 dB at hz.
 export fn hpf4(x, hz) => svf(svf(x, hz, FLAT1).high, hz, FLAT2).high;
 
+// How much of its level a stage of the ladder passes on: all of it if it is quiet, and less the louder it is.
+fn computeShare(level, drive) {
+  const v = drive * level;
+  return v == 0 ? 1 : tanh(v) / v;
+}
+
+// The input of the ladder and the levels of its four stages, solved together with the feedback.
+// It is exact if the "shares", in the same order, are those of the levels that come out.
+fn solveLadder(x, g, feedback, states, shares) {
+  // Each level is "start + slope * input", where the input is not known until the last one is.
+  const addStage = fn(last, i) => {
+    start: (states[i] + g * shares[i] * last.start) / (1 + g * shares[i + 1]),
+    slope: g * shares[i] * last.slope / (1 + g * shares[i + 1]),
+  };
+  const a = addStage({ start: 0, slope: 1 }, 0);
+  const b = addStage(a, 1);
+  const c = addStage(b, 2);
+  const d = addStage(c, 3);
+  const input = (x - feedback * d.start) / (1 + feedback * d.slope);
+  return [
+    input,
+    a.start + a.slope * input,
+    b.start + b.slope * input,
+    c.start + c.slope * input,
+    d.start + d.slope * input,
+  ];
+}
+
+// Transistor ladder: four lowpasses in a row, with a feedback around them. All outputs are mixed from their levels.
+// Trapezoidal, so it stays stable however fast hz moves.
+// "resonance" and "keepBass" go from 0 to 1. "drive" saturates each stage, and 0 keeps it linear.
+export fn ladder(x, hz, { resonance = 0, drive = 0, keepBass = 0 }) {
+  const zbufs = createZbufs(4);
+  const states = [zbufs[0].read(), zbufs[1].read(), zbufs[2].read(), zbufs[3].read()];
+  // From 1 on it oscillates, which only a drive can hold back. So it stops just before, and a drive takes it
+  // up to 10% beyond. With less for a low drive, the oscillation never gets loud.
+  const push = drive > 0 ? 0.1 - 0.1 / (1 + drive * drive) : 0;
+  const amount = clamp(resonance, 0, 0.995) * (1 + push);
+  const feedback = 4 * amount;
+  // The saturation makes the oscillation flat, by about this much.
+  const tunedHz = hz * (1 + 0.22 * max(amount - 1, 0));
+  const w = hzToRadians(clamp(tunedHz, 0, samplerate * 0.49)) / 2;
+  const g = sin(w) / cos(w);
+  const gain = 1 + clamp(keepBass, 0, 1) * feedback;
+  const y = x * gain;
+
+  let share0 = 1;
+  let share1 = 1;
+  let share2 = 1;
+  let share3 = 1;
+  let share4 = 1;
+  if (drive > 0) {
+    // What each stage passes on depends on its level, which is not known yet. So it is solved once with the last
+    // levels, and again with those that come out, which keeps the oscillation in tune and equally loud.
+    const last = [y - feedback * states[3], states[0], states[1], states[2], states[3]];
+    const next = solveLadder(y, g, feedback, states, makeList(5, fn(i) => computeShare(last[i], drive)));
+    share0 = computeShare(next[0], drive);
+    share1 = computeShare(next[1], drive);
+    share2 = computeShare(next[2], drive);
+    share3 = computeShare(next[3], drive);
+    share4 = computeShare(next[4], drive);
+  }
+  const levels = solveLadder(y, g, feedback, states, [share0, share1, share2, share3, share4]);
+  for (let i = 0; i < 4; i++) zbufs[i].write(2 * levels[i + 1] - states[i]);
+
+  const low6 = levels[1];
+  const low12 = levels[2];
+  const low18 = levels[3];
+  const low24 = levels[4];
+  const band12 = 4 * (low12 - 2 * low18 + low24);
+  // The gain is for what the feedback takes away, which is nothing up here.
+  const high24 = (levels[0] - 4 * low6 + 6 * low12 - 4 * low18 + low24) / gain;
+  return { low6, low12, low18, low24, band12, high24 };
+}
+
 // Looking a type up here makes a misspelled one an error.
 const TYPES = { low: 0, high: 1, band: 2, notch: 3, allpass: 4, bell: 5, lowShelf: 6, highShelf: 7 };
 
