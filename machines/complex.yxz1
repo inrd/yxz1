@@ -1,0 +1,52 @@
+// Sounds all the time: a sine is folded, while a second oscillator moves its pitch, its level and how far it folds.
+// In a patch: const complex = useMachine('Complex'); out[0] = complex({ note: 45 }) * env;
+const { dcBlocker, svf } = useLib('std_filters');
+const { pulse, sine, triangle } = useLib('std_osc');
+const { wavefold } = useLib('std_shapers');
+
+// Without steps, so that a patch can bend it.
+const note = createParam(24, 96, 45);
+
+// The second oscillator, which is not heard itself. It follows the note, or stays at "modHz".
+const tuning = createParam({ choices: ['ratio', 'hz'] });
+// Whole numbers are in tune. A little beside one, the sound keeps moving.
+const ratio = createParam(0.25, 12, 2.005, { mid: 3 });
+const modHz = createParam(0.05, 5000, 3, { mid: 50 });
+const wave = createParam({ choices: ['sine', 'triangle', 'pulse'] });
+// Restarts the sine with each period of the second oscillator, whose pitch is then heard.
+const sync = createParam(0, 1, 0, { step: 1 });
+
+// How much it moves the pitch, as a part of the frequency, the level, and the fold, in dB.
+const pitchMod = createParam(0, 8, 0.5, { mid: 1 });
+const levelMod = createParam(0, 1, 0);
+const foldMod = createParam(0, 12, 4);
+
+// The folding in dB, which makes it brighter, and how uneven it is, which adds even harmonics.
+const fold = createParam(0, 24, 10);
+const bias = createParam(0, 1, 0.2);
+
+// Much bias makes peaks of up to about 2, so there is room for them.
+const level = createParam(0, 1, 0.3);
+
+// So that a knob does not crackle. The pitches do not need it.
+fn follow(value) => smooth(value, msToSamples(20));
+
+let y = 0;
+oversample (4) {
+  const hz = noteToHz(note);
+  const secondHz = tuning == 'ratio' ? hz * ratio : modHz;
+  // Starts again when the sync is turned on, so that it stays together with it. All waves go on all the
+  // time, so that they stay together too.
+  const options = { reset: sync };
+  const waves = { sine: sine(secondHz, options), triangle: triangle(secondHz, options), pulse: pulse(secondHz, options) };
+  // Rounds off the jumps of the pulse, whose aliasing would be loud once they are folded.
+  const second = svf(crossfade(waves, wave, msToSamples(20)), 10000, {}).low;
+
+  // Below 0, the sine runs backwards, so the pitch stays the same on average.
+  const first = sine(hz * (1 + pitchMod * second), { sync: sync ? secondHz : 0 });
+  const folded = wavefold(first, { drive: follow(fold) + follow(foldMod) * second, bias: follow(bias) });
+  // After the fold, because before it, this would be the same as moving the fold.
+  y = folded * (1 - follow(levelMod) * (0.5 - 0.5 * second));
+}
+// What moves in time with the sine can shift it to one side.
+out[0] = dcBlocker(y) * follow(level);

@@ -307,6 +307,106 @@ describe('the FM machine', () => {
   })
 })
 
+describe('the complex oscillator', () => {
+  const { code } = standardMachines.get('Complex')!
+  const { params, channels, play } = prepare(code)
+  const plain = { level: 1, pitchMod: 0, levelMod: 0, foldMod: 0, bias: 0 }
+  const playWith = (settings: Record<string, string | number>, seconds = 0.5, sampleRate = 48000) => play(applySettings(params, settings), seconds, { sampleRate })
+  /** Turns the sync on at a block, and gives what follows from there on. */
+  const syncAt = (block: number, settings: Record<string, string | number>) => {
+    const { patch } = compile(code, standardLibs)
+    const { bytes, ...rest } = patch!
+    const instance = new WasmPatch({ module: new WebAssembly.Module(bytes), ...rest }, 48000, blockSize, applySettings(params, settings), new Transport(48000))
+    const playBlocks = (count: number) => Float64Array.from(Array.from({ length: count }, () => [...instance.process([])[0]!]).flat())
+    playBlocks(block)
+    for (const [id, value] of applySettings(params, { ...settings, sync: 1 })) instance.setParam(id, value)
+    return playBlocks(200)
+  }
+
+  test('has no inputs and a single output, and sounds without anything to play it', () => {
+    expect(channels).toEqual({ inputs: 0, outputs: 1 })
+    expect(getLevel(playWith({}, 2).subarray(48000))).toBeGreaterThan(-20)
+  })
+
+  test('is a pure sine without folding and modulation, as long as it is quiet enough', () => {
+    const samples = playWith({ ...plain, fold: 0, note: 69 }).subarray(4800)
+    const [first, third] = [69, 69 + 12 * Math.log2(3)].map((note) => getNoteLevel(samples, note)) as [number, number]
+    // The curve is already a little round for a sine at full scale.
+    expect(third - first).toBeLessThan(-25)
+  })
+
+  test('gets brighter with the fold', () => {
+    const measure = (fold: number) => getNoteLevel(playWith({ ...plain, fold, note: 45 }).subarray(4800), 45 + 12 * Math.log2(9))
+    expect(measure(20) - measure(0)).toBeGreaterThan(40)
+  })
+
+  test.each(['sine', 'triangle', 'pulse'])('stays in tune when a %s moves it, also through 0', (wave) => {
+    for (const note of [45, 57]) {
+      for (const pitchMod of [0.5, 3]) {
+        expect(findNote(playWith({ note, wave, ratio: 1, pitchMod, foldMod: 6, levelMod: 1 }).subarray(4800)), `${note}, ${pitchMod}`).toBe(note)
+      }
+    }
+  })
+
+  test('each amount adds the frequencies of the second oscillator, at a ratio or in Hz', () => {
+    for (const tuning of [{ tuning: 'ratio', ratio: 1.5, modHz: 50 }, { tuning: 'hz', ratio: 5, modHz: 660 }]) {
+      const measure = (settings: Record<string, number>) => getNoteLevel(playWith({ ...plain, ...tuning, note: 69, fold: 6, ...settings }).subarray(4800), 69 + 12 * Math.log2(2.5))
+      expect(measure({})).toBeLessThan(-90)
+      for (const amount of [{ pitchMod: 1 }, { levelMod: 1 }, { foldMod: 6 }] as Array<Record<string, number>>) expect(measure(amount), JSON.stringify(amount)).toBeGreaterThan(-45)
+    }
+  })
+
+  test('has the pitch of the second oscillator with sync', () => {
+    expect(findNote(playWith({ ...plain, note: 52.3, tuning: 'hz', modHz: 220, sync: 1 }).subarray(4800))).toBe(57)
+  })
+
+  test('sounds the same whenever the sync is turned on', () => {
+    const settings = { note: 50.3, ratio: 1.41, wave: 'pulse', pitchMod: 1, foldMod: 6, levelMod: 0.5 }
+    // Without the start, where the filters still know what was before.
+    const [first, ...others] = [50, 87, 121].map((block) => syncAt(block, settings).subarray(19200))
+    for (const other of others) other.forEach((sample, i) => expect(Math.abs(sample - first![i]!)).toBeLessThan(1e-4))
+  })
+
+  test('has no constant offset, whatever moves in time with the sine', () => {
+    for (const settings of [{ levelMod: 1 }, { foldMod: 12 }, { pitchMod: 2 }]) {
+      // 110 periods of the note in a second.
+      const samples = playWith({ ...plain, ...settings, note: 45, ratio: 1 }, 3).subarray(-48000)
+      expect(Math.abs(samples.reduce((sum, sample) => sum + sample, 0) / samples.length)).toBeLessThan(1e-3)
+    }
+  })
+
+  test.each([22050, 48000, 192000])('stays within full scale at %d Hz with the default level, at the ends of its knobs', (sampleRate) => {
+    for (const note of [24, 96]) {
+      for (const wave of ['sine', 'pulse']) {
+        for (const sync of [0, 1]) {
+          for (const amounts of [{ pitchMod: 8, foldMod: 12, levelMod: 0 }, { pitchMod: 0, foldMod: 0, levelMod: 1 }]) {
+            const samples = playWith({ note, wave, sync, bias: 1, fold: 12, ...amounts }, 0.1, sampleRate)
+            expect(getPeak(samples)).toBeGreaterThan(0.1)
+            expect(getPeak(samples)).toBeLessThan(0.8)
+          }
+        }
+      }
+    }
+  })
+
+  test('has little aliasing where a pulse moves everything in a high note', () => {
+    // All of it repeats every 9600 samples, and what belongs to the sound is a multiple of the note.
+    const note = 69 + 12 * Math.log2(1765 / 440)
+    const samples = playWith({ note, wave: 'pulse', ratio: 3, pitchMod: 2, foldMod: 6, levelMod: 1, fold: 12 }, 0.6).subarray(-9600)
+    const power = (bin: number) => {
+      let re = 0
+      let im = 0
+      samples.forEach((sample, i) => {
+        re += sample * Math.cos((2 * Math.PI * bin * i) / 9600)
+        im += sample * Math.sin((2 * Math.PI * bin * i) / 9600)
+      })
+      return re * re + im * im
+    }
+    const sum = (isHarmonic: boolean) => Array.from({ length: 3999 }, (_, i) => i + 1).reduce((total, bin) => ((bin % 353 === 0) === isHarmonic ? total + power(bin) : total), 0)
+    expect(10 * Math.log10(sum(false) / sum(true))).toBeLessThan(-60)
+  })
+})
+
 /** How loud a note is within the samples, in dB. */
 function getNoteLevel(samples: Float64Array, note: number): number {
   const w = (2 * Math.PI * 440 * 2 ** ((note - 69) / 12)) / 48000

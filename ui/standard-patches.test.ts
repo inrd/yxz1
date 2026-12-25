@@ -22,7 +22,7 @@ describe.each(machines)('the standard machine $name', (machine) => {
   })
 })
 
-test('only those that play by themselves start with other values than the defaults in their code', () => {
+test('only those of the test source start with other values than the defaults in their code', () => {
   const changed = machines.filter(({ code, params }) => !Bun.deepEquals(carryOver(compileCode(code).patch!.params, new Map()), new Map(params)))
   expect(changed.map(({ name }) => name)).toEqual(['Arpeggio', 'Beat', 'Pad'])
 })

@@ -657,7 +657,7 @@ out[0] = fm(330, { ratio, depth: 4 * env }) * env * 0.3;
 - [`phase` and `reset`](#std_osc) work as in all oscillators, and count for both sines. If `ratio` is not a whole number, a jump of `phase` by 1 is heard, because the second sine is then elsewhere.
 - It has aliasing if high notes, a high `ratio` and much `depth` or `feedback` come together. This can be a sound of its own. To avoid it, lower the `depth` for high notes.
 - The same without `feedback` is `sine(hz, { phase: depth / (2 * pi) * sine(hz * ratio) })`.
-- For an instrument with an envelope and knobs, there is the machine [`FM`](app.md#machines).
+- For an instrument with an envelope and knobs, there is the machine [`FM`](app.md#machines), and for a drone that is also folded, `Complex`.
 
 ## `std_random`
 
@@ -1385,6 +1385,7 @@ out[0] = y * 0.3;
 - The constant offset that comes from the bias is removed, as by a [`dcBlocker`](#dcblocker). One that the input has already is not.
 - Without a bias, the result stays from -1 to 1. With one, the peaks of a steady tone get to about 1.4, and those of a sudden start to almost 2.
 - Folding makes many overtones, so it needs the [`oversample`](reference.md#oversample) block more than the other shapes, above all the triangle, for which 8 steps are clearly better than 4. With the sine, 4 are enough for most sounds.
+- For a sine that a second one modulates before it is folded, there is the machine [`Complex`](app.md#machines).
 
 ### `bitcrush`
 

@@ -592,7 +592,7 @@ out[0] = play * hz * steps * levels.read(0) * routes.mix({ a: 1 }).b * beat() + 
   const allOfEcho = ['feedback: 0 to 0.9', 'mix: 0 to 1']
 
   test('is suggested by its name in the quotes', () => {
-    const all = ['Arpeggio: standard machine', 'Beat: standard machine', 'FM: standard machine', 'Pad: standard machine', 'Drum: machine', 'Dub Echo: machine', 'Broken: machine']
+    const all = ['Arpeggio: standard machine', 'Beat: standard machine', 'Complex: standard machine', 'FM: standard machine', 'Pad: standard machine', 'Drum: machine', 'Dub Echo: machine', 'Broken: machine']
     expect(list("const a = useMachine('|');")).toEqual(all)
     expect(list("const a = useMachine('Dub E|")).toEqual(all)
     // One of the user can have the name of a standard one.
