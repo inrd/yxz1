@@ -76,6 +76,31 @@ out[0] = snare(stepTrig(beats) * isBackbeat, { hz, decay: msToSamples(decayMs), 
 - The noise is different in each hit, so the peaks are too: most are between 0.9 and 1. With a `decay` below 100 ms, they can be lower.
 - `hz` with the fall is limited to a sixth of the [sample rate](reference.md#samplerate).
 
+### `hat`
+
+<!-- search: hi-hat, hihat, HH, CH, OH, 808, 909, open hat, closed hat, cymbal, metal, tick, sizzle -->
+
+`hat(trig, { decay, tone })`
+
+A hi-hat: six pulses and noise through a highpass.
+
+```c
+// A hat on every quarter of a beat, with a knob for each option. The third of each four is open.
+const { hat } = useLib('std_drums');
+const { stepTrig } = useLib('std_seq');
+const closedMs = createParam(10, 200, 50, { mid: 50 });
+const openMs = createParam(100, 2000, 400, { mid: 400 });
+const tone = createParam(0, 1, 0.5);
+const isOpen = wrap(floor(beats * 4), 0, 4) == 2;
+const decay = isOpen ? msToSamples(openMs) : msToSamples(closedMs);
+out[0] = hat(stepTrig(beats * 4), { decay, tone }) * 0.4;
+```
+
+- `decay` is 50 ms if it is left out, which is a closed hat. With 200 ms or more, it is an open one. Because each hit has a decay of its own, a single call plays both, and a closed hit cuts off an open one.
+- `tone` is the cutoff of the highpass, from 0 to 1, and is limited to this range. It goes from 3500 Hz, which is darker and fuller, to 10500 Hz, which is thin and bright. In the middle, it is about 6060 Hz. The level stays about the same. If it is left out, it is 0.5.
+- The pulses have fixed pitches from 205 to 800 Hz, whose overtones never line up, so they sound like metal and not like a note.
+- The pulses go on from hit to hit and the noise is different in each, so the peaks are too: most are between 0.85 and 0.95. With a `decay` below 50 ms, they can be lower.
+
 ## `std_env`
 
 <!-- search: standard library, envelope, modulation -->

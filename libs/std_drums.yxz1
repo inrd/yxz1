@@ -1,5 +1,6 @@
 const { gateTrig, hold } = useLib('std_seq');
-const { lpf1, svf } = useLib('std_filters');
+const { hpf4, lpf1, svf } = useLib('std_filters');
+const { pulse } = useLib('std_osc');
 
 // All drums take a trigger, whose height is the level of the hit, and keep the options that they get with it.
 
@@ -72,6 +73,33 @@ export fn snare(trig, { hz = 180, decay = msToSamples(250), snap = 0.5 }) {
     const angle = clamp(hold(snap, isStart), 0, 1) * pi / 2;
     // Fuller while it is loud. This never goes beyond 1, whatever the noise is.
     y = tanh((1.4 + 0.6 * env) * (cos(angle) * body + sin(angle) * wires)) * env * level;
+  }
+  return fadeLast(y, isStart, time);
+}
+
+// The pitches of the pulses in a hat. Their overtones never line up, so together they sound like metal.
+const METAL = [205.3, 304.4, 369.6, 522.7, 540, 800];
+
+// A hi-hat: six pulses and noise, of which only the highs are left. A long decay makes it an open one.
+// "tone" goes from 0, darker, to 1, brighter.
+export fn hat(trig, { decay = msToSamples(50), tone = 0.5 }) {
+  const { isStart, time, level } = lastHit(trig);
+  const env = fall(time, hold(decay, isStart));
+  let y = 0;
+  // Takes no time once it has faded out, by 100 dB.
+  if (level * env > 0.00001) {
+    // The pulses go on from hit to hit. They start apart, so that the first hit is no louder than the others.
+    let metal = 0;
+    for (let i = 0; i < METAL.length; i++) metal += pulse(METAL[i], { phase: i / METAL.length });
+    // The gain keeps the level of the noise in the band the same at any sample rate.
+    const mix = metal + 0.9 * noise() * sqrt(samplerate / 48000);
+    const cutoff = 3500 * pow(3, clamp(hold(tone, isStart), 0, 1));
+    // Only faded after the filters, as in the snare. The higher the cutoff, the less is left to pass on.
+    const highs = lpf1(hpf4(mix, cutoff), 14000) * sqrt(cutoff / 6000);
+    // Starts at 0, so that a hit does not jump.
+    const sizzle = highs * (1 - exp(-time / msToSamples(0.2)));
+    // Denser while it is loud. This never goes beyond 1, whatever the noise is.
+    y = tanh((1.5 + 1.5 * env) * sizzle) * env * level;
   }
   return fadeLast(y, isStart, time);
 }

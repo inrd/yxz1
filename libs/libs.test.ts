@@ -190,6 +190,99 @@ describe('drums', () => {
       }
     })
   })
+
+  describe('hat', () => {
+    test.each([44100, 48000, 96000])('gets close to 1 and not beyond at a sample rate of %d Hz', (sampleRate) => {
+      // Each hit is different.
+      const trigs = Object.fromEntries(Array.from({ length: 8 }, (_, i) => [10 + i * sampleRate / 4, 1]))
+      for (const options of ['', 'tone: 0', 'tone: 1', 'decay: msToSamples(30)', 'decay: msToSamples(200)']) {
+        const sound = hit(`hat(in[0], { ${options} })`, trigs, 2 * sampleRate, sampleRate)
+        for (let i = 0; i < 8; i++) {
+          const peak = findPeak(sound.subarray(i * sampleRate / 4, (i + 1) * sampleRate / 4))
+          expect(peak).toBeGreaterThan(0.75)
+          expect(peak).toBeLessThanOrEqual(1)
+        }
+      }
+    })
+
+    test('is silent before the first trigger and after the end', () => {
+      const sound = hit('hat(in[0])', { 100: 1 }, 9600)
+      expect(sound.subarray(0, 101).every((value) => value === 0)).toBe(true)
+      expect(sound.subarray(4800).every((value) => value === 0)).toBe(true)
+    })
+
+    test('falls by 60 dB in the decay', () => {
+      for (const tone of [0, 0.5, 1]) {
+        for (const decay of [4800, 24000]) {
+          const sound = hit(`hat(in[0], { decay: ${decay}, tone: ${tone} })`, { 0: 1 })
+          const level = toDb(findPeak(sound.subarray(decay - 240, decay + 240)))
+          expect(Math.abs(level + 60)).toBeLessThan(3.5)
+        }
+      }
+    })
+
+    test('a higher tone is brighter', () => {
+      // How much it changes from one sample to the next, in relation to its level.
+      const [dark, middle, bright] = [0, 0.5, 1].map((tone) => {
+        const sound = hit(`hat(in[0], { decay: 48000, tone: ${tone} })`, { 0: 1 }, 24000)
+        let steps = 0
+        let power = 0
+        for (let i = 1; i < sound.length; i++) {
+          steps += (sound[i]! - sound[i - 1]!) ** 2
+          power += sound[i]! ** 2
+        }
+        return Math.sqrt(steps / power)
+      })
+      expect(middle!).toBeGreaterThan(1.1 * dark!)
+      expect(bright!).toBeGreaterThan(1.1 * middle!)
+    })
+
+    test('a closed hit ends the sound of an open one', () => {
+      const call = 'hat(in[0], { decay: in[0] > 0.9 ? 19200 : 2400 })'
+      const open = hit(call, { 0: 1 }, 19200)
+      const both = hit(call, { 0: 1, 6000: 0.8 }, 19200)
+      expect([...both.subarray(0, 6000)]).toEqual([...open.subarray(0, 6000)])
+      expect(findPeak(open.subarray(10800))).toBeGreaterThan(0.01)
+      expect(findPeak(both.subarray(10800))).toBeLessThan(1e-9)
+    })
+
+    test('the height of the trigger is the level, limited to 1', () => {
+      const [full, half, over] = [1, 0.5, 3].map((height) => hit('hat(in[0])', { 0: height }, 9600))
+      expect(findPeak(half!) / findPeak(full!)).toBeCloseTo(0.5, 9)
+      expect([...over!]).toEqual([...full!])
+    })
+
+    test('a soft hit has no rest of a loud one before it', () => {
+      const sound = hit('hat(in[0])', { 0: 1, 6000: 0.01 }, 12000)
+      expect(findPeak(sound.subarray(6000))).toBeGreaterThan(0.005)
+      expect(findPeak(sound.subarray(6000))).toBeLessThanOrEqual(0.01)
+    })
+
+    test('keeps the options that a hit starts with', () => {
+      const moving = 'hat(in[0], { decay: in[0] ? 9000 : 99, tone: in[0] ? 0.3 : 1 })'
+      expect([...hit(moving, { 0: 1 }, 24000)]).toEqual([...hit('hat(in[0], { decay: 9000, tone: 0.3 })', { 0: 1 }, 24000)])
+    })
+
+    test('a trigger during the sound neither jumps nor goes beyond 1', () => {
+      for (const tone of [0, 0.5, 1]) {
+        for (let place = 50; place < 6000; place += 197) {
+          const sound = hit(`hat(in[0], { decay: 9600, tone: ${tone} })`, { 0: 1, [place]: 1 }, 8000)
+          expect(findPeak(sound)).toBeLessThanOrEqual(1)
+          // On the trigger, it still has the level of the last sample.
+          expect(Math.abs(sound[place]! - sound[place - 1]!)).toBeLessThan(1e-9)
+          // The new hit sets in within a few samples and not at once.
+          expect(Math.abs(sound[place + 1]! - sound[place]!)).toBeLessThan(0.5)
+        }
+      }
+    })
+
+    test('stays finite with extreme options', () => {
+      for (const options of ['decay: 0', 'decay: -5', 'decay: 1e12', 'tone: 9', 'tone: -9']) {
+        const sound = hit(`hat(in[0], { ${options} })`, { 0: 1, 1000: 1 }, 4800)
+        expect(sound.every((value) => Math.abs(value) <= 1)).toBe(true)
+      }
+    })
+  })
 })
 
 describe('env', () => {
