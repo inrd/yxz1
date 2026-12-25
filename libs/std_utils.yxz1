@@ -1,0 +1,46 @@
+// A stereo signal is a list, [left, right].
+
+// The same signal on both sides.
+export fn toStereo(x) => [x, x];
+
+// The average of both sides.
+export fn toMono(signal) => (signal[0] + signal[1]) * 0.5;
+
+// Places a mono signal between left at -1 and right at 1, with the same power everywhere.
+// Two sines, because each is exactly 0 where its side is silent, which a cosine is not.
+export fn panMono(x, position) {
+  const p = clamp(position, -1, 1);
+  return [x * sin(pi / 4 * (1 - p)), x * sin(pi / 4 * (1 + p))];
+}
+
+// Turns down the left side for a position up to 1, or the right one for a position down to -1.
+export fn balanceStereo(signal, position) => [
+  signal[0] * clamp(1 - position, 0, 1),
+  signal[1] * clamp(1 + position, 0, 1),
+];
+
+// What both sides have in common, and what is different, as [mid, side].
+export fn toMidSide(signal) => [(signal[0] + signal[1]) * 0.5, (signal[0] - signal[1]) * 0.5];
+
+// Back to [left, right].
+export fn fromMidSide(midSide) => [midSide[0] + midSide[1], midSide[0] - midSide[1]];
+
+// Multiplies the side by the width: 0 is mono, 1 leaves the signal as it is, and more is wider.
+// The same as with toMidSide and fromMidSide, but exact at 0 and 1.
+export fn widenStereo(signal, width) {
+  const mid = toMono(signal);
+  const w = max(width, 0);
+  return [lerp(mid, signal[0], w), lerp(mid, signal[1], w)];
+}
+
+// Fades in a straight line from the dry signal at 0 to the wet one at 1.
+export fn mixStereo(dry, wet, amount) {
+  const t = clamp(amount, 0, 1);
+  return [lerp(dry[0], wet[0], t), lerp(dry[1], wet[1], t)];
+}
+
+// Multiplies both sides by a factor.
+export fn gainStereo(signal, gain) => [signal[0] * gain, signal[1] * gain];
+
+// The sum of two stereo signals.
+export fn addStereo(a, b) => [a[0] + b[0], a[1] + b[1]];

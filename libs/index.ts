@@ -8,6 +8,7 @@ import random from './std_random.yxz1?raw'
 import scales from './std_scales.yxz1?raw'
 import seq from './std_seq.yxz1?raw'
 import tables from './std_tables.yxz1?raw'
+import utils from './std_utils.yxz1?raw'
 
 /**
  * The standard libs, by name. Every patch can use them, and always gets their current version, so
@@ -23,4 +24,5 @@ export const standardLibs: Libs = new Map([
   ['std_scales', scales],
   ['std_seq', seq],
   ['std_tables', tables],
+  ['std_utils', utils],
 ])

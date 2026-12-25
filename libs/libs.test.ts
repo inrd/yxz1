@@ -1835,3 +1835,103 @@ describe('tables', () => {
     expect(diagnostics.map(({ message }) => message).join()).toContain('is a param table, which only its sliders can change')
   })
 })
+
+describe('utils', () => {
+  /** What a call gives for l and r, which are the inputs, and x, which is the third one. */
+  const play = (call: string, l = 0, r = 0, x = 0) => {
+    const source = `const utils = useLib('std_utils'); const l = in[0]; const r = in[1]; const x = in[2]; const result = ${call}; out[0] = result[0] + 0 * (l + r + x); out[1] = result[1];`
+    const { patch, diagnostics } = compile(source, standardLibs)
+    expect(describeDiagnostics(source, diagnostics)).toEqual([])
+    const { bytes, ...rest } = patch!
+    const instance = new WasmPatch({ module: new WebAssembly.Module(bytes), ...rest }, 48000, 1)
+    return instance.process([l, r, x].map((value) => new Float32Array([value]))).map((output) => output[0]!)
+  }
+  // As the inputs are 32-bit floats, these are what the patch gets.
+  const [l, r] = [Math.fround(0.3), Math.fround(-0.7)]
+  const positions = Array.from({ length: 41 }, (_, i) => Math.fround(i / 20 - 1))
+
+  test('toStereo and toMono', () => {
+    expect(play('utils.toStereo(l)', l)).toEqual([l, l])
+    expect(play('[utils.toMono([l, r]), utils.toMono(utils.toStereo(l))]', l, r)).toEqual([(l + r) * 0.5, l])
+    expect(play('utils.toStereo(utils.toMono([l, r]))', 1, -1)).toEqual([0, 0])
+  })
+
+  test('panMono is exactly on one side at the ends, and equally loud on both in the middle', () => {
+    expect(play('utils.panMono(l, x)', l, 0, -1)).toEqual([l, 0])
+    expect(play('utils.panMono(l, x)', l, 0, 1)).toEqual([0, l])
+    const [left, right] = play('utils.panMono(l, x)', 1, 0, 0)
+    expect(left).toBe(right!)
+    expect(left).toBeCloseTo(Math.SQRT1_2, 14)
+  })
+
+  test('panMono has the same power everywhere, and moves to the right', () => {
+    const values = positions.map((x) => play('utils.panMono(l, x)', 1, 0, x))
+    for (const [left, right] of values) expect(left! ** 2 + right! ** 2).toBeCloseTo(1, 14)
+    values.slice(1).forEach(([left, right], i) => {
+      expect(left).toBeLessThan(values[i]![0]!)
+      expect(right).toBeGreaterThan(values[i]![1]!)
+    })
+  })
+
+  test('balanceStereo only turns down the opposite side, in a straight line', () => {
+    for (const x of positions) expect(play('utils.balanceStereo([l, r], x)', l, r, x)).toEqual([l * Math.min(1 - x, 1), r * Math.min(1 + x, 1)])
+    expect(play('utils.balanceStereo([l, r], x)', l, r, 0)).toEqual([l, r])
+    expect(play('utils.balanceStereo([l, r], x)', 0.5, 0.25, 1)).toEqual([0, 0.25])
+    expect(play('utils.balanceStereo([l, r], x)', 0.5, 0.25, -1)).toEqual([0.5, 0])
+  })
+
+  test('toMidSide gives the average and half the difference, and fromMidSide takes them back', () => {
+    expect(play('utils.toMidSide([l, r])', 0.75, 0.25)).toEqual([0.5, 0.25])
+    expect(play('utils.fromMidSide([l, r])', 0.5, 0.25)).toEqual([0.75, 0.25])
+    expect(play('utils.toMidSide([l, r])', l, l)).toEqual([l, 0])
+    for (const [a, b] of [[l, r], [1, -1], [0, 0.1], [1e-3, 0.9]].map((pair) => pair.map(Math.fround))) {
+      const back = play('utils.fromMidSide(utils.toMidSide([l, r]))', a, b)
+      expect(back[0]).toBeCloseTo(a!, 14)
+      expect(back[1]).toBeCloseTo(b!, 14)
+    }
+  })
+
+  test('widenStereo is mono at 0, leaves the signal as it is at 1, and multiplies the side', () => {
+    const mid = (l + r) * 0.5
+    expect(play('utils.widenStereo([l, r], x)', l, r, 0)).toEqual([mid, mid])
+    expect(play('utils.widenStereo([l, r], x)', l, r, 1)).toEqual([l, r])
+    for (const x of [0.25, 0.5, 2, 3]) {
+      const wide = play('utils.widenStereo([l, r], x)', l, r, x)
+      const expected = play('utils.fromMidSide([utils.toMono([l, r]), utils.toMidSide([l, r])[1] * x])', l, r, x)
+      wide.forEach((value, i) => expect(value).toBeCloseTo(expected[i]!, 14))
+    }
+  })
+
+  test('mixStereo fades in a straight line, and is exact at both ends', () => {
+    const mix = (x: number) => play('utils.mixStereo([l, r], [0.1, 0.9], x)', l, r, x)
+    expect(mix(0)).toEqual([l, r])
+    expect(mix(1)).toEqual([0.1, 0.9])
+    expect(play('utils.mixStereo([l, r], [1, 0], x)', 0, 1, 0.5)).toEqual([0.5, 0.5])
+    expect(play('utils.mixStereo([l, r], [1, 0], x)', 0, 1, 0.25)).toEqual([0.25, 0.75])
+    // The same signal on both sides of the mix keeps its level.
+    for (const x of [0.1, 0.5, 0.7]) expect(play('utils.mixStereo([l, l], [l, l], x)', l, 0, x)[0]).toBeCloseTo(l, 14)
+  })
+
+  test('gainStereo and addStereo', () => {
+    expect(play('utils.gainStereo([l, r], x)', l, r, -3)).toEqual([l * -3, r * -3])
+    expect(play('utils.gainStereo([l, r], x)', l, r, 1)).toEqual([l, r])
+    expect(play('utils.addStereo([l, r], [2, 4])', 0.5, 0.25)).toEqual([2.5, 4.25])
+  })
+
+  test.each([
+    ['panMono(l, x)', -1, 1],
+    ['balanceStereo([l, r], x)', -1, 1],
+    ['mixStereo([l, r], [0.1, 0.9], x)', 0, 1],
+    ['widenStereo([l, r], x)', 0, Infinity],
+  ])('%s limits x', (call, low, high) => {
+    expect(play(`utils.${call}`, l, r, low - 0.5)).toEqual(play(`utils.${call}`, l, r, low))
+    if (high < Infinity) expect(play(`utils.${call}`, l, r, high + 0.5)).toEqual(play(`utils.${call}`, l, r, high))
+  })
+
+  test('report a number in the place of a stereo signal where it is', () => {
+    const source = "const { toMono } = useLib('std_utils'); out[0] = toMono(in[0]);"
+    const { patch, diagnostics } = compile(source, standardLibs)
+    expect(patch).toBeNull()
+    expect(describeDiagnostics(source, diagnostics)).toEqual([expect.stringContaining('[toMono(in[0])] This call does not fit "toMono"')])
+  })
+})

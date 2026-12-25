@@ -1313,3 +1313,221 @@ out[0] = sine(noteToHz(notes.read(floor(beats * 4)))) * 0.2;
 - In between, it copies an item whenever that changes in `source`. So a slider that is moved is heard at once, and the other steps keep what was written to them.
 - `source` can be any table. If it is shorter, its items [repeat](language.md#positions), and if it is longer, the rest is left out.
 - It compares all items on every sample, so call it outside of an `if`.
+
+## `std_utils`
+
+<!-- search: standard library, utilities, helpers, stereo, left, right, channels -->
+
+Small helpers for stereo signals. Such a signal is a [list](language.md#lists) with both sides, `[left, right]`. The input is `[in[0], in[1]]`, and a result goes to the outputs one side at a time, as in `out[0] = signal[0]` and `out[1] = signal[1]`.
+
+- What gives a stereo signal fits into what takes one, so the calls can be nested: `gainStereo(widenStereo(signal, 1.5), 0.5)`.
+- They have no memory and smooth nothing, so an LFO or any other signal can move a position or an amount at full speed. For a knob, use [`smooth`](reference.md#smooth), as in the examples, so that it does not crackle.
+
+### `toStereo`
+
+<!-- search: mono to stereo, both sides, duplicate, split, dual mono, convert -->
+
+`toStereo(x)`
+
+The same signal on both sides.
+
+```c
+// A tone in the middle, with noise around it that is different on each side.
+const { toStereo, addStereo } = useLib('std_utils');
+const { sine } = useLib('std_osc');
+const { pink } = useLib('std_noise');
+const tone = toStereo(sine(220) * 0.2);
+const result = addStereo(tone, [pink() * 0.1, pink() * 0.1]);
+out[0] = result[0];
+out[1] = result[1];
+```
+
+- `toStereo(x)` is `[x, x]`. Each side is as loud as `x`. In the middle of [`panMono`](#panmono), it is 3 dB lower.
+
+### `toMono`
+
+<!-- search: stereo to mono, sum, average, downmix, collapse, convert, mono compatibility -->
+
+`toMono(signal)`
+
+The average of both sides.
+
+```c
+// A filter for the middle of the input only needs one channel.
+const { toMono } = useLib('std_utils');
+const { lpf1 } = useLib('std_filters');
+out[0] = lpf1(toMono([in[0], in[1]]), 800);
+```
+
+- It never gets louder than the louder side. A signal that is the same on both sides keeps its level.
+- What is opposite on both sides cancels out. For listening, this shows what is lost on a mono speaker.
+
+### `panMono`
+
+<!-- search: pan, panner, panorama, position, place, left, right, equal power, constant power, auto-pan -->
+
+`panMono(x, position)`
+
+Places a mono signal between left and right.
+
+```c
+// A tone that wanders from side to side.
+const { panMono } = useLib('std_utils');
+const { sine } = useLib('std_osc');
+const result = panMono(sine(330) * 0.2, sine(0.2));
+out[0] = result[0];
+out[1] = result[1];
+```
+
+- `position` goes from -1, only left, over 0, the middle, to 1, only right. Beyond that, it stays at the end.
+- The power of both sides together is always the same, so a sound seems equally loud everywhere. In the middle, each side is at -3 dB, and at the ends, one has the full level and the other is silent.
+- For a signal that is already stereo, there is [`balanceStereo`](#balancestereo).
+
+### `balanceStereo`
+
+<!-- search: balance, pan, left, right, position, level -->
+
+`balanceStereo(signal, position)`
+
+Turns down one side of a stereo signal.
+
+```c
+const { balanceStereo } = useLib('std_utils');
+const position = createParam(-1, 1, 0);
+const result = balanceStereo([in[0], in[1]], smooth(position, msToSamples(20)));
+out[0] = result[0];
+out[1] = result[1];
+```
+
+- `position` goes from -1, only left, to 1, only right, and stays at the end beyond that. At 0, the signal is as it was.
+- It turns down the opposite side in a straight line, and never makes the other one louder. At 0.5, the left side is at half its level.
+- What is only on the side that is turned down gets lost, and does not move to the other one.
+
+### `toMidSide`
+
+<!-- search: mid/side, M/S, MS, middle, center, encode, sum and difference -->
+
+`toMidSide(signal)`
+
+Splits a stereo signal into mid and side.
+
+```c
+// Takes the bass out of the side, so that it is mono.
+const { toMidSide, fromMidSide } = useLib('std_utils');
+const { hpf1 } = useLib('std_filters');
+const midSide = toMidSide([in[0], in[1]]);
+const result = fromMidSide([midSide[0], hpf1(midSide[1], 200)]);
+out[0] = result[0];
+out[1] = result[1];
+```
+
+- The result is the list `[mid, side]`. The mid is what both sides share, the average of left and right. The side is what is different, half of left minus right. For a signal that is the same on both sides, the side is 0.
+- [`fromMidSide`](#frommidside) gives the stereo signal back. To only change the level of the side, [`widenStereo`](#widenstereo) does it in one call.
+
+### `fromMidSide`
+
+<!-- search: mid/side, M/S, MS, middle, center, decode, sum and difference -->
+
+`fromMidSide(midSide)`
+
+Turns mid and side back into left and right.
+
+```c
+// A tone in the middle, and noise that is only on the side: it is gone in mono.
+const { fromMidSide } = useLib('std_utils');
+const { sine } = useLib('std_osc');
+const { pink } = useLib('std_noise');
+const result = fromMidSide([sine(220) * 0.2, pink() * 0.2]);
+out[0] = result[0];
+out[1] = result[1];
+```
+
+- It takes the list `[mid, side]` from [`toMidSide`](#tomidside). Left is `mid + side`, and right is `mid - side`.
+- There and back gives the same signal again, apart from rounding errors that are far too small to hear.
+
+### `widenStereo`
+
+<!-- search: width, stereo width, wide, narrow, image, spread, widener, mono, mid/side -->
+
+`widenStereo(signal, width)`
+
+Makes a stereo signal narrower or wider.
+
+```c
+// Two noises that go from mono to wide and back.
+const { widenStereo } = useLib('std_utils');
+const { pink } = useLib('std_noise');
+const { sine } = useLib('std_osc');
+const result = widenStereo([pink() * 0.3, pink() * 0.3], 1 + sine(0.2));
+out[0] = result[0];
+out[1] = result[1];
+```
+
+- With a `width` of 0, the result is mono, with the [average](#tomono) on both sides. 1 leaves the signal as it is, and 2 doubles the difference between the sides. A negative width counts as 0.
+- There is no upper limit. A larger width gets louder, so leave some room.
+- A signal that is the same on both sides stays as it is at any width, because there is no difference to change.
+
+### `mixStereo`
+
+<!-- search: dry/wet, dry, wet, mix, blend, crossfade, fade, amount, effect -->
+
+`mixStereo(dry, wet, amount)`
+
+Fades between a dry and a wet stereo signal.
+
+```c
+// The input and a distorted version of it.
+const { mixStereo } = useLib('std_utils');
+const amount = createParam(0, 1, 0.5);
+const dry = [in[0], in[1]];
+const wet = [tanh(in[0] * 6) * 0.4, tanh(in[1] * 6) * 0.4];
+const result = mixStereo(dry, wet, smooth(amount, msToSamples(20)));
+out[0] = result[0];
+out[1] = result[1];
+```
+
+- An `amount` of 0 gives exactly `dry`, and 1 exactly `wet`. Beyond that, it stays at the end.
+- The fade is a straight line, and the two levels always add up to 1. So similar signals keep their level, while that of very different ones dips a little in the middle, as with [`crossfade`](reference.md#crossfade).
+- To add an effect without turning down the dry signal, use [`addStereo`](#addstereo).
+
+### `gainStereo`
+
+<!-- search: gain, volume, level, multiply, scale, amplify, attenuate, dB, trim -->
+
+`gainStereo(signal, gain)`
+
+Multiplies both sides by the same factor.
+
+```c
+// A volume knob in dB.
+const { gainStereo } = useLib('std_utils');
+const level = createParam(-60, 0, -12);
+const result = gainStereo([in[0], in[1]], smooth(dbToGain(level), msToSamples(20)));
+out[0] = result[0];
+out[1] = result[1];
+```
+
+- `gain` is a factor, not a level in dB, for which there is [`dbToGain`](reference.md#dbtogain). 1 leaves the signal as it is, and 0 is silence.
+- It has no limits. A negative factor also turns the signal upside down.
+
+### `addStereo`
+
+<!-- search: sum, add, mix, combine, merge, layer, bus -->
+
+`addStereo(a, b)`
+
+The sum of two stereo signals.
+
+```c
+// Two tones in different places.
+const { addStereo, panMono } = useLib('std_utils');
+const { sine } = useLib('std_osc');
+const low = panMono(sine(220) * 0.2, -0.6);
+const high = panMono(sine(330) * 0.2, 0.6);
+const result = addStereo(low, high);
+out[0] = result[0];
+out[1] = result[1];
+```
+
+- The levels add up, so turn the signals down if there are many.
+- For more than two, add the result again: `addStereo(a, addStereo(b, c))`.
