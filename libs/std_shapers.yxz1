@@ -28,6 +28,24 @@ export fn saturate(x, { drive = 0, bias = 0 }) {
   return shiftCurve(tanh(y + shift), tanh(y - shift), tanh(shift));
 }
 
+// A triangle wave as a curve: x itself from -1 to 1, with a corner at every odd number.
+fn foldTriangle(x) => 1 - 4 * abs(fract((x + 1) / 4) - 0.5);
+
+// Looking a type up here makes a misspelled one an error.
+const FOLDS = { sine: 0, triangle: 1 };
+
+// Folds back what gets too loud, again and again with more drive. "bias" from 0 to 1 moves the signal
+// by up to a quarter of a period of the curve, where only even harmonics are left.
+export fn wavefold(x, { drive = 0, bias = 0, type = 'sine' }) {
+  const y = applyDrive(x, drive);
+  const amount = clamp(bias, 0, 1);
+  if (FOLDS[type] == FOLDS.triangle) {
+    return shiftCurve(foldTriangle(y + amount), foldTriangle(y - amount), amount);
+  }
+  const shift = amount * pi / 2;
+  return shiftCurve(sin(y + shift), sin(y - shift), sin(shift));
+}
+
 // Rounds to the steps of a number of bits, and holds each sample until the next one is due at "hz".
 // Without one of them, only the other does something.
 export fn bitcrush(x, { bits = 24, hz = samplerate }) {

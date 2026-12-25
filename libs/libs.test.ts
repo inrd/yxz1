@@ -1914,11 +1914,107 @@ describe('shapers', () => {
     expect(play('shapers.bitcrush(in[0], { bits: 3, hz: 9000 })', input)).toEqual(play('shapers.bitcrush(shapers.bitcrush(in[0], { hz: 9000 }), { bits: 3 })', input))
   })
 
+  /** The curves of wavefold. */
+  const folds = {
+    sine: Math.sin,
+    triangle: (x: number) => {
+      const place = (((x + 1) % 4) + 4) % 4
+      return place < 2 ? place - 1 : 3 - place
+    },
+  }
+  const foldNames = ['sine', 'triangle'] as const
+
+  test('wavefold is a sine if it has no type, or a triangle with corners at -1 and 1', () => {
+    const input = sine(100, 3, 480)
+    expect(play('shapers.wavefold(in[0])', input)).toEqual(run('out[0] = sin(in[0]);', input))
+    expect(play("shapers.wavefold(in[0], { type: 'sine', drive: 9 })", input)).toEqual(run('out[0] = sin(in[0] * dbToGain(9));', input))
+    expect(shape("shapers.wavefold(in[0], { type: 'triangle' })", 0, 0.5, 1, 1.5, 2, 3, 5, -0.5, -1, -1.5, -3)).toEqual([0, 0.5, 1, 0.5, 0, -1, 1, -0.5, -1, -0.5, 1])
+    play("shapers.wavefold(in[0], { type: 'triangle', drive: 20 })", input).forEach((y, i) => expect(y).toBeCloseTo(folds.triangle(input[i]! * 10), 12))
+  })
+
+  test.each(foldNames)('wavefold with a %s stays from -1 to 1 without a bias, at any drive', (type) => {
+    for (const drive of [0, 12, 40, 100, 100000]) {
+      expect(getPeak(play(`shapers.wavefold(in[0], { type: '${type}', drive: ${drive} })`, sine(441)))).toBeLessThanOrEqual(1)
+    }
+    expect(shape(`shapers.wavefold(in[0], { type: '${type}', drive: -100000 })`, 1)[0]).toBeCloseTo(0, 15)
+  })
+
+  test.each(foldNames)('wavefold with a %s keeps its level within about 3 dB while the drive moves', (type) => {
+    const levels = [3, 6, 9, 12, 15, 18, 21, 24].map((drive) => {
+      const values = play(`shapers.wavefold(in[0], { type: '${type}', drive: ${drive} })`, sine(100))
+      return 10 * Math.log10(getMean(values.map((y) => y * y)))
+    })
+    expect(Math.max(...levels) - Math.min(...levels)).toBeLessThan(3)
+    expect(Math.min(...levels)).toBeGreaterThan(-6)
+  })
+
+  test.each(foldNames)('the bias of wavefold with a %s moves the curve by up to a quarter of a period, without the offset', (type) => {
+    const quarter = type === 'sine' ? Math.PI / 2 : 1
+    const fold = folds[type]
+    for (const [x, bias] of [[0.5, 0.25], [-2, 0.5], [3, 1], [-3, 0.75], [0, 1]] as const) {
+      // The first sample is before the offset starts to fade.
+      expect(shape(`shapers.wavefold(in[0], { type: '${type}', bias: ${bias} })`, x)[0]).toBeCloseTo(fold(x + bias * quarter) - fold(bias * quarter), 14)
+    }
+    for (const bias of [0.25, 0.5, 1]) {
+      const call = (drive: number) => `shapers.wavefold(in[0], { type: '${type}', drive: ${drive}, bias: ${bias} })`
+      expect(play(call(0), new Float32Array(100)).every((y) => y === 0)).toBe(true)
+      for (const drive of [0, 9, 18]) {
+        const values = play(call(drive), sine(100, 1, 2 * sampleRate))
+        expect(getPeak(values)).toBeLessThan(2)
+        expect(getMean(values.subarray(sampleRate))).toBeCloseTo(0, 9)
+        expect(getPeak(values.subarray(sampleRate))).toBeLessThan(1.45)
+      }
+    }
+  })
+
+  test.each(foldNames)('wavefold with a %s has odd harmonics without a bias, and even ones with a bias of 1', (type) => {
+    for (const drive of [6, 18]) {
+      const [odd, even] = [0, 1].map((bias) => measureHarmonics(`shapers.wavefold(in[0], { type: '${type}', drive: ${drive}, bias: ${bias} })`, 1, 6))
+      for (let i = 0; i < 6; i += 2) {
+        expect(even![i]).toBeLessThan(1e-6)
+        expect(odd![i + 1]).toBeLessThan(1e-6)
+      }
+      expect(Math.max(...odd!)).toBeGreaterThan(0.2)
+      expect(Math.max(...even!)).toBeGreaterThan(0.2)
+    }
+  })
+
+  test('the bias of wavefold makes quiet signals quieter with the sine, but not with the triangle', () => {
+    const measure = (type: string, bias: number) => toDb(measureHarmonics(`shapers.wavefold(in[0], { type: '${type}', bias: ${bias} })`, 0.001, 1)[0]! / 0.001)
+    expect(measure('sine', 0.5)).toBeCloseTo(-3, 1)
+    expect(measure('sine', 0.75)).toBeCloseTo(-8.3, 1)
+    for (const bias of [0, 0.5, 0.9]) expect(measure('triangle', bias)).toBeCloseTo(0, 2)
+  })
+
+  test('the options of wavefold can move, and beyond the range, the bias stays at the end', () => {
+    const input = sine(100, 1, 4800)
+    const moving = 'const move = createZbuf(); move.write(move.read() + 1 / 4800); const t = move.read();'
+    expect(run(`${moving} ${compileCall('shapers.wavefold(in[0], { drive: t * 20 })')}`, input)).toEqual(run(`${moving} out[0] = sin(in[0] * dbToGain(t * 20));`, input))
+    for (const type of foldNames) {
+      expect(run(`${moving} ${compileCall(`shapers.wavefold(in[0], { type: '${type}', drive: t * 20, bias: t })`)}`, new Float32Array(4800)).every((y) => Math.abs(y) < 1e-14)).toBe(true)
+      for (const [beyond, end] of [[-1, 0], [2, 1]]) {
+        expect(play(`shapers.wavefold(in[0], { type: '${type}', bias: ${beyond} })`, input)).toEqual(play(`shapers.wavefold(in[0], { type: '${type}', bias: ${end} })`, input))
+      }
+    }
+  })
+
+  test('the type of wavefold can come from a param, and has to be one of the two', () => {
+    const input = sine(100, 3, 480)
+    const choose = (choices: string) => run(`const type = createParam({ choices: ${choices} }); ${compileCall('shapers.wavefold(in[0], { type, bias: 0.3 })')}`, input)
+    expect(choose("['sine', 'triangle']")).toEqual(play('shapers.wavefold(in[0], { bias: 0.3 })', input))
+    expect(choose("['triangle', 'sine']")).toEqual(play("shapers.wavefold(in[0], { type: 'triangle', bias: 0.3 })", input))
+    const { patch, diagnostics } = compile(compileCall("shapers.wavefold(in[0], { type: 'square' })"), standardLibs)
+    expect(patch).toBeNull()
+    expect(diagnostics.map(({ message }) => message).join()).toContain('square')
+  })
+
   test.each([
     ['softClip(in[0], { drive: 14 })', [-19, -43, -63, -80]],
     ['hardClip(in[0], { drive: 14 })', [-18, -35, -44, -60]],
     ['saturate(in[0], { drive: 14 })', [-21, -48, -94, -98]],
     ['saturate(in[0], { drive: 14, bias: 0.5 })', [-20, -46, -94, -97]],
+    ['wavefold(in[0], { drive: 14 })', [-18, -88, -91, -91]],
+    ["wavefold(in[0], { drive: 14, type: 'triangle' })", [-1, -19, -29, -43]],
   ] as const)('%s aliases less in an oversample block', (call, limits) => {
     ;[1, 2, 4, 8].forEach((amount, i) => {
       const aliasing = measureAliasing(`shapers.${call}`, amount)

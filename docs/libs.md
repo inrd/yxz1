@@ -1268,7 +1268,7 @@ out[0] = y * 0.5;
 - [Oversampling](language.md#oversampling) explains the block. It delays the signal, so to mix it with the dry one, do that [inside](language.md#the-delay-of-oversampling). Only [`bitcrush`](#bitcrush) belongs outside of one.
 - `drive` is how much louder the signal gets before the shape, in dB. If it is left out, it is 0. It can be negative, and is limited to 100.
 - Nothing makes up for the level. More drive is louder, until the signal is at the limit most of the time. A factor behind the shape turns it down, like the 0.5 here.
-- The filters of the block can take peaks beyond the limit of a shape: by up to about a quarter, or two thirds with `{ filter: 'lowLatency' }`. If the output must not go beyond a level, leave some room, or put a [`clamp`](reference.md#clamp) after the block.
+- The filters of the block can take peaks beyond the limit of a shape: by up to about a quarter, or to almost twice the limit with `{ filter: 'lowLatency' }`. If the output must not go beyond a level, leave some room, or put a [`clamp`](reference.md#clamp) after the block.
 - The options can change on every sample. For a knob, use [`smooth`](reference.md#smooth), so that it does not crackle.
 
 ### `softClip`
@@ -1336,6 +1336,36 @@ out[0] = y * 0.2;
 - A bias also makes quiet signals quieter, by 2 dB at 0.5 and by 7.5 dB at 1. With much drive, it hardly changes the level.
 - The constant offset that comes from the bias is removed, as by a [`dcBlocker`](#dcblocker). One that the input has already is not.
 - Without a bias, the result stays from -1 to 1. With one, the peaks of a steady tone get to about 1.2, and those of a sudden start to almost 1.8.
+
+### `wavefold`
+
+<!-- search: wavefolder, fold, folding, foldback, timbre, West Coast, sine, triangle, mirror, distortion, waveshaper, even harmonics, symmetry, bias, offset, antialiasing -->
+
+`wavefold(x, { drive, bias, type })`
+
+Folds loud signals back instead of clipping them.
+
+```c
+// A sine that gets brighter and darker, as with a filter.
+const { wavefold } = useLib('std_shapers');
+const { sine } = useLib('std_osc');
+const bias = createParam(0, 1, 0.2);
+let y = 0;
+oversample (4) {
+  const drive = 12 + 12 * sine(0.2);
+  y = wavefold(sine(110), { drive, bias });
+}
+out[0] = y * 0.3;
+```
+
+- What goes beyond the limit turns around and comes back, and with more `drive`, it does so again and again. Each fold adds higher overtones, so the drive works like a knob for the brightness. This is heard best with simple sounds, such as a sine or a triangle.
+- `type` is a [symbol](language.md#symbols), or a param with the types as its [choices](language.md#choices). `'sine'` is `sin(x)`, which is round, and folds above 1.57. It is what you get if you leave it out. `'triangle'` has straight lines and folds above 1, with sharp corners, so it sounds brighter and harsher. Below that, it changes nothing.
+- Once it folds, the level of a sine stays within about 3 dB, however far the drive goes. Quiet signals keep their level with both types.
+- `bias` goes from 0 to 1, and is limited to that. It moves the signal along the curve, by up to a quarter of its period, which adds even harmonics. At 1, only these are left of a sine, so it sounds an octave higher.
+- With the sine, a bias also makes quiet signals quieter, by 3 dB at 0.5 and 8 dB at 0.75. At 1, they almost vanish, so a sound that fades out ends early. With the triangle, this only happens right at 1.
+- The constant offset that comes from the bias is removed, as by a [`dcBlocker`](#dcblocker). One that the input has already is not.
+- Without a bias, the result stays from -1 to 1. With one, the peaks of a steady tone get to about 1.4, and those of a sudden start to almost 2.
+- Folding makes many overtones, so it needs the [`oversample`](reference.md#oversample) block more than the other shapes, above all the triangle, for which 8 steps are clearly better than 4. With the sine, 4 are enough for most sounds.
 
 ### `bitcrush`
 
