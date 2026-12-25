@@ -909,6 +909,46 @@ out[0] = tanh(3 * sin(2 * pi * phase.read())) * env * levels.read(step) * 0.3;
 - For another number of steps, change both 16 and the lists, or give one default for all sliders, as in `createParamTable(32, 0, 1, 0.5)`.
 - Another row can set anything else for each step, such as a cutoff.
 
+### Drum pattern
+
+<!-- search: drum machine, beat, rhythm, kick, snare, hi-hat, clap, step sequencer, grid, toggles, accent, 808, 909 -->
+
+Four drums that play a pattern of sixteen steps, with a [toggle](app.md#toggles) for each step of each drum:
+
+```c
+const { kick, snare, hat, clap } = useLib('std_drums');
+const { stepTrig, swing } = useLib('std_seq');
+const pattern = createParamMatrix(['kick', 'snare', 'clap', 'hat', 'open', 'accent'], 16, 0, 1, [
+  [1, 0, 0, 0,  0, 0, 0, 1,  0, 0, 1, 0,  0, 0, 0, 0],
+  [0, 0, 0, 0,  1, 0, 0, 0,  0, 0, 0, 0,  1, 0, 0, 1],
+  [0, 0, 0, 0,  0, 0, 0, 0,  0, 0, 0, 0,  1, 0, 0, 0],
+  [1, 0, 1, 0,  1, 0, 1, 1,  1, 0, 1, 0,  1, 0, 0, 0],
+  [0, 0, 0, 0,  0, 0, 0, 0,  0, 0, 0, 0,  0, 0, 1, 0],
+  [1, 0, 0, 0,  1, 0, 0, 0,  0, 0, 1, 0,  1, 0, 0, 0],
+], { step: 1 });
+const amount = createParam(0, 0.5, 0.15);
+
+const time = swing(beats * 4, amount);
+const step = wrap(floor(time), 0, 16);
+const trig = stepTrig(time) * (pattern.read('accent', step) ? 1 : 0.6);
+
+const isOpen = pattern.read('open', step);
+const isHat = isOpen || pattern.read('hat', step);
+const hats = hat(trig * isHat, { decay: msToSamples(isOpen ? 350 : 50) });
+
+out[0] = kick(trig * pattern.read('kick', step)) * 0.4
+  + snare(trig * pattern.read('snare', step)) * 0.25
+  + clap(trig * pattern.read('clap', step)) * 0.2
+  + hats * 0.12;
+```
+
+- The pattern is a [matrix](language.md#numbers-instead-of-names) with a row for each drum and a column for each step. `read` gives 1 where a toggle is on, and times the trigger, that is a hit or none.
+- The drums come from [`std_drums`](libs.md#std_drums). The height of a trigger is the level of the hit, so the row `accent` makes all drums of its steps louder.
+- The rows `hat` and `open` share one call of [`hat`](libs.md#hat), so the next hit cuts off an open one, as on a real hi-hat.
+- [`swing`](libs.md#swing) delays every other step. At 0, all of them are even.
+- The levels at the end add up to less than 1, so all drums together stay below full scale. For the sound of each drum, use its options, as in `kick(..., { hz: 42, decay: msToSamples(900) })`.
+- Another row needs a name and a line of defaults. For another number of steps, change both 16 and the lines.
+
 ### Bassline
 
 <!-- search: acid, 303, synth, bass, step sequencer, melody, accents, filter envelope, resonance, saw, diode ladder, param table -->
