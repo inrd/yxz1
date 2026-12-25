@@ -552,6 +552,17 @@ describe('filters', () => {
       for (const keepBass of [0, 1]) expect(getLevel(`resonance: 0.75, keepBass: ${keepBass}`, 'high24', 23000)).toBeCloseTo(0, 1)
     })
 
+    test('keeps the bass without more saturation or less resonance', () => {
+      // With this drive, the feedback goes up to 5% beyond 4.
+      const gain = 1 + 0.5 * 4 * 0.95 * 1.05
+      for (const output of outputs) {
+        const plain = runLadder(1000, 'resonance: 0.95, drive: 1', output, noise)
+        const kept = runLadder(1000, 'resonance: 0.95, drive: 1, keepBass: 0.5', output, noise)
+        const expected = output === 'high24' ? 1 : gain
+        expect(findPeak(kept.map((value, i) => value - plain[i]! * expected))).toBeLessThan(1e-9)
+      }
+    })
+
     const extremes = ['-100', '0', '20', '1000', '23520', '1e9', '20 + 23500 * abs(noise())', 'noise() > 0 ? 24000 : 0']
     test.each(extremes)('stays bounded at the limits of the options with hz = %s', (hz) => {
       for (const resonance of [-1, 0, 1, 5]) {

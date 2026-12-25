@@ -261,15 +261,15 @@ const type = createParam({ choices: ['low24', 'low18', 'low12', 'low6', 'band12'
 
 const env = exp(-6 * osc.phasor(2));
 const y = filters.ladder(osc.saw(55), cutoff * (1 + 8 * env), { resonance, drive, keepBass: 0.5 });
-out[0] = y[type] * 0.4;
+out[0] = y[type] * 0.25;
 ```
 
 - It follows the circuit with transistors: four simple lowpasses in a row, called stages, and a feedback around them that makes the resonance.
 - The result is an [object](language.md#objects), whose names say how many dB per octave each output falls by. `low6`, `low12`, `low18` and `low24` are the levels after each stage, so `low24` is the classic one. `band12` falls on both sides, and `high24` below `hz`. These two are mixed from the stages.
 - `resonance` goes from 0 to 1, and is limited to 0.995, where the filter rings for long. If it is left out, it is 0. `low24` is then 12 dB quieter than the input at `hz`, because each stage takes 3 dB. At 0.75 it is as loud as the input there, and at 0.95 it is 14 dB louder.
 - `drive` saturates each stage with [`tanh`](reference.md#tanh), which makes the filter warmer and rougher and holds back the resonance. Quiet signals pass as they are. It counts as a factor for the level, so 1 is subtle for a signal at half of full scale, and 4 is a lot. If it is left out or 0, the filter is linear.
-- With a `drive` of about 0.3 or more, a `resonance` of 1 lets the filter oscillate by itself, close to a sine wave and in tune at `hz`. With a drive of 1, this starts at a resonance of about 0.95. Its level in `low24` is about 0.1 with a drive of 1, and gets lower with more drive. It needs some sound to start.
-- The bass gets weaker with more resonance, as in the circuit: by 12 dB at 0.75. `keepBass` brings it back, from 0 for not at all to 1 for all of it. The resonance gets louder along with it, and with a drive, so does the saturation. It leaves the highs of `high24` as they are. If it is left out, it is 0.
+- With a `drive` of about 0.3 or more, a `resonance` of 1 lets the filter oscillate by itself, close to a sine wave and in tune at `hz`. With a drive of 1, this starts at a resonance of about 0.95. Its level in `low24` is then about 0.1, or 0.5 with all of the bass kept, and gets lower with more drive. The outputs with a lower slope are louder, `band12` most of all, by a factor of 4. It needs some sound to start.
+- The bass gets weaker with more resonance, as in the circuit: by 12 dB at 0.75. `keepBass` brings it back, from 0 for not at all to 1 for all of it. The resonance gets louder along with it, but the saturation stays as it is. `high24` loses nothing, so it does not change. If it is left out, it is 0.
 - With a drive, high notes can have aliasing. An [`oversample`](reference.md#oversample) block around the filter takes most of it away, and the cutoff stays the same inside.
 - It stays stable however fast `hz` moves. For a cleaner filter, which also takes less time to compute, take [`svf`](#svf).
 
@@ -300,7 +300,7 @@ out[0] = y * 0.3;
 - `resonance` goes from 0 to 1, and is limited to 0.995, where the filter rings for long. If it is left out, it is 0. At 0.95 the output is about as loud as the input at `hz`, and with all of the bass kept it already is at 0.5.
 - `drive` saturates each stage with [`tanh`](reference.md#tanh), as in `ladder`: it makes the filter rougher and holds back the resonance, while quiet signals pass as they are. 1 is subtle for a signal at half of full scale, and 4 is a lot. If it is left out or 0, the filter is linear.
 - With a `drive` of about 0.3 or more, a `resonance` of 1 lets the filter oscillate by itself, close to a sine wave and in tune at `hz`. With a drive of 1, this starts at a resonance of about 0.96. Its level is then about 0.02, or 0.5 with all of the bass kept, and gets lower with more drive. It needs some sound to start.
-- The whole sound below `hz` gets much weaker with more resonance, as in the circuit: by 23 dB at 0.75. The highpass only saves what is lower than about 10 Hz. `keepBass` brings it back, from 0 for not at all to 1 for all of it, and makes the resonance louder along with it. Unlike in `ladder`, it does not add to the saturation. If it is left out, it is 0.
+- The whole sound below `hz` gets much weaker with more resonance, as in the circuit: by 23 dB at 0.75. The highpass only saves what is lower than about 10 Hz. `keepBass` brings it back, from 0 for not at all to 1 for all of it, and makes the resonance louder along with it. As in `ladder`, the saturation stays as it is. If it is left out, it is 0.
 - With a drive, high notes can have aliasing. An [`oversample`](reference.md#oversample) block around the filter takes most of it away, and the cutoff stays the same inside.
 - It stays stable however fast `hz` moves. The recipe [Bassline](recipes.md#bassline) plays it with a sequence.
 
@@ -332,7 +332,7 @@ out[0] = filters.sallenKeyLow(y, lowpass * (1 + 8 * env), { resonance: lowResona
 - `resonance` goes from 0 to 1, and is limited to 0.995, where the filter rings for long. If it is left out, it is 0. The output is then 7 dB quieter than the input at `hz`. At 0.57 it is as loud as the input there, and at 0.95 it is 19 dB louder. The bass stays as it is, unlike in the ladders.
 - `drive` lets the amplifier clip, and holds back the resonance. Quiet signals pass as they are, and louder ones get cut off, with a sharper bend than that of [`tanh`](reference.md#tanh). This also goes for what is far below `hz`, and the output never gets beyond `1 / drive`. 1 is subtle for a signal at half of full scale, and 4 is a lot. If it is left out or 0, the filter is linear.
 - A loud signal takes the resonance away for as long as it clips, so with a drive, it screams between the peaks of the input.
-- With a `drive` of about 0.2 or more, a `resonance` of 1 lets the filter oscillate by itself, in tune at `hz`. With a drive of 1, this starts at a resonance of about 0.91. Its level is then about 0.8, and gets lower with more drive. That is a lot louder than in the ladders. It needs some sound to start.
+- With a `drive` of about 0.2 or more, a `resonance` of 1 lets the filter oscillate by itself, in tune at `hz`. With a drive of 1, this starts at a resonance of about 0.91. Its level is then about 0.8, and gets lower with more drive. That is a lot louder than in the ladders, unless those keep their bass. It needs some sound to start.
 - With a drive, high notes can have aliasing. An [`oversample`](reference.md#oversample) block around the filter takes most of it away, and the cutoff stays the same inside.
 - It stays stable however fast `hz` moves. For a cleaner filter with the same slope, take [`svf`](#svf).
 

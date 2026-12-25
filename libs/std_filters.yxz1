@@ -94,8 +94,6 @@ export fn ladder(x, hz, { resonance = 0, drive = 0, keepBass = 0 }) {
   const tunedHz = hz * (1 + 0.22 * max(amount - 1, 0));
   const w = hzToRadians(clamp(tunedHz, 0, samplerate * 0.49)) / 2;
   const g = sin(w) / cos(w);
-  const gain = 1 + clamp(keepBass, 0, 1) * feedback;
-  const y = x * gain;
 
   let share0 = 1;
   let share1 = 1;
@@ -105,15 +103,15 @@ export fn ladder(x, hz, { resonance = 0, drive = 0, keepBass = 0 }) {
   if (drive > 0) {
     // What each stage passes on depends on its level, which is not known yet. So it is solved once with the last
     // levels, and again with those that come out, which keeps the oscillation in tune and equally loud.
-    const last = [y - feedback * states[3], states[0], states[1], states[2], states[3]];
-    const next = solveLadder(y, g, feedback, states, makeList(5, fn(i) => computeShare(last[i], drive)));
+    const last = [x - feedback * states[3], states[0], states[1], states[2], states[3]];
+    const next = solveLadder(x, g, feedback, states, makeList(5, fn(i) => computeShare(last[i], drive)));
     share0 = computeShare(next[0], drive);
     share1 = computeShare(next[1], drive);
     share2 = computeShare(next[2], drive);
     share3 = computeShare(next[3], drive);
     share4 = computeShare(next[4], drive);
   }
-  const levels = solveLadder(y, g, feedback, states, [share0, share1, share2, share3, share4]);
+  const levels = solveLadder(x, g, feedback, states, [share0, share1, share2, share3, share4]);
   for (let i = 0; i < 4; i++) zbufs[i].write(2 * levels[i + 1] - states[i]);
 
   const low6 = levels[1];
@@ -121,9 +119,12 @@ export fn ladder(x, hz, { resonance = 0, drive = 0, keepBass = 0 }) {
   const low18 = levels[3];
   const low24 = levels[4];
   const band12 = 4 * (low12 - 2 * low18 + low24);
-  // The gain is for what the feedback takes away, which is nothing up here.
-  const high24 = (levels[0] - 4 * low6 + 6 * low12 - 4 * low18 + low24) / gain;
-  return { low6, low12, low18, low24, band12, high24 };
+  // The feedback takes nothing away up here, so there is nothing to bring back.
+  const high24 = levels[0] - 4 * low6 + 6 * low12 - 4 * low18 + low24;
+  // What it takes away from the others is added here and not to the input, where it would be up to 5 times as loud
+  // and leave little of the resonance with a drive. Without one, both are the same.
+  const gain = 1 + clamp(keepBass, 0, 1) * feedback;
+  return { low6: low6 * gain, low12: low12 * gain, low18: low18 * gain, low24: low24 * gain, band12: band12 * gain, high24 };
 }
 
 // The same for the diode ladder, whose stages load each other: each one passes on by how much it is above the next.
@@ -201,8 +202,8 @@ export fn diodeLadder(x, hz, { resonance = 0, drive = 0, keepBass = 0 }) {
   for (let i = 0; i < 4; i++) zbufs[i].write(2 * levels[i + 1] - states[i]);
   const difference = levels[4] - highpassState;
   highpass.write(highpassState + 2 * highpassG / (1 + highpassG) * difference);
-  // What the feedback takes away is added here and not to the input, where it would be up to 18 times as loud and
-  // leave little of the resonance with a drive. Without one, both are the same.
+  // As in the ladder, what the feedback takes away is added here and not to the input, where it would be up to
+  // 18 times as loud.
   return levels[4] + clamp(keepBass, 0, 1) * feedback * difference;
 }
 
