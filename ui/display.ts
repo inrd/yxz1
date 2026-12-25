@@ -23,6 +23,9 @@ export interface Display {
   show(frame?: Frame): void
 }
 
+/** Safari does not know the box in device pixels, and throws if it is asked for. The other misses some changes of the pixel ratio. */
+const observedBox = 'devicePixelContentBoxSize' in ResizeObserverEntry.prototype ? 'device-pixel-content-box' : 'content-box'
+
 /** Draws on a canvas at the size that CSS gives it. `draw` starts with an empty surface. */
 export function createDisplay(
   canvas: HTMLCanvasElement,
@@ -51,7 +54,7 @@ export function createDisplay(
     // The new size cleared the canvas. No time has passed for what is drawn again.
     if (lastFrame) lastFrame = { ...lastFrame, newSamples: 0, seconds: 0 }
     redraw()
-  }).observe(canvas, { box: 'device-pixel-content-box' })
+  }).observe(canvas, { box: observedBox })
   new IntersectionObserver((entries) => {
     isVisible = entries.at(-1)!.isIntersecting
   }).observe(canvas)
