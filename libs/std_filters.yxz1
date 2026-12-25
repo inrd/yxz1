@@ -283,7 +283,9 @@ fn sallenKey(low, high, hz, { resonance, drive }) {
   // The states are the voltages of the capacitors.
   state1.write(2 * (level1 - feedback * y) - state1.read());
   state2.write(2 * (level2 - high) - state2.read());
-  return y;
+  // With more drive, y gets quieter, as it never gets beyond 1 / drive. The gain makes up for half of that in dB. It is
+  // not in the feedback, so the resonance does not change with it.
+  return drive > 0 ? y * sqrt(sqrt(sqrt(1 + drive * drive * drive * drive))) : y;
 }
 
 // Sallen-Key lowpass, 12 dB per octave. "resonance" goes from 0 to 1. "drive" clips the output and the feedback, and 0

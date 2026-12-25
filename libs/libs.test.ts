@@ -831,6 +831,9 @@ describe('filters', () => {
     let seed = 1
     const noise = Float32Array.from({ length: 2 * count }, (_, i) => (i < count ? (seed = (seed * 48271) % 2147483647) / 1073741823.5 - 1 : 0))
 
+    /** What makes up for half of the level that a drive takes away. */
+    const computeGain = (drive: number) => (1 + drive ** 4) ** (1 / 8)
+
     /** The level in dB that the analog filter gives a frequency, which is `ratio` times its own. */
     function computeLevel(ratio: number, resonance: number): number {
       const input = name === 'sallenKeyLow' ? 1 : Math.hypot(ratio ** 2, (4 / 3) * ratio)
@@ -890,7 +893,7 @@ describe('filters', () => {
             else to = middle
           }
           const { fed, level1 } = tryLevel(from)
-          worst = Math.max(worst, Math.abs(response[i]! - fed / feedback))
+          worst = Math.max(worst, Math.abs(response[i]! / computeGain(drive) - fed / feedback))
           state1 = 2 * (level1 - fed) - state1
           state2 = 2 * (from - high) - state2
         }
@@ -904,8 +907,8 @@ describe('filters', () => {
         for (const drive of [-1, 0, 0.1, 1, 100]) {
           const response = runFilter(hz, `resonance: ${resonance}, drive: ${drive}`, noise)
           const peak = findPeak(response.subarray(0, count))
-          // The loudest is a linear filter when hz jumps between its limits. A drive never lets it get beyond 1 / drive.
-          expect(peak).toBeLessThanOrEqual(drive > 0 ? 1 / drive : 200)
+          // The loudest is a linear filter when hz jumps between its limits. A drive never lets it get beyond 1 / drive, times the gain.
+          expect(peak).toBeLessThanOrEqual(drive > 0 ? ((1 + 1e-9) * computeGain(drive)) / drive : 200)
           // An oscillation that has only started can still get a little louder, at very low frequencies above all.
           expect(findPeak(response.subarray(-1000))).toBeLessThanOrEqual(1.1 * peak)
         }
@@ -920,8 +923,9 @@ describe('filters', () => {
           for (let i = 1; i < y.length; i++) if (y[i - 1]! < 0 && y[i]! >= 0) starts.push(i - y[i]! / (y[i]! - y[i - 1]!))
           const measured = (sampleRate * (starts.length - 1)) / (starts.at(-1)! - starts[0]!)
           expect(Math.abs(1200 * Math.log2(measured / hz))).toBeLessThan(3)
-          expect(findPeak(y) * drive).toBeGreaterThan(0.6)
-          expect(findPeak(y) * drive).toBeLessThan(0.95)
+          const level = (findPeak(y) * drive) / computeGain(drive)
+          expect(level).toBeGreaterThan(0.6)
+          expect(level).toBeLessThan(0.95)
         }
       }
     })
@@ -947,6 +951,21 @@ describe('filters', () => {
       expect(peaks[1]!).toBeLessThan(peaks[0]!)
       expect(peaks[2]!).toBeLessThan(peaks[1]!)
       expect(findPeak(runFilter(1000, 'resonance: 1, drive: 1', new Float32Array(1000)))).toBe(0)
+    })
+
+    test('makes up for half of the level that a drive takes away', () => {
+      // So quiet that nothing clips, and without resonance, which a drive raises a little.
+      const quiet = noise.map((value) => value / 1000)
+      const linear = runFilter(1000, '', quiet)
+      for (const [drive, gain] of [[-4, 1], [0, 1], [1, 1.0905], [2, 1.425], [4, 2.001]] as const) {
+        const response = runFilter(1000, `drive: ${drive}`, quiet)
+        if (gain === 1) expect(response).toEqual(linear)
+        expect(findPeak(response.map((value, i) => value - gain * linear[i]!))).toBeLessThan(1e-6)
+      }
+      // As loud as it can get.
+      const loud = new Float32Array(4800).fill(1000)
+      const highest = findPeak(runFilter(name === 'sallenKeyLow' ? 1000 : 0, 'drive: 4', loud))
+      expect(highest).toBeCloseTo(0.5, 2)
     })
 
     test('has the same cutoff in an oversample block', () => {
