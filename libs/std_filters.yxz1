@@ -344,6 +344,39 @@ export fn comb(x, hz, { feedback = 0.7, damping = 0, drive = 0 }) {
   return y;
 }
 
+// Two chains of eight allpasses, whose outputs are 90 degrees apart from 20 Hz to 20 kHz: "im" comes behind "re".
+export fn hilbert(x) {
+  const w1 = hzToRadians(20) / 2;
+  const w2 = hzToRadians(min(20000, samplerate * 0.46)) / 2;
+  const low = sin(w1) / cos(w1);
+  const ratio = 4 * sin(w2) / cos(w2) / low;
+  let re = x;
+  let im = x;
+  for (let i = 0; i < 16; i++) {
+    // The best places for the poles come from elliptic functions. In a range as wide as this one, these are the same as
+    // hyperbolic ones, within rounding. The error then has the same size all over the range.
+    const e = pow(ratio, (i + 0.5) / 16);
+    const pole = low / 2 * (e - 1 / e) / (1 - e * e / ratio / ratio);
+    const amount = (pole - 1) / (pole + 1);
+    const state = createZbuf();
+    const input = wrap(i, 0, 2) == 0 ? im : re;
+    const y = state.read() + amount * input;
+    state.write(input - amount * y);
+    if (wrap(i, 0, 2) == 0) im = y;
+    else re = y;
+  }
+  return { re, im };
+}
+
+// Shifts all frequencies by hz, down if it is negative. A single sideband: "re" and "im" turn against each other.
+export fn freqShift(x, hz) {
+  const phase = createZbuf();
+  const angle = 2 * pi * phase.read();
+  phase.write(fract(phase.read() + hzToPhase(clamp(hz, -samplerate / 2, samplerate / 2))));
+  const { re, im } = hilbert(x);
+  return re * cos(angle) - im * sin(angle);
+}
+
 // Looking a type up here makes a misspelled one an error.
 const TYPES = { low: 0, high: 1, band: 2, notch: 3, allpass: 4, bell: 5, lowShelf: 6, highShelf: 7 };
 

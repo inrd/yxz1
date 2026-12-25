@@ -1124,6 +1124,88 @@ describe('filters', () => {
     })
   })
 
+  describe('hilbert and freqShift', () => {
+    const runShift = (hz: number | string, input: Float32Array<ArrayBuffer>, sampleRate = 48000) =>
+      run(`const filters = useLib('std_filters'); out[0] = filters.freqShift(in[0], ${hz});`, input, sampleRate)
+    const createSine = (hz: number, sampleRate: number) => Float32Array.from({ length: sampleRate }, (_, i) => Math.sin((2 * Math.PI * hz * i) / sampleRate))
+    const findPeak = (values: Float64Array) => values.reduce((peak, value) => Math.max(peak, Math.abs(value)), 0)
+
+    /** The level in dB of a frequency in the second half of a sound of one second, where 0 is a sine at full scale. */
+    function getLevel(sound: Float64Array, hz: number, sampleRate: number): number {
+      const half = sound.length / 2
+      const part = sound.slice(half).map((value, i) => (value * (1 - Math.cos((2 * Math.PI * i) / half)) * 2) / half)
+      return analyze(part, hz, sampleRate).level
+    }
+
+    const count = 24000
+    let seed = 1
+    const noise = Float32Array.from({ length: 2 * count }, (_, i) => (i < count ? (seed = (seed * 48271) % 2147483647) / 1073741823.5 - 1 : 0))
+
+    test.each([44100, 48000, 96000])('im is 90 degrees behind re over the audible range at a sample rate of %d Hz, with the same level', (sampleRate) => {
+      // Long enough for the allpass at the lowest frequency, a few Hz.
+      const input = createImpulse(sampleRate)
+      const [re, im] = ['re', 'im'].map((name) => run(`const filters = useLib('std_filters'); out[0] = filters.hilbert(in[0]).${name};`, input, sampleRate))
+      for (let i = 0; i <= 40; i++) {
+        const hz = 20 * 1000 ** (i / 40)
+        const a = analyze(re!, hz, sampleRate)
+        const b = analyze(im!, hz, sampleRate)
+        expect(a.level).toBeCloseTo(0, 6)
+        expect(b.level).toBeCloseTo(0, 6)
+        const behind = (a.phase - b.phase + 720) % 360
+        expect(Math.abs(behind - 90)).toBeLessThan(0.08)
+      }
+    })
+
+    test.each([44100, 48000, 96000])('shifts up and down at a sample rate of %d Hz, with the other sideband below -63 dB', (sampleRate) => {
+      for (const [hz, shift] of [[20, 10], [100, 40], [440, -150], [440, 1000], [5000, -4000], [15000, 3000], [20000, -500]] as const) {
+        const sound = runShift(shift, createSine(hz, sampleRate), sampleRate)
+        expect(getLevel(sound, hz + shift, sampleRate)).toBeCloseTo(0, 2)
+        expect(getLevel(sound, Math.abs(hz - shift), sampleRate)).toBeLessThan(-63)
+      }
+    })
+
+    test('mirrors what gets below 0 or above half the sample rate', () => {
+      expect(getLevel(runShift(-300, createSine(100, 48000)), 200, 48000)).toBeCloseTo(0, 2)
+      expect(getLevel(runShift(6000, createSine(20000, 48000)), 22000, 48000)).toBeCloseTo(0, 2)
+    })
+
+    test('an oversample block takes away what gets above half the sample rate', () => {
+      const source = "const filters = useLib('std_filters'); let y = 0; oversample (2) y = filters.freqShift(in[0], 10000); out[0] = y;"
+      expect(getLevel(runShift(10000, createSine(20000, 48000)), 18000, 48000)).toBeCloseTo(0, 2)
+      expect(getLevel(run(source, createSine(20000, 48000)), 18000, 48000)).toBeLessThan(-60)
+      expect(getLevel(run(source, createSine(1000, 48000)), 11000, 48000)).toBeCloseTo(0, 1)
+    })
+
+    test('0 Hz gives re, and so does a stop after a whole turn', () => {
+      const re = run("const filters = useLib('std_filters'); out[0] = filters.hilbert(in[0]).re;", noise)
+      expect(runShift(0, noise)).toEqual(re)
+      const stopped = run("const filters = useLib('std_filters'); const time = createZbuf(); time.write(time.read() + 1); out[0] = filters.freqShift(in[0], time.read() < 4800 ? 10 : 0);", noise)
+      for (let i = 4800; i < noise.length; i++) expect(Math.abs(stopped[i]! - re[i]!)).toBeLessThan(1e-10)
+    })
+
+    test('takes a hz that moves on every sample or jumps without a click', () => {
+      // A slow sine has no steps of its own. The largest one is that of the highest frequency it gets.
+      const input = createSine(100, 48000)
+      for (const hz of ['200 * noise()', 'noise() > 0 ? 200 : -200', '200 * in[0]']) {
+        const sound = runShift(hz, input).subarray(24000)
+        const step = findPeak(sound.slice(1).map((value, i) => value - sound[i]!))
+        expect(step).toBeLessThan((2 * Math.PI * 300 * 1.01) / 48000)
+        expect(findPeak(sound)).toBeLessThan(1.01)
+      }
+    })
+
+    test('limits hz to half the sample rate', () => {
+      expect(runShift(1e9, noise)).toEqual(runShift(24000, noise))
+      expect(runShift(-1e9, noise)).toEqual(runShift(-24000, noise))
+    })
+
+    test.each(['0', '1', '-300', '24000', '1 / 0', '48000 * noise()', '1e9 * noise()'])('stays bounded and fades with hz = %s', (hz) => {
+      const sound = runShift(hz, noise)
+      expect(findPeak(sound)).toBeLessThan(4)
+      expect(findPeak(sound.subarray(-1000))).toBeLessThan(1e-3)
+    })
+  })
+
   describe('biquad', () => {
     const types = ['low', 'high', 'band', 'notch', 'allpass', 'bell', 'lowShelf', 'highShelf'] as const
 

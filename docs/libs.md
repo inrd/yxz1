@@ -423,6 +423,58 @@ out[0] = dcBlocker(comb(pluck, hz, { feedback, damping, drive })) * 0.4;
 - It stays stable however fast `hz` moves, but the highest harmonics fade faster while it does.
 - 0 Hz is one of the resonances with a positive feedback, so a constant offset in the input gets loud as well. [`dcBlocker`](#dcblocker) takes it away.
 
+### `hilbert`
+
+<!-- search: Hilbert transform, quadrature, 90 degrees, phase, phase shift, analytic signal, single sideband, SSB, envelope follower, amplitude, all-pass, real, imaginary, sine and cosine -->
+
+`hilbert(x)`
+
+Two signals that are 90 degrees apart.
+
+```c
+// Shifts all frequencies up on the left and down on the right, with a single transform for both.
+const { hilbert } = useLib('std_filters');
+const shift = createParam(0, 200, 5, { mid: 20 });
+const phase = createZbuf();
+phase.write(fract(phase.read() + hzToPhase(shift)));
+const angle = 2 * pi * phase.read();
+
+const { re, im } = hilbert(in[0]);
+out[0] = (re * cos(angle) - im * sin(angle)) * 0.4;
+out[1] = (re * cos(angle) + im * sin(angle)) * 0.4;
+```
+
+- The result is an [object](language.md#objects). `re` and `im` both have the level of the input at every frequency, and `im` is 90 degrees behind `re`: if `re` is a cosine, `im` is the sine.
+- So `re * cos(angle) - im * sin(angle)` shifts all frequencies up when `angle` grows, and with a plus they go down. For a single shift, [`freqShift`](#freqshift) does it all.
+- `sqrt(re * re + im * im)` is the level of a sound at each moment. For a single tone it is steady, without the ripple that `abs` has.
+- Both are turned in phase against the input, by an angle that depends on the frequency. Mixed with the input, either of them cancels out some frequencies, as in a phaser. For a dry signal that fits, take `re`.
+- They are 90 degrees apart within 0.08 degrees, from 20 Hz to 20000 Hz at a sample rate of 44100 or more. Outside of this range, they get closer to the same phase.
+- The turned phase changes the shape of a wave, so the peaks can be higher than those of the input, up to about 2.5 times with a square wave or noise.
+
+### `freqShift`
+
+<!-- search: frequency shifter, shift, single sideband, SSB, ring modulation, ring modulator, inharmonic, metallic, bell, detune, barber pole, barberpole, phaser, Hilbert, heterodyne -->
+
+`freqShift(x, hz)`
+
+Shifts all frequencies by the same number of Hz.
+
+```c
+// The knob goes down on the left and up on the right.
+const { freqShift } = useLib('std_filters');
+const hz = createParam(-500, 500, 80);
+out[0] = freqShift(in[0], smooth(hz, msToSamples(20))) * 0.4;
+```
+
+- A tone of 440 Hz becomes one of 540 Hz if `hz` is 100, and one of 340 Hz if it is -100. This is not a change of pitch, which would multiply all frequencies: the harmonics of a note are no longer multiples of the lowest one, so it sounds like metal or a bell. A few Hz only detune it.
+- `hz` can change on every sample without a click, also through 0. It is limited to half the sample rate, up and down.
+- Each frequency keeps its level. At 0 Hz, the output is as loud as the input, but it is [turned in phase](#hilbert), and its peaks can be higher.
+- Mixed with the input, a shift of less than about 1 Hz makes a phaser whose notches always move in the same direction.
+- With [`hilbert`](#hilbert), the other sideband, which is what a ring modulator adds on the other side, is at -63 dB or lower from 20 Hz to 20000 Hz. Below, it gets louder: it is at about -23 dB at 10 Hz. A constant offset becomes a tone at `hz`, so put a [`dcBlocker`](#dcblocker) before it if there is one.
+- What would get below 0 Hz comes back mirrored: 100 Hz shifted by -300 is at 200 Hz. If that disturbs, take the lows away first, as in `freqShift(hpf4(x, 300), -300)`.
+- What would get above half the sample rate comes back mirrored too. An [`oversample`](reference.md#oversample) block around it takes that away, which only matters for large shifts.
+- In a feedback, what is below 20 Hz can get up to 3 dB louder in each round, so put a highpass such as [`hpf1`](#hpf1) into the loop.
+
 ### `biquad`
 
 <!-- search: EQ, equalizer, equaliser, parametric, RBJ, cookbook, peaking, peak, bell, shelf, low shelf, high shelf, bass, treble, tone, Butterworth, lowpass, highpass, bandpass, notch, Q, gain, dB -->
