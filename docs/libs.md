@@ -473,7 +473,7 @@ out[0] = freqShift(in[0], smooth(hz, msToSamples(20))) * 0.4;
 - With [`hilbert`](#hilbert), the other sideband, which is what a ring modulator adds on the other side, is at -63 dB or lower from 20 Hz to 20000 Hz. Below, it gets louder: it is at about -23 dB at 10 Hz. A constant offset becomes a tone at `hz`, so put a [`dcBlocker`](#dcblocker) before it if there is one.
 - What would get below 0 Hz comes back mirrored: 100 Hz shifted by -300 is at 200 Hz. If that disturbs, take the lows away first, as in `freqShift(hpf4(x, 300), -300)`.
 - What would get above half the sample rate comes back mirrored too. An [`oversample`](reference.md#oversample) block around it takes that away, which only matters for large shifts.
-- In a feedback, what is below 20 Hz can get up to 3 dB louder in each round, so put a highpass such as [`hpf1`](#hpf1) into the loop.
+- In a feedback, what is below 20 Hz can get up to 3 dB louder in each round, so put a highpass such as [`hpf1`](#hpf1) into the loop. The recipe [Spiral echo](recipes.md#spiral-echo) shows this.
 
 ### `biquad`
 

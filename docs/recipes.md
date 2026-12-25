@@ -486,6 +486,34 @@ out[1] = in[0] * 0.5 + tap.read(step * 2) * 0.3 + tap.read(step * 4) * 0.1;
 
 A single delay is read at four times. The factors behind them are the levels of the repeats. `length` is the time from one to the next, which follows the tempo as in the [echo](#echo).
 
+### Spiral echo
+
+<!-- search: frequency shifter, shift, delay, feedback, spiral, rising, falling, barber pole, metallic, dub, single sideband, tempo, sync -->
+
+Each repeat is shifted a bit further up or down, so the echoes climb or fall as they fade:
+
+```c
+const { freqShift, hpf1, lpf1 } = useLib('std_filters');
+
+const shift = createParam(-200, 200, 30);
+const feedback = createParam(0, 0.95, 0.7);
+// In beats. The longest one takes 1.5 seconds at the slowest tempo.
+const length = createParam(0.25, 1, 0.5, { step: 0.25 });
+
+const echo = createDelay(secToSamples(1.5));
+const delayed = echo.read(smooth(beatsToSamples(length), msToSamples(200)));
+const soft = lpf1(hpf1(in[0] + delayed * feedback, 40), 6000);
+echo.write(tanh(freqShift(soft, smooth(shift, msToSamples(50)))));
+out[0] = (in[0] + delayed) * 0.5;
+```
+
+- It is the [echo](#echo) with [`freqShift`](libs.md#freqshift) in the loop. The sound goes through it once per round, so with a `shift` of 30, the first repeat is 30 Hz higher, the second one 60 Hz and so on.
+- A few Hz make the echoes drift slowly out of tune. With more, they soon sound like metal, because the harmonics no longer fit together. With a short `length` and a high `feedback`, the repeats merge into a sound that rises or falls without end.
+- The two filters belong to the loop. The highpass takes away what is too low to be shifted cleanly, which could otherwise build up. The [lowpass](#lowpass) makes each repeat darker, and keeps the highs from coming back [mirrored](libs.md#freqshift).
+- With a `shift` of 0, the repeats fall on the same frequencies and add up. [`tanh`](reference.md#tanh) holds that back, so the echo never gets louder than 1. It also rounds off a loud input a little, and hardly changes a quiet one.
+
+For stereo, do the same for `in[1]` with a delay of its own and `-shift`, so that one side climbs while the other falls.
+
 ### Chorus
 
 <!-- search: flanger, vibrato, LFO, modulation, detune -->
