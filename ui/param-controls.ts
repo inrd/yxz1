@@ -92,7 +92,7 @@ function createGroup({ instance: { path, machine }, ...list }: ParamGroup, optio
   title.type = 'button'
   title.className = 'toggle'
   title.setAttribute('aria-controls', content.id)
-  title.append(path, ' ', machineName)
+  title.append(new Text(path), new Text(' '), machineName)
   // For names that are cut off.
   title.title = `${path}: ${machine}`
   const heading = document.createElement('h3')

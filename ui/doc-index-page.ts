@@ -169,6 +169,6 @@ function createLink(id: string, name: HTMLElement, description: string): HTMLEle
   link.href = `#${id}`
   const details = document.createElement('span')
   details.textContent = description
-  link.append(name, ' ', details)
+  link.append(name, new Text(' '), details)
   return link
 }

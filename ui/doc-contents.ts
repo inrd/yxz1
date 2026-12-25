@@ -22,7 +22,7 @@ export function setUpDocContents(page: HTMLElement, text: HTMLElement, headings:
   label.textContent = 'Contents'
   const current = document.createElement('span')
   current.className = 'doc-current'
-  button.append(label, ' ', current)
+  button.append(label, new Text(' '), current)
 
   const list = document.createElement('nav')
   list.className = 'doc-contents'

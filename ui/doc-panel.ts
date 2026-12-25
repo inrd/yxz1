@@ -172,7 +172,10 @@ function createTextPage(title: string, html: string, headings: readonly DocHeadi
   return { ...page, scroller: text, contents: setUpDocContents(page.content, text, headings) }
 }
 
-/** Colors an example like the editor does, which also adds the styles for it to the page. */
+/**
+ * Colors an example like the editor does, which also adds the styles for it to the page. The text is added as
+ * nodes, here and elsewhere, because scripts that some browsers inject into pages fail if `append` gets a string.
+ */
 function highlight(element: HTMLElement): void {
   const code = element.textContent
   element.replaceChildren()
@@ -181,12 +184,12 @@ function highlight(element: HTMLElement): void {
     codeLanguage.parser.parse(code),
     highlightStyle,
     (text, style) => {
-      if (!style) return element.append(text)
+      if (!style) return element.append(new Text(text))
       const span = document.createElement('span')
       span.className = style
       span.textContent = text
       element.append(span)
     },
-    () => element.append('\n'),
+    () => element.append(new Text('\n')),
   )
 }
