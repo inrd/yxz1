@@ -1089,11 +1089,11 @@ out[0] = fm(330, { ratio, depth: 4 * env }) * env * 0.3;
 
 <!-- search: standard library, physical modeling, physical modelling, waveguide, acoustic, instrument -->
 
-Models of things that sound, such as a string. [`pluck`](#pluck) is a finished instrument that needs only a trigger. [`string`](#string) is what rings in it, and any signal can make it sound.
+Models of things that sound, such as a string or a bell. [`pluck`](#pluck) and [`strike`](#strike) are finished instruments that need only a trigger. [`string`](#string) and [`modes`](#modes) are what rings in them, and any signal can make them sound.
 
-- `decay` is the time in samples in which the sound falls by 60 dB, so [`msToSamples`](reference.md#mstosamples) and [`beatsToSamples`](reference.md#beatstosamples) both work. It is the same for low and high notes, and limited to at least one sample and at most 100 seconds.
+- `decay` is the time in samples in which the sound falls by 60 dB, so [`msToSamples`](reference.md#mstosamples) and [`beatsToSamples`](reference.md#beatstosamples) both work. It counts for the note itself, at `hz`, is the same for low and high notes, and is limited to at least one sample and at most 100 seconds.
 - `damping` is how much faster the overtones fade, from 0 to 1, and is limited to this range. With 0, all of them last as long as the lowest one, like on a wire. With 1, only that one is left after a moment, which is dull and soft. It does not change how long the note itself lasts.
-- `position` is the place on the string where the sound goes in, from 0 at one end to 1 at the other, and is limited to 0.01 to 0.99. Close to an end, the sound is thin and bright. In the middle, at 0.5, it is hollow, because every second overtone is missing. Both sides of the middle sound the same.
+- `position` is the place where the sound goes in, on a string or anything else, from 0 at one end to 1 at the other, and is limited to 0.01 to 0.99. Close to an end, the sound is thin and bright. In the middle, at 0.5, every second overtone is missing, which makes a string hollow. Both sides of the middle sound the same.
 
 ### `string`
 
@@ -1156,6 +1156,77 @@ out[0] = pluck(stepTrig(time) * accent, hz, { decay: secToSamples(seconds), damp
 - If it is left out, `decay` is 3 seconds, `damping` 0.4 and `position` 0.15.
 - Each note keeps the `hz` and the options that it starts with, so a sequence can already move on to the next note while this one rings. For a vibrato or a slide, take [`string`](#string).
 - It is a single string: a new trigger stops the last note and starts again from silence. What is left of the last note fades out within a few milliseconds, so it does not click. For notes that ring together, use a call for each of them.
+- To stop a note early, multiply the output with an envelope from [`std_env`](#std_env).
+- It has no noise, so all notes with the same options are exactly the same.
+- `hz` is limited to at least 20 and at most 0.49 times the [sample rate](reference.md#samplerate).
+- Once a note has faded out, by 100 dB, it is silent and takes almost no time.
+
+### `modes`
+
+<!-- search: modal synthesis, resonator, resonator bank, resonance, resonant, marimba, xylophone, vibraphone, glockenspiel, bar, bell, glass, bowl, drumhead, membrane, wood, metal, skin, inharmonic, partials, ratios, exciter, excitation -->
+
+`modes(x, hz, { material, ratios, decay, damping, position })`
+
+Resonances that any signal can make sound. They are those of a bar, a bell, a glass or a drumhead, or your own.
+
+```c
+// Each note starts with a short burst of noise. A knob bends all of them.
+const { modes } = useLib('std_physical');
+const material = createParam({ choices: ['wood', 'metal', 'glass', 'bell', 'skin'], default: 'metal' });
+const position = createParam(0, 0.5, 0.15);
+const bend = createParam(-12, 12, 0);
+
+const notes = [57, 64, 69, 72, 76, 72, 69, 64];
+const time = beats * 2;
+const hz = noteToHz(notes[time] + smooth(bend, msToSamples(50)));
+const burst = fract(time) * beatsToSamples(0.5) < msToSamples(4) ? noise() : 0;
+out[0] = modes(burst, hz, { material, position });
+```
+
+- The overtones of a [`string`](#string) are at 2, 3, 4 and so on times its pitch. Those of other things are not, and this is what makes them sound like wood or metal. `material` picks where they are, and sets the defaults of `decay` and `damping` that suit them:
+  - `'wood'`: the tuned bar of a marimba, with resonances at 1, 3.93 and 6.1 times `hz` and so on. The `decay` is 0.6 seconds, and the `damping` 0.5.
+  - `'metal'`: an even bar, as in a glockenspiel, at 1, 2.756, 3.57 and so on, with 4 seconds and 0.25.
+  - `'glass'`: a glass or a bowl, at 1, 2.32, 4.25 and so on, with 1.5 seconds and 0.3.
+  - `'bell'`: a church bell, at 0.5, 1, 1.183, 1.506, 2 and so on, with 5 seconds and 0.5.
+  - `'skin'`: a drumhead, at 1, 1.594, 2.136 and so on, with 0.8 seconds and 0.6.
+- If they are left out, `material` is `'metal'` and `position` 0.15. A param with [choices](language.md#choices) can pick the material too.
+- `ratios` is a [list](language.md#lists) of your own that takes the place of the resonances of the material, as multiples of `hz`, as in `modes(in[0], 220, { ratios: [1, 1.5, 2.8, 4.1] })`. It can have any number of items. The higher a ratio is, the quieter it is and the faster it fades. For `position`, their order counts: in the middle, every second one in the list is missing. Ratios of 0 or below are left out.
+- The bell starts with a clang, from resonances at 2, 3 and 4 times `hz` that are loud but fade fast. Its hum is an octave below `hz`, and lasts about twice as long as `decay` with the default `damping`. Two pairs of resonances lie close together, so they beat slowly. In the middle, at a `position` of 0.5, the bell loses its minor third. All this belongs to the material, and not to its ratios.
+- What goes in is not passed on, only what rings. Try it with a drum loop, as in `modes(in[0], 220, { material: 'glass' })`.
+- The level is not evened out, but does not depend on the note. A short burst of noise gets quieter. Steady noise adds up, the more the longer the `decay`, to about 5 with full scale and the defaults, and a steady tone at one of the resonances to far more, so turn the output down.
+- A [trigger](language.md#triggers) lasts for a single sample, so it is very quiet here. [`strike`](#strike) is made for that.
+- `hz` can change on every sample. What rings keeps its level and moves along without a click, and stays stable however fast that is. The resonances are computed again on each sample then, which takes about five times as long.
+- `hz` is limited to at least 20 and at most 0.49 times the [sample rate](reference.md#samplerate). Resonances above half the sample rate are left out, so the highest notes have fewer of them.
+
+### `strike`
+
+<!-- search: struck, hit, mallet, marimba, xylophone, vibraphone, glockenspiel, kalimba, chime, bar, bell, glass, bowl, tom, drum, drumhead, percussion, wood, metal, skin, modal synthesis, melody, note, velocity, accent, instrument -->
+
+`strike(trig, hz, { material, ratios, decay, damping, position, hardness })`
+
+A struck bar, bell, glass or drumhead. It needs only a trigger.
+
+```c
+// A melody. Every other note is softer, and so it is darker too.
+const { strike } = useLib('std_physical');
+const { stepTrig } = useLib('std_seq');
+const material = createParam({ choices: ['wood', 'metal', 'glass', 'bell', 'skin'], default: 'wood' });
+const position = createParam(0, 0.5, 0.15);
+const hardness = createParam(0, 1, 0.5);
+
+const notes = [57, 64, 69, 72, 76, 72, 69, 64];
+const time = beats * 2;
+const accent = wrap(floor(time), 0, 2) == 0 ? 1 : 0.5;
+const hz = noteToHz(notes[time]);
+out[0] = strike(stepTrig(time) * accent, hz, { material, position, hardness }) * 0.7;
+```
+
+- `material`, `ratios` and their defaults are the same as those of [`modes`](#modes).
+- `hardness` is that of the mallet, from 0 for felt to 1 for metal, and is limited to this range. The softer it is, the longer it touches, and the darker the sound is. If it is left out, it is 0.5. It has little effect on how loud a note is.
+- The height of the trigger is the strength, from 0 to 1, and is limited to this range. A softer note is quieter and also darker. A gate counts as one trigger, when it opens, with the height that it has then.
+- A note never goes beyond 1. With full strength and the defaults, it gets to between 0.4 and 0.8.
+- Each note keeps the `hz` and the options that it starts with, so a sequence can already move on to the next note while this one rings. For a pitch that moves, take [`modes`](#modes).
+- A new trigger stops the last note and starts again from silence. What is left of the last note fades out within a few milliseconds, so it does not click. For notes that ring together, use a call for each of them.
 - To stop a note early, multiply the output with an envelope from [`std_env`](#std_env).
 - It has no noise, so all notes with the same options are exactly the same.
 - `hz` is limited to at least 20 and at most 0.49 times the [sample rate](reference.md#samplerate).

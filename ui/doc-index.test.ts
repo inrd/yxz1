@@ -111,7 +111,7 @@ test('every title and every search word finds what it belongs to', () => {
 })
 
 test.each([
-  ['mod', 'wrap'],
+  ['modulo', 'wrap'],
   ['%', 'wrap'],
   ['mix', 'mixStereo'],
   ['interpolate', 'lerp'],
@@ -122,6 +122,10 @@ test.each([
   ['square root', 'sqrt'],
 ])('"%s" finds %s first', (text, name) => {
   expect(search(text).names[0]).toBe(name)
+})
+
+test('an exact search word comes right after the names that start with it', () => {
+  expect(search('mod').names.slice(0, 2)).toEqual(['modes', 'wrap'])
 })
 
 test.each([

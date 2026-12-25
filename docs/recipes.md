@@ -127,6 +127,7 @@ out[0] = sum / freqs.length;
 - Every filter gets the input, and their results are added up. Each pass of the loop has [a filter of its own](language.md#memory-of-a-pass).
 - `freqs` can have any number of items.
 - `ring` is the part of the sound that is left after each sample. The closer it is to 1, the longer the filters ring. It has to stay below 1.
+- For the resonances of wood, metal, glass, a bell or a drumhead, there is [`modes`](libs.md#modes), and [`strike`](libs.md#strike) plays them from a trigger.
 - With a level and a width for each filter, such a bank can sing vowels, as in the [formant filter](#formant-filter).
 
 ### Formant filter

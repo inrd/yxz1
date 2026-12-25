@@ -2690,6 +2690,274 @@ describe('physical', () => {
       }
     })
   })
+
+  const materials = ['wood', 'metal', 'glass', 'bell', 'skin']
+
+  describe.each(['modes', 'strike'])('%s', (name) => {
+    test.each([44100, 48000, 96000])('each resonance is in tune and falls by 60 dB in its time at a sample rate of %d Hz', (sampleRate) => {
+      for (const hz of [27.5, 441.3, 3000]) {
+        for (const ratio of [1, 2.756, 5.4]) {
+          for (const damping of [0, 0.5, 1]) {
+            const pitch = hz * ratio
+            // As many times faster as the harmonic of a string with this number.
+            const seconds = 2 / (1 + 0.95 * damping ** 3 * (ratio ** 2 - 1))
+            // High ones have too few samples in a period to measure just a few of them.
+            const periods = pitch > 1000 ? 16 : 1
+            if (pitch * seconds < 15 * periods) continue
+            const options = `{ ratios: [${ratio}], decay: secToSamples(2), damping: ${damping} }`
+            const sound = play(`${name}(in[0], ${hz}, ${options})`, createTrigs({ 0: 1 }, Math.ceil(((13 * periods + 5) * sampleRate) / pitch)), sampleRate)
+            // The mallet of strike has left by then.
+            const result = followHarmonic(sound.subarray(Math.ceil((5 * sampleRate) / pitch)), pitch / periods, sampleRate, periods)
+            expect(Math.abs(result.cents)).toBeLessThan(0.1)
+            expect(Math.abs(result.seconds / seconds - 1)).toBeLessThan(0.01)
+          }
+        }
+      }
+    })
+
+    test('a material has its own ratios, decay and damping', () => {
+      // The strongest resonance besides the lowest one, and the time in seconds in which that falls by 60 dB.
+      const expected = { wood: [3.93, 0.6], metal: [2.756, 4], glass: [2.32, 1.5], skin: [1.594, 0.8] }
+      for (const [material, [ratio, seconds]] of Object.entries(expected)) {
+        const sound = play(`${name}(in[0], 200, { material: '${material}', hardness: 1 })`.replace(name === 'modes' ? ', hardness: 1' : '', ''), createTrigs({ 0: 1 }, 24000))
+        const getLevel = (factor: number) => analyzeAt(sound, 200, 200 * factor, 20, 48000).level
+        expect(getLevel(ratio!)).toBeGreaterThan(getLevel(ratio! - 0.25) + 10)
+        expect(getLevel(ratio!)).toBeGreaterThan(getLevel(ratio! + 0.25) + 10)
+        const fall = getLevel(1) - analyzeAt(sound, 5000, 200, 20, 48000).level
+        expect((60 * 4800) / 48000 / fall / seconds!).toBeCloseTo(1, 1)
+      }
+      // The hum of the bell is an octave below hz.
+      const bell = play(`${name}(in[0], 200, { material: 'bell' })`, createTrigs({ 0: 1 }, 24000))
+      const levels = [0.5, 0.75, 1].map((factor) => analyzeAt(bell, 200, 200 * factor, 20, 48000).level)
+      for (const i of [0, 2]) expect(levels[i]!).toBeGreaterThan(levels[1]! + 30)
+    })
+
+    test('a bell clangs and then hums', () => {
+      const sound = play(`${name}(in[0], 220, { material: 'bell' })`, createTrigs({ 0: 1 }, 5 * 48000))
+      // Long enough to tell the fifth from the third.
+      const getLevels = (seconds: number) => [0.5, 1, 1.183, 1.506, 2, 3.011].map((ratio) => analyzeAt(sound, 200 + seconds * 48000, 220 * ratio, 22, 48000).level)
+      const [hum, note, third, fifth, octave, twelfth] = getLevels(0) as [number, number, number, number, number, number]
+      expect(third).toBeLessThan(note - 3)
+      expect(fifth).toBeLessThan(third - 6)
+      expect(octave).toBeGreaterThan(third)
+      expect(twelfth).toBeGreaterThan(fifth + 6)
+      const later = getLevels(4)
+      expect(later[0]!).toBeGreaterThan(Math.max(...later.slice(1)) + 15)
+      // The hum takes about twice as long as the note, which takes 5 seconds.
+      expect((60 * 4) / (hum - later[0]!)).toBeCloseTo(5 * (1 + 10 * 0.95 * 0.5 ** 3), 0)
+    })
+
+    test('own ratios are treated the same with any material', () => {
+      const input = createTrigs({ 0: 1 }, 4800)
+      const [metal, bell] = ['metal', 'bell'].map((material) =>
+        play(`${name}(in[0], 220, { material: '${material}', ratios: [0.5, 1, 1.2], decay: 9000, damping: 0.5 })`, input))
+      expect(bell).toEqual(metal)
+    })
+
+    test('has the defaults of the docs, and limits its options and hz', () => {
+      const input = createTrigs({ 0: 1 }, 4800)
+      const same = (a: string, b: string) => expect(play(`${name}(in[0], ${a})`, input)).toEqual(play(`${name}(in[0], ${b})`, input))
+      same('440', "440, { material: 'metal', decay: secToSamples(4), damping: 0.25, position: 0.15 }")
+      const decays = { wood: [0.6, 0.5], metal: [4, 0.25], glass: [1.5, 0.3], bell: [5, 0.5], skin: [0.8, 0.6] }
+      for (const [material, [seconds, damping]] of Object.entries(decays)) {
+        same(`440, { material: '${material}' }`, `440, { material: '${material}', decay: secToSamples(${seconds}), damping: ${damping} }`)
+      }
+      same('440, { decay: -5, damping: 2, position: 2 }', '440, { decay: 1, damping: 1, position: 0.99 }')
+      same('440, { decay: 1e12, damping: -1, position: -1 }', '440, { decay: secToSamples(100), damping: 0, position: 0.01 }')
+      same('5', '20')
+      same('1e9', '23520')
+      if (name === 'strike') {
+        same('440', '440, { hardness: 0.5 }')
+        same('440, { hardness: 9 }', '440, { hardness: 1 }')
+        same('440, { hardness: -9 }', '440, { hardness: 0 }')
+      }
+    })
+
+    test('position leaves out every second resonance in the middle, and both sides are the same', () => {
+      const getLevels = (position: number) => {
+        const sound = play(`${name}(in[0], 480, { ratios: [1, 2, 3, 4], damping: 0, position: ${position} })`, createTrigs({ 0: 1 }, 4800))
+        return [1, 2, 3, 4].map((ratio) => analyzeAt(sound, 1000, 480 * ratio, 480, 48000).level)
+      }
+      const middle = getLevels(0.5)
+      for (const even of [1, 3]) expect(middle[even]!).toBeLessThan(middle[2]! - 50)
+      const mirrored = getLevels(0.7)
+      getLevels(0.3).forEach((level, i) => expect(level).toBeCloseTo(mirrored[i]!, 6))
+    })
+
+    test('leaves out what is above half the sample rate, and ratios of 0 or below', () => {
+      const input = createTrigs({ 0: 1 }, 4800)
+      const same = (a: string, b: string) => {
+        const [x, y] = [a, b].map((ratios) => play(`${name}(in[0], 5000, { ratios: ${ratios}, position: 0.3 })`, input))
+        x!.forEach((value, i) => expect(value).toBeCloseTo(y![i]!, 9))
+      }
+      same('[1, 2, 4.8, 7, 100]', '[1, 2]')
+      same('[1, 2, 0, -1]', '[1, 2]')
+      expect(findPeak(play(`${name}(in[0], 5000, { ratios: [5, 0] })`, input))).toBe(0)
+    })
+
+    test('a param can pick the material', () => {
+      const input = createTrigs({ 0: 1 }, 4800)
+      const code = `const physical = useLib('std_physical'); const material = createParam({ choices: ['wood', 'bell'], default: 'bell' });
+        out[0] = physical.${name}(in[0], 440, { material });`
+      const fixed = play(`${name}(in[0], 440, { material: 'bell' })`, input)
+      run(code, input).forEach((value, i) => expect(value).toBeCloseTo(fixed[i]!, 12))
+    })
+
+    test('has the same pitch in an oversample block', () => {
+      const input = createTrigs({ 0: 1, 1: 1, 2: 1 }, 9600)
+      const sound = run(`const physical = useLib('std_physical'); let y = 0; oversample (4) y = physical.${name}(in[0] > 0.5, 440, { ratios: [1] }); out[0] = y;`, input)
+      expect(Math.abs(followHarmonic(sound, 440, 48000).cents)).toBeLessThan(0.5)
+    })
+  })
+
+  describe('modes', () => {
+    test('has about the same level for all notes and sample rates', () => {
+      // A sine burst of 4 ms at the pitch, so that it is the same sound at any sample rate.
+      const levels = [44100, 48000, 96000].map((sampleRate) => {
+        const input = Float32Array.from({ length: sampleRate / 5 }, (_, i) => (i < sampleRate / 250 ? Math.sin((2 * Math.PI * 500 * i) / sampleRate) : 0))
+        return findPeak(play('modes(in[0], 500)', input, sampleRate))
+      })
+      for (const level of levels) expect(level / levels[0]!).toBeCloseTo(1, 1)
+      for (const material of materials) {
+        for (const hz of [110, 440, 1760]) {
+          const peak = findPeak(play(`modes(in[0], ${hz}, { material: '${material}' })`, noise.map((value, i) => (i < 192 ? value : 0))))
+          expect(peak).toBeGreaterThan(0.05)
+          expect(peak).toBeLessThan(1)
+        }
+      }
+    })
+
+    test('keeps next to no offset, and is linear', () => {
+      const constant = play('modes(in[0], 440)', new Float32Array(480000).fill(1))
+      expect(findPeak(constant.subarray(-1000))).toBeLessThan(1e-3)
+      const whole = play('modes(in[0], 440)', noise)
+      const half = play('modes(in[0] / 2, 440)', noise)
+      expect(findPeak(whole.map((value, i) => value - 2 * half[i]!))).toBeLessThan(1e-11)
+    })
+
+    test('stays bounded and never grows by itself at the limits of its options, however hz moves', () => {
+      const extremes = ['-100', '0', '110', '1e9', '20 + 23500 * abs(noise())', 'noise() > 0 ? 24000 : 0', '440 * (1 + 0.5 * osc.sine(440))', '440 * (1 + 0.5 * osc.sine(880))']
+      for (const hz of extremes) {
+        for (const decay of ['0', '1e12']) {
+          for (const damping of [0, 1]) {
+            const code = `const physical = useLib('std_physical'); const osc = useLib('std_osc');
+              out[0] = physical.modes(in[0], ${hz}, { decay: ${decay}, damping: ${damping}, position: 0.3 }) + 0 * osc.phasor(1);`
+            const sound = run(code, noise)
+            const peak = findPeak(sound.subarray(0, count))
+            expect(peak).toBeLessThan(100)
+            // The resonances can meet in another way, but each of them only gets quieter.
+            expect(findPeak(sound.subarray(-1000))).toBeLessThanOrEqual(2 * peak)
+          }
+        }
+      }
+    })
+
+    test('keeps its decay with a vibrato, and follows a jump of hz without a click', () => {
+      const getSound = (hz: string) => {
+        const code = `const physical = useLib('std_physical'); const osc = useLib('std_osc'); const seq = useLib('std_seq');
+          const age = createZbuf(); age.write(age.read() + 1);
+          out[0] = physical.modes(in[0], ${hz}, { ratios: [1] }) + 0 * osc.phasor(age.read()) + 0 * seq.hold(1, 1);`
+        return run(code, createTrigs({ 0: 1 }))
+      }
+      const still = getSound('440')
+      const moving = getSound('440 * (1 + 0.006 * osc.sine(5))')
+      expect(findPeak(moving.subarray(-4800)) / findPeak(still.subarray(-4800))).toBeCloseTo(1, 2)
+      const jump = getSound('age.read() < 20000 ? 440 : 660')
+      const getStep = (sound: Float64Array) => sound.reduce((most, value, i) => (i > 10 ? Math.max(most, Math.abs(value - sound[i - 1]!)) : most), 0)
+      expect(getStep(jump)).toBeLessThan(1.6 * getStep(still))
+      expect(followHarmonic(jump.subarray(20010), 660, 48000).cents).toBeCloseTo(0, 1)
+    })
+  })
+
+  describe('strike', () => {
+    test.each([44100, 48000, 96000])('gets loud and not beyond 1 at a sample rate of %d Hz', (sampleRate) => {
+      for (const material of materials) {
+        for (const hz of [27.5, 110, 441.3, 1500, 9000, 20000]) {
+          for (const options of ['', 'damping: 0, decay: 1e12, position: 0.5', 'position: 0.02', 'hardness: 0', 'hardness: 1, damping: 0, position: 0.5']) {
+            const peak = findPeak(play(`strike(in[0], ${hz}, { material: '${material}', ${options} })`, createTrigs({ 10: 1 }, sampleRate / 10), sampleRate))
+            expect(peak).toBeLessThanOrEqual(1)
+            expect(peak).toBeGreaterThan(0.25)
+          }
+        }
+      }
+    })
+
+    test('stays below 1 with single resonances near half the sample rate', () => {
+      for (let hz = 1000; hz < 24000; hz += 487) {
+        for (const hardness of [0, 1]) {
+          expect(findPeak(play(`strike(in[0], ${hz}, { ratios: [1], hardness: ${hardness}, decay: 1e12 })`, createTrigs({ 0: 1 }, 2400)))).toBeLessThanOrEqual(1)
+        }
+      }
+    })
+
+    test('is as loud at any sample rate', () => {
+      for (const hz of [55, 440]) {
+        const levels = [44100, 48000, 96000].map((sampleRate) => {
+          const sound = play(`strike(in[0], ${hz})`, createTrigs({ 0: 1 }, Math.ceil((9 * sampleRate) / hz)), sampleRate)
+          return analyzeAt(sound, Math.round((2 * sampleRate) / hz), hz, hz, sampleRate).level
+        })
+        for (const level of levels) expect(Math.abs(level - levels[0]!)).toBeLessThan(0.2)
+      }
+    })
+
+    test('is silent before the first trigger and once it has faded out', () => {
+      const sound = play('strike(in[0], 220, { decay: 9600 })', createTrigs({ 100: 1 }))
+      expect(sound.subarray(0, 101).every((value) => value === 0)).toBe(true)
+      expect(findPeak(sound.subarray(15000, 16000))).toBeGreaterThan(0)
+      expect(sound.subarray(16500).every((value) => value === 0)).toBe(true)
+    })
+
+    test('a softer hit is quieter and darker, a harder mallet is brighter, and the strength is limited to 1', () => {
+      const [full, half, over] = [1, 0.5, 3].map((height) => play('strike(in[0], 220)', createTrigs({ 0: height }, 9600)))
+      expect(findPeak(half!) / findPeak(full!)).toBeCloseTo(0.45, 1)
+      const getHighs = (sound: Float64Array) =>
+        analyzeAt(sound, 900, 220 * 2.756, 55, 48000).level - analyzeAt(sound, 900, 220, 55, 48000).level
+      expect(getHighs(half!)).toBeLessThan(getHighs(full!) - 3)
+      expect(over!).toEqual(full!)
+      expect(findPeak(play('strike(in[0], 220)', createTrigs({ 0: -1 }, 9600)))).toBe(0)
+      const [soft, hard] = [0.2, 1].map((hardness) => play(`strike(in[0], 220, { hardness: ${hardness} })`, createTrigs({ 0: 1 }, 9600)))
+      expect(getHighs(soft!)).toBeLessThan(getHighs(full!) - 3)
+      expect(getHighs(hard!)).toBeGreaterThan(getHighs(full!) + 1)
+    })
+
+    test('gives the same at each trigger after a silence, and with a gate', () => {
+      const sound = play('strike(in[0], 220, { decay: 4800 })', createTrigs({ 0: 1, 20011: 1 }))
+      expect([...sound.subarray(20011, 29000)]).toEqual([...sound.subarray(0, 8989)])
+      const gate = play('strike(in[0], 220, { decay: 4800 })', new Float32Array(48000).fill(1))
+      expect([...gate.subarray(0, 8989)]).toEqual([...sound.subarray(0, 8989)])
+    })
+
+    test('keeps the hz and the options that a note starts with', () => {
+      const moving = `strike(in[0], in[0] ? 220 : 333, { ratios: [1, in[0] ? 2 : 3], decay: in[0] ? 24000 : 99, damping: in[0] ? 0.4 : 1,
+        position: in[0] ? 0.15 : 0.5, hardness: in[0] ? 0.7 : 0 })`
+      const fixed = 'strike(in[0], 220, { ratios: [1, 2], decay: 24000, damping: 0.4, position: 0.15, hardness: 0.7 })'
+      expect(play(moving, createTrigs({ 0: 1 }))).toEqual(play(fixed, createTrigs({ 0: 1 })))
+    })
+
+    test('a trigger during a note neither jumps nor goes beyond 1, and leaves nothing of the last note', () => {
+      const other = play('strike(in[0], 330)', createTrigs({ 0: 1 }, 9000))
+      // Also while the mallet still touches.
+      for (const place of [2, 9, 30, ...Array.from({ length: 20 }, (_, i) => 200 + 277 * i)]) {
+        const code = `const physical = useLib('std_physical'); const seq = useLib('std_seq');
+          out[0] = physical.strike(in[0], seq.advance(2, in[0]) == 0 ? 110 : 330);`
+        const sound = run(code, createTrigs({ 0: 1, [place]: 1 }, 15000))
+        expect(findPeak(sound)).toBeLessThanOrEqual(1)
+        // On the trigger, it still has the level of the last sample.
+        expect(Math.abs(sound[place]! - sound[place - 1]!)).toBeLessThan(1e-9)
+        // After 20 ms, it is the new note alone, also with another pitch.
+        for (let i = 960; i < 9000; i += 7) expect(Math.abs(sound[place + i]! - other[i]!)).toBeLessThan(1e-8)
+      }
+    })
+
+    test('stays within -1 and 1 with extreme options', () => {
+      for (const hz of ['-50', '0', '20', '30000', '1e9']) {
+        for (const options of ['decay: 0', 'decay: 1e12, damping: 0', 'damping: 9', 'position: -1', 'hardness: 9', 'hardness: -9', 'ratios: [0.001, 1, 1e9]']) {
+          const sound = play(`strike(in[0], ${hz}, { ${options} })`, createTrigs({ 0: 1, 1000: 1, 1001: 0, 1002: 1 }, 4800))
+          expect(sound.every((value) => Math.abs(value) <= 1)).toBe(true)
+        }
+      }
+    })
+  })
 })
 
 describe('random', () => {
