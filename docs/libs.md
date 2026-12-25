@@ -206,6 +206,42 @@ out[0] = filters.svf(in[0], hz, { resonance })[type] * 0.3;
 - `drive` saturates the resonance with [`tanh`](reference.md#tanh). The higher it is, the more the filter holds back what is loud around `hz`, while quiet signals pass as they are. If it is left out or 0, the filter is linear.
 - It stays stable however fast `hz` moves, so it is the one to modulate.
 
+### `lpf4`
+
+<!-- search: lowpass, low-pass, LPF, Butterworth, steep, slope, four-pole, fourth-order, high cut, flat, clean, cutoff -->
+
+`lpf4(x, hz)`
+
+A steep lowpass with 24 dB per octave.
+
+```c
+const filters = useLib('std_filters');
+const cutoff = createParam(20, 20000, 1000, { mid: 640 });
+out[0] = filters.lpf4(in[0], cutoff);
+```
+
+- It is a Butterworth filter, which has no resonance: the level stays as flat as it can be up to `hz`, where the output is 3 dB quieter than the input, exactly so at any sample rate.
+- A sudden change of the input overshoots a little, by about 11%.
+- If `hz` is 0, the output stays where it is.
+- It stays stable however fast `hz` moves. For a filter with resonance, take [`svf`](#svf).
+
+### `hpf4`
+
+<!-- search: highpass, high-pass, HPF, Butterworth, steep, slope, four-pole, fourth-order, low cut, rumble, flat, clean, cutoff -->
+
+`hpf4(x, hz)`
+
+A steep highpass with 24 dB per octave.
+
+```c
+// Takes the rumble away and leaves the rest as it is.
+const filters = useLib('std_filters');
+out[0] = filters.hpf4(in[0], 40);
+```
+
+- It is the counterpart of [`lpf4`](#lpf4): flat above `hz`, where the output is 3 dB quieter than the input, exactly so at any sample rate, and stable however fast `hz` moves.
+- Both with the same `hz` do not add up to the input, unlike [`lpf1`](#lpf1) and [`hpf1`](#hpf1).
+
 ### `biquad`
 
 <!-- search: EQ, equalizer, equaliser, parametric, RBJ, cookbook, peaking, peak, bell, shelf, low shelf, high shelf, bass, treble, tone, Butterworth, lowpass, highpass, bandpass, notch, Q, gain, dB -->

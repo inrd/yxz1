@@ -69,7 +69,7 @@ for (let i = 0; i < 4; i++) y = lowpass(y, cutoff);
 out[0] = y;
 ```
 
-Each pass of the [loop](language.md#loops) goes on with the result of the one before it, so the [lowpasses](#lowpass) are in series. Change the 4 to have more or fewer of them. Each one also takes its own 3 dB at the cutoff, which adds up to about 12 dB here.
+Each pass of the [loop](language.md#loops) goes on with the result of the one before it, so the [lowpasses](#lowpass) are in series. Change the 4 to have more or fewer of them. Each one also takes its own 3 dB at the cutoff, which adds up to about 12 dB here. [`lpf4`](libs.md#lpf4) of the standard libs is as steep, but takes only 3 dB at the cutoff and hardly anything below.
 
 ### Resonant filter
 

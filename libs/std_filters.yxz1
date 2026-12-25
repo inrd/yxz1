@@ -40,6 +40,17 @@ export fn svf(x, hz, { resonance = 0, drive = 0 }) {
   return { low, high, band, notch, peak: low - high, allpass: notch - damping * band };
 }
 
+// Two svf in a row are a Butterworth filter with a Q of 0.5412 and 1.3066.
+// The resonance is 1 - 1 / (2 * Q), and 1 / (2 * Q) is exactly the cosine here.
+const FLAT1 = { resonance: 1 - cos(pi / 8) };
+const FLAT2 = { resonance: 1 - cos(3 * pi / 8) };
+
+// Butterworth lowpass, 24 dB per octave, at -3 dB at hz.
+export fn lpf4(x, hz) => svf(svf(x, hz, FLAT1).low, hz, FLAT2).low;
+
+// Butterworth highpass, 24 dB per octave, at -3 dB at hz.
+export fn hpf4(x, hz) => svf(svf(x, hz, FLAT1).high, hz, FLAT2).high;
+
 // Looking a type up here makes a misspelled one an error.
 const TYPES = { low: 0, high: 1, band: 2, notch: 3, allpass: 4, bell: 5, lowShelf: 6, highShelf: 7 };
 

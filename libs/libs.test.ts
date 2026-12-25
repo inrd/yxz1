@@ -466,6 +466,40 @@ describe('filters', () => {
     })
   })
 
+  describe.each(['lpf4', 'hpf4'])('%s', (name) => {
+    const isLowpass = name === 'lpf4'
+
+    test.each(places)('has the levels of a Butterworth filter at $hz Hz and a sample rate of $sampleRate Hz', ({ hz, sampleRate }) => {
+      const response = run(`const filters = useLib('std_filters'); out[0] = filters.${name}(in[0], ${hz});`, impulse, sampleRate)
+      const warp = (frequency: number) => Math.tan((Math.PI * frequency) / sampleRate)
+      for (const frequency of [hz / 4, hz / 2, hz, hz * 1.3]) {
+        const ratio = (warp(frequency) / warp(hz)) ** (isLowpass ? 1 : -1)
+        expect(analyze(response, frequency, sampleRate).level).toBeCloseTo(-10 * Math.log10(1 + ratio ** 8), 3)
+      }
+      expect(analyze(response, hz, sampleRate).level).toBeCloseTo(halfPower, 4)
+    })
+
+    test('is flat on one side, and falls by 24 dB per octave on the other', () => {
+      const getLevel = (hz: number) => measure(`${name}(in[0], 1000)`, hz, 96000).level
+      const [passed, near, far] = isLowpass ? [[10, 100, 500], 2000, 4000] : [[2000, 10000, 40000], 500, 250]
+      for (const hz of passed) expect(Math.abs(getLevel(hz))).toBeLessThan(0.02)
+      expect(getLevel(near)).toBeCloseTo(-24, 0)
+      expect(getLevel(far) - getLevel(near)).toBeCloseTo(-24, 0)
+    })
+
+    test.each(['-100', '0', '20', '1000', '24000', '1e9', '20 + 23500 * abs(noise())', 'noise() > 0 ? 24000 : 0'])('stays bounded and fades with hz = %s', (hz) => {
+      // Loud noise, and then silence.
+      const count = 48000
+      let seed = 1
+      const noise = Float32Array.from({ length: 2 * count }, (_, i) => (i < count ? (seed = (seed * 48271) % 2147483647) / 1073741823.5 - 1 : 0))
+      const response = run(`const filters = useLib('std_filters'); out[0] = filters.${name}(in[0], ${hz});`, noise)
+      const findPeak = (values: Float64Array) => values.reduce((peak, value) => Math.max(peak, Math.abs(value)), 0)
+      // It gets loudest, at about 30, when hz jumps between its limits.
+      expect(findPeak(response)).toBeLessThan(100)
+      expect(findPeak(response.subarray(-1000))).toBeLessThan(0.001)
+    })
+  })
+
   describe('biquad', () => {
     const types = ['low', 'high', 'band', 'notch', 'allpass', 'bell', 'lowShelf', 'highShelf'] as const
 
