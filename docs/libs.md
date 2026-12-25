@@ -101,6 +101,29 @@ out[0] = hat(stepTrig(beats * 4), { decay, tone }) * 0.4;
 - The pulses have fixed pitches from 205 to 800 Hz, whose overtones never line up, so they sound like metal and not like a note.
 - The pulses go on from hit to hit and the noise is different in each, so the peaks are too: most are between 0.85 and 0.95. With a `decay` below 50 ms, they can be lower.
 
+### `clap`
+
+<!-- search: handclap, hand clap, claps, CP, CLP, 808, 909, hands, bursts, noise, backbeat -->
+
+`clap(trig, { decay, tone })`
+
+A clap: short bursts of noise and a tail, through a bandpass.
+
+```c
+// A clap on every second beat, with a knob for each option.
+const { clap } = useLib('std_drums');
+const { stepTrig } = useLib('std_seq');
+const decayMs = createParam(20, 1000, 200, { mid: 200 });
+const tone = createParam(0, 1, 0.5);
+const isBackbeat = wrap(floor(beats), 0, 2) == 1;
+out[0] = clap(stepTrig(beats) * isBackbeat, { decay: msToSamples(decayMs), tone }) * 0.6;
+```
+
+- Three bursts come 10 ms apart, like the hands of several people, and the tail starts 10 ms after the last of them.
+- `decay` is 200 ms if it is left out. It only counts for the tail, from its start, which is 30 ms after the trigger. The bursts are always the same, and the tail is never shorter than one of them.
+- `tone` is the frequency of the bandpass, from 0 to 1, and is limited to this range. It goes from 600 Hz, which is darker and fuller, to 2400 Hz, which is bright and thin. In the middle, it is 1200 Hz. The level stays about the same. If it is left out, it is 0.5.
+- The noise is different in each hit, so the bursts and the peaks are too: most peaks are between 0.9 and 1. With a `decay` below 100 ms, they can be lower.
+
 ## `std_env`
 
 <!-- search: standard library, envelope, modulation -->

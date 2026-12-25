@@ -103,3 +103,29 @@ export fn hat(trig, { decay = msToSamples(50), tone = 0.5 }) {
   }
   return fadeLast(y, isStart, time);
 }
+
+// A clap: three short bursts of noise and a tail, 10 ms apart, like the hands of several people.
+// "tone" goes from 0, darker, to 1, brighter.
+export fn clap(trig, { decay = msToSamples(200), tone = 0.5 }) {
+  const { isStart, time, level } = lastHit(trig);
+  const gap = floor(msToSamples(10));
+  const burst = min(floor(time / gap), 3);
+  // The time since the last burst.
+  const since = time - burst * gap;
+  // A burst falls to exactly 0 at the next one. The tail is never shorter than that, whatever its decay is.
+  const rest = max(1 - since / gap, 0);
+  const hand = rest * rest * rest;
+  const env = burst < 3 ? hand : max(hand, fall(since, hold(decay, isStart)));
+  let y = 0;
+  // Takes no time once the tail has faded out, by 100 dB.
+  if (burst < 3 || level * env > 0.00001) {
+    const hz = 600 * pow(4, clamp(hold(tone, isStart), 0, 1));
+    // Only faded after the filter, as in the snare. The gain evens out the level over the tone and the sample rate.
+    const band = svf(noise(), hz, { resonance: 0.6 }).band * sqrt(samplerate / 48000 * 1200 / hz);
+    // Each burst starts at 0, so that none of them jumps.
+    const slap = band * (1 - exp(-since / msToSamples(0.2)));
+    // Denser while it is loud. This never goes beyond 1, whatever the noise is.
+    y = tanh((3 + 4 * env) * slap) * env * level;
+  }
+  return fadeLast(y, isStart, time);
+}
