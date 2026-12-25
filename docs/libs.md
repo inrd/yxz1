@@ -387,6 +387,42 @@ out[0] = filters.sallenKeyHigh(in[0], hz, { resonance, drive }) * 0.4;
 - Without resonance, the output is 3 dB quieter than the input at `hz`. It is as loud as the input there at about 0.3, and 23 dB louder at 0.95.
 - Before `sallenKeyLow`, as in the example there, the two leave a band between them, with a resonance at each end. With a drive, the order matters: the highpass takes away the bass that would make the lowpass clip.
 
+### `comb`
+
+<!-- search: comb filter, delay, feedback, resonator, resonance, resonant, tuned, pitch, string, pluck, plucked, Karplus-Strong, physical model, metallic, flanger, harmonics, damping, decay, tube, reverb, drive, saturation -->
+
+`comb(x, hz, { feedback, damping, drive })`
+
+A tuned feedback that rings like a string.
+
+```c
+// A plucked string: each note starts with one period of noise, which then goes round in the loop.
+const { comb, dcBlocker } = useLib('std_filters');
+const { phasor } = useLib('std_osc');
+const transpose = createParam(-12, 12, 0);
+const seconds = createParam(0.1, 10, 3, { mid: 2 });
+const damping = createParam(0, 1, 0.4);
+const drive = createParam(0, 4, 0);
+
+const notes = [45, 52, 57, 60, 64, 60, 57, 52];
+const time = phasor(0.5) * 8;
+const hz = noteToHz(notes[time] + smooth(transpose, msToSamples(50)));
+const pluck = fract(time) * hz < 4 ? noise() : 0;
+const feedback = dbToGain(-60 / (hz * seconds));
+out[0] = dcBlocker(comb(pluck, hz, { feedback, damping, drive })) * 0.4;
+```
+
+- It is a delay as long as one period of `hz`, whose output goes back into it. So `hz` and all of its multiples resonate, and what goes in keeps ringing at that pitch. The input itself comes out without a delay, and so does the start of a plucked note.
+- `feedback` goes from -1 to 1, and is limited to 0.998 on both sides, so that it always fades. It is the factor for the level after each round. To fade by 60 dB in some seconds at any pitch, set it to `dbToGain(-60 / (hz * seconds))`, as in the example. If it is left out, it is 0.7.
+- With a negative `feedback`, the sound is hollow and an octave lower: it resonates at half of `hz` and the odd multiples of that.
+- The level is not evened out. The input passes as it is, and what goes on at a resonance gets up to `1 / (1 - abs(feedback))` times as loud. That is 3 times with 0.7, 10 times with 0.9 and 500 times at the limit, so turn the output down for anything longer than a pluck. A factor of `1 - abs(feedback)` keeps a steady tone at its level, and `sqrt(1 - feedback * feedback)` does so roughly for noise.
+- `damping` is a lowpass in the loop. The highs then fade before the lows, as on a string. It goes from 0 for none to 1, where only a short, dull thud is left. It does the same to every note, as the lowpass is at `2 * hz / pow(damping, 3)`. If it is left out, it is 0.
+- `drive` saturates the loop with [`tanh`](reference.md#tanh). It holds back a high feedback, so that the output never gets much louder than the input and `1 / drive` together. Quiet signals pass as they are. If it is left out or 0, the filter is linear. With a drive, high notes can have aliasing, which an [`oversample`](reference.md#oversample) block around the filter mostly takes away.
+- `hz` is limited to at least 20 here. The pitch is within a cent up to 5000 Hz, and within 6 cents with a lot of damping, because the delay is shortened by what the lowpass delays.
+- A jump of `hz` cuts into the sound that is in the delay, which can crackle. For a knob, take [`smooth`](reference.md#smooth), as in the example. A slow change bends the pitch.
+- It stays stable however fast `hz` moves, but the highest harmonics fade faster while it does.
+- 0 Hz is one of the resonances with a positive feedback, so a constant offset in the input gets loud as well. [`dcBlocker`](#dcblocker) takes it away.
+
 ### `biquad`
 
 <!-- search: EQ, equalizer, equaliser, parametric, RBJ, cookbook, peaking, peak, bell, shelf, low shelf, high shelf, bass, treble, tone, Butterworth, lowpass, highpass, bandpass, notch, Q, gain, dB -->

@@ -958,6 +958,172 @@ describe('filters', () => {
     })
   })
 
+  describe('comb', () => {
+    const runComb = (hz: number | string, options: string, input: Float32Array<ArrayBuffer>, sampleRate = 48000) =>
+      run(`const filters = useLib('std_filters'); out[0] = filters.comb(in[0], ${hz}, { ${options} });`, input, sampleRate)
+    const findPeak = (values: Float64Array) => values.reduce((peak, value) => Math.max(peak, Math.abs(value)), 0)
+
+    /** Loud noise, and then silence. */
+    const count = 24000
+    let seed = 1
+    const noise = Float32Array.from({ length: 2 * count }, (_, i) => (i < count ? (seed = (seed * 48271) % 2147483647) / 1073741823.5 - 1 : 0))
+
+    /** The level in dB and the phase in degrees of a frequency from a sample on, during six periods of the lowest one. */
+    function analyzeAt(response: Float64Array, start: number, hz: number, lowest: number, sampleRate: number): { level: number; phase: number } {
+      const length = Math.round((6 * sampleRate) / lowest)
+      const part = response.slice(start, start + length).map((value, i) => value * (1 - Math.cos((2 * Math.PI * i) / length)) ** 2)
+      return analyze(part, hz, sampleRate)
+    }
+
+    /** How far the partial of a sound that fades is from a frequency, in cents, and by how many dB it fades per second. */
+    function followPartial(response: Float64Array, hz: number, sampleRate: number, lowest = hz): { cents: number; fall: number } {
+      const start = Math.round((2 * sampleRate) / lowest)
+      const step = Math.round((3 * sampleRate) / lowest)
+      const a = analyzeAt(response, start, hz, lowest, sampleRate)
+      const b = analyzeAt(response, start + step, hz, lowest, sampleRate)
+      const turns = (b.phase - a.phase) / 360 - (hz * step) / sampleRate
+      const drift = ((turns - Math.round(turns)) * sampleRate) / step
+      return { cents: 1200 * Math.log2(1 + drift / hz), fall: ((a.level - b.level) * sampleRate) / step }
+    }
+
+    test.each([44100, 48000, 96000])('is in tune with any damping at a sample rate of %d Hz', (sampleRate) => {
+      for (const hz of [27.5, 110, 441.3, 2000, 5000]) {
+        for (const [damping, limit] of [[0, 0.5], [0.5, 0.5], [0.8, 2], [1, 5]] as const) {
+          for (const feedback of [0.7, 1, -1]) {
+            // A negative feedback sounds an octave lower.
+            const lowest = feedback < 0 ? hz / 2 : hz
+            const response = runComb(hz, `feedback: ${feedback}, damping: ${damping}`, createImpulse(Math.ceil((14 * sampleRate) / lowest)), sampleRate)
+            expect(Math.abs(followPartial(response, lowest, sampleRate).cents)).toBeLessThan(limit)
+          }
+        }
+      }
+    })
+
+    test('starts at once, and repeats after each period with the feedback as the factor', () => {
+      const response = runComb(480, 'feedback: 0.5', impulse)
+      for (let i = 0; i < 1000; i++) expect(response[i]!).toBeCloseTo(i % 100 === 0 ? 0.5 ** (i / 100) : 0, 9)
+      const negative = runComb(480, 'feedback: -0.5', impulse)
+      for (let i = 0; i < 1000; i += 100) expect(negative[i]!).toBeCloseTo((-0.5) ** (i / 100), 9)
+    })
+
+    test('has all harmonics of hz, or the odd ones of half of it with a negative feedback', () => {
+      const getLevel = (feedback: number, hz: number) => measure(`comb(in[0], 480, { feedback: ${feedback} })`, hz, 48000).level
+      const loud = -20 * Math.log10(1 - 0.8)
+      const quiet = -20 * Math.log10(1 + 0.8)
+      for (const [hz, isHarmonic] of [[240, false], [480, true], [720, false], [960, true], [1200, false], [1440, true]] as const) {
+        expect(getLevel(0.8, hz)).toBeCloseTo(isHarmonic ? loud : quiet, 4)
+        expect(getLevel(-0.8, hz)).toBeCloseTo(isHarmonic ? quiet : loud, 4)
+      }
+    })
+
+    test('fades by 60 dB in the time that the docs say', () => {
+      for (const hz of [55, 440, 3000]) {
+        const response = runComb(hz, `feedback: dbToGain(-60 / (${hz} * 0.5))`, createImpulse(24000))
+        expect(followPartial(response, hz, 48000).fall).toBeCloseTo(120, hz < 1000 ? 0 : -1)
+      }
+    })
+
+    test('keeps the highs for long at any pitch, unlike a delay that is read on a straight line', () => {
+      const getFall = (body: string) => {
+        const response = run(`${body} out[0] = y;`, createImpulse(9600))
+        const lowest = 48000 / 96.5
+        return analyzeAt(response, 1000, 10 * lowest, lowest, 48000).level - analyzeAt(response, 7000, 10 * lowest, lowest, 48000).level
+      }
+      // The time is 96.5 samples, half way between two, and the tenth harmonic at about 5000 Hz.
+      const line = "const line = createDelay(2400); const y = in[0] + 0.998 * line.read(96.5); line.write(y);"
+      const comb = "const filters = useLib('std_filters'); const y = filters.comb(in[0], samplerate / 96.5, { feedback: 0.998 });"
+      expect(getFall(line)).toBeGreaterThan(25)
+      expect(getFall(comb)).toBeLessThan(5)
+    })
+
+    test('damping does the same to each note and at each sample rate, with the lowpass where the docs say', () => {
+      for (const sampleRate of [48000, 96000]) {
+        for (const hz of [110, 440]) {
+          const damping = 0.5
+          const response = runComb(hz, `feedback: 1, damping: ${damping}`, createImpulse(Math.ceil((14 * sampleRate) / hz)), sampleRate)
+          for (const harmonic of [1, 3, 6]) {
+            // The level that the lowpass takes in each round, together with the limit of the feedback.
+            const perRound = 10 * Math.log10(1 + (harmonic * damping ** 3 / 2) ** 2) - 20 * Math.log10(0.998)
+            const fall = followPartial(response, hz * harmonic, sampleRate, hz).fall / hz
+            expect(Math.abs(fall / perRound - 1)).toBeLessThan(0.1)
+          }
+        }
+      }
+    })
+
+    const extremes = ['-100', '0', '20', '110', '12000', '23520', '1e9', '20 + 23500 * abs(noise())', 'noise() > 0 ? 24000 : 0', 'noise() > 0 ? 440 : 441']
+    test.each(extremes)('stays bounded and fades at the limits of the options with hz = %s', (hz) => {
+      for (const feedback of [-5, 5]) {
+        for (const damping of [-1, 0.5, 5]) {
+          for (const drive of [-1, 0, 1, 100]) {
+            const response = runComb(hz, `feedback: ${feedback}, damping: ${damping}, drive: ${drive}`, noise)
+            const peak = findPeak(response.subarray(0, count))
+            // The curve through the samples can go beyond them by a quarter at most.
+            expect(peak).toBeLessThanOrEqual(drive > 0 ? 1 + 1.25 / drive : 60)
+            expect(findPeak(response.subarray(-1000))).toBeLessThan(peak)
+          }
+        }
+      }
+    })
+
+    test('does not grow when hz moves in step with the loop', () => {
+      // A curve through the samples would let these get louder in each round, without end.
+      for (const hz of [
+        '240 / (1 + 0.9 * osc.sine(1200))',
+        '2400 * (1 + 0.01 * osc.sine(21600))',
+        '2400 * (1 + 0.001 * osc.sine(21600))',
+        '480 / (1 + 0.1 * randoms.read(100 * osc.phasor(480)))',
+        '480 / (1 + 0.001 * randoms.read(100 * osc.phasor(480)))',
+      ]) {
+        const response = run(
+          `const filters = useLib('std_filters'); const osc = useLib('std_osc'); const randoms = createTable(100, fn(i) => sin(i * i));
+          out[0] = filters.comb(in[0], ${hz}, { feedback: 1 }) + 0 * randoms.read(0) * osc.phasor(1);`,
+          noise,
+        )
+        expect(findPeak(response)).toBeLessThan(60)
+        expect(findPeak(response.subarray(-1000))).toBeLessThan(findPeak(response.subarray(0, count)))
+      }
+    })
+
+    test('limits its options and hz', () => {
+      expect(runComb(440, 'feedback: 1', noise)).toEqual(runComb(440, 'feedback: 0.998', noise))
+      expect(runComb(440, 'feedback: -1', noise)).toEqual(runComb(440, 'feedback: -0.998', noise))
+      expect(runComb(440, 'damping: 2', noise)).toEqual(runComb(440, 'damping: 1', noise))
+      expect(runComb(5, 'damping: 0.5', noise)).toEqual(runComb(20, 'damping: 0.5', noise))
+      expect(runComb(1e9, 'damping: 0.5', noise)).toEqual(runComb(23520, 'damping: 0.5', noise))
+    })
+
+    test('has a feedback of 0.7 and is linear without damping if the options are left out, and never gets 12 dB louder then', () => {
+      const plain = run("const filters = useLib('std_filters'); out[0] = filters.comb(in[0], 440);", noise)
+      expect(plain).toEqual(runComb(440, 'feedback: 0.7, damping: 0, drive: 0', noise))
+      const half = run("const filters = useLib('std_filters'); out[0] = filters.comb(in[0] / 2, 440) * 2;", noise)
+      expect(findPeak(half.map((value, i) => value - plain[i]!))).toBeLessThan(1e-12)
+      for (const time of [2.5, 20.5, 100.5, 1000.5]) {
+        const response = run(`const filters = useLib('std_filters'); out[0] = filters.comb(in[0], samplerate / ${time});`, createImpulse(48000))
+        expect(response.reduce((sum, value) => sum + Math.abs(value), 0)).toBeLessThan(10 ** (12 / 20))
+      }
+    })
+
+    test('without feedback, the input passes as it is', () => {
+      expect(runComb(440, 'feedback: 0, damping: 0.5', noise)).toEqual(Float64Array.from(noise))
+    })
+
+    test('drive goes in smoothly from the linear filter, holds back the resonance and keeps silence silent', () => {
+      const linear = runComb(440, 'feedback: 0.95', noise)
+      const soft = runComb(440, 'feedback: 0.95, drive: 0.0001', noise)
+      expect(findPeak(soft.map((value, i) => value - linear[i]!))).toBeLessThan(1e-4)
+      const peaks = [0, 1, 4].map((drive) => findPeak(runComb(440, `feedback: 0.95, drive: ${drive}`, noise)))
+      expect(peaks[1]!).toBeLessThan(peaks[0]!)
+      expect(peaks[2]!).toBeLessThan(peaks[1]!)
+      expect(findPeak(runComb(440, 'feedback: 1, drive: 1', new Float32Array(1000)))).toBe(0)
+    })
+
+    test('has the same pitch in an oversample block', () => {
+      const response = run("const filters = useLib('std_filters'); let y = 0; oversample (4) y = filters.comb(in[0], 440, { feedback: 0.99, damping: 0.4 }); out[0] = y;", createImpulse(9600))
+      expect(Math.abs(followPartial(response, 440, 48000).cents)).toBeLessThan(0.5)
+    })
+  })
+
   describe('biquad', () => {
     const types = ['low', 'high', 'band', 'notch', 'allpass', 'bell', 'lowShelf', 'highShelf'] as const
 
