@@ -767,44 +767,34 @@ out[0] = tanh(3 * sin(2 * pi * phase.read())) * env * levels.read(step) * 0.3;
 
 ### Bassline
 
-<!-- search: acid, 303, synth, bass, step sequencer, melody, accents, filter envelope, resonance, saw, param table -->
+<!-- search: acid, 303, synth, bass, step sequencer, melody, accents, filter envelope, resonance, saw, diode ladder, param table -->
 
 A saw through a resonant filter, with eight steps that open the filter more or less:
 
 ```c
 const { ad } = useLib('std_env');
+const { diodeLadder } = useLib('std_filters');
+const { saw } = useLib('std_osc');
 const { stepTrig } = useLib('std_seq');
-const cutoff = createParam(50, 2000, 300, { mid: 400 });
-const resonance = createParam(0.5, 10, 4, { mid: 2.2 });
-const drive = createParam(0.5, 10, 2, { mid: 2.5 });
+const cutoff = createParam(100, 2000, 500, { mid: 500 });
+const resonance = createParam(0, 1, 0.8);
+const drive = createParam(0.5, 8, 2, { mid: 2 });
 const pitches = createParamTable(8, 24, 60, [33, 33, 45, 36, 33, 48, 43, 40], { step: 1 });
 const accents = createParamTable(8, 0, 1, [1, 0.3, 0.6, 0.2, 0.8, 0.4, 1, 0.5]);
-
-fn lowpass(x, hz, q) {
-  const a = createZbuf();
-  const b = createZbuf();
-  const g = sin(hzToRadians(hz / 2)) / cos(hzToRadians(hz / 2));
-  const band = (a.read() + g * (x - b.read())) / (1 + g * (g + 1 / q));
-  const low = b.read() + g * band;
-  a.write(2 * band - a.read());
-  b.write(2 * low - b.read());
-  return low;
-}
 
 const time = beats * 4;
 const step = floor(time);
 const env = ad(stepTrig(time), { attack: msToSamples(5), decay: beatsToSamples(0.2) });
 
-const phase = createZbuf();
-phase.write(fract(phase.read() + hzToPhase(noteToHz(pitches.read(step)))));
-const y = lowpass(phase.read() * 2 - 1, cutoff * (1 + 6 * env * accents.read(step)), resonance);
-out[0] = tanh(y * drive) * env * 0.3;
+const note = saw(noteToHz(pitches.read(step)));
+const hz = cutoff * (1 + 6 * env * accents.read(step));
+out[0] = diodeLadder(note, hz, { resonance, drive, keepBass: 1 }) * env * 0.3;
 ```
 
 - The steps work as in the [sequencer with sliders](#sequencer-with-sliders). `accents` sets how far the filter opens at the start of each step, up to seven times the cutoff. The envelope then closes it again.
-- `lowpass` is the [resonant filter](#resonant-filter) as a [function](language.md#your-own-functions), written in fewer steps because it needs no highpass.
-- `drive` is the level at which the sound goes into [`tanh`](reference.md#tanh). Higher values make it rougher, and also flatten the resonance.
-- If you raise the maximum of `cutoff`, seven times that still has to stay below half the [sample rate](reference.md#samplerate).
+- [`diodeLadder`](libs.md#diodeladder) is the lowpass of acid basses. Near a `resonance` of 1 it whistles along with each step. `keepBass` keeps the notes full there. With a lower value, they get thinner the higher the resonance is.
+- `drive` saturates the filter. Higher values make it rougher, and also flatten the resonance.
+- For a rounder sound, take the [`ladder`](libs.md#ladder), as in `ladder(note, hz, { resonance, drive, keepBass: 0.5 }).low24`.
 
 ### Concurrent sequences
 

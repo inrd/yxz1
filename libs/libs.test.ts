@@ -617,6 +617,139 @@ describe('filters', () => {
     })
   })
 
+  describe('diodeLadder', () => {
+    const runDiodeLadder = (hz: number | string, options: string, input: Float32Array<ArrayBuffer>, sampleRate = 48000) =>
+      run(`const filters = useLib('std_filters'); out[0] = filters.diodeLadder(in[0], ${hz}, { ${options} });`, input, sampleRate)
+    const findPeak = (values: Float64Array) => values.reduce((peak, value) => Math.max(peak, Math.abs(value)), 0)
+
+    /** Loud noise, and then silence. */
+    const count = 24000
+    let seed = 1
+    const noise = Float32Array.from({ length: 2 * count }, (_, i) => (i < count ? (seed = (seed * 48271) % 2147483647) / 1073741823.5 - 1 : 0))
+
+    /** The real and the imaginary part of the four stages without feedback, as what the input is divided by: (s^4 + 8 s^3 + 20 s^2 + 16 s + 2) / 2. */
+    const divideBy = (w: number) => ({ re: (w ** 4 - 20 * w ** 2 + 2) / 2, im: 8 * w - 4 * w ** 3 })
+
+    /**
+     * Where the analog filter oscillates, relative to its stages, and the feedback that it takes.
+     * There, the stages and the highpass together turn the phase by half a turn. `corner` is that of the highpass, relative to the oscillation.
+     */
+    function findOscillation(corner: number): { w: number; feedback: number } {
+      let low = Math.SQRT2
+      let high = 4.46
+      for (let i = 0; i < 60; i++) {
+        const w = (low + high) / 2
+        const { re, im } = divideBy(w)
+        if (corner * re < im) low = w
+        else high = w
+      }
+      const { re, im } = divideBy(low)
+      return { w: low, feedback: Math.hypot(re, im) * Math.hypot(1, corner) }
+    }
+
+    /** The level in dB that the analog filter gives a frequency, which is `ratio` times its own. */
+    function computeLevel(ratio: number, corner: number, resonance: number, keepBass: number): number {
+      const { w, feedback } = findOscillation(corner)
+      const { re, im } = divideBy(ratio * w)
+      // The highpass times the feedback: i * ratio / (i * ratio + corner).
+      const amount = (resonance * feedback * ratio) / (ratio ** 2 + corner ** 2)
+      const [backRe, backIm] = [amount * ratio, amount * corner]
+      return 20 * Math.log10(Math.hypot(1 + keepBass * backRe, keepBass * backIm) / Math.hypot(re + backRe, im + backIm))
+    }
+
+    test('the analog filter oscillates at a feedback of 17 without the highpass', () => {
+      expect(findOscillation(0).w).toBeCloseTo(Math.SQRT2, 9)
+      expect(findOscillation(0).feedback).toBeCloseTo(17, 9)
+    })
+
+    test.each(places.flatMap((place) => [[0, 0], [0.5, 1], [0.8, 0.3]].map(([resonance, keepBass]) => ({ ...place, resonance: resonance!, keepBass: keepBass! }))))(
+      'has the level of the analog filter with $hz Hz, a resonance of $resonance, $keepBass of the bass and a sample rate of $sampleRate Hz',
+      ({ hz, resonance, keepBass, sampleRate }) => {
+        // Long enough for the highpass to fade.
+        const response = runDiodeLadder(hz, `resonance: ${resonance}, keepBass: ${keepBass}`, createImpulse(131072), sampleRate)
+        const warp = (frequency: number) => Math.tan((Math.PI * frequency) / sampleRate)
+        const corner = Math.min(((Math.PI * 92) / sampleRate) / warp(hz), 0.5)
+        for (const frequency of [hz / 10, hz / 2, hz, hz * 1.3]) {
+          const expected = computeLevel(warp(frequency) / warp(hz), corner, resonance, keepBass)
+          expect(analyze(response, frequency, sampleRate).level).toBeCloseTo(expected, 2)
+        }
+      },
+    )
+
+    test('falls by 24 dB per octave, and loses the bass with resonance unless it is kept', () => {
+      const getLevel = (options: string, hz: number) => analyze(runDiodeLadder(1000, options, createImpulse(65536), 96000), hz, 96000).level
+      const slope = getLevel('', 16000) - getLevel('', 8000)
+      expect(slope).toBeGreaterThan(-27)
+      expect(slope).toBeLessThan(-22)
+      expect(getLevel('', 100)).toBeCloseTo(-3, 0)
+      expect(getLevel('resonance: 0.75', 200)).toBeCloseTo(-23.2, 0)
+      for (const hz of [20, 55, 200]) expect(Math.abs(getLevel('resonance: 0.75, keepBass: 1', hz))).toBeLessThan(1)
+    })
+
+    const extremes = ['-100', '0', '20', '1000', '23520', '1e9', '20 + 23500 * abs(noise())', 'noise() > 0 ? 24000 : 0']
+    test.each(extremes)('stays bounded at the limits of the options with hz = %s', (hz) => {
+      for (const resonance of [-1, 0, 1, 5]) {
+        for (const drive of [-1, 0, 0.1, 1, 100]) {
+          for (const keepBass of [-1, 5]) {
+            const response = runDiodeLadder(hz, `resonance: ${resonance}, drive: ${drive}, keepBass: ${keepBass}`, noise)
+            const peak = findPeak(response.subarray(0, count))
+            // The loudest is a kept bass when hz jumps between its limits.
+            expect(peak).toBeLessThan(500)
+            // An oscillation that has only started can still get a little louder, at very low frequencies above all.
+            expect(findPeak(response.subarray(-1000))).toBeLessThanOrEqual(1.1 * peak)
+          }
+        }
+      }
+    })
+
+    test.each([44100, 48000, 96000])('oscillates in tune and at a bounded level with a drive, at a sample rate of %d Hz', (sampleRate) => {
+      for (const drive of [0.5, 1, 4]) {
+        for (const hz of [110, 220, 1000, 5000]) {
+          const y = runDiodeLadder(hz, `resonance: 1, drive: ${drive}`, createImpulse(3 * sampleRate), sampleRate).subarray(2 * sampleRate)
+          const starts: number[] = []
+          for (let i = 1; i < y.length; i++) if (y[i - 1]! < 0 && y[i]! >= 0) starts.push(i - y[i]! / (y[i]! - y[i - 1]!))
+          const measured = (sampleRate * (starts.length - 1)) / (starts.at(-1)! - starts[0]!)
+          expect(Math.abs(1200 * Math.log2(measured / hz))).toBeLessThan(6)
+          expect(findPeak(y) * drive).toBeGreaterThan(0.005)
+          expect(findPeak(y) * drive).toBeLessThan(0.05)
+        }
+      }
+    })
+
+    test('limits the resonance to 0.995 and fades without a drive', () => {
+      for (const hz of [150, 1000, 15000]) {
+        const y = runDiodeLadder(hz, 'resonance: 1', createImpulse(96000))
+        expect(y).toEqual(runDiodeLadder(hz, 'resonance: 0.995', createImpulse(96000)))
+        expect(findPeak(y.subarray(-1000))).toBeLessThan(findPeak(y.subarray(47000, 48000)) / 2)
+      }
+    })
+
+    test('is linear with no resonance if the options are left out', () => {
+      const plain = run("const filters = useLib('std_filters'); out[0] = filters.diodeLadder(in[0], 1000);", noise)
+      expect(plain).toEqual(runDiodeLadder(1000, 'resonance: 0, drive: 0, keepBass: 0', noise))
+      const half = run("const filters = useLib('std_filters'); out[0] = filters.diodeLadder(in[0] / 2, 1000) * 2;", noise)
+      expect(findPeak(half.map((value, i) => value - plain[i]!))).toBeLessThan(1e-12)
+    })
+
+    test('drive goes in smoothly from the linear filter, holds back the resonance and keeps silence silent', () => {
+      const linear = runDiodeLadder(1000, 'resonance: 0.95', noise)
+      const soft = runDiodeLadder(1000, 'resonance: 0.95, drive: 0.0001', noise)
+      expect(findPeak(soft.map((value, i) => value - linear[i]!))).toBeLessThan(1e-5)
+      const peaks = [0, 1, 4].map((drive) => findPeak(runDiodeLadder(1000, `resonance: 0.95, drive: ${drive}`, noise)))
+      expect(peaks[1]!).toBeLessThan(peaks[0]!)
+      expect(peaks[2]!).toBeLessThan(peaks[1]!)
+      expect(findPeak(runDiodeLadder(1000, 'resonance: 1, drive: 1, keepBass: 1', new Float32Array(1000)))).toBe(0)
+    })
+
+    test('has the same cutoff in an oversample block', () => {
+      const play = (statement: string) => run(`const filters = useLib('std_filters'); let y = 0; ${statement} out[0] = y;`, impulse)
+      const call = 'y = filters.diodeLadder(in[0], 1000, { resonance: 0.8, drive: 0.001 });'
+      for (const hz of [200, 1000, 2000]) {
+        expect(analyze(play(`oversample (4) { ${call} }`), hz, 48000).level).toBeCloseTo(analyze(play(call), hz, 48000).level, 0)
+      }
+    })
+  })
+
   describe('biquad', () => {
     const types = ['low', 'high', 'band', 'notch', 'allpass', 'bell', 'lowShelf', 'highShelf'] as const
 

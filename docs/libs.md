@@ -273,6 +273,37 @@ out[0] = y[type] * 0.4;
 - With a drive, high notes can have aliasing. An [`oversample`](reference.md#oversample) block around the filter takes most of it away, and the cutoff stays the same inside.
 - It stays stable however fast `hz` moves. For a cleaner filter, which also takes less time to compute, take [`svf`](#svf).
 
+### `diodeLadder`
+
+<!-- search: diode ladder, acid, resonance, resonant, self-oscillation, oscillate, lowpass, low-pass, LPF, four-pole, saturation, drive, analog, synth, synthesizer, subtractive, bass, bassline, rubbery, squelch, sweep, cutoff -->
+
+`diodeLadder(x, hz, { resonance, drive, keepBass })`
+
+The rubbery, squelching lowpass of acid basses.
+
+```c
+// A bass line whose notes open the filter.
+const filters = useLib('std_filters');
+const osc = useLib('std_osc');
+const cutoff = createParam(100, 2000, 500, { mid: 500 });
+const resonance = createParam(0, 1, 0.8);
+const drive = createParam(0.5, 8, 2, { mid: 2 });
+
+const env = exp(-6 * osc.phasor(4));
+const y = filters.diodeLadder(osc.saw(55), cutoff * (1 + 6 * env), { resonance, drive, keepBass: 1 });
+out[0] = y * 0.3;
+```
+
+- It follows the circuit with diodes. Like [`ladder`](#ladder), it has four stages and a feedback around them, but each stage also loads the one before it, and the first has half the capacitor. The feedback goes through a highpass at 92 Hz, or at half of `hz` if that is lower.
+- The result is a number, the lowpass after all four stages. It falls by 24 dB per octave far above `hz`, and reaches that slowly, with a softer knee than `ladder`.
+- `hz` is where it resonates. Without resonance it already gets quieter far below: it is 3 dB down at about a tenth of `hz`, and 25 dB at `hz`, or up to 31 dB if `hz` is low. So it needs a higher `hz` than other filters to sound as bright.
+- `resonance` goes from 0 to 1, and is limited to 0.995, where the filter rings for long. If it is left out, it is 0. At 0.95 the output is about as loud as the input at `hz`, and with all of the bass kept it already is at 0.5.
+- `drive` saturates each stage with [`tanh`](reference.md#tanh), as in `ladder`: it makes the filter rougher and holds back the resonance, while quiet signals pass as they are. 1 is subtle for a signal at half of full scale, and 4 is a lot. If it is left out or 0, the filter is linear.
+- With a `drive` of about 0.3 or more, a `resonance` of 1 lets the filter oscillate by itself, close to a sine wave and in tune at `hz`. With a drive of 1, this starts at a resonance of about 0.96. Its level is then about 0.02, or 0.5 with all of the bass kept, and gets lower with more drive. It needs some sound to start.
+- The whole sound below `hz` gets much weaker with more resonance, as in the circuit: by 23 dB at 0.75. The highpass only saves what is lower than about 10 Hz. `keepBass` brings it back, from 0 for not at all to 1 for all of it, and makes the resonance louder along with it. Unlike in `ladder`, it does not add to the saturation. If it is left out, it is 0.
+- With a drive, high notes can have aliasing. An [`oversample`](reference.md#oversample) block around the filter takes most of it away, and the cutoff stays the same inside.
+- It stays stable however fast `hz` moves. The recipe [Bassline](recipes.md#bassline) plays it with a sequence.
+
 ### `biquad`
 
 <!-- search: EQ, equalizer, equaliser, parametric, RBJ, cookbook, peaking, peak, bell, shelf, low shelf, high shelf, bass, treble, tone, Butterworth, lowpass, highpass, bandpass, notch, Q, gain, dB -->

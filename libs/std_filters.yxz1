@@ -126,6 +126,86 @@ export fn ladder(x, hz, { resonance = 0, drive = 0, keepBass = 0 }) {
   return { low6, low12, low18, low24, band12, high24 };
 }
 
+// The same for the diode ladder, whose stages load each other: each one passes on by how much it is above the next.
+// So the first of the "shares" is that of the input, the last that of the last level, and the others those of the
+// differences between the levels.
+fn solveDiodeLadder(x, g, feedback, states, shares) {
+  // From the last stage back to the second, each level is "start + slope * level of the stage before".
+  const addStage = fn(next, i) {
+    const scale = 1 / (1 + g * (shares[i] + shares[i + 1] * (1 - next.slope)));
+    return { start: (states[i] + g * shares[i + 1] * next.start) * scale, slope: g * shares[i] * scale };
+  };
+  const d = addStage({ start: 0, slope: 0 }, 3);
+  const c = addStage(d, 2);
+  const b = addStage(c, 1);
+  // The first one is twice as fast, and depends on the input instead.
+  const scale = 1 / (1 + 2 * g * shares[1] * (1 - b.slope));
+  const a = { start: (states[0] + 2 * g * shares[1] * b.start) * scale, slope: 2 * g * shares[0] * scale };
+  const start = d.start + d.slope * (c.start + c.slope * (b.start + b.slope * a.start));
+  const input = (x - feedback * start) / (1 + feedback * d.slope * c.slope * b.slope * a.slope);
+  const level1 = a.start + a.slope * input;
+  const level2 = b.start + b.slope * level1;
+  const level3 = c.start + c.slope * level2;
+  return [input, level1, level2, level3, d.start + d.slope * level3];
+}
+
+// Diode ladder: four lowpasses that load each other, the first with half the capacitor, and a feedback around them
+// with a highpass in it. Trapezoidal, so it stays stable however fast hz moves.
+// "resonance" and "keepBass" go from 0 to 1. "drive" saturates each stage, and 0 keeps it linear.
+export fn diodeLadder(x, hz, { resonance = 0, drive = 0, keepBass = 0 }) {
+  const zbufs = createZbufs(4);
+  const highpass = createZbuf();
+  const states = [zbufs[0].read(), zbufs[1].read(), zbufs[2].read(), zbufs[3].read()];
+  const w = hzToRadians(clamp(hz, 0, samplerate * 0.49)) / 2;
+  const g = sin(w) / cos(w);
+  // The highpass is at 92 Hz as in the circuit, but at most at half of hz, so that low notes resonate as well.
+  const ratio = min(hzToRadians(92) / 2 / g, 0.5);
+  const highpassG = ratio * g;
+  // Where the ladder oscillates, as a multiple of the frequency of its stages: sqrt(2) without the highpass, which
+  // raises it. This is within 0.03 cents of the solution of ratio * (r^4 - 20 * r^2 + 2) = r * (16 - 8 * r^2).
+  const r = sqrt(2) + ratio * (1.0626 + ratio * (0.3096 - 0.3288 * ratio));
+  // The feedback at which it does, 17 without the highpass.
+  const critical = (20 * r * r - r * r * r * r - 2) / 2 * (1 + ratio * ratio);
+  // As in the ladder, a drive takes it up to 10% beyond.
+  const push = drive > 0 ? 0.1 - 0.1 / (1 + drive * drive) : 0;
+  const amount = clamp(resonance, 0, 0.995) * (1 + push);
+  // The saturation makes the oscillation flat, by about this much.
+  const stageG = g / r * (1 + (0.12 - 0.08 * ratio) * max(amount - 1, 0));
+
+  // What comes back is "feedback * (last level - state of the highpass)", and only the level is not known yet.
+  const feedback = critical * amount / (1 + highpassG);
+  const highpassState = highpass.read();
+  const y = x + feedback * highpassState;
+
+  let share0 = 1;
+  let share1 = 1;
+  let share2 = 1;
+  let share3 = 1;
+  let share4 = 1;
+  if (drive > 0) {
+    // Solved twice, as in the ladder.
+    const next = solveDiodeLadder(y, stageG, feedback, states, [
+      computeShare(y - feedback * states[3], drive),
+      computeShare(states[0] - states[1], drive),
+      computeShare(states[1] - states[2], drive),
+      computeShare(states[2] - states[3], drive),
+      computeShare(states[3], drive),
+    ]);
+    share0 = computeShare(next[0], drive);
+    share1 = computeShare(next[1] - next[2], drive);
+    share2 = computeShare(next[2] - next[3], drive);
+    share3 = computeShare(next[3] - next[4], drive);
+    share4 = computeShare(next[4], drive);
+  }
+  const levels = solveDiodeLadder(y, stageG, feedback, states, [share0, share1, share2, share3, share4]);
+  for (let i = 0; i < 4; i++) zbufs[i].write(2 * levels[i + 1] - states[i]);
+  const difference = levels[4] - highpassState;
+  highpass.write(highpassState + 2 * highpassG / (1 + highpassG) * difference);
+  // What the feedback takes away is added here and not to the input, where it would be up to 18 times as loud and
+  // leave little of the resonance with a drive. Without one, both are the same.
+  return levels[4] + clamp(keepBass, 0, 1) * feedback * difference;
+}
+
 // Looking a type up here makes a misspelled one an error.
 const TYPES = { low: 0, high: 1, band: 2, notch: 3, allpass: 4, bell: 5, lowShelf: 6, highShelf: 7 };
 
