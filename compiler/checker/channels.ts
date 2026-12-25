@@ -1,12 +1,13 @@
 import type { ChannelCounts } from '../../runtime/abi'
 import { evaluateConstant } from '../constants'
 import { combine, type IrExpression, type IrStatement } from '../ir'
-import type { PatchBuilder } from '../patch-builder'
+import type { Block, LocalExpression, PatchBuilder, Steps } from '../patch-builder'
 import type { Assignment, Reference } from '../syntax'
 import type { Branch, CodeChecker, Place } from './context'
 import { describeScope } from './messages'
 import { operations } from './operations'
 import type { Reporter } from './reporter'
+import type { SignalTracker } from './signals'
 import type { ValueTracker } from './value-tracker'
 
 /** As many as Web Audio guarantees for a connection. */
@@ -24,14 +25,17 @@ interface Channels {
   builder: PatchBuilder
   /** The one that all of the code is in. */
   branch: Branch | null
+  /** The steps that all of the code is in. */
+  steps: Steps | null
   /** The statements that those of the code itself are added to, from `start` on. */
+  block: Block
   body: IrStatement[]
   start: number
   assignedOutputs: Set<number>
-  /** Those that a branch was the first to assign, so that they need a value for when it does not run. */
+  /** Those that a branch or an `oversample` was the first to assign, so that they need a value from the start. */
   branchOutputs: Set<number>
   /**
-   * The locals of the outputs that a statement changes or a branch assigns, by channel. The others are
+   * The locals of the outputs that a statement changes, or a branch or an `oversample` assigns, by channel. The others are
    * set directly. For a machine, those of all outputs.
    */
   outputLocals: Map<number, number>
@@ -40,7 +44,7 @@ interface Channels {
 export type ChannelChecker = ReturnType<typeof createChannelChecker>
 
 /** Creates what checks the uses of `in` and `out`, in the patch and in its machines, which each have channels of their own. */
-export function createChannelChecker(current: Place, { report, reportValue }: Reporter, { isUndecided }: ValueTracker, { checkExpression }: CodeChecker) {
+export function createChannelChecker(current: Place, { report, reportValue }: Reporter, { isUndecided }: ValueTracker, { getTarget }: SignalTracker, { checkExpression }: CodeChecker) {
   const counts: ChannelCounts = { inputs: 0, outputs: 0 }
   const patchBody = current.builder.block.body
   /** Those of the patch, or of the machine whose code is being checked. */
@@ -49,8 +53,9 @@ export function createChannelChecker(current: Place, { report, reportValue }: Re
   /** For the code from here on, which is that of a machine if there are inputs. */
   function createChannels(counts: ChannelCounts, inputs: readonly IrExpression[] | null): Channels {
     const { builder, branch } = current
-    const { body } = builder.block
-    return { counts, inputs, builder, branch, body, start: body.length, assignedOutputs: new Set(), branchOutputs: new Set(), outputLocals: new Map() }
+    const { block } = builder
+    const { steps, body } = block
+    return { counts, inputs, builder, branch, steps, block, body, start: body.length, assignedOutputs: new Set(), branchOutputs: new Set(), outputLocals: new Map() }
   }
 
   /**
@@ -123,7 +128,18 @@ export function createChannelChecker(current: Place, { report, reportValue }: Re
     const checkedValue = checkExpression(value)
     if (channel === null || !checkedValue || current.builder !== channels.builder) return
     channels.counts.outputs = Math.max(channels.counts.outputs, channel + 1)
+    if (current.builder.block.steps !== channels.steps) return assignFromSteps(channel, operator, checkedValue)
     assignOutput(channel, operator ? combine(operations[operator], keepOutput(channel), checkedValue) : checkedValue)
+  }
+
+  /** In an `oversample`, an output is like a variable from outside. */
+  function assignFromSteps(channel: number, operator: Assignment['operator'], value: IrExpression): void {
+    const { assignedOutputs, branchOutputs } = channels
+    keepOutput(channel)
+    if (!assignedOutputs.has(channel)) branchOutputs.add(channel)
+    assignedOutputs.add(channel)
+    const target = getTarget(readOutput(channels, channel) as LocalExpression)
+    current.builder.setLocal(target.local, operator ? combine(operations[operator], target, value) : value)
   }
 
   function assignOutput(channel: number, value: IrExpression): void {
@@ -134,7 +150,8 @@ export function createChannelChecker(current: Place, { report, reportValue }: Re
       if (!assignedOutputs.has(channel)) branchOutputs.add(channel)
     }
     const local = outputLocals.get(channel)
-    current.builder.block.body.push(local === undefined ? { kind: 'setOutput', channel, value } : { kind: 'setLocal', local, value })
+    if (local === undefined) current.builder.block.body.push({ kind: 'setOutput', channel, value })
+    else current.builder.setLocal(local, value)
     assignedOutputs.add(channel)
   }
 
@@ -143,14 +160,15 @@ export function createChannelChecker(current: Place, { report, reportValue }: Re
    * assignments before this one too, and only set at the end of the sample.
    */
   function keepOutput(channel: number): IrExpression {
-    const { inputs, outputLocals } = channels
+    const { inputs, outputLocals, block } = channels
     if (!outputLocals.has(channel)) {
-      const local = current.builder.addLocal()
+      const local = current.builder.addLocal(block)
       outputLocals.set(channel, local)
       // None of them is in a branch, because those use the local from the start, as all of those in a machine do.
       for (const [i, statement] of inputs ? [] : patchBody.entries()) {
         if (statement.kind === 'setOutput' && statement.channel === channel) {
           patchBody[i] = { kind: 'setLocal', local, value: statement.value }
+          current.builder.noteValue(local, statement.value, block)
         }
       }
     }

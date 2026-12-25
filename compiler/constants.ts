@@ -18,6 +18,7 @@ export function evaluateConstant(expression: IrExpression, findLocal = findNoLoc
     case 'sampleRate':
     case 'tempo':
     case 'beats':
+    case 'beatStep':
     case 'fixed':
     case 'param':
     case 'state':
@@ -71,7 +72,7 @@ export function evaluateConstant(expression: IrExpression, findLocal = findNoLoc
 
 /**
  * Like `evaluateConstant`, for an expression that comes after statements, which it runs while
- * compiling. Null as well if it is not known which of them run. What they change besides locals is
+ * compiling. Null as well if it is not known which of them run, or if some are repeated. What they change besides locals is
  * ignored, because no constant can read it. `findOther` is for the locals that they do not set.
  */
 export function evaluateAfter(statements: readonly IrStatement[], expression: IrExpression, findOther = findNoLocal): number | null {
@@ -80,10 +81,11 @@ export function evaluateAfter(statements: readonly IrStatement[], expression: Ir
     const value = values.get(expression.local)
     return value === undefined ? findOther(expression) : value
   }
-  /** Whether it is known which of the statements run. */
+  /** Whether it is known which of the statements run, and each only runs once. */
   const run = (statements: readonly IrStatement[]): boolean =>
     statements.every((statement) => {
       if (statement.kind === 'setLocal') values.set(statement.local, evaluateConstant(statement.value, findLocal))
+      if (statement.kind === 'repeat') return false
       if (statement.kind !== 'if') return true
       const condition = evaluateConstant(statement.condition, findLocal)
       return condition !== null && run(condition !== 0 ? statement.whenTrue : statement.whenFalse)
@@ -107,6 +109,7 @@ export function isFixed(expression: IrExpression, assumed = noExpressions): bool
     case 'input':
     case 'tempo':
     case 'beats':
+    case 'beatStep':
     case 'param':
     case 'local':
     case 'state':

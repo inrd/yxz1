@@ -52,13 +52,12 @@ export function createCurveChecker(current: Place, { reportUse }: Reporter, { sh
   /** Bending takes longer than all the rest, so it only happens in a segment that has a bend. */
   function bendFraction(fraction: IrExpression, bend: IrExpression): IrExpression {
     const { builder } = current
-    const local = builder.addLocal()
-    builder.block.body.push({ kind: 'setLocal', local, value: fraction })
-    const outer = builder.openBlock()
-    builder.block.body.push({ kind: 'setLocal', local, value: translateBentPosition(fraction, translateBend(bend, shareValue), shareValue) })
+    const bent = builder.createLocal(fraction)
+    const outer = builder.openBlock(bend)
+    builder.setLocal(bent.local, translateBentPosition(fraction, translateBend(bend, shareValue), shareValue))
     const whenTrue = builder.closeBlock(outer)
     builder.block.body.push({ kind: 'if', condition: bend, whenTrue, whenFalse: [] })
-    return { kind: 'local', type: 'sample', local }
+    return bent
   }
 
   return { checkCurveRead }

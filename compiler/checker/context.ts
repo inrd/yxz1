@@ -32,6 +32,12 @@ export interface Branch {
   returned: ReadonlySet<Branch> | null
 }
 
+/** An `oversample`, each time that it is translated. */
+export interface Oversampling {
+  /** How often its statements run per sample, together with those around it. */
+  total: number
+}
+
 /** The patch, or a lib or a machine that it uses. Every span is an offset into the text of one of them. */
 export interface Source {
   kind: 'patch' | 'lib' | 'machine'
@@ -66,6 +72,8 @@ export interface Place {
   passes: Pass[]
   /** The innermost branch that contains the current code. Null if it runs in every sample. */
   branch: Branch | null
+  /** The innermost `oversample` that contains the current code, also across calls. Null if there is none. */
+  oversampling: Oversampling | null
   /** Those of the innermost function. Null in the code of the patch. */
   returns: Returns | null
   /**

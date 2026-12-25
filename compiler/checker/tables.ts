@@ -224,8 +224,8 @@ export function createTableChecker(
 
   /** With `params`, the items are params. Null if there was an error. */
   function createTable(name: string, { length, content, isUndecided }: TableStart, ends: Table['ends'], span: Span, params: IrTableParams | null = null): Table | null {
-    const { scope, builder } = current
-    const base = { kind: 'table', name, list: null, declaration: scope.declaration, isRead: false, writes: [], isPassedOn: false, builder, block: builder.block, pending: null, ends, isParam: params !== null } as const
+    const { scope, builder, oversampling } = current
+    const base = { kind: 'table', name, list: null, declaration: scope.declaration, isRead: false, writes: [], isPassedOn: false, builder, block: builder.block, oversampling, pending: null, ends, isParam: params !== null } as const
     if (isUndecided) {
       const unknown = createUnknown()
       findUnknown(unknown)!.use = 'number'

@@ -83,12 +83,25 @@ export function createNameChecker(current: Place, { report, reportUse }: Reporte
       reportUse(`"${name}" is ${describePassed(content)} outside of the function, which cannot use it. Pass it in as an argument instead`, span)
       return null
     }
+    if (isMemory(content) && content.oversampling !== current.oversampling && !isReadable(content)) {
+      const [subject, advice] = isStoreList(content) ? ['them', 'Read them'] : ['it', 'Read it']
+      reportUse(
+        `"${name}" is ${describePassed(content)} outside of the "oversample", which runs several times per sample and cannot use ${subject}. ${advice} above, into a variable, or create ${subject} inside`,
+        span,
+      )
+      return null
+    }
     if (isOutside && role === 'let' && content && !isAnyParam(content)) {
       const problem = isAssigned ? 'change it. Return the new value instead' : 'read it. Pass it in as an argument instead'
       report(`"${name}" is declared with let outside of the function, which cannot ${problem}`, span)
       return null
     }
     return variable
+  }
+
+  /** Whether memory from outside of an `oversample` can be read there, because its value does not depend on when that happens. */
+  function isReadable({ kind }: Store | StoreList): boolean {
+    return kind === 'table' || kind === 'matrix' || kind === 'curve'
   }
 
   /** Null if there was an error. */

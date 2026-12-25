@@ -1,11 +1,11 @@
 import { evaluateConstant } from '../constants'
-import { combine, createConstant, type IrStatement } from '../ir'
+import { combine, createConstant, type IrExpression, type IrStatement } from '../ir'
 import { PatchBuilder, type Block } from '../patch-builder'
 import type { Branch as BranchNode, IfStatement, Statement } from '../syntax'
 import type { Branch, CodeChecker, Place } from './context'
 import { findDeclaredNames } from './declarations'
 import type { Reporter } from './reporter'
-import { alwaysReturns, type ReturnChecker } from './returns'
+import { alwaysReturns, type ReturnChecker, type Returns } from './returns'
 import type { SeedTracker } from './seeds'
 import type { ValueTracker } from './value-tracker'
 import type { Scope } from './values'
@@ -13,7 +13,7 @@ import type { Scope } from './values'
 export type BranchChecker = ReturnType<typeof createBranchChecker>
 
 /**
- * Creates what checks `if` and `else`. Each branch has variables, zbufs, delays, timers and tables of its own.
+ * Creates what checks `if` and `else`, and the statements in them. Each branch has variables, zbufs, delays, timers and tables of its own.
  * If the condition is known while compiling, only one side gets into the patch, as if it stood there
  * without the `if`.
  */
@@ -39,8 +39,8 @@ export function createBranchChecker(
     if (known === null) {
       const choice = Symbol()
       const isOpen = !checkedCondition || isUndecided(checkedCondition)
-      const first = translateBranch(whenTrue, choice, isOpen)
-      const second = whenFalse ? translateBranch(whenFalse, choice, isOpen) : { statements: [], isLast: false }
+      const first = translateBranch(whenTrue, checkedCondition, choice, isOpen)
+      const second = whenFalse ? translateBranch(whenFalse, checkedCondition, choice, isOpen) : { statements: [], isLast: false }
       if (checkedCondition && first.statements.length + second.statements.length > 0) {
         current.builder.block.body.push({ kind: 'if', condition: checkedCondition, whenTrue: first.statements, whenFalse: second.statements })
       }
@@ -54,10 +54,10 @@ export function createBranchChecker(
     return isLast
   }
 
-  /** The statements for a branch that runs in some samples only. */
-  function translateBranch(branch: BranchNode, choice: symbol, isUndecided: boolean): { statements: IrStatement[]; isLast: boolean } {
+  /** The statements for a branch that runs in some samples only. The condition is null if it has an error. */
+  function translateBranch(branch: BranchNode, condition: IrExpression | null, choice: symbol, isUndecided: boolean): { statements: IrStatement[]; isLast: boolean } {
     const { builder, branch: parent } = current
-    const outerBlock = builder.openBlock()
+    const outerBlock = builder.openBlock(condition ?? createConstant(0))
     const own: Branch = { parent, choice, isUndecided, returned: null }
     current.branch = own
     const isLast = checkBranch(branch)
@@ -73,11 +73,11 @@ export function createBranchChecker(
     return false
   }
 
-  /** Like `checkStatements`, with names of its own. */
-  function checkBranch(branch: BranchNode): boolean {
+  /** Like `checkStatements`, with names of its own. Also for an `oversample`. */
+  function checkBranch(branch: BranchNode, block: 'branch' | 'oversample' = 'branch'): boolean {
     const { scope } = current
     const { declaration, name } = scope
-    current.scope = { parent: scope, block: 'branch', declaration, name, variables: new Map(), declaredNames: findDeclaredNames(branch.statements) }
+    current.scope = { parent: scope, block, declaration, name, variables: new Map(), declaredNames: findDeclaredNames(branch.statements) }
     if (!current.callSpan) addScope(branch, current.scope)
     const isLast = checkStatements(branch.statements)
     current.scope = scope
@@ -104,7 +104,7 @@ export function createBranchChecker(
         break
       }
       if (!returns || returns.branchValues.length === count) continue
-      outerBlocks.push(builder.openBlock())
+      outerBlocks.push(builder.openBlock(createReturnCondition(returns)))
       const isOpen = returns.branchValues.every(({ isUndecided }) => isUndecided)
       current.branch = { parent: current.branch, choice: Symbol(), isUndecided: isOpen, returned: returns.returned }
       current.depth++
@@ -112,8 +112,7 @@ export function createBranchChecker(
     }
     for (const outer of outerBlocks.reverse()) {
       const whenTrue = builder.closeBlock(outer)
-      const condition = combine('equal', { kind: 'local', type: 'sample', local: returns!.locals!.isDone }, createConstant(0))
-      if (whenTrue.length > 0) builder.block.body.push({ kind: 'if', condition, whenTrue, whenFalse: [] })
+      if (whenTrue.length > 0) builder.block.body.push({ kind: 'if', condition: createReturnCondition(returns!), whenTrue, whenFalse: [] })
     }
     Object.assign(current, { branch, depth })
     return isLast
@@ -150,7 +149,12 @@ export function createBranchChecker(
     Object.assign(current, { builder, isLeftOut, returns })
   }
 
-  return { checkedBranches, checkIf, checkStatements }
+  return { checkedBranches, checkIf, checkBranch, checkStatements }
+}
+
+/** Holds as long as no `return` in a branch was reached. There is at least one. */
+function createReturnCondition({ locals }: Returns): IrExpression {
+  return combine('equal', { kind: 'local', type: 'sample', local: locals!.isDone }, createConstant(0))
 }
 
 /**

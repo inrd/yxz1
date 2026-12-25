@@ -53,8 +53,8 @@ export function createOwnerChecker(
    * one, because it can be another one in a call or a pass. Nothing of this code gets into the patch,
    * so it has no index in the IR.
    */
-  function createStandIn({ itemKind, name, declaration, builder, block, standIns }: StoreList): Zbuf | Delay {
-    const base = { name: `${name}[...]`, list: name, declaration, isRead: false, writes: [], isPassedOn: false, builder, block, pending: null }
+  function createStandIn({ itemKind, name, declaration, builder, block, oversampling, standIns }: StoreList): Zbuf | Delay {
+    const base = { name: `${name}[...]`, list: name, declaration, isRead: false, writes: [], isPassedOn: false, builder, block, oversampling, pending: null }
     let item: Zbuf | Delay
     if (itemKind === 'zbuf') {
       item = { kind: 'zbuf', ...base, state: NaN, initial: null }

@@ -6,6 +6,7 @@ import type { Declaration, Expression } from '../syntax'
 import type { Place } from './context'
 import { describeKind, describePath, describeSubject, describeUse, getCallExample, getNumberHint } from './messages'
 import type { Reporter } from './reporter'
+import type { SignalTracker } from './signals'
 import { isFunction, isNumber, storeKinds, valueNames, type Store, type UnknownValue, type Value, type ValueKind } from './values'
 
 /** For a value that depends on the arguments of a function, when that is checked by itself. */
@@ -14,7 +15,7 @@ export const undecided = Symbol('undecided')
 export type ValueTracker = ReturnType<typeof createValueTracker>
 
 /** Creates what keeps track of what is known about the values, beyond what they are in the IR. */
-export function createValueTracker(current: Place, { reportCreation, reportCreationValue, reportMismatch }: Reporter) {
+export function createValueTracker(current: Place, { reportCreation, reportCreationValue, reportMismatch }: Reporter, { bringSignalIn }: SignalTracker) {
   /** What stands for the arguments of functions that are checked by themselves, and the variables that depend on nothing else that can change. */
   const assumedFixed = new Set<IrExpression>()
   /** Those of the `assumedFixed` that can be anything in a call. */
@@ -97,9 +98,21 @@ export function createValueTracker(current: Place, { reportCreation, reportCreat
     }
     const unknown = unknowns.get(value)
     if (unknown) unknown.use ??= 'number'
-    if (!unknown || unknown.use === 'number') return value
+    if (unknown?.use === 'number') return value
+    if (!unknown) return bringIn(value)
     reportMismatch(`${describeSubject(expression)} is also used as ${describeUse(unknown)}, so it cannot be a number`, expression.span)
     return null
+  }
+
+  /**
+   * What a value is where the checker is at the moment. In an `oversample`, something else can stand for one from
+   * outside. This has to come before anything is computed from it.
+   */
+  function bringIn(value: IrExpression): IrExpression {
+    if (isUndecided(value)) return value
+    const own = bringSignalIn(value)
+    if (own !== value && changing.has(value)) changing.add(own)
+    return own
   }
 
   /** How messages name what a value is instead of what it should be. If it is unknown, its use has to be known already. */
@@ -149,7 +162,8 @@ export function createValueTracker(current: Place, { reportCreation, reportCreat
   /** A value that stays the same until the end of the sample, whatever is assigned until then. */
   function settleValue(value: Value): Value {
     if (!isNumber(value)) return value
-    return changing.has(value) ? current.builder.createLocal(value) : shareValue(value)
+    const own = bringIn(value)
+    return changing.has(own) ? current.builder.createLocal(own) : shareValue(own)
   }
 
   /** Passes on what is known about a value to another expression for it, which it returns. */

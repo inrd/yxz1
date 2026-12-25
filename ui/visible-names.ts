@@ -1,6 +1,6 @@
 import { findArgumentNames, getDeclarations } from '../compiler/checker/declarations'
 import { writers } from '../compiler/checker/messages'
-import type { Argument, Branch, Expression, FunctionNode, IfStatement, Loop, MemberDeclaration, Program, Statement } from '../compiler/syntax'
+import type { Argument, Branch, Expression, FunctionNode, IfStatement, Loop, MemberDeclaration, OversampleStatement, Program, Statement } from '../compiler/syntax'
 
 /** A zbuf, a delay, a timer or a table. */
 export type StoreKind = keyof typeof writers
@@ -207,6 +207,7 @@ function enterNode(node: object, scope: Scope, offset: number): Scope {
   if (isFunction(node)) return enterFunction(node, scope, offset)
   if (isLoop(node)) return enterLoop(node, scope, offset)
   if (isIf(node)) return enterIf(node, scope, offset)
+  if (isOversample(node)) return enterOversample(node, scope, offset)
   for (const child of Object.values(node)) {
     if (typeof child !== 'object' || child === null) continue
     const inner = enterNode(child, scope, offset)
@@ -247,6 +248,11 @@ function enterIf({ condition, whenTrue, whenFalse }: IfStatement, outer: Scope, 
   return branch ? enter(branch.statements, createScope(outer, 'branch'), offset) : enterNode(condition, outer, offset)
 }
 
+function enterOversample({ args, body }: OversampleStatement, outer: Scope, offset: number): Scope {
+  const isInside = body.span.start <= offset && body.span.end > offset
+  return isInside ? enter(body.statements, createScope(outer, 'branch'), offset) : enterNode(args, outer, offset)
+}
+
 function declare(statement: Statement, scope: Scope): void {
   for (const { name } of getDeclarations(statement)) {
     switch (statement.kind) {
@@ -283,6 +289,10 @@ function isFunction(node: object): node is FunctionNode {
 
 function isIf(node: object): node is IfStatement {
   return 'kind' in node && node.kind === 'if'
+}
+
+function isOversample(node: object): node is OversampleStatement {
+  return 'kind' in node && node.kind === 'oversample'
 }
 
 function isLoop(node: object): node is Loop {

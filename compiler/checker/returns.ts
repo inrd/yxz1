@@ -65,6 +65,7 @@ export function createReturnChecker(
 
   function findProblem(value: Expression | null): string | null {
     for (let { scope } = current; scope.block; scope = scope.parent!) {
+      if (scope.block === 'oversample') return `An "oversample" cannot contain "return". ${value ? 'Keep the value in a variable from outside, and return that below' : 'Put what it should leave out into an "if" instead'}`
       if (scope.block !== 'loop') continue
       const advice = value ? 'Keep the value in a variable, and return that after the loop' : 'Put what it should leave out into an "if" instead'
       return `A loop cannot contain "return". ${advice}`
@@ -82,17 +83,17 @@ export function createReturnChecker(
   function addBranchValue(returns: Returns, value: Value | null, expression: Expression | null): void {
     const { builder } = current
     if (!returns.locals) {
-      returns.locals = { result: expression && builder.addLocal(), isDone: builder.addLocal() }
+      returns.locals = { result: expression && builder.addLocal(returns.block), isDone: builder.addLocal(returns.block) }
       // In front of the outermost `if` of the function.
-      returns.block.body.push({ kind: 'setLocal', local: returns.locals.isDone, value: createConstant(0) })
+      builder.setLocal(returns.locals.isDone, createConstant(0), returns.block)
     }
     let isDecided = false
     for (let branch = current.branch; branch !== returns.branch; branch = branch!.parent) isDecided ||= !branch!.isUndecided
     const number = value && expression && (isDecided ? requireReturnedNumber(value, expression) : isNumber(value) ? value : null)
     returns.branchValues.push({ value: isDecided ? number : value, isUndecided: !isDecided })
     const { result, isDone } = returns.locals
-    if (number && result !== null) builder.block.body.push({ kind: 'setLocal', local: result, value: number })
-    builder.block.body.push({ kind: 'setLocal', local: isDone, value: createConstant(1) })
+    if (number && result !== null) builder.setLocal(result, number)
+    builder.setLocal(isDone, createConstant(1))
   }
 
   /** Null if there was an error. */
@@ -146,11 +147,12 @@ export function givesValue({ body }: FunctionNode): boolean {
 
 function returnsValue(statement: Statement): boolean {
   if (statement.kind === 'loop') return statement.body.some(returnsValue)
+  if (statement.kind === 'oversample') return statement.body.statements.some(returnsValue)
   if (statement.kind !== 'if') return statement.kind === 'return' && statement.value !== null
   return statement.whenTrue.statements.some(returnsValue) || !!statement.whenFalse?.statements.some(returnsValue)
 }
 
-/** Whether a statement contains a `return` of the function that it is in. Those in loops are errors anyway. */
+/** Whether a statement contains a `return` of the function that it is in. Those in loops and in an `oversample` are errors anyway. */
 export function containsReturn(statement: Statement): boolean {
   if (statement.kind !== 'if') return statement.kind === 'return'
   return statement.whenTrue.statements.some(containsReturn) || !!statement.whenFalse?.statements.some(containsReturn)

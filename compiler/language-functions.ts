@@ -25,9 +25,10 @@ export interface LanguageFunction {
    * Translates a call with the right number of values. One that the result uses more than once has to
    * go through `share`. The amounts are for the values given as a `curve`, which only `segments` can have.
    * Only functions that keep values from one sample to the next use `memory`, which gives each call its own.
+   * The sample rate is that of the place where the call stands, which `oversample` makes higher.
    * Null for `crossfade` and `makeList`, whose values are not only numbers, so that the checker translates them itself.
    */
-  translate: ((values: IrExpression[], share: Share, amounts: Amounts, memory: Memory) => IrExpression) | null
+  translate: ((values: IrExpression[], share: Share, amounts: Amounts, memory: Memory, sampleRate: IrExpression) => IrExpression) | null
   /** A value that has to be fixed once the patch starts, by its index, and how messages name it. */
   fixed?: { index: number; name: string }
 }
@@ -79,7 +80,7 @@ export const languageFunctions = new Map<string, LanguageFunction>([
   ['beatsToSamples', {
     count: 1,
     example: 'beatsToSamples(0.5)',
-    translate: ([count]) => combine('divide', combine('multiply', combine('multiply', count!, createConstant(60)), { kind: 'sampleRate', type: 'sample' }), { kind: 'tempo', type: 'sample' }),
+    translate: ([count], _, __, ___, sampleRate) => combine('divide', combine('multiply', combine('multiply', count!, createConstant(60)), sampleRate), { kind: 'tempo', type: 'sample' }),
   }],
   ['hzToSamples', createConversion('hzToSamples(440)', (hz, rate) => combine('divide', rate, hz))],
   ['hzToPhase', createConversion('hzToPhase(440)', (hz, rate) => combine('divide', hz, rate))],
@@ -131,7 +132,7 @@ function createBinaryFunction(kind: IrBinaryOperation, example: string): Languag
 
 /** The order of the operations is that of the formula in the docs, so that writing it by hand gives the same bits. */
 function createConversion(example: string, convert: (value: IrExpression, sampleRate: IrExpression) => IrExpression): LanguageFunction {
-  return { count: 1, example, translate: ([value]) => convert(value!, { kind: 'sampleRate', type: 'sample' }) }
+  return { count: 1, example, translate: ([value], _, __, ___, sampleRate) => convert(value!, sampleRate) }
 }
 
 /** What a message has to tell if a function is called with the wrong number of values, otherwise null. */

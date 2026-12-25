@@ -32,6 +32,7 @@ import type { MakeListChecker } from './make-list'
 import type { MatrixChecker } from './matrices'
 import type { Reporter } from './reporter'
 import type { SeedTracker } from './seeds'
+import type { SignalTracker } from './signals'
 import type { StoreChecker } from './stores'
 import type { ValueTracker } from './value-tracker'
 import {
@@ -48,6 +49,7 @@ import {
   type Matrix,
   type PassedValue,
   type PatchFunction,
+  type Scope,
   type Store,
   type UnknownValue,
   type Value,
@@ -55,6 +57,13 @@ import {
 
 /** What a call stands for, which decides whether it has to give a value. After the arrow of a function, it can be either. */
 type CallUse = 'value' | 'statement' | 'either'
+
+/** How messages name what a scope belongs to, by itself and as a place. */
+const blockNames: Record<NonNullable<Scope['block']>, [owner: string, place: string]> = {
+  loop: ['A loop', 'loop'],
+  branch: ['A branch of an "if"', '"if"'],
+  oversample: ['An "oversample"', '"oversample"'],
+}
 
 export type CallChecker = ReturnType<typeof createCallChecker>
 
@@ -68,6 +77,7 @@ export function createCallChecker(
   { findMember, checkOptions }: ObjectChecker,
   { checkStoreRead, checkStoreStatement }: StoreChecker,
   { checkMethod }: MemoryArgumentChecker,
+  { getSampleRate }: SignalTracker,
   { getSeed }: SeedTracker,
   { insertBody, findCaller }: FunctionChecker,
   { checkCrossfade }: CrossfadeChecker,
@@ -290,7 +300,7 @@ export function createCallChecker(
     if (problem || !values.every((value) => value !== null)) return null
     const { fixed } = languageFunction
     if (fixed && !checkTiming(fixed.name, values[fixed.index]!, args[fixed.index]!.span)) return null
-    return combinePassConstants(translate(values, shareValue, amounts, memory), ...values)
+    return combinePassConstants(translate(values, shareValue, amounts, memory, getSampleRate()), ...values)
   }
 
   /** Whether a value that has to be fixed is that. The name is how messages start. */
@@ -342,7 +352,7 @@ export function createCallChecker(
     } else if (name === 'useMachine' && current.source.kind === 'lib') {
       report(noMachines, span)
     } else if ((name === 'useLib' || name === 'useMachine') && (isInFunction || current.scope.block)) {
-      const [owner, place] = isInFunction ? ['A function', 'function'] : current.scope.block === 'loop' ? ['A loop', 'loop'] : ['A branch of an "if"', '"if"']
+      const [owner, place] = isInFunction ? ['A function', 'function'] : blockNames[current.scope.block!]
       const advice = name === 'useLib' ? `above the ${place}, which can then use it` : `outside of the ${place}`
       report(`${owner} cannot use "${name}". Write "${example}" ${advice}`, span)
     } else if (param && current.source.kind === 'lib') {
@@ -351,7 +361,7 @@ export function createCallChecker(
       const advice = name === 'createParam' || name === 'createButton' ? 'which can then read it, or' : 'and'
       report(`A function cannot create ${param}. Create it above ${describeScope(current.scope)}, ${advice} pass it in as an argument`, span)
     } else if (param && current.scope.block) {
-      const [owner, place] = current.scope.block === 'loop' ? ['A loop', 'loop'] : ['A branch of an "if"', '"if"']
+      const [owner, place] = blockNames[current.scope.block]
       report(`${owner} cannot create ${param}. Create it above the ${place}, which can then read it`, span)
     } else if (example) {
       report(`"${name}" has to be the whole value of a declaration, as in "${example}"`, span)

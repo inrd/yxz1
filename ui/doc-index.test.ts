@@ -92,7 +92,7 @@ test('what starts with the text comes before what contains it, and before other 
   const { names } = search('min')
   expect(names[0]).toBe('min')
   const { names: samples } = search('sample')
-  expect(samples.slice(0, 4)).toEqual(['samplerate', 'samplesToMs', 'samplesToSec', 'msToSamples'])
+  expect(samples.slice(0, 4)).toEqual(['samplerate', 'samplesToMs', 'samplesToSec', 'oversample'])
   expect(samples.indexOf('hzToSamples')).toBeLessThan(samples.indexOf('in'))
 })
 

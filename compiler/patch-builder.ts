@@ -1,24 +1,62 @@
 import { evaluateConstant, isFixed } from './constants'
+import { findTraits, Trait } from './held-values'
 import { type IrDelay, type IrExpression, type IrPatch, type IrState, type IrStatement, type IrTable, type IrTableParams, type IrType } from './ir'
 
 /** What gives a value without computing anything. */
 export type SimpleExpression = Extract<IrExpression, { kind: 'constant' | 'sampleRate' | 'fixed' | 'param' | 'local' }>
 
-/** Statements that always run together: those of the patch itself, or those of a branch of an `if`. */
+export type LocalExpression = Extract<IrExpression, { kind: 'local' }>
+
+/** Statements that always run together: those of the patch itself, those of a branch of an `if`, or the steps of an `oversample`. */
 export interface Block {
   readonly body: IrStatement[]
   /** What ends the block: the states that belong to it take their new values once nothing reads the old ones any more. */
   readonly stateUpdates: IrStatement[]
+  /** The one that it stands in. Null for the patch itself. */
+  readonly parent: Block | null
+  /** Whether it is a branch that can run in one sample and not in the next, depending on a signal. */
+  readonly isChanging: boolean
+  /** The innermost steps that it belongs to. Null if it runs at most once per sample. */
+  readonly steps: Steps | null
+}
+
+/** The steps of an `oversample`, which run several times per sample. */
+export interface Steps {
+  /** Those around it. Null if there are none. */
+  parent: Steps | null
+  /** How often they run each time that the statement is reached. */
+  amount: number
+  /** How often they run per sample, together with those around it. */
+  total: number
+  /** Where the statement stands. What is added there now runs before the steps. */
+  outer: Block
+  /** The statements of the steps. */
+  block: Block
+  /** What comes before them in each step. */
+  start: Block
+  /** Counts the steps, from 0. */
+  index: LocalExpression
+  /** What stands in the steps for a value from outside, by the key of that. */
+  copies: Map<string, LocalExpression>
+  /** The variables and outputs from outside that the steps assign. */
+  assigned: Map<string, LocalExpression>
+  /** The higher sample rate, as soon as something uses it. */
+  sampleRate: IrExpression | null
 }
 
 /** Collects what the statements of a patch translate to. */
 export class PatchBuilder {
   readonly fixedValues: IrExpression[] = []
-  private readonly main = createBlock()
+  private readonly main = createBlock(null)
   /** The one that gets the statements at the moment. */
   block: Block = this.main
   readonly locals: IrType[] = []
+  /** The block that each local belongs to. */
+  private readonly localBlocks = new Map<number, Block>()
+  /** What all values have in common that each local was given so far. */
+  private readonly localTraits = new Map<number, Trait>()
   readonly states: IrState[] = []
+  private readonly stateBlocks = new Map<number, Block>()
   readonly delays: IrDelay[] = []
   /** In the order of the delays. */
   readonly delayNames: string[] = []
@@ -42,9 +80,9 @@ export class PatchBuilder {
   }
 
   /** Computes a value at this point of the patch, for later use. */
-  createLocal(value: IrExpression): SimpleExpression {
+  createLocal(value: IrExpression): LocalExpression {
     const local = this.addLocal()
-    this.block.body.push({ kind: 'setLocal', local, value })
+    this.setLocal(local, value)
     return { kind: 'local', type: 'sample', local }
   }
 
@@ -56,14 +94,47 @@ export class PatchBuilder {
     return isComputed ? this.createLocal(value) : value
   }
 
-  /** Returns its index, and leaves it to the caller to set it. */
-  addLocal(): number {
-    return this.locals.push('sample') - 1
+  /** Returns its index, and leaves it to the caller to set it. The block is where that happens first. */
+  addLocal(block = this.block): number {
+    const local = this.locals.push('sample') - 1
+    this.localBlocks.set(local, block)
+    return local
+  }
+
+  setLocal(local: number, value: IrExpression, block = this.block): void {
+    block.body.push({ kind: 'setLocal', local, value })
+    this.noteValue(local, value, block)
+  }
+
+  /** For a statement that sets a local, but is added in another way than with `setLocal`. */
+  noteValue(local: number, value: IrExpression, block: Block): void {
+    let traits = this.findTraits(value)
+    const home = this.localBlocks.get(local)
+    // What a signal decides about changes with it, even if it only picks between values that do not.
+    for (let next: Block | null = block; next && next !== home; next = next.parent) if (next.isChanging) traits &= ~Trait.steady
+    this.localTraits.set(local, (this.localTraits.get(local) ?? Trait.all) & traits)
+  }
+
+  private findTraits(value: IrExpression): Trait {
+    return findTraits(value, (local) => this.localTraits.get(local) ?? Trait.none, (table) => !!this.tables[table]?.params)
+  }
+
+  /** Whether the steps of an `oversample` take a value as it is, instead of as a signal. */
+  isHeld(value: IrExpression): boolean {
+    return this.findTraits(value) !== Trait.none
+  }
+
+  /** The steps in which a value was computed that is given as it is. Null if that happens once per sample. */
+  findSteps(value: IrExpression): Steps | null {
+    const block = value.kind === 'local' ? this.localBlocks.get(value.local) : value.kind === 'state' ? this.stateBlocks.get(value.state) : undefined
+    return block?.steps ?? null
   }
 
   /** Returns its index. */
   addState(initial: number): number {
-    return this.states.push({ type: 'sample', initial }) - 1
+    const state = this.states.push({ type: 'sample', initial }) - 1
+    this.stateBlocks.set(state, this.block)
+    return state
   }
 
   /** Returns its index. */
@@ -78,10 +149,13 @@ export class PatchBuilder {
     return this.tables.push({ type: 'sample', length, content, params }) - 1
   }
 
-  /** Starts a block for what is added from here on. Returns the one before, which `closeBlock` goes back to. */
-  openBlock(): Block {
+  /**
+   * Starts a block for what is added from here on, which only runs if the condition holds or does not.
+   * Returns the one before, which `closeBlock` goes back to.
+   */
+  openBlock(condition: IrExpression): Block {
     const outer = this.block
-    this.block = createBlock()
+    this.block = createBlock(outer, { isChanging: !(this.findTraits(condition) & Trait.steady) })
     return outer
   }
 
@@ -92,14 +166,54 @@ export class PatchBuilder {
     return statements
   }
 
+  /** Starts a block that runs several times in a row, up to `closeSteps`. */
+  openSteps(amount: number): Steps {
+    const outer = this.block
+    const parent = outer.steps
+    const index = this.addLocal()
+    const steps: Steps = {
+      parent,
+      amount,
+      total: amount * (parent?.total ?? 1),
+      outer,
+      block: outer,
+      start: outer,
+      index: { kind: 'local', type: 'sample', local: index },
+      copies: new Map(),
+      assigned: new Map(),
+      sampleRate: null,
+    }
+    steps.block = createBlock(outer, { steps })
+    steps.start = createBlock(steps.block)
+    this.block = steps.block
+    this.localBlocks.set(index, this.block)
+    this.localTraits.set(index, Trait.none)
+    return steps
+  }
+
+  /** Adds the steps where they stand. */
+  closeSteps({ outer, start, amount, index }: Steps): void {
+    const body = this.closeBlock(outer)
+    outer.body.push({ kind: 'repeat', count: amount, index: index.local, body: [...start.body, ...body] })
+  }
+
+  /** Adds statements to another block than the current one. */
+  addTo<Result>(block: Block, add: () => Result): Result {
+    const { block: current } = this
+    this.block = block
+    const result = add()
+    this.block = current
+    return result
+  }
+
   build(channels: IrPatch['channels'], params: IrPatch['params']): IrPatch {
     const { fixedValues, main, locals, states, delays, tables } = this
     return { channels, params, fixedValues, body: finishBlock(main), locals, states, delays, tables }
   }
 }
 
-function createBlock(): Block {
-  return { body: [], stateUpdates: [] }
+function createBlock(parent: Block | null, { isChanging = false, steps = parent?.steps ?? null }: Partial<Pick<Block, 'isChanging' | 'steps'>> = {}): Block {
+  return { body: [], stateUpdates: [], parent, isChanging, steps }
 }
 
 function finishBlock({ body, stateUpdates }: Block): IrStatement[] {

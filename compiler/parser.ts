@@ -30,6 +30,7 @@ import type {
   Option,
   OptionsArgument,
   OrderOperator,
+  OversampleStatement,
   Program,
   Reference,
   ResultCall,
@@ -45,7 +46,7 @@ import type {
 const maxOperators = 1000
 const tooManyOperators = `Statement has more than ${maxOperators} operators, parentheses and brackets`
 
-/** As how many operators a function in braces, a loop or an `if` counts for what it contains, because it nests about as deeply. */
+/** As how many operators a function in braces, a loop, an `if` or an `oversample` counts for what it contains, because it nests about as deeply. */
 const operatorsPerBody = 5
 
 /** As how many more operators the parentheses of a call, the braces of an object and the brackets of an index count for what they contain, for the same reason. */
@@ -100,6 +101,8 @@ const listExample = 'for (const x of list)'
 
 const ifExample = 'if (x > 0) { ... }'
 
+const oversampleExample = 'oversample (4) { ... }'
+
 /** Statements of other languages that there are not, with what follows each of them and what to say instead. */
 const statementHints = new Map([
   ['break', { next: ';', hint: 'There is no "break". A loop always goes through all of its passes, but an "if" can leave out the rest, as in "if (i < count) { ... }"' }],
@@ -111,8 +114,8 @@ const statementHints = new Map([
 /** How other languages write `else if`. */
 const misspelledElseIfs: ReadonlySet<string> = new Set(['elif', 'elseif', 'elsif'])
 
-/** What can come before a condition or the header of a loop. */
-const headerKeywords: ReadonlySet<string> = new Set(['for', 'if', ...misspelledElseIfs])
+/** What can come before a condition or the header of a loop or an `oversample`. */
+const headerKeywords: ReadonlySet<string> = new Set(['for', 'if', 'oversample', ...misspelledElseIfs])
 
 /** Builds the syntax tree. Reports at most one error per statement. */
 export function parse(tokens: readonly Token[], diagnostics: Diagnostic[]): Program {
@@ -134,13 +137,13 @@ class Parser {
   private operators = 0
   /** How many operators the statements in the current body start with. */
   private outerOperators = 0
-  /** The innermost function, loop or branch of an `if` that the current statement is in. */
-  private body: 'function' | 'loop' | 'branch' | null = null
+  /** The innermost function, loop, branch of an `if` or `oversample` that the current statement is in. */
+  private body: 'function' | 'loop' | 'branch' | 'oversample' | null = null
   /** The position of the outermost brace in the current statement that is not closed yet, apart from that of a body. */
   private outerBrace: number | null = null
   /** The position of the closing brace for that of each opening one that has one. */
   private readonly closingBraces: ReadonlyMap<number, number>
-  /** The position of the closing parenthesis of each loop and condition that has one, by that of its keyword. */
+  /** The position of the closing parenthesis of each header that has one, by that of its keyword. */
   private readonly headerEnds: ReadonlyMap<number, number>
 
   constructor(
@@ -177,7 +180,7 @@ class Parser {
     if (this.diagnostics.length === 0) this.diagnostics.push(createError('This "}" closes nothing', span))
   }
 
-  /** Null for a loop or an `if` with an error in its parentheses, which has been reported. */
+  /** Null for a loop, an `if` or an `oversample` with an error in its parentheses, which has been reported. */
   private parseStatement(): Statement | null {
     this.operators = this.outerOperators
     this.outerBrace = null
@@ -188,6 +191,7 @@ class Parser {
     if (kind === 'keyword' && text === 'return') return this.parseReturn()
     if (kind === 'keyword' && text === 'for') return this.parseLoop()
     if (kind === 'keyword' && text === 'if') return this.parseIf()
+    if (kind === 'keyword' && text === 'oversample') return this.parseOversample()
     if (kind === 'keyword' && text === 'else') return this.parseMisplacedElse()
     const statementHint = statementHints.get(text)
     // Anywhere else, it can be a name of the patch.
@@ -210,7 +214,7 @@ class Parser {
   /** Whether something can be exported here at all depends on whether this is a lib, which the parser does not know. */
   private parseExport(): Declaration | MemberDeclaration | FunctionDeclaration {
     const { span: exportSpan } = this.advance()
-    if (this.body) this.fail('"export" cannot stand inside of a function, a loop or an "if"', exportSpan)
+    if (this.body) this.fail('"export" cannot stand inside of a function, a loop, an "if" or an "oversample"', exportSpan)
     const { text } = this.current
     if (text === 'let') this.fail('A "let" variable cannot be exported. Use const instead', this.current.span)
     if (text !== 'const' && text !== 'fn') this.failExpected('"fn" or "const"')
@@ -236,7 +240,7 @@ class Parser {
     const start = this.advance().span
     if (this.current.kind !== 'name') this.failExpected('a name')
     const { text: name, span: nameSpan } = this.advance()
-    const place = this.body === 'loop' ? 'a loop' : this.body === 'branch' ? 'an "if"' : 'another one'
+    const place = this.body === 'loop' ? 'a loop' : this.body === 'branch' ? 'an "if"' : this.body === 'oversample' ? 'an "oversample"' : 'another one'
     if (this.body) this.fail(`A function inside ${place} has to be a value, as in "const ${name} = fn(x) { return x * 2; };"`, start)
     const args = this.parseArgumentList()
     const isShort = this.isPunctuator('=>')
@@ -361,7 +365,7 @@ class Parser {
     }
   }
 
-  /** Reports a loop or an `if` that is nested in too many others. */
+  /** Reports a loop, an `if` or an `oversample` that is nested in too many others. */
   private rejectNesting(keyword: number): void {
     if (this.outerOperators + operatorsPerBody <= maxOperators) return
     // So that those in this one are not taken for others after it.
@@ -469,7 +473,7 @@ class Parser {
     return statements
   }
 
-  /** The statements of a loop or a branch. Without the closing brace, they end before one of these keywords. */
+  /** The statements of a loop, a branch or an `oversample`. Without the closing brace, they end before one of these keywords. */
   private parseBracedStatements(ends: string[]): { statements: Statement[]; opening: Span; isClosed: boolean } {
     const isClosed = this.closingBraces.has(this.position)
     const { span: opening } = this.advance()
@@ -489,7 +493,7 @@ class Parser {
     this.rejectNesting(keyword)
     const { outerOperators, body: outerBody } = this
     this.operators = outerOperators
-    const condition = this.parseIfCondition(this.headerEnds.get(keyword))
+    const condition = this.parseInParentheses(`"(" after "if", as in "${ifExample}"`, this.headerEnds.get(keyword), () => this.parseExpression())
     this.outerOperators += operatorsPerBody
     this.body = 'branch'
     try {
@@ -501,26 +505,48 @@ class Parser {
     }
   }
 
-  /** The closing parenthesis is at `end`. Null if there is an error, which has been reported. */
-  private parseIfCondition(end: number | undefined): Expression | null {
+  /** Null if there is an error in the parentheses. It has been reported then, and the body has been checked all the same. */
+  private parseOversample(): OversampleStatement | null {
+    const keyword = this.position
+    const { span: start } = this.advance()
+    this.rejectNesting(keyword)
+    const { outerOperators, body: outerBody } = this
+    this.operators = outerOperators
+    const args = this.parseInParentheses(`"(" after "oversample", as in "${oversampleExample}"`, this.headerEnds.get(keyword), () => this.parseValues())
+    const headerSpan = this.spanFrom(start)
+    this.outerOperators += operatorsPerBody
+    this.body = 'oversample'
     try {
-      if (!this.isPunctuator('(')) this.failExpected(`"(" after "if", as in "${ifExample}"`)
+      const body = this.parseBranch('oversample', args !== null)
+      return args && { kind: 'oversample', args, body, headerSpan, span: this.spanFrom(start) }
+    } finally {
+      Object.assign(this, { outerOperators, body: outerBody })
+    }
+  }
+
+  /**
+   * What `parse` reads in the parentheses after a keyword, of which the closing one is at `end`. Null if there is an
+   * error, which has been reported.
+   */
+  private parseInParentheses<Result>(expected: string, end: number | undefined, parse: () => Result): Result | null {
+    try {
+      if (!this.isPunctuator('(')) this.failExpected(expected)
       this.advanceOperator()
-      const condition = this.parseExpression()
+      const result = parse()
       this.expectPunctuator(')')
-      return condition
+      return result
     } catch (failure) {
       if (!(failure instanceof SyntaxFailure)) throw failure
       this.diagnostics.push(failure.diagnostic)
       if (end !== undefined) this.position = end + 1
-      // Otherwise, whatever comes before the branch most likely belongs to the condition.
+      // Otherwise, whatever comes before the body most likely belongs to the parentheses.
       else while (this.current.kind !== 'end' && this.current.kind !== 'keyword' && !['{', '}', ';'].includes(this.current.text)) this.advance()
       return null
     }
   }
 
-  /** Without a right condition, it is no further error if nothing follows. */
-  private parseBranch(keyword: 'if' | 'else', isConditionRight = true): Branch {
+  /** Without what is right in the parentheses, it is no further error if nothing follows. */
+  private parseBranch(keyword: 'if' | 'else' | 'oversample', isHeaderRight = true): Branch {
     const start = this.current.span
     if (this.isPunctuator('{')) {
       const { statements, opening, isClosed } = this.parseBracedStatements(['fn', 'export', 'else'])
@@ -530,12 +556,12 @@ class Parser {
     const statements: Statement[] = []
     const problem = `This "${keyword}" has nothing to do. A statement or a block in braces has to follow`
     if (this.isPunctuator(';')) {
-      if (isConditionRight) this.fail(problem, start)
+      if (isHeaderRight) this.fail(problem, start)
       this.advance()
     } else if (['', '}', 'fn', 'export', 'else'].includes(this.current.text)) {
       const end = this.previousEnd
       // Most likely the statement after this one, which is still being typed.
-      if (isConditionRight) throw new SyntaxFailure(createError(problem, { start: end, end }), true)
+      if (isHeaderRight) throw new SyntaxFailure(createError(problem, { start: end, end }), true)
     } else {
       this.parseStatementInto(statements)
     }
@@ -701,6 +727,9 @@ class Parser {
     if (this.isPunctuator('{')) return this.parseObject()
     if (this.isPunctuator('[')) return this.parseList()
     if (this.isFunctionExpression()) return this.parseFunctionExpression()
+    if (this.current.text === 'oversample') {
+      this.fail('An "oversample" gives no value. Assign a variable in it that is declared above, as in "let y = 0; oversample (4) { y = tanh(x); }"', this.advance().span)
+    }
     if (this.current.text === 'if') this.fail('An "if" gives no value. To choose between two, write "a ? b : c"', this.advance().span)
     return this.failExpected('a value')
   }
@@ -851,17 +880,22 @@ class Parser {
     if (!this.isPunctuator('(')) this.failExpected('"("')
     this.advanceOperator()
     this.operators += extraOperatorsPerNesting
-    const args: Expression[] = []
-    if (!this.isPunctuator(')')) {
-      args.push(this.parseExpression())
-      while (this.isPunctuator(',')) {
-        this.advance()
-        args.push(this.parseExpression())
-      }
-    }
+    const args = this.parseValues()
     this.expectPunctuator(')')
     this.operators -= extraOperatorsPerNesting
     return args
+  }
+
+  /** Any number of values up to a closing parenthesis, separated by commas. */
+  private parseValues(): Expression[] {
+    const values: Expression[] = []
+    if (this.isPunctuator(')')) return values
+    values.push(this.parseExpression())
+    while (this.isPunctuator(',')) {
+      this.advance()
+      values.push(this.parseExpression())
+    }
+    return values
   }
 
   private parseReference(): Reference {
@@ -961,7 +995,7 @@ class Parser {
   private isStatementStart(): boolean {
     const { text } = this.current
     const next = this.tokens[this.position + 1]
-    if (text === 'for' || text === 'if') return next?.text === '('
+    if (text === 'for' || text === 'if' || text === 'oversample') return next?.text === '('
     if (text === 'else') return true
     if (text === 'export') return next?.kind === 'keyword'
     return (text === 'return' && next?.text !== ';') || ((text === 'fn' || text === 'let' || text === 'const') && next?.kind === 'name')
@@ -989,7 +1023,7 @@ interface OpenBrace {
  * and for a loop, which ends before one.
  */
 function matchBraces(tokens: readonly Token[], headerEnds: ReadonlyMap<number, number>): Map<number, number> {
-  /** What is right after the header of a loop, a condition or an `else`, by the keyword. */
+  /** What is right after a header or an `else`, by the keyword. */
   const branches = new Map(Array.from(headerEnds, ([keyword, end]) => [end + 1, tokens[keyword]!.text]))
   for (const [position, { text }] of tokens.entries()) if (text === 'else') branches.set(position + 1, text)
   const closingBraces = new Map<number, number>()
@@ -1043,7 +1077,7 @@ function matchBraces(tokens: readonly Token[], headerEnds: ReadonlyMap<number, n
   return closingBraces
 }
 
-/** Finds the closing parenthesis of each loop and condition, by the position of its keyword. */
+/** Finds the closing parenthesis of each header, which is that of a loop, a condition or an `oversample`, by the position of its keyword. */
 function findHeaderEnds(tokens: readonly Token[]): Map<number, number> {
   const headerEnds = new Map<number, number>()
   const open: number[] = []

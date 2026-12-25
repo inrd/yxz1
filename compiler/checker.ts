@@ -21,6 +21,7 @@ import { createNameChecker } from './checker/names'
 import { createObjectChecker } from './checker/objects'
 import { operations } from './checker/operations'
 import { createOwnerChecker } from './checker/owners'
+import { createOversamplingChecker } from './checker/oversampling'
 import { createParamCurveChecker } from './checker/param-curves'
 import { createParamMatrixChecker } from './checker/param-matrices'
 import { createParamTableChecker } from './checker/param-tables'
@@ -31,6 +32,7 @@ import { createSeedTracker } from './checker/seeds'
 import { createSelectorChecker } from './checker/selectors'
 import { createSettingChecker } from './checker/settings'
 import { createShapeChecker } from './checker/shapes'
+import { createSignalTracker } from './checker/signals'
 import { createStoreListChecker } from './checker/store-lists'
 import { createStoreChecker } from './checker/stores'
 import { createTableChecker } from './checker/tables'
@@ -51,7 +53,7 @@ import {
 import { hasErrors, type Diagnostic } from './diagnostics'
 import { combine, createConstant, createUnary, type IrExpression, type IrPatch } from './ir'
 import { curveExample, curveName } from './language-functions'
-import { creators, languageValues, paramCreators } from './language-names'
+import { creators, paramCreators } from './language-names'
 import { PatchBuilder } from './patch-builder'
 import type {
   Assignment,
@@ -115,6 +117,7 @@ function createChecker(program: Program, diagnostics: Diagnostic[], { findLib = 
     callSpan: null,
     passes: [],
     branch: null,
+    oversampling: null,
     returns: null,
     isLeftOut: false,
     changesArguments: false,
@@ -127,10 +130,11 @@ function createChecker(program: Program, diagnostics: Diagnostic[], { findLib = 
   }
   // Each part is given the ones before it that it uses.
   const reporter = createReporter(current)
-  const tracker = createValueTracker(current, reporter)
+  const signals = createSignalTracker(current)
+  const tracker = createValueTracker(current, reporter, signals)
   const names = createNameChecker(current, reporter)
   const code: CodeChecker = { checkValue, checkExpression, checkResult, checkStatement, checkSourceStatement }
-  const channels = createChannelChecker(current, reporter, tracker, code)
+  const channels = createChannelChecker(current, reporter, tracker, signals, code)
   const owners = createOwnerChecker(reporter, tracker, names, code)
   const objects = createObjectChecker(reporter, tracker, names, owners, code)
   const settings = createSettingChecker(current)
@@ -148,13 +152,14 @@ function createChecker(program: Program, diagnostics: Diagnostic[], { findLib = 
   const memoryArguments = createMemoryArgumentChecker(current, reporter, tracker, stores)
   const functions = createFunctionChecker(current, reporter, tracker, names, memoryArguments, growth, seeds, returns, branches, code)
   const loops = createLoopChecker(current, reporter, tracker, names, owners, growth, code)
+  const oversampling = createOversamplingChecker(current, reporter, tracker, signals, branches, code)
   const crossfades = createCrossfadeChecker(current, tracker, lists, shapes, code)
   const matrices = createMatrixChecker(current, reporter, tracker, selectors, shapes, code)
   const curves = createCurveChecker(current, reporter, tracker, code)
   const makeList = createMakeListChecker(current, reporter, tracker, owners, matrices, growth, code)
   const libs = createLibChecker(current, reporter, names, seeds, findLib, code)
   const machines = createMachineChecker(current, reporter, tracker, channels, growth, seeds, libs, findMachine, code)
-  const calls = createCallChecker(current, reporter, tracker, names, owners, objects, stores, memoryArguments, seeds, functions, crossfades, makeList, matrices, curves, machines, code)
+  const calls = createCallChecker(current, reporter, tracker, names, owners, objects, stores, memoryArguments, signals, seeds, functions, crossfades, makeList, matrices, curves, machines, code)
   const tables = createTableChecker(current, reporter, tracker, objects, calls, growth, code)
   const paramTables = createParamTableChecker(current, reporter, params, tables, code)
   const paramMatrices = createParamMatrixChecker(current, reporter, params, tables, code)
@@ -178,6 +183,8 @@ function createChecker(program: Program, diagnostics: Diagnostic[], { findLib = 
   const { createFunction } = functions
   const { checkLoop } = loops
   const { checkIf } = branches
+  const { checkOversample } = oversampling
+  const { getTarget, findLanguageValue } = signals
   const { checkLibUse } = libs
   const { checkMachineUse } = machines
   const { checkCall, checkStoreCall, checkMemberCall, checkCallStatement, checkCallResult, checkReceiver, checkValueCall, checkArguments } = calls
@@ -187,7 +194,7 @@ function createChecker(program: Program, diagnostics: Diagnostic[], { findLib = 
     return expression.kind === 'call' && expression.name === 'useLib' && isOutsideBlocks()
   }
 
-  /** Whether the current statement is outside of functions, loops and branches. */
+  /** Whether the current statement is outside of functions, and of what has a scope of its own within the code. */
   function isOutsideBlocks(): boolean {
     return !current.scope.declaration && !current.scope.block
   }
@@ -282,9 +289,8 @@ function createChecker(program: Program, diagnostics: Diagnostic[], { findLib = 
         if (operator) variable.isUsed = true
         const checkedValue = checkExpression(value)
         if (checkedValue && variable.content?.kind === 'local') {
-          const { content } = variable
-          const newValue = operator ? combine(operations[operator], content, checkedValue) : checkedValue
-          current.builder.block.body.push({ kind: 'setLocal', local: content.local, value: newValue })
+          const target = getTarget(variable.content)
+          current.builder.setLocal(target.local, operator ? combine(operations[operator], target, checkedValue) : checkedValue)
         }
       }
     }
@@ -401,7 +407,7 @@ function createChecker(program: Program, diagnostics: Diagnostic[], { findLib = 
       report('Outputs cannot be read', reference.span)
       return null
     }
-    return languageValues.get(reference.name) ?? findLanguageFunction(reference.name) ?? checkVariableRead(reference)
+    return findLanguageValue(reference.name) ?? findLanguageFunction(reference.name) ?? checkVariableRead(reference)
   }
 
   function checkStatement(statement: Statement): void {
@@ -421,6 +427,8 @@ function createChecker(program: Program, diagnostics: Diagnostic[], { findLib = 
         break
       case 'loop':
         return checkLoop(statement)
+      case 'oversample':
+        return checkOversample(statement)
       case 'assignment':
         return checkAssignment(statement)
       case 'callStatement':

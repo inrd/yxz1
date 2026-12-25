@@ -106,7 +106,7 @@ test('describes a name of the language by its entry', () => {
 })
 
 test('a statement starts with a keyword, an output, or what it can change', () => {
-  expect(listNames('|')).toEqual(['out', 'let', 'const', 'fn', 'if', 'for'])
+  expect(listNames('|')).toEqual(['out', 'let', 'const', 'fn', 'if', 'for', 'oversample'])
   const before = 'const p = createParam(0, 1, 0); const c = 1; let l = 2; const z = createZbuf(); fn f(x) { return x; }'
   expect(listOwn(`${before} |`)).toEqual(['l: let', 'z: zbuf'])
   // One that gives no value is only there to be called.
@@ -121,8 +121,8 @@ test('a statement starts with a keyword, an output, or what it can change', () =
 })
 
 test('only a function has "return", and only the patch itself declares functions', () => {
-  expect(listNames('fn f() { |')).toEqual(['let', 'const', 'return', 'if', 'for'])
-  expect(listNames('for (let i = 0; i < 4; i++) { |')).toEqual(['out', 'let', 'const', 'if', 'for'])
+  expect(listNames('fn f() { |')).toEqual(['let', 'const', 'return', 'if', 'for', 'oversample'])
+  expect(listNames('for (let i = 0; i < 4; i++) { |')).toEqual(['out', 'let', 'const', 'if', 'for', 'oversample'])
   for (const start of ['if (x) { |', 'if (x) |', 'if (x) { } else { if (x) { |']) expect(listNames(`fn f(x) { ${start}`)).toContain('return')
   for (const start of ['for (const y of x) { |', 'for (const y of x) { if (y) { |']) expect(listNames(`fn f(x) { ${start}`)).not.toContain('return')
   expect(listNames('for (|')).toEqual(['let', 'const'])
@@ -130,7 +130,7 @@ test('only a function has "return", and only the patch itself declares functions
 
 test('a branch can have what the code around it can, except for functions and params', () => {
   for (const start of ['if (in[0]) { |', 'if (in[0]) |', 'if (in[0]) { } else { |', 'if (in[0]) { } else |', 'if (in[0]) { } else if (in[1]) { |']) {
-    expect(listNames(start)).toEqual(['out', 'let', 'const', 'if', 'for'])
+    expect(listNames(start)).toEqual(['out', 'let', 'const', 'if', 'for', 'oversample'])
   }
   expect(listNames('if (in[0]) { const a = |')).toContain('createZbuf')
   for (const name of ['createParam', 'createButton', 'createParamTable', 'createParamMatrix', 'createParamCurve']) {
@@ -456,7 +456,7 @@ export fn fill(t, x) { t.write(0, x); }`
     expect(describeAll(`${code} out[0] = curves.|`)).toEqual(['soft: ', 'sharp: '])
     // Only one that gives no value can be called on its own.
     expect(listNames(`${code} |`, false)).not.toContain('lowpass')
-    expect(find(`${code} |`, false, libs)!.items.map(({ name }) => name)).toEqual(['fill', 'out', 'let', 'const', 'fn', 'if', 'for'])
+    expect(find(`${code} |`, false, libs)!.items.map(({ name }) => name)).toEqual(['fill', 'out', 'let', 'const', 'fn', 'if', 'for', 'oversample'])
   })
 
   test('reads what it can of one with an error', () => {

@@ -111,8 +111,8 @@ interface Globals {
    */
   firstOfRings: number
   /**
-   * For each delay that is written in a branch, what it has instead of `position`: counts the values
-   * that it was given, because it stands still while the branch does not run.
+   * For each delay that is written in a branch or a `repeat`, what it has instead of `position`: counts the
+   * values that it was given, because that is not one per sample.
    */
   ownPositions: ReadonlyMap<number, number>
   /** Two for each table, set once by `init`: its address, and the index of its last item. */
@@ -133,18 +133,19 @@ function layOut({ params, fixedValues, states, delays, tables, body, locals }: I
   const position = firstOfFixed + fixedValues.length
   const firstOfRings = position + 1
   const firstOfOwnPositions = firstOfRings + 2 * delays.length
-  const ownPositions = new Map(findBranchDelays(body).map((delay, i) => [delay, firstOfOwnPositions + i]))
+  const ownPositions = new Map(findOwnDelays(body).map((delay, i) => [delay, firstOfOwnPositions + i]))
   const firstOfTables = firstOfOwnPositions + ownPositions.size
   const count = firstOfTables + 2 * tables.length
   const indexLocal = local.firstOfPatch + locals.length
   return { sampleRate: 0, tempo: 1, beats: 2, beatStep: 3, firstOfParams, firstOfStates, firstOfFixed, position, firstOfRings, ownPositions, firstOfTables, count, indexLocal }
 }
 
-/** The delays that are written in a branch. */
-function findBranchDelays(body: IrStatement[], isBranch = false): number[] {
+/** The delays that are written in a branch or a `repeat`. */
+function findOwnDelays(body: IrStatement[], isInside = false): number[] {
   return body.flatMap((statement) => {
-    if (statement.kind === 'if') return [...findBranchDelays(statement.whenTrue, true), ...findBranchDelays(statement.whenFalse, true)]
-    return isBranch && statement.kind === 'writeDelay' ? statement.delay : []
+    if (statement.kind === 'if') return [...findOwnDelays(statement.whenTrue, true), ...findOwnDelays(statement.whenFalse, true)]
+    if (statement.kind === 'repeat') return findOwnDelays(statement.body, true)
+    return isInside && statement.kind === 'writeDelay' ? statement.delay : []
   })
 }
 
@@ -414,6 +415,15 @@ function generateStatement(statement: IrStatement, globals: Layout, code: number
       for (const inner of statement.whenFalse) generateStatement(inner, globals, code)
       code.push(opcode.end)
       break
+    case 'repeat': {
+      const { encodeConstant, add, lessThan } = types.sample
+      const index = encodeUnsigned(local.firstOfPatch + statement.index)
+      code.push(...encodeConstant(0), opcode.localSet, ...index, opcode.loop, emptyBlock)
+      for (const inner of statement.body) generateStatement(inner, globals, code)
+      code.push(opcode.localGet, ...index, ...encodeConstant(1), add, opcode.localTee, ...index)
+      code.push(...encodeConstant(statement.count), lessThan, opcode.brIf, 0, opcode.end)
+      break
+    }
   }
 }
 
@@ -460,6 +470,9 @@ function generateExpression(expression: IrExpression, globals: Layout, code: num
       break
     case 'beats':
       code.push(opcode.globalGet, ...encodeUnsigned(globals.beats))
+      break
+    case 'beatStep':
+      code.push(opcode.globalGet, ...encodeUnsigned(globals.beatStep))
       break
     case 'fixed':
       code.push(opcode.globalGet, ...encodeUnsigned(globals.firstOfFixed + expression.fixed))

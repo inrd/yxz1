@@ -2,7 +2,7 @@ import type { IrExpression } from '../ir'
 import { languageFunctions, type LanguageFunction } from '../language-functions'
 import type { Block, PatchBuilder, SimpleExpression } from '../patch-builder'
 import type { Span } from '../diagnostics'
-import type { Branch, Pass } from './context'
+import type { Branch, Oversampling, Pass } from './context'
 import type { ParsedMachine } from './machines'
 import type { Declaration, FunctionNode, MethodCall } from '../syntax'
 
@@ -21,6 +21,8 @@ interface StoreBase {
   /** Where it was created. At the end of this block, it takes its new value and moves on. */
   builder: PatchBuilder
   block: Block
+  /** The `oversample` that it was created in. Null if there is none. */
+  oversampling: Oversampling | null
   /** The local for what it is given, if that comes from a branch within its block. Null as long as none does. */
   pending: number | null
 }
@@ -125,6 +127,7 @@ export interface StoreList {
   /** Where it was created, as for each of the items. */
   builder: PatchBuilder
   block: Block
+  oversampling: Oversampling | null
 }
 
 /** A function that the patch contains. Every call inserts its body anew, with memory of its own. */
@@ -273,15 +276,15 @@ export interface Variable {
   isUsed: boolean
 }
 
-/** The variables of the patch, or those of one call of a function, of one pass of a loop or of a branch. */
+/** The variables of the patch, or those of one call of a function, of one pass of a loop, of a branch or of an `oversample`. */
 export interface Scope {
   /** Where names are looked up that are not declared here. Null for the patch. */
   parent: Scope | null
   /**
-   * Whether it belongs to a loop or a branch of an `if`. These can use all that the code around them
+   * Whether it belongs to a loop, a branch of an `if` or an `oversample`. These can use all that the code around them
    * can, and the next two are the same as there. Null for the patch and for functions.
    */
-  block: 'loop' | 'branch' | null
+  block: 'loop' | 'branch' | 'oversample' | null
   /** Null for the patch. */
   declaration: FunctionNode | null
   /** How messages name the function. Null for the patch, and if there is no name for it. */

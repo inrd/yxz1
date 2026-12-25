@@ -8,7 +8,7 @@ export interface Program {
   statements: Statement[]
 }
 
-export type Statement = Declaration | MemberDeclaration | FunctionDeclaration | ReturnStatement | IfStatement | Loop | Assignment | CallStatement
+export type Statement = Declaration | MemberDeclaration | FunctionDeclaration | ReturnStatement | IfStatement | Loop | OversampleStatement | Assignment | CallStatement
 
 export interface Declaration {
   kind: 'declaration'
@@ -111,7 +111,7 @@ export interface IfStatement {
   span: Span
 }
 
-/** What is in the braces, or a single statement. */
+/** What is in the braces of an `if`, an `else` or an `oversample`, or a single statement. */
 export interface Branch {
   statements: Statement[]
   span: Span
@@ -122,6 +122,17 @@ export interface Loop {
   kind: 'loop'
   header: CountHeader | ListHeader
   body: Statement[]
+  /** Up to the closing parenthesis of the header. */
+  headerSpan: Span
+  span: Span
+}
+
+/** `oversample (amount) { body }`, or with a single statement as the body. */
+export interface OversampleStatement {
+  kind: 'oversample'
+  /** What is in the parentheses, separated by commas. */
+  args: Expression[]
+  body: Branch
   /** Up to the closing parenthesis of the header. */
   headerSpan: Span
   span: Span

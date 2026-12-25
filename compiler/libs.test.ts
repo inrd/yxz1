@@ -218,7 +218,7 @@ describe('a lib by itself', () => {
 test.each([
   ['export { a };', 'error 1:8 [{] Expected "fn" or "const", found "{"'],
   ['export', 'error 1:7 [] Expected "fn" or "const", found the end of the code'],
-  ['fn f() { export const a = 1; return a; }', 'error 1:10 [export] "export" cannot stand inside of a function, a loop or an "if"'],
+  ['fn f() { export const a = 1; return a; }', 'error 1:10 [export] "export" cannot stand inside of a function, a loop, an "if" or an "oversample"'],
   ['if (samplerate) export const a = 1;', 'error 1:16 [] This "if" has nothing to do. A statement or a block in braces has to follow'],
   // Goes on with the next one.
   ['const a = ;\nexport const b = 1;', 'error 1:11 [;] Expected a value, found ";"'],

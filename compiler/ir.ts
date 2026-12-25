@@ -105,6 +105,12 @@ export type IrStatement =
    * empty. Unlike with a `select`, the other one takes no time.
    */
   | { kind: 'if'; condition: IrExpression; whenTrue: IrStatement[]; whenFalse: IrStatement[] }
+  /**
+   * Runs the body `count` times in a row, a whole number from 2 on, with the local `index` set to 0, 1 and
+   * so on. Every time uses the same locals, states, delays and tables, so each goes on from the one before.
+   * A delay that is written in the body gets a value every time.
+   */
+  | { kind: 'repeat'; count: number; index: number; body: IrStatement[] }
 
 export type IrExpression =
   | { kind: 'constant'; type: IrType; value: number }
@@ -115,6 +121,8 @@ export type IrExpression =
   | { kind: 'tempo'; type: IrType }
   /** The position of the sample in beats, which `setTransport` sets and every sample moves on. */
   | { kind: 'beats'; type: IrType }
+  /** How far each sample moves `beats` on, which is 0 while it stands still. Keeps its value during a call of `process`. */
+  | { kind: 'beatStep'; type: IrType }
   /** One of the `fixedValues`. */
   | { kind: 'fixed'; type: IrType; fixed: number }
   /** Keeps its value during a call of `process`. */

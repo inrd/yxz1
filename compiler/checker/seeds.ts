@@ -75,6 +75,7 @@ function findStatementName(statement: Statement): string {
     }
     case 'return':
     case 'if':
+    case 'oversample':
       return statement.kind
     case 'loop':
       return 'for'

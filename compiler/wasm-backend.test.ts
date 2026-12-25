@@ -181,6 +181,7 @@ describe.each(Object.entries(patches))('%s patch', (_, patch) => {
           return 48000
         case 'tempo':
         case 'beats':
+        case 'beatStep':
         case 'fixed':
         case 'param':
         case 'local':

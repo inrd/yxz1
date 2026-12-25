@@ -15,7 +15,7 @@ function checkSource(source: string) {
 /** What the first statement sets something to. */
 function getFirstValue({ body }: IrPatch): IrExpression | null {
   const statement = body[0]!
-  return statement.kind === 'if' ? null : statement.value
+  return 'value' in statement ? statement.value : null
 }
 
 test('translates an assignment to the IR', () => {

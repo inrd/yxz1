@@ -29,8 +29,8 @@ export function createStoreChecker(
   { checkValue, checkExpression }: CodeChecker,
 ) {
   function createStore(name: string) {
-    const { scope, builder } = current
-    return { name, list: null, declaration: scope.declaration, isRead: false, writes: [], isPassedOn: false, builder, block: builder.block, pending: null }
+    const { scope, builder, oversampling } = current
+    return { name, list: null, declaration: scope.declaration, isRead: false, writes: [], isPassedOn: false, builder, block: builder.block, oversampling, pending: null }
   }
 
   /** Null if there was an error. */
@@ -146,6 +146,9 @@ export function createStoreChecker(
       const { expected, example } = writers[store.kind]
       reportUse(`"${path}.${method}" takes ${expected}, as in "${path}.${method}(${example});"`, span)
     }
+    if (store.kind === 'table' && store.oversampling !== current.oversampling) {
+      reportUse(`"${path}" is a table outside of the "oversample", which can only read it. Create it inside, or write to it below`, span)
+    }
     if (store.kind === 'table') {
       store.writes.push(createWrite(call))
       if (method === 'read' || store.isParam || args.length !== count) return void args.forEach(checkExpression)
@@ -215,11 +218,11 @@ export function createStoreChecker(
     if (store.block === builder.block) return updateStore(store, builder.createLocal(value))
     if (store.pending === null) {
       // In front of the outermost `if` that the statement is in, for the samples in which no branch writes.
-      store.pending = builder.addLocal()
-      store.block.body.push({ kind: 'setLocal', local: store.pending, value: getValueWithoutWrite(store) })
+      store.pending = builder.addLocal(store.block)
+      builder.setLocal(store.pending, getValueWithoutWrite(store), store.block)
       updateStore(store, { kind: 'local', type: 'sample', local: store.pending })
     }
-    builder.block.body.push({ kind: 'setLocal', local: store.pending, value })
+    builder.setLocal(store.pending, value)
   }
 
   /** Adds what a store does at the end of its block, with the value that it was given. */
