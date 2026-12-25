@@ -127,6 +127,50 @@ out[0] = sum / freqs.length;
 - Every filter gets the input, and their results are added up. Each pass of the loop has [a filter of its own](language.md#memory-of-a-pass).
 - `freqs` can have any number of items.
 - `ring` is the part of the sound that is left after each sample. The closer it is to 1, the longer the filters ring. It has to stay below 1.
+- With a level and a width for each filter, such a bank can sing vowels, as in the [formant filter](#formant-filter).
+
+### Formant filter
+
+<!-- search: vowel, voice, vocal, talk box, talking, speech, choir, sing, morph, filter bank, parallel, bandpass, band-pass -->
+
+A saw that sings vowels. A knob moves from a over e, i and o to u:
+
+```c
+const { hpf1, svf } = useLib('std_filters');
+const { saw } = useLib('std_osc');
+const note = createParam(33, 69, 45, { step: 1 });
+const vowel = createParam(0, 4, 0);
+
+const vowels = [
+  { hz: [650, 1080, 2650], db: [0, -6, -7], width: [80, 90, 120] }, // a
+  { hz: [400, 1700, 2600], db: [0, -14, -12], width: [70, 80, 100] }, // e
+  { hz: [290, 1870, 2800], db: [0, -15, -18], width: [40, 90, 100] }, // i
+  { hz: [400, 800, 2600], db: [0, -10, -12], width: [70, 80, 100] }, // o
+  { hz: [350, 600, 2700], db: [0, -20, -17], width: [40, 60, 100] }, // u
+];
+const position = smooth(vowel, msToSamples(100));
+const from = vowels[floor(position)];
+const to = vowels[floor(position) + 1];
+const t = fract(position);
+
+const source = hpf1(saw(noteToHz(note)), 3000) * 10;
+let sum = 0;
+for (let i = 0; i < 3; i++) {
+  const hz = lerp(from.hz[i], to.hz[i], t);
+  const width = lerp(from.width[i], to.width[i], t);
+  const level = dbToGain(lerp(from.db[i], to.db[i], t));
+  const resonance = 1 - width / (2 * hz);
+  sum += svf(source, hz, { resonance }).band * (2 - 2 * resonance) * level;
+}
+out[0] = sum * 0.5;
+```
+
+- A vowel is recognized by its formants, the frequencies that the mouth and the throat stress whatever the note is. Each row of `vowels` has three of them, typical of a tenor, with their levels in decibels and their widths in Hz.
+- Each formant is the bandpass of an [`svf`](libs.md#svf), and like in the [bank of resonators](#bank-of-resonators), all of them get the same source and are added up. The narrower a formant is for its frequency, the higher the `resonance`. The factor `2 - 2 * resonance` makes up for the level that this adds, so that `db` alone sets how loud a formant is.
+- `vowel` can stop anywhere between two vowels, where [`lerp`](reference.md#lerp) blends their numbers. The formants then move, as in a mouth that changes its shape, instead of one sound fading into another. For a voice that moves by itself, let an LFO take the place of the knob, as in `const position = 2 + 2 * sine(0.2)`, with `sine` from the same lib as `saw`.
+- To put the input through the filter, write `const source = in[0];`, and remove `note` and the names from the libs that are not used any more. Sounds with many overtones, such as chords of a synth, noise or drums, show the vowels best.
+- The overtones of a saw get quieter the higher they are. [`hpf1`](libs.md#hpf1) evens this out up to about 3000 Hz, or the upper formants would be too quiet.
+- The vowels are a matter of taste, so try other numbers. All frequencies times 1.2 sound like a smaller person. For another vowel, add a row and raise the maximum of `vowel`.
 
 ### Chain of springs
 

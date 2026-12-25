@@ -202,7 +202,7 @@ out[0] = filters.svf(in[0], hz, { resonance })[type] * 0.3;
 - The result is an [object](language.md#objects). `low` and `high` fall by 12 dB per octave, and `band` by 6 dB on both sides. `notch` takes `hz` out, `peak` is `low - high`, and `allpass` keeps the level and turns the phase, by -180 degrees at `hz`.
 - `resonance` goes from 0 to 1, and is limited to 0.995, where the filter rings for long. If it is left out, it is 0.
 - For a filter given as Q, `resonance` is `1 - 1 / (2 * Q)`. 0 is a Q of 0.5, 0.95 is 10, and the limit is 100. At 0.293, a Q of 0.707, `low` and `high` are as flat as they can be, and 3 dB quieter at `hz`.
-- At `hz`, `low`, `high` and `band` are all Q times as loud as the input. That is 20 dB louder at 0.95, so turn the output down. `band * (2 - 2 * resonance)` has a peak of 0 dB.
+- At `hz`, `low`, `high` and `band` are all Q times as loud as the input. That is 20 dB louder at 0.95, so turn the output down. `band * (2 - 2 * resonance)` has a peak of 0 dB, as in the [formant filter](recipes.md#formant-filter).
 - `drive` saturates the resonance with [`tanh`](reference.md#tanh). The higher it is, the more the filter holds back what is loud around `hz`, while quiet signals pass as they are. If it is left out or 0, the filter is linear.
 - It stays stable however fast `hz` moves, so it is the one to modulate.
 
