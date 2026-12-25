@@ -203,7 +203,8 @@ kbd {
 /* The light is off or on, and that of the audio is red if it is on but muted. */
 #dsp,
 #play,
-#sync {
+#sync,
+.switch {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -216,8 +217,10 @@ kbd {
 
 #dsp::before,
 #play::before,
-#sync::before {
+#sync::before,
+.switch::before {
   content: '';
+  flex: none;
   width: 8px;
   height: 8px;
   border-radius: 50%;
@@ -227,7 +230,8 @@ kbd {
 
 #dsp[aria-pressed='true'],
 #play[aria-pressed='true'],
-#sync[aria-pressed='true'] {
+#sync[aria-pressed='true'],
+.switch[aria-pressed='true'] {
   --light: var(--ok);
 
   color: var(--light);
@@ -239,7 +243,8 @@ kbd {
 
 #dsp[aria-pressed='true']::before,
 #play[aria-pressed='true']::before,
-#sync[aria-pressed='true']::before {
+#sync[aria-pressed='true']::before,
+.switch[aria-pressed='true']::before {
   background: var(--light);
   box-shadow: 0 0 6px var(--light);
 }
@@ -1071,6 +1076,11 @@ input[type='checkbox'] {
   color: var(--ok);
 }
 
+.switch > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .knob {
   /* From the bottom left to the bottom right, clockwise. */
   --start: -135deg;
@@ -1209,6 +1219,57 @@ input[type='checkbox'] {
   margin: 0;
   opacity: 0;
   pointer-events: none;
+}
+
+/* A table that is only 0 or 1: its toggles below the name, as high as a field. */
+.toggle-row {
+  grid-template-columns: minmax(0, 1fr) auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.toggle-row.wide {
+  grid-column: 1 / -1;
+  width: auto;
+  max-width: calc(var(--count) * 28px);
+}
+
+.toggles {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: min(2px, 60cqi / var(--count));
+}
+
+/* Lit if it is on. Every other group of four is lighter, to find a step without counting. */
+.toggles > input {
+  appearance: none;
+  background: #1c1a18;
+  border-radius: 2px;
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  cursor: pointer;
+  touch-action: none;
+}
+
+.toggles > :is(:nth-child(8n + 5), :nth-child(8n + 6), :nth-child(8n + 7), :nth-child(8n + 8)) {
+  background: #45403a;
+}
+
+.toggles > input:hover {
+  background: #57524b;
+}
+
+.toggles > input:checked {
+  background: var(--ring);
+}
+
+.toggles > input:checked:hover {
+  background: #ffbe3d;
+}
+
+.toggles > input:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
 }
 
 /* A curve: its plot below the name, and below that the numbers of the selected point. */
@@ -1537,6 +1598,26 @@ input[type='checkbox'] {
   opacity: 0;
   cursor: ns-resize;
   touch-action: none;
+}
+
+/* The first child is the name of the row. */
+.matrix > .in-fours [role='row'] > :is(:nth-child(8n + 6), :nth-child(8n + 7), :nth-child(8n + 8), :nth-child(8n + 9)):has(input):not(.current) {
+  background: #45403a;
+}
+
+/* Lit as a whole, or not at all. */
+.matrix > .toggle-grid [role='gridcell']:has(input)::before {
+  inset: 0;
+  height: auto;
+  border: none;
+}
+
+.matrix > .toggle-grid .empty-bar:has(input)::before {
+  content: none;
+}
+
+.matrix > .toggle-grid input {
+  cursor: pointer;
 }
 
 .empty {

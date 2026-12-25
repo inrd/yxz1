@@ -6,6 +6,7 @@ import { createMatrixGrid } from './matrix-grid'
 import { getShortName, type ParamGroup, type ParamList } from './param-groups'
 import { listAmounts, moveByKey, parseEntry, setAmounts, turnTo, type CurveValue, type ParamValue, type ParamValuesByName, type ValueParam } from './param-values'
 import { createSliderRow } from './slider-row'
+import { createSwitch, createToggleRow, isToggle } from './toggles'
 
 export interface ParamControlOptions {
   /** Has to have each new value once `onChange` returns. */
@@ -30,8 +31,9 @@ interface InnerOptions extends ParamControlOptions {
 
 /**
  * Fills the container with a control for each param, in place of what it held: a menu for one with choices, a row
- * of sliders for a table, a grid for a matrix, a plot for a curve, a button for a button, otherwise a knob and a number field. Those of
- * a machine stand in a group that opens and closes.
+ * of sliders for a table, a grid for a matrix, a plot for a curve, a button for a button, otherwise a knob and a number
+ * field. What can only be 0 or 1 is a switch instead, or a row or a grid of toggles. Those of a machine stand in a group
+ * that opens and closes.
  */
 export function showParamControls(container: HTMLElement, list: ParamList, options: ParamControlOptions): void {
   if (list.params.length === 0 && list.groups.length === 0) {
@@ -74,10 +76,13 @@ function createParamControl(param: ParamInfo, { values, onChange, onButton, sele
     }
     return control
   }
-  if (param.items) return createSliderRow(param, value as readonly number[], (values) => onChange(param, values))
-  return param.choices
-    ? createMenu(param, String(value), (value) => onChange(param, value))
-    : createKnob(param, Number(value), (value) => onChange(param, value))
+  if (param.items) {
+    const createRow = param.items.every(isToggle) ? createToggleRow : createSliderRow
+    return createRow(param, value as readonly number[], (values) => onChange(param, values))
+  }
+  if (param.choices) return createMenu(param, String(value), (value) => onChange(param, value))
+  if (isToggle(param)) return createControl(createSwitch(param, Number(value), (value) => onChange(param, value)))
+  return createKnob(param, Number(value), (value) => onChange(param, value))
 }
 
 /** The params of an instance and the groups of those that it uses, below a title that opens and closes them. */

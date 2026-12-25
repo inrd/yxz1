@@ -52,7 +52,7 @@ Names that start with `create` stand for what happens once, when the patch start
 
 ### `createParam`
 
-<!-- search: parameter, slider, control, dropdown, choices, options, mid, step -->
+<!-- search: parameter, slider, control, dropdown, choices, options, mid, step, toggle, switch, on, off -->
 
 `createParam(minimum, maximum, default, { mid, step })` or `createParam({ choices, default })`
 
@@ -69,7 +69,7 @@ out[0] = in[0] * gain;
 - All values have to be finite [constant expressions](language.md#constant-expressions). The minimum has to be less than the maximum, and the default has to lie within the range.
 - What is in braces after the numbers are [options](language.md#options), which can be left out:
   - `mid` is the value in the [middle of the knob's travel](language.md#the-travel-of-a-knob). It has to lie between the minimum and the maximum, and be neither of them. Without it, the knob is linear.
-  - `step` is the distance between the values that the param can have, counted from the minimum: with a minimum of 1 and a step of 2 they are 1, 3, 5 and so on. Any other value becomes [the nearest of them](language.md#steps). It has to be above 0, and the maximum and the default have to fall on a step.
+  - `step` is the distance between the values that the param can have, counted from the minimum: with a minimum of 1 and a step of 2 they are 1, 3, 5 and so on. Any other value becomes [the nearest of them](language.md#steps). It has to be above 0, and the maximum and the default have to fall on a step. A range from 0 to 1 with a step of 1 makes a [toggle](language.md#toggles).
 - Without the numbers, the braces contain the names that the param [chooses from](language.md#choices):
   - `choices` is a [list](language.md#lists) of at least two different [symbols](language.md#symbols), such as `['sine', 'saw']`.
   - `default` is the one that it starts with. Without it, that is the first one.
@@ -241,7 +241,7 @@ out[1] = tape.read(-time.read());
 
 ### `createParamTable`
 
-<!-- search: sliders, multislider, param, knobs, draw, sequencer, steps, curve, read, length, mid, step, ends, wrap, clamp -->
+<!-- search: sliders, multislider, param, knobs, draw, sequencer, steps, curve, read, length, mid, step, ends, wrap, clamp, toggles, pattern -->
 
 `createParamTable(count, minimum, maximum, default, { mid, step, ends })`
 
@@ -267,7 +267,7 @@ out[0] = shape.read(phase.read() * shape.length) * 0.3;
 
 ### `createParamMatrix`
 
-<!-- search: matrix, mixer, routing, route, sends, amounts, modulation matrix, patchbay, params, read, rows, columns, grid, mid, step -->
+<!-- search: matrix, mixer, routing, route, sends, amounts, modulation matrix, patchbay, params, read, rows, columns, grid, mid, step, toggles, pattern, drums -->
 
 `createParamMatrix(rows, columns, minimum, maximum, default, { mid, step })`
 

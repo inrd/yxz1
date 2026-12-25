@@ -82,6 +82,16 @@ A [button](language.md#buttons) is pressed for as long as you hold it, wherever 
 
 A button has no value that could be saved. It is released when the patch is compiled again, and by Reset if there are other params. While DSP is off, it does nothing.
 
+### Toggles
+
+<!-- search: switch, on, off, light, checkbox, step sequencer, drum grid, pattern, paint, space, enter -->
+
+A param that can only be 0 or 1 is a [toggle](language.md#toggles). A single one is a button with a light, which stays on until you press it again. Those of a table are a row, and those of a matrix a grid, in which the ones that are on are lit.
+
+Click a toggle in a row or a grid to switch it. Drag across several to give all of them the same value as the first. With the keyboard, Tab goes to the row or the grid, the arrow keys go from toggle to toggle, and Space or Enter switches one.
+
+In a row, and in a grid whose columns have numbers, every other group of four is lighter. The values are kept and saved like those of [sliders](#sliders) and [matrices](#matrices).
+
 ### Sliders
 
 <!-- search: draw, param table, multislider, sequencer, steps, arrow keys -->
@@ -96,7 +106,7 @@ When the patch is compiled again, each slider keeps its value like any other par
 
 <!-- search: matrix, mixer, routing, amounts, grid, cells, rows, columns, arrow keys, page up, shift -->
 
-A [matrix](language.md#matrices) is a grid with a cell for each amount. The signals are the rows, and where they go are the columns. A cell is filled up to its amount. If the amounts can be below 0, it is filled from where 0 is, upwards or downwards.
+A [matrix](language.md#matrices) is a grid with a cell for each amount. The signals are the rows, and where they go are the columns. If the amounts can only be 0 or 1, the cells are [toggles](#toggles). Otherwise, a cell is filled up to its amount. If the amounts can be below 0, it is filled from where 0 is, upwards or downwards.
 
 Drag a cell up or down to change it, with Shift held for small changes, as with a knob. Only the cell where you started changes, wherever the pointer goes. Next to the name of the matrix stands the pair that the pointer is on, with its amount, as in "drive → left: 0.5".
 

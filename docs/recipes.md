@@ -828,7 +828,7 @@ out[1] = in[0] * 0.4 + echoes.middle * 0.4 + echoes.long * 0.2;
 
 <!-- search: loop, record, overdub, sampler, tape, table, phrase -->
 
-Records the input into a loop of four beats while `rec` is at 1, on top of what is there already:
+Records the input into a loop of four beats while the [toggle](app.md#toggles) `rec` is on, on top of what is there already:
 
 ```c
 const rec = createParam(0, 1, 0, { step: 1 });

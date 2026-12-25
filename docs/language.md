@@ -215,6 +215,20 @@ The param then never has a value in between, so the patch can rely on it: with s
 
 `step` and `mid` can be used together, as in `{ mid: 640, step: 10 }`.
 
+### Toggles
+
+<!-- search: switch, on, off, checkbox, boolean, bypass, enable, latch, step sequencer, pattern -->
+
+A param from 0 to 1 with a step of 1 is either off or on. The page shows it as a [toggle](app.md#toggles) and not as a knob, and the patch can use it as a [condition](#conditions):
+
+```c
+// Lets the input through while the toggle is on, without clicks.
+const isOn = createParam(0, 1, 1, { step: 1 });
+out[0] = in[0] * smooth(isOn, msToSamples(10));
+```
+
+The same range and step make a row of toggles of the [sliders](#sliders) of a table, and a grid of the amounts of a [matrix](#matrices). Both suit patterns, with a toggle for each step.
+
 ## Zbufs
 
 <!-- search: unit delay, z-1, state, history, memory -->
@@ -542,7 +556,7 @@ const play = createButton();
 out[0] = in[0] * smooth(play, msToSamples(10));
 ```
 
-For something that stays on without being held, use a [param with choices](#choices) instead, such as `'off'` and `'on'`.
+For something that stays on without being held, use a [toggle](#toggles) instead.
 
 ## Beats
 
