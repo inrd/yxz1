@@ -244,6 +244,35 @@ out[0] = lerp(dark.read(position), full.read(position), bright) * 0.15;
 - The highest harmonic has to stay below half the [sample rate](reference.md#samplerate), or it comes back as a wrong tone. With 16 of them, the frequency can go up to about 1300 Hz.
 - Any other shape works too. For its first item to follow smoothly after the last one, the wave has to repeat after 512 items.
 
+### Folded FM
+
+<!-- search: complex oscillator, wavefolder, wavefold, fold, frequency modulation, West Coast, timbre, drone, bias, synth -->
+
+A tone with a rich timbre from only two sine waves. One modulates the other, and the result is folded:
+
+```c
+const { fm } = useLib('std_osc');
+const { wavefold } = useLib('std_shapers');
+const note = createParam(24, 84, 45, { step: 1 });
+const ratio = createParam(0.5, 8, 2, { step: 0.5 });
+const depth = createParam(0, 4, 0.6);
+const drive = createParam(0, 24, 10);
+const bias = createParam(0, 1, 0.2);
+
+let y = 0;
+oversample (4) {
+  y = wavefold(fm(noteToHz(note), { ratio, depth }), { drive, bias });
+}
+out[0] = y * 0.3;
+```
+
+- [`fm`](libs.md#fm) makes the first overtones, which `ratio` places and `depth` makes louder. [`wavefold`](libs.md#wavefold) then adds more of them the higher `drive` is, so even with a `depth` of 0, the sound can be bright.
+- `bias` adds even harmonics, which make the sound fuller.
+- For a sound that moves, let something slow change the drive, such as `drive + 4 * sine(0.2)`, with `sine` from the same lib as `fm`.
+- It sounds all the time. For notes, multiply it with an envelope, as in the [plucked sound](#plucked-sound), and `drive` too, so that each note starts bright.
+- Folding makes many overtones, so it needs [`oversample`](reference.md#oversample) around it.
+- The machine [`Complex`](app.md#machines) goes further: its second oscillator has several waves, can stay at a fixed frequency, and moves the level and the folding as well.
+
 ## Noise
 
 ### Pink noise

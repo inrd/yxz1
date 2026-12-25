@@ -1385,7 +1385,7 @@ out[0] = y * 0.3;
 - The constant offset that comes from the bias is removed, as by a [`dcBlocker`](#dcblocker). One that the input has already is not.
 - Without a bias, the result stays from -1 to 1. With one, the peaks of a steady tone get to about 1.4, and those of a sudden start to almost 2.
 - Folding makes many overtones, so it needs the [`oversample`](reference.md#oversample) block more than the other shapes, above all the triangle, for which 8 steps are clearly better than 4. With the sine, 4 are enough for most sounds.
-- For a sine that a second one modulates before it is folded, there is the machine [`Complex`](app.md#machines).
+- For a sine that a second one modulates before it is folded, there are a [recipe](recipes.md#folded-fm) and the machine [`Complex`](app.md#machines).
 
 ### `bitcrush`
 
