@@ -2449,6 +2449,249 @@ describe('osc', () => {
   })
 })
 
+describe('physical', () => {
+  type Input = Float32Array<ArrayBuffer>
+  /** What a call gives, with "in[0]" as its input. */
+  const play = (call: string, input: Input, sampleRate = 48000) =>
+    run(`const physical = useLib('std_physical'); out[0] = physical.${call};`, input, sampleRate)
+  /** An input that is silent, apart from triggers that are given as their heights by sample. */
+  const createTrigs = (trigs: Record<number, number>, length = 48000): Input => {
+    const input = new Float32Array(length)
+    for (const [place, height] of Object.entries(trigs)) input[Number(place)] = height
+    return input
+  }
+  const findPeak = (values: Float64Array) => values.reduce((peak, value) => Math.max(peak, Math.abs(value)), 0)
+
+  /** Loud noise, and then silence. */
+  const count = 24000
+  let seed = 1
+  const noise = Float32Array.from({ length: 2 * count }, (_, i) => (i < count ? (seed = (seed * 48271) % 2147483647) / 1073741823.5 - 1 : 0))
+
+  /** The level in dB and the phase in turns of a frequency from a sample on, during six periods of the lowest one. */
+  function analyzeAt(sound: Float64Array, start: number, hz: number, lowest: number, sampleRate: number): { level: number; turns: number } {
+    const length = Math.round((6 * sampleRate) / lowest)
+    let re = 0
+    let im = 0
+    for (let i = 0; i < length; i++) {
+      const value = sound[start + i]! * (1 - Math.cos((2 * Math.PI * i) / length)) ** 2
+      const angle = (2 * Math.PI * hz * i) / sampleRate
+      re += value * Math.cos(angle)
+      im -= value * Math.sin(angle)
+    }
+    return { level: 20 * Math.log10(Math.hypot(re, im) / length), turns: Math.atan2(im, re) / (2 * Math.PI) }
+  }
+
+  /** How far a harmonic of a note is from its place, in cents, and the time in seconds in which it falls by 60 dB. */
+  function followHarmonic(sound: Float64Array, lowest: number, sampleRate: number, harmonic = 1): { cents: number; seconds: number } {
+    const hz = lowest * harmonic
+    const start = Math.round((2 * sampleRate) / lowest)
+    const step = Math.round((4 * sampleRate) / lowest)
+    const a = analyzeAt(sound, start, hz, lowest, sampleRate)
+    const b = analyzeAt(sound, start + step, hz, lowest, sampleRate)
+    const turns = b.turns - a.turns - (hz * step) / sampleRate
+    const drift = ((turns - Math.round(turns)) * sampleRate) / step
+    return { cents: 1200 * Math.log2(1 + drift / hz), seconds: (60 * step) / sampleRate / (a.level - b.level) }
+  }
+
+  describe.each(['string', 'pluck'])('%s', (name) => {
+    test.each([44100, 48000, 96000])('is in tune and falls by 60 dB in the decay at a sample rate of %d Hz', (sampleRate) => {
+      for (const hz of [27.5, 110, 441.3, 2000, 4186]) {
+        for (const damping of [0, 0.4, 1]) {
+          for (const seconds of [1, 10]) {
+            const options = `{ decay: secToSamples(${seconds}), damping: ${damping}, position: 0.3 }`
+            const input = createTrigs({ 0: 1 }, Math.ceil((14 * sampleRate) / hz))
+            const result = followHarmonic(play(`${name}(in[0], ${hz}, ${options})`, input, sampleRate), hz, sampleRate)
+            expect(Math.abs(result.cents)).toBeLessThan(hz < 100 && damping === 1 ? 5 : 0.5)
+            expect(Math.abs(result.seconds / seconds - 1)).toBeLessThan(0.03)
+          }
+        }
+      }
+    })
+
+    test('damping only takes from the overtones', () => {
+      const [none, some, most] = [0, 0.4, 0.8].map((damping) => {
+        const sound = play(`${name}(in[0], 110, { damping: ${damping}, position: 0.13 })`, createTrigs({ 0: 1 }, 9600))
+        return [1, 3, 6].map((harmonic) => followHarmonic(sound, 110, 48000, harmonic).seconds)
+      })
+      for (const [lowest] of [none!, some!, most!]) expect(lowest!).toBeCloseTo(3, 1)
+      expect(none![2]!).toBeCloseTo(3, 1)
+      // 1 + share * (n * n - 1) times as fast, with a share of 0.95 * damping^3.
+      expect(some![1]!).toBeCloseTo(3 / (1 + 0.0608 * 8), 1)
+      expect(some![2]!).toBeCloseTo(3 / (1 + 0.0608 * 35), 1)
+      expect(most![2]!).toBeLessThan(0.3 * some![2]!)
+    })
+
+    test('position leaves out the overtones that do not move there', () => {
+      const getLevels = (position: number) => {
+        const sound = play(`${name}(in[0], 480, { damping: 0, position: ${position} })`, createTrigs({ 0: 1 }, 4800))
+        return [1, 2, 3, 4, 5].map((harmonic) => analyzeAt(sound, 1000, 480 * harmonic, 480, 48000).level)
+      }
+      const middle = getLevels(0.5)
+      for (const even of [1, 3]) expect(middle[even]!).toBeLessThan(middle[4]! - 50)
+      const quarter = getLevels(0.25)
+      expect(quarter[3]!).toBeLessThan(quarter[4]! - 50)
+      expect(quarter[1]!).toBeGreaterThan(quarter[4]!)
+      const mirrored = getLevels(0.7)
+      getLevels(0.3).forEach((level, i) => expect(level).toBeCloseTo(mirrored[i]!, 1))
+    })
+
+    test('has the defaults of the docs, and limits its options and hz', () => {
+      const input = name === 'pluck' ? createTrigs({ 0: 1 }, 9600) : noise
+      const same = (a: string, b: string) => expect(play(`${name}(in[0], ${a})`, input)).toEqual(play(`${name}(in[0], ${b})`, input))
+      same('440', '440, { decay: secToSamples(3), damping: 0.4, position: 0.15 }')
+      same('440, { decay: -5, damping: 2, position: 2 }', '440, { decay: 1, damping: 1, position: 0.99 }')
+      same('440, { decay: 1e12, damping: -1, position: -1 }', '440, { decay: secToSamples(100), damping: 0, position: 0.01 }')
+      same('5', '20')
+      same('1e9', '23520')
+    })
+
+    test('has the same pitch in an oversample block', () => {
+      const input = createTrigs({ 0: 1, 1: 1, 2: 1 }, 9600)
+      const sound = run(`const physical = useLib('std_physical'); let y = 0; oversample (4) y = physical.${name}(in[0] > 0.5, 440); out[0] = y;`, input)
+      expect(Math.abs(followHarmonic(sound, 440, 48000).cents)).toBeLessThan(0.5)
+    })
+  })
+
+  describe('string', () => {
+    test('starts at once, and what goes in comes back turned over after the position, and then after each period', () => {
+      const sound = play('string(in[0], 480, { damping: 0, decay: 1000, position: 0.25 })', createTrigs({ 0: 1 }, 400))
+      const round = 0.001 ** (100 / 1000)
+      sound.forEach((value, i) => {
+        const rounds = Math.floor(i / 100)
+        expect(value).toBeCloseTo(i % 100 === 0 ? round ** rounds : i % 100 === 25 ? -(round ** rounds) : 0, 6)
+      })
+    })
+
+    test('keeps no offset, and is linear', () => {
+      const constant = play('string(in[0], 440, { decay: 4800 })', new Float32Array(48000).fill(1))
+      expect(findPeak(constant.subarray(-1000))).toBeLessThan(1e-6)
+      const whole = play('string(in[0], 440)', noise)
+      const half = play('string(in[0] / 2, 440)', noise)
+      expect(findPeak(whole.map((value, i) => value - 2 * half[i]!))).toBeLessThan(1e-11)
+    })
+
+    test('stays bounded and fades at the limits of its options', () => {
+      const extremes = ['-100', '0', '110', '12000', '1e9', '20 + 23500 * abs(noise())', 'noise() > 0 ? 24000 : 0', 'noise() > 0 ? 440 : 441']
+      for (const hz of extremes) {
+        for (const decay of ['0', '1e12']) {
+          for (const damping of [0, 1]) {
+            for (const position of [0, 0.5]) {
+              const sound = play(`string(in[0], ${hz}, { decay: ${decay}, damping: ${damping}, position: ${position} })`, noise)
+              const peak = findPeak(sound.subarray(0, count))
+              expect(peak).toBeLessThan(1000)
+              // At its limit, the decay is far longer than this. What rings on must not get louder.
+              expect(findPeak(sound.subarray(-1000))).toBeLessThanOrEqual(peak)
+            }
+          }
+        }
+      }
+    })
+
+    test('does not grow when hz moves in step with the loop, however little', () => {
+      for (const hz of [
+        '240 / (1 + 0.9 * osc.sine(1200))',
+        '2400 * (1 + 0.01 * osc.sine(21600))',
+        '2400 * (1 + 0.00001 * osc.sine(21600))',
+        '2400 * (1 + 0.0000003 * osc.sine(21600))',
+        '2400 * (1 + 0.00000001 * osc.sine(21600))',
+        '2400 * (1 + 0.000001 * osc.sine(2400))',
+        '480 * (1 + 0.000001 * osc.pulse(480))',
+        '480 / (1 + 0.1 * noise())',
+      ]) {
+        const code = `const physical = useLib('std_physical'); const osc = useLib('std_osc');
+          out[0] = physical.string(in[0], ${hz}, { decay: 1e12, damping: 0 }) + 0 * osc.phasor(1);`
+        const sound = run(code, noise)
+        expect(findPeak(sound)).toBeLessThan(100)
+        expect(findPeak(sound.subarray(-1000))).toBeLessThan(findPeak(sound.subarray(count, count + 1000)))
+      }
+    })
+
+    test('keeps its decay with a vibrato', () => {
+      const getLevel = (hz: string) => {
+        const code = `const physical = useLib('std_physical'); const osc = useLib('std_osc'); out[0] = physical.string(in[0], ${hz}) + 0 * osc.phasor(1);`
+        return findPeak(run(code, createTrigs({ 0: 1 })).subarray(-4800))
+      }
+      expect(getLevel('440 * (1 + 0.006 * osc.sine(5))') / getLevel('440')).toBeCloseTo(1, 1)
+    })
+  })
+
+  describe('pluck', () => {
+    test.each([44100, 48000, 96000])('gets loud and not beyond 1 at a sample rate of %d Hz', (sampleRate) => {
+      for (const hz of [27.5, 73.68, 110, 441.3, 1500]) {
+        for (const options of ['', 'damping: 0, decay: 1e12, position: 0.02', 'damping: 0, decay: 1e12, position: 0.05', 'position: 0.5', 'damping: 1']) {
+          const peak = findPeak(play(`pluck(in[0], ${hz}, { ${options} })`, createTrigs({ 10: 1 }, sampleRate / 2), sampleRate))
+          expect(peak).toBeLessThanOrEqual(1)
+          if (!options.includes('0.0')) expect(peak).toBeGreaterThan(0.38)
+        }
+      }
+    })
+
+    test('is as loud at any sample rate', () => {
+      for (const hz of [55, 440]) {
+        const levels = [44100, 48000, 96000].map((sampleRate) => {
+          const sound = play(`pluck(in[0], ${hz})`, createTrigs({ 0: 1 }, Math.ceil((9 * sampleRate) / hz)), sampleRate)
+          return analyzeAt(sound, Math.round((2 * sampleRate) / hz), hz, hz, sampleRate).level
+        })
+        for (const level of levels) expect(Math.abs(level - levels[0]!)).toBeLessThan(0.1)
+      }
+    })
+
+    test('is silent before the first trigger and once it has faded out', () => {
+      const sound = play('pluck(in[0], 220, { decay: 9600 })', createTrigs({ 100: 1 }))
+      expect(sound.subarray(0, 101).every((value) => value === 0)).toBe(true)
+      expect(findPeak(sound.subarray(15000, 16000))).toBeGreaterThan(0)
+      expect(sound.subarray(16200).every((value) => value === 0)).toBe(true)
+    })
+
+    test('a softer pluck is quieter and darker, and the strength is limited to 1', () => {
+      const [full, half, over] = [1, 0.5, 3].map((height) => play('pluck(in[0], 110)', createTrigs({ 0: height }, 9600)))
+      expect(findPeak(half!) / findPeak(full!)).toBeCloseTo(0.5, 1)
+      const getHighs = (sound: Float64Array) =>
+        analyzeAt(sound, 900, 2200, 110, 48000).level - analyzeAt(sound, 900, 110, 110, 48000).level
+      expect(getHighs(half!)).toBeLessThan(getHighs(full!) - 3)
+      expect(over!).toEqual(full!)
+      expect(findPeak(play('pluck(in[0], 110)', createTrigs({ 0: -1 }, 9600)))).toBe(0)
+    })
+
+    test('gives the same at each trigger after a silence, and with a gate', () => {
+      const sound = play('pluck(in[0], 220, { decay: 4800 })', createTrigs({ 0: 1, 20011: 1 }))
+      expect([...sound.subarray(20011, 29000)]).toEqual([...sound.subarray(0, 8989)])
+      const gate = play('pluck(in[0], 220, { decay: 4800 })', new Float32Array(48000).fill(1))
+      expect([...gate.subarray(0, 8989)]).toEqual([...sound.subarray(0, 8989)])
+    })
+
+    test('keeps the hz and the options that a note starts with', () => {
+      const moving = 'pluck(in[0], in[0] ? 220 : 333, { decay: in[0] ? 24000 : 99, damping: in[0] ? 0.4 : 1, position: in[0] ? 0.15 : 0.5 })'
+      const fixed = 'pluck(in[0], 220, { decay: 24000, damping: 0.4, position: 0.15 })'
+      expect(play(moving, createTrigs({ 0: 1 }))).toEqual(play(fixed, createTrigs({ 0: 1 })))
+    })
+
+    test('a trigger during a note neither jumps nor goes beyond 1, and leaves nothing of the last note', () => {
+      const other = play('pluck(in[0], 330)', createTrigs({ 0: 1 }, 9000))
+      for (let place = 200; place < 6000; place += 277) {
+        const input = createTrigs({ 0: 1, [place]: 1 }, 15000)
+        const code = `const physical = useLib('std_physical'); const seq = useLib('std_seq');
+          out[0] = physical.pluck(in[0], seq.advance(2, in[0]) == 0 ? 110 : 330);`
+        const sound = run(code, input)
+        expect(findPeak(sound)).toBeLessThanOrEqual(1)
+        // On the trigger, it still has the level of the last sample.
+        expect(Math.abs(sound[place]! - sound[place - 1]!)).toBeLessThan(1e-9)
+        // After 20 ms, it is the new note alone, also with another pitch.
+        for (let i = 960; i < 9000; i += 7) expect(Math.abs(sound[place + i]! - other[i]!)).toBeLessThan(1e-8)
+      }
+    })
+
+    test('stays within -1 and 1 with extreme options', () => {
+      for (const hz of ['-50', '0', '20', '30000', '1e9']) {
+        for (const options of ['decay: 0', 'decay: 1e12, damping: 0', 'damping: 9', 'position: -1', 'position: 9']) {
+          const sound = play(`pluck(in[0], ${hz}, { ${options} })`, createTrigs({ 0: 1, 1000: 1, 1001: 0, 1002: 1 }, 4800))
+          expect(sound.every((value) => Math.abs(value) <= 1)).toBe(true)
+        }
+      }
+    })
+  })
+})
+
 describe('random', () => {
   const lib = "const random = useLib('std_random');"
   const steps = (count: number, first = 0) => Float32Array.from({ length: count }, (_, i) => first + i)

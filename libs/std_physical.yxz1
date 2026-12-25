@@ -1,0 +1,140 @@
+const { gateTrig } = useLib('std_seq');
+
+// The arctangent of a number from 0 on, within 0.0001.
+fn atan(x) {
+  const part = min(x, 1 / x);
+  const squared = part * part;
+  const angle = part * (1 + 0.5225 * squared) / (1 + squared * (0.8574 + 0.0813 * squared));
+  return x > 1 ? pi / 2 - angle : angle;
+}
+
+// The loop of a string: a delay of "whole" samples, an allpass for the rest, a lowpass "y += (1 - pole) * (x - y)", and
+// the gain of each round.
+fn tuneString(hz, decay, damping) {
+  const w = hzToRadians(clamp(hz, 20, samplerate * 0.49));
+  const period = 2 * pi / w;
+  // What the lowest harmonic loses in each round, as an exponent, so that it falls by 60 dB in the decay.
+  const loss = min(log(1000) * period / clamp(decay, 1, secToSamples(100)), 20);
+  // The lowpass takes a share of it, and the gain the rest. So the nth harmonic loses about 1 + share * (n * n - 1)
+  // times as much, and the gain is never above 1. The share stops before 1, so that an offset fades as well.
+  const d = clamp(damping, 0, 1);
+  const lowpassLoss = 0.95 * d * d * d * loss;
+  const s = sin(w / 2);
+  const amount = sqrt(exp(2 * lowpassLoss) - 1);
+  const root = amount / (s + sqrt(s * s + amount * amount));
+  const pole = root * root;
+  // The lowpass delays as well, so the delay gets shorter by the angle by which it turns the lowest harmonic.
+  const turn = atan(pole * sin(w) / (1 - pole * cos(w)));
+  const time = max(period - turn / w, 2);
+  // The allpass keeps the level of all frequencies, so that high notes ring as long as low ones. Its delay is from
+  // half a sample to one and a half, and exact at the lowest harmonic.
+  const whole = floor(time - 0.5);
+  const rest = time - whole;
+  const bend = clamp(sin((1 - rest) * w / 2) / sin((1 + rest) * w / 2), -0.9, 0.9);
+  return { period, time, whole, bend, pole, gain: exp(lowpassLoss - loss) };
+}
+
+// One round of the lowpass. "isEmpty" says that nothing has come round yet.
+fn damp(x, pole, isEmpty) {
+  const last = createZbuf();
+  const y = lerp(x, isEmpty ? 0 : last.read(), pole);
+  last.write(y);
+  return y;
+}
+
+// A string that any signal can excite.
+// "decay" is the time in samples in which it falls by 60 dB. "damping" and "position" go from 0 to 1.
+export fn string(x, hz, { decay = secToSamples(3), damping = 0.4, position = 0.15 }) {
+  const { period, time, whole, bend, pole, gain } = tuneString(hz, decay, damping);
+  const lastTime = createZbuf();
+  const movement = createZbuf();
+  const step = lastTime.read() > 0 ? min(100 * abs(time - lastTime.read()), 1) : 0;
+  const moved = max(step, movement.read() * (1 - 0.5 / time));
+  lastTime.write(time);
+  movement.write(moved);
+  // From 0 while the time moves to 1, about ten rounds after that.
+  const still = 1 - min(1000 * moved, 1);
+
+  const loop = createDelay(hzToSamples(20) + 2);
+  const lastLate = createZbuf();
+  let late = bend * (loop.read(whole) - lastLate.read()) + loop.read(whole + 1);
+  if (still < 1) {
+    // In a time that moves, the memory of the allpass is wrong. So the same curve as in the comb of std_filters takes
+    // over, which turns into a straight line the more it moves, as it would add up without end otherwise.
+    const place = floor(time);
+    const f = time - place;
+    const line = loop.read(time);
+    const outer = ((2 - f) * loop.read(place - 1) + (1 + f) * loop.read(place + 2)) / 3;
+    late = lerp(line + (1 - moved) * f * (1 - f) / 2 * (line - outer), late, still);
+  }
+  lastLate.write(late);
+
+  // What goes in runs both ways. The part from the near end comes back turned over.
+  const input = createDelay(hzToSamples(20) + 2);
+  input.write(x);
+  const way = clamp(position, 0.01, 0.99) * period;
+  const back = way < 1 ? lerp(x, input.read(1), way) : input.read(way);
+  // The curve needs a little loss to be safe.
+  const y = x - back + min(gain, lerp(0.998, 1, still)) * damp(late, pole, 0);
+  loop.write(y);
+  return y;
+}
+
+// Goes from 0 to 1 in "2 * half" samples. With a whole number for "half", its samples add up to the same wherever it
+// starts, so the pulse of the pluck leaves no offset in the string.
+fn edge(time, half) {
+  const x = clamp(time / half, 0, 2);
+  return x < 1 ? x * x / 2 : 1 - (2 - x) * (2 - x) / 2;
+}
+
+// A plucked string: the same loop, which starts empty on each trigger. The height of the trigger is the strength.
+export fn pluck(trig, hz, { decay = secToSamples(3), damping = 0.4, position = 0.15 }) {
+  const isStart = gateTrig(trig);
+  const ages = createZbuf();
+  const age = isStart ? 0 : ages.read() + 1;
+  ages.write(age);
+  // All that a note keeps from its trigger, so that it is only computed once.
+  const note = createTable(9);
+  if (isStart) {
+    const { period, whole, bend, pole, gain } = tuneString(hz, decay, damping);
+    const level = clamp(trig, 0, 1);
+    const place = clamp(position, 0.01, 0.99);
+    const part = min(place, 1 - place);
+    // A softer pluck has rounder edges, so it is darker too.
+    const round = min(msToSamples(0.05) * pow(10, 1 - level), part * period / 2);
+    // When it has faded out, by 100 dB. The pulse always gets to its end.
+    const fade = level > 0 ? max(decay, 1) * (5 + log(level) / log(10)) / 3 : 0;
+    const values = [period, whole, bend, pole, gain, level, part, max(floor(round + 0.5), 1), max(fade, 3 * period)];
+    for (let i = 0; i < values.length; i++) note.write(i, values[i]);
+  }
+  let y = 0;
+  // Takes no time once it has faded out.
+  if (age < note.read(8)) {
+    const period = note.read(0);
+    const whole = note.read(1);
+    const part = note.read(6);
+    const half = note.read(7);
+    // One period of what the end of a plucked string does: a pulse, whose width is the position. It goes from "-part"
+    // to "1 - part". The overtones drift apart a little, which can make later peaks higher, so 0.8 keeps those below 1.
+    const pulse = (1 - part) * edge(age, half) - edge(age - part * period, half) + part * edge(age - period, half);
+
+    const loop = createDelay(hzToSamples(20) + 2);
+    const lastLate = createZbuf();
+    // What was written before the note does not count.
+    const near = age >= whole ? loop.read(whole) : 0;
+    const far = age > whole ? loop.read(whole + 1) : 0;
+    const late = note.read(2) * (near - (age > 0 ? lastLate.read() : 0)) + far;
+    lastLate.write(late);
+    y = 0.8 * note.read(5) * pulse + note.read(4) * damp(late, note.read(3), age == 0);
+    loop.write(y);
+  }
+
+  // Fades out what is left of the last note, so that it does not click. The new one makes just enough room for it.
+  const lastY = createZbuf();
+  const lastRest = createZbuf();
+  const rest = isStart ? lastY.read() : lastRest.read() * exp(-1 / msToSamples(1));
+  lastRest.write(rest);
+  const sum = y * (1 - abs(rest)) + rest;
+  lastY.write(sum);
+  return sum;
+}

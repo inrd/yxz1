@@ -543,6 +543,7 @@ out[0] = dcBlocker(comb(pluck, hz, { feedback, damping, drive })) * 0.4;
 - A jump of `hz` cuts into the sound that is in the delay, which can crackle. For a knob, take [`smooth`](reference.md#smooth), as in the example. A slow change bends the pitch.
 - It stays stable however fast `hz` moves, but the highest harmonics fade faster while it does.
 - 0 Hz is one of the resonances with a positive feedback, so a constant offset in the input gets loud as well. [`dcBlocker`](#dcblocker) takes it away.
+- For a finished plucked string, there is [`pluck`](#pluck), and [`string`](#string) for one with a decay as a time.
 
 ### `hilbert`
 
@@ -1083,6 +1084,82 @@ out[0] = fm(330, { ratio, depth: 4 * env }) * env * 0.3;
 - It has aliasing if high notes, a high `ratio` and much `depth` or `feedback` come together. This can be a sound of its own. To avoid it, lower the `depth` for high notes.
 - The same without `feedback` is `sine(hz, { phase: depth / (2 * pi) * sine(hz * ratio) })`.
 - For an instrument with an envelope and knobs, there is the machine [`FM`](app.md#machines), and for a drone that is also folded, `Complex`.
+
+## `std_physical`
+
+<!-- search: standard library, physical modeling, physical modelling, waveguide, acoustic, instrument -->
+
+Models of things that sound, such as a string. [`pluck`](#pluck) is a finished instrument that needs only a trigger. [`string`](#string) is what rings in it, and any signal can make it sound.
+
+- `decay` is the time in samples in which the sound falls by 60 dB, so [`msToSamples`](reference.md#mstosamples) and [`beatsToSamples`](reference.md#beatstosamples) both work. It is the same for low and high notes, and limited to at least one sample and at most 100 seconds.
+- `damping` is how much faster the overtones fade, from 0 to 1, and is limited to this range. With 0, all of them last as long as the lowest one, like on a wire. With 1, only that one is left after a moment, which is dull and soft. It does not change how long the note itself lasts.
+- `position` is the place on the string where the sound goes in, from 0 at one end to 1 at the other, and is limited to 0.01 to 0.99. Close to an end, the sound is thin and bright. In the middle, at 0.5, it is hollow, because every second overtone is missing. Both sides of the middle sound the same.
+
+### `string`
+
+<!-- search: string resonator, resonance, resonant, sympathetic, waveguide, Karplus-Strong, tuned, guitar, harp, wire, vibrato, glide, slide, exciter, excitation, damping -->
+
+`string(x, hz, { decay, damping, position })`
+
+A string that any signal can make sound.
+
+```c
+// Each note starts with a short burst of noise, and has a vibrato.
+const { string } = useLib('std_physical');
+const { sine } = useLib('std_osc');
+const vibrato = createParam(0, 1, 0.2);
+const seconds = createParam(0.1, 10, 3, { mid: 2 });
+const damping = createParam(0, 1, 0.4);
+const position = createParam(0, 0.5, 0.15);
+
+const notes = [45, 52, 57, 60, 64, 60, 57, 52];
+const time = beats * 2;
+const hz = noteToHz(notes[time] + vibrato * sine(5));
+const burst = fract(time) * beatsToSamples(0.5) < msToSamples(4) ? noise() : 0;
+out[0] = string(burst, hz, { decay: secToSamples(seconds), damping, position }) * 0.3;
+```
+
+- It adds its sound to what goes in, which comes out at once. Try it with a drum loop, as in `string(in[0], 220) * 0.1`, or several of them with the notes of a chord.
+- If it is left out, `decay` is 3 seconds, `damping` 0.4 and `position` 0.15.
+- The level is not evened out. A short burst keeps about its level, but a sound that goes on adds up, the more the longer the `decay` and the higher the note. With the defaults, steady noise gets about 4 times as loud at 110 Hz and 10 times at 440 Hz, and a steady tone at the pitch of the string far more, so turn the output down.
+- A [trigger](language.md#triggers) lasts for a single sample, so it is very quiet here. [`pluck`](#pluck) is made for that.
+- `hz` can change on every sample, for a vibrato or a slide, and the string stays stable however fast it moves. It is limited to at least 20 and at most 0.49 times the [sample rate](reference.md#samplerate).
+- While `hz` moves, high notes and the highest overtones fade faster. A jump of `hz` cuts into the sound that is in the string, which can crackle. For a knob, take [`smooth`](reference.md#smooth).
+- The pitch is exact, within a cent. Only low notes with a lot of `damping` and a `decay` below half a second get flat, as the sound is over after a few periods.
+- [`comb`](#comb) is the simpler relative: its feedback is a number and not a time, it has no `position`, and it can also be negative or saturated.
+
+### `pluck`
+
+<!-- search: plucked string, guitar, harp, harpsichord, bass, koto, lute, pick, Karplus-Strong, melody, arpeggio, note, velocity, accent, instrument -->
+
+`pluck(trig, hz, { decay, damping, position })`
+
+A plucked string, from a trigger alone.
+
+```c
+// A melody. Every other note is softer, and so it is darker too.
+const { pluck } = useLib('std_physical');
+const { stepTrig } = useLib('std_seq');
+const seconds = createParam(0.1, 10, 3, { mid: 2 });
+const damping = createParam(0, 1, 0.4);
+const position = createParam(0, 0.5, 0.15);
+
+const notes = [45, 52, 57, 60, 64, 60, 57, 52];
+const time = beats * 2;
+const accent = wrap(floor(time), 0, 2) == 0 ? 1 : 0.5;
+const hz = noteToHz(notes[time]);
+out[0] = pluck(stepTrig(time) * accent, hz, { decay: secToSamples(seconds), damping, position }) * 0.7;
+```
+
+- The height of the trigger is the strength, from 0 to 1, and is limited to this range. A softer note is quieter and also darker. A gate counts as one trigger, when it opens, with the height that it has then.
+- A note never goes beyond 1. How close it gets depends on `position`: with full strength, it is about 0.7 with the default, and 0.4 in the middle of the string.
+- If it is left out, `decay` is 3 seconds, `damping` 0.4 and `position` 0.15.
+- Each note keeps the `hz` and the options that it starts with, so a sequence can already move on to the next note while this one rings. For a vibrato or a slide, take [`string`](#string).
+- It is a single string: a new trigger stops the last note and starts again from silence. What is left of the last note fades out within a few milliseconds, so it does not click. For notes that ring together, use a call for each of them.
+- To stop a note early, multiply the output with an envelope from [`std_env`](#std_env).
+- It has no noise, so all notes with the same options are exactly the same.
+- `hz` is limited to at least 20 and at most 0.49 times the [sample rate](reference.md#samplerate).
+- Once a note has faded out, by 100 dB, it is silent and takes almost no time.
 
 ## `std_random`
 

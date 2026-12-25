@@ -5,6 +5,7 @@ import filters from './std_filters.yxz1?raw'
 import lists from './std_lists.yxz1?raw'
 import noise from './std_noise.yxz1?raw'
 import osc from './std_osc.yxz1?raw'
+import physical from './std_physical.yxz1?raw'
 import random from './std_random.yxz1?raw'
 import scales from './std_scales.yxz1?raw'
 import seq from './std_seq.yxz1?raw'
@@ -23,6 +24,7 @@ export const standardLibs: Libs = new Map([
   ['std_lists', lists],
   ['std_noise', noise],
   ['std_osc', osc],
+  ['std_physical', physical],
   ['std_random', random],
   ['std_scales', scales],
   ['std_seq', seq],
