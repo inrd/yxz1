@@ -750,6 +750,143 @@ describe('filters', () => {
     })
   })
 
+  describe.each(['sallenKeyLow', 'sallenKeyHigh'] as const)('%s', (name) => {
+    const runFilter = (hz: number | string, options: string, input: Float32Array<ArrayBuffer>, sampleRate = 48000) =>
+      run(`const filters = useLib('std_filters'); out[0] = filters.${name}(in[0], ${hz}, { ${options} });`, input, sampleRate)
+    const findPeak = (values: Float64Array) => values.reduce((peak, value) => Math.max(peak, Math.abs(value)), 0)
+
+    /** Loud noise, and then silence. */
+    const count = 24000
+    let seed = 1
+    const noise = Float32Array.from({ length: 2 * count }, (_, i) => (i < count ? (seed = (seed * 48271) % 2147483647) / 1073741823.5 - 1 : 0))
+
+    /** The level in dB that the analog filter gives a frequency, which is `ratio` times its own. */
+    function computeLevel(ratio: number, resonance: number): number {
+      const input = name === 'sallenKeyLow' ? 1 : Math.hypot(ratio ** 2, (4 / 3) * ratio)
+      return 20 * Math.log10(input / Math.hypot(1 - ratio ** 2, (7 / 3) * (1 - resonance) * ratio))
+    }
+
+    test.each(places.flatMap((place) => [0, 0.5, 0.9].map((resonance) => ({ ...place, resonance }))))(
+      'has the level of the analog filter with $hz Hz, a resonance of $resonance and a sample rate of $sampleRate Hz',
+      ({ hz, resonance, sampleRate }) => {
+        // Long enough for a high resonance at a low frequency to fade.
+        const response = runFilter(hz, `resonance: ${resonance}`, createImpulse(65536), sampleRate)
+        const warp = (frequency: number) => Math.tan((Math.PI * frequency) / sampleRate)
+        for (const frequency of [hz / 10, hz / 2, hz, hz * 1.3]) {
+          expect(analyze(response, frequency, sampleRate).level).toBeCloseTo(computeLevel(warp(frequency) / warp(hz), resonance), 3)
+        }
+      },
+    )
+
+    test('has its slope, and keeps the level of what passes with any resonance', () => {
+      const getLevel = (resonance: number, hz: number) => analyze(runFilter(1000, `resonance: ${resonance}`, createImpulse(65536), 96000), hz, 96000).level
+      for (const resonance of [0, 0.5, 0.9]) {
+        if (name === 'sallenKeyLow') {
+          expect(getLevel(resonance, 10)).toBeCloseTo(0, 1)
+          expect(getLevel(resonance, 16000) - getLevel(resonance, 8000)).toBeCloseTo(-13, 0)
+        } else {
+          expect(getLevel(resonance, 47000)).toBeCloseTo(0, 1)
+          expect(getLevel(resonance, 20) - getLevel(resonance, 40)).toBeCloseTo(-6, 1)
+        }
+      }
+    })
+
+    test('solves the circuit with the clipping', () => {
+      const sampleRate = 48000
+      const saw = Float32Array.from({ length: 4000 }, (_, i) => 2 * ((i * 110) / sampleRate % 1) - 1)
+      const clip = (value: number) => value / (1 + value ** 4) ** 0.25
+      for (const [hz, drive] of [[300, 0.5], [3000, 2], [8000, 8]] as const) {
+        // Below 1, so that the frequency is not corrected.
+        const resonance = 0.8
+        const feedback = (7 / 3) * resonance * (1.2 - 0.2 / (1 + drive ** 2))
+        const g = Math.tan((Math.PI * hz) / sampleRate)
+        let state1 = 0
+        let state2 = 0
+        let worst = 0
+        const response = runFilter(hz, `resonance: ${resonance}, drive: ${drive}`, saw)
+        for (const [i, x] of saw.entries()) {
+          const [low, high] = name === 'sallenKeyLow' ? [x, 0] : [0, x]
+          /** The level of the first lowpass if that of the second is `level2`, and how far that is from the second. */
+          const tryLevel = (level2: number) => {
+            const fed = (feedback * clip(drive * level2)) / drive
+            const level1 = (state1 + g * (low + level2 / 3) + fed) / (1 + (4 / 3) * g)
+            return { fed, level1, error: level2 - high - state2 - g * (level1 - level2) }
+          }
+          let [from, to] = [-1000, 1000]
+          for (let step = 0; step < 60; step++) {
+            const middle = (from + to) / 2
+            if (tryLevel(middle).error < 0) from = middle
+            else to = middle
+          }
+          const { fed, level1 } = tryLevel(from)
+          worst = Math.max(worst, Math.abs(response[i]! - fed / feedback))
+          state1 = 2 * (level1 - fed) - state1
+          state2 = 2 * (from - high) - state2
+        }
+        expect(worst).toBeLessThan(1e-3 / drive)
+      }
+    })
+
+    const extremes = ['-100', '0', '20', '1000', '12000', '23520', '1e9', '20 + 23500 * abs(noise())', 'noise() > 0 ? 24000 : 0']
+    test.each(extremes)('stays bounded at the limits of the options with hz = %s', (hz) => {
+      for (const resonance of [-1, 0, 1, 5]) {
+        for (const drive of [-1, 0, 0.1, 1, 100]) {
+          const response = runFilter(hz, `resonance: ${resonance}, drive: ${drive}`, noise)
+          const peak = findPeak(response.subarray(0, count))
+          // The loudest is a linear filter when hz jumps between its limits. A drive never lets it get beyond 1 / drive.
+          expect(peak).toBeLessThanOrEqual(drive > 0 ? 1 / drive : 200)
+          // An oscillation that has only started can still get a little louder, at very low frequencies above all.
+          expect(findPeak(response.subarray(-1000))).toBeLessThanOrEqual(1.1 * peak)
+        }
+      }
+    })
+
+    test.each([44100, 48000, 96000])('oscillates in tune and at a bounded level with a drive, at a sample rate of %d Hz', (sampleRate) => {
+      for (const drive of [0.5, 1, 4]) {
+        for (const hz of [110, 1000, 5000, 10000]) {
+          const y = runFilter(hz, `resonance: 1, drive: ${drive}`, createImpulse(2 * sampleRate), sampleRate).subarray(sampleRate)
+          const starts: number[] = []
+          for (let i = 1; i < y.length; i++) if (y[i - 1]! < 0 && y[i]! >= 0) starts.push(i - y[i]! / (y[i]! - y[i - 1]!))
+          const measured = (sampleRate * (starts.length - 1)) / (starts.at(-1)! - starts[0]!)
+          expect(Math.abs(1200 * Math.log2(measured / hz))).toBeLessThan(3)
+          expect(findPeak(y) * drive).toBeGreaterThan(0.6)
+          expect(findPeak(y) * drive).toBeLessThan(0.95)
+        }
+      }
+    })
+
+    test('limits the resonance to 0.995 and fades without a drive', () => {
+      const y = runFilter(1000, 'resonance: 1', createImpulse(96000))
+      expect(y).toEqual(runFilter(1000, 'resonance: 0.995', createImpulse(96000)))
+      expect(findPeak(y.subarray(-1000))).toBeLessThan(1e-4)
+    })
+
+    test('is linear with no resonance if the options are left out', () => {
+      const plain = run(`const filters = useLib('std_filters'); out[0] = filters.${name}(in[0], 1000);`, noise)
+      expect(plain).toEqual(runFilter(1000, 'resonance: 0, drive: 0', noise))
+      const half = run(`const filters = useLib('std_filters'); out[0] = filters.${name}(in[0] / 2, 1000) * 2;`, noise)
+      expect(findPeak(half.map((value, i) => value - plain[i]!))).toBeLessThan(1e-12)
+    })
+
+    test('drive goes in smoothly from the linear filter, holds back the resonance and keeps silence silent', () => {
+      const linear = runFilter(1000, 'resonance: 0.95', noise)
+      const soft = runFilter(1000, 'resonance: 0.95, drive: 0.0001', noise)
+      expect(findPeak(soft.map((value, i) => value - linear[i]!))).toBeLessThan(1e-5)
+      const peaks = [0, 1, 4].map((drive) => findPeak(runFilter(1000, `resonance: 0.95, drive: ${drive}`, noise)))
+      expect(peaks[1]!).toBeLessThan(peaks[0]!)
+      expect(peaks[2]!).toBeLessThan(peaks[1]!)
+      expect(findPeak(runFilter(1000, 'resonance: 1, drive: 1', new Float32Array(1000)))).toBe(0)
+    })
+
+    test('has the same cutoff in an oversample block', () => {
+      const play = (statement: string) => run(`const filters = useLib('std_filters'); let y = 0; ${statement} out[0] = y;`, impulse)
+      const call = `y = filters.${name}(in[0], 1000, { resonance: 0.8, drive: 0.001 });`
+      for (const hz of [200, 1000, 2000]) {
+        expect(analyze(play(`oversample (4) { ${call} }`), hz, 48000).level).toBeCloseTo(analyze(play(call), hz, 48000).level, 0)
+      }
+    })
+  })
+
   describe('biquad', () => {
     const types = ['low', 'high', 'band', 'notch', 'allpass', 'bell', 'lowShelf', 'highShelf'] as const
 

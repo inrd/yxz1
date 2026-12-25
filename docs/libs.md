@@ -304,6 +304,61 @@ out[0] = y * 0.3;
 - With a drive, high notes can have aliasing. An [`oversample`](reference.md#oversample) block around the filter takes most of it away, and the cutoff stays the same inside.
 - It stays stable however fast `hz` moves. The recipe [Bassline](recipes.md#bassline) plays it with a sequence.
 
+### `sallenKeyLow`
+
+<!-- search: Sallen-Key, Sallen Key, resonance, resonant, self-oscillation, oscillate, lowpass, low-pass, LPF, two-pole, clipping, distortion, saturation, drive, analog, synth, synthesizer, subtractive, dirty, aggressive, screaming, scream, sweep, cutoff -->
+
+`sallenKeyLow(x, hz, { resonance, drive })`
+
+The dirty, screaming lowpass of analog synths.
+
+```c
+// The highpass and the lowpass in a row, with a resonance for each of them.
+const filters = useLib('std_filters');
+const osc = useLib('std_osc');
+const highpass = createParam(20, 2000, 100, { mid: 200 });
+const highResonance = createParam(0, 1, 0.5);
+const lowpass = createParam(50, 8000, 500, { mid: 700 });
+const lowResonance = createParam(0, 1, 0.9);
+const drive = createParam(0.5, 4, 1);
+
+const env = exp(-6 * osc.phasor(2));
+const y = filters.sallenKeyHigh(osc.saw(55), highpass, { resonance: highResonance, drive });
+out[0] = filters.sallenKeyLow(y, lowpass * (1 + 8 * env), { resonance: lowResonance, drive }) * 0.4;
+```
+
+- It follows the early version of the circuit: two simple lowpasses that load each other, and an amplifier that clips. What it gives is the output, and goes back into the first lowpass, which makes the resonance.
+- The result is a number. It falls by 12 dB per octave above `hz`, half as steep as [`ladder`](#ladder), so more of the highs come through.
+- `resonance` goes from 0 to 1, and is limited to 0.995, where the filter rings for long. If it is left out, it is 0. The output is then 7 dB quieter than the input at `hz`. At 0.57 it is as loud as the input there, and at 0.95 it is 19 dB louder. The bass stays as it is, unlike in the ladders.
+- `drive` lets the amplifier clip, and holds back the resonance. Quiet signals pass as they are, and louder ones get cut off, with a sharper bend than that of [`tanh`](reference.md#tanh). This also goes for what is far below `hz`, and the output never gets beyond `1 / drive`. 1 is subtle for a signal at half of full scale, and 4 is a lot. If it is left out or 0, the filter is linear.
+- A loud signal takes the resonance away for as long as it clips, so with a drive, it screams between the peaks of the input.
+- With a `drive` of about 0.2 or more, a `resonance` of 1 lets the filter oscillate by itself, in tune at `hz`. With a drive of 1, this starts at a resonance of about 0.91. Its level is then about 0.8, and gets lower with more drive. That is a lot louder than in the ladders. It needs some sound to start.
+- With a drive, high notes can have aliasing. An [`oversample`](reference.md#oversample) block around the filter takes most of it away, and the cutoff stays the same inside.
+- It stays stable however fast `hz` moves. For a cleaner filter with the same slope, take [`svf`](#svf).
+
+### `sallenKeyHigh`
+
+<!-- search: Sallen-Key, Sallen Key, resonance, resonant, self-oscillation, oscillate, highpass, high-pass, HPF, one-pole, clipping, distortion, saturation, drive, analog, synth, synthesizer, subtractive, dirty, aggressive, screaming, scream, thin, sweep, cutoff -->
+
+`sallenKeyHigh(x, hz, { resonance, drive })`
+
+The highpass that goes with `sallenKeyLow`.
+
+```c
+// Drums or a loop with a resonance that an LFO moves through the bass.
+const filters = useLib('std_filters');
+const osc = useLib('std_osc');
+const resonance = createParam(0, 1, 0.8);
+const drive = createParam(0.5, 4, 1);
+const hz = 200 * pow(3, osc.sine(0.2));
+out[0] = filters.sallenKeyHigh(in[0], hz, { resonance, drive }) * 0.4;
+```
+
+- It is the same circuit as [`sallenKeyLow`](#sallenkeylow), and only the input goes in elsewhere, so `resonance` and `drive` work in the same way, and so does the oscillation. With a drive, the highs clip as well.
+- It falls by only 6 dB per octave below `hz`, so a part of the bass stays, and the resonance stands out from it.
+- Without resonance, the output is 3 dB quieter than the input at `hz`. It is as loud as the input there at about 0.3, and 23 dB louder at 0.95.
+- Before `sallenKeyLow`, as in the example there, the two leave a band between them, with a resonance at each end. With a drive, the order matters: the highpass takes away the bass that would make the lowpass clip.
+
 ### `biquad`
 
 <!-- search: EQ, equalizer, equaliser, parametric, RBJ, cookbook, peaking, peak, bell, shelf, low shelf, high shelf, bass, treble, tone, Butterworth, lowpass, highpass, bandpass, notch, Q, gain, dB -->
