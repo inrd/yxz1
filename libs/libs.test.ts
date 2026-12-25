@@ -892,7 +892,8 @@ describe('osc', () => {
 
   /** A call of each oscillator, with "OPTIONS" after its own ones. */
   const oscillators = ['phasor(HZ, { OPTIONS })', 'sine(HZ, { OPTIONS })', 'table(wave, HZ, { OPTIONS })', 'saw(HZ, { OPTIONS })',
-    'pulse(HZ, { width: 0.3, OPTIONS })', 'triangle(HZ, { rise: 0.3, OPTIONS })']
+    'pulse(HZ, { width: 0.3, OPTIONS })', 'triangle(HZ, { rise: 0.3, OPTIONS })',
+    'fm(HZ, { ratio: 2, depth: 3, OPTIONS })']
   /** What an oscillator plays with the options. The input can be used in them. */
   const playWith = (oscillator: string, options: string, input: ArrayLike<number>, hz = '441') => {
     const call = oscillator.replace('HZ', hz).replace('OPTIONS', options)
@@ -942,6 +943,42 @@ describe('osc', () => {
     playWith(oscillators[1]!, 'phase: in[0]', phases).forEach((value, i) => {
       expect(value).toBeCloseTo(Math.sin(2 * Math.PI * ((441 * i) / 48000 + phases[i]!)), 9)
     })
+  })
+
+  test('fm has the sidebands that the ratio and the depth say', () => {
+    // 1000 Hz with a modulator of 1410 Hz, which is not a multiple. The levels are Bessel functions of the depth.
+    const values = play('out[0] = osc.fm(1000, { ratio: 1.41, depth: 2 });', 4800)
+    const levels = measureLevels(values, [100, 241, 41, 382, 182, 523, 323])
+    const expected = [0.22389, 0.57672, 0.57672, 0.35283, 0.35283, 0.12894, 0.12894]
+    levels.forEach((level, i) => expect(level).toBeCloseTo(expected[i]!, 4))
+    const others = Array.from({ length: 1000 }, (_, i) => i).filter((i) => (i - 100) % 141 !== 0 && (i + 100) % 141 !== 0)
+    expect(Math.max(...measureLevels(values, others))).toBeLessThan(1e-6)
+  })
+
+  test('fm has a ratio and a depth of 1 and no feedback if they are left out, and is a sine without depth', () => {
+    expect(play('out[0] = osc.fm(441);', 1000)).toEqual(play('out[0] = osc.fm(441, { ratio: 1, depth: 1, feedback: 0 });', 1000))
+    expect(play('out[0] = osc.fm(441, { ratio: 3, depth: 0, feedback: 1 });', 1000)).toEqual(play('out[0] = osc.sine(441);', 1000))
+  })
+
+  test('fm feeds the mean of the last two samples of the modulator back into its phase', () => {
+    const modulator = [0, 0]
+    play('out[0] = osc.fm(441, { ratio: 1.5, depth: 2, feedback: 1.2 });', 2000).forEach((value, i) => {
+      const own = (1.2 * (modulator.at(-1)! + modulator.at(-2)!)) / 2
+      modulator.push(Math.sin((2 * Math.PI * 441 * 1.5 * i) / 48000 + own))
+      expect(value).toBeCloseTo(Math.sin((2 * Math.PI * 441 * i) / 48000 + 2 * modulator.at(-1)!), 8)
+    })
+  })
+
+  test('fm restarts its feedback too', () => {
+    const oscillator = 'fm(HZ, { ratio: 1.41, depth: 3, feedback: 2, OPTIONS })'
+    const values = playWith(oscillator, 'reset: in[0]', trigsAt(1000, 333))
+    expect(values.slice(333)).toEqual(playWith(oscillator, '', trigsAt(667)))
+  })
+
+  test('fm stays in its range with any depth and feedback', () => {
+    const input = Array.from({ length: 20000 }, (_, i) => Math.sin(i * 0.7) * 50 * Math.sin(i * 0.0011))
+    const values = playWith('fm(HZ, { ratio: in[0], depth: 10 * in[0], feedback: in[0], OPTIONS })', '', input, '20000 * in[0]')
+    expect(Math.max(...values.map(Math.abs))).toBeLessThanOrEqual(1 + 1e-9)
   })
 
   test('saw, pulse and triangle stay in their range when the phase and the reset change fast', () => {

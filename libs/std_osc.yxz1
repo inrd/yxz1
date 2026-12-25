@@ -102,3 +102,20 @@ export fn triangle(hz, { rise = 0.5, phase = 0, reset = 0 }) {
   const bend = (rising ? up : down) * (next - last);
   return wave + (corners * (up - down) + bend) / 6;
 }
+
+// A sine whose phase is moved by a second one, which runs at "ratio" times hz. "depth" says how far, in radians.
+// "feedback" lets the second one move its own phase too, in radians as well.
+export fn fm(hz, { ratio = 1, depth = 1, feedback = 0, phase = 0, reset = 0 }) {
+  const isRestart = gateTrig(reset);
+  const lastModulator = createZbuf();
+  const olderModulator = createZbuf();
+  const last = isRestart ? 0 : lastModulator.read();
+  const older = isRestart ? 0 : olderModulator.read();
+  // The mean of two samples, because much feedback would flip between two values from sample to sample otherwise.
+  const own = feedback * (last + older) / 2;
+  // A phase of its own, so that it does not jump at each period of hz if the ratio is not a whole number.
+  const modulator = sin(2 * pi * restartablePhase(hz * ratio, phase * ratio, isRestart) + own);
+  lastModulator.write(modulator);
+  olderModulator.write(last);
+  return sin(2 * pi * restartablePhase(hz, phase, isRestart) + depth * modulator);
+}

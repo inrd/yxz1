@@ -410,7 +410,7 @@ out[0] = sine(noteToHz(notes[time])) * exp(-timer.read() / msToSamples(80)) * 0.
 
 ## `std_osc`
 
-<!-- search: standard library, oscillator, wave, start phase, offset, reset, restart, retrigger, phase modulation, PM, hard sync, kick -->
+<!-- search: standard library, oscillator, wave, start phase, offset, reset, restart, retrigger, phase modulation, PM, FM, hard sync, kick -->
 
 Oscillators. They start with the patch, or again with each trigger, and `hz` can be different for every sample. If it is negative, they run backwards.
 
@@ -441,7 +441,7 @@ out[1] = tone * (0.5 + 0.5 * sine(0.5, { phase: apart }));
 
 - A reset in the middle of the wave is a jump, which clicks if it is heard. It does not where the level is 0. [`ad`](#ad) and [`adsr`](#adsr) go on from the level reached so far, so with them, the sound has to end before the next trigger.
 - A reset always falls on a sample. It is not meant for hard sync, where another oscillator restarts this one at audio rate: that has a lot of aliasing.
-- `phase` can change on every sample, which is phase modulation: `sine(220, { phase: 0.3 * sine(440) })`. In `saw`, `pulse` and `triangle`, fast changes add aliasing, because the rounding only follows `hz`.
+- `phase` can change on every sample, which is phase modulation: `sine(220, { phase: 0.3 * sine(440) })`. [`fm`](#fm) is the short form of this, with more options. In `saw`, `pulse` and `triangle`, fast changes add aliasing, because the rounding only follows `hz`.
 
 ### `phasor`
 
@@ -563,6 +563,32 @@ out[0] = triangle(220, { rise: 0.75 + 0.25 * triangle(0.2) }) * 0.3;
 - [`phase` and `reset`](#std_osc) work as in all oscillators.
 - The samples right before and after each corner are rounded (2-point polyBLAMP), which also holds while `hz` changes fast. At high frequencies, it therefore does not quite reach -1 and 1: at 48 kHz, it gets to about 0.9 at 4 kHz.
 - The highest harmonics get quieter by as much as those of [`saw`](#saw), and the limits of `hz` are the same.
+
+### `fm`
+
+<!-- search: frequency modulation, phase modulation, PM, operator, carrier, modulator, index, ratio, DX, oscillator, bell, electric piano, bass, metal, synth -->
+
+`fm(hz, { ratio, depth, feedback, phase, reset })`
+
+A sine modulated by a second one, from -1 to 1.
+
+```c
+// A bell on every other beat, whose sound gets softer while it fades.
+const { ad } = useLib('std_env');
+const { fm } = useLib('std_osc');
+const { stepTrig } = useLib('std_seq');
+const ratio = createParam(0.5, 8, 3.5);
+const env = ad(stepTrig(beats / 2), { attack: msToSamples(2), decay: secToSamples(3) });
+out[0] = fm(330, { ratio, depth: 4 * env }) * env * 0.3;
+```
+
+- `ratio` is how many times faster than `hz` the second sine runs. If it is left out, it is 1. Whole numbers give the harmonics of `hz`. With others the sound is that of bells and metal, without a clear pitch.
+- `depth` is how far the phase moves in each direction, in radians. If it is left out, it is 1. With 0 it is a sine, and the higher it is, the brighter. An envelope for it makes a sound that changes while it lasts.
+- `feedback` lets the second sine modulate itself, in radians too. If it is left out, it is 0. Up to about 1 it turns towards a saw, which is brighter, and further up into noise. It takes the mean of its last two samples for this.
+- All of them can change on every sample.
+- [`phase` and `reset`](#std_osc) work as in all oscillators, and count for both sines. If `ratio` is not a whole number, a jump of `phase` by 1 is heard, because the second sine is then elsewhere.
+- It has aliasing if high notes, a high `ratio` and much `depth` or `feedback` come together. This can be a sound of its own. To avoid it, lower the `depth` for high notes.
+- The same without `feedback` is `sine(hz, { phase: depth / (2 * pi) * sine(hz * ratio) })`.
 
 ## `std_random`
 
