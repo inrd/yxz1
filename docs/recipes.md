@@ -273,6 +273,45 @@ out[0] = y * 0.3;
 - Folding makes many overtones, so it needs [`oversample`](reference.md#oversample) around it.
 - The machine [`Complex`](app.md#machines) goes further: its second oscillator has several waves, can stay at a fixed frequency, and moves the level and the folding as well.
 
+### Plucked folded FM
+
+<!-- search: lowpass gate, LPG, vactrol, pluck, woody, percussion, complex oscillator, wavefolder, West Coast, euclidean, generative, melody -->
+
+The sound of [folded FM](#folded-fm), plucked by a [lowpass gate](libs.md#lowpassgate). An even rhythm triggers it, and each hit has its own note and strength:
+
+```c
+const { lowpassGate } = useLib('std_filters');
+const { fm } = useLib('std_osc');
+const { randomAt } = useLib('std_random');
+const { euclid, hold, stepTrig } = useLib('std_seq');
+const { wavefold } = useLib('std_shapers');
+const hits = createParam(1, 16, 7, { step: 1 });
+const ratio = createParam(0.5, 8, 1.5, { step: 0.5 });
+const depth = createParam(0, 4, 0.8);
+const drive = createParam(0, 24, 12);
+const decayMs = createParam(50, 4000, 1200, { mid: 600 });
+
+const time = beats * 4;
+const step = floor(time);
+const trig = stepTrig(time) && euclid(step, hits, 16);
+const notes = [45, 48, 52, 55, 57, 60, 64, 67];
+const note = hold(notes[randomAt(wrap(step, 0, 32)) * 8], trig);
+const strength = 0.3 + 0.7 * randomAt(wrap(step, 0, 16) + 100);
+
+let y = 0;
+oversample (4) {
+  y = wavefold(fm(noteToHz(note), { ratio, depth }), { drive, bias: 0.2 });
+}
+out[0] = lowpassGate(y, trig * strength, { decay: msToSamples(decayMs) }) * 0.4;
+```
+
+- The tone sounds all the time. The gate opens on each trigger and closes by itself, so it needs no envelope. The overtones fade before the rest, which makes it sound like wood or a string.
+- `trig * strength` is a trigger with a level. Weak ones are not only quieter, but also darker.
+- [`hold`](libs.md#hold) keeps the note until the next hit, so that it does not change while the last one still rings.
+- [`euclid`](libs.md#euclid) spreads the `hits` over a bar. The notes repeat after two bars, because [`randomAt`](libs.md#randomat) gives the same numbers again.
+- With a `ratio` between two whole numbers, such as 1.5, the overtones are those of a note an octave lower, which makes it hollow, like a drum. With a whole number, it is closer to a string.
+- For a shorter, drier sound, turn `decayMs` down. For a brighter one, take `mode: 'level'`, which leaves the filter out.
+
 ## Noise
 
 ### Pink noise
