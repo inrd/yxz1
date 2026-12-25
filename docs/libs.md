@@ -408,6 +408,55 @@ out[0] = sine(noteToHz(notes[time])) * exp(-timer.read() / msToSamples(80)) * 0.
 - `interleave([1, 2], [7, 8])` gives 1, 7, 2, 8.
 - What a longer list has left comes at the end: `interleave([1, 2, 3], [7])` gives 1, 7, 2, 3. So every item is there exactly once.
 
+## `std_noise`
+
+<!-- search: standard library, colored noise, coloured noise, noise color, hiss -->
+
+Noises that are darker than [`noise`](reference.md#noise), which is white and has the same power at every frequency. Each call is a noise of its own, so one per channel gives a wide sound.
+
+Both have an RMS level of -12 dB at any sample rate, about 7 dB below that of `noise`. They stay between -1 and 1: the rare peaks beyond that are cut off, which cannot be heard.
+
+### `pink`
+
+<!-- search: pink noise, 1/f, rain, surf, wind, test signal, -3 dB per octave -->
+
+`pink()`
+
+Noise that is equally loud in every octave.
+
+```c
+// Waves on a beach, different on each side.
+const { pink } = useLib('std_noise');
+const { sine } = useLib('std_osc');
+const wave = 0.55 + 0.45 * sine(0.1);
+out[0] = pink() * wave * 0.5;
+out[1] = pink() * wave * 0.5;
+```
+
+- It falls by 3 dB per octave, within 0.7 dB from 20 to 20000 Hz.
+- It consists of four lowpasses for the same noise. The recipe for [pink noise](recipes.md#pink-noise) explains how that works, with a filter for each octave.
+
+### `brown`
+
+<!-- search: brown noise, brownian, red noise, 1/f2, rumble, thunder, wind, -6 dB per octave -->
+
+`brown()`
+
+Deep noise, darker than pink.
+
+```c
+// Wind that rises and falls.
+const { brown } = useLib('std_noise');
+const { drift } = useLib('std_random');
+const { svf } = useLib('std_filters');
+const hz = 400 * pow(2, drift(0.5));
+out[0] = svf(brown(), hz, { resonance: 0.6 }).low * 0.5;
+```
+
+- It falls by 6 dB per octave from about 50 Hz on. Close to half the sample rate, it falls a little less.
+- Below 20 Hz it gets quieter again, so that it has no offset, and what is too low to hear does not take up the level.
+- Most of its level is in the bass, so it sounds quieter than pink noise, above all on small speakers.
+
 ## `std_osc`
 
 <!-- search: standard library, oscillator, wave, start phase, offset, reset, restart, retrigger, phase modulation, PM, FM, hard sync, kick -->
@@ -600,6 +649,7 @@ Chance for melodies, rhythms and sounds. It comes in two parts: a random number 
 - [`randomAt`](#randomat) gives a number that belongs to a step, so what follows from it repeats. [`randomTrig`](#randomtrig) gives a new one on each [trigger](language.md#triggers), so it goes on without repeating.
 - [`pick`](#pick), [`pickOther`](#pickother), [`walk`](#walk), [`shiftReg`](#shiftreg) and [`markov`](#markov) take either of them as `random`. One number can also decide several things, such as a note and its level.
 - What picks gives a position, counted from 0, for a [list](language.md#lists) or a [table](language.md#tables). For an even choice, multiply the number by the length: `notes[random * notes.length]`. For a table, round that down with [`floor`](reference.md#floor), because it [blends](language.md#positions) between two items.
+- [`drift`](#drift) needs neither a number nor a trigger. It moves by itself, for modulation.
 - A trigger has to hold for one sample only, or there is another choice on each sample. [`gateTrig`](#gatetrig) makes one from a button or another gate.
 
 ### `randomAt`
@@ -738,6 +788,30 @@ out[0] = sine(noteToHz(note)) * 0.2;
 - It starts in the middle, and keeps its value between the triggers.
 - The value has fractions. For a position in a table, round it down with [`floor`](reference.md#floor).
 - When the limits move, the value moves with them, so it is always between them.
+
+### `drift`
+
+<!-- search: smooth random, random LFO, wander, slow noise, modulation, analog, unstable, humanize, value noise -->
+
+`drift(hz)`
+
+Moves smoothly between random values.
+
+```c
+// Two saws that are never quite in tune.
+const { drift } = useLib('std_random');
+const { saw } = useLib('std_osc');
+const { lpf1 } = useLib('std_filters');
+const left = saw(noteToHz(45 + 0.15 * drift(0.7)));
+const right = saw(noteToHz(45 + 0.15 * drift(0.7)));
+out[0] = lpf1(left, 1500) * 0.2;
+out[1] = lpf1(right, 1500) * 0.2;
+```
+
+- It goes from -1 to 1, like [`sine`](#sine), so it can take the place of an LFO. It gets to a new value `hz` times per second, and slows down shortly before and after each.
+- It starts at 0. Each call has values of its own.
+- `hz` can change at any time. If it is 0, the value stands still. A negative one counts as positive, and above the sample rate, there is a new value on every sample.
+- The values come from [`noise`](reference.md#noise), so they start over when the patch does, but not with Play. For a value that moves on triggers, there is [`walk`](#walk).
 
 ### `shiftReg`
 

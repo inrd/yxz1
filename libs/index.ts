@@ -2,6 +2,7 @@ import type { Libs } from '../compiler/compile'
 import env from './std_env.yxz1?raw'
 import filters from './std_filters.yxz1?raw'
 import lists from './std_lists.yxz1?raw'
+import noise from './std_noise.yxz1?raw'
 import osc from './std_osc.yxz1?raw'
 import random from './std_random.yxz1?raw'
 import scales from './std_scales.yxz1?raw'
@@ -16,6 +17,7 @@ export const standardLibs: Libs = new Map([
   ['std_env', env],
   ['std_filters', filters],
   ['std_lists', lists],
+  ['std_noise', noise],
   ['std_osc', osc],
   ['std_random', random],
   ['std_scales', scales],

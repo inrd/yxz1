@@ -1,0 +1,51 @@
+// The level of both, as RMS: -12 dB. The rare peaks beyond -1 to 1 are cut off.
+const LEVEL = 0.25;
+
+// The mean of the squares of noise(), which has an even spread from -1 to 1.
+const POWER = 1 / 3;
+
+// How much of its last value a one-pole lowpass keeps.
+fn keepAt(hz) => exp(-hzToRadians(hz));
+
+fn sum4(list) => list[0] + list[1] + list[2] + list[3];
+
+// Pink noise, 3 dB per octave down: every octave is equally loud.
+// The sum of four lowpasses for the same noise, spread evenly from 10 Hz up. Each is louder than the next higher
+// one, so that together they fall by half as much per octave as a single one. Within 0.7 dB from 20 to 20000 Hz.
+export fn pink() {
+  const top = min(samplerate / 6, 16000);
+  const cutoffs = makeList(4, fn(i) => 10 * pow(top / 10, i / 3));
+  const keeps = makeList(4, fn(i) => keepAt(cutoffs[i]));
+  const gains = makeList(4, fn(i) => (1 - keeps[i]) / sqrt(cutoffs[i]));
+  // The power of the sum, from what each two of the lowpasses have in common. Fixed, so it is computed only once.
+  const power = POWER * sum4(makeList(4, fn(i) => sum4(makeList(4, fn(j) => gains[i] * gains[j] / (1 - keeps[i] * keeps[j])))));
+  const scale = LEVEL / sqrt(power);
+
+  const x = noise();
+  let sum = 0;
+  for (let i = 0; i < 4; i++) {
+    const state = createZbuf();
+    const y = state.read() * keeps[i] + x * gains[i] * scale;
+    state.write(y);
+    sum += y;
+  }
+  return clamp(sum, -1, 1);
+}
+
+// Brown noise, 6 dB per octave down.
+// A lowpass and a highpass at 20 Hz, so what is too low to hear does not take up the level, and there is no offset.
+export fn brown() {
+  const keep = keepAt(20);
+  const gain = 1 - keep;
+  // The power of both filters together, for noise.
+  const power = POWER * 2 * gain * keep * keep / pow(1 + keep, 3);
+  const scale = LEVEL / sqrt(power);
+
+  const low = createZbuf();
+  const offset = createZbuf();
+  const y = lerp(low.read(), noise() * scale, gain);
+  low.write(y);
+  const mean = lerp(offset.read(), y, gain);
+  offset.write(mean);
+  return clamp(y - mean, -1, 1);
+}

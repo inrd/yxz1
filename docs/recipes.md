@@ -250,7 +250,7 @@ out[0] = lerp(dark.read(position), full.read(position), bright) * 0.15;
 
 <!-- search: coloured noise, colored noise, 1/f, white noise, hiss, rain, surf, filter bank -->
 
-[`noise`](reference.md#noise) is white noise: each octave has twice the frequencies of the one below, and is twice as loud, so it sounds bright. Pink noise is equally loud in every octave, which sounds even, like rain or surf:
+[`noise`](reference.md#noise) is white noise: each octave has twice the frequencies of the one below, and is twice as loud, so it sounds bright. Pink noise is equally loud in every octave, which sounds even, like rain or surf. [`pink`](libs.md#pink) gives it in a single call, and this is how it can be made:
 
 ```c
 const level = createParam(-60, 0, -24);

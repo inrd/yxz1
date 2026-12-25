@@ -653,6 +653,68 @@ describe('lists', () => {
   })
 })
 
+describe('noise', () => {
+  const count = 2 ** 20
+  const cases = [44100, 48000, 96000].flatMap((sampleRate) => [
+    { name: 'pink', slope: -3, sampleRate },
+    { name: 'brown', slope: -6, sampleRate },
+  ])
+  const play = (name: string, sampleRate: number) => run(`const noises = useLib('std_noise'); out[0] = noises.${name}();`, new Float32Array(count), sampleRate)
+  const measureRms = (values: Float64Array) => Math.sqrt(values.reduce((sum, value) => sum + value * value, 0) / values.length)
+
+  /** The power at each frequency up to half the sample rate, for a number of values that is a power of 2. */
+  function measurePowers(values: Float64Array): Float64Array {
+    const size = values.length
+    const bits = Math.log2(size)
+    const re = new Float64Array(size)
+    const im = new Float64Array(size)
+    for (let i = 0; i < size; i++) {
+      let reversed = 0
+      for (let bit = 0; bit < bits; bit++) reversed |= ((i >> bit) & 1) << (bits - 1 - bit)
+      re[reversed] = values[i]!
+    }
+    for (let half = 1; half < size; half *= 2) {
+      for (let k = 0; k < half; k++) {
+        const cos = Math.cos((Math.PI * k) / half)
+        const sin = -Math.sin((Math.PI * k) / half)
+        for (let i = k; i < size; i += 2 * half) {
+          const x = re[i + half]! * cos - im[i + half]! * sin
+          const y = re[i + half]! * sin + im[i + half]! * cos
+          re[i + half] = re[i]! - x
+          im[i + half] = im[i]! - y
+          re[i]! += x
+          im[i]! += y
+        }
+      }
+    }
+    return Float64Array.from({ length: size / 2 }, (_, i) => re[i]! ** 2 + im[i]! ** 2)
+  }
+
+  test.each(cases)('$name falls by $slope dB per octave at a sample rate of $sampleRate Hz', ({ name, slope, sampleRate }) => {
+    const powers = measurePowers(play(name, sampleRate))
+    // The mean level of each octave, from the one that starts at 62.5 Hz to the one that ends at 16 kHz.
+    const levels = Array.from({ length: 8 }, (_, octave) => {
+      const first = Math.round((62.5 * 2 ** octave * count) / sampleRate)
+      return 10 * Math.log10(powers.subarray(first, 2 * first).reduce((sum, power) => sum + power) / first)
+    })
+    const offsets = levels.map((level, octave) => level - slope * (octave - 4))
+    for (const offset of offsets) expect(Math.abs(offset - offsets[4]!)).toBeLessThan(1.2)
+  })
+
+  test.each(cases)('$name has an RMS of -12 dB at a sample rate of $sampleRate Hz, stays from -1 to 1 and has no offset', ({ name, sampleRate }) => {
+    const values = play(name, sampleRate)
+    expect(Math.abs(20 * Math.log10(measureRms(values)) + 12)).toBeLessThan(0.3)
+    expect(values.every((value) => Math.abs(value) <= 1)).toBe(true)
+    expect(Math.abs(values.reduce((sum, value) => sum + value) / count)).toBeLessThan(0.01)
+  })
+
+  test.each(['pink', 'brown'])('each call of %s is a noise of its own', (name) => {
+    const difference = run(`const noises = useLib('std_noise'); out[0] = noises.${name}() - noises.${name}();`, new Float32Array(count))
+    // Independent ones add up to twice the power.
+    expect(measureRms(difference) / 0.25).toBeCloseTo(Math.SQRT2, 1)
+  })
+})
+
 describe('osc', () => {
   const play = (call: string, count: number) => run(`const osc = useLib('std_osc'); ${call}`, new Float32Array(count))
 
@@ -1134,6 +1196,36 @@ describe('random', () => {
       const values = list(`random.walk(random.randomAt(in[0]), 1, { low: ${low}, high: ${high}, step: 100 })`, steps(1000))
       expect(values.every((value) => value >= Math.min(low, high) && value <= Math.max(low, high))).toBe(true)
     }
+  })
+
+  test('drift starts at 0 and gets to a new value at the given rate, without a jump or a corner', () => {
+    // 100 samples from value to value.
+    const values = list('random.drift(480)', steps(count))
+    const reached = values.filter((_, i) => i % 100 === 0)
+    expect(reached[0]).toBe(0)
+    expect(new Set(reached).size).toBe(count / 100)
+    values.forEach((value, i) => {
+      const n = Math.floor(i / 100)
+      const [from, to] = [reached[n]!, reached[n + 1]]
+      const x = (i % 100) / 100
+      if (to !== undefined) expect(value).toBeCloseTo(from + (to - from) * x * x * (3 - 2 * x), 6)
+    })
+  })
+
+  test('drift spreads its values evenly from -1 to 1', () => {
+    const values = list('random.drift(48000)', steps(count)).slice(1)
+    expect(values.every((value) => value >= -1 && value <= 1)).toBe(true)
+    const counts = tally(values.map((value) => Math.min(Math.floor((value + 1) * 8), 15)), 16)
+    expect(Math.abs(measureUnevenness(counts))).toBeLessThan(4)
+  })
+
+  test('drift takes any rate', () => {
+    expect(list('random.drift(-480)', steps(1000))).toEqual(list('random.drift(480)', steps(1000)))
+    expect(list('random.drift(1000000)', steps(1000))).toEqual(list('random.drift(48000)', steps(1000)))
+    // Stands still while the rate is 0, and goes on from there.
+    const [before, ...rest] = list('random.drift(in[0])', new Float32Array([4800, 4800, 4800, 0, 0, 0, 4800])).slice(3)
+    expect(before).not.toBe(0)
+    expect(rest).toEqual([before!, before!, before!])
   })
 
   /** The value of a register with the newest bit first. */

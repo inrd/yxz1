@@ -102,6 +102,26 @@ export fn walk(random, trig, { low, high, step }) {
   return low + place * range;
 }
 
+// Moves smoothly to a new random value from -1 to 1, hz times per second. Starts at 0.
+export fn drift(hz) {
+  // The way from one value to the next, from 0 to 1. It starts at the end of one, so that a new one follows.
+  const place = createZbuf(1);
+  const lastFrom = createZbuf();
+  const lastTo = createZbuf();
+  let from = lastFrom.read();
+  let to = lastTo.read();
+  if (place.read() >= 1) {
+    from = to;
+    to = noise();
+  }
+  lastFrom.write(from);
+  lastTo.write(to);
+  const x = fract(place.read());
+  // Backwards would be just as random, and there is at most one new value per sample.
+  place.write(x + min(abs(hzToPhase(hz)), 1));
+  return lerp(from, to, x * x * (3 - 2 * x));
+}
+
 // A loop of bits that moves on with each trigger, as a value from 0 to 1. The newest bit counts most.
 // The oldest one comes back, and the chance decides whether it is flipped.
 export fn shiftReg(random, trig, { length, chance, seed = 0 }) {
