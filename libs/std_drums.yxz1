@@ -1,0 +1,48 @@
+const { gateTrig, hold } = useLib('std_seq');
+
+// All drums take a trigger, whose height is the level of the hit, and keep the options that they get with it.
+
+// The last hit: its level, and the time since then in samples, which is 0 on the trigger itself.
+fn lastHit(trig) {
+  const isStart = gateTrig(trig);
+  const times = createZbuf();
+  const time = isStart ? 0 : times.read() + 1;
+  times.write(time);
+  return { isStart, time, level: hold(clamp(trig, 0, 1), isStart) };
+}
+
+// Falls by 60 dB in a length in samples.
+fn fall(time, length) => pow(0.001, time / max(length, 1));
+
+// Fades out what is left of the last hit, so that it does not click. The new one makes just enough room
+// for it to stay within -1 and 1. After silence, it is not changed at all.
+fn fadeLast(x, isStart, time) {
+  const lastY = createZbuf();
+  const rest = hold(lastY.read(), isStart) * exp(-time / msToSamples(1));
+  const y = x * (1 - abs(rest)) + rest;
+  lastY.write(y);
+  return y;
+}
+
+// A bass drum: a sine that falls to hz from "sweep" octaves above. "click" is the level of its attack.
+export fn kick(trig, { hz = 50, sweep = 2.5, decay = msToSamples(500), click = 0.3 }) {
+  const { isStart, time, level } = lastHit(trig);
+  const env = fall(time, hold(decay, isStart));
+  let y = 0;
+  // Takes no time once it has faded out, by 100 dB.
+  if (level * env > 0.00001) {
+    const bend = hold(sweep, isStart) * exp(-time / msToSamples(12));
+    // The body has a third harmonic, which has to stay below half the sample rate.
+    const pitch = clamp(hold(hz, isStart) * pow(2, bend), 0, samplerate / 6);
+    const phase = createZbuf();
+    const place = isStart ? 0 : phase.read();
+    phase.write(fract(place + hzToPhase(pitch)));
+    const wave = sin(2 * pi * place);
+    // Fuller while it is loud. This never goes beyond 1.
+    const body = wave * (1 + 0.5 * env * (1 - wave * wave)) * env;
+    // Softer hits have less of it, so they are darker too.
+    const tick = clamp(hold(click, isStart), 0, 1) * level * exp(-time / msToSamples(1.5));
+    y = lerp(body, sin(2 * pi * fract(time * hzToPhase(3000))), tick) * level;
+  }
+  return fadeLast(y, isStart, time);
+}

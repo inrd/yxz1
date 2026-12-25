@@ -18,6 +18,81 @@ test.each([...standardLibs])('%s has no errors or warnings', (name, code) => {
   expect(describeDiagnostics(code, diagnoseLib(code, { name, libs: standardLibs, standardLibs }))).toEqual([])
 })
 
+describe('drums', () => {
+  /** What a drum plays for triggers, given as their heights by sample. */
+  const hit = (call: string, trigs: Record<number, number>, length = 48000, sampleRate = 48000) => {
+    const input = new Float32Array(length)
+    for (const [place, height] of Object.entries(trigs)) input[Number(place)] = height
+    return run(`const drums = useLib('std_drums'); out[0] = drums.${call};`, input, sampleRate)
+  }
+  const findPeak = (values: Float64Array) => values.reduce((peak, value) => Math.max(peak, Math.abs(value)), 0)
+  const toDb = (level: number) => 20 * Math.log10(level)
+
+  describe('kick', () => {
+    test.each([44100, 48000, 96000])('gets close to 1 and not beyond at a sample rate of %d Hz', (sampleRate) => {
+      for (const options of ['', 'click: 0', 'click: 1', 'hz: 30', 'hz: 100', 'sweep: 0', 'sweep: 5', 'decay: msToSamples(2000)']) {
+        const peak = findPeak(hit(`kick(in[0], { ${options} })`, { 10: 1 }, sampleRate, sampleRate))
+        expect(peak).toBeGreaterThan(0.9)
+        expect(peak).toBeLessThanOrEqual(1)
+      }
+    })
+
+    test('is silent before the first trigger and after the end', () => {
+      const sound = hit('kick(in[0])', { 100: 1 })
+      expect(sound.subarray(0, 101).every((value) => value === 0)).toBe(true)
+      expect(sound.subarray(45000).every((value) => value === 0)).toBe(true)
+    })
+
+    test('falls by 60 dB in the decay', () => {
+      for (const decay of [9600, 24000]) {
+        const sound = hit(`kick(in[0], { decay: ${decay} })`, { 0: 1 })
+        const level = toDb(findPeak(sound.subarray(decay - 480, decay + 480)))
+        expect(Math.abs(level + 60)).toBeLessThan(3.5)
+      }
+    })
+
+    test('falls to its pitch', () => {
+      const sound = hit('kick(in[0], { hz: 60, decay: 96000 })', { 0: 1 })
+      let rises = 0
+      for (let i = 24000; i < 48000; i++) if (sound[i - 1]! < 0 && sound[i]! >= 0) rises++
+      expect(rises).toBe(30)
+    })
+
+    test('gives the same at each trigger after a silence', () => {
+      const sound = hit('kick(in[0], { decay: 4800 })', { 0: 1, 20011: 1 })
+      expect([...sound.subarray(20011, 28000)]).toEqual([...sound.subarray(0, 7989)])
+    })
+
+    test('the height of the trigger is the level, limited to 1', () => {
+      const [full, half, over] = [1, 0.5, 3].map((height) => hit('kick(in[0], { click: 0 })', { 0: height }, 9600))
+      expect(findPeak(half!) / findPeak(full!)).toBeCloseTo(0.5, 9)
+      expect([...over!]).toEqual([...full!])
+    })
+
+    test('keeps the options that a hit starts with', () => {
+      const moving = 'kick(in[0], { hz: in[0] ? 50 : 90, sweep: in[0] ? 2.5 : 0, decay: in[0] ? 24000 : 99, click: in[0] ? 0.3 : 1 })'
+      expect([...hit(moving, { 0: 1 })]).toEqual([...hit('kick(in[0], { hz: 50, sweep: 2.5, decay: 24000, click: 0.3 })', { 0: 1 })])
+    })
+
+    test('a trigger during the sound neither jumps nor goes beyond 1', () => {
+      for (let place = 200; place < 6000; place += 97) {
+        const sound = hit('kick(in[0], { click: 0 })', { 0: 1, [place]: 1 }, 8000)
+        expect(findPeak(sound)).toBeLessThanOrEqual(1)
+        // On the trigger, it still has the level of the last sample.
+        expect(Math.abs(sound[place]! - sound[place - 1]!)).toBeLessThan(1e-9)
+        expect(Math.abs(sound[place + 1]! - sound[place]!)).toBeLessThan(0.08)
+      }
+    })
+
+    test('stays finite with extreme options', () => {
+      for (const options of ['decay: 0', 'decay: -5', 'hz: 0', 'hz: -50', 'hz: 1e9', 'sweep: 100', 'sweep: -100', 'click: 9', 'click: -9']) {
+        const sound = hit(`kick(in[0], { ${options} })`, { 0: 1, 1000: 1 }, 4800)
+        expect(sound.every((value) => Math.abs(value) <= 1)).toBe(true)
+      }
+    })
+  })
+})
+
 describe('env', () => {
   const use = (name: string) => `const { ${name} } = useLib('std_env');`
   const play = (call: string, input: number[]) => [...run(`${use(call.slice(0, call.indexOf('(')))} out[0] = ${call};`, new Float32Array(input))]

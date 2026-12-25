@@ -4,6 +4,53 @@ The standard [libs](language.md#libs), which every patch can use with [`useLib`]
 
 What is in them stays as it is, so that your patches keep their sound. Only new functions and options are added.
 
+## `std_drums`
+
+<!-- search: standard library, drum machine, percussion, analog, beat, rhythm, accent, velocity -->
+
+Drums in the style of analog drum machines. Each call is a finished sound that needs only a trigger:
+
+```c
+// A kick on every beat. The first one of each bar is louder.
+const { kick } = useLib('std_drums');
+const { stepTrig } = useLib('std_seq');
+const accent = wrap(floor(beats), 0, 4) == 0 ? 1 : 0.6;
+out[0] = kick(stepTrig(beats) * accent) * 0.7;
+```
+
+- The height of the trigger is the level of the hit, from 0 to 1, and is limited to this range. `trig * 0.4` is a soft one. A gate counts as one trigger, when it opens, with the height that it has then.
+- A hit at full level gets close to 1, and none goes beyond it. Several drums together can, so turn them down in the mix.
+- Each hit keeps the options that it starts with. A knob, or a sequence of values, therefore counts from the next hit on.
+- `decay` is the time in samples in which the sound falls by 60 dB, so [`msToSamples`](reference.md#mstosamples) and [`beatsToSamples`](reference.md#beatstosamples) both work. It is limited to at least one sample.
+- A trigger during the sound starts it again from the beginning. What is left of the last hit fades out within a few milliseconds, so it does not click.
+- Once a hit has faded out, by 100 dB, the drum is silent and takes almost no time.
+
+### `kick`
+
+<!-- search: bass drum, BD, kick drum, 808, 909, boom, thump, sub, low, pitch sweep, click, punch -->
+
+`kick(trig, { hz, sweep, decay, click })`
+
+A bass drum: a sine whose pitch falls.
+
+```c
+// A kick on every beat, with a knob for each option.
+const { kick } = useLib('std_drums');
+const { stepTrig } = useLib('std_seq');
+const hz = createParam(30, 100, 50);
+const sweep = createParam(0, 5, 2.5);
+const decayMs = createParam(50, 2000, 500, { mid: 400 });
+const click = createParam(0, 1, 0.3);
+out[0] = kick(stepTrig(beats), { hz, sweep, decay: msToSamples(decayMs), click }) * 0.7;
+```
+
+- `hz` is the pitch that it falls to. If it is left out, it is 50.
+- `sweep` is how far above that it starts, in octaves. Most of the fall is over after 30 ms, so it is heard as a punch and not as a melody. If it is left out, it is 2.5. With 0, the pitch stays the same.
+- `decay` is 500 ms if it is left out. With a second or more, it booms, and `hz` is heard as a note.
+- `click` is the level of a short tick at the start, from 0 to 1, and is limited to this range. If it is left out, it is 0.3. A soft hit has less of it, so it is darker too.
+- It has no noise, so all hits with the same options are exactly the same.
+- `hz` with the sweep is limited to a sixth of the [sample rate](reference.md#samplerate).
+
 ## `std_env`
 
 <!-- search: standard library, envelope, modulation -->

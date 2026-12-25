@@ -29,7 +29,7 @@ test('every name of the language has one entry', () => {
 
 test('what the standard libs export is in groups of its own', () => {
   const exports = index.names.filter(({ kind }) => kind === 'export')
-  expect(new Set(exports.map(({ group }) => group))).toEqual(new Set(['std_env', 'std_filters', 'std_lists', 'std_noise', 'std_osc', 'std_random', 'std_scales', 'std_seq', 'std_shapers', 'std_tables', 'std_utils']))
+  expect(new Set(exports.map(({ group }) => group))).toEqual(new Set(['std_drums', 'std_env', 'std_filters', 'std_lists', 'std_noise', 'std_osc', 'std_random', 'std_scales', 'std_seq', 'std_shapers', 'std_tables', 'std_utils']))
   expect(exports.find(({ name }) => name === 'phasor')).toMatchObject({ id: 'doc-libs-phasor', group: 'std_osc', usages: ['phasor(hz, { phase, reset })'] })
   expect(search('phasor').names[0]).toBe('phasor')
   expect(search('std_osc').topics).toEqual(['std_osc'])
