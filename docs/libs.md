@@ -128,7 +128,7 @@ out[0] = clap(stepTrig(beats) * isBackbeat, { decay: msToSamples(decayMs), tone 
 
 <!-- search: standard library, dynamics, dynamic range, loudness, level, volume, sidechain, side chain, envelope -->
 
-For the level of a signal: how loud it is, and turning it down where it is too loud or too quiet.
+For the level of a signal: how loud it is, turning it down where it is too loud or too quiet, and shaping its attacks and tails.
 
 ```c
 // A stereo input with less difference between loud and quiet.
@@ -143,7 +143,7 @@ out[1] = result[1];
 - A signal is a [list](language.md#lists) of channels, of any length: `[in[0], in[1]]` for stereo, or `[x]` for a single one. An effect gives back a list of the same length, so `compress([x])[0]` is the result for one channel.
 - All channels share one gain, which goes by the loudest of them at each moment. So a stereo image does not move when only one side is loud.
 - `key` is another list, which the effect listens to instead of the signal. This is known as a sidechain. It can have another number of channels, and is not heard itself. If it is left out, it is the signal. Only `limit` has none, because it could not keep its ceiling then.
-- `attack` and `release` are times in samples, so [`msToSamples`](reference.md#mstosamples) and [`beatsToSamples`](reference.md#beatstosamples) both work. After this time, 63% of the way is done, after twice the time 86%, and after three times 95%. The attack is the way up to a louder level, or to a stronger effect, and the release the way back. With 0 or less, it happens at once, except in `compressBus`, which has fixed steps.
+- `attack` and `release` are times in samples, so [`msToSamples`](reference.md#mstosamples) and [`beatsToSamples`](reference.md#beatstosamples) both work. After this time, 63% of the way is done, after twice the time 86%, and after three times 95%. The attack is the way up to a louder level, or to a stronger effect, and the release the way back. With 0 or less, it happens at once, except in `compressBus`, which has fixed steps. Only in `transients`, `attack` is not a time but an amount in dB.
 - Levels are measured by their peaks, so a sine from -1 to 1 has a level of 1, or 0 dB, whatever its pitch is.
 - The options can change on every sample. For a knob that changes the gain directly, such as `makeup` or `mix`, use [`smooth`](reference.md#smooth), so that it does not crackle.
 
@@ -297,6 +297,38 @@ out[1] = result[1];
 - With a `key`, the signal is only heard while something else plays, such as a chord in the rhythm of a drum.
 - It does not delay the signal, so it only begins to open once a sound has reached the `threshold`. A gate that is fully open leaves the signal exactly as it is.
 - It is an effect, and not one of the [gates](language.md#triggers) that an envelope such as [`adsr`](#adsr) takes. Those are conditions, which say how long a note lasts.
+
+### `transients`
+
+<!-- search: transient shaper, transient designer, attack, sustain, punch, snap, click, body, tail, decay, room, ambience, tighten, drums, percussion, envelope, expander, sidechain, side chain -->
+
+`transients(signal, { attack, sustain, key })`
+
+Makes attacks and tails louder or softer.
+
+```c
+// More punch and less tail for the drums of a beat.
+const { transients } = useLib('std_dynamics');
+const { kick, snare } = useLib('std_drums');
+const { stepTrig } = useLib('std_seq');
+const attack = createParam(-24, 24, 6);
+const sustain = createParam(-24, 24, -9);
+const isBackbeat = wrap(floor(beats), 0, 2) == 1;
+const drums = kick(stepTrig(beats)) * 0.25 + snare(stepTrig(beats) * isBackbeat) * 0.2;
+const result = transients([drums], { attack: smooth(attack, msToSamples(20)), sustain: smooth(sustain, msToSamples(20)) });
+out[0] = result[0];
+```
+
+- `attack` is by how many dB the start of each sound gets louder, or softer if it is negative. Unlike in the rest of this lib, it is an amount and not a time. More gives a drum more punch, and less moves it into the background.
+- `sustain` is the same for what comes after the start, while the sound fades out. More brings out the body of a drum and the room around it, and less makes it short and dry.
+- Both go from -24 to 24, and are 0 if they are left out. With both at 0, the signal comes out exactly as it went in.
+- They are also the most that the gain ever changes. A hit after a pause gets all of the `attack` at first, about 70% of it after 20 ms, and less than 20% after 50 ms. The faster a sound fades out, the more of the `sustain` it gets: about 90% if it falls by 60 dB in a second, and less than half if that takes three.
+- There is no threshold, because it only compares the level with what it was just before. So quiet sounds are shaped like loud ones.
+- What stays equally loud, such as a held tone, is left alone. Dense chords and noise are never quite steady, so with large amounts their level moves a little.
+- The noise after a tail is turned up along with it, but only for a little more than half a second.
+- The `attack` can raise the peaks by its full amount, and a lot of `sustain` can make the body of a kick louder than its start. If that is too loud, put [`limit`](#limit) after it.
+- With a `key`, the hits of another sound shape the signal, such as a chord that gets louder with each hit of a drum.
+- It does not delay the signal, and its times are fixed. For other times, there is [`compress`](#compress): a long `attack` there brings out the start of each sound too, but only above its `threshold`.
 
 ## `std_env`
 

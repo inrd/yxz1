@@ -1104,6 +1104,139 @@ describe('dynamics', () => {
     })
   })
 
+  describe('transients', () => {
+    /** The gain in dB for a key. */
+    const getChanges = (options: string, key: Float32Array<ArrayBuffer>, sampleRate = 48000) =>
+      play(`transients([in[1]], { key: [in[0]], ${options} })`, [key, steady(1, key.length)], { outputs: 1, sampleRate })[0]!.map(toDb)
+    /** Hits of a tone, twice a second for 2 seconds, which fall by 60 dB per second. */
+    const hits = (sampleRate = 48000, hz = 200) =>
+      Float32Array.from({ length: 2 * sampleRate }, (_, i) => {
+        const time = (i % (sampleRate / 2)) / sampleRate
+        return toGain(-60 * time) * Math.cos(2 * Math.PI * hz * time)
+      })
+    const getPart = (difference: number) => difference ** 2 / (difference ** 2 + 16)
+
+    test.each([44100, 48000, 96000])('gets to the amounts at each hit and in its tail at a sample rate of %d Hz', (sampleRate) => {
+      const key = hits(sampleRate)
+      const ms = sampleRate / 1000
+      for (const amount of [24, 12, -6, -24]) {
+        const [starts, tails] = [getChanges(`attack: ${amount}`, key, sampleRate), getChanges(`sustain: ${amount}`, key, sampleRate)]
+        for (const hit of [0, 500, 1000, 1500]) {
+          // From silence it is all of the amount, and over the end of the last hit nearly all.
+          expect(starts[hit * ms]! / amount).toBeGreaterThan(0.97)
+          expect(starts[Math.round((hit + 10) * ms)]! / amount).toBeGreaterThan(0.8)
+          expect(starts[Math.round((hit + 100) * ms)]! / amount).toBeCloseTo(0, 9)
+          expect(tails[hit * ms]! / amount).toBeCloseTo(0, 9)
+          expect(tails[Math.round((hit + 20) * ms)]! / amount).toBeCloseTo(0, 9)
+          expect(tails[Math.round((hit + 450) * ms)]! / amount).toBeGreaterThan(0.8)
+        }
+      }
+    })
+
+    test.each([44100, 48000, 96000])('goes by how far a level that rises in 30 ms is behind, at a sample rate of %d Hz', (sampleRate) => {
+      const changes = getChanges('attack: 10', steady(0.5, sampleRate), sampleRate)
+      for (const ms of [1, 5, 20, 40, 100]) {
+        const count = Math.round((ms * sampleRate) / 1000)
+        expect(changes[count - 1]!).toBeCloseTo(10 * getPart(-toDb(1 - Math.exp(-count / (0.03 * sampleRate)))), 9)
+      }
+    })
+
+    test.each([44100, 48000, 96000])('goes by how fast a tail falls, at a sample rate of %d Hz', (sampleRate) => {
+      for (const speed of [10, 20, 60]) {
+        const key = Float32Array.from({ length: 2 * sampleRate }, (_, i) => toGain((-speed * i) / sampleRate))
+        // The levels that fall in 200 and in 15 ms are behind by what the tail falls in these times.
+        expect(getChanges('sustain: 10', key, sampleRate)[2 * sampleRate - 1]!).toBeCloseTo(10 * getPart(speed * 0.185), 2)
+      }
+    })
+
+    test('does the same at any input level', () => {
+      const options = 'attack: 12, sustain: -9'
+      const changes = getChanges(options, hits())
+      for (const level of [-80, -40, 20]) {
+        const others = getChanges(options, hits().map((x) => x * toGain(level)))
+        expect(Math.max(...others.map((change, i) => Math.abs(change - changes[i]!)))).toBeLessThan(0.01)
+      }
+    })
+
+    test('leaves steady tones alone, whatever their pitch is', () => {
+      for (const hz of [20, 25.3, 49.7, 100, 1000]) {
+        const changes = getChanges('attack: 24, sustain: 24', sine(hz, 0.5, 96000)).subarray(48000)
+        expect(Math.max(...changes.map(Math.abs))).toBeLessThan(0.001)
+      }
+    })
+
+    test('hardly follows the waves of a low tone that fades out', () => {
+      const key = Float32Array.from({ length: 24000 }, (_, i) => Math.exp(-i / 4800) * Math.sin((2 * Math.PI * 50 * i) / 48000))
+      const changes = getChanges('sustain: 12', key)
+      // It rises smoothly while the tone fades out, by little more than a tenth of a dB per ms.
+      const slopes = changes.map((change, i) => change - (changes[i - 1] ?? change)).subarray(4800)
+      expect(Math.min(...slopes)).toBeGreaterThan(-0.002 / 48)
+      expect(Math.max(...slopes)).toBeLessThan(0.15 / 48)
+    })
+
+    test('does not turn up the noise after a tail for long', () => {
+      const key = hits().map((x, i) => (i < 24000 ? x : 0) + 0.001 * Math.sin(i * i * 1.7))
+      const changes = getChanges('sustain: 24', key)
+      expect(Math.max(...changes.subarray(0, 24000))).toBeGreaterThan(20)
+      expect(Math.max(...changes.subarray(24000 + 48000))).toBeLessThan(0.5)
+    })
+
+    test('never goes beyond the larger amount, which is limited to 24 dB', () => {
+      const key = noise(48000).map((x, i) => x * toGain(-60 * Math.sin(i / 900) ** 2))
+      for (const [attack, sustain] of [[24, 24], [6, 12], [-24, -24], [-6, -12], [24, -24]] as const) {
+        const changes = getChanges(`attack: ${attack}, sustain: ${sustain}`, key)
+        expect(Math.max(...changes)).toBeLessThanOrEqual(Math.max(attack, sustain, 0) + 1e-9)
+        expect(Math.min(...changes)).toBeGreaterThanOrEqual(Math.min(attack, sustain, 0) - 1e-9)
+      }
+      expect(getChanges('attack: 99, sustain: -99', key)).toEqual(getChanges('attack: 24, sustain: -24', key))
+      expect(getChanges('attack: 1 / 0, sustain: -1 / 0', key)).toEqual(getChanges('attack: 24, sustain: -24', key))
+    })
+
+    test('leaves the signal exactly as it is with amounts of 0, which are the defaults', () => {
+      const input = hits()
+      for (const options of ['{}', '{ attack: 0, sustain: 0 }', '{ attack: 0 * in[0], sustain: 0 * in[0] }']) expect([...play(`transients([in[0]], ${options})`, [input])[0]!]).toEqual([...input])
+      expect(play('transients([in[0]], { attack: 6 })', [input])).toEqual(play('transients([in[0]], { attack: 6, sustain: 0, key: [in[0]] })', [input]))
+    })
+
+    test('gives all channels the gain of the loudest one', () => {
+      const [left, right] = [hits(), noise(96000, 0.0001)]
+      const options = '{ attack: 9, sustain: 9 }'
+      const [a, b] = play(`transients([in[0], in[1]], ${options})`, [left, right])
+      const [mono] = play(`transients([in[0]], ${options})`, [left])
+      const gains = getChanges('attack: 9, sustain: 9', left).map(toGain)
+      // Only where the left one is surely louder.
+      for (let i = 0; i < 12000; i++) {
+        expect(a![i]).toBe(mono![i]!)
+        expect(b![i]).toBeCloseTo(right[i]! * gains[i]!, 12)
+      }
+      expect(play(`transients([in[1], in[0]], ${options})`, [left, right])).toEqual([b!, a!])
+      for (const output of play(`transients([${Array(5).fill('in[0]').join(', ')}], ${options})`, [left], { outputs: 5 })) expect(output).toEqual(mono!)
+    })
+
+    test('listens only to the key', () => {
+      const [output] = play('transients([in[0]], { attack: 12, sustain: 12, key: [in[1]] })', [hits(), steady(0, 96000)], { outputs: 1 })
+      expect([...output!]).toEqual([...hits()])
+    })
+
+    test('stays finite with silence, extreme levels and options that move on every sample', () => {
+      expect(play('transients([in[0]], { attack: 24, sustain: 24 })', [steady(0)])[0]!.every((y) => y === 0)).toBe(true)
+      const input = noise(9600)
+      input.fill(0, 5000, 7000)
+      input[2000] = 3e38
+      input[3000] = 1e-45
+      const [output] = play('transients([in[0]], { attack: 50 * in[1], sustain: -50 * in[1] })', [input, noise(9600).reverse()], { outputs: 1 })
+      expect(output!.every((y, i) => Math.abs(y) <= Math.abs(input[i]!) * toGain(24.001))).toBe(true)
+    })
+
+    test('recovers from an infinite level', () => {
+      const key = hits()
+      key[100] = Infinity
+      const changes = getChanges('attack: 12, sustain: 12', key)
+      expect(changes.every(Number.isFinite)).toBe(true)
+      expect(changes[72000]!).toBeGreaterThan(10)
+    })
+  })
+
   describe('followLevel', () => {
     test.each([44100, 48000, 96000])('goes 63%% of the way in the attack and in the release at a sample rate of %d Hz', (sampleRate) => {
       const input = Float32Array.from({ length: 2 * sampleRate }, (_, i) => (i < sampleRate ? -0.5 : 0))

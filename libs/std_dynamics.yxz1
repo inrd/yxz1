@@ -215,3 +215,33 @@ export fn noiseGate(signal, {
   // In this order, the gain of the open gate is exactly 1.
   return applyGain(signal, 1 - (1 - dbToGain(-max(range, 0))) * (1 - opening));
 }
+
+// How much a difference in dB counts, from 0 to 1. 4 dB are half of the way, and the little ones that every sound has
+// hardly count.
+fn getPart(difference) => difference * difference / (difference * difference + 16);
+
+// A level in dB that rises at once and falls to a lower one in the release, however far that is. So it is late by about
+// as many dB as the level falls in this time, and where the level stops falling, it soon gets there too.
+fn fallTo(level, release) {
+  const last = createZbuf(-200);
+  const result = max(level, lerp(level, last.read(), getRest(release)));
+  last.write(result);
+  return result;
+}
+
+// Makes the start of each sound and what comes after it louder or softer. Here the attack is an amount in dB, not a time.
+export fn transients(signal, { attack = 0, sustain = 0, key = signal }) {
+  // The highest peak of the last 25 ms, so that the gain does not follow the waves, down to 20 Hz.
+  const peak = getHighest(clamp(getPeak(key), 1e-10, 1e10), floor(msToSamples(25)) + 1);
+  const level = gainToDb(peak);
+  // At the start of a sound, the level is above one that rises slowly.
+  const lastSlow = createZbuf();
+  const slow = min(peak, lerp(peak, lastSlow.read(), getRest(msToSamples(30))));
+  lastSlow.write(slow);
+  const start = getPart(level - gainToDb(max(slow, 1e-10)));
+  // While it fades out, the level is below one that falls slowly. The fast one only rounds off the steps of the peaks.
+  const tail = getPart(fallTo(level, msToSamples(200)) - fallTo(level, msToSamples(15)));
+  // Together, the parts are never more than 1, so the gain stays within the larger amount.
+  const change = clamp(attack, -24, 24) * start + clamp(sustain, -24, 24) * tail * (1 - start);
+  return applyGain(signal, dbToGain(change));
+}
