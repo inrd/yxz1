@@ -1957,6 +1957,7 @@ out[1] = result[1];
 - A long and steady tone that fits the delays can add up to more than its own level.
 - This is Freeverb, by Jezar at Dreampoint, who gave it to the public domain: eight [combs](#comb) side by side on each side, and then four [allpasses](#diffuse) in a row. It has the original lengths, but its allpasses keep the level of all frequencies, which those of the original do not quite. `decay`, `damping` and the level are also set in another way, so that they do not depend on each other.
 - It takes about ten times the computing time of a [`pingPong`](#pingpong), and more while `size` or `decay` move. A single one for several sounds saves that.
+- With knobs for all of this, there is the machine [`Room Reverb`](app.md#machines-for-reverbs).
 - To see how a reverb works, there is the recipe [Reverb](recipes.md#reverb).
 
 ## `std_scales`

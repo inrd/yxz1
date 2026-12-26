@@ -1,0 +1,44 @@
+// The reverb of a room, or of a hall with a longer decay. It can freeze its tail, as a pad to play on top of.
+// In a patch: const reverb = useMachine('Room Reverb'); const y = reverb([left, right]); out[0] = y[0]; out[1] = y[1];
+const { room } = useLib('std_reverbs');
+
+// The time in seconds in which the tail fades by 60 dB, whatever the size is.
+const decay = createParam(0.1, 20, 1.5, { mid: 2 });
+// From a box to a hall, 1 being a room. Turning it bends the pitch of the tail.
+const size = createParam(0.25, 2, 1, { mid: 1 });
+// How much faster the highs fade.
+const damping = createParam(0, 1, 0.3);
+// In Hz. What is below it does not get into the reverb.
+const lowCut = createParam(0, 2000, 150, { mid: 300 });
+// How much the echoes are blurred.
+const diffusion = createParam(0, 1, 0.7);
+// How far the delays drift, which detunes the tail a little.
+const modulation = createParam(0, 1, 0);
+
+// The time in ms before the reverb starts.
+const predelayMs = createParam(0, 250, 0, { mid: 50 });
+// On, it holds the tail and lets nothing new in.
+const freeze = createParam(0, 1, 0, { step: 1 });
+
+// From the middle at 0 to both sides at 1.
+const width = createParam(0, 1, 1);
+// From the input at 0 to the reverb at 1.
+const mix = createParam(0, 1, 0.3);
+
+// So that a knob does not crackle. The others are smooth by themselves.
+fn follow(value) => smooth(value, msToSamples(20));
+
+const result = room([in[0], in[1]], {
+  decay: secToSamples(decay),
+  size,
+  damping,
+  lowCut,
+  diffusion,
+  modulation,
+  predelay: msToSamples(predelayMs),
+  width: follow(width),
+  freeze,
+  mix: follow(mix),
+});
+out[0] = result[0];
+out[1] = result[1];

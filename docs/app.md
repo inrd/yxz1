@@ -234,6 +234,7 @@ Below your own machines stand the standard ones:
 - `FM` is an instrument for bells, electric pianos and basses, with the sound of [`fm`](libs.md#fm) and an envelope. It plays a note when its button `play` is pressed, or when a patch does that, as in `fm({ note: 57, play: stepTrig(beats) })`.
 - `Complex` is an oscillator that sounds all the time, for drones and for tones that a patch shapes. A second oscillator moves the pitch, the level and the timbre of a sine, which is then [folded](libs.md#wavefold).
 - `Ping-Pong Delay`, `Tape Delay` and `Bucket Brigade` are echoes, and `Pitch Shifter` makes a sound higher or lower. `Beat Repeat` catches short pieces of a sound and repeats them in time. These are the [machines for delays](#machines-for-delays).
+- `Room Reverb` puts a sound into a room or a hall. This is what the [machines for reverbs](#machines-for-reverbs) are for.
 - `Compressor`, `Limiter`, `Noise Gate`, `Bus Compressor`, `Transient Shaper` and `Multiband Compressor` are effects that change the [dynamics](#machines-for-dynamics) of a sound.
 
 They can be opened like the others, but they are read-only. Their params can be changed, but that is not saved, and Reset brings back the values that they started with. To keep a change, choose Duplicate in the menu, which makes a machine of your own with the same code and the current values.
@@ -348,6 +349,31 @@ const y = echo([in[0], in[1]], { noteLength: LENGTHS[floor(beats)] });
 out[0] = y[0];
 out[1] = y[1];
 ```
+
+### Machines for reverbs
+
+<!-- search: effect, reverb, reverberation, room, hall, chamber, space, ambience, tail, stereo, decay, RT60, size, damping, low cut, highpass, diffusion, modulation, chorus, predelay, pre-delay, width, freeze, hold, infinite, drone, pad, mix, dry, wet, send, Freeverb -->
+
+These [standard machines](#machines) put a sound into a space. Each is made of a function of [`std_reverbs`](libs.md#std_reverbs), whose entry explains the settings, and has knobs for them:
+
+```c
+// Freezes the reverb of the input for every other bar.
+const reverb = useMachine('Room Reverb');
+const y = reverb([in[0], in[1]], { decay: 4, freeze: fract(beats / 8) >= 0.5 });
+out[0] = y[0];
+out[1] = y[1];
+```
+
+- `Room Reverb` goes from a small box to a hall, with [`room`](libs.md#room). `size` is that of the room, and turning it bends the pitch of the tail. `diffusion` is how much the echoes are blurred. `modulation` lets the delays drift, which detunes the tail a little and makes it less metallic.
+
+They have two inputs and two outputs. For a sound with a single channel, use it for both, as in `reverb([x, x])`. These params mean the same in each of them:
+
+- `decay` is the time in seconds in which the tail fades by 60 dB. It does not depend on the `size`.
+- `damping` is how much faster the highs fade, and `lowCut` takes away what is below it, in Hz, before it gets into the reverb.
+- `predelayMs` is the time in ms before the reverb starts.
+- `freeze` holds the tail while it is on, and lets nothing new in. The input is still heard, as far as the `mix` lets it through.
+- `width` goes from a reverb in the middle at 0 to one on both sides at 1.
+- `mix` goes from the sound as it is at 0 to the reverb alone at 1. To share a reverb between several sounds, add them up as its input, set `mix` to 1, and add the result to them.
 
 ### Libs
 
