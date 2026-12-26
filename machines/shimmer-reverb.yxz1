@@ -1,0 +1,52 @@
+// A plate reverb whose tail rises, or falls, by an octave or any other interval on each round.
+// In a patch: const reverb = useMachine('Shimmer Reverb'); const y = reverb([left, right]); out[0] = y[0]; out[1] = y[1];
+const { shimmer } = useLib('std_reverbs');
+
+// How far the tail is shifted on each round: both together, in semitones and in hundredths of one.
+const semitones = createParam(-24, 24, 12, { step: 1 });
+const cents = createParam(-100, 100, 0);
+// How much of the shifted sound goes back into the plate. With 0, it is a plain plate.
+const feedback = createParam(0, 1, 0.7);
+
+// The time in seconds in which each pitch fades by 60 dB, whatever the size is. The feedback makes the whole tail longer.
+const decay = createParam(0.1, 20, 4, { mid: 2 });
+// How large the plate is. Turning it bends the pitch of the tail.
+const size = createParam(0.25, 2, 1, { mid: 1 });
+// How much faster the highs fade.
+const damping = createParam(0, 1, 0.3);
+// In Hz. What is below it does not get into the reverb.
+const lowCut = createParam(0, 2000, 150, { mid: 300 });
+// How much the echoes are blurred.
+const diffusion = createParam(0, 1, 0.9);
+// How far the delays drift, which keeps the tail from ringing on fixed notes.
+const modulation = createParam(0, 1, 0.25);
+
+// The time in ms before the reverb starts.
+const predelayMs = createParam(0, 250, 0, { mid: 50 });
+// On, it holds the tail and lets nothing new in.
+const freeze = createParam(0, 1, 0, { step: 1 });
+
+// From the middle at 0 to both sides at 1.
+const width = createParam(0, 1, 1);
+// From the input at 0 to the reverb at 1.
+const mix = createParam(0, 1, 0.3);
+
+// So that a knob does not crackle. The others are smooth by themselves.
+fn follow(value) => smooth(value, msToSamples(20));
+
+const result = shimmer([in[0], in[1]], {
+  semitones: semitones + cents / 100,
+  feedback,
+  decay: secToSamples(decay),
+  size,
+  damping,
+  lowCut,
+  diffusion,
+  modulation,
+  predelay: msToSamples(predelayMs),
+  width: follow(width),
+  freeze,
+  mix: follow(mix),
+});
+out[0] = result[0];
+out[1] = result[1];

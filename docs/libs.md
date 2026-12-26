@@ -2051,6 +2051,7 @@ out[1] = result[1];
 - It always fades. With a shift of less than a quarter of a semitone, less of it goes back in than the `feedback` says, and even less the longer the `decay` and the smaller the `size` are, because a tone that stays where it is would build up. What goes back in never gets beyond full scale either.
 - With `freeze`, the tail stops rising, and goes on once it is off.
 - It takes up to twice as much computing time as [`plate`](#plate), and the least with fixed `semitones`.
+- With knobs for all of this, there is the machine [`Shimmer Reverb`](app.md#machines-for-reverbs).
 
 ## `std_scales`
 

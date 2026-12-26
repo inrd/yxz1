@@ -410,17 +410,26 @@ describe('the complex oscillator', () => {
 /** The knobs and menus of a machine, by name. */
 type Settings = Record<string, string | number>
 
+const effects = new Map<string, ReturnType<typeof compileEffect>>()
+
+function compileEffect(source: string) {
+  const { patch, diagnostics } = compile(source, standardLibs)
+  expect(describeDiagnostics(source, diagnostics)).toEqual([])
+  const { bytes, params, ...rest } = patch!
+  return { params, module: { module: new WebAssembly.Module(bytes), ...rest } }
+}
+
 /**
  * What a stereo effect makes of two inputs, whose length is a number of blocks. `move` gives the knobs to turn before
  * a block. The beats stand still unless `isPlaying` is set.
  */
 function playEffect(source: string, inputs: readonly Float32Array[], settings: Settings = {}, move?: (block: number) => Record<string, number>, isPlaying = false): [Float64Array, Float64Array] {
-  const { patch, diagnostics } = compile(source, standardLibs)
-  expect(describeDiagnostics(source, diagnostics)).toEqual([])
-  const { bytes, params, ...rest } = patch!
+  // Kept, as most tests play the same one with many settings.
+  if (!effects.has(source)) effects.set(source, compileEffect(source))
+  const { params, module } = effects.get(source)!
   const transport = new Transport(48000)
   transport.set({ tempo: 120, isPlaying }, 0)
-  const instance = new WasmPatch({ module: new WebAssembly.Module(bytes), ...rest }, 48000, blockSize, applySettings(params, settings), transport)
+  const instance = new WasmPatch(module, 48000, blockSize, applySettings(params, settings), transport)
   const outputs = inputs.map((input) => new Float64Array(input.length))
   for (let i = 0; i < inputs[0]!.length; i += blockSize) {
     const moved = move?.(i / blockSize) ?? {}
@@ -438,7 +447,7 @@ const toGain = (db: number) => 10 ** (db / 20)
 const createHits = (gain: number, blocks = 100) => Float32Array.from({ length: blocks * blockSize }, (_, i) => gain * Math.exp(-(i % 12000) / 2000) * Math.sin(i * i * 1.7))
 
 // The tests of the libs cover the functions that these are made of.
-test.each(['Beat Repeat', 'Bucket Brigade', 'Bus Compressor', 'Compressor', 'Limiter', 'Multiband Compressor', 'Noise Gate', 'Ping-Pong Delay', 'Pitch Shifter', 'Plate Reverb', 'Room Reverb', 'Spring Reverb', 'Tape Delay', 'Transient Shaper'])(
+test.each(['Beat Repeat', 'Bucket Brigade', 'Bus Compressor', 'Compressor', 'Limiter', 'Multiband Compressor', 'Noise Gate', 'Ping-Pong Delay', 'Pitch Shifter', 'Plate Reverb', 'Room Reverb', 'Shimmer Reverb', 'Spring Reverb', 'Tape Delay', 'Transient Shaper'])(
   'the machine %s is a stereo effect that keeps silence silent and stays finite at the ends of its knobs',
   (name) => {
     const source = readEffect(name)
@@ -590,10 +599,16 @@ describe('the pitch shifter', () => {
   })
 })
 
-test.each([['Room Reverb', 'room', 'size'], ['Plate Reverb', 'plate', 'size'], ['Spring Reverb', 'spring', 'tension']])('the %s takes its decay in seconds and its predelay in ms', (name, reverb, option) => {
+test.each([['Room Reverb', 'room', 'size'], ['Plate Reverb', 'plate', 'size'], ['Spring Reverb', 'spring', 'tension'], ['Shimmer Reverb', 'shimmer', 'size']])('the %s takes its decay in seconds and its predelay in ms', (name, reverb, option) => {
   const inputs = [createHits(0.5), createHits(0.3).toReversed()]
   const plain = `const r = useLib('std_reverbs'); const y = r.${reverb}([in[0], in[1]], { decay: 24000, ${option}: 0.4, predelay: 960, mix: 0.5 }); out[0] = y[0]; out[1] = y[1];`
   expect(playEffect(readEffect(name), inputs, { decay: 0.5, [option]: 0.4, predelayMs: 20, mix: 0.5 })).toEqual(playEffect(plain, inputs))
+})
+
+test('the shimmer reverb adds up its semitones and cents', () => {
+  const inputs = [createHits(0.5), createHits(0.3).toReversed()]
+  const plain = "const r = useLib('std_reverbs'); const y = r.shimmer([in[0], in[1]], { semitones: 6.5, feedback: 1 }); out[0] = y[0]; out[1] = y[1];"
+  expect(playEffect(readEffect('Shimmer Reverb'), inputs, { semitones: 7, cents: -50, feedback: 1 })).toEqual(playEffect(plain, inputs))
 })
 
 describe('the tape delay', () => {
