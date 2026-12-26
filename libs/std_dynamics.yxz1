@@ -117,3 +117,35 @@ export fn limit(signal, { ceiling = 0, lookahead = msToSamples(5), release = msT
   const highest = dbToGain(ceiling);
   return makeList(signal.length, fn(i) => clamp(delayBy(signal[i], time) * gain, -highest, highest));
 }
+
+// Turns down what is quieter than the threshold in dB, by the range in dB. Here the attack is the way to the open gate.
+export fn noiseGate(signal, {
+  threshold = -40,
+  hysteresis = 6,
+  attack = msToSamples(1),
+  hold = msToSamples(50),
+  release = msToSamples(100),
+  range = 80,
+  key = signal,
+}) {
+  const wasOpen = createZbuf();
+  const lastQuiet = createZbuf();
+  const lastOpening = createZbuf();
+  // Two gains rather than one of two levels in dB, because they are constant if the options are.
+  const lowest = wasOpen.read() ? dbToGain(threshold - max(hysteresis, 0)) : dbToGain(threshold);
+  const isLoud = getPeak(key) >= lowest;
+  // For how long the level has been too low. A wave goes through 0 all the time, so only the hold keeps the gate open
+  // from one of its peaks to the next.
+  const quiet = isLoud ? 0 : lastQuiet.read() + 1;
+  const isOpen = isLoud || (wasOpen.read() && quiet <= hold);
+  // How far it is open, from 0 to 1. This is a part of the gain and not of the dB, so the release falls by the same
+  // number of dB in each moment, like a natural decay. Rounding would keep it from ever getting to 1, so it skips the
+  // last bit of the way.
+  const moved = lerp(isOpen, lastOpening.read(), getRest(isOpen ? attack : release));
+  const opening = moved > 1 - 1e-9 ? 1 : moved;
+  wasOpen.write(isOpen);
+  lastQuiet.write(quiet);
+  lastOpening.write(opening);
+  // In this order, the gain of the open gate is exactly 1.
+  return applyGain(signal, 1 - (1 - dbToGain(-max(range, 0))) * (1 - opening));
+}

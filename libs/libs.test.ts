@@ -707,6 +707,156 @@ describe('dynamics', () => {
     })
   })
 
+  describe('noiseGate', () => {
+    /** The gain of the gate for a key. */
+    const getGains = (options: string, key: Float32Array<ArrayBuffer>, sampleRate = 48000) =>
+      play(`noiseGate([in[1]], { key: [in[0]], ${options} })`, [key, steady(1, key.length)], { outputs: 1, sampleRate })[0]!
+    /** Levels in dB, each for a number of samples. */
+    const steps = (...levels: [db: number, length: number][]) => Float32Array.from(levels.flatMap(([db, length]) => Array<number>(length).fill(toGain(db))))
+    const abrupt = `${instant}, hold: 0, range: 1 / 0`
+
+    test('opens at the threshold and closes below it by the hysteresis', () => {
+      const levels = [-60, -40.1, -39.9, -45.9, -46.1, -40.1, -39.9, -41, -60, 0]
+      const key = steps(...levels.map((db): [number, number] => [db, 10]))
+      const getStates = (options: string) => levels.map((_, i) => getGains(`${abrupt}, ${options}`, key).subarray(i * 10, i * 10 + 10)).map((gains) => {
+        expect(new Set(gains).size).toBe(1)
+        return gains[0]
+      })
+      expect(getStates('')).toEqual([0, 0, 1, 1, 0, 0, 1, 1, 0, 1])
+      expect(getStates('hysteresis: 0')).toEqual([0, 0, 1, 0, 0, 0, 1, 0, 0, 1])
+      expect(getStates('hysteresis: -10')).toEqual(getStates('hysteresis: 0'))
+      expect(getStates('hysteresis: 30')).toEqual([0, 0, 1, 1, 1, 1, 1, 1, 1, 1])
+      expect(getStates('threshold: -50')).toEqual([0, 1, 1, 1, 1, 1, 1, 1, 0, 1])
+      expect(getStates('threshold: -20')).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0, 1])
+    })
+
+    test('has the defaults that the docs name', () => {
+      const input = noise(24000).map((x, i) => x * toGain(-80 * Math.sin(i / 3000) ** 2))
+      expect(play('noiseGate([in[0]])', [input])).toEqual(play('noiseGate([in[0]], { threshold: -40, hysteresis: 6, attack: 48, hold: 2400, release: 4800, range: 80, key: [in[0]] })', [input]))
+    })
+
+    test('does not chatter while the level hovers between the thresholds', () => {
+      const key = steps([-45.9, 4800], [-39.9, 10], [-45.9, 40000]).map((x, i) => x * (i < 4810 ? 1 : 1 + 0.9 * Math.abs(Math.sin(i * i))))
+      const gains = getGains(`${abrupt}`, key)
+      expect(gains.subarray(0, 4800).every((gain) => gain === 0)).toBe(true)
+      expect(gains.subarray(4800).every((gain) => gain === 1)).toBe(true)
+    })
+
+    test.each([44100, 48000, 96000])('stays open for low tones at a sample rate of %d Hz', (sampleRate) => {
+      for (const hz of [20, 50, 100, 1000]) {
+        // Loud enough to open it, and then between the thresholds, once with peaks on both sides and once on one only.
+        for (const shape of [(x: number) => x, (x: number) => Math.max(x, 0)]) {
+          const key = Float32Array.from({ length: sampleRate * 2 }, (_, i) => toGain(i < sampleRate / 2 ? -30 : -43) * shape(Math.sin((2 * Math.PI * hz * i) / sampleRate)))
+          expect(getGains('', key, sampleRate).subarray(sampleRate / 4).every((gain) => gain === 1)).toBe(true)
+        }
+      }
+    })
+
+    test.each([44100, 48000, 96000])('goes 63%% of the way in the attack and in the release at a sample rate of %d Hz', (sampleRate) => {
+      const key = steps([-100, 100], [0, sampleRate], [-100, 2 * sampleRate])
+      for (const [attack, hold, release] of [[10, 50, 100], [1, 0, 50], [50, 200, 20]] as const) {
+        const gains = getGains(`attack: msToSamples(${attack}), hold: msToSamples(${hold}), release: msToSamples(${release}), range: 40`, key, sampleRate)
+        const closing = 100 + sampleRate + (hold * sampleRate) / 1000
+        expect(gains[99]!).toBeCloseTo(0.01, 12)
+        // It is open until the hold is over, and closes from the next sample on.
+        expect(gains.subarray(closing - 100, closing).every((gain) => gain === 1)).toBe(true)
+        expect(gains[closing]!).toBeLessThan(1)
+        for (const count of [1, 2, 3]) {
+          const [opened, closed] = [(attack * sampleRate * count) / 1000, (release * sampleRate * count) / 1000]
+          // At 44.1 kHz, some of the times are not whole numbers of samples.
+          expect(gains[100 + Math.round(opened) - 1]!).toBeCloseTo(1 - 0.99 * Math.exp(-Math.round(opened) / (opened / count)), 9)
+          expect(gains[closing + Math.round(closed) - 1]!).toBeCloseTo(0.01 + 0.99 * Math.exp(-Math.round(closed) / (closed / count)), 9)
+        }
+      }
+    })
+
+    test('the hold starts over at each peak above the lower threshold', () => {
+      const key = steady(0)
+      key[100] = 1
+      key[190] = toGain(-45)
+      key[270] = toGain(-47)
+      const gains = getGains(`${instant}, hold: 100.5, range: 1 / 0`, key)
+      expect([gains.indexOf(1), gains.lastIndexOf(1)]).toEqual([100, 290])
+      expect(gains.subarray(100, 291).every((gain) => gain === 1)).toBe(true)
+    })
+
+    test('starts from where it is when it opens again', () => {
+      const gains = getGains('attack: 100, hold: 0, release: 1000', steps([-100, 10], [0, 50], [-100, 300], [0, 200]))
+      const slopes = gains.map((gain, i) => gain - (gains[i - 1] ?? gain))
+      expect(slopes.subarray(60, 360).every((slope) => slope < 0)).toBe(true)
+      expect(slopes.subarray(360).every((slope) => slope > 0)).toBe(true)
+      expect(Math.max(...slopes.map(Math.abs))).toBeLessThan(0.011)
+    })
+
+    test('turns down by the range', () => {
+      const input = noise(4800, 0.001)
+      for (const range of [80, 20, 6]) {
+        const [output] = play(`noiseGate([in[0]], { range: ${range} })`, [input])
+        output!.forEach((y, i) => expect(y).toBeCloseTo(input[i]! * toGain(-range), 15))
+      }
+      expect(play('noiseGate([in[0]], { range: 1 / 0 })', [input])[0]!.every((y) => y === 0)).toBe(true)
+      for (const range of [0, -20]) expect([...play(`noiseGate([in[0]], { range: ${range} })`, [input])[0]!]).toEqual([...input])
+    })
+
+    test('the open gate leaves the signal exactly as it is, and the closed one is silent with an infinite range', () => {
+      const input = steps([0, 48000], [-60, 192000]).map((x, i) => x * Math.sin(i))
+      for (const attack of [0, 48, 1000]) {
+        const [output] = play(`noiseGate([in[0]], { attack: ${attack}, range: 1 / 0 })`, [input])
+        const start = attack * 21 + 10
+        expect([...output!.subarray(start, 50000)]).toEqual([...input.subarray(start, 50000)])
+      }
+      const closed = getGains('release: 100, range: 1 / 0', input)
+      expect(closed.subarray(200000).every((gain) => gain === 0)).toBe(true)
+    })
+
+    test('gives all channels the gain of the loudest one', () => {
+      const [left, right] = [noise(9600).map((x, i) => (i % 5000 < 1000 ? x : 0)), noise(9600, 0.001).reverse()]
+      const [a, b] = play('noiseGate([in[0], in[1]])', [left, right])
+      const gains = getGains('', left)
+      gains.forEach((gain, i) => {
+        expect(a![i]).toBe(left[i]! * gain)
+        expect(b![i]).toBe(right[i]! * gain)
+      })
+      expect(play('noiseGate([in[1], in[0]])', [left, right])).toEqual([b!, a!])
+      const [mono] = play('noiseGate([in[0]])', [left])
+      expect(a).toEqual(mono!)
+      for (const output of play(`noiseGate([${Array(5).fill('in[0]').join(', ')}])`, [left], { outputs: 5 })) expect(output).toEqual(mono!)
+    })
+
+    test('listens only to the key', () => {
+      const [signal, silence] = [noise(4800), steady(0)]
+      const [closed] = play('noiseGate([in[0]], { key: [in[1]], range: 1 / 0 })', [signal, silence], { outputs: 1 })
+      expect(closed!.every((y) => y === 0)).toBe(true)
+      const [open] = play('noiseGate([in[0]], { key: [0, in[1]], attack: 0 })', [signal, steady(1)], { outputs: 1 })
+      expect([...open!]).toEqual([...signal])
+    })
+
+    test('stays finite with extreme options and levels, and never makes anything louder', () => {
+      const input = noise(9600)
+      input.fill(0, 5000, 7000)
+      input[2000] = 3e38
+      input[3000] = 1e-45
+      const extremes = ['threshold', 'hysteresis', 'attack', 'hold', 'release', 'range'].flatMap((name) => ['0', '-5', '0.01', '1e12', '-1e12', '1 / 0', '-1 / 0'].map((value) => `${name}: ${value}`))
+      for (const options of [...extremes, 'threshold: 1 / 0, hysteresis: 1 / 0', 'threshold: -1 / 0, hysteresis: -1 / 0', abrupt]) {
+        const [output] = play(`noiseGate([in[0]], { ${options} })`, [input])
+        expect(output!.every((y, i) => Math.abs(y) <= Math.abs(input[i]!))).toBe(true)
+      }
+      // Times of 0 or less are instant.
+      expect(getGains('attack: -5, hold: -5, release: -5', input)).toEqual(getGains(`${instant}, hold: 0`, input))
+      // Without a threshold it is always open, even in silence, and with one that nothing reaches it never opens.
+      expect(getGains('attack: 0, threshold: -1 / 0', input).every((gain) => gain === 1)).toBe(true)
+      expect(getGains('range: 1 / 0, threshold: 1 / 0', input).every((gain) => gain === 0)).toBe(true)
+    })
+
+    test('the options can move on every sample', () => {
+      const moves = [noise(9600), noise(9600).reverse()]
+      const [output] = play('noiseGate([in[0]], { threshold: -30 + 30 * in[1], hysteresis: 9 * in[1], attack: 300 * in[1], hold: 100 * in[1], release: 900 * in[1], range: 50 * in[1] })', moves, { outputs: 1 })
+      output!.forEach((y, i) => expect(Math.abs(y)).toBeLessThanOrEqual(Math.abs(moves[0]![i]!)))
+      // Options that move but stay the same are no different from fixed ones.
+      expect(play('noiseGate([in[0]], { threshold: -40 + 0 * in[0], attack: 48 + 0 * in[0], hold: 2400 + 0 * in[0], release: 4800 + 0 * in[0], range: 80 + 0 * in[0] })', [moves[0]!])).toEqual(play('noiseGate([in[0]])', [moves[0]!]))
+    })
+  })
+
   describe('followLevel', () => {
     test.each([44100, 48000, 96000])('goes 63%% of the way in the attack and in the release at a sample rate of %d Hz', (sampleRate) => {
       const input = Float32Array.from({ length: 2 * sampleRate }, (_, i) => (i < sampleRate ? -0.5 : 0))

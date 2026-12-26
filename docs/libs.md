@@ -128,7 +128,7 @@ out[0] = clap(stepTrig(beats) * isBackbeat, { decay: msToSamples(decayMs), tone 
 
 <!-- search: standard library, dynamics, dynamic range, loudness, level, volume, sidechain, side chain, envelope -->
 
-For the level of a signal: how loud it is, and turning it down where it gets too loud.
+For the level of a signal: how loud it is, and turning it down where it is too loud or too quiet.
 
 ```c
 // A stereo input with less difference between loud and quiet.
@@ -230,6 +230,36 @@ out[1] = result[1];
 - `release` is the time in which the gain comes back after a peak. If it is left out, it is 100 ms. A shorter one is louder, but distorts low tones more.
 - A signal that stays within the ceiling comes out exactly as it went in, only later.
 - In a patch that plays too loud by mistake, the app [protects the output](app.md#loud-output) by itself. That clips or mutes, so it does not replace a limiter.
+
+### `noiseGate`
+
+<!-- search: gate, noise gate, gating, expander, noise reduction, denoise, hiss, hum, bleed, background, silence, mute, threshold, hysteresis, hold, range, floor, gated reverb, drums, sidechain, side chain -->
+
+`noiseGate(signal, { threshold, hysteresis, attack, hold, release, range, key })`
+
+A noise gate: turns down what is too quiet.
+
+```c
+// Takes away the noise between the sounds of a recording.
+const { noiseGate } = useLib('std_dynamics');
+const threshold = createParam(-80, 0, -40);
+const holdMs = createParam(0, 500, 50, { mid: 50 });
+const releaseMs = createParam(10, 1000, 100, { mid: 100 });
+const result = noiseGate([in[0], in[1]], { threshold, hold: msToSamples(holdMs), release: msToSamples(releaseMs) });
+out[0] = result[0];
+out[1] = result[1];
+```
+
+- `threshold` is the level in dB at which it opens. If it is left out, it is -40. Set it above the noise, but below the quietest sound that you want to keep.
+- `hysteresis` says by how many dB the level has to fall below the `threshold` before it closes. If it is left out, it is 6. This keeps it from opening and closing all the time while the level is close to the `threshold`. Less than 0 counts as 0.
+- `attack` is the time in which it opens, so here it is the way back to the signal as it is. If it is left out, it is 1 ms. A shorter one keeps more of the start of a drum, but can click, and a longer one makes the start softer.
+- `hold` is a time in samples too. The gate stays open for as long after the last peak that was loud enough, and only then the `release` begins. If it is left out, it is 50 ms.
+- A wave goes through 0 all the time, so the `hold` also has to last from one of its peaks to the next. The default is enough for any tone from 20 Hz up. With less than 10 ms, the gate can close and open again within the waves of a bass, which distorts it.
+- `release` is the time in which it closes. If it is left out, it is 100 ms. The sound falls evenly, by about 9 dB in each `release`, like something that fades out by itself. A long one keeps the end of a sound, and a short one cuts it off.
+- `range` is by how many dB the closed gate turns down. If it is left out, it is 80, which is close to silence. With 10 to 20, some of the noise stays, which is often less noticeable than if it comes and goes. `1 / 0` makes it silent, and 0 or less does nothing.
+- With a `key`, the signal is only heard while something else plays, such as a chord in the rhythm of a drum.
+- It does not delay the signal, so it only begins to open once a sound has reached the `threshold`. A gate that is fully open leaves the signal exactly as it is.
+- It is an effect, and not one of the [gates](language.md#triggers) that an envelope such as [`adsr`](#adsr) takes. Those are conditions, which say how long a note lasts.
 
 ## `std_env`
 
