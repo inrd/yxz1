@@ -1991,6 +1991,37 @@ out[1] = result[1];
 - It takes about as much computing time as [`room`](#room).
 - With knobs for all of this, there is the machine [`Plate Reverb`](app.md#machines-for-reverbs).
 
+### `spring`
+
+<!-- search: spring reverb, spring tank, guitar, amp, amplifier, surf, dub, reggae, boing, drip, splash, chirp, flutter, dispersion, tension, reverb, reverberation, echo, metal, drive, saturation, allpass, infinite, hold, drone -->
+
+`spring(signal, { tank, decay, tension, damping, lowCut, chirp, drive, predelay, width, freeze, mix })`
+
+The reverb of metal springs, full of chirps.
+
+```c
+// Throws the input into loose springs while the button is held.
+const { spring } = useLib('std_reverbs');
+const throwIt = createButton();
+const tension = createParam(0, 1, 0.3);
+const send = smooth(throwIt, msToSamples(10));
+const result = spring([send * in[0], send * in[1]], { tension, chirp: 1, decay: secToSamples(4), lowCut: 300, mix: 1 });
+out[0] = in[0] + 0.7 * result[0];
+out[1] = in[1] + 0.7 * result[1];
+```
+
+- The options that are not described here are [the same in all reverbs](#std_reverbs). If they are left out, `decay` is 2.5 s and `damping` 0.3.
+- `tank` is the kind of springs. `'dub'` has long and clear chirps, as an effect by itself, and is the default. `'amp'` is that of a guitar amplifier: its chirps are shorter, so that drums drip, its springs are more alike, and it is dark above about 4000 Hz. It can also be a [param with choices](language.md#choices). A new one glides there, which bends the pitch of the tail a little.
+- `tension` goes from 0 to 1, and is how fast the sound goes back and forth in the springs. If it is left out, it is 0.5. Loose ones have slow, separate echoes, about 120 ms apart, and tight ones a fast flutter, about 40 ms apart. It does not change the `decay`. A new one glides there in about half a second, which bends the pitch of the tail.
+- `chirp` goes from 0 to 1, and is how much each echo is smeared. If it is left out, it is 0.8. The lows come first and the highs later, so each echo is a chirp that rises, and it gets longer each time. With 0, they are plain echoes.
+- `drive` is how hard the springs are hit, in dB from 0 to 30. If it is left out, it is 18. Loud sounds are saturated before they get into the springs, which makes them splash. The level of what peaks at about -20 dB stays about the same. What is much louder is held back, and what is quieter gets through as it is. With 0, there is no saturation.
+- `width` is how far the springs are apart: one is on the left, one on the right, and one in the middle.
+- The first echo comes after half of the time between them, so by itself, the reverb starts 20 to 60 ms late.
+- It has nothing above about 4500 Hz, as real springs have little there. So a `damping` is heard up to that, and is about the same as in the others.
+- With `freeze`, a new `tank`, `tension` or `chirp` waits until it is off. One that still glides gets to its end first.
+- This follows the paper "Parametric Spring Reverberation Effect" by Vesa Välimäki, Julian Parker and Jonathan Abel (2010): each of the three springs is a loop of a delay and a long row of allpasses. It runs at about 12000 Hz inside, as Parker suggests in a later paper, and leaves out the much quieter echoes above the chirps.
+- It takes about twice as much computing time as [`room`](#room).
+
 ## `std_scales`
 
 <!-- search: standard library, music, key, mode, notes, melody, chord -->

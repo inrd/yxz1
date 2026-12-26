@@ -782,6 +782,147 @@ describe('reverbs', () => {
       for (const side of [0, 1] as const) expect(findPeak(plain![side].map((y, i) => y - 0.7 * [left, right][side]![i]! - 0.3 * wet![side][i]!))).toBeLessThan(1e-12)
     })
   })
+
+  describe('spring', () => {
+    const spring = (options: string, input: Float32Array<ArrayBuffer>, right = input, sampleRate = second) =>
+      runStereo(`const y = r.spring([in[0], in[1]], { mix: 1, ${options} });`, input, right, sampleRate)
+
+    /** When the first echoes of the left spring come at a frequency, in ms, with a round of 120 ms. */
+    function findEchoes(options: string, hz: number, sampleRate = second): number[] {
+      // Its spring stands out, as the one in the middle is quieter.
+      const [response] = spring(`tension: 0, decay: 1e9, damping: 0, ${options}`, createImpulse(0.45 * sampleRate), undefined, sampleRate)
+      const energy = getBand(getBand(response, hz, sampleRate), hz, sampleRate).map((y) => y * y)
+      return [60, 180, 300].map((time) => {
+        const [from, to] = [time - 6, time + 40].map((ms) => Math.round((ms / 1000) * sampleRate))
+        const part = energy.subarray(from, to)
+        const peak = part.indexOf(findPeak(part))
+        return ((from! + peak) / sampleRate) * 1000
+      })
+    }
+
+    test.each([0.5, 2.5])('fades by 60 dB in a decay of %d s, whatever the tension, the chirp and the tank are', (decay) => {
+      for (const options of ['tension: 0', 'tension: 1', 'chirp: 0', 'chirp: 1', "tank: 'amp'"]) {
+        const [response] = spring(`decay: secToSamples(${decay}), damping: 0, ${options}`, createImpulse(1.3 * decay * second))
+        for (const hz of [500, 2000, 3500]) expect(getDecay(getBand(response, hz)) / decay, `${options}, ${hz} Hz`).toBeWithin(0.85, 1.15)
+      }
+    })
+
+    test('the damping is how much faster the highs fade, about as in the room', () => {
+      const input = createImpulse(3 * second)
+      for (const damping of [0.3, 0.6]) {
+        const [own, other] = ['spring', 'room'].map((name) => runStereo(`const y = r.${name}([in[0], in[1]], { mix: 1, decay: 96000, damping: ${damping} });`, input)[0])
+        for (const hz of [500, 4000]) expect(getDecay(getBand(own!, hz)) / getDecay(getBand(other!, hz)), `${damping}, ${hz} Hz`).toBeWithin(0.8, 1.25)
+      }
+    })
+
+    test('without a chirp, all frequencies come at once, first after half a round and then after whole ones', () => {
+      for (const hz of [600, 3500]) findEchoes('chirp: 0', hz).forEach((time, i) => expect(time, `${hz} Hz, echo ${i}`).toBeWithin(60 + 120 * i, 65 + 120 * i))
+    })
+
+    test.each([44100, 48000, 96000])('the chirps rise, and get longer on each round, at a sample rate of %d Hz', (sampleRate) => {
+      const [low, middle, high] = [600, 2500, 3500].map((hz) => findEchoes('chirp: 0.8', hz, sampleRate))
+      low!.forEach((time, i) => expect(time).toBeWithin(59 + 120 * i, 65 + 120 * i))
+      const lengths = high!.map((time, i) => time - low![i]!)
+      expect(lengths[0]!).toBeWithin(8, 13)
+      for (const i of [1, 2]) expect(lengths[i]! / lengths[0]!).toBeWithin(0.8 * (i + 1), 1.2 * (i + 1))
+      middle!.forEach((time, i) => expect(time).toBeWithin(low![i]!, high![i]!))
+    })
+
+    test('the chirp sets how long they are, and the amp has shorter ones', () => {
+      const [half, full, amp] = ['chirp: 0.4', 'chirp: 0.8', "chirp: 0.8, tank: 'amp'"].map((options) => findEchoes(options, 3500)[2]! - findEchoes(options, 600)[2]!)
+      expect(half!).toBeWithin(5, 0.7 * full!)
+      expect(amp!).toBeWithin(3, 0.7 * full!)
+    })
+
+    test('has nothing above its highest frequency, and the amp is darker', () => {
+      const input = createNoise(second)
+      const [dub, amp] = ['dub', 'amp'].map((tank) => spring(`tank: '${tank}'`, input)[0].subarray(second / 2))
+      const getHighs = (output: Float64Array) => getLevel(getBand(getBand(output, 4700), 4700))
+      expect(getHighs(dub!) - getHighs(amp!)).toBeGreaterThan(3)
+      for (const output of [dub!, amp!]) expect(getLevel(getBand(getBand(output, 12000), 12000)) - getLevel(getBand(output, 1500))).toBeLessThan(-40)
+    })
+
+    test('keeps the level with any decay and tension, close to that of the room', () => {
+      // Quiet, and only what all of them have.
+      const input = Float32Array.from(getBand(Float64Array.from(createNoise(3 * second)), 800), (x) => x / 10)
+      const getOutput = (name: string, options: string) => getLevel(runStereo(`const y = r.${name}([in[0], in[1]], { mix: 1, ${options} });`, input)[0].subarray(2 * second))
+      for (const decay of [0.3, 2.5, 60]) {
+        const other = getOutput('room', `decay: secToSamples(${decay})`)
+        for (const options of ['tension: 0', 'tension: 1', "tank: 'amp'"]) expect(getOutput('spring', `decay: secToSamples(${decay}), ${options}`) - other, `${decay} s, ${options}`).toBeWithin(-4, 4)
+      }
+    })
+
+    test('the drive saturates loud sounds, and leaves the level and quiet sounds about as they are', () => {
+      const play = (gain: number, drive: number) => spring(`drive: ${drive}, decay: 0, damping: 0`, createTone(700, second).map((x) => x * gain))[0].subarray(second / 2)
+      const getOvertone = (output: Float64Array) => getLevel(getBand(getBand(output, 2100), 2100)) - getLevel(output)
+      expect(getOvertone(play(1, 0))).toBeLessThan(-50)
+      expect(getOvertone(play(1, 24))).toBeGreaterThan(-20)
+      expect(getOvertone(play(0.01, 18))).toBeLessThan(-50)
+      // At about -20 dB.
+      for (const drive of [12, 30]) expect(getLevel(play(1 / 3, drive)) - getLevel(play(1 / 3, 0))).toBeWithin(-3, 3)
+    })
+
+    test.each(['', 'damping: 1, decay: 4800', 'tension: 0.5 + 0.5 * sin(n / 9000), chirp: 0.5 + 0.5 * sin(n / 5000)', "tank: n < 60000 ? 'dub' : 'amp'"])('a freeze holds the level, and lets nothing in, with { %s }', (options) => {
+      // Noise until the freeze, and then something much louder that must not be heard.
+      const input = createNoise(8 * second, second).map((x, i) => (i < 1.1 * second ? x : 100 * Math.sin(i)))
+      const [output] = spring(`freeze: n >= ${second}, ${options}`, input)
+      // Once nothing moves any more. Over two seconds, as the springs keep beating a little against each other.
+      for (const hz of [500, 2000]) {
+        const [start, end] = [4, 6].map((from) => getLevel(getBand(output.slice(from * second, (from + 2) * second), hz)))
+        expect(end! - start!, `${hz} Hz`).toBeWithin(-0.6, 0.6)
+        expect(start!).toBeWithin(-70, 0)
+      }
+    })
+
+    test.each([
+      'tension: q', 'chirp: q', "tank: q ? 'dub' : 'amp'", 'decay: q ? 4800 : 1e9', 'damping: q', 'drive: q ? 0 : 30', 'freeze: q',
+    ])('a jump does not click or crackle, with { %s }', (options) => {
+      const output = runStereo(`const q = wrap(n, 0, 24000) < 12000; const y = r.spring([in[0], in[1]], { mix: 1, ${options} });`, createTone(200, 3 * second))[0].subarray(second)
+      // As for the room.
+      const rough = output.subarray(4).map((y, i) => y - 4 * output[i + 3]! + 6 * output[i + 2]! - 4 * output[i + 1]! + output[i]!)
+      expect(findPeak(rough)).toBeLessThan(0.0003)
+      expect(findPeak(output)).toBeLessThan(1)
+    })
+
+    test('does not grow, even with the longest decay and with options that change on every sample', () => {
+      const wild = "tank: noise() > 0 ? 'dub' : 'amp', tension: noise(), chirp: noise(), damping: noise(), drive: 30 * noise(), predelay: 9000 * noise(), lowCut: 9000 * noise()"
+      const input = createNoise(3 * second, second / 2)
+      for (const options of ['damping: 0', wild, `${wild}, freeze: noise() > 0`, "damping: 0, chirp: wrap(n, 0, 2000) < 1000, tension: wrap(n, 0, 9000) < 4500, tank: wrap(n, 0, 7000) < 3000 ? 'dub' : 'amp'"]) {
+        const [output] = spring(`decay: 1e9, ${options}`, input)
+        expect(findPeak(output), options).toBeLessThan(1)
+        expect(getLevel(output.subarray(2 * second)), options).toBeLessThan(getLevel(output.subarray(second / 2, second)) + 0.5)
+      }
+    })
+
+    test('stays finite for a wild input, whatever changes, and silent for silence', () => {
+      const wild = createNoise(second / 2).map((x, i) => (i % 5000 === 0 ? 1e30 : i % 777 === 0 ? 1e-310 : x))
+      const options = "tank: noise() > 0 ? 'dub' : 'amp', decay: 1e6 * noise(), tension: 2 * noise(), damping: 2 * noise(), lowCut: 1e5 * noise(), chirp: 2 * noise(), drive: 99 * noise(), predelay: 2e4 * noise(), width: 2 * noise(), freeze: noise() > 0, mix: 2 * noise()"
+      for (const side of runStereo(`const y = r.spring([in[0], in[1]], { ${options} });`, wild)) expect(side.every(Number.isFinite)).toBe(true)
+      for (const silent of ['', "tank: 'amp', chirp: 0, freeze: n > 1000"]) for (const side of spring(silent, new Float32Array(10000))) expect(findPeak(side)).toBe(0)
+    })
+
+    test.each([8000, 22050, 192000])('works at a sample rate of %d Hz', (sampleRate) => {
+      const [response] = spring('damping: 0', createImpulse(3 * sampleRate), undefined, sampleRate)
+      expect(getDecay(getBand(response, 500, sampleRate), sampleRate)).toBeWithin(2.2, 2.8)
+    })
+
+    test('has the defaults that the docs name, limits its options, and keeps the dry part stereo', () => {
+      const input = createNoise(20000)
+      const same: Array<[string, string]> = [
+        ['', "tank: 'dub', decay: msToSamples(2500), tension: 0.5, damping: 0.3, lowCut: 150, chirp: 0.8, drive: 18, predelay: 0, width: 1, freeze: 0"],
+        ['decay: 0', 'decay: msToSamples(100)'], ['decay: 1e12', 'decay: secToSamples(60)'], ['tension: 9', 'tension: 1'], ['tension: -9', 'tension: 0'], ['damping: 9', 'damping: 1'],
+        ['chirp: 9', 'chirp: 1'], ['chirp: -9', 'chirp: 0'], ['drive: 99', 'drive: 30'], ['drive: -9', 'drive: 0'],
+      ]
+      for (const [a, b] of same) expect(spring(a, input), a).toEqual(spring(b, input))
+      const [left, right] = [input, input.toReversed()]
+      const [wet, plain, mono] = ['mix: 1', '', 'mix: 1, width: 0'].map((options) => runStereo(`const y = r.spring([in[0], in[1]], { ${options} });`, left, right))
+      for (const side of [0, 1] as const) expect(findPeak(plain![side].map((y, i) => y - 0.7 * [left, right][side]![i]! - 0.3 * wet![side][i]!))).toBeLessThan(1e-12)
+      expect(findPeak(wet![0].map((y, i) => y - wet![1][i]!))).toBeGreaterThan(0.01)
+      expect(mono![0]).toEqual(mono![1])
+      const misspelled = "const { spring } = useLib('std_reverbs'); out[0] = spring([in[0], in[1]], { tank: 'dubb' })[0];"
+      expect(compile(misspelled, standardLibs).patch).toBeNull()
+    })
+  })
 })
 
 describe('drums', () => {

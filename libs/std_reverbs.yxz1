@@ -1,4 +1,4 @@
-const { hpf1 } = useLib('std_filters');
+const { hpf1, svf } = useLib('std_filters');
 const { mixStereo, toMono, widenStereo } = useLib('std_utils');
 
 // Times are in samples. "decay" is the one in which the tail fades by 60 dB.
@@ -99,10 +99,10 @@ fn followTail(open, glide, { decay, size, damping }) {
   return { size: nowSize, goal, isMoving, loss, extra, isNew };
 }
 
-// The lowpass that takes away this much at 5000 Hz, as an exponent. More than 18 dB would take away too much of the
-// lows as well.
-fn findPole(loss) {
-  const highCos = cos(hzToRadians(min(5000, samplerate / 4)));
+// The lowpass that takes away this much at a frequency in radians, as an exponent. More than 18 dB would take away too
+// much of the lows as well.
+fn findPole(loss, angle) {
+  const highCos = cos(angle);
   const high = max(exp(-loss), 0.125);
   const a = 1 - high * high;
   const b = 1 - high * high * highCos;
@@ -159,7 +159,7 @@ export fn room(signal, {
         gain = exp(-round);
         // More rounds add up in a longer tail. This keeps its power the same.
         level = sqrt(max(1 - gain * gain, 0));
-        pole = findPole(round * tail.extra);
+        pole = findPole(round * tail.extra, hzToRadians(min(5000, samplerate / 4)));
         lastGain.write(gain);
         lastPole.write(pole);
         lastLevel.write(level);
@@ -243,7 +243,7 @@ fn readEnd(line, base, shift, tail) {
   if (tail.isNew) {
     const round = tail.loss * length * tail.size;
     gain = exp(-round);
-    pole = findPole(round * tail.extra);
+    pole = findPole(round * tail.extra, hzToRadians(min(5000, samplerate / 4)));
     lastGain.write(gain);
     lastPole.write(pole);
   }
@@ -354,5 +354,236 @@ export fn plate(signal, {
     lines[i + 1].write(passAll(x + ends[7 - i], lines[i], ends[i], 0.7 * blur));
     lines[i + 3].write(passAll(ends[i + 1], lines[i + 2], ends[i + 2], -0.5 * blur));
   }
+  return mixStereo(signal, widenStereo(wet, clamp(width, 0, 1)), mix);
+}
+
+// The model of "Parametric Spring Reverberation Effect" by Vesa Välimäki, Julian Parker and Jonathan Abel: each spring is
+// a loop of a delay and a long row of allpasses, which let the lows through first. So each echo is a chirp that rises,
+// and that gets longer on each round. Like Parker later, it only has what is below the highest frequency of the chirps, and
+// runs at a lower sample rate. The much quieter echoes above that are left out.
+
+// The springs, side by side, by how many allpasses each has in a row. A longer spring has more of them.
+const SPRINGS = [120, 136, 96];
+// The frequencies that these delay the most, a quarter of the row each, next to the highest one, and how much so.
+const BENDS = [{ hz: 1, radius: 0.75 }, { hz: 0.94, radius: 0.65 }, { hz: 0.82, radius: 0.55 }, { hz: 0.66, radius: 0.45 }];
+// How long each spring is next to the others, and how loud. "top" is where the waves in them are the slowest, and "tone"
+// up to where they are heard, in Hz. "bend" is how much of the chirp they have.
+const TANKS = {
+  dub: { lengths: [1, 1.13, 0.82], levels: [1, 1, 0.6], top: 4700, bend: 1, tone: 4500 },
+  amp: { lengths: [1, 1.07, 0.9], levels: [1, 1, 1], top: 4100, bend: 0.5, tone: 3800 },
+};
+// The filter before and after the springs: elliptic, with 0.2 dB of ripple, and 55 dB down from 1.385 times its
+// frequency on. These are its three parts, next to that frequency.
+const STEEP = [{ hz: 0.55447, q: 0.6459, notch: 4.54929 }, { hz: 0.87066, q: 1.8702, notch: 1.80224 }, { hz: 1.02804, q: 7.9602, notch: 1.41898 }];
+
+// The tangent of half a frequency, as the filters below need it.
+fn warp(hz) {
+  const angle = min(pi * hz / samplerate, 1.5);
+  return sin(angle) / cos(angle);
+}
+
+// A steep lowpass, which can move.
+fn cutSteep(x, hz) {
+  const last = createZbuf();
+  last.write(hz);
+  let y = x;
+  for (const part of STEEP) {
+    const first = createZbuf();
+    const second = createZbuf();
+    const lastG = createZbuf();
+    const lastA = createZbuf();
+    const lastHigh = createZbuf();
+    let g = lastG.read();
+    let a = lastA.read();
+    let high = lastHigh.read();
+    if (hz != last.read()) {
+      g = warp(part.hz * hz);
+      a = 1 / (1 + g * (g + 1 / part.q));
+      high = pow(g / warp(part.notch * hz), 2);
+      lastG.write(g);
+      lastA.write(a);
+      lastHigh.write(high);
+    }
+    const top = (y - (g + 1 / part.q) * first.read() - second.read()) * a;
+    const band = g * top + first.read();
+    const low = g * band + second.read();
+    first.write(g * top + band);
+    second.write(g * band + low);
+    y = low + high * top;
+  }
+  return y;
+}
+
+// Keeps the last value while "isHeld", but not before there is one.
+fn holdWhile(isHeld, value) {
+  const last = createZbuf();
+  const isEmpty = createZbuf(1);
+  isEmpty.write(0);
+  const now = isHeld && !isEmpty.read() ? last.read() : value;
+  last.write(now);
+  return now;
+}
+
+// What a function gives, computed again only while something changes.
+fn renew(isNew, compute) {
+  const last = createZbuf();
+  if (!isNew) return last.read();
+  const now = compute();
+  last.write(now);
+  return now;
+}
+
+// A row of allpasses, each of which delays what is close to a frequency the most. They are of the second order, with the
+// factors a, b and 1, and share their memory: the last two values of what is between them. What a sample takes away from
+// the tail is in "a" and "c", so all frequencies fade at the same rate, although some take longer.
+fn disperse(x, count, { a, b, c }) {
+  const last = createZbufs(count + 1);
+  const older = createZbufs(count + 1);
+  last[0].write(x);
+  older[0].write(c * last[0].read());
+  let y = x;
+  for (let i = 1; i <= count; i++) {
+    y = b * y + (a * (last[i - 1].read() - last[i].read()) + (older[i - 1].read() - b * older[i].read()));
+    last[i].write(y);
+    older[i].write(c * last[i].read());
+  }
+  return y;
+}
+
+// The samples by which an allpass of each kind delays a frequency, on average.
+fn getLateness(bends, angle) {
+  let sum = 0;
+  for (const bend of bends) {
+    const square = bend.radius * bend.radius;
+    for (const way of [-1, 1]) sum += (1 - square) / (1 - 2 * bend.radius * cos(angle + way * bend.angle) + square);
+  }
+  return sum / bends.length;
+}
+
+// Where to read, for an exact time. It moves with it, and then goes on to a whole sample.
+fn settle(exact, isMoving, time) {
+  const whole = floor(exact + 0.5);
+  const goal = isMoving ? 0 : whole - exact;
+  const rest = smooth(goal, time);
+  const isWhole = !isMoving && rest == goal;
+  return { time: isWhole ? whole : exact + rest, isWhole };
+}
+
+// The sound of the springs of a guitar amplifier or of a dub mix. The reverb is made of both sides together.
+export fn spring(signal, {
+  tank = 'dub',
+  decay = msToSamples(2500),
+  tension = 0.5,
+  damping = 0.3,
+  lowCut = 150,
+  chirp = 0.8,
+  drive = 18,
+  predelay = 0,
+  width = 1,
+  freeze = 0,
+  mix = 0.3,
+}) {
+  const ramp = followFreeze(freeze);
+  const open = ramp * ramp * (3 - 2 * ramp);
+  const kind = TANKS[tank];
+  // Saturates what is loud, and makes up for the level of what is at about -20 dB.
+  const push = soften(dbToGain(clamp(drive, 0, 30)) - 1, msToSamples(20));
+  const input = prepareInput(signal, predelay, lowCut);
+  // First without the highs, whose overtones would come back as aliasing.
+  const soft = svf(input, min(5000, samplerate * 0.4)).low;
+  const loud = push * soft;
+  const bent = soft * sqrt((1 + 0.01 * push * push) / (1 + loud * loud));
+  const top = samplerate * 0.3;
+  const clean = cutSteep(open * bent, min(4500, top));
+
+  // The springs only have what is below 5 kHz, so they run at about 12 kHz, whatever the sample rate is.
+  const every = max(floor(samplerate / 11000), 1);
+  const rate = samplerate / every;
+  const count = createZbuf();
+  count.write(count.read() + 1 >= every ? 0 : count.read() + 1);
+  // Each result holds until the next one. This takes away most of what the filter leaves around the lower rate.
+  const lastLeft = createZbuf();
+  const lastRight = createZbuf();
+  let left = lastLeft.read();
+  let right = lastRight.read();
+  if (count.read() == 0) {
+    left = 0;
+    right = 0;
+    const quick = 0.02 * rate;
+    const slow = 0.25 * rate;
+    // A frozen tail keeps its springs as they are.
+    const isHeld = open < 1;
+    const follow = fn(value) {
+      const goal = holdWhile(isHeld, value);
+      const last = createZbuf();
+      const now = soften(goal, slow);
+      last.write(now);
+      return { now, isMoving: now != goal || now != last.read() };
+    };
+    const tight = follow(clamp(tension, 0, 1));
+    const bend = follow(clamp(chirp, 0, 1) * kind.bend);
+    const topHz = follow(min(kind.top, rate * 0.45));
+    const isBending = bend.isMoving || topHz.isMoving;
+
+    const loss = every * open * soften(log(1000) / clamp(decay, msToSamples(100), secToSamples(60)), quick);
+    const extra = pow(10, soften(clamp(damping, 0, 1), quick)) - 1;
+    const lastLoss = createZbuf(-1);
+    const lastExtra = createZbuf(-1);
+    const isNew = isBending || tight.isMoving || loss != lastLoss.read() || extra != lastExtra.read();
+    lastLoss.write(loss);
+    lastExtra.write(extra);
+
+    const lastStart = createZbuf(1);
+    const isFirst = lastStart.read() > 0;
+    lastStart.write(0);
+
+    // The time of a round, from slow to fast.
+    const seconds = renew(tight.isMoving || isFirst, fn() => 0.12 * pow(1 / 3, tight.now));
+    const keep = renew(isNew, fn() => exp(-loss));
+    const bends = makeList(BENDS.length, fn(i) => {
+      angle: renew(isBending || isFirst, fn() => 2 * pi * BENDS[i].hz * topHz.now / rate),
+      radius: renew(isBending || isFirst, fn() => bend.now > 0 ? pow(BENDS[i].radius * bend.now, pow(12000 / rate, 2)) : 0),
+    });
+    // The factors for "disperse".
+    const parts = makeList(BENDS.length, fn(i) => {
+      a: renew(isNew, fn() => -2 * bends[i].radius * cos(bends[i].angle) * keep),
+      b: bends[i].radius * bends[i].radius,
+      c: keep * keep,
+    });
+    const highAngle = 2 * pi * min(4000, rate / 3) / rate;
+    const lowLate = renew(isNew, fn() => getLateness(bends, 0));
+    const highLate = renew(isNew, fn() => getLateness(bends, highAngle));
+    for (let i = 0; i < SPRINGS.length; i++) {
+      const length = follow(kind.lengths[i]);
+      const level = follow(kind.levels[i]).now;
+      const isMoving = isBending || tight.isMoving || length.isMoving;
+      const round = seconds * length.now * rate;
+      const inside = SPRINGS[i] * lowLate;
+      const far = settle(round - inside, isMoving, quick);
+      const near = settle(max(round / 2 - inside, 1), isMoving, quick);
+      const line = createDelay(0.15 * rate + 4);
+      const lowpass = createZbuf();
+      const isOther = isNew || isMoving;
+      const gain = renew(isOther, fn() => exp(-loss * (round - inside)));
+      const high = SPRINGS[i] * (highLate - lowLate);
+      // The lowpass is made for 4000 Hz, as there is nothing left at 5000 Hz. It gets there what others have at that point.
+      const pole = renew(isOther, fn() => findPole(0.64 * loss * extra * (round + high), highAngle));
+      // More rounds add up in a longer tail. This keeps its power the same.
+      const amount = renew(isOther, fn() => sqrt(1 - exp(-2 * loss * round)));
+      const damped = lerp(readAt(line, far.time, !far.isWhole), lowpass.read(), pole);
+      lowpass.write(damped);
+      let x = amount * clean - gain * damped;
+      for (const part of parts) x = disperse(x, SPRINGS[i] / BENDS.length, part);
+      line.write(x);
+      // It is heard at the other end of the spring, after half a round. The third one is in the middle.
+      const y = level * readAt(line, near.time, !near.isWhole);
+      if (i != 1) left += (i == 2 ? 0.7 : 1) * y;
+      if (i != 0) right += (i == 2 ? 0.7 : 1) * y;
+    }
+  }
+  lastLeft.write(left);
+  lastRight.write(right);
+  const tone = soften(holdWhile(open < 1, min(kind.tone, top)), msToSamples(250));
+  const wet = [cutSteep(left, tone), cutSteep(right, tone)];
   return mixStereo(signal, widenStereo(wet, clamp(width, 0, 1)), mix);
 }
