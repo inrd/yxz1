@@ -124,6 +124,85 @@ out[0] = clap(stepTrig(beats) * isBackbeat, { decay: msToSamples(decayMs), tone 
 - `tone` is the frequency of the bandpass, from 0 to 1, and is limited to this range. It goes from 600 Hz, which is darker and fuller, to 2400 Hz, which is bright and thin. In the middle, it is 1200 Hz. The level stays about the same. If it is left out, it is 0.5.
 - The noise is different in each hit, so the bursts and the peaks are too: most peaks are between 0.9 and 1. With a `decay` below 100 ms, they can be lower.
 
+## `std_dynamics`
+
+<!-- search: standard library, dynamics, dynamic range, loudness, level, volume, sidechain, side chain, envelope -->
+
+For the level of a signal: how loud it is, and turning it down where it gets too loud.
+
+```c
+// A stereo input with less difference between loud and quiet.
+const { compress } = useLib('std_dynamics');
+const threshold = createParam(-60, 0, -20);
+const makeup = createParam(0, 24, 6);
+const result = compress([in[0], in[1]], { threshold, makeup: smooth(makeup, msToSamples(20)) });
+out[0] = result[0];
+out[1] = result[1];
+```
+
+- A signal is a [list](language.md#lists) of channels, of any length: `[in[0], in[1]]` for stereo, or `[x]` for a single one. An effect gives back a list of the same length, so `compress([x])[0]` is the result for one channel.
+- All channels share one gain, which goes by the loudest of them at each moment. So a stereo image does not move when only one side is loud.
+- `key` is another list, which the effect listens to instead of the signal. This is known as a sidechain. It can have another number of channels, and is not heard itself. If it is left out, it is the signal.
+- `attack` and `release` are times in samples, so [`msToSamples`](reference.md#mstosamples) and [`beatsToSamples`](reference.md#beatstosamples) both work. After this time, 63% of the way is done, after twice the time 86%, and after three times 95%. The attack is the way up to a louder level, or to a stronger effect, and the release the way back. With 0 or less, it happens at once.
+- Levels are measured by their peaks, so a sine from -1 to 1 has a level of 1, or 0 dB, whatever its pitch is.
+- The options can change on every sample. For a knob that changes the gain directly, such as `makeup` or `mix`, use [`smooth`](reference.md#smooth), so that it does not crackle.
+
+### `followLevel`
+
+<!-- search: envelope follower, envelope detector, amplitude, peak, meter, loudness, auto-wah, autowah, ducking, ducker, modulation, rectify -->
+
+`followLevel(signal, { attack, release })`
+
+The level of a signal, as a smooth curve.
+
+```c
+// An auto-wah: the louder the input, the higher the filter goes.
+const { followLevel } = useLib('std_dynamics');
+const { svf } = useLib('std_filters');
+const octaves = createParam(0, 6, 4);
+const level = followLevel([in[0]]);
+out[0] = svf(in[0], 200 * pow(2, octaves * level), { resonance: 0.7 }).low * 0.5;
+```
+
+- The result is a single number for all channels, from 0 up, and not in dB, for which there is [`gainToDb`](reference.md#gaintodb). For a steady tone it is about the height of its peaks.
+- If it is left out, `attack` is 5 ms and `release` 100 ms.
+- With a short `release`, the result follows each wave of a low tone and not only its level, which distorts what it controls. With the defaults, it moves by less than 1% at 100 Hz, and by 2% at 50 Hz.
+- To turn one sound down while another one plays, multiply it by `1 - level`, or use [`compress`](#compress) with a `key`.
+
+### `compress`
+
+<!-- search: compressor, compression, dynamic range, limiter, limiting, threshold, ratio, knee, makeup, make-up, gain reduction, sidechain, side chain, ducking, ducker, pumping, parallel, New York, punch, glue -->
+
+`compress(signal, { threshold, ratio, knee, attack, release, makeup, mix, key })`
+
+A compressor: turns down what is too loud.
+
+```c
+// A kick on every beat, which makes room for itself in a steady chord.
+const { compress } = useLib('std_dynamics');
+const { kick } = useLib('std_drums');
+const { stepTrig } = useLib('std_seq');
+const { saw } = useLib('std_osc');
+const threshold = createParam(-60, 0, -30);
+const ratio = createParam(1, 20, 4, { mid: 4 });
+const releaseMs = createParam(10, 1000, 150, { mid: 150 });
+
+const drum = kick(stepTrig(beats)) * 0.6;
+const chord = (saw(110) + saw(164.8) + saw(220.5)) * 0.1;
+const ducked = compress([chord], { threshold, ratio, attack: msToSamples(2), release: msToSamples(releaseMs), key: [drum] });
+out[0] = drum + ducked[0];
+```
+
+- `threshold` is the level in dB above which it turns down. If it is left out, it is -20.
+- `ratio` says by how much. With 4, a signal that is 4 dB further above the threshold only comes out 1 dB louder. If it is left out, it is 4. With 1 it does nothing, which is also the lower limit, and `1 / 0` lets nothing stay above the threshold.
+- `knee` is the width in dB of the bend at the threshold, with half of it on each side. If it is left out, it is 6. With 0, the compression sets in all at once, and with more, it does so more gently. It is limited to 100.
+- `attack` is 10 ms if it is left out. A longer one lets more of the start of each sound through, which gives it punch. A very short one keeps the peaks down, but no `attack` except 0 keeps all of them below a level.
+- `release` is 100 ms if it is left out. A short one makes it denser and louder, but with one of a few milliseconds, low tones distort. A long one is less noticeable, and one in time with the music pumps.
+- `makeup` is a gain in dB after the compression, up to 100. If it is left out, it is 0, so the result is never louder than the signal.
+- `mix` goes from the signal as it is at 0 to the compressed one at 1, and is limited to this range. If it is left out, it is 1. In between, it is known as parallel compression. The `makeup` only counts for the compressed part, so with some of it, quiet parts come up more than loud ones.
+- It works in dB, so the attack and the release take the same time for a small reduction as for a large one. It does not delay the signal, and what stays below the knee comes out exactly as it went in.
+- For each band by itself, split the signal with [`splitBands`](#splitbands) first.
+
 ## `std_env`
 
 <!-- search: standard library, envelope, modulation -->

@@ -1,0 +1,69 @@
+// All of these take a list with any number of channels. Times are in samples, and those of an attack or a release are
+// time constants: after them, 63% of the way is done. Reductions are in dB, from 0 up.
+
+// The highest level of all channels, so that they share one gain.
+fn getPeak(signal) {
+  let peak = 0;
+  for (const x of signal) peak = max(peak, abs(x));
+  return peak;
+}
+
+// What is left of the way after one sample. Only computed again when the time changes.
+fn getRest(time) {
+  const lastTime = createZbuf(-1);
+  const lastRest = createZbuf();
+  const samples = max(time, 0);
+  let rest = lastRest.read();
+  if (samples != lastTime.read()) rest = exp(-1 / samples);
+  lastTime.write(samples);
+  lastRest.write(rest);
+  return rest;
+}
+
+// Rises to a value from 0 up in the attack, and falls to it in the release.
+// The release comes first: it holds the peaks of a wave, so that the attack does not start over in each of its
+// periods. So a tone gets to its full level, at any pitch and with any attack. The attack is left out on the way down,
+// or it would make the release longer.
+fn approach(value, attack, release) {
+  const lastHeld = createZbuf();
+  const lastResult = createZbuf();
+  const held = max(value, lerp(value, lastHeld.read(), getRest(release)));
+  const result = min(held, lerp(held, lastResult.read(), getRest(attack)));
+  lastHeld.write(held);
+  lastResult.write(result);
+  return result;
+}
+
+// By how much a compressor turns down a level, with a part of a parabola as the knee.
+// The limits keep silence and a threshold of negative infinity from giving NaN.
+fn getReduction(peak, { threshold, ratio, knee }) {
+  const width = clamp(knee, 0, 100);
+  const over = gainToDb(max(peak, 1e-10)) - max(threshold, -200);
+  const inKnee = over + width / 2;
+  if (inKnee <= 0) return 0;
+  const slope = 1 - 1 / max(ratio, 1);
+  return slope * (inKnee < width ? inKnee * inKnee / (2 * width) : over);
+}
+
+// The gain for a reduction, with the makeup, and mixed with the dry signal, whose gain is 1.
+fn getGain(reduction, { makeup, mix }) => lerp(1, dbToGain(min(makeup, 100) - reduction), clamp(mix, 0, 1));
+
+fn applyGain(signal, gain) => makeList(signal.length, fn(i) => signal[i] * gain);
+
+// The level of the peaks, from 0 up.
+export fn followLevel(signal, { attack = msToSamples(5), release = msToSamples(100) }) => approach(getPeak(signal), attack, release);
+
+// Turns down what is louder than the threshold in dB. "key" is what it listens to.
+export fn compress(signal, {
+  threshold = -20,
+  ratio = 4,
+  knee = 6,
+  attack = msToSamples(10),
+  release = msToSamples(100),
+  makeup = 0,
+  mix = 1,
+  key = signal,
+}) {
+  const reduction = approach(getReduction(getPeak(key), { threshold, ratio, knee }), attack, release);
+  return applyGain(signal, getGain(reduction, { makeup, mix }));
+}

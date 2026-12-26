@@ -388,6 +388,205 @@ describe('drums', () => {
   })
 })
 
+describe('dynamics', () => {
+  /** All outputs of a call that gives a list, for one input per channel. */
+  function play(call: string, inputs: Float32Array<ArrayBuffer>[], { outputs = inputs.length, sampleRate = 48000 } = {}): readonly Float64Array[] {
+    const outs = Array.from({ length: outputs }, (_, i) => `out[${i}] = y[${i}];`).join(' ')
+    const source = `const dynamics = useLib('std_dynamics'); const y = dynamics.${call}; ${outs}`
+    const { patch, diagnostics } = compile(source, standardLibs)
+    expect(describeDiagnostics(source, diagnostics)).toEqual([])
+    const { bytes, ...rest } = patch!
+    return new WasmPatch({ module: new WebAssembly.Module(bytes), ...rest }, sampleRate, inputs[0]!.length).process(inputs)
+  }
+  const follow = (options: string, input: Float32Array<ArrayBuffer>, sampleRate = 48000) =>
+    run(`const { followLevel } = useLib('std_dynamics'); out[0] = followLevel([in[0]], { ${options} });`, input, sampleRate)
+  const toDb = (gain: number) => 20 * Math.log10(gain)
+  const toGain = (db: number) => 10 ** (db / 20)
+  const steady = (level: number, length = 4800) => new Float32Array(length).fill(level)
+  const sine = (hz: number, gain = 1, length = 48000) => Float32Array.from({ length }, (_, i) => gain * Math.sin((2 * Math.PI * hz * i) / 48000))
+  const noise = (length: number, gain = 1) => Float32Array.from({ length }, (_, i) => gain * Math.sin(i * i * 1.7))
+  const instant = 'attack: 0, release: 0'
+  /** By how much each sample is turned down, in dB. */
+  const getReductions = (output: Float64Array, input: Float32Array) => output.map((y, i) => -toDb(Math.abs(y / input[i]!)))
+  /** What the curve gives for a level in dB, as in the literature. */
+  function getCurve(level: number, threshold: number, ratio: number, knee: number): number {
+    const over = level - threshold
+    if (2 * over <= -knee) return level
+    if (2 * over < knee) return level + ((1 / ratio - 1) * (over + knee / 2) ** 2) / (2 * knee)
+    return threshold + over / ratio
+  }
+
+  describe('compress', () => {
+    test('follows the curve, with and without a knee', () => {
+      const input = Float32Array.from({ length: 121 }, (_, i) => toGain(i / 2 - 50) * (i % 2 ? -1 : 1))
+      for (const [threshold, ratio, knee] of [[-20, 4, 6], [-30, 2, 0], [-12, 10, 24], [0, 1.5, 12], [-20, Infinity, 6]] as const) {
+        const [output] = play(`compress([in[0]], { threshold: ${threshold}, ratio: ${ratio === Infinity ? '1 / 0' : ratio}, knee: ${knee}, ${instant} })`, [input])
+        output!.forEach((y, i) => {
+          expect(toDb(Math.abs(y))).toBeCloseTo(getCurve(toDb(Math.abs(input[i]!)), threshold, ratio, knee), 9)
+          expect(Math.sign(y)).toBe(Math.sign(input[i]!))
+        })
+      }
+    })
+
+    test('has the defaults that the docs name', () => {
+      const input = noise(9600)
+      const [output] = play('compress([in[0]])', [input])
+      expect(output).toEqual(play('compress([in[0]], { threshold: -20, ratio: 4, knee: 6, attack: 480, release: 4800, makeup: 0, mix: 1, key: [in[0]] })', [input])[0]!)
+    })
+
+    test('leaves what is below the knee exactly as it is', () => {
+      const input = noise(4800, toGain(-23.01))
+      expect([...play('compress([in[0]])', [input])[0]!]).toEqual([...input])
+    })
+
+    test.each([44100, 48000, 96000])('goes 63%% of the way in the attack and in the release at a sample rate of %d Hz', (sampleRate) => {
+      const second = sampleRate
+      const input = Float32Array.from({ length: 2 * second }, (_, i) => (i < second ? 1 : 0.001))
+      for (const [attack, release] of [[10, 100], [1, 50], [50, 20]] as const) {
+        const [output] = play(`compress([in[0]], { knee: 0, attack: msToSamples(${attack}), release: msToSamples(${release}) })`, [input], { sampleRate })
+        const reductions = getReductions(output!, input)
+        // 15 dB in the end. The first sample is already one step on the way.
+        for (const count of [1, 2, 3]) {
+          expect(reductions[Math.round((attack * sampleRate) / 1000) * count - 1]!).toBeCloseTo(15 * (1 - Math.exp(-count)), 1)
+          expect(reductions[second + Math.round((release * sampleRate) / 1000) * count - 1]!).toBeCloseTo(15 * Math.exp(-count), 1)
+        }
+        expect(reductions[second - 1]!).toBeCloseTo(15, 6)
+      }
+    })
+
+    test('turns down tones of any pitch by what their peaks give', () => {
+      for (const hz of [50, 200, 1000, 5000]) {
+        const input = sine(hz)
+        // The tone is only the key, so that the steady signal shows the gain.
+        const [output] = play('compress([in[0]], { key: [in[1]], knee: 0 })', [steady(1, 48000), input], { outputs: 1 })
+        const reductions = output!.map((y) => -toDb(y)).subarray(24000)
+        expect(Math.min(...reductions)).toBeGreaterThan(14.5)
+        expect(Math.max(...reductions)).toBeLessThanOrEqual(15)
+      }
+    })
+
+    test('gives all channels the gain of the loudest one', () => {
+      const [left, right] = [noise(4800), noise(4800, 0.1).reverse()]
+      const [a, b] = play('compress([in[0], in[1]])', [left, right])
+      const gains = play('compress([in[2]], { key: [in[0], in[1]] })', [left, right, steady(1)], { outputs: 1 })[0]!
+      gains.forEach((gain, i) => {
+        expect(a![i]).toBe(left[i]! * gain)
+        expect(b![i]).toBe(right[i]! * gain)
+      })
+      // The order does not matter.
+      const [c, d] = play('compress([in[1], in[0]])', [left, right])
+      expect([c, d]).toEqual([b, a])
+    })
+
+    test('takes lists of any length', () => {
+      const input = noise(4800)
+      const [mono] = play('compress([in[0]])', [input])
+      for (const count of [2, 3, 5]) {
+        const outputs = play(`compress([${Array(count).fill('in[0]').join(', ')}])`, [input], { outputs: count })
+        for (const output of outputs) expect(output).toEqual(mono!)
+      }
+    })
+
+    test('listens only to the key', () => {
+      const [signal, silence] = [noise(4800), steady(0)]
+      expect([...play('compress([in[0]], { key: [in[1]] })', [signal, silence], { outputs: 1 })[0]!]).toEqual([...signal])
+      const [ducked] = play(`compress([in[0]], { key: [in[1], 0], knee: 0, ${instant} })`, [steady(0.01), steady(1)], { outputs: 1 })
+      expect(toDb(ducked![0]! / Math.fround(0.01))).toBeCloseTo(-15, 9)
+    })
+
+    test('makeup is in dB, and only for the compressed signal', () => {
+      const input = noise(4800)
+      const [plain] = play('compress([in[0]])', [input])
+      const [louder] = play('compress([in[0]], { makeup: 6 })', [input])
+      louder!.forEach((y, i) => expect(y).toBeCloseTo(plain![i]! * toGain(6), 12))
+      expect([...play('compress([in[0]], { makeup: 6, mix: 0 })', [input])[0]!]).toEqual([...input])
+    })
+
+    test('mix goes from the dry signal to the compressed one', () => {
+      const input = noise(4800)
+      const [wet] = play('compress([in[0]])', [input])
+      for (const mix of [-1, 0, 0.25, 0.5, 1, 2]) {
+        const amount = Math.min(Math.max(mix, 0), 1)
+        const [output] = play(`compress([in[0]], { mix: ${mix} })`, [input])
+        output!.forEach((y, i) => expect(y).toBeCloseTo(input[i]! + (wet![i]! - input[i]!) * amount, 12))
+      }
+    })
+
+    test('silence stays silent, and the gain is back after it', () => {
+      const input = steady(0, 240000)
+      input.fill(1, 0, 4800)
+      input[239999] = 0.01
+      const [output] = play('compress([in[0]], { release: 480 })', [input])
+      expect(output!.subarray(4800, 239999).every((y) => y === 0)).toBe(true)
+      expect(output![239999]).toBe(input[239999]!)
+    })
+
+    test('stays finite with extreme options and levels', () => {
+      const input = noise(4800)
+      input.fill(0, 1000, 1100)
+      input[2000] = 3e38
+      input[3000] = 1e-45
+      const extremes = [
+        'threshold: -1e9', 'threshold: 1e9', 'threshold: -1 / 0', 'threshold: 1 / 0', 'ratio: 0.5', 'ratio: 0', 'ratio: -3', 'ratio: 1 / 0',
+        'knee: -5', 'knee: 1e300', 'knee: 1 / 0', 'attack: 0', 'attack: -5', 'attack: 1e12', 'attack: 1 / 0', 'release: 0', 'release: -5', 'release: 1e12',
+        'release: 1 / 0', 'attack: 0, release: 0', 'attack: 0.01, release: 0.01', 'makeup: 1e9', 'makeup: -1e9', 'mix: 1e9', 'mix: -1e9',
+      ]
+      for (const options of extremes) {
+        const [output] = play(`compress([in[0]], { ${options} })`, [input])
+        expect(output!.every(Number.isFinite)).toBe(true)
+        expect(output!.subarray(1000, 1100).every((y) => y === 0)).toBe(true)
+      }
+      // A ratio below 1 does nothing, instead of making loud signals louder.
+      for (const ratio of [1, 0.5, 0, -3]) expect([...play(`compress([in[0]], { ratio: ${ratio} })`, [input])[0]!]).toEqual([...input])
+      // Times of 0 or less are instant.
+      expect(play('compress([in[0]], { attack: -5, release: -5 })', [input])).toEqual(play(`compress([in[0]], { ${instant} })`, [input]))
+    })
+
+    test('the options can move on every sample', () => {
+      const moves = [noise(9600), noise(9600).reverse()]
+      const [output] = play('compress([in[0]], { threshold: -30 + 30 * in[1], ratio: 3 + 3 * in[1], knee: 9 * in[1], attack: 300 * in[1], release: 900 * in[1], mix: in[1] })', moves, { outputs: 1 })
+      // Without makeup, it only ever turns down.
+      output!.forEach((y, i) => expect(Math.abs(y)).toBeLessThanOrEqual(Math.abs(moves[0]![i]!)))
+      // Times that move but stay the same are no different from fixed ones.
+      expect(play('compress([in[0]], { attack: 480 + 0 * in[0], release: 4800 + 0 * in[0] })', [moves[0]!])).toEqual(play('compress([in[0]])', [moves[0]!]))
+    })
+  })
+
+  describe('followLevel', () => {
+    test.each([44100, 48000, 96000])('goes 63%% of the way in the attack and in the release at a sample rate of %d Hz', (sampleRate) => {
+      const input = Float32Array.from({ length: 2 * sampleRate }, (_, i) => (i < sampleRate ? -0.5 : 0))
+      const levels = follow('attack: msToSamples(10), release: msToSamples(100)', input, sampleRate)
+      expect(levels[sampleRate / 100 - 1]!).toBeCloseTo(0.5 * (1 - Math.exp(-1)), 9)
+      expect(levels[sampleRate - 1]!).toBeCloseTo(0.5, 9)
+      expect(levels[sampleRate + sampleRate / 10 - 1]!).toBeCloseTo(0.5 * Math.exp(-1), 9)
+    })
+
+    test('gives the peak level of a tone, whatever its pitch is', () => {
+      for (const hz of [100, 440, 3000]) {
+        const levels = follow('', sine(hz, 0.5)).subarray(24000)
+        expect(Math.min(...levels)).toBeGreaterThan(0.5 * 0.93)
+        expect(Math.max(...levels)).toBeLessThanOrEqual(0.5)
+      }
+    })
+
+    test('has the defaults that the docs name, and takes the loudest channel', () => {
+      const input = noise(4800)
+      expect(follow('', input)).toEqual(follow('attack: 240, release: 4800', input))
+      expect(run("const { followLevel } = useLib('std_dynamics'); out[0] = followLevel([in[0] * 0.3, 0, -in[0]]);", input)).toEqual(follow('', input))
+    })
+
+    test('is the level itself without times, and exactly 0 after a long silence', () => {
+      const input = noise(4800)
+      expect([...follow('attack: 0, release: -1', input)]).toEqual([...input].map(Math.abs))
+      const gap = steady(0, 96000)
+      gap[0] = 1
+      const levels = follow('attack: 5, release: 100', gap)
+      expect(levels[95999]).toBe(0)
+      expect(levels.every((level) => level >= 0 && level <= 1)).toBe(true)
+    })
+  })
+})
+
 describe('env', () => {
   const use = (name: string) => `const { ${name} } = useLib('std_env');`
   const play = (call: string, input: number[]) => [...run(`${use(call.slice(0, call.indexOf('(')))} out[0] = ${call};`, new Float32Array(input))]
