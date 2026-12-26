@@ -1,3 +1,4 @@
+const { pitchShift } = useLib('std_delays');
 const { hpf1, svf } = useLib('std_filters');
 const { mixStereo, toMono, widenStereo } = useLib('std_utils');
 
@@ -587,4 +588,49 @@ export fn spring(signal, {
   const tone = soften(holdWhile(open < 1, min(kind.tone, top)), msToSamples(250));
   const wet = [cutSteep(left, tone), cutSteep(right, tone)];
   return mixStereo(signal, widenStereo(wet, clamp(width, 0, 1)), mix);
+}
+
+// The most of what a plate gives that can go straight back into it, without a tone that fits its delays getting louder
+// on each round. Found by measuring the loudest tone for many settings, which this stays below.
+fn findSafeAmount(decay, size) {
+  const round = log(1000) / clamp(decay, msToSamples(100), secToSamples(60)) * 10795 * samplerate / PLATE_RATE * clamp(size, 0.25, MAX_SIZE);
+  return 0.4 * sqrt(tanh(round / 2));
+}
+
+// Holds back what goes beyond full scale, and leaves everything else as it is.
+fn holdBack(x) {
+  const last = createZbuf();
+  const peak = max(abs(x), last.read() * (1 - 1 / msToSamples(200)));
+  last.write(peak);
+  return peak > 1 ? x / peak : x;
+}
+
+// A plate whose tail rises, as a part of it goes back in with another pitch, and so once more on each round.
+export fn shimmer(signal, {
+  semitones = 12,
+  feedback = 0.7,
+  decay = msToSamples(4000),
+  size = 1,
+  damping = 0.3,
+  lowCut = 150,
+  diffusion = 0.9,
+  modulation = 0.25,
+  predelay = 0,
+  width = 1,
+  freeze = 0,
+  mix = 0.3,
+}) {
+  const back = createZbuf();
+  const input = [signal[0] + back.read(), signal[1] + back.read()];
+  const wet = plate(input, { decay, size, damping, lowCut, diffusion, modulation, predelay, width, freeze, mix: 1 });
+  // The plate makes its input mono anyway, so there is only one side to shift.
+  const shifted = pitchShift([toMono(wet), 0], semitones, { window: msToSamples(100) })[0];
+  // With a shift, a sound is somewhere else on each round, so it cannot build up. Close to none, it can, also where the
+  // pitch swings around that.
+  let amount = clamp(feedback, 0, 1);
+  const away = min(abs(smooth(clamp(semitones, -24, 24), msToSamples(200))) / 0.25, 1);
+  if (away < 1) amount *= lerp(findSafeAmount(decay, size), 1, away);
+  // What is too low for the window comes out as it is, and would build up as well.
+  back.write(holdBack(soften(amount, msToSamples(20)) * svf(shifted, 50).high));
+  return mixStereo(signal, wet, mix);
 }

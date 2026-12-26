@@ -783,6 +783,94 @@ describe('reverbs', () => {
     })
   })
 
+  describe('shimmer', () => {
+    const shimmer = (options: string, input: Float32Array<ArrayBuffer>, right = input, sampleRate = second) =>
+      runStereo(`const y = r.shimmer([in[0], in[1]], { mix: 1, ${options} });`, input, right, sampleRate)
+    /** A short tone at 440 Hz, and then silence. */
+    const createNote = (length: number, sampleRate = second) =>
+      Float32Array.from({ length: length * sampleRate }, (_, i) => (i < 0.2 * sampleRate ? 0.3 * Math.sin((2 * Math.PI * 440 * i) / sampleRate) : 0))
+    const getPart = (values: Float64Array, from: number, to: number, sampleRate = second) => getLevel(values.slice(from * sampleRate, to * sampleRate))
+
+    test('is the plate with a feedback of 0', () => {
+      const [left, right] = [createNoise(second), createNoise(second).toReversed()]
+      const options = 'decay: 1e5, size: 0.7, damping: 0.4, lowCut: 90, diffusion: 0.6, modulation: 0.5, predelay: 900, width: 0.6, freeze: n > 20000 && n < 30000, mix: 0.4'
+      const [plain, shifted] = ['r.plate([in[0], in[1]], {', 'r.shimmer([in[0], in[1]], { feedback: 0,'].map((call) => runStereo(`const y = ${call} ${options} });`, left, right))
+      expect(shifted).toEqual(plain!)
+    })
+
+    test.each([22050, 44100, 48000, 96000])('brings in one octave after the other at a sample rate of %d Hz', (sampleRate) => {
+      const [output] = shimmer('feedback: 1', createNote(3, sampleRate), undefined, sampleRate)
+      const [low, first, next] = [440, 880, 1760].map((hz) => getBand(output, hz, sampleRate))
+      const compare = (a: Float64Array, b: Float64Array, from: number) => getPart(a, from, from + 0.3, sampleRate) - getPart(b, from, from + 0.3, sampleRate)
+      // The note is the loudest at first, and each octave takes over from the one below.
+      expect(compare(low!, first!, 0.1)).toBeGreaterThan(3)
+      expect(compare(first!, next!, 0.1)).toBeGreaterThan(3)
+      expect(compare(first!, low!, 2.5)).toBeGreaterThan(compare(first!, low!, 0.1) + 6)
+      expect(compare(next!, first!, 2.5)).toBeGreaterThan(compare(next!, first!, 0.1) + 3)
+    })
+
+    test.each([[-12, 220], [7, 659], [12, 880]])('shifts by %d semitones, by more with more feedback, and keeps the plain tail', (semitones, hz) => {
+      const input = createNote(1.5)
+      const [none, some, most] = [0, 0.5, 1].map((feedback) => shimmer(`semitones: ${semitones}, feedback: ${feedback}`, input)[0])
+      const getShifted = (output: Float64Array) => getPart(getBand(output, hz), 0.5, 1.5)
+      expect(getShifted(some!)).toBeGreaterThan(getShifted(none!) + 3)
+      expect(getShifted(most!)).toBeGreaterThan(getShifted(some!) + 3)
+      expect(getPart(getBand(most!, 440), 0.2, 0.7)).toBeWithin(getPart(getBand(none!, 440), 0.2, 0.7) - 2, getPart(getBand(none!, 440), 0.2, 0.7) + 2)
+    })
+
+    test('fades with the most feedback, also with a shift close to 0 and without any low cut', () => {
+      // What grew without the limits of the lib: a tone that comes back at the same place, and what is too low to be shifted.
+      const input = createNoise(12 * second, 2 * second)
+      for (const options of ['semitones: 0', 'semitones: 0.02', 'semitones: 0.1 * sin(n / 9000)', 'semitones: 0.25', 'semitones: 12', 'semitones: -12']) {
+        const [output] = shimmer(`${options}, feedback: 1, decay: secToSamples(6), damping: 0, lowCut: 0`, input)
+        expect(findPeak(output), options).toBeLessThan(3)
+        expect(getPart(output, 11, 12) - getPart(output, 3, 4), options).toBeLessThan(-30)
+      }
+    })
+
+    test('a freeze holds the level and lets nothing in, and the tail goes on rising from there', () => {
+      const input = createNoise(12 * second, second).map((x, i) => (i < 1.1 * second ? x : i < 8 * second ? 100 * Math.sin(i) : 0))
+      const [output] = shimmer(`feedback: 1, freeze: n >= ${second} && n < ${9 * second}`, input)
+      for (const hz of [500, 8000]) {
+        const band = getBand(output, hz)
+        expect(getPart(band, 7, 9) - getPart(band, 3, 5), `${hz} Hz`).toBeWithin(-0.6, 0.6)
+        expect(getPart(band, 3, 5)).toBeWithin(-70, 0)
+      }
+      // Nothing bursts in.
+      expect(findPeak(output.subarray(9 * second))).toBeLessThan(1.3 * findPeak(output.subarray(7 * second, 9 * second)))
+      expect(getPart(output, 11.5, 12)).toBeLessThan(getPart(output, 7, 9) - 20)
+    })
+
+    test.each(['semitones: q ? 12 : 0', 'semitones: q ? 7 : -5', 'feedback: q', 'freeze: q'])('a jump does not click or crackle, with { %s }', (options) => {
+      const play = (settings: string) => runStereo(`const q = wrap(n, 0, 24000) < 12000; const y = r.shimmer([in[0], in[1]], { mix: 1, damping: 1, ${settings} });`, createTone(200, 3 * second))[0].subarray(second)
+      const output = play(options)
+      // As for the room. The octaves above are not as low, so there is a bit more of it.
+      const rough = output.subarray(4).map((y, i) => y - 4 * output[i + 3]! + 6 * output[i + 2]! - 4 * output[i + 1]! + output[i]!)
+      expect(findPeak(rough)).toBeLessThan(0.002)
+      expect(findPeak(output)).toBeLessThan(1.5)
+    })
+
+    test('stays bounded with options that change on every sample, finite for a wild input, and silent for silence', () => {
+      const wild = 'semitones: 24 * noise(), feedback: 2 * noise(), size: 1.1 + noise(), modulation: noise(), damping: noise(), diffusion: noise(), predelay: 9000 * noise(), lowCut: 9000 * noise()'
+      for (const options of [wild, `${wild}, freeze: noise() > 0`]) expect(findPeak(shimmer(`decay: 1e9, ${options}`, createNoise(3 * second, second / 2))[0]), options).toBeLessThan(2)
+      const input = createNoise(second / 2).map((x, i) => (i % 5000 === 0 ? 1e30 : i % 777 === 0 ? 1e-310 : x))
+      for (const side of shimmer(`decay: 1e6 * noise(), ${wild}, width: 2 * noise(), freeze: noise() > 0`, input)) expect(side.every(Number.isFinite)).toBe(true)
+      for (const silent of ['', 'semitones: 0, feedback: 1, freeze: n > 1000']) for (const side of shimmer(silent, new Float32Array(10000))) expect(findPeak(side)).toBe(0)
+    })
+
+    test('has the defaults that the docs name, limits its options, and keeps the dry part stereo', () => {
+      const input = createNoise(20000)
+      const same: Array<[string, string]> = [
+        ['', 'semitones: 12, feedback: 0.7, decay: msToSamples(4000), size: 1, damping: 0.3, lowCut: 150, diffusion: 0.9, modulation: 0.25, predelay: 0, width: 1, freeze: 0'],
+        ['semitones: 99', 'semitones: 24'], ['semitones: -99', 'semitones: -24'], ['feedback: 9', 'feedback: 1'], ['feedback: -9', 'feedback: 0'],
+      ]
+      for (const [a, b] of same) expect(shimmer(a, input), a).toEqual(shimmer(b, input))
+      const [left, right] = [input, input.toReversed()]
+      const [wet, plain] = ['mix: 1', ''].map((options) => runStereo(`const y = r.shimmer([in[0], in[1]], { ${options} });`, left, right))
+      for (const side of [0, 1] as const) expect(findPeak(plain![side].map((y, i) => y - 0.7 * [left, right][side]![i]! - 0.3 * wet![side][i]!))).toBeLessThan(1e-12)
+    })
+  })
+
   describe('spring', () => {
     const spring = (options: string, input: Float32Array<ArrayBuffer>, right = input, sampleRate = second) =>
       runStereo(`const y = r.spring([in[0], in[1]], { mix: 1, ${options} });`, input, right, sampleRate)

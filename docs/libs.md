@@ -172,7 +172,7 @@ out[1] = in[1] * 0.5 + low[1] * 0.5;
 - Where one piece fades into the next, a steady tone gets quieter for a moment, because both do not fit together. This is the slight warble of all shifters of this kind. It gets faster with the amount, and is rare for a detuning of a few cents.
 - Highs get a bit duller, by about 0.5 dB at 10000 Hz and 1.4 dB at 15000 Hz. Before a shift up, what would get above half the sample rate is taken away, so that it does not come back mirrored.
 - Both sides move together, so the stereo image stays.
-- It never gets louder than about the input, so it can be a part of a feedback loop, where each round shifts the sound further.
+- It never gets louder than about the input, so it can be a part of a feedback loop, where each round shifts the sound further. A reverb with such a loop is [`shimmer`](#shimmer).
 - [`freqShift`](#freqshift) in `std_filters` adds the same number of Hz to all frequencies instead. That is not late, but notes lose their harmony.
 - In the loop of a delay, it makes a [climbing echo](recipes.md#climbing-echo).
 - With knobs and a feedback, there is the machine [`Pitch Shifter`](app.md#machines-for-delays).
@@ -1919,7 +1919,7 @@ This is what all of them share:
 
 - They take a stereo signal as a [list](language.md#lists), `[left, right]`, and give one back, as the [effects of `std_delays`](#std_delays) and the [machines](app.md#machines) do. For a mono signal, there is [`toStereo`](#tostereo).
 - The reverb is made of the average of both sides, as by [`toMono`](#tomono), and is different on the left and on the right. The dry part stays stereo.
-- `decay` is the time in which the tail fades by 60 dB, in samples, so [`secToSamples`](reference.md#sectosamples) and [`msToSamples`](reference.md#mstosamples) both work. It goes from 100 ms to 60 s. A steady sound gives about the same level with any `decay`. A short one starts a longer tail, which is quieter at first.
+- `decay` is the time in which the tail fades by 60 dB, or in [`shimmer`](#shimmer) each pitch of it, in samples, so [`secToSamples`](reference.md#sectosamples) and [`msToSamples`](reference.md#mstosamples) both work. It goes from 100 ms to 60 s. A steady sound gives about the same level with any `decay`. A short one starts a longer tail, which is quieter at first.
 - `damping` goes from 0 to 1, and is how much faster the highs fade. With 0, all frequencies fade in the same time. At 5000 Hz, 0.3 makes it half of the `decay`, 0.5 a third and 1 a tenth.
 - `lowCut` is in Hz, and takes away what is below it, by 6 dB per octave, before it gets into the reverb. This keeps a kick or a bass from booming. If it is left out, it is 150. The lowest is 10, which is hardly heard.
 - `predelay` is the time before the reverb starts, in samples, up to 250 ms. Some of it, such as 20 to 50 ms, keeps a voice or a drum clear of its reverb. If it is left out, it is 0. A new one fades in within 50 ms.
@@ -2022,6 +2022,35 @@ out[1] = in[1] + 0.7 * result[1];
 - This follows the paper "Efficient Dispersion Generation Structures for Spring Reverb Emulation" by Julian Parker (2011), and the model by Vesa Välimäki, Parker and Jonathan Abel that it sums up: each of the three springs is a loop of a delay and a long row of allpasses. As the paper suggests, it runs at a lower sample rate inside, about 12000 Hz, and leaves out the much quieter echoes above the chirps.
 - It takes about twice as much computing time as [`room`](#room).
 - With knobs for all of this, there is the machine [`Spring Reverb`](app.md#machines-for-reverbs).
+
+### `shimmer`
+
+<!-- search: shimmer reverb, octave, octave up, pitch shifter, pitch shifting, rising, falling, climb, ambient, pad, choir, organ, strings, heaven, plate, Dattorro, reverb, reverberation, tail, semitones, fifth, feedback, infinite, hold, drone -->
+
+`shimmer(signal, { semitones, feedback, decay, size, damping, lowCut, diffusion, modulation, predelay, width, freeze, mix })`
+
+A plate reverb whose tail rises, octave by octave.
+
+```c
+// A long tail in fifths behind slow chords, darker and less of it than by default.
+const { shimmer } = useLib('std_reverbs');
+const feedback = createParam(0, 1, 0.5);
+const mix = createParam(0, 1, 0.4);
+const result = shimmer([in[0], in[1]], { semitones: 7, feedback, decay: secToSamples(6), damping: 0.5, mix: smooth(mix, msToSamples(20)) });
+out[0] = result[0];
+out[1] = result[1];
+```
+
+- It is a [`plate`](#plate) whose output goes through [`pitchShift`](#pitchshift) and back into its input. So the plain tail stays, and the shifted sound comes in after it, one more shift higher on each round.
+- `semitones` is how far each round is shifted, from -24 to 24. If it is left out, it is 12, an octave up. With 7, the tail climbs in fifths, which are only the same notes at first. A negative one lets it sink. It can jump or change on every sample without a click.
+- `feedback` goes from 0 to 1, and is how much of the shifted sound goes back in. If it is left out, it is 0.7. With 0, it is exactly the plain plate. With 1, the first octave gets louder than what is left of the note after a second or two.
+- The options that are not described here are [the same in all reverbs](#std_reverbs), or as in [`plate`](#plate). If they are left out, `decay` is 4 s and `damping` 0.3.
+- `decay` is the time in which each pitch fades by itself, as in the plate. As the next ones only come in while it does, the `feedback` makes the whole tail last longer.
+- `damping` decides how bright the tail gets when it rises. A tail that sinks gathers in the lows, which `lowCut` takes away a bit more on each round. Below 50 Hz, little goes back in, whatever it is.
+- `predelay` counts for each round, so with a long one, the octaves come in as steps.
+- It always fades. With a shift of less than a quarter of a semitone, less of it goes back in than the `feedback` says, and even less the longer the `decay` and the smaller the `size` are, because a tone that stays where it is would build up. What goes back in never gets beyond full scale either.
+- With `freeze`, the tail stops rising, and goes on once it is off.
+- It takes up to twice as much computing time as [`plate`](#plate), and the least with fixed `semitones`.
 
 ## `std_scales`
 
