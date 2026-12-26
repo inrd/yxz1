@@ -1,0 +1,146 @@
+const { phasor } = useLib('std_osc');
+const { mixStereo } = useLib('std_utils');
+
+// All effects have an LFO with the same options. "hz" is its speed, and "phase" moves its place, as a part of a period
+// and as in std_osc. So with a hz of 0, the phase alone moves the effect, such as beats / 4 or an envelope.
+// "spread" is how far the right side is ahead of the left one, as a part of a period too.
+
+// The places of both sides in the period.
+fn getPlaces(hz, phase, spread) {
+  const place = phasor(clamp(hz, -samplerate / 2, samplerate / 2), { phase });
+  return [place, place + spread];
+}
+
+// From 0 at the start of a period to 1 in the middle, and back.
+fn swing(place) => 0.5 - 0.5 * cos(2 * pi * place);
+
+// Follows a value with a gentle start, so that a jump does not click.
+fn soften(value, time) => smooth(smooth(value, time), time);
+
+// The ends of a sweep, for a movement that takes the same time for each octave.
+fn getRange(low, high) => [log(clamp(low, 20, samplerate * 0.49)), log(clamp(high, 20, samplerate * 0.49))];
+
+// From the low end to the high one and back, in Hz.
+fn sweep(place, range) => exp(soften(lerp(range[0], range[1], swing(place)), msToSamples(20)));
+
+// At 1 it would never fade, so it stops just before.
+fn limitFeedback(feedback) => clamp(feedback, -0.998, 0.998);
+
+// How much of the input goes into a loop with such a feedback, and of the loop into the result. Minus "amount" times the
+// input, the result is an allpass around the loop. So the feedback changes no level by itself, and half of it with half
+// of the input still takes some frequencies out completely, and makes none louder.
+fn getShare(amount) => sqrt(1 - amount * amount);
+
+// Reads between two samples, on a curve through four of them. A straight line would be duller and rougher. The curve can
+// go beyond them, by "room" at most.
+fn readCurve(line, time, room) {
+  const whole = floor(time);
+  const f = time - whole;
+  const near = line.read(time);
+  const outer = ((2 - f) * line.read(whole - 1) + (1 + f) * line.read(whole + 2)) / 3;
+  const bend = whole < 2 ? 0 : min(f * (1 - f), room);
+  return near + bend / 2 * (near - outer);
+}
+
+// A chain of allpasses with a feedback. Mixed with the input, it takes out some frequencies.
+export fn phaser(signal, {
+  hz = 0.3,
+  phase = 0,
+  spread = 0.25,
+  low = 200,
+  high = 2000,
+  stages = 4,
+  feedback = 0.4,
+  mix = 0.5,
+}) {
+  const places = getPlaces(hz, phase, spread);
+  const count = clamp(floor(stages), 1, 16);
+  const amount = limitFeedback(feedback);
+  const share = getShare(amount);
+  const range = getRange(low, high);
+  const wet = makeList(2, fn(side) {
+    // Each allpass turns this frequency by -90 degrees. What goes into one and what it keeps are turned into each other
+    // like the sides of a square, so no energy is ever added, however fast this moves.
+    const w = hzToRadians(sweep(places[side], range)) / 2;
+    const turn = (sin(w) - cos(w)) / (sin(w) + cos(w));
+    const rest = sqrt(max(1 - turn * turn, 0));
+    const states = createZbufs(count);
+
+    // The result is a part of what goes in, and that is a part of the result. All is linear, so it can be solved: the
+    // chain gives "direct" times its input, and "kept" from before.
+    let direct = 1;
+    let kept = 0;
+    for (const state of states) {
+      direct *= turn;
+      kept = turn * kept + rest * state.read();
+    }
+    let x = (share * signal[side] + amount * kept) / (1 - amount * direct);
+    for (const state of states) {
+      const y = turn * x + rest * state.read();
+      state.write(rest * x - turn * state.read());
+      x = y;
+    }
+    return share * x - amount * signal[side];
+  });
+  return mixStereo(signal, wet, mix);
+}
+
+// A short delay with a feedback, whose time swings. "low" and "high" are the frequencies with that period.
+export fn flanger(signal, {
+  hz = 0.2,
+  phase = 0,
+  spread = 0.25,
+  low = 150,
+  high = 2500,
+  feedback = 0.4,
+  mix = 0.5,
+}) {
+  const places = getPlaces(hz, phase, spread);
+  const longest = samplerate / 20;
+  const amount = limitFeedback(feedback);
+  const share = getShare(amount);
+  const range = getRange(low, high);
+  const wet = makeList(2, fn(side) {
+    const line = createDelay(longest + 3);
+    const time = clamp(hzToSamples(sweep(places[side], range)), 1, longest);
+    // Only as much of the curve as the feedback leaves room for, so nothing can add up without end.
+    const late = readCurve(line, time, 0.998 / max(abs(amount), 0.5) - 1);
+    line.write(share * signal[side] + amount * late);
+    return share * late - amount * signal[side];
+  });
+  return mixStereo(signal, wet, mix);
+}
+
+// A copy of each side whose time swings, so that it is always slightly out of tune.
+export fn chorus(signal, {
+  hz = 0.5,
+  phase = 0,
+  spread = 0.5,
+  time = msToSamples(7),
+  depth = 0.3,
+  mix = 0.5,
+}) {
+  const places = getPlaces(hz, phase, spread);
+  const longest = msToSamples(50);
+  // Slower than the LFO, as a time that moves fast bends the pitch.
+  const middle = soften(clamp(time, 2, longest), msToSamples(100));
+  const amount = soften(clamp(depth, 0, 1), msToSamples(100));
+  const wet = makeList(2, fn(side) {
+    const line = createDelay(2 * longest + 3);
+    line.write(signal[side]);
+    const way = soften(1 - 2 * swing(places[side]), msToSamples(20));
+    return readCurve(line, max(middle * (1 + amount * way), 2), 1);
+  });
+  return mixStereo(signal, wet, mix);
+}
+
+// Turns the level down and up again. With a spread of 0.5, the sound goes from side to side, as an auto-pan.
+export fn tremolo(signal, { hz = 5, phase = 0, spread = 0, depth = 0.5 }) {
+  const places = getPlaces(hz, phase, spread);
+  const amount = clamp(depth, 0, 1);
+  return makeList(2, fn(side) {
+    // A quarter of a sine, so that both sides together keep their power at a spread of 0.5 and the full depth.
+    const level = sin(pi / 2 * (1 - swing(places[side])));
+    return signal[side] * soften(1 - amount + amount * level, msToSamples(5));
+  });
+}

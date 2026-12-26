@@ -1267,6 +1267,129 @@ out[0] = sine(noteToHz(notes[time])) * exp(-timer.read() / msToSamples(80)) * 0.
 - `interleave([1, 2], [7, 8])` gives 1, 7, 2, 8.
 - What a longer list has left comes at the end: `interleave([1, 2, 3], [7])` gives 1, 7, 2, 3. So every item is there exactly once.
 
+## `std_modulation`
+
+<!-- search: standard library, modulation, effect, LFO, sweep, swirl, movement, stereo, sync, tempo, rate, vibrato -->
+
+Effects that an LFO moves, a slow wave that is not heard itself.
+
+```c
+// A phaser that takes four beats for each sweep, however fast they are.
+const { phaser } = useLib('std_modulation');
+const result = phaser([in[0], in[1]], { hz: 0, phase: beats / 4 });
+out[0] = result[0];
+out[1] = result[1];
+```
+
+This is what goes for all of them:
+
+- They take a stereo signal as a [list](language.md#lists), `[left, right]`, and give one back, as the [effects of `std_delays`](#std_delays) and the [machines](app.md#machines) do. For a mono signal, there is [`toStereo`](#tostereo).
+- `hz` is how often the LFO swings per second. It goes on whether Play is on or off.
+- `phase` moves the place in the swing, as a part of a period, and can change on every sample. If it is left out, it is 0. With a `hz` of 0, it moves the effect alone: `beats / 4` follows the [tempo](app.md#tempo), and half of an envelope goes from one end of the swing to the other. If `hz` only gets to 0 while the patch plays, the LFO stops where it is, and `phase` counts from there.
+- `spread` is how far the right side is ahead of the left one, as a part of a period too. With 0, both move together, and with 0.5 in opposite directions.
+- All of these can jump without a click, and so can the ends of the swing, such as `low`, `time` or `depth`.
+
+[`phaser`](#phaser), [`flanger`](#flanger) and [`chorus`](#chorus) also have a `mix`:
+
+- It goes from the dry signal, as it is, at 0 to the effect alone at 1, in a straight line. If it is left out, it is 0.5, where these effects are strongest, because they come from the two together. Alone, what is left is mostly a slight vibrato.
+- For a knob that changes `mix` or `feedback`, use [`smooth`](reference.md#smooth), so that it does not crackle.
+
+### `phaser`
+
+<!-- search: phase shifter, phasing, allpass, all-pass, notch, stages, poles, sweep, swirl, feedback, resonance -->
+
+`phaser(signal, { hz, phase, spread, low, high, stages, feedback, mix })`
+
+Moves a few notches up and down through the sound.
+
+```c
+const { phaser } = useLib('std_modulation');
+const { saw } = useLib('std_osc');
+const hz = createParam(0.05, 5, 0.3, { mid: 0.5 });
+const x = saw(110) * 0.2;
+const result = phaser([x, x], { hz, stages: 6 });
+out[0] = result[0];
+out[1] = result[1];
+```
+
+- The options that are not described here are [the same in all effects of the lib](#std_modulation). If they are left out, `hz` is 0.3 and `spread` 0.25.
+- `low` and `high` are the ends of the sweep, in Hz, for the middle of the notches. It is at `low` where the phase is 0, and takes the same time for each octave. If they are left out, they are 200 and 2000. They are limited to 20 and just below half the [sample rate](reference.md#samplerate).
+- `stages` is the number of allpasses in a row, from 1 to 16. Every two of them make a notch. It has to be [constant](language.md#constant-expressions). If it is left out, it is 4, for two notches, at about 0.4 and 2.4 times the middle.
+- `feedback` sharpens the sound: the notches get wider, and a peak is left between them. A negative one makes the notches narrower instead. It is limited to 0.998 on both sides of 0. If it is left out, it is 0.4.
+- With a `mix` of 0.5, the notches are complete, whatever the feedback is, and no steady tone gets louder than it was.
+- To let an envelope sweep it, as in an auto-wah, use a `hz` of 0 and half of the envelope as the `phase`.
+
+### `flanger`
+
+<!-- search: flanging, comb filter, jet, tape, short delay, sweep, metallic, feedback, resonance -->
+
+`flanger(signal, { hz, phase, spread, low, high, feedback, mix })`
+
+Mixes a sound with a copy that is barely late. How late it is swings, and moves gaps through the sound.
+
+```c
+// Noise shows the sweep best.
+const { flanger } = useLib('std_modulation');
+const x = noise() * 0.1;
+const result = flanger([x, x], { feedback: 0.7 });
+out[0] = result[0];
+out[1] = result[1];
+```
+
+- The options that are not described here are [the same in all effects of the lib](#std_modulation). If they are left out, `hz` is 0.2 and `spread` 0.25.
+- The time is one period of a frequency, which sweeps from `low` to `high` and back, in Hz. That frequency and its multiples stay, and halfway between them, the sound is gone. The sweep is at `low` where the phase is 0, and takes the same time for each octave. If they are left out, they are 150 and 2500, which is 6.7 and 0.4 ms. They are limited to 20 and just below half the [sample rate](reference.md#samplerate).
+- `feedback` leaves less between the multiples, so that they ring more like a note. The sound also gets quieter, as less is left of it. A negative one makes the gaps narrower instead. It is limited to 0.998 on both sides of 0. If it is left out, it is 0.4.
+- With a `mix` of 0.5, no steady tone gets more than a little louder than it was.
+- For a resonance at a fixed pitch, there is [`comb`](#comb).
+
+### `chorus`
+
+<!-- search: ensemble, detune, doubling, doubler, wide, widen, vibrato, short delay, strings, pad -->
+
+`chorus(signal, { hz, phase, spread, time, depth, mix })`
+
+Adds a copy that is slightly out of tune. This makes a sound wider and softer.
+
+```c
+const { chorus } = useLib('std_modulation');
+const { saw } = useLib('std_osc');
+const depth = createParam(0, 1, 0.3);
+const x = (saw(110) + saw(165) + saw(220)) * 0.1;
+const result = chorus([x, x], { depth });
+out[0] = result[0];
+out[1] = result[1];
+```
+
+- The options that are not described here are [the same in all effects of the lib](#std_modulation). If they are left out, `hz` and `spread` are both 0.5, so while the copy on one side is too high, the one on the other is too low.
+- `time` is how late the copy is on average, in samples, so [`msToSamples`](reference.md#mstosamples) works. If it is left out, it is 7 ms. It is limited to 50 ms.
+- `depth` is how far the time swings, as a part of `time`, from 0 to 1. With 0.3, it goes from 0.7 to 1.3 times as long. If it is left out, it is 0.3. The copy is latest where the phase is 0.
+- The copy gets further out of tune with each of `hz`, `time` and `depth`. By default, that is up to about 11 cents.
+- A vibrato is the copy alone: a `mix` of 1 and a `spread` of 0, with a `hz` of about 5.
+- The [recipe](recipes.md#chorus) shows how it works.
+
+### `tremolo`
+
+<!-- search: auto-pan, autopan, auto pan, panner, panning, amplitude modulation, AM, volume, level, pulse, rotate, side to side, ping-pong -->
+
+`tremolo(signal, { hz, phase, spread, depth })`
+
+Lets the level swing, also from side to side.
+
+```c
+// An auto-pan that takes two beats from left to right and back.
+const { tremolo } = useLib('std_modulation');
+const result = tremolo([in[0], in[1]], { hz: 0, phase: beats / 2, spread: 0.5, depth: 1 });
+out[0] = result[0];
+out[1] = result[1];
+```
+
+- The options that are not described here are [the same in all effects of the lib](#std_modulation). If they are left out, `hz` is 5 and `spread` 0.
+- `depth` is how much is taken away at the lowest point, from 0 to 1: with 0.5, half of the level is left there, and with 1 nothing. If it is left out, it is 0.5.
+- It is loudest where the phase is 0, so with `beats`, it is loudest on the beat. It never gets louder than the input.
+- With a `spread` of 0.5, one side gets quieter while the other gets louder, so the sound starts on the left and goes to the right and back. With a `depth` of 1, both together keep the same power.
+- The level is smoothed a little, over about 5 ms, so a `hz` far above 20 has less effect.
+- The [recipe](recipes.md#tremolo) shows how it works, and has a menu for the note length.
+
 ## `std_noise`
 
 <!-- search: standard library, colored noise, coloured noise, noise color, hiss -->

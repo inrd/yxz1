@@ -4032,6 +4032,220 @@ describe('lists', () => {
   })
 })
 
+describe('modulation', () => {
+  const second = 48000
+  const findPeak = (values: Float64Array) => values.reduce((peak, value) => Math.max(peak, Math.abs(value)), 0)
+  const findDifference = (a: Float64Array, b: Float64Array) => findPeak(a.map((value, i) => value - b[i]!))
+  const createImpulse = (length: number) => new Float32Array(length).fill(1, 0, 1)
+  const createTone = (hz: number, length: number) => Float32Array.from({ length }, (_, i) => Math.sin((2 * Math.PI * hz * i) / second))
+  /** Noise at full scale, and then silence. */
+  function createNoise(length: number, end = length): Float32Array<ArrayBuffer> {
+    let seed = 1
+    return Float32Array.from({ length }, (_, i) => (i < end ? (seed = (seed * 48271) % 2147483647) / 1073741823.5 - 1 : 0))
+  }
+  const noise = createNoise(12000)
+  const other = noise.toReversed()
+
+  /** Both sides of an effect of the lib, in a patch where "n" is the number of samples so far. */
+  function play(name: string, options: string, left: Float32Array<ArrayBuffer>, right = left, sampleRate = second): [Float64Array, Float64Array] {
+    const code = `const m = useLib('std_modulation'); const counter = createZbuf(); const n = counter.read(); counter.write(n + 1); const y = m.${name}([in[0], in[1]], { ${options} }); out[0] = y[0] + 0 * n; out[1] = y[1];`
+    const { patch, diagnostics } = compile(code, standardLibs)
+    expect(describeDiagnostics(code, diagnostics)).toEqual([])
+    const { bytes, ...rest } = patch!
+    const instance = new WasmPatch({ module: new WebAssembly.Module(bytes), ...rest }, sampleRate, left.length)
+    return instance.process([left, right]) as [Float64Array, Float64Array]
+  }
+
+  /** The factor for the level that an impulse response gives a frequency. */
+  function getGain(response: Float64Array, hz: number, sampleRate = second): number {
+    const w = (2 * Math.PI * hz) / sampleRate
+    const re = response.reduce((sum, value, i) => sum + value * Math.cos(w * i), 0)
+    const im = response.reduce((sum, value, i) => sum + value * Math.sin(w * i), 0)
+    return Math.hypot(re, im)
+  }
+
+  test.each([
+    ['phaser', 'hz: 0.3, phase: 0, spread: 0.25, low: 200, high: 2000, stages: 4, feedback: 0.4, mix: 0.5'],
+    ['flanger', 'hz: 0.2, phase: 0, spread: 0.25, low: 150, high: 2500, feedback: 0.4, mix: 0.5'],
+    ['chorus', 'hz: 0.5, phase: 0, spread: 0.5, time: msToSamples(7), depth: 0.3, mix: 0.5'],
+    ['tremolo', 'hz: 5, phase: 0, spread: 0, depth: 0.5'],
+  ])('%s works without any options', (name, all) => {
+    const code = `const { ${name} } = useLib('std_modulation'); const y = ${name}([in[0], in[1]]); out[0] = y[0]; out[1] = y[1];`
+    const { patch, diagnostics } = compile(code, standardLibs)
+    expect(describeDiagnostics(code, diagnostics)).toEqual([])
+    const { bytes, ...rest } = patch!
+    const instance = new WasmPatch({ module: new WebAssembly.Module(bytes), ...rest }, second, noise.length)
+    expect(instance.process([noise, other])).toEqual(play(name, all, noise, other))
+  })
+
+  // What the effects share. The options are for a clear movement.
+  describe.each([
+    ['phaser', 'low: 100, high: 5000'],
+    ['flanger', 'low: 100, high: 5000'],
+    ['chorus', 'depth: 0.9'],
+    ['tremolo', 'depth: 1'],
+  ])('the LFO of %s', (name, options) => {
+    test('can be replaced by a phase', () => {
+      const own = play(name, `${options}, hz: 4`, noise, other)
+      const phase = play(name, `${options}, hz: 0, phase: 4 * n / samplerate`, noise, other)
+      own.forEach((side, c) => expect(findDifference(side, phase[c]!)).toBeLessThan(1e-6))
+      expect(findDifference(own[0], play(name, `${options}, hz: 0`, noise, other)[0])).toBeGreaterThan(0.1)
+    })
+
+    test('is ahead on the right by the spread', () => {
+      const [left, right] = play(name, `${options}, hz: 4, spread: 0.3`, noise)
+      expect(left).toEqual(play(name, `${options}, hz: 4, spread: 0`, noise)[0])
+      expect(findDifference(right, play(name, `${options}, hz: 4, phase: 0.3`, noise)[0])).toBeLessThan(1e-9)
+      const [same, too] = play(name, `${options}, hz: 4, spread: 0`, noise)
+      expect(same).toEqual(too)
+    })
+
+    test('can jump without a click', () => {
+      const tone = createTone(100, 24000)
+      const [side] = play(name, `${options}, hz: 0, phase: n < 12000 ? 0 : 0.5`, tone)
+      // A click would stand out in the fourth difference, in which a slow tone almost disappears.
+      const rough = side.map((_, i) => (i < 9000 ? 0 : side[i]! - 4 * side[i - 1]! + 6 * side[i - 2]! - 4 * side[i - 3]! + side[i - 4]!))
+      expect(findPeak(rough)).toBeLessThan(0.001)
+      expect(findPeak(side)).toBeLessThan(1.5)
+    })
+
+    test('a misspelled option is an error', () => {
+      const code = `const m = useLib('std_modulation'); out[0] = m.${name}([in[0], in[1]], { spred: 0.5 })[0];`
+      expect(compile(code, standardLibs).patch).toBeNull()
+    })
+  })
+
+  test.each(['phaser', 'flanger', 'chorus'])('the mix of %s goes from the dry signal to the effect in a straight line', (name) => {
+    const [dry, part, wet] = [0, 0.25, 1].map((mix) => play(name, `mix: ${mix}`, noise, other))
+    expect(dry).toEqual([Float64Array.from(noise), Float64Array.from(other)])
+    part!.forEach((side, c) => expect(findDifference(side, side.map((_, i) => 0.75 * dry![c]![i]! + 0.25 * wet![c]![i]!))).toBeLessThan(1e-12))
+    expect(play(name, 'mix: 7', noise, other)).toEqual(wet!)
+  })
+
+  describe.each(['phaser', 'flanger'])('the feedback of %s', (name) => {
+    test('is limited', () => {
+      expect(play(name, 'feedback: 5', noise)).toEqual(play(name, 'feedback: 0.998', noise))
+      expect(play(name, 'feedback: -5', noise)).toEqual(play(name, 'feedback: -0.998', noise))
+    })
+
+    // The noise ends after a quarter of the samples.
+    test.each(['0.3', '1000 * noise()', '24000'])('nothing adds up, however much moves, at a hz of %s', (hz) => {
+      const input = createNoise(4 * second, second)
+      for (const range of ['low: 20, high: 1e9', 'low: noise() > 0 ? 20 : 1e9, high: noise() > 0 ? 20 : 1e9', 'low: 50, high: 24000, spread: noise()']) {
+        for (const feedback of ['1', '-1', 'noise() > 0 ? 1 : -1']) {
+          const [left, right] = play(name, `hz: ${hz}, ${range}, feedback: ${feedback}, mix: 1`, input)
+          for (const side of [left, right]) {
+            expect(findPeak(side)).toBeLessThan(8)
+            expect(findPeak(side.subarray(3 * second))).toBeLessThan(findPeak(side) / 2)
+          }
+        }
+      }
+    })
+  })
+
+  describe('phaser', () => {
+    test.each([44100, 48000, 96000, 192000])('takes frequencies out completely and makes none louder, at a sample rate of %d Hz', (sampleRate) => {
+      for (const feedback of [0, 0.4, -0.7, 0.9]) {
+        const still = `hz: 0, low: 1000, feedback: ${feedback}`
+        const [wet] = play('phaser', `${still}, mix: 1`, createImpulse(sampleRate), undefined, sampleRate)
+        const [half] = play('phaser', still, createImpulse(sampleRate), undefined, sampleRate)
+        for (const hz of [20, 300, 1000, 5000, 20000]) {
+          expect(getGain(wet, hz, sampleRate)).toBeCloseTo(1, 6)
+          expect(getGain(half, hz, sampleRate)).toBeLessThan(1.000001)
+        }
+        // Where the four allpasses together turn by half a period, or by one and a half.
+        for (const angle of [Math.PI / 8, (3 * Math.PI) / 8]) {
+          const hz = (sampleRate / Math.PI) * Math.atan(Math.tan((Math.PI * 1000) / sampleRate) * Math.tan(angle))
+          expect(getGain(half, hz, sampleRate)).toBeCloseTo(0, 6)
+        }
+        // In the middle, they turn by a whole period.
+        expect(getGain(half, 1000, sampleRate)).toBeCloseTo(1, 6)
+      }
+    })
+
+    test('sweeps from low to high', () => {
+      const at = (options: string) => play('phaser', `hz: 0, spread: 0, ${options}`, noise)
+      expect(findDifference(at('phase: 0.5, high: 3000')[0], at('low: 3000')[0])).toBeLessThan(1e-9)
+      // In the middle of the way, as many octaves from one as from the other.
+      expect(findDifference(at('phase: 0.25, low: 500, high: 2000')[0], at('low: 1000')[0])).toBeLessThan(1e-9)
+    })
+
+    test('has as many allpasses as stages, up to 16', () => {
+      const chain = (count: number) => run(`const { allpass } = useLib('std_filters'); out[0] = ${Array.from({ length: count }).reduce<string>((x) => `allpass(${x}, 700)`, 'in[0]')};`, noise)
+      for (const count of [1, 3, 6]) {
+        const [left] = play('phaser', `hz: 0, low: 700, stages: ${count}, feedback: 0, mix: 1`, noise)
+        expect(findDifference(left, chain(count))).toBeLessThan(1e-9)
+      }
+      expect(play('phaser', 'stages: 100', noise)).toEqual(play('phaser', 'stages: 16', noise))
+      expect(play('phaser', 'stages: -3', noise)).toEqual(play('phaser', 'stages: 1', noise))
+    })
+
+    test('the number of stages has to be constant', () => {
+      const code = "const m = useLib('std_modulation'); const p = createParam(1, 9, 4); out[0] = m.phaser([in[0], in[1]], { stages: p })[0];"
+      expect(compile(code, standardLibs).patch).toBeNull()
+    })
+  })
+
+  describe('flanger', () => {
+    test('takes out what lies between the multiples of a frequency, and leaves those as they are', () => {
+      for (const feedback of [0, 0.4, 0.9]) {
+        const [half] = play('flanger', `hz: 0, low: 480, feedback: ${feedback}`, createImpulse(second))
+        for (const hz of [480, 960, 4800]) expect(getGain(half, hz)).toBeCloseTo(1, 6)
+        for (const hz of [240, 720, 5040]) expect(getGain(half, hz)).toBeCloseTo(0, 6)
+      }
+    })
+
+    test('without a feedback, it is a delay of one period, limited to 20 Hz', () => {
+      const delayed = (options: string) => play('flanger', `hz: 0, feedback: 0, mix: 1, ${options}`, noise)[0]
+      expect(findDifference(delayed('low: 480').subarray(100), Float64Array.from(noise.subarray(0, -100)))).toBeLessThan(1e-6)
+      expect(findDifference(delayed('low: 1').subarray(2400), Float64Array.from(noise.subarray(0, -2400)))).toBeLessThan(1e-6)
+    })
+  })
+
+  describe('chorus', () => {
+    test('is a delay whose time swings by the depth', () => {
+      // On a ramp, the difference to the input is the time.
+      const ramp = Float32Array.from({ length: 2 * second }, (_, i) => i / 65536)
+      const [left, right] = play('chorus', 'hz: 1, time: 400, depth: 0.25, mix: 1', ramp)
+      const times = [left, right].map((side) => side.map((value, i) => (ramp[i]! - value) * 65536).subarray(second))
+      for (const time of times) {
+        expect(time.reduce((a, b) => Math.max(a, b))).toBeCloseTo(500, 0)
+        expect(time.reduce((a, b) => Math.min(a, b))).toBeCloseTo(300, 0)
+      }
+      // The two sides go in opposite directions.
+      expect(findPeak(times[0]!.map((time, i) => time + times[1]![i]! - 800))).toBeLessThan(0.01)
+    })
+
+    test('a depth of 0 is a plain delay, and the options are limited', () => {
+      const [left] = play('chorus', 'time: 300, depth: 0, mix: 1', noise)
+      expect(left.subarray(300)).toEqual(Float64Array.from(noise.subarray(0, -300)))
+      for (const [beyond, limit] of [['depth: 5', 'depth: 1'], ['depth: -5', 'depth: 0'], ['time: 1e9', 'time: msToSamples(50)'], ['time: -5', 'time: 2']]) {
+        expect(play('chorus', beyond!, noise)).toEqual(play('chorus', limit!, noise))
+      }
+    })
+  })
+
+  describe('tremolo', () => {
+    const ones = new Float32Array(second).fill(1)
+
+    test('goes from the full level down by the depth, and back', () => {
+      for (const depth of [0.3, 1]) {
+        const levels = [0, 0.5, 1].map((phase) => play('tremolo', `hz: 0, phase: ${phase}, depth: ${depth}`, ones)[0][second - 1]!)
+        for (const [i, level] of [1, 1 - depth, 1].entries()) expect(levels[i]).toBeCloseTo(level, 12)
+      }
+      expect(play('tremolo', 'depth: 0', noise, other)).toEqual([Float64Array.from(noise), Float64Array.from(other)])
+      expect(play('tremolo', 'depth: 5', noise)).toEqual(play('tremolo', 'depth: 1', noise))
+    })
+
+    test('with a spread of 0.5, it starts on the left and goes to the right with the same power', () => {
+      const [left, right] = play('tremolo', 'hz: 1, spread: 0.5, depth: 1', ones)
+      expect([left[0], right[0]]).toEqual([1, expect.closeTo(0, 12)])
+      expect(left[24000 + 100]).toBeLessThan(0.01)
+      left.forEach((level, i) => expect(level ** 2 + right[i]! ** 2).toBeCloseTo(1, 3))
+    })
+  })
+})
+
 describe('noise', () => {
   const count = 2 ** 20
   const cases = [44100, 48000, 96000].flatMap((sampleRate) => [

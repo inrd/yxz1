@@ -466,6 +466,8 @@ out[0] = in[0] * smooth(1 - depth * swing, msToSamples(5));
 
 Anything else can swing in the same way, such as the cutoff of a filter or the balance between left and right. Take `phase` as it is, and use `swing` for that.
 
+[`tremolo`](libs.md#tremolo) in `std_modulation` does this in one line, also in stereo.
+
 ### Saturation
 
 <!-- search: distortion, overdrive, drive, soft clip, waveshaper, tube, tape, oversampling, aliasing -->
@@ -653,6 +655,8 @@ out[0] = (in[0] + voice.read(msToSamples(ms))) * 0.5;
 ```
 
 A slow [sine](#sine) changes the time of the delay, which also [changes the pitch](language.md#changing-times). `rate` is how often it swings per second, and `depth` how far, in milliseconds to either side of 15.
+
+For stereo, there is [`chorus`](libs.md#chorus) in `std_modulation`, next to a [`flanger`](libs.md#flanger) and a [`phaser`](libs.md#phaser).
 
 ### Reverb
 

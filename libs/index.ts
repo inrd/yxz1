@@ -5,6 +5,7 @@ import dynamics from './std_dynamics.yxz1?raw'
 import env from './std_env.yxz1?raw'
 import filters from './std_filters.yxz1?raw'
 import lists from './std_lists.yxz1?raw'
+import modulation from './std_modulation.yxz1?raw'
 import noise from './std_noise.yxz1?raw'
 import osc from './std_osc.yxz1?raw'
 import physical from './std_physical.yxz1?raw'
@@ -27,6 +28,7 @@ export const standardLibs: Libs = new Map([
   ['std_env', env],
   ['std_filters', filters],
   ['std_lists', lists],
+  ['std_modulation', modulation],
   ['std_noise', noise],
   ['std_osc', osc],
   ['std_physical', physical],
