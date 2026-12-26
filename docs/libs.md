@@ -237,6 +237,7 @@ out[1] = result[1];
 - `makeup` is a gain in dB for the compressed signal, up to 100, and `mix` goes from the signal as it is at 0 to the compressed one at 1. If they are left out, they are 0 and 1. Both work as in [`compress`](#compress).
 - It listens to its own result, not to what comes in, like the compressors in old mixing consoles. With a `key`, it listens to that, turned down by the same gain as the signal.
 - A wave is only at its peak for a part of the time, so a tone is turned down a little less than a steady level: at full scale with a `ratio` of 4, by 14 dB instead of 15. With an `attack` of 30 ms and a `release` of 100 ms, it is less than 12.
+- Low tones distort a little, because the gain moves within their waves: at -6 dB, 50 Hz gets 0.4% with the defaults. With the shortest `attack` and `release` and a `ratio` of 4, it is 3%, which gives a bass some grit.
 - It has no saturation and does not delay the signal. What stays below the knee comes out exactly as it went in, once the gain is back.
 
 ### `limit`
