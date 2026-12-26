@@ -426,6 +426,12 @@ const effects: Array<{ name: string; latency: number; call: (settings: Settings)
     call: ({ gain, ceiling, releaseMs }) =>
       `const gain = dbToGain(${gain}); const y = dynamics.limit([in[0] * gain, in[1] * gain], { ceiling: ${ceiling}, release: msToSamples(${releaseMs}) });`,
   },
+  {
+    name: 'Noise Gate',
+    latency: 0,
+    call: ({ threshold, hysteresis, attackMs, holdMs, releaseMs, range }) =>
+      `const y = dynamics.noiseGate([in[0], in[1]], { threshold: ${threshold}, hysteresis: ${hysteresis}, attack: msToSamples(${attackMs}), hold: msToSamples(${holdMs}), release: msToSamples(${releaseMs}), range: ${range} });`,
+  },
 ]
 
 const readEffect = (name: string) => standardMachines.get(name)!.code
@@ -582,6 +588,17 @@ describe('the limiter', () => {
     expect([...output.subarray(latency)]).toEqual([...input.subarray(0, input.length - latency)])
     expect(getPeak(output.subarray(0, latency))).toBe(0)
   })
+})
+
+test('the noise gate leaves loud sounds as they are, and turns down the noise between them by its range', () => {
+  // A tone in the first half, and noise all the time.
+  const [tone, noise] = [createTone(100, 0.3), createSignal(375, (i) => 0.003 * Math.sin(i * i * 1.7))]
+  const input = noise.map((x, i) => x + (i < 24000 ? tone[i]! : 0))
+  for (const range of [20, 60]) {
+    const [output] = playEffect(readEffect('Noise Gate'), [input, input], { range, releaseMs: 10 })
+    expect(getLargestDifference(output.subarray(12000, 24000), Float64Array.from(input.subarray(12000, 24000)))).toBeLessThan(1e-9)
+    expect(getLevel(output.subarray(43200)) - getLevel(Float64Array.from(input.subarray(43200)))).toBeCloseTo(-range, 1)
+  }
 })
 
 /** How loud a note is within the samples, in dB. */

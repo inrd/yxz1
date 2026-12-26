@@ -346,6 +346,7 @@ out[1] = result[1];
 - With a `key`, the signal is only heard while something else plays, such as a chord in the rhythm of a drum.
 - It does not delay the signal, so it only begins to open once a sound has reached the `threshold`. A gate that is fully open leaves the signal exactly as it is.
 - It is an effect, and not one of the [gates](language.md#triggers) that an envelope such as [`adsr`](#adsr) takes. Those are conditions, which say how long a note lasts.
+- With knobs for all of this, there is the machine [`Noise Gate`](app.md#machines-for-dynamics).
 
 ### `transients`
 
