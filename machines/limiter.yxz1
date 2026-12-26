@@ -1,0 +1,18 @@
+// Makes a sound louder without letting a single sample go beyond the ceiling.
+// In a patch: const limiter = useMachine('Limiter'); const y = limiter([left, right]); out[0] = y[0]; out[1] = y[1];
+const { limit } = useLib('std_dynamics');
+
+// In dB, before the limiter. The more, the denser it gets.
+const gain = createParam(0, 36, 12);
+// The highest level of the result, in dB.
+const ceiling = createParam(-24, 0, -15);
+const releaseMs = createParam(10, 1000, 100, { mid: 100 });
+
+// So that a knob does not crackle, and a ceiling that drops does not cut into the peaks that are already on their way.
+fn follow(value) => smooth(value, msToSamples(20));
+
+// Nothing may come after the limiter, or the ceiling would not hold.
+const factor = dbToGain(follow(gain));
+const result = limit([in[0] * factor, in[1] * factor], { ceiling: follow(ceiling), release: msToSamples(releaseMs) });
+out[0] = result[0];
+out[1] = result[1];

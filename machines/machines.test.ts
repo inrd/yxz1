@@ -420,6 +420,12 @@ const effects: Array<{ name: string; latency: number; call: (settings: Settings)
       return `const { hpf1 } = useLib('std_filters'); const y = dynamics.compress([in[0], in[1]], { threshold: ${threshold}, ratio: ${ratio}, knee: ${knee}, attack: msToSamples(${attackMs}), release: msToSamples(${releaseMs}), makeup: ${makeup}, mix: ${mix}, ${lowCutKey(settings)} });`
     },
   },
+  {
+    name: 'Limiter',
+    latency: 240,
+    call: ({ gain, ceiling, releaseMs }) =>
+      `const gain = dbToGain(${gain}); const y = dynamics.limit([in[0] * gain, in[1] * gain], { ceiling: ${ceiling}, release: msToSamples(${releaseMs}) });`,
+  },
 ]
 
 const readEffect = (name: string) => standardMachines.get(name)!.code
@@ -543,6 +549,39 @@ test('the low cut of the compressor keeps the bass from turning the rest down, b
   }
   const [off, on] = [measure(0), measure(500)]
   for (const band of [0, 1]) expect(on[band]! - off[band]!).toBeGreaterThan(8)
+})
+
+describe('the limiter', () => {
+  const source = readEffect('Limiter')
+
+  test('never goes beyond the ceiling, whatever its knobs do', () => {
+    const input = createHits(1)
+    input[7000] = 1000
+    for (const ceiling of [-24, -9.7, 0]) {
+      for (const settings of [{ gain: 36, releaseMs: 10 }, { gain: 36, releaseMs: 1000 }, { gain: 0, releaseMs: 10 }]) {
+        const highest = toGain(ceiling) * (1 + 1e-12)
+        const changes = [[10240, { gain: 36 - settings.gain }], [20480, { releaseMs: 50 }], [30720, { ceiling: ceiling - 0.01 }]] as const
+        for (const output of playEffect(source, [input, input.toReversed()], { ...settings, ceiling: Math.max(ceiling, -23.99) }, { changes })) {
+          expect(getPeak(output)).toBeLessThanOrEqual(Math.max(highest, toGain(-23.99) * (1 + 1e-12)))
+          expect(getPeak(output)).toBeGreaterThan(highest * 0.9)
+        }
+      }
+    }
+  })
+
+  test('gets to a lower ceiling within 50 ms', () => {
+    const input = createHits(1)
+    const [output] = playEffect(source, [input, input], { gain: 24, ceiling: 0 }, { changes: [[12800, { ceiling: -20 }]] })
+    expect(getPeak(output.subarray(12800 + 2400))).toBeLessThan(toGain(-19.9))
+  })
+
+  test.each([44100, 48000, 96000])('only delays what stays below the ceiling, by 5 ms, at %d Hz', (sampleRate) => {
+    const input = createHits(0.1)
+    const [output] = playEffect(source, [input, input], { gain: 0, ceiling: 0 }, { sampleRate })
+    const latency = Math.floor(sampleRate * 0.005)
+    expect([...output.subarray(latency)]).toEqual([...input.subarray(0, input.length - latency)])
+    expect(getPeak(output.subarray(0, latency))).toBe(0)
+  })
 })
 
 /** How loud a note is within the samples, in dB. */

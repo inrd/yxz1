@@ -3,6 +3,7 @@ import beat from './beat.yxz1?raw'
 import complex from './complex.yxz1?raw'
 import compressor from './compressor.yxz1?raw'
 import fm from './fm.yxz1?raw'
+import limiter from './limiter.yxz1?raw'
 import pad from './pad.yxz1?raw'
 
 /**
@@ -31,6 +32,7 @@ export const standardMachines: ReadonlyMap<string, StandardMachine> = new Map([
   ['Complex', { code: complex }],
   ['Compressor', { code: compressor }],
   ['FM', { code: fm }],
+  ['Limiter', { code: limiter }],
   ['Pad', { code: pad, seed: 32 }],
 ])
 

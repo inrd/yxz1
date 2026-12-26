@@ -233,7 +233,7 @@ Below your own machines stand the standard ones:
 - `Arpeggio`, `Beat` and `Pad` are those of the [test source](#test-source) with all of their params. They play by themselves, and start with values that were picked for them.
 - `FM` is an instrument for bells, electric pianos and basses, with the sound of [`fm`](libs.md#fm) and an envelope. It plays a note when its button `play` is pressed, or when a patch does that, as in `fm({ note: 57, play: stepTrig(beats) })`.
 - `Complex` is an oscillator that sounds all the time, for drones and for tones that a patch shapes. A second oscillator moves the pitch, the level and the timbre of a sine, which is then [folded](libs.md#wavefold).
-- `Compressor` is an effect that changes the [dynamics](#machines-for-dynamics) of a sound.
+- `Compressor` and `Limiter` are effects that change the [dynamics](#machines-for-dynamics) of a sound.
 
 They can be opened like the others, but they are read-only. Their params can be changed, but that is not saved, and Reset brings back the values that they started with. To keep a change, choose Duplicate in the menu, which makes a machine of your own with the same code and the current values.
 
@@ -248,9 +248,9 @@ A machine of your own cannot get the name of a standard one. If you had one with
 
 ### Machines for dynamics
 
-<!-- search: effect, dynamics, level, loudness, stereo, mono, sidechain, compressor, compression, threshold, ratio, knee, attack, release, makeup, parallel, punch -->
+<!-- search: effect, dynamics, level, loudness, stereo, mono, sidechain, compressor, compression, threshold, ratio, knee, attack, release, makeup, parallel, punch, limiter, ceiling, brickwall, maximizer, loudness, lookahead, latency -->
 
-This [standard machine](#machines) changes how loud a sound is from moment to moment. It is made of a function of [`std_dynamics`](libs.md#std_dynamics), whose entry explains the settings, and has knobs for them:
+These [standard machines](#machines) change how loud a sound is from moment to moment. Each is made of a function of [`std_dynamics`](libs.md#std_dynamics), whose entry explains the settings, and has knobs for them:
 
 ```c
 // Compresses the input.
@@ -261,14 +261,15 @@ out[1] = y[1];
 ```
 
 - `Compressor` turns down what is louder than its `threshold`, for a single sound such as drums, a bass or a voice, with [`compress`](libs.md#compress). It does not delay the sound.
+- `Limiter` makes a sound louder by its `gain`, but never lets a sample go beyond its `ceiling`, with [`limit`](libs.md#limit). Nothing in it comes after that, so the `ceiling` holds whatever the knobs do. For the end of a patch, set it to about -1. The result is 5 ms late, which is `floor(msToSamples(5))` samples.
 
-It has two inputs and two outputs, and both sides share one gain, so a stereo image does not move. For a sound with a single channel, use it for both and take one of the results, as in `comp([x, x])[0]`.
+All of them have two inputs and two outputs, and both sides share one gain, so a stereo image does not move. For a sound with a single channel, use it for both and take one of the results, as in `comp([x, x])[0]`.
 
-- Levels are in dB and times in ms.
-- The defaults fit the level that the [test source](#test-source) starts with. Where a sound is louder, raise the `threshold`, or it is turned down a lot.
+- Levels are in dB and times in ms. A knob with the same name does the same in each of them.
+- The defaults fit the level that the [test source](#test-source) starts with. Where a sound is louder, raise the `threshold`, or in the `Limiter` lower the `gain`.
 - `makeup` is a gain for the compressed sound, and `mix` goes from the sound without any compression at 0 to the compressed one at 1.
 - `lowCut` keeps what is below this frequency in Hz from turning the rest down, such as the kick of a beat. It is still heard. With 0 it is off.
-- It cannot listen to another sound, as for ducking. For that, give the function a [`key`](libs.md#std_dynamics).
+- None of them can listen to another sound, as for ducking. For that, give the function a [`key`](libs.md#std_dynamics).
 
 ### Libs
 

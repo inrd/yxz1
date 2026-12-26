@@ -315,6 +315,7 @@ out[1] = result[1];
 - `release` is the time in which the gain comes back after a peak. If it is left out, it is 100 ms. A shorter one is louder, but distorts low tones more.
 - A signal that stays within the ceiling comes out exactly as it went in, only later.
 - In a patch that plays too loud by mistake, the app [protects the output](app.md#loud-output) by itself. That clips or mutes, so it does not replace a limiter.
+- With knobs, also for the gain before it, there is the machine [`Limiter`](app.md#machines-for-dynamics).
 
 ### `noiseGate`
 
