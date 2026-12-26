@@ -1,6 +1,7 @@
 import arpeggio from './arpeggio.yxz1?raw'
 import beat from './beat.yxz1?raw'
 import complex from './complex.yxz1?raw'
+import compressor from './compressor.yxz1?raw'
 import fm from './fm.yxz1?raw'
 import pad from './pad.yxz1?raw'
 
@@ -21,12 +22,14 @@ export interface StandardMachine {
 
 /**
  * The machines that every patch can use, by name: the same patches, with all of their params, and those that are
- * made for a patch, an oscillator and an instrument. With the defaults in their code, the first ones would sound plain.
+ * made for a patch, an oscillator, an instrument and effects. With the defaults in their code, the first ones would
+ * sound plain.
  */
 export const standardMachines: ReadonlyMap<string, StandardMachine> = new Map([
   ['Arpeggio', { code: arpeggio, seed: 4 }],
   ['Beat', { code: beat, seed: 16 }],
   ['Complex', { code: complex }],
+  ['Compressor', { code: compressor }],
   ['FM', { code: fm }],
   ['Pad', { code: pad, seed: 32 }],
 ])

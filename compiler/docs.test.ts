@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test'
 import { join } from 'node:path'
 import { standardLibs } from '../libs'
+import { standardMachines } from '../machines'
 import { getDeclarations } from './checker/declarations'
 import { isExported } from './checker/libs'
 import { compile, diagnoseLib } from './compile'
@@ -34,17 +35,18 @@ async function findExamples(): Promise<Example[]> {
 }
 
 const examples = await findExamples()
+const standardMachineCode = new Map(Array.from(standardMachines, ([name, { code }]) => [name, code]))
 
 test('the docs have examples', () => {
   expect(examples.length).toBeGreaterThan(0)
 })
 
 test.each(examples)('the example in $page at line $line compiles', ({ page, code, kind, name }) => {
-  // It can use the standard libs, and the libs and machines of its page.
+  // It can use the standard libs and machines, and the libs and machines of its page.
   const findOthers = (kind: Example['kind']) => examples.filter((other) => other.page === page && other.kind === kind).map(({ name, code }) => [name, code] as const)
   const libs = new Map([...standardLibs, ...findOthers('lib')])
   if (kind === 'lib') return expect(describeDiagnostics(code, diagnoseLib(code, { name, libs, standardLibs }))).toEqual([])
-  const { patch, diagnostics } = compile(code, libs, { standardLibs, machines: new Map(findOthers('machine')) })
+  const { patch, diagnostics } = compile(code, libs, { standardLibs, standardMachines: standardMachineCode, machines: new Map([...standardMachineCode, ...findOthers('machine')]) })
   expect(describeDiagnostics(code, diagnostics)).toEqual([])
   expect(WebAssembly.validate(patch!.bytes)).toBe(true)
 })

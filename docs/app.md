@@ -233,6 +233,7 @@ Below your own machines stand the standard ones:
 - `Arpeggio`, `Beat` and `Pad` are those of the [test source](#test-source) with all of their params. They play by themselves, and start with values that were picked for them.
 - `FM` is an instrument for bells, electric pianos and basses, with the sound of [`fm`](libs.md#fm) and an envelope. It plays a note when its button `play` is pressed, or when a patch does that, as in `fm({ note: 57, play: stepTrig(beats) })`.
 - `Complex` is an oscillator that sounds all the time, for drones and for tones that a patch shapes. A second oscillator moves the pitch, the level and the timbre of a sine, which is then [folded](libs.md#wavefold).
+- `Compressor` is an effect that changes the [dynamics](#machines-for-dynamics) of a sound.
 
 They can be opened like the others, but they are read-only. Their params can be changed, but that is not saved, and Reset brings back the values that they started with. To keep a change, choose Duplicate in the menu, which makes a machine of your own with the same code and the current values.
 
@@ -244,6 +245,30 @@ They can be opened like the others, but they are read-only. Their params can be 
 - It stays within full scale as long as `level` is not above its default. With a high `bias`, the peaks get to more than twice the `level`.
 
 A machine of your own cannot get the name of a standard one. If you had one with exactly this name before, your patches still use yours. The standard ones themselves only use standard libs and machines.
+
+### Machines for dynamics
+
+<!-- search: effect, dynamics, level, loudness, stereo, mono, sidechain, compressor, compression, threshold, ratio, knee, attack, release, makeup, parallel, punch -->
+
+This [standard machine](#machines) changes how loud a sound is from moment to moment. It is made of a function of [`std_dynamics`](libs.md#std_dynamics), whose entry explains the settings, and has knobs for them:
+
+```c
+// Compresses the input.
+const comp = useMachine('Compressor');
+const y = comp([in[0], in[1]]);
+out[0] = y[0];
+out[1] = y[1];
+```
+
+- `Compressor` turns down what is louder than its `threshold`, for a single sound such as drums, a bass or a voice, with [`compress`](libs.md#compress). It does not delay the sound.
+
+It has two inputs and two outputs, and both sides share one gain, so a stereo image does not move. For a sound with a single channel, use it for both and take one of the results, as in `comp([x, x])[0]`.
+
+- Levels are in dB and times in ms.
+- The defaults fit the level that the [test source](#test-source) starts with. Where a sound is louder, raise the `threshold`, or it is turned down a lot.
+- `makeup` is a gain for the compressed sound, and `mix` goes from the sound without any compression at 0 to the compressed one at 1.
+- `lowCut` keeps what is below this frequency in Hz from turning the rest down, such as the kick of a beat. It is still heard. With 0 it is off.
+- It cannot listen to another sound, as for ducking. For that, give the function a [`key`](libs.md#std_dynamics).
 
 ### Libs
 

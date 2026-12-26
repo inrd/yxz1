@@ -4,7 +4,7 @@ import { describeDiagnostics } from '../compiler/test-utils'
 import { WasmPatch, type ParamValues } from '../engine/patch'
 import { Transport, type TransportSettings } from '../engine/transport'
 import { standardLibs } from '../libs'
-import type { ParamInfo } from '../runtime/abi'
+import type { ParamInfo, RangeParam } from '../runtime/abi'
 import { machines, standardMachines } from '.'
 import { pickParams } from './pick-params'
 
@@ -405,6 +405,144 @@ describe('the complex oscillator', () => {
     const sum = (isHarmonic: boolean) => Array.from({ length: 3999 }, (_, i) => i + 1).reduce((total, bin) => ((bin % 353 === 0) === isHarmonic ? total + power(bin) : total), 0)
     expect(10 * Math.log10(sum(false) / sum(true))).toBeLessThan(-60)
   })
+})
+
+/** The knobs and menus of a machine, by name. */
+type Settings = Record<string, string | number>
+
+/** The machines that change the sound of a patch, each with a call of the function that it is made of. */
+const effects: Array<{ name: string; latency: number; call: (settings: Settings) => string }> = [
+  {
+    name: 'Compressor',
+    latency: 0,
+    call: (settings) => {
+      const { threshold, ratio, knee, attackMs, releaseMs, makeup, mix } = settings
+      return `const { hpf1 } = useLib('std_filters'); const y = dynamics.compress([in[0], in[1]], { threshold: ${threshold}, ratio: ${ratio}, knee: ${knee}, attack: msToSamples(${attackMs}), release: msToSamples(${releaseMs}), makeup: ${makeup}, mix: ${mix}, ${lowCutKey(settings)} });`
+    },
+  },
+]
+
+const readEffect = (name: string) => standardMachines.get(name)!.code
+const dynamicsLib = "const dynamics = useLib('std_dynamics');"
+const lowCutKey = ({ lowCut }: Settings) => `key: [hpf1(in[0], ${lowCut}), hpf1(in[1], ${lowCut})]`
+
+/** What a stereo effect makes of two inputs. The changes are settings from a sample on, which has to be the start of a block. */
+function playEffect(source: string, inputs: readonly Float32Array[], settings: Settings = {}, { sampleRate = 48000, changes = [] }: { sampleRate?: number; changes?: ReadonlyArray<readonly [from: number, settings: Settings]> } = {}) {
+  const { patch, diagnostics } = compile(source, standardLibs)
+  expect(describeDiagnostics(source, diagnostics)).toEqual([])
+  const { bytes, params, ...rest } = patch!
+  const instance = new WasmPatch({ module: new WebAssembly.Module(bytes), ...rest }, sampleRate, blockSize, applySettings(params, settings))
+  const outputs = [0, 1].map(() => new Float64Array(inputs[0]!.length))
+  for (let i = 0; i < inputs[0]!.length; i += blockSize) {
+    for (const [from, change] of changes) {
+      if (from === i) for (const [id, value] of applySettings(params, { ...settings, ...change })) instance.setParam(id, value)
+    }
+    const results = instance.process(inputs.map((input) => input.subarray(i, i + blockSize)))
+    outputs.forEach((output, channel) => output.set(results[channel]!, i))
+  }
+  return outputs as [Float64Array, Float64Array]
+}
+
+const toGain = (db: number) => 10 ** (db / 20)
+/** Whole blocks of a signal. */
+const createSignal = (blocks: number, getSample: (i: number) => number) => Float32Array.from({ length: blocks * blockSize }, (_, i) => getSample(i))
+const createTone = (hz: number, gain: number, blocks = 375) => createSignal(blocks, (i) => gain * Math.sin((2 * Math.PI * hz * i) / 48000))
+/** Hits of noise that fade out, four in a second. */
+const createHits = (gain: number, blocks = 375) => createSignal(blocks, (i) => gain * Math.exp(-(i % 12000) / 2000) * Math.sin(i * i * 1.7))
+const getLargestDifference = (a: Float64Array, b: Float64Array) => a.reduce((largest, sample, i) => Math.max(largest, Math.abs(sample - b[i]!)), 0)
+
+describe.each(effects)('the machine $name', ({ name, latency, call }) => {
+  const source = readEffect(name)
+  const { params, channels } = compile(source, standardLibs).patch!
+  // They only have knobs and menus.
+  const knobs = params.filter((param) => !param.isButton && !param.points && !param.items && !param.choices) as RangeParam[]
+  const menus = params.flatMap((param) => (param.choices ? [{ name: param.name, choices: param.choices, default: param.default }] : []))
+  const defaults: Settings = Object.fromEntries([...knobs.map((knob) => [knob.name, knob.default]), ...menus.map((menu) => [menu.name, menu.choices[menu.default]!])])
+  /** The two ends of each knob, and all choices of each menu. */
+  const extremes = [...knobs.map(({ name, min, max }) => ({ name, values: [min, max] })), ...menus.map(({ name, choices }) => ({ name, values: choices }))]
+  const inputs = [createHits(0.3), createHits(0.2).reverse()]
+
+  test('has two inputs and two outputs', () => {
+    expect(channels).toEqual({ inputs: 2, outputs: 2 })
+  })
+
+  test('is its function with the same settings', () => {
+    // Every knob somewhere between the default and an end of its range, and every menu at its first choice.
+    const others = Object.fromEntries([...knobs.map((knob) => [knob.name, (knob.default + knob.max) / 2]), ...menus.map((menu) => [menu.name, menu.choices[0]!])])
+    for (const settings of [defaults, others]) {
+      const expected = playEffect(`${dynamicsLib} ${call(settings)} out[0] = y[0]; out[1] = y[1];`, inputs)
+      playEffect(source, inputs, settings).forEach((output, channel) => expect(getLargestDifference(output, expected[channel]!)).toBeLessThan(1e-12))
+    }
+  })
+
+  test('leaves silence silent, whatever its knobs say', () => {
+    const silence = createSignal(20, () => 0)
+    for (const pick of [0, 1]) {
+      const settings = Object.fromEntries(extremes.map(({ name, values }) => [name, values.at(-pick)!]))
+      for (const output of playEffect(source, [silence, silence], settings)) expect(getPeak(output)).toBe(0)
+    }
+  })
+
+  test('treats both channels alike, and gives them the same gain', () => {
+    const [left, right] = playEffect(source, inputs)
+    expect(playEffect(source, inputs.toReversed())).toEqual([right, left])
+    // A quiet copy on one side stays as much quieter as it was. A saturation bends it less, so it is off.
+    const loud = createHits(0.3)
+    const [a, b] = playEffect(source, [loud, loud.map((x) => x / 8)], 'drive' in defaults ? { drive: 0 } : {})
+    expect(getLargestDifference(a.map((x) => x / 8), b)).toBeLessThan(1e-9)
+  })
+
+  test('does something to the beat of the test source with its defaults', () => {
+    const { params, play } = prepare(machines.beat)
+    const beat = Float32Array.from(play(pickParams(params, standardMachines.get('Beat')!.seed!), 4), (x) => x * toGain(-18))
+    const [output] = playEffect(source, [beat, beat])
+    const changes = Array.from({ length: 390 }, (_, i) => {
+      const [before, after] = [beat.subarray(i * 480, (i + 1) * 480), output.subarray(i * 480 + latency, (i + 1) * 480 + latency)]
+      return getPeak(Float64Array.from(before)) < 1e-3 ? [] : [getLevel(after) - getLevel(Float64Array.from(before))]
+    }).flat().sort((a, b) => a - b)
+    expect(changes.at(-20)! - changes[20]!).toBeGreaterThan(2)
+    expect(getPeak(output)).toBeLessThan(toGain(-9))
+  })
+
+  test('stays finite at the ends of its knobs, with extreme levels', () => {
+    const input = createHits(1, 40)
+    input.fill(0, 1000, 1100)
+    input[2000] = 1e6
+    input[3000] = 1e-45
+    const all = [0, 1].map((pick) => Object.fromEntries(extremes.map(({ name, values }) => [name, values.at(-pick)!])))
+    const single = extremes.flatMap(({ name, values }) => values.map((value) => ({ [name]: value })))
+    for (const settings of [...all, ...single]) {
+      for (const output of playEffect(source, [input, input.toReversed()], settings)) expect(output.every(Number.isFinite), JSON.stringify(settings)).toBe(true)
+    }
+  })
+
+  test('does not click when a knob or a menu jumps', () => {
+    // A low tone, which has no large steps itself. It is at a peak where the knob jumps.
+    const tone = createTone(63.125, 0.1, 300)
+    // So quiet that a gate is closed.
+    const quietTone = tone.map((x) => x / 10)
+    const getStep = (samples: Float64Array) => samples.reduce((step, sample, i) => (i ? Math.max(step, Math.abs(sample - samples[i - 1]!)) : 0), 0)
+    for (const { name, values } of extremes) {
+      const [from, to] = [values[0]!, values.at(-1)!]
+      for (const [first, second, input] of [[from, to, tone], [to, from, tone], [from, to, quietTone], [to, from, quietTone]] as const) {
+        const [samples] = playEffect(source, [input, input], { [name]: first }, { changes: [[150 * blockSize, { [name]: second }]] })
+        const around = samples.subarray(149 * blockSize, 170 * blockSize)
+        const [before, after] = [samples.subarray(100 * blockSize, 149 * blockSize), samples.subarray(200 * blockSize)]
+        expect(getStep(around), `${name} from ${first} to ${second}`).toBeLessThan(1.5 * Math.max(getStep(before), getStep(after)) + 0.06 * Math.max(getPeak(before), getPeak(after)))
+      }
+    }
+  })
+})
+
+test('the low cut of the compressor keeps the bass from turning the rest down, but not from being heard', () => {
+  const [bass, high] = [createTone(40, 0.5), createTone(3000, 0.01)]
+  const input = bass.map((x, i) => x + high[i]!)
+  const measure = (lowCut: number) => {
+    const [output] = playEffect(readEffect('Compressor'), [input, input], { lowCut, makeup: 0 })
+    return [40, 3000].map((hz) => getNoteLevel(output.subarray(24000), 69 + 12 * Math.log2(hz / 440)))
+  }
+  const [off, on] = [measure(0), measure(500)]
+  for (const band of [0, 1]) expect(on[band]! - off[band]!).toBeGreaterThan(8)
 })
 
 /** How loud a note is within the samples, in dB. */

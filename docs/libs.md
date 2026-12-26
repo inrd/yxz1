@@ -203,6 +203,7 @@ out[0] = drum + ducked[0];
 - It works in dB, so the attack and the release take the same time for a small reduction as for a large one. It does not delay the signal, and what stays below the knee comes out exactly as it went in.
 - To compress the lows, the mids and the highs by themselves, there is [`compressBands`](#compressbands).
 - For a whole mix, there is [`compressBus`](#compressbus).
+- With knobs for all of this, there is the machine [`Compressor`](app.md#machines-for-dynamics).
 
 ### `compressBands`
 

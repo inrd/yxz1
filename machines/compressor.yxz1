@@ -1,0 +1,38 @@
+// Turns down what is too loud, for a single sound: drums, a bass, a voice.
+// In a patch: const comp = useMachine('Compressor'); const y = comp([left, right]); out[0] = y[0]; out[1] = y[1];
+const { compress } = useLib('std_dynamics');
+const { hpf1 } = useLib('std_filters');
+
+// In dB. Everything above it is turned down.
+const threshold = createParam(-60, 0, -32);
+const ratio = createParam(1, 20, 4, { mid: 4 });
+// The width of the bend at the threshold, in dB.
+const knee = createParam(0, 24, 6);
+
+// A longer attack keeps more punch.
+const attackMs = createParam(0.1, 100, 10, { mid: 10 });
+const releaseMs = createParam(10, 1000, 100, { mid: 150 });
+
+// Keeps what is below this many Hz from turning the rest down. It is still heard, and 0 is off.
+const lowCut = createParam(0, 500, 0, { mid: 100 });
+
+// In dB, only for the compressed signal.
+const makeup = createParam(0, 24, 4);
+// From the input at 0 to the compressed signal at 1.
+const mix = createParam(0, 1, 1);
+
+// So that a knob does not crackle. The others only move the goal of the attack and the release.
+fn follow(value) => smooth(value, msToSamples(20));
+
+const result = compress([in[0], in[1]], {
+  threshold,
+  ratio,
+  knee,
+  attack: msToSamples(attackMs),
+  release: msToSamples(releaseMs),
+  makeup: follow(makeup),
+  mix: follow(mix),
+  key: [hpf1(in[0], lowCut), hpf1(in[1], lowCut)],
+});
+out[0] = result[0];
+out[1] = result[1];

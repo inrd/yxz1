@@ -15,9 +15,10 @@ describe.each(machines)('the standard machine $name', (machine) => {
   })
 
   test('can be used by a patch, with all of its params', () => {
-    const { patch, diagnostics } = compileCode(`const m = useMachine('${machine.name}'); out[0] = m();`, standardSources)
+    const { params, channels } = compileCode(machine.code).patch!
+    const inputs = Array(channels.inputs).fill('0').join(', ')
+    const { patch, diagnostics } = compileCode(`const m = useMachine('${machine.name}'); const y = m(${channels.inputs > 1 ? `[${inputs}]` : inputs}); out[0] = y${channels.outputs > 1 ? '[0]' : ''};`, standardSources)
     expect(diagnostics).toEqual([])
-    const { params } = compileCode(machine.code).patch!
     expect(patch!.params.map(({ name }) => name)).toEqual(params.map(({ name }) => `m.${name}`))
   })
 })
