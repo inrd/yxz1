@@ -1,0 +1,169 @@
+// An echo of analog delay chips: the longer the time, the darker and grainier the repeats, with a hiss that breathes.
+// In a patch: const echo = useMachine('Bucket Brigade'); const y = echo([left, right]); out[0] = y[0]; out[1] = y[1];
+const { svf, hpf1 } = useLib('std_filters');
+const { mixStereo } = useLib('std_utils');
+
+// The time from one repeat to the next. On, it is the note length, and off, it is the one in ms.
+const sync = createParam(0, 1, 1, { step: 1 });
+// From short to long.
+const noteLength = createParam({
+  choices: ['1/16', '1/8 triplet', '1/16 dotted', '1/8', '1/4 triplet', '1/8 dotted', '1/4', '1/2 triplet', '1/4 dotted', '1/2'],
+  default: '1/8',
+});
+const timeMs = createParam(1, 3000, 250, { mid: 300 });
+
+// How much of each repeat is left in the next one. Above 1, the echo goes on by itself, until it is turned down.
+const feedback = createParam(0, 1.2, 0.5);
+// In Hz. Each repeat loses a bit more of what is below. At 0, it is off. What is lost above follows from the time.
+const lowCut = createParam(0, 2000, 150, { mid: 300 });
+// The noise of the chips. It is only heard with a sound, and at 0 it is off.
+const hiss = createParam(0, 1, 0.5);
+// From the input at 0 to the repeats at 1.
+const mix = createParam(0, 1, 0.5);
+
+// So that a knob does not crackle. The time is smooth by itself.
+fn follow(value) => smooth(value, msToSamples(20));
+
+const lengthInBeats =
+  noteLength == '1/16' ? 1 / 4
+  : noteLength == '1/8 triplet' ? 1 / 3
+  : noteLength == '1/16 dotted' ? 3 / 8
+  : noteLength == '1/8' ? 1 / 2
+  : noteLength == '1/4 triplet' ? 2 / 3
+  : noteLength == '1/8 dotted' ? 3 / 4
+  : noteLength == '1/4' ? 1
+  : noteLength == '1/2 triplet' ? 4 / 3
+  : noteLength == '1/4 dotted' ? 3 / 2
+  : 2;
+
+const longest = floor(msToSamples(3000));
+
+// How many samples the chips hold, as two in a row with 4096 stages each do. Each sample takes two stages.
+const cells = 4096;
+
+// The clock moves everything in the chips on by one cell with each tick. This is how often it ticks per sample.
+// A new time changes that at once, but not how the sound went in, so what is in the chips comes out higher or lower
+// until it is through. It can be up to three octaves off, and a longer way takes several rounds.
+const time = clamp(sync ? beatsToSamples(lengthInBeats) : msToSamples(timeMs), 1, longest);
+const lastSpeedIn = createZbuf();
+let goal = cells / time;
+if (lastSpeedIn.read() > 0) goal = clamp(goal, lastSpeedIn.read() / 8, lastSpeedIn.read() * 8);
+const speed = exp(smooth(smooth(log(goal), msToSamples(30)), msToSamples(30)));
+
+// The filters before and after the chips. They let a bit through that is above half of the clock, which is mirrored.
+const cutoff = min(0.42 * speed, 0.45) * samplerate;
+
+// How many ticks a sound takes in the chips. The filters and the steps at the output are late too, which this makes
+// up for: a filter by 0.225 periods of its cutoff, and the steps by half a tick.
+const ticksInside = cells - 0.5 - 0.45 * speed * samplerate / cutoff;
+
+// All ticks so far, and the count for each sample in the past.
+const ticks = createZbuf();
+const count = ticks.read() + speed;
+ticks.write(count);
+const counts = createDelay(longest + 4);
+counts.write(count);
+
+// The speed of the clock at that time.
+fn speedAt(counts, age) => max(counts.read(floor(age)) - counts.read(floor(age) + 1), 0.0001);
+
+// How many samples ago the clock was at this tick. The last answer, moved on, is almost right, and steps along the
+// slope make up for the rest.
+fn findAge(counts, tick) {
+  const lastAge = createZbuf(2);
+  const sinceStart = createZbuf();
+  sinceStart.write(min(sinceStart.read() + 1, longest));
+  let age = sinceStart.read();
+  if (tick > 0) {
+    age = lastAge.read() + 1 - speed / speedAt(counts, lastAge.read());
+    for (let i = 0; i < 2; i++) {
+      age = clamp(age, 2, longest);
+      age += (counts.read(age) - tick) / speedAt(counts, age);
+    }
+  }
+  age = clamp(age, 2, longest);
+  lastAge.write(age);
+  return age;
+}
+
+// When the sound that now comes out went in, as a tick and in samples ago.
+const tickIn = count - ticksInside;
+const age = findAge(counts, tickIn);
+// At first, nothing has got through the chips yet.
+const isFilled = tickIn > 0;
+const speedIn = isFilled ? speedAt(counts, age) : speed;
+lastSpeedIn.write(speedIn);
+
+// A tick since the last sample, and for which part of the sample its value is there.
+const lastTick = createZbuf();
+const isTick = floor(tickIn) != lastTick.read();
+lastTick.write(floor(tickIn));
+const sinceTick = fract(tickIn);
+const share = min(sinceTick / speed, 1);
+
+// Close to one tick per sample and above, the steps are too short to matter, and the chips are read without them.
+const smoothness = clamp((speed - 0.7) / 0.3, 0, 1);
+
+// Reads between two samples, on a curve through four of them. A straight line would be duller and rougher.
+fn readBetween(line, samples) {
+  const place = clamp(samples, 2, line.length - 2);
+  const whole = floor(place);
+  const f = place - whole;
+  const outer = ((2 - f) * line.read(whole - 1) + (1 + f) * line.read(whole + 2)) / 3;
+  const near = line.read(place);
+  return near + f * (1 - f) / 2 * (near - outer);
+}
+
+// The chip leaves quiet sounds as they are and bends loud ones, a bit more on one side.
+fn press(x) => x / sqrt(1 + x * x / 2);
+const lean = 0.25;
+const steepness = pow(1 + lean * lean / 2, -1.5);
+fn bend(x) => (press(x + lean) - press(lean)) / steepness;
+
+// How much louder the compander makes quiet sounds in the chip, at most: 20 dB.
+const quietest = 0.1;
+
+// The mean level, by which the compander turns the sound down before the chip and up again after it.
+fn updateMean(state, x) {
+  state.write(lerp(x, state.read(), exp(-1 / msToSamples(5))));
+}
+
+const lowHz = follow(max(lowCut, 15));
+const amount = follow(feedback);
+const roughness = 0.03 * pow(follow(hiss), 2);
+
+fn playChip(x) {
+  const line = createDelay(longest + 4);
+  const back = createZbuf();
+  const inLevel = createZbuf();
+  const outLevel = createZbuf();
+  const held = createZbuf();
+
+  const thin = hpf1(x + amount * back.read(), lowHz);
+  const pressed = thin / max(inLevel.read(), quietest);
+  updateMean(inLevel, abs(pressed));
+  const clean = svf(pressed, cutoff, { resonance: 0.2929 }).low;
+  line.write(bend(clean));
+
+  let y = held.read();
+  if (isFilled && smoothness < 1 && isTick) {
+    const next = readBetween(line, age + sinceTick / speedIn);
+    held.write(next);
+    y = lerp(y, next, share);
+  }
+  if (isFilled && smoothness > 0) y = lerp(y, readBetween(line, age + 0.5 / speedIn), smoothness);
+
+  // Without a sound, the hiss is gone.
+  const level = outLevel.read();
+  const rough = y + roughness * noise() * min(level / quietest, 1);
+  const smoothOut = svf(rough, cutoff, { resonance: 0.2929 }).low;
+  // The amplifier after them ends at twice full scale, so that nothing in the loop can get beyond.
+  const result = clamp(smoothOut * max(level, quietest), -2, 2);
+  updateMean(outLevel, abs(smoothOut));
+  back.write(result);
+  return result;
+}
+
+const result = mixStereo([in[0], in[1]], [playChip(in[0]), playChip(in[1])], follow(mix));
+out[0] = result[0];
+out[1] = result[1];

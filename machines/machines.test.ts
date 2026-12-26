@@ -432,7 +432,7 @@ const toGain = (db: number) => 10 ** (db / 20)
 const createHits = (gain: number, blocks = 100) => Float32Array.from({ length: blocks * blockSize }, (_, i) => gain * Math.exp(-(i % 12000) / 2000) * Math.sin(i * i * 1.7))
 
 // The tests of the libs cover the functions that these are made of.
-test.each(['Bus Compressor', 'Compressor', 'Limiter', 'Multiband Compressor', 'Noise Gate', 'Ping-Pong Delay', 'Tape Delay', 'Transient Shaper'])(
+test.each(['Bucket Brigade', 'Bus Compressor', 'Compressor', 'Limiter', 'Multiband Compressor', 'Noise Gate', 'Ping-Pong Delay', 'Tape Delay', 'Transient Shaper'])(
   'the machine %s is a stereo effect that keeps silence silent and stays finite at the ends of its knobs',
   (name) => {
     const source = readEffect(name)
@@ -503,6 +503,57 @@ describe('the tape delay', () => {
     // A click has steep steps, which a low tone and its first overtones do not.
     const steps = output.subarray(1).map((y, i) => y - output[i]!)
     expect(getPeak(steps.subarray(1).map((step, i) => step - steps[i]!))).toBeLessThan(0.02)
+  })
+})
+
+describe('the bucket brigade', () => {
+  const source = readEffect('Bucket Brigade')
+  const createTone = (hz: number, gain: number, blocks: number) => Float32Array.from({ length: blocks * blockSize }, (_, i) => gain * Math.sin((2 * Math.PI * hz * i) / 48000))
+
+  test.each([20, 100, 400])('repeats in time with %d ms', (timeMs) => {
+    const time = timeMs * 48
+    const input = new Float32Array(500 * blockSize).fill(0.1, 0, 1)
+    const [output] = playEffect(source, [input, input], { mix: 1, sync: 0, timeMs, hiss: 0 })
+    for (const repeat of [1, 2, 3]) {
+      const part = output.subarray((repeat - 0.5) * time, (repeat + 0.5) * time)
+      // The clock does not tick in time with the samples.
+      expect(Math.abs(part.indexOf(getPeak(part)) - time / 2)).toBeLessThanOrEqual(5)
+    }
+  })
+
+  test('gets darker with longer times', () => {
+    const input = createTone(3000, 0.1, 500)
+    const levels = [50, 250, 600].map((timeMs) => getLevel(playEffect(source, [input, input], { mix: 1, sync: 0, timeMs, hiss: 0, feedback: 0 })[0].subarray(-12800)))
+    expect(levels[1]!).toBeLessThan(levels[0]! - 1)
+    expect(levels[2]!).toBeLessThan(levels[1]! - 10)
+  })
+
+  test('hisses with a sound, and not without', () => {
+    const input = new Float32Array(1000 * blockSize)
+    input.set(createTone(200, 0.3, 250))
+    const [clean, noisy] = [0, 1].map((hiss) => playEffect(source, [input, input], { mix: 1, sync: 0, timeMs: 50, hiss })[0]) as [Float64Array, Float64Array]
+    const difference = noisy.map((y, i) => y - clean[i]!)
+    expect(getLevel(difference.subarray(100 * blockSize, 200 * blockSize))).toBeGreaterThan(-60)
+    expect(getPeak(noisy.subarray(-100 * blockSize))).toBeLessThan(1e-6)
+  })
+
+  test('goes on by itself at the highest feedback without getting loud, and fades once it is turned down', () => {
+    // A hit, and then 8 s of silence.
+    const input = new Float32Array(3000 * blockSize)
+    input.set(createHits(1, 90))
+    const [output] = playEffect(source, [input, input], { mix: 1, sync: 0, timeMs: 50 }, (block) => ({ feedback: block < 2000 ? 1.2 : 0.6 }))
+    expect(getPeak(output)).toBeLessThan(1.5)
+    expect(getLevel(output.subarray(1900 * blockSize, 2000 * blockSize))).toBeGreaterThan(-30)
+    expect(getPeak(output.subarray(2900 * blockSize))).toBeLessThan(1e-4)
+  })
+
+  test('does not click or get louder when the time jumps', () => {
+    const input = createTone(200, 0.3, 1500)
+    const [output] = playEffect(source, [input, input], { mix: 1, sync: 0, hiss: 0 }, (block) => ({ timeMs: block % 200 < 100 ? 250 : 60 }))
+    expect(getPeak(output)).toBeLessThan(0.8)
+    // A click has steep steps, which a low tone does not have, also when it comes out higher.
+    const steps = output.subarray(1).map((y, i) => y - output[i]!)
+    expect(getPeak(steps.subarray(1).map((step, i) => step - steps[i]!))).toBeLessThan(0.05)
   })
 })
 
