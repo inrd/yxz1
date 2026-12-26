@@ -448,6 +448,12 @@ const effects: Array<{ name: string; latency: number; call: (settings: Settings)
         const y = [left, right];`
     },
   },
+  {
+    name: 'Transient Shaper',
+    latency: 0,
+    call: ({ attack, sustain, output }) =>
+      `const gain = dbToGain(${output}); const x = dynamics.transients([in[0], in[1]], { attack: ${attack}, sustain: ${sustain} }); const y = [x[0] * gain, x[1] * gain];`,
+  },
 ]
 
 const readEffect = (name: string) => standardMachines.get(name)!.code
@@ -670,6 +676,26 @@ describe('the bus compressor', () => {
     const results = ['auto', '100', '300', '600', '1200'].flatMap((releaseMs) => ['2', '4', '10'].map((ratio) => getLevel(playEffect(source, inputs, { releaseMs, ratio })[0])))
     expect(new Set(results).size).toBe(15)
   })
+})
+
+test('the transient shaper leaves a sound exactly as it is with all knobs at 0', () => {
+  const input = createHits(0.3)
+  const [output] = playEffect(readEffect('Transient Shaper'), [input, input], { attack: 0, sustain: 0, output: 0 })
+  expect([...output]).toEqual([...input])
+})
+
+test.each<{ knob: string; speed: number }>([
+  { knob: 'attack', speed: 150 },
+  { knob: 'sustain', speed: -60 },
+])('the $knob of the transient shaper does not click when it jumps', ({ knob, speed }) => {
+  // A tone that changes by this many dB per second, and is at a peak where the knob jumps.
+  const from = 75 * blockSize
+  const tone = createTone(61.25, 0.1, 100).map((x, i) => x * toGain((speed * (i - from)) / 48000))
+  for (const [first, second] of [[-24, 24], [24, -24]] as const) {
+    const [output] = playEffect(readEffect('Transient Shaper'), [tone, tone], { attack: 0, sustain: 0, [knob]: first }, { changes: [[from, { attack: 0, sustain: 0, [knob]: second }]] })
+    expect(Math.abs(output[from]! / output[from - 1]! - 1)).toBeLessThan(0.05)
+    expect(Math.abs(20 * Math.log10(output[from + 960]! / tone[from + 960]!))).toBeGreaterThan(1)
+  }
 })
 
 /** How loud a note is within the samples, in dB. */

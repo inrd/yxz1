@@ -380,6 +380,7 @@ out[0] = result[0];
 - The `attack` can raise the peaks by its full amount, and a lot of `sustain` can make the body of a kick louder than its start. If that is too loud, put [`limit`](#limit) after it.
 - With a `key`, the hits of another sound shape the signal, such as a chord that gets louder with each hit of a drum.
 - It does not delay the signal, and its times are fixed. For other times, there is [`compress`](#compress): a long `attack` there brings out the start of each sound too, but only above its `threshold`.
+- With knobs, there is the machine [`Transient Shaper`](app.md#machines-for-dynamics).
 
 ## `std_env`
 

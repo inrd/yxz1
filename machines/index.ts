@@ -7,6 +7,7 @@ import fm from './fm.yxz1?raw'
 import limiter from './limiter.yxz1?raw'
 import noiseGate from './noise-gate.yxz1?raw'
 import pad from './pad.yxz1?raw'
+import transientShaper from './transient-shaper.yxz1?raw'
 
 /**
  * Patches that play something by themselves, as sources for the patch of the user. They have no inputs. Their
@@ -38,6 +39,7 @@ export const standardMachines: ReadonlyMap<string, StandardMachine> = new Map([
   ['Limiter', { code: limiter }],
   ['Noise Gate', { code: noiseGate }],
   ['Pad', { code: pad, seed: 32 }],
+  ['Transient Shaper', { code: transientShaper }],
 ])
 
 export function pickMachine(): MachineName {
