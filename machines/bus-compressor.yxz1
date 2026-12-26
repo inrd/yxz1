@@ -1,0 +1,50 @@
+// Holds a whole mix or a group of sounds together, and adds a little warmth.
+// In a patch: const bus = useMachine('Bus Compressor'); const y = bus([left, right]); out[0] = y[0]; out[1] = y[1];
+const { compressBus } = useLib('std_dynamics');
+const { hpf1 } = useLib('std_filters');
+
+// In dB. Everything above it is turned down.
+const threshold = createParam(-60, 0, -32);
+const ratio = createParam({ choices: ['2', '4', '10'], default: '4' });
+
+// A longer attack keeps more punch. The automatic release gets longer the longer the compression goes on.
+const attackMs = createParam({ choices: ['0.1', '0.3', '1', '3', '10', '30'], default: '10' });
+const releaseMs = createParam({ choices: ['auto', '100', '300', '600', '1200'] });
+
+// Keeps what is below this many Hz from turning the rest down. It is still heard, and 0 is off.
+const lowCut = createParam(0, 500, 60, { mid: 100 });
+
+// In dB, only for the compressed signal, and before the saturation.
+const makeup = createParam(0, 24, 4);
+// The saturation of the compressed signal, in dB. It rounds off the peaks and does not make it louder, and 0 is off.
+const drive = createParam(0, 18, 6);
+// From the input at 0 to the compressed signal at 1.
+const mix = createParam(0, 1, 1);
+
+// So that a knob does not crackle.
+fn follow(value) => smooth(value, msToSamples(20));
+
+const compressed = compressBus([in[0], in[1]], {
+  threshold,
+  ratio: ratio == '2' ? 2 : ratio == '4' ? 4 : 10,
+  attack: msToSamples(
+    attackMs == '0.1' ? 0.1 : attackMs == '0.3' ? 0.3 : attackMs == '1' ? 1 : attackMs == '3' ? 3 : attackMs == '10' ? 10 : 30
+  ),
+  release: msToSamples(releaseMs == '100' ? 100 : releaseMs == '300' ? 300 : releaseMs == '600' ? 600 : 1200),
+  autoRelease: releaseMs == 'auto',
+  makeup: follow(makeup),
+  key: [hpf1(in[0], lowCut), hpf1(in[1], lowCut)],
+});
+
+// The mix is done in here too, so that both of its sides are equally late and nothing cancels out.
+let left = 0;
+let right = 0;
+oversample (4) {
+  // A drive of 0 dB gives a gain close to 0, for which the curve is a straight line.
+  const gain = max(dbToGain(follow(drive)) - 1, 1e-6);
+  const amount = follow(mix);
+  left = lerp(in[0], tanh(compressed[0] * gain) / gain, amount);
+  right = lerp(in[1], tanh(compressed[1] * gain) / gain, amount);
+}
+out[0] = left;
+out[1] = right;

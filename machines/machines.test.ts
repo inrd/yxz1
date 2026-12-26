@@ -432,6 +432,22 @@ const effects: Array<{ name: string; latency: number; call: (settings: Settings)
     call: ({ threshold, hysteresis, attackMs, holdMs, releaseMs, range }) =>
       `const y = dynamics.noiseGate([in[0], in[1]], { threshold: ${threshold}, hysteresis: ${hysteresis}, attack: msToSamples(${attackMs}), hold: msToSamples(${holdMs}), release: msToSamples(${releaseMs}), range: ${range} });`,
   },
+  {
+    name: 'Bus Compressor',
+    latency: 32,
+    call: (settings) => {
+      const { threshold, ratio, attackMs, releaseMs, makeup, drive, mix } = settings
+      const release = releaseMs === 'auto' ? 'autoRelease: 1' : `autoRelease: 0, release: msToSamples(${releaseMs})`
+      return `const { hpf1 } = useLib('std_filters'); const c = dynamics.compressBus([in[0], in[1]], { threshold: ${threshold}, ratio: ${ratio}, attack: msToSamples(${attackMs}), ${release}, makeup: ${makeup}, ${lowCutKey(settings)} });
+        const gain = max(dbToGain(${drive}) - 1, 1e-6);
+        let left = 0; let right = 0;
+        oversample (4) {
+          left = lerp(in[0], tanh(c[0] * gain) / gain, ${mix});
+          right = lerp(in[1], tanh(c[1] * gain) / gain, ${mix});
+        }
+        const y = [left, right];`
+    },
+  },
 ]
 
 const readEffect = (name: string) => standardMachines.get(name)!.code
@@ -599,6 +615,61 @@ test('the noise gate leaves loud sounds as they are, and turns down the noise be
     expect(getLargestDifference(output.subarray(12000, 24000), Float64Array.from(input.subarray(12000, 24000)))).toBeLessThan(1e-9)
     expect(getLevel(output.subarray(43200)) - getLevel(Float64Array.from(input.subarray(43200)))).toBeCloseTo(-range, 1)
   }
+})
+
+describe('the bus compressor', () => {
+  const source = readEffect('Bus Compressor')
+  const inputs = [createHits(0.5), createHits(0.3).reverse()]
+  /** The function alone, through the filters of the oversampling. */
+  const playFunction = (options: string) =>
+    playEffect(`${dynamicsLib} const c = dynamics.compressBus([in[0], in[1]], { threshold: -32, ratio: 4, ${options} }); oversample (4) { out[0] = c[0]; out[1] = c[1]; }`, inputs)
+
+  test('sounds like the function alone without the drive', () => {
+    const expected = playFunction('makeup: 4')
+    playEffect(source, inputs, { drive: 0, lowCut: 0 }).forEach((output, channel) => expect(getLargestDifference(output, expected[channel]!)).toBeLessThan(1e-9))
+  })
+
+  test('mixes like the function, so nothing cancels out', () => {
+    for (const mix of [0, 0.3, 0.7]) {
+      const expected = playFunction(`makeup: 4, mix: ${mix}`)
+      playEffect(source, inputs, { drive: 0, lowCut: 0, mix }).forEach((output, channel) => expect(getLargestDifference(output, expected[channel]!)).toBeLessThan(1e-9))
+    }
+  })
+
+  test('is late by 32 samples, whatever the drive and the mix are', () => {
+    // Too quiet for the threshold, and for the saturation to bend it.
+    const input = createSignal(100, (i) => [50, 440, 3000, 15000].reduce((sum, hz) => sum + 1e-4 * Math.sin((2 * Math.PI * hz * i) / 48000), 0))
+    for (const drive of [0, 6, 18]) {
+      for (const mix of [0, 0.5, 1]) {
+        const [output] = playEffect(source, [input, input], { drive, mix, makeup: 0 })
+        const difference = output.subarray(4800, 12000).reduce((largest, y, i) => Math.max(largest, Math.abs(y - input[4800 + i - 32]!)), 0)
+        expect(difference, `drive ${drive}, mix ${mix}`).toBeLessThan(1e-7)
+      }
+    }
+  })
+
+  test('adds overtones with the drive, but does not get louder', () => {
+    const tone = createTone(440, 0.05)
+    const measure = (drive: number) => {
+      const samples = playEffect(source, [tone, tone], { threshold: 0, makeup: 0, drive })[0].subarray(24000)
+      return { overtone: getNoteLevel(samples, 69 + 12 * Math.log2(3)) - getNoteLevel(samples, 69), level: getLevel(samples) }
+    }
+    const [off, light, strong] = [0, 6, 18].map(measure) as [ReturnType<typeof measure>, ReturnType<typeof measure>, ReturnType<typeof measure>]
+    expect(off.overtone).toBeLessThan(-120)
+    expect(light.overtone).toBeGreaterThan(-80)
+    expect(strong.overtone).toBeGreaterThan(light.overtone + 25)
+    for (const { level } of [light, strong]) expect(level).toBeLessThanOrEqual(off.level)
+  })
+
+  test('has all steps of the function in its menus, which a patch can set', () => {
+    const code = "const bus = useMachine('Bus Compressor'); const y = bus([in[0], in[1]], { ratio: '10', attackMs: '0.3', releaseMs: '600', drive: 0, lowCut: 0 }); out[0] = y[0]; out[1] = y[1];"
+    const sources = new Map([['Bus Compressor', source]])
+    const { patch, diagnostics } = compile(code, standardLibs, { machines: sources, standardLibs, standardMachines: sources })
+    expect(describeDiagnostics(code, diagnostics)).toEqual([])
+    expect(patch!.params.map(({ name }) => name)).toEqual(['bus.threshold', 'bus.makeup', 'bus.mix'])
+    const results = ['auto', '100', '300', '600', '1200'].flatMap((releaseMs) => ['2', '4', '10'].map((ratio) => getLevel(playEffect(source, inputs, { releaseMs, ratio })[0])))
+    expect(new Set(results).size).toBe(15)
+  })
 })
 
 /** How loud a note is within the samples, in dB. */

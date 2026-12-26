@@ -53,6 +53,20 @@ const exportSong = ({ song, machines, libs }: ReturnType<typeof createSong>) => 
   return exportPatch({ ...song, ...content }, sources)
 }
 
+test('a standard machine keeps its name with a space and the choices of its menus, in a file and in a link', () => {
+  const libraries = createLibraries()
+  const params: Values = { 'bus.threshold': -20, 'bus.attackMs': '0.3', 'bus.releaseMs': '600' }
+  const patch = add(libraries.patches, 'Mix', "const bus = useMachine('Bus Compressor'); out[0] = bus([in[0], in[1]])[0];", params)
+  const { content, sources, problem } = bundlePatch(patch, libraries.machines, libraries.libs)
+  expect([problem, sources]).toEqual([null, { machines: [], libs: [] }])
+  const copy = createLibraries()
+  addImport(importFile(exportPatch({ ...patch, ...content }, sources)), copy)
+  expect(copy.patches.find('Mix', false)!.code).toBe(patch.code)
+  expect(getValues(copy.patches, 'Mix')).toEqual(params)
+  const link = formatPatchLink('https://example.com/', 'Mix', content, { name: 'off' }, 120, sources)
+  expect(parsePatchLink(new URL(link).hash)).toMatchObject({ content: { code: patch.code, params: patch.params } })
+})
+
 describe('a piece with machines', () => {
   const original = createSong()
   const sound = getSound(original, original.song)
