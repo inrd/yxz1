@@ -1960,6 +1960,36 @@ out[1] = result[1];
 - With knobs for all of this, there is the machine [`Room Reverb`](app.md#machines-for-reverbs).
 - To see how a reverb works, there is the recipe [Reverb](recipes.md#reverb).
 
+### `plate`
+
+<!-- search: Dattorro, Griesinger, plate reverb, metal, vocal, snare, reverb, reverberation, ambience, allpass, diffusion, density, bright, smooth, modulation, chorus, infinite, hold, drone -->
+
+`plate(signal, { decay, size, damping, lowCut, diffusion, modulation, predelay, width, freeze, mix })`
+
+The reverb of a large metal plate.
+
+```c
+// A bright plate for a voice or a snare, a bit later than the sound itself.
+const { plate } = useLib('std_reverbs');
+const seconds = createParam(0.2, 20, 2.5, { mid: 2 });
+const mix = createParam(0, 1, 0.3);
+const result = plate([in[0], in[1]], { decay: secToSamples(seconds), damping: 0.1, lowCut: 300, predelay: msToSamples(30), mix: smooth(mix, msToSamples(20)) });
+out[0] = result[0];
+out[1] = result[1];
+```
+
+- The options that are not described here are [the same in all reverbs](#std_reverbs). If they are left out, `decay` is 1.8 s and `damping` 0.2.
+- Next to [`room`](#room), it is smoother and denser, has no walls whose echoes could be heard, and rings less on single notes. The level is about the same with the same options, so one can be swapped for the other.
+- `size` goes from 0.25 to 2, and scales all delays inside. If it is left out, it is 1. Small ones are tighter and more metallic, and large ones start more slowly. It does not change the `decay`.
+- A new `size` glides there in about 1.5 s, which bends the pitch of the tail, as in [`room`](#room). It takes longer here because the delays are longer.
+- `diffusion` goes from 0 to 1, and is how much the echoes are blurred, both on the way in and in the tail. If it is left out, it is 0.9, the value of the original. With 0, single echoes can be heard.
+- `modulation` goes from 0 to 1, and is how far two of the delays drift, by up to 1 ms and back in a second. This keeps the tail from ringing on fixed notes. If it is left out, it is 0.25, about as in the original. More of it sounds like a chorus.
+- With `freeze`, the delays do not drift, and a new `size` waits until it is off. One that still glides gets to its end first.
+- With a `decay` below about 1 s, the highs fade less fast than the `damping` says, because each of its lowpasses comes after a long delay.
+- A long and steady tone that fits the delays can add up to more than its own level, above all with a long `decay` and a small `size`.
+- This is the plate of the paper "Effect Design, Part 1" by Jon Dattorro (1997), in the style of David Griesinger: four [allpasses](#diffuse) in a row, and then a loop of two halves, each with two more allpasses, two delays and a lowpass. It has the original lengths, gains and taps, for any sample rate. `decay`, `damping` and the level are set in another way, so that they do not depend on each other, and each delay has a lowpass of its own.
+- It takes about as much computing time as [`room`](#room).
+
 ## `std_scales`
 
 <!-- search: standard library, music, key, mode, notes, melody, chord -->

@@ -57,29 +57,63 @@ fn prepareInput(signal, time, lowCut) {
   return hpf1(x, soften(clamp(lowCut, 10, samplerate * 0.49), msToSamples(20)));
 }
 
+const MAX_SIZE = 2;
+
+// The delay for a length in samples, with some room for the modulation and for the curve that reads.
+fn getLongest(length) => length * MAX_SIZE * 1.01 + 3;
+
+// Where to read a delay of such a length, while the size goes to its goal. It ends on a whole sample, as anything
+// between two of them would lose highs on each round.
+fn followSize(length, tail) {
+  const last = createZbuf();
+  if (!tail.isMoving) return last.read();
+  const exact = length * tail.goal;
+  const whole = floor(exact + 0.5);
+  const time = tail.size == tail.goal ? whole : length * tail.size + smooth(whole - exact, msToSamples(200));
+  last.write(time);
+  return time;
+}
+
+// What the delays of a tail have in common: their size, and what a sample takes away. "glide" is how slowly the size
+// moves. The end of a delay must not move by more than a sample per sample, so long ones need more of it.
+fn followTail(open, glide, { decay, size, damping }) {
+  // A frozen tail keeps its size, as reading between two samples would make it duller all the time.
+  const lastGoal = createZbuf();
+  const lastSize = createZbuf();
+  const goal = open < 1 && lastGoal.read() > 0 ? lastGoal.read() : clamp(size, 0.25, MAX_SIZE);
+  const nowSize = soften(goal, glide);
+  // For one more sample at the end, in which all delays get to their whole samples.
+  const isMoving = nowSize != goal || nowSize != lastSize.read();
+  lastGoal.write(goal);
+  lastSize.write(nowSize);
+
+  // What a sample takes away from the tail, as an exponent, and how many times more that is at 5000 Hz. Nothing is
+  // taken away from a frozen one.
+  const loss = open * soften(log(1000) / clamp(decay, msToSamples(100), secToSamples(60)), msToSamples(20));
+  const extra = pow(10, soften(clamp(damping, 0, 1), msToSamples(20))) - 1;
+  const lastLoss = createZbuf(-1);
+  const lastExtra = createZbuf();
+  const isNew = isMoving || loss != lastLoss.read() || extra != lastExtra.read();
+  lastLoss.write(loss);
+  lastExtra.write(extra);
+  return { size: nowSize, goal, isMoving, loss, extra, isNew };
+}
+
+// The lowpass that takes away this much at 5000 Hz, as an exponent. More than 18 dB would take away too much of the
+// lows as well.
+fn findPole(loss) {
+  const highCos = cos(hzToRadians(min(5000, samplerate / 4)));
+  const high = max(exp(-loss), 0.125);
+  const a = 1 - high * high;
+  const b = 1 - high * high * highCos;
+  return a / (b + sqrt(max(b * b - a * a, 0)));
+}
+
 // Freeverb, by Jezar at Dreampoint, who gave it to the public domain. These are its lengths at 44100 Hz, those of the
 // combs side by side and of the allpasses after them. On the right, each is longer by SPREAD.
 const COMBS = [1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617];
 const ALLPASSES = [556, 441, 341, 225];
 const SPREAD = 23;
-const MAX_SIZE = 2;
-
-fn scaleLength(length) => length * samplerate / 44100;
-
-// The delay for such a length, with some room for the modulation and for the curve that reads.
-fn getLongest(length) => scaleLength(length) * MAX_SIZE * 1.01 + 3;
-
-// Where to read a delay, while the size goes to its goal. It ends on a whole sample, as anything between two of them
-// would lose highs on each round.
-fn followSize(length, size, goal, isMoving) {
-  const last = createZbuf();
-  if (!isMoving) return last.read();
-  const exact = scaleLength(length) * goal;
-  const whole = floor(exact + 0.5);
-  const time = size == goal ? whole : scaleLength(length) * size + smooth(whole - exact, msToSamples(200));
-  last.write(time);
-  return time;
-}
 
 // The sound of a room, or of a hall with a longer decay. The reverb is made of both sides together.
 export fn room(signal, {
@@ -97,30 +131,12 @@ export fn room(signal, {
   const open = followFreeze(freeze);
   const x = open * prepareInput(signal, predelay, lowCut);
 
-  // A frozen tail keeps its size and does not drift, as reading between two samples would make it duller all the time.
-  const lastGoal = createZbuf();
-  const lastSize = createZbuf();
-  const goal = open < 1 && lastGoal.read() > 0 ? lastGoal.read() : clamp(size, 0.25, MAX_SIZE);
-  const nowSize = soften(goal, msToSamples(200));
-  // For one more sample at the end, in which all delays get to their whole samples.
-  const isMoving = nowSize != goal || nowSize != lastSize.read();
-  lastGoal.write(goal);
+  const tail = followTail(open, msToSamples(200), { decay, size, damping });
+  // A frozen tail does not drift, for the same reason that it keeps its size.
   const drift = 0.01 * smooth(freeze ? 0 : clamp(modulation, 0, 1), msToSamples(100));
   const phase = createZbuf();
   phase.write(fract(phase.read() + hzToPhase(0.5)));
   const wave = [sin(2 * pi * phase.read()), cos(2 * pi * phase.read())];
-
-  // What a sample takes away from the tail, as an exponent, and how many times more that is at 5000 Hz. Nothing is
-  // taken away from a frozen one.
-  const loss = open * soften(log(1000) / clamp(decay, msToSamples(100), secToSamples(60)), msToSamples(20));
-  const extra = pow(10, soften(clamp(damping, 0, 1), msToSamples(20))) - 1;
-  const highCos = cos(hzToRadians(min(5000, samplerate / 4)));
-  const lastLoss = createZbuf(-1);
-  const lastExtra = createZbuf();
-  const isNew = isMoving || loss != lastLoss.read() || extra != lastExtra.read();
-  lastSize.write(nowSize);
-  lastLoss.write(loss);
-  lastExtra.write(extra);
 
   // With the default, the feedback of the allpasses is 0.5, as in the original.
   const blur = 5 / 7 * soften(clamp(diffusion, 0, 1), msToSamples(20));
@@ -128,7 +144,7 @@ export fn room(signal, {
   const wet = makeList(2, fn(side) {
     let sum = 0;
     for (let i = 0; i < COMBS.length; i++) {
-      const length = COMBS[i] + side * SPREAD;
+      const length = (COMBS[i] + side * SPREAD) * samplerate / 44100;
       const line = createDelay(getLongest(length));
       const lowpass = createZbuf();
       // These are slow to compute, so they are kept until something changes.
@@ -138,28 +154,24 @@ export fn room(signal, {
       let gain = lastGain.read();
       let pole = lastPole.read();
       let level = lastLevel.read();
-      if (isNew) {
-        const round = loss * scaleLength(length) * nowSize;
+      if (tail.isNew) {
+        const round = tail.loss * length * tail.size;
         gain = exp(-round);
         // More rounds add up in a longer tail. This keeps its power the same.
         level = sqrt(max(1 - gain * gain, 0));
-        // The lowpass that leaves this much at 5000 Hz. Below 0.125, it would take away too much of the lows as well.
-        const high = max(exp(-round * extra), 0.125);
-        const a = 1 - high * high;
-        const b = 1 - high * high * highCos;
-        pole = a / (b + sqrt(max(b * b - a * a, 0)));
+        pole = findPole(round * tail.extra);
         lastGain.write(gain);
         lastPole.write(pole);
         lastLevel.write(level);
       }
 
-      let time = followSize(length, nowSize, goal, isMoving);
+      let time = followSize(length, tail);
       if (drift > 0) {
         // Each at another point of the same slow wave.
         const angle = 2 * pi * 0.618 * (i + side / 2);
         time += time * drift * (wave[0] * cos(angle) + wave[1] * sin(angle));
       }
-      const late = readAt(line, time, isMoving || drift > 0);
+      const late = readAt(line, time, tail.isMoving || drift > 0);
       const damped = lerp(late, lowpass.read(), pole);
       lowpass.write(damped);
       line.write(level * x + gain * damped);
@@ -167,15 +179,180 @@ export fn room(signal, {
     }
     let y = sum / sqrt(COMBS.length);
     for (const base of ALLPASSES) {
-      const length = base + side * SPREAD;
+      const length = (base + side * SPREAD) * samplerate / 44100;
       const line = createDelay(getLongest(length));
-      const time = followSize(length, nowSize, goal, isMoving);
-      const late = readAt(line, time, isMoving);
+      const time = followSize(length, tail);
+      const late = readAt(line, time, tail.isMoving);
       const inside = y + blur * late;
       line.write(inside);
       y = late - blur * inside;
     }
     return y;
   });
+  return mixStereo(signal, widenStereo(wet, clamp(width, 0, 1)), mix);
+}
+
+// The plate of "Effect Design, Part 1" by Jon Dattorro, with its lengths and gains at 29761 Hz. PLATE_INPUT are the
+// allpasses in a row for the input. PLATE_LOOP are the delays of the loop, four for each half: that of an allpass that
+// drifts, a plain one, that of another allpass, and another plain one.
+const PLATE_RATE = 29761;
+const PLATE_INPUT = [{ length: 142, gain: 0.75 }, { length: 107, gain: 0.75 }, { length: 379, gain: 0.625 }, { length: 277, gain: 0.625 }];
+const PLATE_LOOP = [672, 4453, 1800, 3720, 908, 4217, 2656, 3163];
+// What the left and the right are made of: from which of these delays, the time in it, and how much. In the original, the
+// second allpass of a half has more in its delay than here, by 1.155.
+const PLATE_TAPS = [
+  [
+    { delay: 5, time: 266, gain: 1 },
+    { delay: 5, time: 2974, gain: 1 },
+    { delay: 6, time: 1913, gain: -1.155 },
+    { delay: 7, time: 1996, gain: 1 },
+    { delay: 1, time: 1990, gain: -1 },
+    { delay: 2, time: 187, gain: -1.155 },
+    { delay: 3, time: 1066, gain: -1 },
+  ],
+  [
+    { delay: 1, time: 353, gain: 1 },
+    { delay: 1, time: 3627, gain: 1 },
+    { delay: 2, time: 1228, gain: -1.155 },
+    { delay: 3, time: 2673, gain: 1 },
+    { delay: 5, time: 2111, gain: -1 },
+    { delay: 6, time: 335, gain: -1.155 },
+    { delay: 7, time: 121, gain: -1 },
+  ],
+];
+// How far the first allpass of each half drifts at most. The original has 8.
+const PLATE_DRIFT = 32;
+
+// An allpass, given what its delay has at the end. In this form, it neither adds to nor takes from what is in the loop,
+// even while its gain moves.
+fn passAll(x, line, late, gain) {
+  const rest = sqrt(1 - gain * gain);
+  line.write(rest * x + gain * late);
+  return rest * late - gain * x;
+}
+
+// What a delay has at its end, without what the tail loses in that time. "shift" moves the end.
+fn readEnd(line, base, shift, tail) {
+  const length = base * samplerate / PLATE_RATE;
+  const late = readAt(line, followSize(length, tail) + shift, tail.isMoving || shift != 0);
+  const lowpass = createZbuf();
+  const lastGain = createZbuf();
+  const lastPole = createZbuf();
+  let gain = lastGain.read();
+  let pole = lastPole.read();
+  if (tail.isNew) {
+    const round = tail.loss * length * tail.size;
+    gain = exp(-round);
+    pole = findPole(round * tail.extra);
+    lastGain.write(gain);
+    lastPole.write(pole);
+  }
+  const damped = lerp(late, lowpass.read(), pole);
+  lowpass.write(damped);
+  return gain * damped;
+}
+
+// How much louder the plate has to be for its short tails, in which little is left when the sound gets to the taps.
+fn findRise(tail) {
+  const last = createZbuf();
+  if (!tail.isNew) return last.read();
+  // What is left of the power after a time, and after an allpass, which lets a part of it through at once.
+  const fade = fn(time) => exp(-2 * tail.loss * tail.size * time * samplerate / PLATE_RATE);
+  const pass = fn(length, gain) => gain * gain + pow(1 - gain * gain, 2) * fade(length) / (1 - gain * gain * fade(length));
+  let start = 1;
+  for (const stage of PLATE_INPUT) start *= pass(stage.length, stage.gain);
+  let power = 0;
+  for (let half = 0; half < 8; half += 4) {
+    let left = start * pass(PLATE_LOOP[half], 0.7);
+    for (let i = half + 1; i < half + 4; i++) {
+      if (i == half + 2) left *= fade(PLATE_LOOP[half + 1]);
+      if (i == half + 3) left *= pass(PLATE_LOOP[half + 2], 0.5);
+      for (const taps of PLATE_TAPS) {
+        for (const tap of taps) if (tap.delay == i) power += left * tap.gain * tap.gain * fade(tap.time);
+      }
+    }
+  }
+  const rise = 1 / sqrt(power / 2);
+  last.write(rise);
+  return rise;
+}
+
+// One side of the plate.
+fn sumTaps(lines, taps, tail) {
+  let sum = 0;
+  for (const tap of taps) {
+    const length = tap.time * samplerate / PLATE_RATE;
+    const late = readAt(lines[tap.delay], followSize(length, tail), tail.isMoving);
+    const lastGain = createZbuf();
+    let gain = lastGain.read();
+    if (tail.isNew) {
+      gain = tap.gain * exp(-tail.loss * length * tail.size);
+      lastGain.write(gain);
+    }
+    sum += gain * late;
+  }
+  return sum;
+}
+
+// The sound of a large metal plate, dense from the start. The reverb is made of both sides together.
+export fn plate(signal, {
+  decay = msToSamples(1800),
+  size = 1,
+  damping = 0.2,
+  lowCut = 150,
+  diffusion = 0.9,
+  modulation = 0.25,
+  predelay = 0,
+  width = 1,
+  freeze = 0,
+  mix = 0.3,
+}) {
+  const scale = samplerate / PLATE_RATE;
+  // Without corners, which long delays would repeat as clicks.
+  const ramp = followFreeze(freeze);
+  const open = ramp * ramp * (3 - 2 * ramp);
+  const tail = followTail(open, msToSamples(900), { decay, size, damping });
+  // With the default, the gains of all allpasses are the original ones.
+  const blur = soften(clamp(diffusion, 0, 1), msToSamples(20)) / 0.9;
+
+  const lastLevel = createZbuf();
+  let level = lastLevel.read();
+  if (tail.isNew) {
+    // More rounds add up in a longer tail. This keeps its power the same. A half of the loop has this many samples.
+    level = sqrt(1 - exp(-2 * tail.loss * 10795 * scale * tail.size));
+    lastLevel.write(level);
+  }
+  let x = level * open * prepareInput(signal, predelay, lowCut);
+  for (const stage of PLATE_INPUT) {
+    const { length, gain } = stage;
+    const line = createDelay(getLongest(length * scale));
+    x = passAll(x, line, readEnd(line, length, 0, tail), -gain * blur);
+  }
+
+  // A frozen tail does not drift, as reading between two samples would make it duller all the time.
+  const drift = PLATE_DRIFT * scale * tail.size * smooth(freeze ? 0 : clamp(modulation, 0, 1), msToSamples(100));
+  const phase = createZbuf();
+  phase.write(fract(phase.read() + hzToPhase(1)));
+
+  const lines = createDelays(makeList(8, fn(i) => getLongest((PLATE_LOOP[i] + PLATE_DRIFT) * scale)));
+  const angle = 2 * pi * phase.read();
+  const ends = [
+    readEnd(lines[0], PLATE_LOOP[0], drift * sin(angle), tail),
+    readEnd(lines[1], PLATE_LOOP[1], 0, tail),
+    readEnd(lines[2], PLATE_LOOP[2], 0, tail),
+    readEnd(lines[3], PLATE_LOOP[3], 0, tail),
+    readEnd(lines[4], PLATE_LOOP[4], drift * cos(angle), tail),
+    readEnd(lines[5], PLATE_LOOP[5], 0, tail),
+    readEnd(lines[6], PLATE_LOOP[6], 0, tail),
+    readEnd(lines[7], PLATE_LOOP[7], 0, tail),
+  ];
+  // Not before the loop, where it would stay when the tail gets longer or frozen.
+  const rise = findRise(tail);
+  const wet = [rise * sumTaps(lines, PLATE_TAPS[0], tail), rise * sumTaps(lines, PLATE_TAPS[1], tail)];
+  for (let i = 0; i < 8; i += 4) {
+    // Each half goes on from the end of the other one.
+    lines[i + 1].write(passAll(x + ends[7 - i], lines[i], ends[i], 0.7 * blur));
+    lines[i + 3].write(passAll(ends[i + 1], lines[i + 2], ends[i + 2], -0.5 * blur));
+  }
   return mixStereo(signal, widenStereo(wet, clamp(width, 0, 1)), mix);
 }

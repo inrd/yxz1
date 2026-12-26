@@ -680,6 +680,108 @@ describe('reverbs', () => {
       expect(compile(misspelled, standardLibs).patch).toBeNull()
     })
   })
+
+  describe('plate', () => {
+    const plate = (options: string, input: Float32Array<ArrayBuffer>, right = input, sampleRate = second) =>
+      runStereo(`const y = r.plate([in[0], in[1]], { mix: 1, ${options} });`, input, right, sampleRate)
+
+    test.each([0.5, 1.8, 5])('fades by 60 dB in a decay of %d s, whatever the size is, and the highs faster', (decay) => {
+      for (const size of [0.25, 1, 2]) {
+        const [response] = plate(`decay: secToSamples(${decay}), size: ${size}, damping: 0.3`, createImpulse(1.3 * decay * second))
+        expect(getDecay(getBand(response, 500)) / decay, `size ${size}`).toBeWithin(0.85, 1.1)
+        // Twice as fast. With few rounds in the decay, it is less exact.
+        expect(getDecay(getBand(response, 5000)) / decay, `size ${size}`).toBeWithin(0.42, decay < 1 ? 0.9 : 0.7)
+      }
+    })
+
+    test.each([22050, 44100, 96000, 192000])('sounds the same at a sample rate of %d Hz', (sampleRate) => {
+      const [response] = plate('', createImpulse(2.4 * sampleRate), undefined, sampleRate)
+      expect(getDecay(getBand(response, 500, sampleRate), sampleRate)).toBeWithin(1.6, 2)
+      expect(getDecay(getBand(response, 5000, sampleRate), sampleRate)).toBeWithin(0.95, 1.4)
+    })
+
+    test('has the published lengths, taps and signs', () => {
+      // Without diffusion, the allpasses are plain delays. The last one is for what a delay gives a sample later.
+      const start = 142 + 107 + 379 + 277 + 1
+      const [first, second] = [start + 672, start + 908]
+      const sides = plate('decay: 1e9, diffusion: 0, modulation: 0, damping: 0, lowCut: 0', createImpulse(9000), undefined, 29761)
+      const findEchoes = (values: Float64Array) => Array.from(values.keys()).filter((i) => Math.abs(values[i]!) > 0.02).map((i) => i * Math.sign(values[i]!))
+      expect(findEchoes(sides[0])).toEqual([second + 266, -(first + 1990), second + 2974, -(first + 4453 + 187), -(second + 4217 + 1913), -(first + 4453 + 1800 + 1066)])
+      expect(findEchoes(sides[1])).toEqual([first + 353, -(second + 2111), first + 3627, -(second + 4217 + 335), -(first + 4453 + 1228), -(second + 4217 + 2656 + 121)])
+    })
+
+    test('keeps the level of a steady noise with any decay and size, close to that of the room', () => {
+      const input = createNoise(3 * second)
+      const getChange = (name: string, options: string) =>
+        getLevel(runStereo(`const y = r.${name}([in[0], in[1]], { mix: 1, damping: 0.3, ${options} });`, input)[0].subarray(2 * second)) - getLevel(Float64Array.from(input))
+      for (const decay of [0.1, 1.5, 60]) {
+        for (const size of [0.25, 2]) {
+          const options = `decay: secToSamples(${decay}), size: ${size}`
+          const change = getChange('plate', options)
+          expect(change, options).toBeWithin(-9, 1)
+          expect(change - getChange('room', options), options).toBeWithin(-4, 4)
+        }
+      }
+    })
+
+    test.each(['', 'modulation: 1', 'damping: 1, decay: 4800', 'size: 1.1 + 0.5 * sin(n / 9000)', 'diffusion: 0.5 + 0.5 * sin(n / 2000)'])('a freeze holds the level, and lets nothing in, with { %s }', (options) => {
+      // Noise until the freeze, and then something much louder that must not be heard.
+      const input = createNoise(12 * second, second).map((x, i) => (i < 1.1 * second ? x : 100 * Math.sin(i)))
+      const [output] = plate(`freeze: n >= ${second}, ${options}`, input)
+      // Once the size has got to its goal.
+      for (const hz of [500, 8000]) {
+        const [start, end] = [5, 11].map((from) => getLevel(getBand(output.slice(from * second, (from + 1) * second), hz)))
+        expect(end! - start!, `${hz} Hz`).toBeWithin(-0.6, 0.6)
+        expect(start!).toBeWithin(-70, 0)
+      }
+    })
+
+    test.each([
+      'size: q ? 0.25 : 2', 'decay: q ? 4800 : 1e9', 'damping: q', 'diffusion: q', 'modulation: q', 'freeze: q',
+    ])('a jump does not click or crackle, with { %s }', (options) => {
+      const output = runStereo(`const q = wrap(n, 0, 24000) < 12000; const y = r.plate([in[0], in[1]], { mix: 1, ${options} });`, createTone(200, 3 * second))[0].subarray(second)
+      // As for the room.
+      const rough = output.subarray(4).map((y, i) => y - 4 * output[i + 3]! + 6 * output[i + 2]! - 4 * output[i + 1]! + output[i]!)
+      expect(findPeak(rough)).toBeLessThan(0.0002)
+      expect(findPeak(output)).toBeLessThan(1.5)
+    })
+
+    test('does not grow, even with the longest decay and with options that change on every sample', () => {
+      const wild = 'size: 1.1 + noise(), modulation: noise(), damping: noise(), diffusion: noise(), predelay: 9000 * noise(), lowCut: 9000 * noise()'
+      const input = createNoise(3 * second, second / 2)
+      for (const options of ['damping: 0', wild, `${wild}, freeze: noise() > 0`, 'size: wrap(n, 0, 2000) < 1000 ? 0.25 : 2, modulation: 1']) {
+        const [output] = plate(`decay: 1e9, ${options}`, input)
+        expect(findPeak(output), options).toBeLessThan(2)
+        expect(getLevel(output.subarray(2 * second)), options).toBeLessThan(getLevel(output.subarray(second / 2, second)) + 0.5)
+      }
+    })
+
+    test('a short tail that gets longer or frozen does not get loud', () => {
+      for (const options of ['decay: n < 48000 ? 0 : 1e9', 'decay: 0, freeze: n >= 48000']) {
+        expect(findPeak(plate(`size: 2, ${options}`, createNoise(2 * second, second))[0].subarray(second)), options).toBeLessThan(2.5)
+      }
+    })
+
+    test('stays finite for a wild input, whatever changes, and silent for silence', () => {
+      const wild = createNoise(second / 2).map((x, i) => (i % 5000 === 0 ? 1e30 : i % 777 === 0 ? 1e-310 : x))
+      const options = 'decay: 1e6 * noise(), size: 3 * noise(), damping: 2 * noise(), lowCut: 1e5 * noise(), diffusion: 2 * noise(), modulation: 2 * noise(), predelay: 2e4 * noise(), width: 2 * noise(), freeze: noise() > 0, mix: 2 * noise()'
+      for (const side of runStereo(`const y = r.plate([in[0], in[1]], { ${options} });`, wild)) expect(side.every(Number.isFinite)).toBe(true)
+      for (const silent of ['', 'modulation: 1, size: 2, freeze: n > 1000']) for (const side of plate(silent, new Float32Array(10000))) expect(findPeak(side)).toBe(0)
+    })
+
+    test('has the defaults that the docs name, limits its options, and keeps the dry part stereo', () => {
+      const input = createNoise(20000)
+      const same: Array<[string, string]> = [
+        ['', 'decay: msToSamples(1800), size: 1, damping: 0.2, lowCut: 150, diffusion: 0.9, modulation: 0.25, predelay: 0, width: 1, freeze: 0'],
+        ['decay: 0', 'decay: msToSamples(100)'], ['decay: 1e12', 'decay: secToSamples(60)'], ['size: 9', 'size: 2'], ['size: 0', 'size: 0.25'], ['damping: 9', 'damping: 1'],
+        ['diffusion: 9', 'diffusion: 1'], ['diffusion: -9', 'diffusion: 0'], ['modulation: 9', 'modulation: 1'], ['modulation: -9', 'modulation: 0'],
+      ]
+      for (const [a, b] of same) expect(plate(a, input), a).toEqual(plate(b, input))
+      const [left, right] = [input, input.toReversed()]
+      const [wet, plain] = ['mix: 1', ''].map((options) => runStereo(`const y = r.plate([in[0], in[1]], { ${options} });`, left, right))
+      for (const side of [0, 1] as const) expect(findPeak(plain![side].map((y, i) => y - 0.7 * [left, right][side]![i]! - 0.3 * wet![side][i]!))).toBeLessThan(1e-12)
+    })
+  })
 })
 
 describe('drums', () => {
