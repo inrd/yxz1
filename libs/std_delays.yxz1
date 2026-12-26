@@ -1,4 +1,4 @@
-const { mixStereo, toMono, widenStereo } = useLib('std_utils');
+const { mixStereo, panMono, toMono, widenStereo } = useLib('std_utils');
 
 // Times are in samples. "maxTime" is the longest one, and fixed once the patch starts.
 
@@ -146,4 +146,39 @@ export fn pingPong(signal, {
   left.write(cut(toMono(signal) + amount * wet[1], low, high));
   right.write(cut(amount * wet[0], low, high));
   return mixStereo(signal, widenStereo(wet, clamp(width, 0, 1)), mix);
+}
+
+// One tap of multitap, whose settings are the options.
+fn playTap(line, timeChange, { time, level = 1, position = 0 }) =>
+  panMono(readAt(line, followTime(time, timeChange, line.length)) * clamp(level, -1, 1), position);
+
+// Several repeats, each with a time, a level and a position from -1 to 1. They are made of both sides together. The
+// feedback starts all of them over at the last one.
+export fn multitap(signal, {
+  taps = [
+    { time: beatsToSamples(0.75), level: 1, position: -0.7 },
+    { time: beatsToSamples(1.5), level: 0.7, position: 0.7 },
+    { time: beatsToSamples(2), level: 0.5 },
+  ],
+  timeChange = 'crossfade',
+  feedback = 0.5,
+  lowCut = 150,
+  highCut = 6000,
+  mix = 0.5,
+  maxTime = msToSamples(3000),
+}) {
+  const line = createDelay(max(floor(maxTime), 1));
+  let left = 0;
+  let right = 0;
+  // The time of the last one, wherever it stands in the list.
+  let last = 1;
+  for (const tap of taps) {
+    const both = playTap(line, timeChange, tap);
+    left += both[0];
+    right += both[1];
+    last = max(last, tap.time);
+  }
+  const round = readAt(line, followTime(last, timeChange, line.length));
+  line.write(cut(toMono(signal) + limitFeedback(feedback) * round, tuneCut(lowCut), tuneCut(highCut)));
+  return mixStereo(signal, [left, right], mix);
 }

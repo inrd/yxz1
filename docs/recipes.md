@@ -551,6 +551,7 @@ out[0] = (in[0] + delayed) * 0.5;
 - [`smooth`](reference.md#smooth) lets the time glide when the note or the tempo changes, which bends the pitch like a tape that changes its speed. Without it, the time jumps, which can click.
 - The echo stays in time while Play is off too, because it needs only the tempo and not the beats.
 - For a time that does not follow the tempo, use a param in milliseconds, with `msToSamples(ms)` in the place of `beatsToSamples(LENGTHS[note])`.
+- For stereo, filters, or a time that changes without bending the pitch, there are the ready-made echoes of [`std_delays`](libs.md#std_delays).
 
 ### Ping-pong echo
 

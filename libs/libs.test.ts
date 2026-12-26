@@ -165,6 +165,7 @@ describe('delays', () => {
   // What the effects share. Each starts with a repeat on the left alone after the time.
   describe.each([
     ['pingPong', (time: string | number) => `time: ${time}`],
+    ['multitap', (time: string | number) => `taps: [{ time: ${time}, position: -1 }]`],
   ])('the times of %s', (name, setTime) => {
     const play = (time: string | number, options: string, input: readonly Float32Array<ArrayBuffer>[], sampleRate = 48000) =>
       runStereo(`const y = d.${name}([in[0], in[1]], { ${setTime(time)}, ${options} });`, input, sampleRate)
@@ -316,6 +317,67 @@ describe('delays', () => {
       expect(findDifference(mono![0], wide![0].map((value, i) => (value + wide![1][i]!) / 2))).toBeLessThan(1e-12)
       expect(findDifference(half![0], wide![0].map((value, i) => 0.75 * value + 0.25 * wide![1][i]!))).toBeLessThan(1e-12)
       expect(beyond).toEqual(wide)
+    })
+  })
+
+  describe('multitap', () => {
+    const play = (taps: string, options: string, input = createImpulse(20000)) =>
+      runStereo(`const y = d.multitap([in[0], in[1]], { taps: ${taps}, lowCut: 0, mix: 1, ${options} });`, [input, input])
+    const three = '[{ time: 1000, level: 0.8, position: -1 }, { time: 2500 }, { time: 4000, level: -0.5, position: 0.5 }]'
+    const near = (value: number, i: number, sides: Float64Array[], side: 0 | 1) => expect(getSum(sides[side]!.subarray(i, i + 400))).toBeCloseTo(value, 9)
+
+    test('plays each tap at its time, level and position, and all of them again from the last one on', () => {
+      // In another order it is the same, because the last one is the one with the longest time.
+      for (const taps of [three, '[{ time: 4000, level: -0.5, position: 0.5 }, { time: 1000, level: 0.8, position: -1 }, { time: 2500 }]']) {
+        for (const feedback of [0.6, -0.6, 0]) {
+          const sides = play(taps, `feedback: ${feedback}`)
+          for (const round of [0, 1, 2, 3]) {
+            const [start, level] = [round * 4000, feedback ** round]
+            near(0.8 * level, start + 1000, sides, 0)
+            near(0, start + 1000, sides, 1)
+            near(Math.SQRT1_2 * level, start + 2500, sides, 0)
+            near(Math.SQRT1_2 * level, start + 2500, sides, 1)
+            near(-0.5 * Math.sin(Math.PI / 8) * level, start + 4000, sides, 0)
+            near(-0.5 * Math.cos(Math.PI / 8) * level, start + 4000, sides, 1)
+          }
+        }
+      }
+    })
+
+    test('the level of a tap does not change that of the rounds', () => {
+      const sides = play('[{ time: 1000 }, { time: 3000, level: 0 }]', 'feedback: 0.6')
+      near(Math.SQRT1_2 * 0.36, 7000, sides, 0)
+    })
+
+    test('limits the level and the position of a tap', () => {
+      expect(play('[{ time: 900, level: 7, position: -7 }]', '', noise)).toEqual(play('[{ time: 900, level: 1, position: -1 }]', '', noise))
+      expect(play('[{ time: 900, level: -7, position: 7 }]', '', noise)).toEqual(play('[{ time: 900, level: -1, position: 1 }]', '', noise))
+    })
+
+    test('works without any options, and without any taps', () => {
+      const taps = '[{ time: beatsToSamples(0.75), level: 1, position: -0.7 }, { time: beatsToSamples(1.5), level: 0.7, position: 0.7 }, { time: beatsToSamples(2), level: 0.5, position: 0 }]'
+      const all = `taps: ${taps}, timeChange: 'crossfade', feedback: 0.5, lowCut: 150, highCut: 6000, mix: 0.5, maxTime: msToSamples(3000)`
+      expect(runStereo('const y = d.multitap([in[0], in[1]]);', [noise, noise])).toEqual(runStereo(`const y = d.multitap([in[0], in[1]], { ${all} });`, [noise, noise]))
+      expect(play('[]', '', noise).every((side) => side.every((value) => value === 0))).toBe(true)
+    })
+
+    test('each tap moves by itself', () => {
+      const still = play('[{ time: 1000, position: -1 }, { time: 3000, position: 1 }]', 'feedback: 0', noise)
+      const moved = play('[{ time: 1000, position: -1 }, { time: n < 9000 ? 3000 : 5000, position: 1 }]', 'feedback: 0', noise)
+      expect(moved[0]).toEqual(still[0])
+      expect(moved[1]).not.toEqual(still[1])
+    })
+
+    test('stays finite if all settings change on every sample', () => {
+      const r = '2 * noise()'
+      const sides = play(`[{ time: 9000 * noise(), level: ${r}, position: ${r} }, { time: 9000 * noise(), level: ${r}, position: ${r} }]`, `feedback: ${r}, highCut: 20000 * noise(), maxTime: 8000`, noise)
+      for (const side of sides) expect(findPeak(side)).toBeLessThan(10)
+    })
+
+    test('a tap without a time or with a misspelled setting is an error', () => {
+      const fails = (taps: string) => compile(`const d = useLib('std_delays'); out[0] = d.multitap([in[0], in[1]], { taps: ${taps} })[0];`, standardLibs).patch === null
+      expect(fails('[{ time: 100 }]')).toBe(false)
+      for (const taps of ['[{ level: 1 }]', '[{ time: 100, levle: 1 }]', '{ time: 100 }']) expect(fails(taps), taps).toBe(true)
     })
   })
 })

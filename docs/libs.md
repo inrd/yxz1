@@ -22,7 +22,7 @@ out[1] = result[1];
 - Times are in samples, so [`msToSamples`](reference.md#mstosamples) and [`beatsToSamples`](reference.md#beatstosamples) both work. They can be fractions, and change on every sample.
 - `maxTime` is the longest time, in samples as well. Longer ones are limited to it. It has to be [fixed](language.md#fixed-values) once the patch starts, because it decides how much memory a call takes from the [limit for all delays](reference.md#createdelay) of a patch. If it is left out, it is 3 s, except in `diffuse`. The slowest [tempo](app.md#tempo) has two beats in that time.
 
-[`pingPong`](#pingpong) is a complete effect. This is what goes for such effects:
+[`pingPong`](#pingpong) and [`multitap`](#multitap) are complete effects. This is what goes for both:
 
 - They take a stereo signal as a [list](language.md#lists), `[left, right]`, and give one back, as the [machines](app.md#machines) do. So the result of one can go straight into another. For a mono signal, there is [`toStereo`](#tostereo).
 - `mix` goes from the dry signal, as it is, at 0 to the repeats alone at 1. It is a straight line, so in the middle both have half of their level. If it is left out, it is 0.5.
@@ -91,12 +91,51 @@ out[0] = result[0];
 out[1] = result[1];
 ```
 
-- `time` is the time from one repeat to the next. If it is left out, it is half a beat. The options that are not described here are [the same for all effects](#std_delays) in this lib.
+- `time` is the time from one repeat to the next. If it is left out, it is half a beat. The options that are not described here are [the same as in `multitap`](#std_delays).
 - The repeats are made of the average of both sides, as by [`toMono`](#tomono), so all of the signal is heard on either side. The dry part stays stereo.
 - The first repeat is on the left. To start on the right, swap the sides of the signal and those of the result.
 - `feedback` counts for each repeat, so with 0.5, the second one on the right has half the level of the first one on the left. With 0, only the first one is left.
 - `width` goes from 0, where all repeats are in the middle, to 1, where each is on one side only. If it is left out, it is 1. Less of it is easier on headphones. In the middle, a repeat has half of its level on each side.
+- For other places and rhythms, there is [`multitap`](#multitap).
 - To see how such an echo works, there is the recipe [Ping-pong echo](recipes.md#ping-pong-echo).
+
+### `multitap`
+
+<!-- search: multi-tap, multi tap, taps, delay, echo, rhythm, pattern, rhythmic delay, several, heads, tape, pan, position, stereo delay, feedback, tempo, sync, early reflections -->
+
+`multitap(signal, { taps, timeChange, feedback, lowCut, highCut, mix, maxTime })`
+
+An echo with a rhythm of several repeats.
+
+```c
+// Four repeats from left to right, of which the second one can move.
+const { multitap } = useLib('std_delays');
+// In beats.
+const second = createParam(0.25, 1, 0.75, { step: 0.25 });
+const feedback = createParam(0, 0.95, 0.4);
+const result = multitap([in[0], in[1]], {
+  taps: [
+    { time: beatsToSamples(0.25), level: 0.6, position: -1 },
+    { time: beatsToSamples(second), position: -0.3 },
+    { time: beatsToSamples(1.25), level: 0.5, position: 0.3 },
+    { time: beatsToSamples(1.5), level: 0.8, position: 1 },
+  ],
+  feedback: smooth(feedback, msToSamples(20)),
+});
+out[0] = result[0];
+out[1] = result[1];
+```
+
+- `taps` is a [list](language.md#lists) with an [object](language.md#objects) for each repeat, of any length. It can be [computed](language.md#computed-lists) too, as in `makeList(8, fn(i) => ({ time: beatsToSamples((i + 1) / 4) }))`. A misspelled setting is an error. Each tap has these:
+  - `time` is the time after the signal, and not after the tap before it. It cannot be left out.
+  - `level` goes from -1 to 1, and a negative one turns the repeat over. If it is left out, it is 1.
+  - `position` goes from left at -1 to right at 1, as in [`panMono`](#panmono). If it is left out, it is 0, the middle.
+- If `taps` is left out, there are three within two beats, after 0.75, 1.5 and 2 of them. They go from the left to the right and the middle, with levels of 1, 0.7 and 0.5.
+- `feedback` repeats the whole pattern, which starts over at the last tap, the one with the longest `time`. Its `level` makes no difference for that. So a tap with a `level` of 0 can be there just to set the length: after two beats for a pattern that fits a bar.
+- The other options are [the same as in `pingPong`](#std_delays). `timeChange` goes for all taps, but each moves by itself.
+- The repeats are made of the average of both sides, as by [`toMono`](#tomono), and the dry part stays stereo.
+- Many loud taps close to each other add up. Lower their levels, or the `mix`.
+- All taps share the memory of a single delay, and each further one takes a little longer to compute.
 
 ## `std_drums`
 
