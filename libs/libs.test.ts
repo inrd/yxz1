@@ -144,6 +144,180 @@ describe('delays', () => {
       for (const hz of [100, 1003, 5000]) expect(getLevel(response, hz, 48000)).toBeCloseTo(0, 2)
     })
   })
+
+  /** Both outputs of a patch, for which "d" is the lib and "n" the number of samples so far. */
+  function runStereo(source: string, input: readonly Float32Array<ArrayBuffer>[], sampleRate = 48000): [Float64Array, Float64Array] {
+    const code = `const d = useLib('std_delays'); const counter = createZbuf(); const n = counter.read(); counter.write(n + 1); ${source} out[0] = y[0] + 0 * n; out[1] = y[1];`
+    const { patch, diagnostics } = compile(code, standardLibs)
+    expect(describeDiagnostics(code, diagnostics)).toEqual([])
+    const { bytes, ...rest } = patch!
+    const instance = new WasmPatch({ module: new WebAssembly.Module(bytes), ...rest }, sampleRate, input[0]!.length)
+    return instance.process(input) as [Float64Array, Float64Array]
+  }
+  const getSum = (values: Float64Array) => values.reduce((sum, value) => sum + value, 0)
+  const findDifference = (a: Float64Array, b: Float64Array) => findPeak(a.map((value, i) => value - b[i]!))
+  /** An amount for each step, from full to nothing, as in a fade of 50 ms. */
+  const fadeAt = (step: number, length = 2400) => {
+    const t = Math.min(Math.max(step / length, 0), 1)
+    return t * t * (3 - 2 * t)
+  }
+
+  // What the effects share. Each starts with a repeat on the left alone after the time.
+  describe.each([
+    ['pingPong', (time: string | number) => `time: ${time}`],
+  ])('the times of %s', (name, setTime) => {
+    const play = (time: string | number, options: string, input: readonly Float32Array<ArrayBuffer>[], sampleRate = 48000) =>
+      runStereo(`const y = d.${name}([in[0], in[1]], { ${setTime(time)}, ${options} });`, input, sampleRate)
+    /** The left side of the first repeat alone. */
+    const repeat = (time: string | number, input: Float32Array<ArrayBuffer>, options = '') =>
+      play(time, `feedback: 0, lowCut: 0, mix: 1, ${options}`, [input, input])[0]
+    const tone = Float32Array.from({ length: 40000 }, (_, i) => Math.sin((2 * Math.PI * 300 * i) / 48000))
+
+    test('a crossfade goes from the old time to the new one, both of which stand still', () => {
+      const [before, after, result] = ['4000', '7000', 'n < 20000 ? 4000 : 7000'].map((time) => repeat(time, tone))
+      const expected = before!.map((value, i) => value + (after![i]! - value) * fadeAt(i - 20000))
+      expect(findDifference(result!, expected)).toBeLessThan(1e-12)
+      expect(findPeak(result!.subarray(10000))).toBeGreaterThan(0.9)
+    })
+
+    test('crossfades one after the other end at the latest time', () => {
+      const result = repeat('n < 20000 ? 4000 : n < 21000 ? 7000 : n < 22000 ? 5000 : 9000', tone)
+      expect(result.subarray(24801)).toEqual(repeat('9000', tone).subarray(24801))
+      // The one in between never gets a turn.
+      const [first, second, last] = ['4000', '7000', '9000'].map((time) => repeat(time, tone))
+      const expected = first!.map((value, i) => {
+        const now = value + (second![i]! - value) * fadeAt(i - 20000)
+        return now + (last![i]! - now) * fadeAt(i - 22400)
+      })
+      expect(findDifference(result, expected)).toBeLessThan(1e-12)
+    })
+
+    test('a glide bends the pitch by up to an octave, without a jump, and ends at the new time', () => {
+      // On a ramp, the slope of the result is the speed at which it plays.
+      const ramp = Float32Array.from({ length: 96000 }, (_, i) => i / 65536)
+      for (const [from, to, fastest] of [[12000, 6000, 2], [6000, 12000, 0.5]] as const) {
+        const result = repeat(`n < 30000 ? ${from} : ${to}`, ramp, "timeChange: 'glide'")
+        const speeds = result.map((value, i) => (i < 20000 ? 1 : (value - result[i - 1]!) * 65536))
+        const bends = speeds.map((value, i) => (i === 0 ? 0 : value - speeds[i - 1]!))
+        const [slowest, highest] = [speeds.reduce((a, b) => Math.min(a, b)), speeds.reduce((a, b) => Math.max(a, b))]
+        expect(fastest > 1 ? highest : slowest).toBeCloseTo(fastest, 2)
+        expect(fastest > 1 ? slowest : highest).toBeCloseTo(1, 3)
+        expect(findPeak(bends)).toBeLessThan(0.003)
+        const still = repeat(to, ramp)
+        expect(findDifference(result.subarray(90000), still.subarray(90000))).toBeLessThan(1e-5)
+      }
+    })
+
+    test('a glide gets to the exact time in the end', () => {
+      const result = repeat("n < 10000 ? 5000 : 4000.4", noise, "timeChange: 'glide', maxTime: 6000")
+      const long = Float32Array.from({ length: 4 * 48000 }, (_, i) => noise[i % 24000]!)
+      const [moved, still] = ['n < 10000 ? 5000 : 4000.4', '4000'].map((time) => repeat(time, long, "timeChange: 'glide', maxTime: 6000"))
+      expect(findDifference(moved!.subarray(-24000), still!.subarray(-24000))).toBeLessThan(1e-12)
+      expect(result.every(Number.isFinite)).toBe(true)
+    })
+
+    test('a param can choose between the two', () => {
+      const change = "const change = createParam({ choices: ['crossfade', 'glide'], default: 'glide' });"
+      const time = 'n < 9000 ? 3000 : 4000'
+      const [left] = runStereo(`${change} const y = d.${name}([in[0], in[1]], { ${setTime(time)}, timeChange: change, feedback: 0, lowCut: 0, mix: 1 });`, [tone, tone])
+      expect(left).toEqual(repeat(time, tone, "timeChange: 'glide'"))
+    })
+
+    test('starts at its time, rounds it to whole samples, and limits it to the maximum', () => {
+      const [still, glide] = [play(3000, '', [noise, noise]), play(3000, "timeChange: 'glide'", [noise, noise])]
+      expect(glide).toEqual(still)
+      expect(play(3000.4, '', [noise, noise])).toEqual(still)
+      expect(play('1 / 0', 'maxTime: 3000.7', [noise, noise])).toEqual(still)
+      expect(play(1e9, '', [noise, noise])).toEqual(play('msToSamples(3000)', '', [noise, noise]))
+      for (const time of [-50, 0]) expect(play(time, '', [noise, noise])).toEqual(play(1, '', [noise, noise]))
+      expect(play(100, 'maxTime: -5', [noise, noise])).toEqual(play(1, '', [noise, noise]))
+    })
+
+    test('limits its other options', () => {
+      const same = [
+        ['feedback: 5', 'feedback: 0.998'], ['feedback: -5', 'feedback: -0.998'], ['mix: 5', 'mix: 1'], ['mix: -5', 'mix: 0'],
+        ['lowCut: -5', 'lowCut: 0'], ['lowCut: 1e9', 'lowCut: samplerate * 0.49'], ['highCut: -5', 'highCut: 0'], ['highCut: 1e9', 'highCut: samplerate * 0.49'],
+      ]
+      for (const [beyond, limit] of same) expect(play(500, beyond!, [noise, noise])).toEqual(play(500, limit!, [noise, noise]))
+    })
+
+    test.each([44100, 48000, 88200, 96000, 192000])('has a time of up to 3 s at a sample rate of %d Hz', (sampleRate) => {
+      const [left] = play('secToSamples(3)', 'lowCut: 0, mix: 1', [createImpulse(3 * sampleRate + 4000), createImpulse(3 * sampleRate + 4000)], sampleRate)
+      expect(findPeak(left.subarray(0, 3 * sampleRate))).toBe(0)
+      expect(getSum(left)).toBeCloseTo(1, 9)
+    })
+
+    test('each repeat goes through the two cuts once more', () => {
+      const cuts = 'lowCut: 300, highCut: 4000'
+      const cut = (x: string) => `lpf1(hpf1(${x}, 300), 4000)`
+      const rounds = run(`const { hpf1, lpf1 } = useLib('std_filters'); out[0] = ${cut(cut(cut('in[0]')))};`, createImpulse(5000))
+      const [left, right] = play(5000, `${cuts}, mix: 1`, [createImpulse(20000), createImpulse(20000)])
+      const third = left.subarray(15000).map((value, i) => value + (name === 'pingPong' ? 0 : right[15000 + i]!))
+      expect(findDifference(third, rounds.map((value) => value * 0.25))).toBeLessThan(1e-5)
+    })
+
+    test('the mix goes from the dry signal to the repeats in a straight line', () => {
+      const other = noise.toReversed()
+      const [dry, half, wet] = [0, 0.25, 1].map((mix) => play(700, `mix: ${mix}`, [noise, other]))
+      expect(dry).toEqual([Float64Array.from(noise), Float64Array.from(other)])
+      half!.forEach((side, c) => expect(findDifference(side, side.map((_, i) => 0.75 * dry![c]![i]! + 0.25 * wet![c]![i]!))).toBeLessThan(1e-12))
+    })
+
+    // The noise ends after half of the samples.
+    test.each(['1', '2', '1 + 9 * abs(noise())', '1 + 6000 * abs(noise())', '1000 + 900 * sin(2 * pi * n / 1000)', 'wrap(n, 0, 4800) < 2400 ? 300 : 5000', '3000 - 0.1 * wrap(n, 0, 20000)'])(
+      'nothing adds up with the highest feedback, any cuts and a time of %s',
+      (time) => {
+        for (const timeChange of ["'crossfade'", "'glide'"]) {
+          for (const cuts of ['lowCut: 0, highCut: 1e9', 'lowCut: noise() > 0 ? 0 : 1e9, highCut: noise() > 0 ? 0 : 1e9', 'lowCut: 0, highCut: wrap(n, 0, 2) < 1 ? 5000 : 24000', 'lowCut: 2000 * abs(noise()), highCut: 20000']) {
+            for (const feedback of ['1', 'noise() > 0 ? 1 : -1']) {
+              const sides = play(time, `timeChange: ${timeChange}, feedback: ${feedback}, mix: 1, maxTime: 6000, ${cuts}`, [noise, noise])
+              for (const side of sides) {
+                expect(findPeak(side)).toBeLessThan(40)
+                expect(findPeak(side.subarray(-12000))).toBeLessThanOrEqual(1.05 * findPeak(side.subarray(0, -12000)))
+              }
+            }
+          }
+        }
+      },
+    )
+
+    test('a misspelled option or choice and a maximum that can change are errors', () => {
+      const fails = (options: string) => compile(`const d = useLib('std_delays'); const p = createParam(1, 9, 5); out[0] = p * d.${name}([in[0], in[1]], { ${options} })[0];`, standardLibs).patch === null
+      expect(fails("timeChange: 'glide'")).toBe(false)
+      for (const options of ["timeChange: 'slide'", 'feedbck: 0.5', 'maxTime: p']) expect(fails(options), options).toBe(true)
+    })
+  })
+
+  describe('pingPong', () => {
+    const silence = new Float32Array(50000)
+
+    test.each([44100, 48000, 88200, 96000, 192000])('alternates from left to right, each repeat quieter by the feedback, at a sample rate of %d Hz', (sampleRate) => {
+      const time = Math.floor(sampleRate / 10)
+      for (const feedback of [0.5, -0.8, 0]) {
+        // Only the right side has an input, of which half goes into the repeats.
+        const sides = runStereo(`const y = d.pingPong([in[0], in[1]], { time: msToSamples(100), feedback: ${feedback}, lowCut: 0 });`, [new Float32Array(6 * time), createImpulse(6 * time)], sampleRate)
+        expect(sides.map((side) => side[0])).toEqual([0, 0.5])
+        for (let round = 1; round < 6; round++) {
+          const levels = sides.map((side) => getSum(side.subarray(round * time, (round + 1) * time)))
+          expect(levels[round % 2 === 1 ? 0 : 1]).toBeCloseTo(0.5 * 0.5 * feedback ** (round - 1), 9)
+          expect(levels[round % 2 === 1 ? 1 : 0]).toBe(0)
+        }
+      }
+    })
+
+    test('works without any options', () => {
+      const all = "time: beatsToSamples(0.5), timeChange: 'crossfade', feedback: 0.5, lowCut: 150, highCut: 6000, width: 1, mix: 0.5, maxTime: msToSamples(3000)"
+      expect(runStereo('const y = d.pingPong([in[0], in[1]]);', [noise, silence.subarray(2000)])).toEqual(runStereo(`const y = d.pingPong([in[0], in[1]], { ${all} });`, [noise, silence.subarray(2000)]))
+    })
+
+    test('the width brings both sides together', () => {
+      const [wide, half, mono, beyond] = [1, 0.5, 0, 7].map((width) => runStereo(`const y = d.pingPong([in[0], in[1]], { time: 700, width: ${width}, mix: 1 });`, [noise, noise]))
+      expect(mono![0]).toEqual(mono![1])
+      expect(findDifference(mono![0], wide![0].map((value, i) => (value + wide![1][i]!) / 2))).toBeLessThan(1e-12)
+      expect(findDifference(half![0], wide![0].map((value, i) => 0.75 * value + 0.25 * wide![1][i]!))).toBeLessThan(1e-12)
+      expect(beyond).toEqual(wide)
+    })
+  })
 })
 
 describe('drums', () => {

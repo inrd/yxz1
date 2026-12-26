@@ -571,6 +571,8 @@ out[1] = in[0] * 0.5 + tap.read(step * 2) * 0.3 + tap.read(step * 4) * 0.1;
 
 A single delay is read at four times. The factors behind them are the levels of the repeats. `length` is the time from one to the next, which follows the tempo as in the [echo](#echo).
 
+For repeats that go on for longer, with a feedback and filters, there is [`pingPong`](libs.md#pingpong) in a standard lib.
+
 ### Spiral echo
 
 <!-- search: frequency shifter, shift, delay, feedback, spiral, rising, falling, barber pole, metallic, dub, single sideband, tempo, sync -->

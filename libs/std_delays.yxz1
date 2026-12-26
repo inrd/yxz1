@@ -1,3 +1,5 @@
+const { mixStereo, toMono, widenStereo } = useLib('std_utils');
+
 // Times are in samples. "maxTime" is the longest one, and fixed once the patch starts.
 
 // Allpass with a delay (Schroeder): repeats that get quieter, while all frequencies together keep their level.
@@ -48,4 +50,100 @@ export fn diffuse(x, time, { feedback = 0.6, maxTime = msToSamples(200) }) {
   const share = sqrt(1 - amount * amount);
   loop.write(share * x + amount * late);
   return share * late - amount * x;
+}
+
+// Looking the choice up here makes a misspelled one an error.
+const TIME_CHANGES = { crossfade: 0, glide: 1 };
+
+// How a delay gets to a new time: "to" is the time to read at, and while "amount" is below 1, "from" is the one before,
+// which it fades away from.
+fn followTime(time, timeChange, longest) {
+  const glides = TIME_CHANGES[timeChange] == TIME_CHANGES.glide;
+  const lastTime = createZbuf();
+  const lastFrom = createZbuf();
+  const lastTo = createZbuf();
+  const lastRest = createZbuf();
+  // Whole numbers of samples, as anything between two of them would make each repeat a bit duller. A time that moves is
+  // only rounded once it stops, or a glide would go in steps.
+  const isStill = time == lastTime.read();
+  const goal = clamp(glides && !isStill ? time : floor(time + 0.5), 1, longest);
+  lastTime.write(time);
+
+  let from = lastFrom.read();
+  let to = lastTo.read();
+  // How many samples are left of a fade.
+  let rest = max(lastRest.read() - 1, 0);
+  // At the start, there is nothing to come from.
+  if (to == 0) to = goal;
+  // As when a tape changes its speed, but at most to the double or the half, so the pitch bends by up to an octave.
+  const speed = smooth(glides ? clamp((goal - to) / msToSamples(50), -1, 0.5) : 0, msToSamples(50));
+  if (glides) {
+    to = clamp(to + speed, 1, longest);
+    if (abs(goal - to) < 0.000001) to = goal;
+  } else if (rest == 0 && goal != to) {
+    // Both times stand still during a fade, so the pitch stays. The next one starts after it, with the latest time.
+    from = to;
+    to = goal;
+    rest = msToSamples(50);
+  }
+  lastFrom.write(from);
+  lastTo.write(to);
+  lastRest.write(rest);
+  const fade = 1 - rest / msToSamples(50);
+  return { from, to, amount: fade * fade * (3 - 2 * fade) };
+}
+
+// What a delay gives at such a time. This is always an average of what is in it, so it never adds to a loop.
+fn readAt(line, { from, to, amount }) {
+  let late = line.read(to);
+  if (amount < 1) late = lerp(line.read(from), late, amount);
+  return late;
+}
+
+// The feedback of the effects below. At 1 it would never fade, so it stops just before.
+fn limitFeedback(feedback) => clamp(feedback, -0.998, 0.998);
+
+// An allpass that turns a frequency by -90 degrees, as two factors for "cut".
+fn tuneCut(hz) {
+  const w = hzToRadians(clamp(hz, 0, samplerate * 0.49)) / 2;
+  const turn = (sin(w) - cos(w)) / (sin(w) + cos(w));
+  return [turn, sqrt(1 - turn * turn)];
+}
+
+// A highpass and then a lowpass, 6 dB per octave each, like hpf1 and lpf1 in std_filters. Those can add up without end
+// in a loop if hz jumps on every sample. Here, the input and the memory are turned into each other like the sides of a
+// square, so no energy is ever added.
+fn cut(x, low, high) {
+  const lowState = createZbuf();
+  const highState = createZbuf();
+  const thin = (x - low[0] * x - low[1] * lowState.read()) / 2;
+  lowState.write(low[1] * x - low[0] * lowState.read());
+  const dark = (thin + high[0] * thin + high[1] * highState.read()) / 2;
+  highState.write(high[1] * thin - high[0] * highState.read());
+  return dark;
+}
+
+// Repeats that alternate between left and right. They are made of both sides together, and the first one is on the left.
+export fn pingPong(signal, {
+  time = beatsToSamples(0.5),
+  timeChange = 'crossfade',
+  feedback = 0.5,
+  lowCut = 150,
+  highCut = 6000,
+  width = 1,
+  mix = 0.5,
+  maxTime = msToSamples(3000),
+}) {
+  const longest = max(floor(maxTime), 1);
+  const left = createDelay(longest);
+  const right = createDelay(longest);
+  const place = followTime(time, timeChange, longest);
+  const amount = limitFeedback(feedback);
+  const wet = [readAt(left, place), readAt(right, place)];
+  const low = tuneCut(lowCut);
+  const high = tuneCut(highCut);
+  // Each side feeds the other one.
+  left.write(cut(toMono(signal) + amount * wet[1], low, high));
+  right.write(cut(amount * wet[0], low, high));
+  return mixStereo(signal, widenStereo(wet, clamp(width, 0, 1)), mix);
 }

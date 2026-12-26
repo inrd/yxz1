@@ -6,12 +6,32 @@ What is in them stays as it is, so that your patches keep their sound. Only new 
 
 ## `std_delays`
 
-<!-- search: standard library, delay, echo, repeats, time, building block -->
+<!-- search: standard library, delay, echo, repeats, time, building block, stereo, mix, dry, wet, crossfade, glide, tape, pitch, change the time -->
 
 Ready-made delays, for what is more than a single [`createDelay`](reference.md#createdelay).
 
+```c
+// A stereo input with an echo that alternates between left and right.
+const { pingPong } = useLib('std_delays');
+const mix = createParam(0, 1, 0.5);
+const result = pingPong([in[0], in[1]], { mix: smooth(mix, msToSamples(20)) });
+out[0] = result[0];
+out[1] = result[1];
+```
+
 - Times are in samples, so [`msToSamples`](reference.md#mstosamples) and [`beatsToSamples`](reference.md#beatstosamples) both work. They can be fractions, and change on every sample.
-- `maxTime` is the longest time, in samples as well. Longer ones are limited to it. It has to be [fixed](language.md#fixed-values) once the patch starts, because it decides how much memory a call takes from the [limit for all delays](reference.md#createdelay) of a patch.
+- `maxTime` is the longest time, in samples as well. Longer ones are limited to it. It has to be [fixed](language.md#fixed-values) once the patch starts, because it decides how much memory a call takes from the [limit for all delays](reference.md#createdelay) of a patch. If it is left out, it is 3 s, except in `diffuse`. The slowest [tempo](app.md#tempo) has two beats in that time.
+
+[`pingPong`](#pingpong) is a complete effect. This is what goes for such effects:
+
+- They take a stereo signal as a [list](language.md#lists), `[left, right]`, and give one back, as the [machines](app.md#machines) do. So the result of one can go straight into another. For a mono signal, there is [`toStereo`](#tostereo).
+- `mix` goes from the dry signal, as it is, at 0 to the repeats alone at 1. It is a straight line, so in the middle both have half of their level. If it is left out, it is 0.5.
+- `feedback` is the factor for the level from one round of the repeats to the next. It is limited to 0.998 on both sides of 0, so that it always fades, and a negative one turns every other round over. If it is left out, it is 0.5. Close to 1, steady tones can add up to many times their level.
+- `lowCut` and `highCut` are in Hz, and take away what is below and above them, by 6 dB per octave. They are a part of the loop, so each round gets thinner and darker. If they are left out, they are 150 and 6000. With 0, the `lowCut` is off, and with 20000 the `highCut` is hardly heard.
+- `timeChange` says what happens when a time changes. It is `'crossfade'` if it is left out, and anything but these two is an error:
+  - `'crossfade'` fades from the old time to the new one in 50 ms, so the pitch stays as it is. If the time changes during a fade, the next one follows and goes to the latest time. A time that moves all the time is heard as many small fades.
+  - `'glide'` moves the time, which bends the pitch, as when a tape changes its speed. The bend is an octave at most, so a longer way takes longer: a time gets 100 ms shorter in about 0.2 s, and 100 ms longer in about 0.3 s.
+- The times are rounded to whole samples when they stand still, so that the repeats keep their highs. They need no [`smooth`](reference.md#smooth), but for a knob that changes another option, use it, so that it does not crackle.
 
 ### `diffuse`
 
@@ -44,6 +64,39 @@ out[0] = (in[0] + late) * 0.5;
 - A jump of `time` cuts into the sound that is in the delay, which can crackle. For a knob, take [`smooth`](reference.md#smooth), which bends the pitch instead.
 - It stays stable however fast the time and the `feedback` change. Peaks can get louder than the input, because the repeats of different moments add up.
 - [`allpass`](#allpass) in `std_filters` keeps the level of all frequencies too, but has no delay. It only turns their phase around one frequency, as for a phaser, and is not heard as a blur.
+
+### `pingPong`
+
+<!-- search: ping pong, ping-pong delay, stereo delay, echo, bounce, alternate, left, right, feedback, repeats, tempo, sync, width, wide, dub -->
+
+`pingPong(signal, { time, timeChange, feedback, lowCut, highCut, width, mix, maxTime })`
+
+An echo that alternates between left and right.
+
+```c
+// An echo in time with the tempo, on dotted eighth notes or any other length.
+const { pingPong } = useLib('std_delays');
+// In beats.
+const length = createParam(0.25, 2, 0.75, { step: 0.25 });
+const timeChange = createParam({ choices: ['crossfade', 'glide'] });
+const feedback = createParam(0, 0.95, 0.5);
+const mix = createParam(0, 1, 0.5);
+const result = pingPong([in[0], in[1]], {
+  time: beatsToSamples(length),
+  timeChange,
+  feedback: smooth(feedback, msToSamples(20)),
+  mix: smooth(mix, msToSamples(20)),
+});
+out[0] = result[0];
+out[1] = result[1];
+```
+
+- `time` is the time from one repeat to the next. If it is left out, it is half a beat. The options that are not described here are [the same for all effects](#std_delays) in this lib.
+- The repeats are made of the average of both sides, as by [`toMono`](#tomono), so all of the signal is heard on either side. The dry part stays stereo.
+- The first repeat is on the left. To start on the right, swap the sides of the signal and those of the result.
+- `feedback` counts for each repeat, so with 0.5, the second one on the right has half the level of the first one on the left. With 0, only the first one is left.
+- `width` goes from 0, where all repeats are in the middle, to 1, where each is on one side only. If it is left out, it is 1. Less of it is easier on headphones. In the middle, a repeat has half of its level on each side.
+- To see how such an echo works, there is the recipe [Ping-pong echo](recipes.md#ping-pong-echo).
 
 ## `std_drums`
 
