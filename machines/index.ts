@@ -1,5 +1,6 @@
 import arpeggio from './arpeggio.yxz1?raw'
 import beat from './beat.yxz1?raw'
+import beatRepeat from './beat-repeat.yxz1?raw'
 import bucketBrigade from './bucket-brigade.yxz1?raw'
 import busCompressor from './bus-compressor.yxz1?raw'
 import complex from './complex.yxz1?raw'
@@ -37,6 +38,7 @@ export interface StandardMachine {
 export const standardMachines: ReadonlyMap<string, StandardMachine> = new Map([
   ['Arpeggio', { code: arpeggio, seed: 4 }],
   ['Beat', { code: beat, seed: 16 }],
+  ['Beat Repeat', { code: beatRepeat }],
   ['Bucket Brigade', { code: bucketBrigade }],
   ['Bus Compressor', { code: busCompressor }],
   ['Complex', { code: complex }],

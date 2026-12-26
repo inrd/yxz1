@@ -233,7 +233,7 @@ Below your own machines stand the standard ones:
 - `Arpeggio`, `Beat` and `Pad` are those of the [test source](#test-source) with all of their params. They play by themselves, and start with values that were picked for them.
 - `FM` is an instrument for bells, electric pianos and basses, with the sound of [`fm`](libs.md#fm) and an envelope. It plays a note when its button `play` is pressed, or when a patch does that, as in `fm({ note: 57, play: stepTrig(beats) })`.
 - `Complex` is an oscillator that sounds all the time, for drones and for tones that a patch shapes. A second oscillator moves the pitch, the level and the timbre of a sine, which is then [folded](libs.md#wavefold).
-- `Ping-Pong Delay`, `Tape Delay` and `Bucket Brigade` are echoes, and `Pitch Shifter` makes a sound higher or lower, with an echo that climbs or falls. These are the [machines for delays](#machines-for-delays).
+- `Ping-Pong Delay`, `Tape Delay` and `Bucket Brigade` are echoes, and `Pitch Shifter` makes a sound higher or lower, with an echo that climbs or falls. `Beat Repeat` catches short pieces of a sound and repeats them in time. These are the [machines for delays](#machines-for-delays).
 - `Compressor`, `Limiter`, `Noise Gate`, `Bus Compressor`, `Transient Shaper` and `Multiband Compressor` are effects that change the [dynamics](#machines-for-dynamics) of a sound.
 
 They can be opened like the others, but they are read-only. Their params can be changed, but that is not saved, and Reset brings back the values that they started with. To keep a change, choose Duplicate in the menu, which makes a machine of your own with the same code and the current values.
@@ -278,7 +278,7 @@ All of them have two inputs and two outputs, and both sides share one gain, so a
 
 ### Machines for delays
 
-<!-- search: effect, echo, delay, repeats, stereo, sync, tempo, note length, dotted, triplet, sixteenth, eighth, quarter, half, ms, milliseconds, feedback, low cut, high cut, highpass, lowpass, mix, dry, wet, ping-pong, ping pong, width, crossfade, glide, tape, tape echo, dub, saturation, drive, wow, flutter, self-oscillation, warble, analog, analog delay, bucket brigade, BBD, chip, clock, compander, noise, hiss, lo-fi, dark, aliasing, pitch, pitch shifter, transpose, semitones, cents, octave, harmony, harmonizer, detune, window, climbing, rising, falling, spiral, shimmer -->
+<!-- search: effect, echo, delay, repeats, stereo, sync, tempo, note length, dotted, triplet, sixteenth, eighth, quarter, half, ms, milliseconds, feedback, low cut, high cut, highpass, lowpass, mix, dry, wet, ping-pong, ping pong, width, crossfade, glide, tape, tape echo, dub, saturation, drive, wow, flutter, self-oscillation, warble, analog, analog delay, bucket brigade, BBD, chip, clock, compander, noise, hiss, lo-fi, dark, aliasing, pitch, pitch shifter, transpose, semitones, cents, octave, harmony, harmonizer, detune, window, climbing, rising, falling, spiral, shimmer, beat repeat, stutter, glitch, roll, fill, loop, buffer, freeze, slice, reverse, backwards, button, chance, decay -->
 
 These [standard machines](#machines) repeat a sound:
 
@@ -311,8 +311,27 @@ out[1] = y[1];
   - `lowCut` and `highCut` only change the repeats, not the first shifted sound. They keep what climbs or falls from ending as a hiss or a rumble.
   - With a shift of 0 it is an ordinary echo, and with a few `cents` one that drifts out of tune.
   - Both sides move together, so a stereo sound keeps its image.
+- `Beat Repeat` catches a piece of the sound and repeats it in time, for stutters, rolls and fills:
+  - It repeats while the button `repeat` is held, and by itself every so many beats. `every` is how many, `chance` how likely it is each time, and `duration` for how many beats. With a `chance` of 0, only the button counts, and with 1 it happens every time. The random choices are the same each time that you start Play.
+  - The piece is heard as it comes the first time, so nothing is late, and then repeats. So a press or a `duration` that is not longer than the piece changes nothing. A `duration` longer than `every` ends when the next one may start.
+  - While Play is on, the pieces are on the grid of `noteLength`. A press counts for the line of the grid that is closest to it, so it can be a bit early or late. While Play is off, the piece begins with the press, and there are no repeats without the button.
+  - `noteLength` is the length of the piece, and can change during the repeats, for rolls. All lengths begin at the same place in the sound.
+  - `decay` is by how many dB each repeat is quieter than the one before. With `reverse`, the repeats play backwards.
+  - `replace` decides whether the repeats take the place of the input, or play on top of it while it is off. On top of it, the sum can be louder than the input.
+  - When the button is let go, the input is back at once, also in the middle of a piece. While nothing repeats, it comes through unchanged.
 
-All of them have two inputs and two outputs. For a sound with a single channel, use it for both, as in `echo([x, x])`.
+A patch can press the button with any condition, such as for the last beat of each bar:
+
+```c
+const beat = useMachine('Beat');
+const stutter = useMachine('Beat Repeat');
+const x = beat();
+const y = stutter([x, x], { repeat: fract(beats / 4) >= 0.75, chance: 0 });
+out[0] = y[0];
+out[1] = y[1];
+```
+
+All of them have two inputs and two outputs. For a sound with a single channel, use it for both, as in `echo([x, x])`. These params mean the same in each of them, but the `Beat Repeat` only has `noteLength`:
 
 - `sync` decides where the time comes from. While it is on, that is `noteLength`, which follows the [tempo](#tempo), also while Play is off. While it is off, it is `timeMs`, in ms. The other one does nothing then, so a patch can move either of them, and the menu has no entry that turns the sync off.
 - The entries of `noteLength` go from short to long. A `1/4` takes one beat, a dotted note is half as long again, and three triplets take as long as two plain notes of their kind.

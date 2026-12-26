@@ -410,16 +410,22 @@ describe('the complex oscillator', () => {
 /** The knobs and menus of a machine, by name. */
 type Settings = Record<string, string | number>
 
-/** What a stereo effect makes of two inputs, whose length is a number of blocks. `move` gives the knobs to turn before a block. */
-function playEffect(source: string, inputs: readonly Float32Array[], settings: Settings = {}, move?: (block: number) => Record<string, number>): [Float64Array, Float64Array] {
+/**
+ * What a stereo effect makes of two inputs, whose length is a number of blocks. `move` gives the knobs to turn before
+ * a block. The beats stand still unless `isPlaying` is set.
+ */
+function playEffect(source: string, inputs: readonly Float32Array[], settings: Settings = {}, move?: (block: number) => Record<string, number>, isPlaying = false): [Float64Array, Float64Array] {
   const { patch, diagnostics } = compile(source, standardLibs)
   expect(describeDiagnostics(source, diagnostics)).toEqual([])
   const { bytes, params, ...rest } = patch!
-  const instance = new WasmPatch({ module: new WebAssembly.Module(bytes), ...rest }, 48000, blockSize, applySettings(params, settings))
+  const transport = new Transport(48000)
+  transport.set({ tempo: 120, isPlaying }, 0)
+  const instance = new WasmPatch({ module: new WebAssembly.Module(bytes), ...rest }, 48000, blockSize, applySettings(params, settings), transport)
   const outputs = inputs.map((input) => new Float64Array(input.length))
   for (let i = 0; i < inputs[0]!.length; i += blockSize) {
     const moved = move?.(i / blockSize) ?? {}
     for (const param of params) if ('id' in param && param.name in moved) instance.setParam(param.id, moved[param.name]!)
+    transport.moveTo(i)
     const results = instance.process(inputs.map((input) => input.subarray(i, i + blockSize)))
     outputs.forEach((output, channel) => output.set(results[channel]!, i))
   }
@@ -432,7 +438,7 @@ const toGain = (db: number) => 10 ** (db / 20)
 const createHits = (gain: number, blocks = 100) => Float32Array.from({ length: blocks * blockSize }, (_, i) => gain * Math.exp(-(i % 12000) / 2000) * Math.sin(i * i * 1.7))
 
 // The tests of the libs cover the functions that these are made of.
-test.each(['Bucket Brigade', 'Bus Compressor', 'Compressor', 'Limiter', 'Multiband Compressor', 'Noise Gate', 'Ping-Pong Delay', 'Pitch Shifter', 'Tape Delay', 'Transient Shaper'])(
+test.each(['Beat Repeat', 'Bucket Brigade', 'Bus Compressor', 'Compressor', 'Limiter', 'Multiband Compressor', 'Noise Gate', 'Ping-Pong Delay', 'Pitch Shifter', 'Tape Delay', 'Transient Shaper'])(
   'the machine %s is a stereo effect that keeps silence silent and stays finite at the ends of its knobs',
   (name) => {
     const source = readEffect(name)
@@ -446,7 +452,7 @@ test.each(['Bucket Brigade', 'Bus Compressor', 'Compressor', 'Limiter', 'Multiba
       if (param.choices) return [[param.name, param.choices[0]!, param.choices.at(-1)!]]
       return 'min' in param ? [[param.name, param.min, param.max]] : []
     })
-    expect(ends).toHaveLength(params.length)
+    expect(ends).toHaveLength(params.filter((param) => !param.isButton).length)
     const [lowest, highest] = [Object.fromEntries(ends.map(([name, min]) => [name, min])), Object.fromEntries(ends.map(([name, , max]) => [name, max]))]
     const all: Settings[] = [{}, lowest, highest, ...ends.flatMap(([name, min, max]) => [{ [name]: min }, { [name]: max }])]
     for (const settings of all) {
@@ -456,6 +462,51 @@ test.each(['Bucket Brigade', 'Bus Compressor', 'Compressor', 'Limiter', 'Multiba
     }
   },
 )
+
+describe('the beat repeat', () => {
+  const source = readEffect('Beat Repeat')
+  // Each sample is unlike the ones around it, and each side is different.
+  const inputs = [createHits(1, 600), createHits(1, 600).toReversed()]
+  /** Whether the output is what the input was some samples ago, from one sample to another. */
+  const isInput = (outputs: Float64Array[], from: number, to: number, ago = 0) =>
+    outputs.every((output, channel) => output.subarray(from, to).every((y, i) => y === inputs[channel]![from + i - ago]))
+  const pressFrom = (first: number) => (block: number) => ({ repeat: block < first ? 0 : 1 })
+  // The fade to the next round, which comes before it.
+  const fade = 144
+
+  test('leaves the input as it is with a chance of 0, and repeats every time with a chance of 1', () => {
+    expect(isInput(playEffect(source, inputs, { chance: 0 }, undefined, true), 0, 76800)).toBe(true)
+    const outputs = playEffect(source, inputs, { chance: 1, every: 1, duration: 0.5 }, undefined, true)
+    for (const beat of [0, 24000, 48000]) {
+      expect(isInput(outputs, beat, beat + 6000 - fade)).toBe(true)
+      expect(isInput(outputs, beat + 6000, beat + 12000 - fade, 6000)).toBe(true)
+      expect(isInput(outputs, beat + 12000, beat + 24000)).toBe(true)
+    }
+  })
+
+  test.each([
+    // Just before the line at 12000, and just after it.
+    ['on the grid', true, 90, 12000],
+    ['on the grid', true, 97, 12000],
+    ['at once', false, 97, 97 * blockSize],
+  ])('repeats the piece in time, and starts %s with Play on: %p, for a press in block %d', (_, isPlaying, block, start) => {
+    const outputs = playEffect(source, inputs, { chance: 0, noteLength: '1/16' }, pressFrom(block), isPlaying)
+    expect(isInput(outputs, 0, start + 6000 - fade)).toBe(true)
+    for (let round = 1; round < 9; round++) {
+      const place = start + round * 6000
+      expect(isInput(outputs, place, place + 6000 - fade, round * 6000), `round ${round}`).toBe(true)
+    }
+  })
+
+  test.each([0, 1])('does not click when the length changes, with reverse at %d', (reverse) => {
+    const tone = Float32Array.from({ length: 1000 * blockSize }, (_, i) => 0.5 * Math.sin((2 * Math.PI * 200 * i) / 48000))
+    const [output] = playEffect(source, [tone, tone], { chance: 0, reverse }, (block) => ({ repeat: block < 50 ? 0 : 1, noteLength: Math.floor(block / 23) % 7 }))
+    expect(getPeak(output)).toBeLessThan(0.501)
+    // A click has steep steps, which a low tone does not have.
+    const steps = output.subarray(1).map((y, i) => y - output[i]!)
+    expect(getPeak(steps.subarray(1).map((step, i) => step - steps[i]!))).toBeLessThan(0.002)
+  })
+})
 
 test('the ping-pong delay takes its time from the note length with sync, and from the knob in ms without', () => {
   const source = readEffect('Ping-Pong Delay')

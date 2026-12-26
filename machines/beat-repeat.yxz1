@@ -1,0 +1,188 @@
+// Catches a piece of the input and repeats it in time with the tempo, while the button is held or by itself.
+// In a patch: const stutter = useMachine('Beat Repeat'); const y = stutter([left, right]); out[0] = y[0]; out[1] = y[1];
+const { randomAt } = useLib('std_random');
+const { stepTrig } = useLib('std_seq');
+
+// Repeats for as long as it is held.
+const repeat = createButton();
+
+// Repeats by itself, while Play is on: every so many beats, with a chance from never at 0 to always at 1, and for so
+// many beats. That includes the first time that the piece is heard, which is the input as it is.
+const every = createParam(1, 16, 2, { step: 1 });
+const chance = createParam(0, 1, 0.5);
+const duration = createParam(0.25, 8, 1, { step: 0.25 });
+
+// The length of the piece, from short to long. It can change during the repeats.
+const noteLength = createParam({
+  choices: ['1/32', '1/16 triplet', '1/16', '1/8 triplet', '1/8', '1/4 triplet', '1/4'],
+  default: '1/16',
+});
+// In dB, by which each repeat is quieter than the one before.
+const decay = createParam(0, 12, 0);
+// Plays the repeats backwards.
+const reverse = createParam(0, 1, 0, { step: 1 });
+// On, the repeats take the place of the input, and off, they play on top of it.
+const replace = createParam(0, 1, 1, { step: 1 });
+
+const lengthInBeats =
+  noteLength == '1/32' ? 1 / 8
+  : noteLength == '1/16 triplet' ? 1 / 6
+  : noteLength == '1/16' ? 1 / 4
+  : noteLength == '1/8 triplet' ? 1 / 3
+  : noteLength == '1/8' ? 1 / 2
+  : noteLength == '1/4 triplet' ? 2 / 3
+  : 1;
+
+const beat = beatsToSamples(1);
+const fade = floor(msToSamples(3));
+// In beats. It makes up for rounding, so that nothing comes a sample late.
+const tiny = 1e-7;
+// A quarter at the slowest tempo.
+const longest = floor(secToSamples(1.5));
+
+// The last sounds of the input. The positions only grow, and the tables wrap them.
+const left = createTable(longest + 4 * fade);
+const right = createTable(longest + 4 * fade);
+const lastHead = createZbuf();
+// For how long it has been recording without a gap.
+const lastRecorded = createZbuf();
+
+const lastBeats = createZbuf();
+const wasRepeating = createZbuf();
+const wasAuto = createZbuf();
+// How long ago the piece began, in beats and in samples. It has its own count, so that it goes on while Play is off,
+// and whatever happens to "beats".
+const lastTime = createZbuf();
+const lastSince = createZbuf();
+
+let head = lastHead.read();
+let recorded = lastRecorded.read();
+let isRepeating = wasRepeating.read();
+let isAuto = wasAuto.read();
+let time = lastTime.read() + 1 / beat;
+let since = lastSince.read() + 1;
+
+// The first time, the piece is heard as the input itself, so it can also have begun a moment ago: "late" is how long,
+// in beats. What came since then is on the tape already, unless a repeat has only just ended.
+let late = -1;
+if (!isRepeating) {
+  if (repeat) {
+    // On the grid of the length, at the line that is closest to the press, or at once if Play is off.
+    late = beats == lastBeats.read() ? 0 : beats - floor(beats / lengthInBeats + 0.5) * lengthInBeats;
+    isAuto = 0;
+  }
+  if (late < 0 && stepTrig(beats / every, {})) {
+    const count = floor(beats / every);
+    if (randomAt(count, { seed: 1 }) < chance) {
+      late = beats - count * every;
+      isAuto = 1;
+    }
+  }
+  if (late >= 0 && late * beat <= min(recorded, longest)) {
+    isRepeating = 1;
+    time = late;
+    since = floor(late * beat + 0.001);
+  }
+}
+// The end by itself is known before, so the input is already back when it comes.
+if (!repeat && !(isAuto && time + fade / beat + tiny < min(duration, every))) isRepeating = 0;
+
+// Records for long enough for the longest piece, whatever the length is now, and then keeps it.
+if (!isRepeating || since < longest + fade) {
+  head += 1;
+  recorded += 1;
+  left.write(head, in[0]);
+  right.write(head, in[1]);
+} else {
+  recorded = 0;
+}
+
+lastBeats.write(beats);
+lastHead.write(head);
+lastRecorded.write(recorded);
+wasRepeating.write(isRepeating);
+wasAuto.write(isAuto);
+lastTime.write(time);
+lastSince.write(since);
+
+fn ease(value) {
+  const x = clamp(value, 0, 1);
+  return x * x * (3 - 2 * x);
+}
+
+// What is heard is a place on the tape, which moves forwards or backwards by "way", or the input, with a way of 0.
+// Each change is a fade from one to the other.
+const lastFrom = createZbufs(3);
+const lastTo = createZbufs(3);
+const lastFade = createZbuf(1e9);
+const lastLength = createZbuf();
+const lastRound = createZbuf();
+const lastCount = createZbuf();
+// Where the piece begins on the tape.
+const start = head - min(since, longest + fade - 1);
+let fromPlace = lastFrom[0].read() + lastFrom[1].read();
+let fromWay = lastFrom[1].read();
+let fromGain = lastFrom[2].read();
+let place = lastTo[0].read() + lastTo[1].read();
+let way = lastTo[1].read();
+let gain = lastTo[2].read();
+let faded = lastFade.read() + 1;
+let length = lastLength.read();
+let round = lastRound.read();
+let count = isRepeating ? lastCount.read() : 0;
+
+// Forwards, the next round fades in before it begins, with what came before the piece, so that an attack at the start
+// is there in full. Backwards, the attack is at the end, so the fade comes after it.
+const early = reverse ? 0 : fade;
+const rounds = (time + early / beat + tiny) / lengthInBeats;
+const nextRound = floor(rounds);
+const nextWay = !isRepeating || nextRound < 1 ? 0 : reverse ? -1 : 1;
+const isOther = nextWay != way || (nextWay != 0 && (nextRound != round || lengthInBeats != length));
+if (isOther && faded >= fade) {
+  fromPlace = place;
+  fromWay = way;
+  fromGain = gain;
+  way = nextWay;
+  round = nextRound;
+  length = lengthInBeats;
+  faded = 0;
+  const offset = floor((rounds - nextRound) * lengthInBeats * beat);
+  // After a change of the length, the round is one that has already begun, so it is not quieter.
+  if (way != 0 && offset < fade) count += 1;
+  // After a slower tempo, the piece can be longer than what is there.
+  const inPiece = way > 0 ? min(offset - fade, since) : min(floor(lengthInBeats * beat), since) - 1 - offset;
+  place = start + inPiece;
+  gain = way == 0 ? 0 : dbToGain(-decay * count);
+}
+lastFrom[0].write(fromPlace);
+lastFrom[1].write(fromWay);
+lastFrom[2].write(fromGain);
+lastTo[0].write(place);
+lastTo[1].write(way);
+lastTo[2].write(gain);
+lastFade.write(min(faded, fade));
+lastLength.write(length);
+lastRound.write(round);
+lastCount.write(count);
+
+const amount = ease(faded / fade);
+const inputAmount = (way == 0 ? amount : 0) + (fromWay == 0 ? 1 - amount : 0);
+// Smoothed twice, for a gentle start.
+const inputGain = lerp(1, inputAmount, smooth(smooth(replace, msToSamples(5)), msToSamples(5)));
+// Backwards, it fades out where the piece begins, as a round takes longer than that after a slower tempo.
+fn fadeEnd(place, way) => way < 0 ? ease(1 + (place - start) / fade) : 1;
+const now = { place, level: gain * amount * fadeEnd(place, way) };
+const before = { place: fromPlace, level: fromGain * (1 - amount) * fadeEnd(fromPlace, fromWay) };
+
+fn play(input, tape) {
+  let y = input;
+  // Without a repeat, it is the input bit for bit.
+  if (inputAmount < 1) {
+    y *= inputGain;
+    if (now.level > 0) y += tape.read(now.place) * now.level;
+    if (before.level > 0) y += tape.read(before.place) * before.level;
+  }
+  return y;
+}
+out[0] = play(in[0], left);
+out[1] = play(in[1], right);
