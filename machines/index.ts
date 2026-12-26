@@ -3,13 +3,16 @@ import beat from './beat.yxz1?raw'
 import beatRepeat from './beat-repeat.yxz1?raw'
 import bucketBrigade from './bucket-brigade.yxz1?raw'
 import busCompressor from './bus-compressor.yxz1?raw'
+import chorus from './chorus.yxz1?raw'
 import complex from './complex.yxz1?raw'
 import compressor from './compressor.yxz1?raw'
+import flanger from './flanger.yxz1?raw'
 import fm from './fm.yxz1?raw'
 import limiter from './limiter.yxz1?raw'
 import multibandCompressor from './multiband-compressor.yxz1?raw'
 import noiseGate from './noise-gate.yxz1?raw'
 import pad from './pad.yxz1?raw'
+import phaser from './phaser.yxz1?raw'
 import pingPongDelay from './ping-pong-delay.yxz1?raw'
 import pitchShifter from './pitch-shifter.yxz1?raw'
 import plateReverb from './plate-reverb.yxz1?raw'
@@ -18,6 +21,7 @@ import shimmerReverb from './shimmer-reverb.yxz1?raw'
 import springReverb from './spring-reverb.yxz1?raw'
 import tapeDelay from './tape-delay.yxz1?raw'
 import transientShaper from './transient-shaper.yxz1?raw'
+import tremolo from './tremolo.yxz1?raw'
 
 /**
  * Patches that play something by themselves, as sources for the patch of the user. They have no inputs. Their
@@ -45,13 +49,16 @@ export const standardMachines: ReadonlyMap<string, StandardMachine> = new Map([
   ['Beat Repeat', { code: beatRepeat }],
   ['Bucket Brigade', { code: bucketBrigade }],
   ['Bus Compressor', { code: busCompressor }],
+  ['Chorus', { code: chorus }],
   ['Complex', { code: complex }],
   ['Compressor', { code: compressor }],
+  ['Flanger', { code: flanger }],
   ['FM', { code: fm }],
   ['Limiter', { code: limiter }],
   ['Multiband Compressor', { code: multibandCompressor }],
   ['Noise Gate', { code: noiseGate }],
   ['Pad', { code: pad, seed: 32 }],
+  ['Phaser', { code: phaser }],
   ['Ping-Pong Delay', { code: pingPongDelay }],
   ['Pitch Shifter', { code: pitchShifter }],
   ['Plate Reverb', { code: plateReverb }],
@@ -60,6 +67,7 @@ export const standardMachines: ReadonlyMap<string, StandardMachine> = new Map([
   ['Spring Reverb', { code: springReverb }],
   ['Tape Delay', { code: tapeDelay }],
   ['Transient Shaper', { code: transientShaper }],
+  ['Tremolo', { code: tremolo }],
 ])
 
 export function pickMachine(): MachineName {

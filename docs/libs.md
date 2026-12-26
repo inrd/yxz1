@@ -1318,6 +1318,7 @@ out[1] = result[1];
 - `feedback` sharpens the sound: the notches get wider, and a peak is left between them. A negative one makes the notches narrower instead. It is limited to 0.998 on both sides of 0. If it is left out, it is 0.4.
 - With a `mix` of 0.5, the notches are complete, whatever the feedback is, and no steady tone gets louder than it was.
 - To let an envelope sweep it, as in an auto-wah, use a `hz` of 0 and half of the envelope as the `phase`.
+- With knobs for all of this, there is the machine [`Phaser`](app.md#machines-for-modulation).
 
 ### `flanger`
 
@@ -1341,6 +1342,7 @@ out[1] = result[1];
 - `feedback` leaves less between the multiples, so that they ring more like a note. The sound also gets quieter, as less is left of it. A negative one makes the gaps narrower instead. It is limited to 0.998 on both sides of 0. If it is left out, it is 0.4.
 - With a `mix` of 0.5, no steady tone gets more than a little louder than it was.
 - For a resonance at a fixed pitch, there is [`comb`](#comb).
+- With knobs for all of this, there is the machine [`Flanger`](app.md#machines-for-modulation).
 
 ### `chorus`
 
@@ -1366,6 +1368,7 @@ out[1] = result[1];
 - The copy gets further out of tune with each of `hz`, `time` and `depth`. By default, that is up to about 11 cents.
 - A vibrato is the copy alone: a `mix` of 1 and a `spread` of 0, with a `hz` of about 5.
 - The [recipe](recipes.md#chorus) shows how it works.
+- With knobs for all of this, there is the machine [`Chorus`](app.md#machines-for-modulation).
 
 ### `tremolo`
 
@@ -1389,6 +1392,7 @@ out[1] = result[1];
 - With a `spread` of 0.5, one side gets quieter while the other gets louder, so the sound starts on the left and goes to the right and back. With a `depth` of 1, both together keep the same power.
 - The level is smoothed a little, over about 5 ms, so a `hz` far above 20 has less effect.
 - The [recipe](recipes.md#tremolo) shows how it works, and has a menu for the note length.
+- With knobs for all of this, there is the machine [`Tremolo`](app.md#machines-for-modulation).
 
 ## `std_noise`
 

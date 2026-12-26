@@ -235,6 +235,7 @@ Below your own machines stand the standard ones:
 - `Complex` is an oscillator that sounds all the time, for drones and for tones that a patch shapes. A second oscillator moves the pitch, the level and the timbre of a sine, which is then [folded](libs.md#wavefold).
 - `Ping-Pong Delay`, `Tape Delay` and `Bucket Brigade` are echoes, and `Pitch Shifter` makes a sound higher or lower. `Beat Repeat` catches short pieces of a sound and repeats them in time. These are the [machines for delays](#machines-for-delays).
 - `Room Reverb` puts a sound into a room or a hall, `Plate Reverb` gives it the smooth tail of a metal plate, `Spring Reverb` the chirps of metal springs, and `Shimmer Reverb` a tail that rises. These are the [machines for reverbs](#machines-for-reverbs).
+- `Phaser`, `Flanger` and `Chorus` move through a sound with a slow swing, and `Tremolo` lets its level swing, also from side to side. These are the [machines for modulation](#machines-for-modulation).
 - `Compressor`, `Limiter`, `Noise Gate`, `Bus Compressor`, `Transient Shaper` and `Multiband Compressor` are effects that change the [dynamics](#machines-for-dynamics) of a sound.
 
 They can be opened like the others, but they are read-only. Their params can be changed, but that is not saved, and Reset brings back the values that they started with. To keep a change, choose Duplicate in the menu, which makes a machine of your own with the same code and the current values.
@@ -377,6 +378,32 @@ They have two inputs and two outputs. For a sound with a single channel, use it 
 - `freeze` holds the tail while it is on, and lets nothing new in. The input is still heard, as far as the `mix` lets it through.
 - `width` goes from a reverb in the middle at 0 to one on both sides at 1.
 - `mix` goes from the sound as it is at 0 to the reverb alone at 1. To share a reverb between several sounds, add them up as its input, set `mix` to 1, and add the result to them.
+
+### Machines for modulation
+
+<!-- search: effect, modulation, LFO, sweep, phaser, phasing, stages, notch, flanger, flanging, jet, comb, chorus, ensemble, detune, vibrato, tremolo, auto-pan, autopan, panning, side to side, spread, stereo, rate, sync, tempo, note length, bar, feedback, mix, dry, wet -->
+
+These [standard machines](#machines) are moved by a slow swing, an LFO. Each is made of a function of [`std_modulation`](libs.md#std_modulation), whose entry explains the settings, and has knobs for them:
+
+```c
+// Moves the input from side to side, once per bar.
+const pan = useMachine('Tremolo');
+const y = pan([in[0], in[1]], { sync: 1, noteLength: '1 bar', spread: 0.5, depth: 1 });
+out[0] = y[0];
+out[1] = y[1];
+```
+
+- `Phaser` moves a few notches up and down, with [`phaser`](libs.md#phaser). `lowHz` and `highHz` are the ends of the sweep. Every two of the `stages` make a notch. When their number changes, the effect fades out and in again within 20 ms.
+- `Flanger` has many gaps at even distances, as with two tapes that run almost together, with [`flanger`](libs.md#flanger). `lowHz` and `highHz` are the ends of the sweep here too.
+- `Chorus` makes a sound wider and softer with a copy that is slightly out of tune, with [`chorus`](libs.md#chorus). `timeMs` is how late the copy is on average, and `depth` how far that swings. For a vibrato, turn `mix` to 1 and `spread` to 0.
+- `Tremolo` lets the level swing, with [`tremolo`](libs.md#tremolo). `depth` is how much is taken away. With a `spread` of 0.5, it is an auto-pan.
+
+They have two inputs and two outputs. For a sound with a single channel, use it for both, as in `chorus([x, x])`. These params mean the same in each of them:
+
+- `sync` decides how long a swing takes. While it is off, there are `rateHz` swings per second. While it is on, one takes the `noteLength`, up to 8 bars of four beats. It then follows the position, so it starts at the same place each time, and stands still while Play is off.
+- `spread` is how far the right side is ahead of the left one. At 0, both move together, and at 0.5 in opposite directions.
+- `feedback`, in the `Phaser` and the `Flanger`, sharpens the sound above 0, and makes the gaps narrower below.
+- `mix` goes from the sound as it is at 0 to the effect alone at 1. The effect is strongest in the middle. The `Tremolo` has none, as its `depth` does the same.
 
 ### Libs
 

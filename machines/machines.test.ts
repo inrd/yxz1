@@ -447,7 +447,7 @@ const toGain = (db: number) => 10 ** (db / 20)
 const createHits = (gain: number, blocks = 100) => Float32Array.from({ length: blocks * blockSize }, (_, i) => gain * Math.exp(-(i % 12000) / 2000) * Math.sin(i * i * 1.7))
 
 // The tests of the libs cover the functions that these are made of.
-test.each(['Beat Repeat', 'Bucket Brigade', 'Bus Compressor', 'Compressor', 'Limiter', 'Multiband Compressor', 'Noise Gate', 'Ping-Pong Delay', 'Pitch Shifter', 'Plate Reverb', 'Room Reverb', 'Shimmer Reverb', 'Spring Reverb', 'Tape Delay', 'Transient Shaper'])(
+test.each(['Beat Repeat', 'Bucket Brigade', 'Bus Compressor', 'Chorus', 'Compressor', 'Flanger', 'Limiter', 'Multiband Compressor', 'Noise Gate', 'Phaser', 'Ping-Pong Delay', 'Pitch Shifter', 'Plate Reverb', 'Room Reverb', 'Shimmer Reverb', 'Spring Reverb', 'Tape Delay', 'Transient Shaper', 'Tremolo'])(
   'the machine %s is a stereo effect that keeps silence silent and stays finite at the ends of its knobs',
   (name) => {
     const source = readEffect(name)
@@ -609,6 +609,47 @@ test('the shimmer reverb adds up its semitones and cents', () => {
   const inputs = [createHits(0.5), createHits(0.3).toReversed()]
   const plain = "const r = useLib('std_reverbs'); const y = r.shimmer([in[0], in[1]], { semitones: 6.5, feedback: 1 }); out[0] = y[0]; out[1] = y[1];"
   expect(playEffect(readEffect('Shimmer Reverb'), inputs, { semitones: 7, cents: -50, feedback: 1 })).toEqual(playEffect(plain, inputs))
+})
+
+describe.each<[name: string, settings: Settings, options: string]>([
+  ['Phaser', { lowHz: 300, highHz: 3000, stages: '6', feedback: -0.5, spread: 0.1, mix: 0.4 }, 'low: 300, high: 3000, stages: 6, feedback: -0.5, spread: 0.1, mix: 0.4'],
+  ['Flanger', { lowHz: 100, highHz: 3000, feedback: -0.5, spread: 0.1, mix: 0.4 }, 'low: 100, high: 3000, feedback: -0.5, spread: 0.1, mix: 0.4'],
+  ['Chorus', { timeMs: 10, depth: 0.6, spread: 0.1, mix: 0.4 }, 'time: 480, depth: 0.6, spread: 0.1, mix: 0.4'],
+  ['Tremolo', { depth: 0.6, spread: 0.1 }, 'depth: 0.6, spread: 0.1'],
+])('the machine %s', (name, settings, options) => {
+  const inputs = [createHits(0.5, 400), createHits(0.3, 400).toReversed()]
+  const playPlain = (options: string, isPlaying = false) => {
+    const plain = `const m = useLib('std_modulation'); const y = m.${name.toLowerCase()}([in[0], in[1]], { ${options} }); out[0] = y[0]; out[1] = y[1];`
+    return playEffect(plain, inputs, {}, undefined, isPlaying)
+  }
+
+  test('has the defaults of its function', () => {
+    expect(playEffect(readEffect(name), inputs)).toEqual(playPlain(''))
+  })
+
+  test('swings at its rate, or with sync by the note length', () => {
+    const play = (more: Settings) => playEffect(readEffect(name), inputs, { ...settings, ...more }, undefined, true)
+    expect(play({ sync: 0, rateHz: 3, noteLength: '1/8' })).toEqual(playPlain(`hz: 3, ${options}`))
+    for (const [noteLength, beats] of [['1/8 triplet', '1 / 3'], ['1/2', '2'], ['1 bar', '4'], ['8 bars', '32']] as const) {
+      expect(play({ sync: 1, rateHz: 3, noteLength })).toEqual(playPlain(`hz: 0, phase: beats / (${beats}), ${options}`, true))
+    }
+  })
+})
+
+test('the phaser fades to the dry sound and back when the number of stages changes', () => {
+  const tone = Float32Array.from({ length: 400 * blockSize }, (_, i) => 0.5 * Math.sin((2 * Math.PI * 200 * i) / 48000))
+  const play = (stages: string, move?: (block: number) => Record<string, number>) => playEffect(readEffect('Phaser'), [tone, tone], { stages, feedback: 0.9 }, move)[0]
+  const change = 200 * blockSize
+  const output = play('4', (block) => ({ stages: block < 200 ? 1 : 4 }))
+  expect(output.subarray(0, change)).toEqual(play('4').subarray(0, change))
+  // 10 ms later, only the input is left.
+  expect(output[change + 480]).toBeCloseTo(tone[change + 480]!, 2)
+  // Once all has settled, it is the one with twelve stages, whose LFO has gone on.
+  const later = play('12').subarray(-20 * blockSize)
+  expect(getPeak(output.subarray(-20 * blockSize).map((y, i) => y - later[i]!))).toBeLessThan(0.001)
+  // A click has steep steps, which a low tone does not have.
+  const steps = output.subarray(1).map((y, i) => y - output[i]!)
+  expect(getPeak(steps.subarray(1).map((step, i) => step - steps[i]!).subarray(change - 1000))).toBeLessThan(0.002)
 })
 
 describe('the tape delay', () => {
