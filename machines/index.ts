@@ -10,6 +10,7 @@ import multibandCompressor from './multiband-compressor.yxz1?raw'
 import noiseGate from './noise-gate.yxz1?raw'
 import pad from './pad.yxz1?raw'
 import pingPongDelay from './ping-pong-delay.yxz1?raw'
+import pitchShifter from './pitch-shifter.yxz1?raw'
 import tapeDelay from './tape-delay.yxz1?raw'
 import transientShaper from './transient-shaper.yxz1?raw'
 
@@ -46,6 +47,7 @@ export const standardMachines: ReadonlyMap<string, StandardMachine> = new Map([
   ['Noise Gate', { code: noiseGate }],
   ['Pad', { code: pad, seed: 32 }],
   ['Ping-Pong Delay', { code: pingPongDelay }],
+  ['Pitch Shifter', { code: pitchShifter }],
   ['Tape Delay', { code: tapeDelay }],
   ['Transient Shaper', { code: transientShaper }],
 ])

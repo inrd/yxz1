@@ -432,7 +432,7 @@ const toGain = (db: number) => 10 ** (db / 20)
 const createHits = (gain: number, blocks = 100) => Float32Array.from({ length: blocks * blockSize }, (_, i) => gain * Math.exp(-(i % 12000) / 2000) * Math.sin(i * i * 1.7))
 
 // The tests of the libs cover the functions that these are made of.
-test.each(['Bucket Brigade', 'Bus Compressor', 'Compressor', 'Limiter', 'Multiband Compressor', 'Noise Gate', 'Ping-Pong Delay', 'Tape Delay', 'Transient Shaper'])(
+test.each(['Bucket Brigade', 'Bus Compressor', 'Compressor', 'Limiter', 'Multiband Compressor', 'Noise Gate', 'Ping-Pong Delay', 'Pitch Shifter', 'Tape Delay', 'Transient Shaper'])(
   'the machine %s is a stereo effect that keeps silence silent and stays finite at the ends of its knobs',
   (name) => {
     const source = readEffect(name)
@@ -467,6 +467,41 @@ test('the ping-pong delay takes its time from the note length with sync, and fro
   const beats = [1 / 4, 1 / 3, 3 / 8, 1 / 2, 2 / 3, 3 / 4, 1, 4 / 3, 3 / 2, 2]
   expect(choices!.map((noteLength) => findTime({ sync: 1, noteLength, timeMs: 100 }))).toEqual(beats.map((length) => length * 24000))
   for (const noteLength of ['1/16', '1/2']) expect(findTime({ sync: 0, noteLength, timeMs: 100 })).toBe(4800)
+})
+
+describe('the pitch shifter', () => {
+  const source = readEffect('Pitch Shifter')
+
+  test.each([[7, 0, 50], [-5, 0, 50], [-5, 50, 30], [12, 0, 100]])('shifts each repeat further, and in time, with %d semitones, %d cents and a window of %d ms', (semitones, cents, window) => {
+    // A tone of 100 ms, which fades in and out.
+    const input = Float32Array.from({ length: 400 * blockSize }, (_, i) => (i < 4800 ? Math.sin((2 * Math.PI * 1000 * i) / 48000) * Math.sin((Math.PI * i) / 4800) : 0))
+    const [output] = playEffect(source, [input, input], { mix: 1, sync: 0, timeMs: 250, semitones, cents, window, feedback: 0.9, lowCut: 0, highCut: 20000 })
+    for (const repeat of [0, 1, 2]) {
+      // Where the middle of the tone should be. Only the first one is late, by half of the window.
+      const middle = 2400 + (repeat === 0 ? window * 24 : repeat * 12000)
+      const start = Math.max(middle - 5500, 0)
+      const part = output.subarray(start, middle + 5500)
+      let [energy, place, crossings, first, last] = [0, 0, 0, 0, 0]
+      part.forEach((y, i) => {
+        energy += y * y
+        place += y * y * (start + i - middle)
+        // Its pitch, from the loud part.
+        if (Math.abs(start + i - middle) < 1200 && y >= 0 && part[i - 1]! < 0) {
+          if (crossings++ === 0) first = i
+          last = i
+        }
+      })
+      expect(Math.abs(place / energy), `repeat ${repeat}`).toBeLessThan(480)
+      const hz = ((crossings - 1) * 48000) / (last - first)
+      expect(Math.abs(12 * Math.log2(hz / 1000) - (repeat + 1) * (semitones + cents / 100)), `repeat ${repeat}`).toBeLessThan(0.6)
+    }
+  })
+
+  test('is a plain pitch shifter without feedback', () => {
+    const inputs = [createHits(0.5), createHits(0.3).toReversed()]
+    const plain = "const { pitchShift } = useLib('std_delays'); const y = pitchShift([in[0], in[1]], 7.5, { mix: 0.5 }); out[0] = y[0]; out[1] = y[1];"
+    expect(playEffect(source, inputs, { semitones: 7, cents: 50, feedback: 0 })).toEqual(playEffect(plain, inputs))
+  })
 })
 
 describe('the tape delay', () => {
