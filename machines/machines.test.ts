@@ -430,7 +430,7 @@ const toGain = (db: number) => 10 ** (db / 20)
 const createHits = (gain: number, blocks = 100) => Float32Array.from({ length: blocks * blockSize }, (_, i) => gain * Math.exp(-(i % 12000) / 2000) * Math.sin(i * i * 1.7))
 
 // The tests of the libs cover the functions that these are made of.
-test.each(['Bus Compressor', 'Compressor', 'Limiter', 'Multiband Compressor', 'Noise Gate', 'Transient Shaper'])(
+test.each(['Bus Compressor', 'Compressor', 'Limiter', 'Multiband Compressor', 'Noise Gate', 'Ping-Pong Delay', 'Transient Shaper'])(
   'the machine %s is a stereo effect that keeps silence silent and stays finite at the ends of its knobs',
   (name) => {
     const source = readEffect(name)
@@ -454,6 +454,18 @@ test.each(['Bus Compressor', 'Compressor', 'Limiter', 'Multiband Compressor', 'N
     }
   },
 )
+
+test('the ping-pong delay takes its time from the note length with sync, and from the knob in ms without', () => {
+  const source = readEffect('Ping-Pong Delay')
+  const { choices } = compile(source, standardLibs).patch!.params.find(({ name }) => name === 'noteLength')!
+  const input = new Float32Array(400 * blockSize).fill(1, 0, 1)
+  /** The number of samples before the first repeat. */
+  const findTime = (settings: Settings) => playEffect(source, [input, input], { ...settings, mix: 1 })[0].findIndex((value) => value !== 0)
+  // At 120 beats per minute, from short to long.
+  const beats = [1 / 4, 1 / 3, 3 / 8, 1 / 2, 2 / 3, 3 / 4, 1, 4 / 3, 3 / 2, 2]
+  expect(choices!.map((noteLength) => findTime({ sync: 1, noteLength, timeMs: 100 }))).toEqual(beats.map((length) => length * 24000))
+  for (const noteLength of ['1/16', '1/2']) expect(findTime({ sync: 0, noteLength, timeMs: 100 })).toBe(4800)
+})
 
 test('the limiter keeps its ceiling with its gain up', () => {
   const input = createHits(1)

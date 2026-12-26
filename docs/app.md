@@ -233,6 +233,7 @@ Below your own machines stand the standard ones:
 - `Arpeggio`, `Beat` and `Pad` are those of the [test source](#test-source) with all of their params. They play by themselves, and start with values that were picked for them.
 - `FM` is an instrument for bells, electric pianos and basses, with the sound of [`fm`](libs.md#fm) and an envelope. It plays a note when its button `play` is pressed, or when a patch does that, as in `fm({ note: 57, play: stepTrig(beats) })`.
 - `Complex` is an oscillator that sounds all the time, for drones and for tones that a patch shapes. A second oscillator moves the pitch, the level and the timbre of a sine, which is then [folded](libs.md#wavefold).
+- `Ping-Pong Delay` is an echo, one of the [machines for delays](#machines-for-delays).
 - `Compressor`, `Limiter`, `Noise Gate`, `Bus Compressor`, `Transient Shaper` and `Multiband Compressor` are effects that change the [dynamics](#machines-for-dynamics) of a sound.
 
 They can be opened like the others, but they are read-only. Their params can be changed, but that is not saved, and Reset brings back the values that they started with. To keep a change, choose Duplicate in the menu, which makes a machine of your own with the same code and the current values.
@@ -274,6 +275,30 @@ All of them have two inputs and two outputs, and both sides share one gain, so a
 - `makeup` is a gain for the compressed sound, and `mix` goes from the sound without any compression at 0 to the compressed one at 1.
 - `lowCut` keeps what is below this frequency in Hz from turning the rest down, such as the kick of a beat. It is still heard. With 0 it is off.
 - None of them can listen to another sound, as for ducking. For that, give the function a [`key`](libs.md#std_dynamics).
+
+### Machines for delays
+
+<!-- search: effect, echo, delay, repeats, stereo, sync, tempo, note length, dotted, triplet, sixteenth, eighth, quarter, half, ms, milliseconds, feedback, low cut, high cut, highpass, lowpass, mix, dry, wet, ping-pong, ping pong, width, crossfade, glide -->
+
+These [standard machines](#machines) repeat a sound:
+
+```c
+// Adds an echo to the input, in dotted eighth notes.
+const echo = useMachine('Ping-Pong Delay');
+const y = echo([in[0], in[1]], { noteLength: '1/8 dotted' });
+out[0] = y[0];
+out[1] = y[1];
+```
+
+- `Ping-Pong Delay` has repeats that alternate between left and right, with [`pingPong`](libs.md#pingpong). `timeChange` is what happens when the time changes: a [crossfade](libs.md#std_delays), or a glide that bends the pitch. `width` goes from repeats in the middle at 0 to each on one side only at 1.
+
+It has two inputs and two outputs. For a sound with a single channel, use it for both, as in `echo([x, x])`.
+
+- `sync` decides where the time comes from. While it is on, that is `noteLength`, which follows the [tempo](#tempo), also while Play is off. While it is off, it is `timeMs`, in ms. The other one does nothing then, so a patch can move either of them, and the menu has no entry that turns the sync off.
+- The entries of `noteLength` go from short to long. A `1/4` takes one beat, a dotted note is half as long again, and three triplets take as long as two plain notes of their kind.
+- `feedback` is how much of each repeat is left in the next one. At its highest, the repeats go on for a long time, and with a short time they can add up to more than the input.
+- `lowCut` and `highCut` take away what is below and above them, in Hz, a bit more with each repeat. Unlike in the [machines for dynamics](#machines-for-dynamics), this is heard. With 0, the `lowCut` is off.
+- `mix` goes from the sound as it is at 0 to the repeats alone at 1.
 
 ### Libs
 

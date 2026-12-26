@@ -98,6 +98,7 @@ out[1] = result[1];
 - `feedback` counts for each repeat, so with 0.5, the second one on the right has half the level of the first one on the left. With 0, only the first one is left.
 - `width` goes from 0, where all repeats are in the middle, to 1, where each is on one side only. If it is left out, it is 1. Less of it is easier on headphones. In the middle, a repeat has half of its level on each side.
 - For other places and rhythms, there is [`multitap`](#multitap).
+- With knobs for all of this, there is the machine [`Ping-Pong Delay`](app.md#machines-for-delays).
 - To see how such an echo works, there is the recipe [Ping-pong echo](recipes.md#ping-pong-echo).
 
 ### `multitap`
