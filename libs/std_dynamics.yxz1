@@ -1,3 +1,5 @@
+const { splitBands } = useLib('std_filters');
+
 // All of these take a list with any number of channels. Times are in samples, and those of an attack or a release are
 // time constants: after them, 63% of the way is done. Reductions are in dB, from 0 up.
 
@@ -66,6 +68,46 @@ export fn compress(signal, {
 }) {
   const reduction = approach(getReduction(getPeak(key), { threshold, ratio, knee }), attack, release);
   return applyGain(signal, getGain(reduction, { makeup, mix }));
+}
+
+// One band of compressBands, whose settings are the options. What they leave out depends on its place, from 0 for the
+// lowest band to 1 for the highest: the lows are the loudest part of most music, and need the longest times.
+fn compressBand(signal, key, place, shared, {
+  threshold = -18 - 6 * place,
+  ratio = 2,
+  knee = 6,
+  attack = msToSamples(20 * pow(2, -2 * place)),
+  release = msToSamples(200 * pow(2, -2 * place)),
+  makeup = 0,
+}) => compress(signal, { threshold, ratio, knee, attack, release, makeup: makeup + shared.makeup, mix: shared.mix, key });
+
+// Splits all channels into the same bands, each of them a list of channels again.
+fn splitChannels(signal, freqs) {
+  const channels = makeList(signal.length, fn(c) => splitBands(signal[c], freqs));
+  return makeList(freqs.length + 1, fn(i) => makeList(signal.length, fn(c) => channels[c][i]));
+}
+
+// Splits a signal into bands, compresses each by itself and adds them up again. "bands" has the settings for each band.
+export fn compressBands(signal, {
+  freqs = [200, 2000],
+  bands = makeList(freqs.length + 1, fn(i) => ({})),
+  makeup = 0,
+  mix = 1,
+  key = [],
+}) {
+  const signals = splitChannels(signal, freqs);
+  // Without a key, a band listens to itself, so nothing is split twice.
+  const keys = key.length == 0 ? signals : splitChannels(key, freqs);
+  // Going by the length of "bands" makes it an error if there are more of them than signals. The dry part of the mix is
+  // in each band, so it has the phase of the crossovers too, and nothing cancels out.
+  const count = max(bands.length, signals.length);
+  const results = makeList(count, fn(i) =>
+    compressBand(signals[i], keys[i], count > 1 ? i / (count - 1) : 0.5, { makeup, mix }, bands[i]));
+  return makeList(signal.length, fn(c) {
+    let sum = 0;
+    for (const band of results) sum += band[c];
+    return sum;
+  });
 }
 
 // The steps of compressBus, with the times in ms.

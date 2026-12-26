@@ -1237,6 +1237,234 @@ describe('dynamics', () => {
     })
   })
 
+  describe('compressBands', () => {
+    /** The same from splitBands and compress, with settings for each band. */
+    function playByHand(settings: string[], { freqs = '[200, 2000]', signal = ['in[0]'], key = signal }: { freqs?: string; signal?: string[]; key?: string[] }, inputs: Float32Array<ArrayBuffer>[], sampleRate = 48000) {
+      const split = (channels: string[]) => `[${channels.map((channel) => `splitBands(${channel}, freqs)`).join(', ')}]`
+      const source = `const { splitBands } = useLib('std_filters'); const { compress } = useLib('std_dynamics'); const freqs = ${freqs};
+        const x = ${split(signal)}; const k = ${split(key)};
+        ${settings.map((options, i) => `const y${i} = compress(makeList(x.length, fn(c) => x[c][${i}]), { ${options ? `${options}, ` : ''}key: makeList(k.length, fn(c) => k[c][${i}]) });`).join('\n')}
+        ${signal.map((_, c) => `let sum${c} = 0; ${settings.map((_, i) => `sum${c} += y${i}[${c}];`).join(' ')} out[${c}] = sum${c};`).join('\n')}`
+      const { patch, diagnostics } = compile(source, standardLibs)
+      expect(describeDiagnostics(source, diagnostics)).toEqual([])
+      const { bytes, ...rest } = patch!
+      return new WasmPatch({ module: new WebAssembly.Module(bytes), ...rest }, sampleRate, inputs[0]!.length).process(inputs)
+    }
+    /** The untouched bands, added up. */
+    const playSum = (input: Float32Array<ArrayBuffer>, freqs = '[200, 2000]', sampleRate = 48000) =>
+      run(`const { splitBands } = useLib('std_filters'); let sum = 0; for (const band of splitBands(in[0], ${freqs})) sum += band; out[0] = sum;`, input, sampleRate)
+    /** The level of a frequency in dB, for a signal with whole periods of it. */
+    function getLevel(signal: Float64Array | Float32Array, hz: number, sampleRate = 48000): number {
+      let [re, im] = [0, 0]
+      signal.forEach((y, i) => {
+        const angle = (2 * Math.PI * hz * i) / sampleRate
+        re += y * Math.cos(angle)
+        im += y * Math.sin(angle)
+      })
+      return toDb(Math.hypot(re, im))
+    }
+    const add = (...signals: Float32Array[]) => signals[0]!.map((_, i) => signals.reduce((sum, signal) => sum + signal[i]!, 0)) as Float32Array<ArrayBuffer>
+    /** Only in the highest band, where it has the level 1, as a steady level has in the lowest. */
+    const alternating = (length: number, gain = 1) => Float32Array.from({ length }, (_, i) => (i % 2 ? -gain : gain))
+    const getErrors = (options: string) => {
+      const source = `const { compressBands } = useLib('std_dynamics'); out[0] = compressBands([in[0]], { ${options} })[0];`
+      const { patch, diagnostics } = compile(source, standardLibs)
+      expect(patch).toBeNull()
+      return describeDiagnostics(source, diagnostics).join()
+    }
+
+    test.each([44100, 48000, 96000])('has a flat sum while no band is reduced, and with a mix of 0, at a sample rate of %d Hz', (sampleRate) => {
+      for (const freqs of ['[]', '[500]', '[200, 2000]', '[100, 800, 6000]', '[60, 250, 1000, 5000]']) {
+        for (const [gain, options] of [[0.01, ''], [1, 'mix: 0'], [1, `bands: makeList(${freqs}.length + 1, fn(i) => ({ ratio: 1 })), mix: 0.5`]] as const) {
+          const input = new Float32Array(sampleRate)
+          input[0] = gain
+          const [output] = play(`compressBands([in[0]], { freqs: ${freqs}, ${options} })`, [input], { sampleRate })
+          expect(output).toEqual(playSum(input, freqs, sampleRate))
+          for (const hz of [20, 60, 200, 450, 1000, 2000, 6000, 20000]) expect(getLevel(output!, hz, sampleRate)).toBeCloseTo(toDb(gain), 3)
+        }
+      }
+    })
+
+    test('has the defaults that the docs name, for any number of bands', () => {
+      const input = noise(9600)
+      const defaults: Record<string, [number, number, number][]> = {
+        '[]': [[-21, 10, 100]],
+        '[500]': [[-18, 20, 200], [-24, 5, 50]],
+        '[200, 2000]': [[-18, 20, 200], [-21, 10, 100], [-24, 5, 50]],
+        '[100, 500, 1000, 5000]': [[-18, 20, 200], [-19.5, 20 / Math.SQRT2, 200 / Math.SQRT2], [-21, 10, 100], [-22.5, 10 / Math.SQRT2, 100 / Math.SQRT2], [-24, 5, 50]],
+      }
+      for (const [freqs, bands] of Object.entries(defaults)) {
+        const settings = bands.map(([threshold, attack, release]) => `threshold: ${threshold}, ratio: 2, knee: 6, attack: ${attack * 48}, release: ${release * 48}`)
+        const [output] = play(`compressBands([in[0]], { freqs: ${freqs} })`, [input])
+        const [expected] = playByHand(settings, { freqs }, [input])
+        output!.forEach((y, i) => expect(y).toBeCloseTo(expected![i]!, 12))
+      }
+      expect(play('compressBands([in[0]])', [input])).toEqual(play('compressBands([in[0]], { freqs: [200, 2000], bands: [{}, {}, {}], makeup: 0, mix: 1 })', [input]))
+    })
+
+    test('takes settings for each band, and the defaults for those left out', () => {
+      const input = noise(9600)
+      const [output] = play('compressBands([in[0]], { bands: [{ threshold: -30, ratio: 4 }, {}, { knee: 0, attack: 48, release: 960, makeup: 3 }] })', [input])
+      const settings = [
+        'threshold: -30, ratio: 4, attack: 960, release: 9600',
+        'threshold: -21, ratio: 2, attack: 480, release: 4800',
+        'threshold: -24, ratio: 2, knee: 0, attack: 48, release: 960, makeup: 3',
+      ]
+      expect(output).toEqual(playByHand(settings, {}, [input])[0]!)
+    })
+
+    test('follows the curve in the lowest and in the highest band', () => {
+      for (const level of [-40, -26, -24, -20, -12, 0]) {
+        const bands = 'bands: [{ threshold: -24, ratio: 4 }, {}, { threshold: -15, ratio: 3, knee: 12 }]'
+        const [low, high] = [steady(toGain(level), 96000), alternating(96000, toGain(level))].map((input) => play(`compressBands([in[0]], { ${bands} })`, [input])[0]!.at(-1)!)
+        expect(toDb(Math.abs(low!))).toBeCloseTo(getCurve(level, -24, 4, 6), 3)
+        expect(toDb(Math.abs(high!))).toBeCloseTo(getCurve(level, -15, 3, 12), 3)
+      }
+    })
+
+    test.each([44100, 48000, 96000])('goes 63%% of the way in the times of the band at a sample rate of %d Hz', (sampleRate) => {
+      const second = sampleRate
+      const [attack, release] = [50, 100]
+      for (const place of [0, 1]) {
+        // The threshold moves instead of the level, because the crossover would round off a step.
+        const input = place ? alternating(3 * second) : steady(1, 3 * second)
+        const isLow = input.map((_, i) => (i >= second && i < 2 * second ? 1 : 0)) as Float32Array<ArrayBuffer>
+        const settings = `{ threshold: in[1] ? -16 : 0, ratio: 4, knee: 0, attack: msToSamples(${attack}), release: msToSamples(${release}) }`
+        const [output] = play(`compressBands([in[0]], { freqs: [5000], bands: [${place ? `{}, ${settings}` : `${settings}, {}`}] })`, [input, isLow], { outputs: 1, sampleRate })
+        const reductions = output!.map((y) => -toDb(Math.abs(y)))
+        // 12 dB in the end. The first sample is already one step on the way.
+        expect(reductions[second - 1]!).toBeCloseTo(0, 3)
+        expect(reductions[2 * second - 1]!).toBeCloseTo(12, 3)
+        for (const count of [1, 2, 3]) {
+          expect(reductions[second + Math.round((attack * sampleRate) / 1000) * count - 1]!).toBeCloseTo(12 * (1 - Math.exp(-count)), 1)
+          expect(reductions[2 * second + Math.round((release * sampleRate) / 1000) * count - 1]!).toBeCloseTo(12 * Math.exp(-count), 1)
+        }
+      }
+    })
+
+    test('a loud tone in one band leaves the others alone', () => {
+      // None is an overtone of another one, because the loud one is distorted a little.
+      const tones = [40, 650, 12010]
+      for (const loud of tones) {
+        const input = add(...tones.map((hz) => sine(hz, hz === loud ? 1 : 0.01, 96000)))
+        const untouched = playSum(input).subarray(48000)
+        const output = play('compressBands([in[0]])', [input])[0]!.subarray(48000)
+        const whole = play('compress([in[0]])', [input])[0]!.subarray(48000)
+        for (const hz of tones) {
+          const change = getLevel(output, hz) - getLevel(untouched, hz)
+          if (hz === loud) expect(change).toBeLessThan(-7)
+          // The slopes of the bands let up to 1% of a tone into the next one, where it is turned down too.
+          else expect(Math.abs(change)).toBeLessThan(0.1)
+          // A single compressor turns all of them down.
+          expect(getLevel(whole, hz) - getLevel(input.subarray(48000), hz)).toBeLessThan(-10)
+        }
+      }
+    })
+
+    test('links the channels within each band, for lists of any length', () => {
+      const [left, right] = [noise(4800), noise(4800, 0.1).reverse()]
+      const settings = [[-18, 960, 9600], [-21, 480, 4800], [-24, 240, 2400]].map(([threshold, attack, release]) => `threshold: ${threshold}, ratio: 2, attack: ${attack}, release: ${release}`)
+      const both = play('compressBands([in[0], in[1]])', [left, right])
+      expect(both).toEqual(playByHand(settings, { signal: ['in[0]', 'in[1]'] }, [left, right]))
+      const [mono] = play('compressBands([in[0]])', [left])
+      for (const count of [2, 3]) {
+        for (const output of play(`compressBands([${Array(count).fill('in[0]').join(', ')}])`, [left], { outputs: count })) expect(output).toEqual(mono!)
+      }
+      // The loud lows of one side only turn down the lows of the other one.
+      const inputs = [sine(40, 1, 96000), add(sine(40, 0.01, 96000), sine(12000, 0.01, 96000))]
+      const output = play('compressBands([in[0], in[1]])', inputs)[1]!.subarray(48000)
+      const untouched = playSum(inputs[1]!).subarray(48000)
+      expect(getLevel(output, 40) - getLevel(untouched, 40)).toBeLessThan(-7)
+      expect(Math.abs(getLevel(output, 12000) - getLevel(untouched, 12000))).toBeLessThan(0.02)
+    })
+
+    test('listens to the same band of the key', () => {
+      const [signal, silence, key] = [noise(4800), steady(0), noise(4800).reverse()]
+      expect(play('compressBands([in[0]], { key: [in[1]] })', [signal, silence], { outputs: 1 })[0]!).toEqual(playSum(signal))
+      // It can have another number of channels.
+      const settings = [[-18, 960, 9600], [-21, 480, 4800], [-24, 240, 2400]].map(([threshold, attack, release]) => `threshold: ${threshold}, ratio: 2, attack: ${attack}, release: ${release}`)
+      expect(play('compressBands([in[0], in[1]], { key: [in[2]] })', [signal, silence, key], { outputs: 2 })).toEqual(
+        playByHand(settings, { signal: ['in[0]', 'in[1]'], key: ['in[2]'] }, [signal, silence, key]).slice(0, 2),
+      )
+      // The signal as its own key is no different from none.
+      expect(play('compressBands([in[0]], { key: [in[0]] })', [signal])).toEqual(play('compressBands([in[0]])', [signal]))
+    })
+
+    test('splits nothing twice without a key', () => {
+      const getSize = (options: string) => compile(`const { compressBands } = useLib('std_dynamics'); out[0] = compressBands([in[0]]${options})[0];`, standardLibs).patch!.bytes.length
+      expect(getSize('')).toBeLessThan(getSize(', { key: [in[0]] }') * 0.8)
+    })
+
+    test('adds the makeup of a band and that of all, only for the compressed signal', () => {
+      const input = noise(4800)
+      const [plain] = play('compressBands([in[0]])', [input])
+      const [louder] = play('compressBands([in[0]], { makeup: 6 })', [input])
+      louder!.forEach((y, i) => expect(y).toBeCloseTo(plain![i]! * toGain(6), 12))
+      const [sum] = play('compressBands([in[0]], { makeup: 6, bands: [{}, { makeup: -2 }, { makeup: 3 }] })', [input])
+      const [each] = play('compressBands([in[0]], { bands: [{ makeup: 6 }, { makeup: 4 }, { makeup: 9 }] })', [input])
+      expect(sum).toEqual(each!)
+      expect(play('compressBands([in[0]], { makeup: 6, mix: 0 })', [input])[0]!).toEqual(playSum(input))
+    })
+
+    test('mix goes from the untouched bands to the compressed ones', () => {
+      const input = noise(4800)
+      const dry = playSum(input)
+      const [wet] = play('compressBands([in[0]])', [input])
+      for (const mix of [-1, 0, 0.25, 0.5, 1, 2]) {
+        const amount = Math.min(Math.max(mix, 0), 1)
+        const [output] = play(`compressBands([in[0]], { mix: ${mix} })`, [input])
+        output!.forEach((y, i) => expect(y).toBeCloseTo(dry[i]! + (wet![i]! - dry[i]!) * amount, 12))
+      }
+    })
+
+    test('settings that do not fit are errors', () => {
+      expect(getErrors('bands: [{}, {}]')).toContain('"bands" has 2 items')
+      expect(getErrors('bands: [{}, {}, {}, {}]')).toContain('"signals" has 3 items')
+      expect(getErrors('freqs: [500], bands: [{}, {}, {}]')).toContain('"signals" has 2 items')
+      expect(getErrors('bands: [{ treshold: -30 }, {}, {}]')).toContain('has no option "treshold"')
+      expect(getErrors('bands: [{ mix: 0.5 }, {}, {}]')).toContain('has no option "mix"')
+      expect(getErrors('threshold: -30')).toContain('has no option "threshold"')
+    })
+
+    test('silence stays silent, and the gain is back after it', () => {
+      expect(play('compressBands([in[0]])', [steady(0)])[0]!.every((y) => y === 0)).toBe(true)
+      const input = new Float32Array(240000)
+      input.fill(1, 0, 4800)
+      input[192000] = 0.01
+      const click = new Float32Array(48000)
+      click[0] = 0.01
+      const [output] = play('compressBands([in[0]])', [input])
+      const expected = playSum(click)
+      output!.subarray(192000).forEach((y, i) => expect(y).toBeCloseTo(expected[i]!, 9))
+    })
+
+    test('stays finite with extreme options and levels', () => {
+      const input = noise(4800)
+      input.fill(0, 1000, 1100)
+      input[2000] = 3e38
+      input[3000] = 1e-45
+      const settings = [
+        'threshold: -1 / 0', 'threshold: 1 / 0', 'ratio: 0', 'ratio: -3', 'ratio: 1 / 0', 'knee: -5', 'knee: 1 / 0', 'attack: 0', 'attack: -5', 'attack: 1 / 0',
+        'release: 0', 'release: -5', 'release: 1 / 0', 'attack: 0, release: 0', 'makeup: 1e9', 'makeup: -1e9',
+      ].map((options) => `bands: [{ ${options} }, { ${options} }, { ${options} }]`)
+      for (const options of [...settings, 'makeup: 1e9', 'makeup: -1e9', 'mix: 1e9', 'mix: -1e9', 'freqs: [0, 1e9]', 'freqs: [-100, 0]', 'freqs: [2000, 200]', 'key: [0]']) {
+        expect(play(`compressBands([in[0]], { ${options} })`, [input])[0]!.every(Number.isFinite)).toBe(true)
+      }
+    })
+
+    test('the options can move on every sample', () => {
+      const moves = [noise(9600), noise(9600).reverse()]
+      const band = '{ threshold: -30 + 30 * in[1], ratio: 3 + 3 * in[1], knee: 9 * in[1], attack: 300 * in[1], release: 900 * in[1], makeup: 6 * in[1] }'
+      const [output] = play(`compressBands([in[0]], { freqs: [300 + 200 * in[1], 3000 + 2000 * in[1]], bands: [${band}, ${band}, ${band}], makeup: 6 * in[1], mix: in[1] })`, moves, { outputs: 1 })
+      expect(output!.every((y) => Math.abs(y) < 20)).toBe(true)
+      // Options that move but stay the same are no different from fixed ones.
+      const still = '{ attack: 480 + 0 * in[0], release: 4800 + 0 * in[0] }'
+      expect(play(`compressBands([in[0]], { freqs: [200 + 0 * in[0], 2000 + 0 * in[0]], bands: [${still}, ${still}, ${still}] })`, [moves[0]!])).toEqual(
+        play('compressBands([in[0]], { bands: makeList(3, fn(i) => ({ attack: 480, release: 4800 })) })', [moves[0]!]),
+      )
+    })
+  })
+
   describe('followLevel', () => {
     test.each([44100, 48000, 96000])('goes 63%% of the way in the attack and in the release at a sample rate of %d Hz', (sampleRate) => {
       const input = Float32Array.from({ length: 2 * sampleRate }, (_, i) => (i < sampleRate ? -0.5 : 0))

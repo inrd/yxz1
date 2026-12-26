@@ -141,7 +141,7 @@ out[1] = result[1];
 ```
 
 - A signal is a [list](language.md#lists) of channels, of any length: `[in[0], in[1]]` for stereo, or `[x]` for a single one. An effect gives back a list of the same length, so `compress([x])[0]` is the result for one channel.
-- All channels share one gain, which goes by the loudest of them at each moment. So a stereo image does not move when only one side is loud.
+- All channels share one gain, which goes by the loudest of them at each moment. So a stereo image does not move when only one side is loud. In `compressBands`, each band has such a gain.
 - `key` is another list, which the effect listens to instead of the signal. This is known as a sidechain. It can have another number of channels, and is not heard itself. If it is left out, it is the signal. Only `limit` has none, because it could not keep its ceiling then.
 - `attack` and `release` are times in samples, so [`msToSamples`](reference.md#mstosamples) and [`beatsToSamples`](reference.md#beatstosamples) both work. After this time, 63% of the way is done, after twice the time 86%, and after three times 95%. The attack is the way up to a louder level, or to a stronger effect, and the release the way back. With 0 or less, it happens at once, except in `compressBus`, which has fixed steps. Only in `transients`, `attack` is not a time but an amount in dB.
 - Levels are measured by their peaks, so a sine from -1 to 1 has a level of 1, or 0 dB, whatever its pitch is.
@@ -201,8 +201,55 @@ out[0] = drum + ducked[0];
 - `makeup` is a gain in dB after the compression, up to 100. If it is left out, it is 0, so the result is never louder than the signal.
 - `mix` goes from the signal as it is at 0 to the compressed one at 1, and is limited to this range. If it is left out, it is 1. In between, it is known as parallel compression. The `makeup` only counts for the compressed part, so with some of it, quiet parts come up more than loud ones.
 - It works in dB, so the attack and the release take the same time for a small reduction as for a large one. It does not delay the signal, and what stays below the knee comes out exactly as it went in.
-- For each band by itself, split the signal with [`splitBands`](#splitbands) first.
+- To compress the lows, the mids and the highs by themselves, there is [`compressBands`](#compressbands).
 - For a whole mix, there is [`compressBus`](#compressbus).
+
+### `compressBands`
+
+<!-- search: multiband, multi-band, band, bands, split, crossover, Linkwitz-Riley, compressor, compression, low, mid, high, bass, de-esser, deesser, sibilance, dynamic EQ, mastering, master, loudness, makeup, sidechain, side chain, ducking, parallel, phase -->
+
+`compressBands(signal, { freqs, bands, makeup, mix, key })`
+
+Compresses the lows, mids and highs by themselves.
+
+```c
+// Three bands, each with a threshold and a makeup of its own.
+const { compressBands } = useLib('std_dynamics');
+const lowThreshold = createParam(-60, 0, -18);
+const midThreshold = createParam(-60, 0, -21);
+const highThreshold = createParam(-60, 0, -24);
+const lowMakeup = createParam(0, 12, 2);
+const midMakeup = createParam(0, 12, 2);
+const highMakeup = createParam(0, 12, 2);
+const mix = createParam(0, 1, 1);
+
+const time = msToSamples(20);
+const result = compressBands([in[0], in[1]], {
+  freqs: [200, 2000],
+  bands: [
+    { threshold: lowThreshold, makeup: smooth(lowMakeup, time) },
+    { threshold: midThreshold, makeup: smooth(midMakeup, time) },
+    { threshold: highThreshold, ratio: 3, makeup: smooth(highMakeup, time) },
+  ],
+  mix: smooth(mix, time),
+});
+out[0] = result[0];
+out[1] = result[1];
+```
+
+- Take it if one part of the spectrum disturbs the others: a loud bass does not turn down the voice above it, and sharp highs can be held back without making the rest duller. For a single sound, [`compress`](#compress) is simpler, faster to compute and leaves the phase alone. To hold a whole mix together, there is [`compressBus`](#compressbus).
+- `freqs` is a [list](language.md#lists) with the frequencies in Hz to split at, from low to high, as in [`splitBands`](#splitbands). There is one band more than frequencies. If it is left out, it is `[200, 2000]`, for three bands.
+- `bands` is a list with an [object](language.md#objects) for each band, from low to high. Each has the settings `threshold`, `ratio`, `knee`, `attack`, `release` and `makeup`, which mean the same as in [`compress`](#compress). Any of them can be left out, so `{}` is a band with all of its defaults. If `bands` is left out, that goes for every band.
+- A `bands` with more or fewer objects than there are bands is an error. So for another number of bands, change both lists. A setting with a misspelled name is an error too.
+- The defaults are gentle, and depend on the place of the band. The lowest one has a `threshold` of -18 dB, an `attack` of 20 ms and a `release` of 200 ms, and the highest one -24 dB, 5 ms and 50 ms, because music has less level there and changes faster. Those between are at even steps, so with three bands, the middle one has -21 dB, 10 ms and 100 ms. The `ratio` is 2, the `knee` 6 and the `makeup` 0 in all of them.
+- To leave a band as it is, give it a `ratio` of 1.
+- `makeup` next to `bands` is a gain in dB for all bands. It is added to the `makeup` of each, which sets the balance between them. If it is left out, it is 0.
+- `mix` goes from the signal without any compression at 0 to the compressed one at 1, for all bands together. If it is left out, it is 1.
+- With a `key`, each band listens to the same band of that. A kick as the `key` mostly turns down the bass of the signal, and little of the rest. The `key` has to be split too, so it takes longer to compute with one.
+- What no band turns down keeps its level at every frequency, but [not its phase](#splitbands), which turns around each of the `freqs`. So do not mix the result with the signal that went in, or some frequencies cancel out. Use `mix` instead, which takes the untouched bands. This goes for a `mix` of 0 too, so the result is never exactly the input.
+- The turned phase moves the peaks, so the result can have higher ones than the signal, even without any `makeup`. If they must not go beyond a level, put [`limit`](#limit) after it.
+- It does not delay the signal. The bands overlap a little, since they fall by 24 dB per octave, so a very loud tone close to one of the `freqs` counts in both bands.
+- Each further band takes longer to compute than the one before it.
 
 ### `compressBus`
 
@@ -594,7 +641,7 @@ out[0] = bands[0] * low + bands[1] * mid + bands[2] * high;
 - The frequencies can change on every sample, and it stays stable however fast they move. The level of the sum is only the same for each frequency while they stand still.
 - A frequency below the one before it is raised to that one. The band between them is then not silent, but a narrow one around that frequency, with a peak at -12 dB.
 - Each further frequency costs more than the one before it, because all bands below have to follow its phase.
-- [Multiband saturation](recipes.md#multiband-saturation) is a complete example.
+- [Multiband saturation](recipes.md#multiband-saturation) is a complete example, and [`compressBands`](#compressbands) a finished compressor for each band.
 
 ### `ladder`
 
