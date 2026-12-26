@@ -6,9 +6,9 @@ What is in them stays as it is, so that your patches keep their sound. Only new 
 
 ## `std_delays`
 
-<!-- search: standard library, delay, echo, repeats, time, building block, stereo, mix, dry, wet, crossfade, glide, tape, pitch, change the time -->
+<!-- search: standard library, delay, echo, repeats, time, building block, stereo, mix, dry, wet, crossfade, glide, tape, pitch, change the time, pitch shifter, transpose -->
 
-Ready-made delays, for what is more than a single [`createDelay`](reference.md#createdelay).
+Ready-made delays, for what is more than a single [`createDelay`](reference.md#createdelay), and a pitch shifter, which is made of one.
 
 ```c
 // A stereo input with an echo that alternates between left and right.
@@ -20,19 +20,23 @@ out[1] = result[1];
 ```
 
 - Times are in samples, so [`msToSamples`](reference.md#mstosamples) and [`beatsToSamples`](reference.md#beatstosamples) both work. They can be fractions, and change on every sample.
-- `maxTime` is the longest time, in samples as well. Longer ones are limited to it. It has to be [fixed](language.md#fixed-values) once the patch starts, because it decides how much memory a call takes from the [limit for all delays](reference.md#createdelay) of a patch. If it is left out, it is 3 s, except in `diffuse`. The slowest [tempo](app.md#tempo) has two beats in that time.
+- `maxTime` is the longest time, in samples as well. Longer ones are limited to it. It has to be [fixed](language.md#fixed-values) once the patch starts, because it decides how much memory a call takes from the [limit for all delays](reference.md#createdelay) of a patch. If it is left out, it is 3 s, except in `diffuse`. In `pitchShift`, it is called `maxWindow`. The slowest [tempo](app.md#tempo) has two beats in that time.
 
-[`pingPong`](#pingpong) and [`multitap`](#multitap) are complete effects. This is what goes for both:
+[`pingPong`](#pingpong), [`multitap`](#multitap) and [`pitchShift`](#pitchshift) are complete effects. This is what goes for all of them:
 
 - They take a stereo signal as a [list](language.md#lists), `[left, right]`, and give one back, as the [machines](app.md#machines) do. So the result of one can go straight into another. For a mono signal, there is [`toStereo`](#tostereo).
-- `mix` goes from the dry signal, as it is, at 0 to the repeats alone at 1. It is a straight line, so in the middle both have half of their level. If it is left out, it is 0.5.
+- `mix` goes from the dry signal, as it is, at 0 to the effect alone at 1. It is a straight line, so in the middle both have half of their level. If it is left out, it is 0.5, and 1 in `pitchShift`.
+- For a knob that changes `mix`, use [`smooth`](reference.md#smooth), so that it does not crackle.
+
+`pingPong` and `multitap` also share these:
+
 - `feedback` is the factor for the level from one round of the repeats to the next. It is limited to 0.998 on both sides of 0, so that it always fades, and a negative one turns every other round over. If it is left out, it is 0.5. Close to 1, steady tones can add up to many times their level.
 - `lowCut` and `highCut` are in Hz, and take away what is below and above them, by 6 dB per octave. They are a part of the loop, so each round gets thinner and darker. If they are left out, they are 150 and 6000. With 0, the `lowCut` is off, and with 20000 the `highCut` is hardly heard.
 - `timeChange` says what happens when a time changes. It is `'crossfade'` if it is left out, and anything but these two is an error:
   - `'crossfade'` fades from the old time to the new one in 50 ms, so the pitch stays as it is. If the time changes during a fade, the next one follows and goes to the latest time. A time that moves all the time is heard as many small fades.
   - `'glide'` moves the time, which bends the pitch, as when a tape changes its speed. The bend is an octave at most, so a longer way takes longer: a time gets 100 ms shorter in about 0.2 s, and 100 ms longer in about 0.3 s.
 - The times are rounded to whole samples when they stand still, so that the repeats keep their highs.
-- The times, `lowCut` and `highCut` can jump without a click. For a knob that changes another option, use [`smooth`](reference.md#smooth), so that it does not crackle.
+- The times, `lowCut` and `highCut` can jump without a click. Any other option needs a `smooth`, as `mix` does.
 
 ### `diffuse`
 
@@ -138,6 +142,38 @@ out[1] = result[1];
 - The repeats are made of the average of both sides, as by [`toMono`](#tomono), and the dry part stays stereo.
 - Many loud taps close to each other add up. Lower their levels, or the `mix`.
 - All taps share the memory of a single delay, and each further one takes a little longer to compute.
+
+### `pitchShift`
+
+<!-- search: pitch shifter, pitch shifting, transpose, transposition, semitones, cents, octave, octaver, harmony, harmonizer, detune, doubling, doubler, double, chorus, fifth, up, down, higher, lower, tune, granular, grain, window, shimmer, voice, vocal, whammy -->
+
+`pitchShift(signal, semitones, { window, mix, maxWindow })`
+
+Makes a sound higher or lower, at the same speed.
+
+```c
+// Doubles a voice: a copy on the left is a bit too high, and one on the right a bit too low.
+const { pitchShift } = useLib('std_delays');
+const cents = createParam(4, 50, 12);
+const amount = smooth(cents, msToSamples(20)) / 100;
+const high = pitchShift([in[0], in[1]], amount);
+const low = pitchShift([in[0], in[1]], -amount, { window: msToSamples(35) });
+out[0] = in[0] * 0.5 + high[0] * 0.5;
+out[1] = in[1] * 0.5 + low[1] * 0.5;
+```
+
+- `semitones` goes from -24 to 24, two octaves down and up. 12 is an octave up, and a fraction such as 0.12 is 12 cents. It can jump or change on every sample without a click, also through 0.
+- For a harmony, add shifted copies to the sound, as in `pitchShift(signal, 7)` for a fifth above. A `mix` of 0.5 does this for a single one. All notes move by the same amount, whatever the key is.
+- The shifted sound is late, on average by half of the `window`, which is 25 ms if that is left out. From one moment to the next, that changes by up to a quarter of the `window` in both directions, and by up to half after the direction has changed.
+- With 0 it changes nothing: after a short fade, the sound is exactly the input, late by half of the `window`. To add it to the input is then an echo of 25 ms, which sounds hollow.
+- `window` is in samples, like the [times](#std_delays) of the others, and can change without a click. It plays pieces of the sound faster or slower, and is about as long as two of them. Short windows sound rough, above all with low and steady notes, and long ones blur attacks. A shift up plays some moments twice, and one down leaves some out, so a very short click can get lost. If it is left out, it is 50 ms. For drums, try 30 ms, and for slow chords 100 ms.
+- `maxWindow` is the longest `window`, and has to be [fixed](language.md#fixed-values), as `maxTime` [in the other delays](#std_delays). If it is left out, it is 200 ms.
+- `mix` is 1 if it is left out, unlike in the other delays, so only the shifted sound is heard.
+- Where one piece fades into the next, a steady tone gets quieter for a moment, because both do not fit together. This is the slight warble of all shifters of this kind. It gets faster with the amount, and is rare for a detuning of a few cents.
+- Highs get a bit duller, by about 0.5 dB at 10000 Hz and 1.4 dB at 15000 Hz. Before a shift up, what would get above half the sample rate is taken away, so that it does not come back mirrored.
+- Both sides move together, so the stereo image stays.
+- It never gets louder than about the input, so it can be a part of a feedback loop, where each round shifts the sound further.
+- [`freqShift`](#freqshift) in `std_filters` adds the same number of Hz to all frequencies instead. That is not late, but notes lose their harmony.
 
 ## `std_drums`
 
@@ -983,7 +1019,7 @@ const hz = createParam(-500, 500, 80);
 out[0] = freqShift(in[0], smooth(hz, msToSamples(20))) * 0.4;
 ```
 
-- A tone of 440 Hz becomes one of 540 Hz if `hz` is 100, and one of 340 Hz if it is -100. This is not a change of pitch, which would multiply all frequencies: the harmonics of a note are no longer multiples of the lowest one, so it sounds like metal or a bell. A few Hz only detune it.
+- A tone of 440 Hz becomes one of 540 Hz if `hz` is 100, and one of 340 Hz if it is -100. This is not a change of pitch, which would multiply all frequencies: the harmonics of a note are no longer multiples of the lowest one, so it sounds like metal or a bell. A few Hz only detune it. For a change of pitch, there is [`pitchShift`](#pitchshift).
 - `hz` can change on every sample without a click, also through 0. It is limited to half the sample rate, up and down.
 - Each frequency keeps its level. At 0 Hz, the output is as loud as the input, but it is [turned in phase](#hilbert), and its peaks can be higher.
 - Mixed with the input, a shift of less than about 1 Hz makes a phaser whose notches always move in the same direction.

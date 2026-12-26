@@ -392,6 +392,122 @@ describe('delays', () => {
       for (const taps of ['[{ level: 1 }]', '[{ time: 100, levle: 1 }]', '{ time: 100 }']) expect(fails(taps), taps).toBe(true)
     })
   })
+
+  describe('pitchShift', () => {
+    const shift = (semitones: string | number, input: Float32Array<ArrayBuffer>, options = '', sampleRate = 48000, right = input) =>
+      runStereo(`const y = d.pitchShift([in[0], in[1]], ${semitones}, { ${options} });`, [input, right], sampleRate)
+    const createTone = (hz: number, length = 48000, sampleRate = 48000) => Float32Array.from({ length }, (_, i) => Math.sin((2 * Math.PI * hz * i) / sampleRate))
+    const getLevel = (values: Float64Array) => 10 * Math.log10((2 * getEnergy(values)) / values.length)
+    const loud = Float32Array.from({ length: 48000 }, (_, i) => noise[i % count]!)
+    /** The sharpest corner, as a multiple of what a tone at full scale has. */
+    const findBend = (values: Float64Array, hz: number) => findPeak(values.subarray(2, -1).map((value, i) => values[i + 3]! - 2 * value + values[i + 1]!)) / ((2 * Math.PI * hz) / 48000) ** 2
+
+    /** The middle one of all periods, which the fades do not change. */
+    function findHz(values: Float64Array, sampleRate: number): number {
+      const zeros: number[] = []
+      for (let i = 1; i < values.length; i++) if (values[i - 1]! < 0 && values[i]! >= 0) zeros.push(i - values[i]! / (values[i]! - values[i - 1]!))
+      const periods = zeros.slice(1).map((zero, i) => zero - zeros[i]!).sort((a, b) => a - b)
+      return sampleRate / periods[periods.length >> 1]!
+    }
+
+    test.each([44100, 48000, 96000, 192000])('changes the pitch of a tone and keeps its level at a sample rate of %d Hz', (sampleRate) => {
+      for (const semitones of [-24, -12, -5, -0.1, 0.1, 3.5, 7, 12, 24]) {
+        // The level depends on how the pieces of a tone fit together, so it is that of several ones.
+        const levels = [1930, 1980, 2010, 2070].map((hz) => {
+          const output = shift(semitones, createTone(hz, sampleRate, sampleRate), '', sampleRate)[0].subarray(sampleRate / 10)
+          expect(Math.abs(12 * Math.log2(findHz(output, sampleRate) / hz) - semitones), `${semitones}`).toBeLessThan(0.15)
+          return getLevel(output)
+        })
+        const level = levels.reduce((sum, level) => sum + level) / levels.length
+        expect(level, `${semitones}`).toBeGreaterThan(-2.2)
+        expect(level, `${semitones}`).toBeLessThan(0.1)
+      }
+    })
+
+    test.each([-24, -12, -0.3, 0.3, 7, 12, 24])('is late by half of the window on average with %d semitones', (semitones) => {
+      // On a ramp, the result tells which moment it plays.
+      const ramp = Float32Array.from({ length: 10 * 48000 }, (_, i) => i / 2 ** 20)
+      const late = shift(semitones, ramp)[0].map((value, i) => i - value * 2 ** 20).subarray(48000)
+      expect(Math.abs(getSum(late) / late.length - 1200)).toBeLessThan(40)
+      expect(findPeak(late.map((value) => value - 1200))).toBeLessThan(620)
+    })
+
+    test('leaves the sound as it is with 0 semitones, also after a shift', () => {
+      const late = Float64Array.from({ length: 48000 }, (_, i) => loud[i - 1200] ?? 0)
+      expect(shift(0, loud)[0]).toEqual(late)
+      expect(shift('n < 20000 ? 7 : 0', loud)[0].subarray(36000)).toEqual(late.subarray(36000))
+    })
+
+    test('two taps are only heard at once for a short time, even with a tiny shift', () => {
+      // With both at the same level, a tone that they play in opposite directions would be silent for seconds.
+      const output = shift(0.005, createTone(20, 20 * 48000))[0].subarray(4800)
+      const quiet = Array.from({ length: 390 }, (_, i) => getLevel(output.subarray(i * 2400, (i + 1) * 2400))).filter((level) => level < -3)
+      expect(quiet.length).toBeLessThan(4)
+    })
+
+    test('an amount that moves does not click, also through 0', () => {
+      for (const semitones of ['0.5 * sin(2 * pi * n / 9600)', '0.02 * sin(2 * pi * n / 24000)', 'n / 480000 - 0.05', 'wrap(n, 0, 9600) < 4800 ? 0 : 0.1']) {
+        for (const window of ['2400', '500']) expect(findBend(shift(semitones, createTone(200), `window: ${window}`)[0].subarray(2400), 200), semitones).toBeLessThan(2)
+      }
+      // A jump by octaves makes a corner, but never a step.
+      const jumps = shift('24 * noise()', createTone(200))[0].subarray(2400)
+      expect(findPeak(jumps.subarray(1).map((value, i) => value - jumps[i]!))).toBeLessThan(4.1 * 2 * Math.PI * 200 / 48000)
+    })
+
+    test('a window that moves does not click', () => {
+      const output = shift(0, createTone(200), 'window: 1200 + 1000 * sin(2 * pi * n / 20000)')[0].subarray(2400)
+      expect(findBend(output, 200)).toBeLessThan(2)
+    })
+
+    test('a tone that would get above half the sample rate is hardly heard', () => {
+      const [mirrored, kept] = [16000, 5000].map((hz) => getLevel(shift(12, createTone(hz))[0].subarray(4800)))
+      expect(mirrored!).toBeLessThan(-25)
+      expect(kept!).toBeGreaterThan(-2)
+    })
+
+    test('limits its options', () => {
+      const same: Array<[string, string, string, string]> = [
+        ['99', '', '24', ''], ['-99', '', '-24', ''], ['7', 'mix: 5', '7', 'mix: 1'], ['7', 'mix: -5', '7', 'mix: 0'], ['7', '', '7', 'mix: 1, window: msToSamples(50), maxWindow: msToSamples(200)'],
+        ['7', 'window: 1e9', '7', 'window: msToSamples(200)'], ['7', 'window: 5000, maxWindow: 3000.5', '7', 'window: 3000'], ['7', 'window: -5', '7', 'window: 16'], ['7', 'maxWindow: -5', '7', 'window: 16'],
+      ]
+      for (const [a, optionsA, b, optionsB] of same) expect(shift(a, loud, optionsA), `${a} ${optionsA}`).toEqual(shift(b, loud, optionsB))
+      const fails = (options: string) => compile(`const d = useLib('std_delays'); const p = createParam(1, 9, 5); out[0] = p * d.pitchShift([in[0], in[1]], 7, { ${options} })[0];`, standardLibs).patch === null
+      expect(fails('window: p')).toBe(false)
+      for (const options of ['maxWindow: p', 'widnow: 100']) expect(fails(options), options).toBe(true)
+    })
+
+    test('mixes in a straight line, and keeps the sides apart', () => {
+      const reversed = loud.toReversed()
+      const [dry, wet, half] = [0, 1, 0.5].map((mix) => shift(5, loud, `mix: ${mix}`, 48000, reversed))
+      expect(dry).toEqual([Float64Array.from(loud), Float64Array.from(reversed)])
+      for (const side of [0, 1] as const) expect(findDifference(half![side], dry![side].map((value, i) => (value + wet![side][i]!) / 2))).toBeLessThan(1e-12)
+      expect(wet![1]).toEqual(shift(5, reversed)[0])
+      expect(findPeak(shift(5, loud, '', 48000, new Float32Array(48000))[1])).toBe(0)
+    })
+
+    test('stays finite for a wild input, whatever changes', () => {
+      const wild = noise.map((value, i) => (i % 5000 === 0 ? 1e30 : i % 777 === 0 ? 1e-310 : value))
+      for (const side of shift('50 * noise()', wild, 'window: 12000 * noise(), mix: noise()')) expect(side.every(Number.isFinite)).toBe(true)
+    })
+
+    test.each(['0', '0.01', '-0.3', '7', '12', '-12', '24', '-24', '24 * noise()', 'wrap(n, 0, 2) < 1 ? 12 : -12', 'wrap(n, 0, 3) < 1 ? 24 : -0.3', '0.5 * sin(2 * pi * n / 48000)'])(
+      'a loop around it does not grow, even with a feedback of 1 and %s semitones',
+      (semitones) => {
+        // Half a second of noise, and then silence.
+        const input = new Float32Array(4 * 48000)
+        input.set(noise)
+        for (const window of ['2400', '1200 + 1100 * noise()']) {
+          for (const time of [1, 1200]) {
+            const [output] = runStereo(`const loop = createDelay(${time}); const y = d.pitchShift([in[0] + loop.read(${time}), 0], ${semitones}, { window: ${window} }); loop.write(y[0]);`, [input, input])
+            const [first, second, last] = [output.subarray(0, 48000), output.subarray(48000, 96000), output.subarray(-48000)].map(findPeak)
+            expect(first!, window).toBeLessThan(20)
+            expect(second!, window).toBeLessThanOrEqual(first! * 1.01)
+            expect(last!, window).toBeLessThanOrEqual(second! * 1.01)
+          }
+        }
+      },
+    )
+  })
 })
 
 describe('drums', () => {
