@@ -4998,6 +4998,70 @@ describe('utils', () => {
     expect(play('utils.addStereo([l, r], [2, 4])', 0.5, 0.25)).toEqual([2.5, 4.25])
   })
 
+  describe('splitStereo and sumStereo', () => {
+    const lib = "const utils = useLib('std_utils'); const filters = useLib('std_filters');"
+    /** Both outputs of a patch for a stereo input. */
+    const runStereo = (code: string, input: Float32Array<ArrayBuffer>[], sampleRate = 48000) => {
+      const { patch, diagnostics } = compile(`${lib} ${code}`, standardLibs)
+      expect(diagnostics.filter(({ severity }) => severity === 'error')).toEqual([])
+      const { bytes, ...rest } = patch!
+      return new WasmPatch({ module: new WebAssembly.Module(bytes), ...rest }, sampleRate, input[0]!.length).process(input)
+    }
+    const runSum = (freqs: string, input: Float32Array<ArrayBuffer>[], sampleRate?: number) =>
+      runStereo(`const sum = utils.sumStereo(utils.splitStereo([in[0], in[1]], ${freqs})); out[0] = sum[0]; out[1] = sum[1];`, input, sampleRate)
+
+    let seed = 1
+    const createNoise = () => Float32Array.from({ length: 4096 }, () => (seed = (seed * 48271) % 2147483647) / 1073741823.5 - 1)
+    const noises = [createNoise(), createNoise()]
+    const silence = new Float32Array(4096)
+    const lists = [['[]', 1], ['[1000]', 2], ['[200, 2000]', 3], ['[60, 200, 700, 2000, 7000]', 6], ['[500 + 400 * in[0], 3000]', 3]] as const
+
+    test.each(lists)('the bands for %s are those of splitBands for each side', (freqs, count) => {
+      const [length] = runStereo(`const bands = utils.splitStereo([in[0], in[1]], ${freqs}); out[0] = bands.length; out[1] = in[1];`, noises)
+      expect(length![0]).toBe(count)
+      for (let band = 0; band < count; band++) {
+        const actual = runStereo(`const band = utils.splitStereo([in[0], in[1]], ${freqs})[${band}]; out[0] = band[0]; out[1] = band[1];`, noises)
+        const expected = runStereo(`out[0] = filters.splitBands(in[0], ${freqs})[${band}]; out[1] = filters.splitBands(in[1], ${freqs})[${band}];`, noises)
+        expect(actual).toEqual(expected)
+      }
+    })
+
+    test.each(['[]', '[1000]', '[200, 2000]', '[60, 200, 700, 2000, 7000]'])('the sum has a flat level on both sides for %s', (freqs) => {
+      const impulse = new Float32Array(16384).fill(1, 0, 1)
+      for (const sampleRate of [44100, 48000, 96000]) {
+        for (const response of runSum(freqs, [impulse, impulse.map((value) => value * -0.5)], sampleRate).map((side, i) => (i ? side.map((value) => value * -2) : side))) {
+          for (const hz of [20, 60, 200, 700, 1000, 2000, 7000, 20000]) {
+            const w = (2 * Math.PI * hz) / sampleRate
+            const re = response.reduce((sum, value, i) => sum + value * Math.cos(w * i), 0)
+            const im = response.reduce((sum, value, i) => sum + value * Math.sin(w * i), 0)
+            expect(20 * Math.log10(Math.hypot(re, im))).toBeCloseTo(0, 4)
+          }
+        }
+      }
+    })
+
+    test('the sides do not mix', () => {
+      const freqs = '[200, 2000]'
+      const [left, right] = runSum(freqs, noises)
+      const [onlyLeft, silentRight] = runSum(freqs, [noises[0]!, silence])
+      const [silentLeft, onlyRight] = runSum(freqs, [silence, noises[1]!])
+      expect(onlyLeft).toEqual(left!)
+      expect(onlyRight).toEqual(right!)
+      for (const side of [silentLeft!, silentRight!]) expect(side.every((value) => value === 0)).toBe(true)
+    })
+
+    test('without a frequency, the signal stays as it is', () => {
+      expect(runSum('[]', noises)).toEqual(noises.map((side) => Float64Array.from(side)))
+    })
+
+    test('sumStereo adds up any number of signals, and gives silence for none', () => {
+      expect(play('utils.sumStereo([])', l, r)).toEqual([0, 0])
+      expect(play('utils.sumStereo([[l, r]])', l, r)).toEqual([l, r])
+      expect(play('utils.sumStereo([[l, r], [2, 4]])', 0.5, 0.25)).toEqual(play('utils.addStereo([l, r], [2, 4])', 0.5, 0.25))
+      expect(play('utils.sumStereo([[l, r], [2, 4], [8, 16], [32, 64]])', 0.5, 0.25)).toEqual([42.5, 84.25])
+    })
+  })
+
   test.each([
     ['panMono(l, x)', -1, 1],
     ['balanceStereo([l, r], x)', -1, 1],

@@ -519,6 +519,7 @@ out[0] = y * 0.4;
 - With a [single curve](#saturation) for everything, a loud bass presses all other sounds together with it. Here, each band only does this to itself, so the mids can be distorted while the bass stays clean.
 - [`splitBands`](libs.md#splitbands) gives the bands as a [list](language.md#lists). Without the curves, they would add up to the level of the input again. The split is outside of [`oversample`](reference.md#oversample), because filters add no overtones.
 - For more bands, add a frequency to the list in the call, and a drive to `drives`. The [loop](language.md#loops) goes through as many as there are.
+- For stereo, [`splitStereo`](libs.md#splitstereo) gives each band with both sides.
 - Each band stays from -1 to 1, so three of them can get up to 3 times as loud as a single one. The 0.4 at the end leaves some room for that. With much drive in all bands, a loud input can still clip.
 
 Any other effect can take the place of `saturate`, such as a level or a [tremolo](#tremolo) for each band.

@@ -1,3 +1,5 @@
+const { splitBands } = useLib('std_filters');
+
 // A stereo signal is a list, [left, right].
 
 // The same signal on both sides.
@@ -44,3 +46,21 @@ export fn gainStereo(signal, gain) => [signal[0] * gain, signal[1] * gain];
 
 // The sum of two stereo signals.
 export fn addStereo(a, b) => [a[0] + b[0], a[1] + b[1]];
+
+// Splits both sides into the same bands, from low to high: a list of stereo signals, one more than there are "freqs".
+export fn splitStereo(signal, freqs) {
+  const left = splitBands(signal[0], freqs);
+  const right = splitBands(signal[1], freqs);
+  return makeList(left.length, fn(i) => [left[i], right[i]]);
+}
+
+// The sum of any number of stereo signals in a list, such as the bands. An empty list gives silence.
+export fn sumStereo(bands) {
+  let left = 0;
+  let right = 0;
+  for (const band of bands) {
+    left += band[0];
+    right += band[1];
+  }
+  return [left, right];
+}

@@ -2272,7 +2272,7 @@ out[0] = sine(noteToHz(notes.read(floor(beats * 4)))) * 0.2;
 Small helpers for stereo signals. Such a signal is a [list](language.md#lists) with both sides, `[left, right]`. The input is `[in[0], in[1]]`, and a result goes to the outputs one side at a time, as in `out[0] = signal[0]` and `out[1] = signal[1]`.
 
 - What gives a stereo signal fits into what takes one, so the calls can be nested: `gainStereo(widenStereo(signal, 1.5), 0.5)`.
-- They have no memory and smooth nothing, so an LFO or any other signal can move a position or an amount at full speed. For a knob, use [`smooth`](reference.md#smooth), as in the examples, so that it does not crackle.
+- Apart from the filters of [`splitStereo`](#splitstereo), they have no memory. They smooth nothing, so an LFO or any other signal can move a position or an amount at full speed. For a knob, use [`smooth`](reference.md#smooth), as in the examples, so that it does not crackle.
 
 ### `toStereo`
 
@@ -2481,4 +2481,62 @@ out[1] = result[1];
 ```
 
 - The levels add up, so turn the signals down if there are many.
-- For more than two, add the result again: `addStereo(a, addStereo(b, c))`.
+- It takes exactly two, such as a dry signal and an effect. For any number of them in a list, there is [`sumStereo`](#sumstereo).
+
+### `splitStereo`
+
+<!-- search: crossover, Linkwitz-Riley, multiband, band splitter, split, bands, low, mid, high, stereo bands, width per band, mono bass, phase -->
+
+`splitStereo(signal, freqs)`
+
+Splits a stereo signal into stereo bands.
+
+```c
+// A width for each band: mono bass, and wide highs.
+const { splitStereo, widenStereo } = useLib('std_utils');
+const lowWidth = createParam(0, 2, 0);
+const midWidth = createParam(0, 2, 1);
+const highWidth = createParam(0, 2, 1.6);
+
+const widths = [lowWidth, midWidth, highWidth];
+const bands = splitStereo([in[0], in[1]], [150, 3000]);
+for (let i = 0; i < bands.length; i++) {
+  const band = widenStereo(bands[i], smooth(widths[i], msToSamples(20)));
+  out[0] += band[0];
+  out[1] += band[1];
+}
+```
+
+- The result is a [list](language.md#lists) of stereo signals from low to high, one more than there are frequencies in `freqs`. So `bands[0]` is the lowest band, and `bands[0][1]` its right side.
+- It is [`splitBands`](#splitbands) for each side, with the same frequencies. What its entry says about `freqs` and the slopes also goes for this one. It takes twice as long to compute.
+- The bands add up to the level of the input, but [not to its phase](#splitbands). So do not mix them with the signal that went in. For a dry signal, take [`sumStereo(bands)`](#sumstereo) of the untouched bands.
+- Both sides turn their phase by the same amount, so the stereo image stays as it is.
+
+### `sumStereo`
+
+<!-- search: sum, add, mix, combine, merge, bands, multiband, layers, voices, bus, list -->
+
+`sumStereo(bands)`
+
+The sum of a list of stereo signals.
+
+```c
+// Distorts each band by itself, and fades between the sum of the untouched bands and that of the distorted ones.
+const { splitStereo, sumStereo, mixStereo } = useLib('std_utils');
+const { saturate } = useLib('std_shapers');
+const amount = createParam(0, 1, 0.5);
+
+const drives = [6, 15, 3];
+const bands = splitStereo([in[0], in[1]], [200, 2500]);
+const wet = makeList(bands.length, fn(i) => [
+  saturate(bands[i][0], { drive: drives[i] }) * 0.4,
+  saturate(bands[i][1], { drive: drives[i] }) * 0.4,
+]);
+const result = mixStereo(sumStereo(bands), sumStereo(wet), smooth(amount, msToSamples(20)));
+out[0] = result[0];
+out[1] = result[1];
+```
+
+- `bands` can be the bands of [`splitStereo`](#splitstereo), or any other list of stereo signals, such as voices or layers. The levels add up, so turn the signals down if there are many.
+- It takes a single list with any number of signals, while [`addStereo`](#addstereo) takes two signals: `sumStereo([a, b])` is the same as `addStereo(a, b)`. An empty list gives silence, `[0, 0]`.
+- To change each band before the sum, make a new list with [`makeList`](reference.md#makelist), as above.
