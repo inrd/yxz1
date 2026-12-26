@@ -257,6 +257,18 @@ describe('delays', () => {
       expect(findDifference(third, rounds.map((value) => value * 0.25))).toBeLessThan(1e-5)
     })
 
+    test('a jump of a cut does not click', () => {
+      const cuts = [['lowCut: n < 20000 ? 0 : 2000', 40], ['lowCut: n < 20000 ? 2000 : 0', 40], ['highCut: n < 20000 ? 500 : 20000, lowCut: 0', 300], ['highCut: n < 20000 ? 20000 : 500, lowCut: 0', 300]] as const
+      for (const [cut, hz] of cuts) {
+        const input = Float32Array.from({ length: 40000 }, (_, i) => Math.sin((2 * Math.PI * hz * i) / 48000))
+        const [side] = play(700, `feedback: 0, mix: 1, ${cut}`, [input, input])
+        // Any click would stand out in the fourth difference, in which a slow tone almost disappears.
+        const rough = side.map((_, i) => (i < 10000 ? 0 : side[i]! - 4 * side[i - 1]! + 6 * side[i - 2]! - 4 * side[i - 3]! + side[i - 4]!))
+        expect(findPeak(rough), cut).toBeLessThan(0.0005)
+        expect(findPeak(side)).toBeLessThan(1.1)
+      }
+    })
+
     test('the mix goes from the dry signal to the repeats in a straight line', () => {
       const other = noise.toReversed()
       const [dry, half, wet] = [0, 0.25, 1].map((mix) => play(700, `mix: ${mix}`, [noise, other]))

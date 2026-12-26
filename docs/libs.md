@@ -31,7 +31,8 @@ out[1] = result[1];
 - `timeChange` says what happens when a time changes. It is `'crossfade'` if it is left out, and anything but these two is an error:
   - `'crossfade'` fades from the old time to the new one in 50 ms, so the pitch stays as it is. If the time changes during a fade, the next one follows and goes to the latest time. A time that moves all the time is heard as many small fades.
   - `'glide'` moves the time, which bends the pitch, as when a tape changes its speed. The bend is an octave at most, so a longer way takes longer: a time gets 100 ms shorter in about 0.2 s, and 100 ms longer in about 0.3 s.
-- The times are rounded to whole samples when they stand still, so that the repeats keep their highs. They need no [`smooth`](reference.md#smooth), but for a knob that changes another option, use it, so that it does not crackle.
+- The times are rounded to whole samples when they stand still, so that the repeats keep their highs.
+- The times, `lowCut` and `highCut` can jump without a click. For a knob that changes another option, use [`smooth`](reference.md#smooth), so that it does not crackle.
 
 ### `diffuse`
 

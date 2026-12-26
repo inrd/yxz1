@@ -103,11 +103,14 @@ fn readAt(line, { from, to, amount }) {
 // The feedback of the effects below. At 1 it would never fade, so it stops just before.
 fn limitFeedback(feedback) => clamp(feedback, -0.998, 0.998);
 
-// An allpass that turns a frequency by -90 degrees, as two factors for "cut".
+// An allpass that turns a frequency by -90 degrees, as two factors for "cut". What that has in its memory would come out
+// as a click if hz jumped, so it is smoothed, twice for a gentle start.
 fn tuneCut(hz) {
-  const w = hzToRadians(clamp(hz, 0, samplerate * 0.49)) / 2;
+  const goal = clamp(hz, 0, samplerate * 0.49);
+  const w = hzToRadians(smooth(smooth(goal, msToSamples(20)), msToSamples(20))) / 2;
   const turn = (sin(w) - cos(w)) / (sin(w) + cos(w));
-  return [turn, sqrt(1 - turn * turn)];
+  // Rounding must not bring it below 0.
+  return [turn, sqrt(max(1 - turn * turn, 0))];
 }
 
 // A highpass and then a lowpass, 6 dB per octave each, like hpf1 and lpf1 in std_filters. Those can add up without end
@@ -123,7 +126,7 @@ fn cut(x, low, high) {
   return dark;
 }
 
-// Repeats that alternate between left and right. They are made of both sides together, and the first one is on the left.
+// Repeats that alternate between left and right, starting on the left. They are made of both sides together.
 export fn pingPong(signal, {
   time = beatsToSamples(0.5),
   timeChange = 'crossfade',
