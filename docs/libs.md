@@ -2019,7 +2019,7 @@ out[1] = in[1] + 0.7 * result[1];
 - The first echo comes after half of the time between them, so by itself, the reverb starts 20 to 60 ms late.
 - It has nothing above about 4500 Hz, as real springs have little there. So a `damping` is heard up to that, and is about the same as in the others.
 - With `freeze`, a new `tank`, `tension` or `chirp` waits until it is off. One that still glides gets to its end first.
-- This follows the paper "Parametric Spring Reverberation Effect" by Vesa Välimäki, Julian Parker and Jonathan Abel (2010): each of the three springs is a loop of a delay and a long row of allpasses. It runs at about 12000 Hz inside, as Parker suggests in a later paper, and leaves out the much quieter echoes above the chirps.
+- This follows the paper "Efficient Dispersion Generation Structures for Spring Reverb Emulation" by Julian Parker (2011), and the model by Vesa Välimäki, Parker and Jonathan Abel that it sums up: each of the three springs is a loop of a delay and a long row of allpasses. As the paper suggests, it runs at a lower sample rate inside, about 12000 Hz, and leaves out the much quieter echoes above the chirps.
 - It takes about twice as much computing time as [`room`](#room).
 - With knobs for all of this, there is the machine [`Spring Reverb`](app.md#machines-for-reverbs).
 

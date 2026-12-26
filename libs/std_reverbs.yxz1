@@ -357,10 +357,11 @@ export fn plate(signal, {
   return mixStereo(signal, widenStereo(wet, clamp(width, 0, 1)), mix);
 }
 
-// The model of "Parametric Spring Reverberation Effect" by Vesa Välimäki, Julian Parker and Jonathan Abel: each spring is
-// a loop of a delay and a long row of allpasses, which let the lows through first. So each echo is a chirp that rises,
-// and that gets longer on each round. Like Parker later, it only has what is below the highest frequency of the chirps, and
-// runs at a lower sample rate. The much quieter echoes above that are left out.
+// The model by Vesa Välimäki, Julian Parker and Jonathan Abel, as Parker sums it up in "Efficient Dispersion Generation
+// Structures for Spring Reverb Emulation": each spring is a loop of a delay and a long row of allpasses, which let the
+// lows through first. So each echo is a chirp that rises, and that gets longer on each round. As that paper suggests, it
+// only has what is below the highest frequency of the chirps, and runs at a lower sample rate. The much quieter echoes
+// above that are left out.
 
 // The springs, side by side, by how many allpasses each has in a row. A longer spring has more of them.
 const SPRINGS = [120, 136, 96];
