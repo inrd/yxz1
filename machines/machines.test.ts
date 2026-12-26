@@ -520,7 +520,7 @@ test('the ping-pong delay takes its time from the note length with sync, and fro
   for (const noteLength of ['1/16', '1/2']) expect(findTime({ sync: 0, noteLength, timeMs: 100 })).toBe(4800)
 })
 
-describe.each(['Beat Repeat', 'Bucket Brigade', 'Ping-Pong Delay', 'Pitch Shifter', 'Tape Delay'])('a patch that moves the note length of the %s', (name) => {
+describe.each(['Beat Repeat', 'Bucket Brigade', 'Ping-Pong Delay', 'Tape Delay'])('a patch that moves the note length of the %s', (name) => {
   const codes = new Map(Array.from(standardMachines, ([name, { code }]) => [name, code]))
   const input = createHits(0.5, 400)
   /** `count` counts the samples from 0. Without a length, it stays a menu, which is turned to a choice before each block. */
@@ -564,28 +564,22 @@ describe.each(['Beat Repeat', 'Bucket Brigade', 'Ping-Pong Delay', 'Pitch Shifte
 describe('the pitch shifter', () => {
   const source = readEffect('Pitch Shifter')
 
-  test.each([[7, 0, 50], [-5, 0, 50], [-5, 50, 30], [12, 0, 100]])('shifts each repeat further, and in time, with %d semitones, %d cents and a window of %d ms', (semitones, cents, window) => {
-    // A tone of 100 ms, which fades in and out.
-    const input = Float32Array.from({ length: 400 * blockSize }, (_, i) => (i < 4800 ? Math.sin((2 * Math.PI * 1000 * i) / 48000) * Math.sin((Math.PI * i) / 4800) : 0))
-    const [output] = playEffect(source, [input, input], { mix: 1, sync: 0, timeMs: 250, semitones, cents, window, feedback: 0.9, lowCut: 0, highCut: 20000 })
-    for (const repeat of [0, 1, 2]) {
-      // Where the middle of the tone should be. Only the first one is late, by half of the window.
-      const middle = 2400 + (repeat === 0 ? window * 24 : repeat * 12000)
-      const start = Math.max(middle - 5500, 0)
-      const part = output.subarray(start, middle + 5500)
-      let [energy, place, crossings, first, last] = [0, 0, 0, 0, 0]
-      part.forEach((y, i) => {
-        energy += y * y
-        place += y * y * (start + i - middle)
-        // Its pitch, from the loud part.
-        if (Math.abs(start + i - middle) < 1200 && y >= 0 && part[i - 1]! < 0) {
-          if (crossings++ === 0) first = i
-          last = i
-        }
-      })
-      expect(Math.abs(place / energy), `repeat ${repeat}`).toBeLessThan(480)
-      const hz = ((crossings - 1) * 48000) / (last - first)
-      expect(Math.abs(12 * Math.log2(hz / 1000) - (repeat + 1) * (semitones + cents / 100)), `repeat ${repeat}`).toBeLessThan(0.6)
+  test('shifts a sound once more with each round of the feedback', () => {
+    const input = Float32Array.from({ length: 200 * blockSize }, (_, i) => 0.3 * Math.sin((2 * Math.PI * 300 * i) / 48000))
+    // Of a whole band, as the fades of the shifter spread a tone.
+    const getLevel = (output: Float64Array, hz: number) => {
+      let power = 0
+      for (let near = hz * 0.75; near <= hz * 1.25; near += 10) {
+        const [re, im] = [Math.cos, Math.sin].map((wave) => output.subarray(-4800).reduce((sum, y, i) => sum + y * wave((2 * Math.PI * near * i) / 48000), 0))
+        power += re! * re! + im! * im!
+      }
+      return Math.sqrt(power) / 2400
+    }
+    const play = (feedback: number) => playEffect(source, [input, input], { mix: 1, semitones: 12, feedback })[0]!
+    const [once, more] = [play(0), play(0.9)]
+    for (const hz of [1200, 2400]) {
+      expect(getLevel(once, hz)).toBeLessThan(0.01)
+      expect(getLevel(more, hz)).toBeGreaterThan(0.05)
     }
   })
 

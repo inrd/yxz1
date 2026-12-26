@@ -174,7 +174,8 @@ out[1] = in[1] * 0.5 + low[1] * 0.5;
 - Both sides move together, so the stereo image stays.
 - It never gets louder than about the input, so it can be a part of a feedback loop, where each round shifts the sound further.
 - [`freqShift`](#freqshift) in `std_filters` adds the same number of Hz to all frequencies instead. That is not late, but notes lose their harmony.
-- With knobs and an echo around it, there is the machine [`Pitch Shifter`](app.md#machines-for-delays).
+- In the loop of a delay, it makes a [climbing echo](recipes.md#climbing-echo).
+- With knobs and a feedback, there is the machine [`Pitch Shifter`](app.md#machines-for-delays).
 
 ## `std_drums`
 

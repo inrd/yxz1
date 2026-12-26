@@ -602,6 +602,38 @@ out[0] = (in[0] + delayed) * 0.5;
 
 For stereo, do the same for `in[1]` with a delay of its own and `-shift`, so that one side climbs while the other falls.
 
+### Climbing echo
+
+<!-- search: pitch shifter, pitch shift, transpose, octave, fifth, semitones, delay, feedback, shimmer, rising, falling, spiral, tempo, sync, stereo -->
+
+Each repeat is a fifth higher than the one before, so the echoes climb in steps as they fade:
+
+```c
+const { pitchShift } = useLib('std_delays');
+const { hpf1, lpf1 } = useLib('std_filters');
+
+const semitones = createParam(-24, 24, 7, { step: 1 });
+const feedback = createParam(0, 0.95, 0.6);
+// In beats. The longest one takes 1.5 seconds at the slowest tempo.
+const length = createParam(0.25, 1, 0.5, { step: 0.25 });
+
+// The shifter is late by half of its window, so the delays are shorter by that.
+const window = msToSamples(50);
+const time = smooth(beatsToSamples(length), msToSamples(200)) - window / 2;
+const lines = createDelays([secToSamples(1.5), secToSamples(1.5)]);
+const wet = pitchShift([lines[0].read(time), lines[1].read(time)], semitones, { window });
+
+for (let i = 0; i < 2; i++) {
+  lines[i].write(lpf1(hpf1(in[i] + wet[i] * feedback, 100), 6000));
+  out[i] = (in[i] + wet[i]) * 0.5;
+}
+```
+
+- It is the [echo](#echo) in stereo, with [`pitchShift`](libs.md#pitchshift) in the loop. The sound goes through it once per round, so the second repeat is shifted twice, the third one three times and so on.
+- With 12 semitones, the echoes climb in octaves, and with -12 they fall. A few hundredths of a semitone, without the `step` of the param, make them drift out of tune.
+- The two filters belong to the loop, and keep what climbs or falls from ending as a hiss or a rumble.
+- The [spiral echo](#spiral-echo) adds the same number of Hz in each round instead, so its repeats lose their harmony and soon sound like metal.
+
 ### Chorus
 
 <!-- search: flanger, vibrato, LFO, modulation, detune -->

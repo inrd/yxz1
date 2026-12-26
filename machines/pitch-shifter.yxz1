@@ -1,124 +1,31 @@
-// Makes a sound higher or lower, with an echo in which each repeat is shifted once more, so that it climbs or falls.
+// Makes a sound higher or lower, and with some feedback higher and higher, or lower and lower.
 // In a patch: const shift = useMachine('Pitch Shifter'); const y = shift([left, right]); out[0] = y[0]; out[1] = y[1];
 const { pitchShift } = useLib('std_delays');
-const { addStereo, mixStereo } = useLib('std_utils');
+const { hpf1 } = useLib('std_filters');
+const { mixStereo } = useLib('std_utils');
 
-// How far the sound is shifted, and each repeat once more: both together, in semitones and in hundredths of one.
+// How far the sound is shifted: both together, in semitones and in hundredths of one.
 const semitones = createParam(-24, 24, 12, { step: 1 });
 const cents = createParam(-100, 100, 0);
-// In ms. Short ones sound rough, and long ones blur attacks. The first shifted sound is late by half of it.
+// In ms. Short ones sound rough, and long ones blur attacks. The shifted sound is late by half of it.
 const window = createParam(10, 200, 50, { mid: 50 });
 
-// The time from one repeat to the next. On, it is the note length, and off, it is the one in ms.
-const sync = createParam(0, 1, 1, { step: 1 });
-// From short to long.
-const noteLength = createParam({
-  choices: ['1/16', '1/8 triplet', '1/16 dotted', '1/8', '1/4 triplet', '1/8 dotted', '1/4', '1/2 triplet', '1/4 dotted', '1/2'],
-  default: '1/8',
-});
-const timeMs = createParam(1, 3000, 250, { mid: 300 });
-
-// How much of each repeat is left in the next one. At 0, there are none, only the shifted sound.
-const feedback = createParam(0, 0.95, 0.5);
-// In Hz. Each repeat loses a bit more of what is below and above them. At 0, the low cut is off.
-const lowCut = createParam(0, 2000, 150, { mid: 300 });
-const highCut = createParam(500, 20000, 6000, { mid: 4000 });
-
-// From the input at 0 to the shifted sound and its repeats at 1.
+// How much of the shifted sound goes back into the shifter, which shifts it once more.
+const feedback = createParam(0, 0.95, 0);
+// From the input at 0 to the shifted sound at 1.
 const mix = createParam(0, 1, 0.5);
 
-// So that a knob does not crackle. The pitch, the window, the time and the cuts are smooth by themselves.
+// So that a knob does not crackle. The pitch and the window are smooth by themselves.
 fn follow(value) => smooth(value, msToSamples(20));
 
-const lengthInBeats =
-  noteLength == '1/16' ? 1 / 4
-  : noteLength == '1/8 triplet' ? 1 / 3
-  : noteLength == '1/16 dotted' ? 3 / 8
-  : noteLength == '1/8' ? 1 / 2
-  : noteLength == '1/4 triplet' ? 2 / 3
-  : noteLength == '1/8 dotted' ? 3 / 4
-  : noteLength == '1/4' ? 1
-  : noteLength == '1/2 triplet' ? 4 / 3
-  : noteLength == '1/4 dotted' ? 3 / 2
-  : 2;
+const amount = follow(feedback);
+const back = createZbufs([0, 0]);
+const wet = pitchShift([in[0] + amount * back[0].read(), in[1] + amount * back[1].read()], semitones + cents / 100, {
+  window: msToSamples(window),
+});
+// Without what is too low to hear, as a constant offset would add up.
+for (let i = 0; i < 2; i++) back[i].write(hpf1(wet[i], 20));
 
-const longest = floor(msToSamples(3000));
-
-// Goes to a new time by a fade of 50 ms. Both times stand still during that, so it does not bend the pitch.
-fn fadeTo(time) {
-  const lastFrom = createZbuf();
-  const lastTo = createZbuf();
-  const lastRest = createZbuf();
-  const goal = clamp(floor(time + 0.5), 1, longest);
-  // At the start, there is nothing to come from.
-  let from = lastFrom.read();
-  let to = lastTo.read() == 0 ? goal : lastTo.read();
-  let rest = max(lastRest.read() - 1, 0);
-  if (rest == 0 && goal != to) {
-    from = to;
-    to = goal;
-    rest = msToSamples(50);
-  }
-  lastFrom.write(from);
-  lastTo.write(to);
-  lastRest.write(rest);
-  const fade = 1 - rest / msToSamples(50);
-  return { from, to, amount: fade * fade * (3 - 2 * fade) };
-}
-
-fn readAt(line, { from, to, amount }) {
-  let late = line.read(to);
-  if (amount < 1) late = lerp(line.read(from), late, amount);
-  return late;
-}
-
-// An allpass that turns a frequency by -90 degrees, as two factors for "cut". Smoothed twice, for a gentle start.
-fn tuneCut(hz) {
-  const goal = clamp(hz, 0, samplerate * 0.49);
-  const w = hzToRadians(smooth(smooth(goal, msToSamples(20)), msToSamples(20))) / 2;
-  const turn = (sin(w) - cos(w)) / (sin(w) + cos(w));
-  // Rounding must not bring it below 0.
-  return [turn, sqrt(max(1 - turn * turn, 0))];
-}
-
-// A highpass and then a lowpass, 6 dB per octave each. Unlike those of std_filters, they never add energy to the loop,
-// however fast the frequencies change.
-fn cut(x, low, high) {
-  const lowState = createZbuf();
-  const highState = createZbuf();
-  const thin = (x - low[0] * x - low[1] * lowState.read()) / 2;
-  lowState.write(low[1] * x - low[0] * lowState.read());
-  const dark = (thin + high[0] * thin + high[1] * highState.read()) / 2;
-  highState.write(high[1] * thin - high[0] * highState.read());
-  return dark;
-}
-
-const amount = semitones + cents / 100;
-const windowInSamples = msToSamples(window);
-fn shift(signal) => pitchShift(signal, amount, { window: windowInSamples });
-
-// The shifted sound comes at once, but for the time that the shifter takes. A repeat goes through the shifter again,
-// which makes it late too. So it starts earlier by that time, and comes when it should, counted from the input. What
-// repeats the first sound makes up for both, and therefore has a line of its own.
-const late = floor(windowInSamples / 2);
-const time = sync ? beatsToSamples(lengthInBeats) : msToSamples(timeMs);
-const firstTime = fadeTo(time - 2 * late);
-const nextTime = fadeTo(time - late);
-// There is always a low cut, below what is heard, as a constant offset would add up.
-const low = tuneCut(max(lowCut, 15));
-const high = tuneCut(highCut);
-const level = follow(feedback);
-
-const firstLines = createDelays([longest, longest]);
-const nextLines = createDelays([longest, longest]);
-fn repeat(firstLine, nextLine) => level * cut(readAt(firstLine, firstTime) + readAt(nextLine, nextTime), low, high);
-const first = shift([in[0], in[1]]);
-const next = shift([repeat(firstLines[0], nextLines[0]), repeat(firstLines[1], nextLines[1])]);
-for (let i = 0; i < 2; i++) {
-  firstLines[i].write(first[i]);
-  nextLines[i].write(next[i]);
-}
-
-const result = mixStereo([in[0], in[1]], addStereo(first, next), follow(mix));
+const result = mixStereo([in[0], in[1]], wet, follow(mix));
 out[0] = result[0];
 out[1] = result[1];

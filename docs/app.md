@@ -233,7 +233,7 @@ Below your own machines stand the standard ones:
 - `Arpeggio`, `Beat` and `Pad` are those of the [test source](#test-source) with all of their params. They play by themselves, and start with values that were picked for them.
 - `FM` is an instrument for bells, electric pianos and basses, with the sound of [`fm`](libs.md#fm) and an envelope. It plays a note when its button `play` is pressed, or when a patch does that, as in `fm({ note: 57, play: stepTrig(beats) })`.
 - `Complex` is an oscillator that sounds all the time, for drones and for tones that a patch shapes. A second oscillator moves the pitch, the level and the timbre of a sine, which is then [folded](libs.md#wavefold).
-- `Ping-Pong Delay`, `Tape Delay` and `Bucket Brigade` are echoes, and `Pitch Shifter` makes a sound higher or lower, with an echo that climbs or falls. `Beat Repeat` catches short pieces of a sound and repeats them in time. These are the [machines for delays](#machines-for-delays).
+- `Ping-Pong Delay`, `Tape Delay` and `Bucket Brigade` are echoes, and `Pitch Shifter` makes a sound higher or lower. `Beat Repeat` catches short pieces of a sound and repeats them in time. These are the [machines for delays](#machines-for-delays).
 - `Compressor`, `Limiter`, `Noise Gate`, `Bus Compressor`, `Transient Shaper` and `Multiband Compressor` are effects that change the [dynamics](#machines-for-dynamics) of a sound.
 
 They can be opened like the others, but they are read-only. Their params can be changed, but that is not saved, and Reset brings back the values that they started with. To keep a change, choose Duplicate in the menu, which makes a machine of your own with the same code and the current values.
@@ -280,7 +280,7 @@ All of them have two inputs and two outputs, and both sides share one gain, so a
 
 <!-- search: effect, echo, delay, repeats, stereo, sync, tempo, note length, dotted, triplet, sixteenth, eighth, quarter, half, ms, milliseconds, feedback, low cut, high cut, highpass, lowpass, mix, dry, wet, ping-pong, ping pong, width, crossfade, glide, tape, tape echo, dub, saturation, drive, wow, flutter, self-oscillation, warble, analog, analog delay, bucket brigade, BBD, chip, clock, compander, noise, hiss, lo-fi, dark, aliasing, pitch, pitch shifter, transpose, semitones, cents, octave, harmony, harmonizer, detune, window, climbing, rising, falling, spiral, shimmer, beat repeat, stutter, glitch, roll, fill, loop, buffer, freeze, slice, reverse, backwards, button, chance, decay -->
 
-These [standard machines](#machines) repeat a sound:
+These [standard machines](#machines) are made of delays:
 
 ```c
 // Adds an echo to the input, in dotted eighth notes.
@@ -304,13 +304,12 @@ out[1] = y[1];
   - `feedback` goes up to 1.2, as in the `Tape Delay`. Longer times need more of it to go on by themselves.
   - `hiss` is the noise of the chips. It comes and goes with the sound, so silence stays silent. At 0, it is off.
   - The chips bend loud sounds a little, and round off their attacks. Each side has chips of its own with the same clock, so a stereo sound keeps its image.
-- `Pitch Shifter` makes a sound higher or lower with [`pitchShift`](libs.md#pitchshift), and repeats it, each time shifted once more:
-  - `semitones` and `cents` are how far, both together, up to two octaves. At the default, each repeat is an octave higher than the one before.
-  - The first shifted sound does not wait for the time of the echo, and `feedback` only sets how loud the repeats after it are. So with a `feedback` of 0, it is a plain pitch shifter, and the time does nothing.
-  - `window` is in ms. Short ones sound rough, and long ones blur attacks. The first shifted sound is late by half of it, 25 ms at the default. The repeats make up for that, and come in time with the input. Only a time shorter than the `window` is too short for this.
-  - `lowCut` and `highCut` only change the repeats, not the first shifted sound. They keep what climbs or falls from ending as a hiss or a rumble.
-  - With a shift of 0 it is an ordinary echo, and with a few `cents` one that drifts out of tune.
+- `Pitch Shifter` makes a sound higher or lower with [`pitchShift`](libs.md#pitchshift):
+  - `semitones` and `cents` are how far, both together, up to two octaves.
+  - `window` is in ms. Short ones sound rough, and long ones blur attacks. The shifted sound is late by half of it, 25 ms at the default.
+  - `feedback` sends the shifted sound straight back into the shifter, which shifts it once more. Each round comes only half a `window` later, so they melt into a shimmer that climbs or falls, and a longer `window` spreads it out. At 0, it is off. With a shift of 0, the rounds add up to a hollow, ringing sound, which can get much louder than the input.
   - Both sides move together, so a stereo sound keeps its image.
+  - For echoes that climb or fall, use `pitchShift` in the loop of a delay, as in the [climbing echo](recipes.md#climbing-echo).
 - `Beat Repeat` catches a piece of the sound and repeats it in time, for stutters, rolls and fills:
   - It repeats while the button `repeat` is held, and by itself every so many beats. `every` is how many, `chance` how likely it is each time, and `duration` for how many beats. With a `chance` of 0, only the button counts, and with 1 it happens every time. The random choices are the same each time that you start Play.
   - The piece is heard as it comes the first time, so nothing is late, and then repeats. So a press or a `duration` that is not longer than the piece changes nothing. A `duration` longer than `every` ends when the next one may start.
@@ -331,7 +330,7 @@ out[0] = y[0];
 out[1] = y[1];
 ```
 
-All of them have two inputs and two outputs. For a sound with a single channel, use it for both, as in `echo([x, x])`. These params mean the same in each of them, but the `Beat Repeat` only has `noteLength`:
+All of them have two inputs and two outputs. For a sound with a single channel, use it for both, as in `echo([x, x])`. These params mean the same in each of the echoes. The `Beat Repeat` only has `noteLength`, and the `Pitch Shifter` only `mix` and a `feedback` of its own:
 
 - `sync` decides where the time comes from. While it is on, that is `noteLength`, which follows the [tempo](#tempo), also while Play is off. While it is off, it is `timeMs`, in ms. The other one does nothing then, so a patch can [move either of them](language.md#symbols-that-change), and the menu has no entry that turns the sync off.
 - The entries of `noteLength` go from short to long. A `1/4` takes one beat, a dotted note is half as long again, and three triplets take as long as two plain notes of their kind.
