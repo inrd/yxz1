@@ -688,6 +688,7 @@ for (let i = 0; i < lines.length; i++) {
 - `soft` is a [lowpass](#lowpass), which makes the high frequencies fade faster. Raise the 0.3 for a darker room.
 - The input gets quieter for longer times, because more of it adds up. That is what the square root is for.
 - Half of the delays play on the left, and the others on the right. For a larger room, use longer delays. Their lengths should have no common factor, so that their echoes do not coincide.
+- For a finished reverb in one line, with a size, a predelay and a freeze, there is [`room`](libs.md#room).
 
 ## Routing
 

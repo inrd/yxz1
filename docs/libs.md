@@ -1900,6 +1900,65 @@ out[0] = sine(noteToHz([57, 60, 64, 67][state])) * 0.2;
 - `reset` is another trigger, after which the next `trig` gives `start` again. Until then, the state stays. If both come at once, that one is the start already.
 - Each state depends on the one before. With [`randomAt`](#randomat), it therefore only repeats if it also starts over at the same step.
 
+## `std_reverbs`
+
+<!-- search: standard library, reverb, reverberation, room, hall, space, ambience, tail, echo, stereo, mix, dry, wet, decay, RT60, size, damping, freeze, predelay -->
+
+Ready-made reverbs, which put a sound into a space.
+
+```c
+// A stereo input in a small room.
+const { room } = useLib('std_reverbs');
+const mix = createParam(0, 1, 0.3);
+const result = room([in[0], in[1]], { decay: msToSamples(600), size: 0.6, mix: smooth(mix, msToSamples(20)) });
+out[0] = result[0];
+out[1] = result[1];
+```
+
+This is what all of them share:
+
+- They take a stereo signal as a [list](language.md#lists), `[left, right]`, and give one back, as the [effects of `std_delays`](#std_delays) and the [machines](app.md#machines) do. For a mono signal, there is [`toStereo`](#tostereo).
+- The reverb is made of the average of both sides, as by [`toMono`](#tomono), and is different on the left and on the right. The dry part stays stereo.
+- `decay` is the time in which the tail fades by 60 dB, in samples, so [`secToSamples`](reference.md#sectosamples) and [`msToSamples`](reference.md#mstosamples) both work. It goes from 100 ms to 60 s. A steady sound gives about the same level with any `decay`. A short one starts a longer tail, which is quieter at first.
+- `damping` goes from 0 to 1, and is how much faster the highs fade. With 0, all frequencies fade in the same time. At 5000 Hz, 0.3 makes it half of the `decay`, 0.5 a third and 1 a tenth.
+- `lowCut` is in Hz, and takes away what is below it, by 6 dB per octave, before it gets into the reverb. This keeps a kick or a bass from booming. If it is left out, it is 150. The lowest is 10, which is hardly heard.
+- `predelay` is the time before the reverb starts, in samples, up to 250 ms. Some of it, such as 20 to 50 ms, keeps a voice or a drum clear of its reverb. If it is left out, it is 0. A new one fades in within 50 ms.
+- `width` goes from 0, where the reverb is in the middle, to 1, which is the default.
+- `freeze` holds the tail while it is on, which is any value but 0. It neither fades nor grows, and nothing new gets in, but the dry part is still heard. Once it is off, the tail fades as before.
+- `mix` goes from the dry signal, as it is, at 0 to the reverb alone at 1, in a straight line. If it is left out, it is 0.3. For a reverb that several sounds share, use 1 and add the result to them.
+- All options can change on every sample. For a knob that changes `width` or `mix`, use [`smooth`](reference.md#smooth), so that it does not crackle. The others are smooth by themselves.
+
+### `room`
+
+<!-- search: Freeverb, Schroeder, Moorer, reverb, reverberation, hall, chamber, space, ambience, comb filter, allpass, diffusion, density, size, small, large, modulation, chorus, infinite, hold, drone -->
+
+`room(signal, { decay, size, damping, lowCut, diffusion, modulation, predelay, width, freeze, mix })`
+
+The reverb of a room, or of a hall.
+
+```c
+// Hold the button to freeze the tail, and play on top of it.
+const { room } = useLib('std_reverbs');
+const seconds = createParam(0.2, 20, 3, { mid: 2 });
+const size = createParam(0.25, 2, 1.4, { mid: 1 });
+const hold = createButton();
+const result = room([in[0], in[1]], { decay: secToSamples(seconds), size, modulation: 0.3, freeze: hold });
+out[0] = result[0];
+out[1] = result[1];
+```
+
+- The options that are not described here are [the same in all reverbs](#std_reverbs). If they are left out, `decay` is 1.5 s and `damping` 0.3.
+- `size` goes from 0.25 to 2, and scales all delays inside. If it is left out, it is 1. Small ones sound like a box or a pipe, and with large ones, the single echoes of a short sound can be heard. It does not change the `decay`, so a small room can have a long tail.
+- A new `size` glides there in about 0.3 s, which bends the pitch of the tail: up when the room gets smaller, and down when it gets larger.
+- `diffusion` goes from 0 to 1, and is how much the echoes are blurred. If it is left out, it is 0.7, the value of the original. Less of it makes attacks grainy, and more of it makes them softer.
+- `modulation` goes from 0 to 1, and is how far the delays drift, by up to 1% and back in 2 s. This detunes the tail a little, which takes away some of its metallic ring. If it is left out, it is 0. While they drift, the highest frequencies fade a bit faster, which is heard with a long `decay` and little `damping`.
+- With `freeze`, the delays do not drift, and a new `size` waits until it is off.
+- With a `decay` below about 0.3 s, a large room takes longer to fade, because its first echoes are already that late.
+- A long and steady tone that fits the delays can add up to more than its own level.
+- This is Freeverb, by Jezar at Dreampoint, who gave it to the public domain: eight [combs](#comb) side by side on each side, and then four [allpasses](#diffuse) in a row. It has the original lengths, but its allpasses keep the level of all frequencies, which those of the original do not quite. `decay`, `damping` and the level are also set in another way, so that they do not depend on each other.
+- It takes about ten times the computing time of a [`pingPong`](#pingpong), and more while `size` or `decay` move. A single one for several sounds saves that.
+- To see how a reverb works, there is the recipe [Reverb](recipes.md#reverb).
+
 ## `std_scales`
 
 <!-- search: standard library, music, key, mode, notes, melody, chord -->

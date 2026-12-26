@@ -9,6 +9,7 @@ import noise from './std_noise.yxz1?raw'
 import osc from './std_osc.yxz1?raw'
 import physical from './std_physical.yxz1?raw'
 import random from './std_random.yxz1?raw'
+import reverbs from './std_reverbs.yxz1?raw'
 import scales from './std_scales.yxz1?raw'
 import seq from './std_seq.yxz1?raw'
 import shapers from './std_shapers.yxz1?raw'
@@ -30,6 +31,7 @@ export const standardLibs: Libs = new Map([
   ['std_osc', osc],
   ['std_physical', physical],
   ['std_random', random],
+  ['std_reverbs', reverbs],
   ['std_scales', scales],
   ['std_seq', seq],
   ['std_shapers', shapers],
