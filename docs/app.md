@@ -234,7 +234,7 @@ Below your own machines stand the standard ones:
 - `FM` is an instrument for bells, electric pianos and basses, with the sound of [`fm`](libs.md#fm) and an envelope. It plays a note when its button `play` is pressed, or when a patch does that, as in `fm({ note: 57, play: stepTrig(beats) })`.
 - `Complex` is an oscillator that sounds all the time, for drones and for tones that a patch shapes. A second oscillator moves the pitch, the level and the timbre of a sine, which is then [folded](libs.md#wavefold).
 - `Ping-Pong Delay`, `Tape Delay` and `Bucket Brigade` are echoes, and `Pitch Shifter` makes a sound higher or lower. `Beat Repeat` catches short pieces of a sound and repeats them in time. These are the [machines for delays](#machines-for-delays).
-- `Room Reverb` puts a sound into a room or a hall, and `Plate Reverb` gives it the smooth tail of a metal plate. These are the [machines for reverbs](#machines-for-reverbs).
+- `Room Reverb` puts a sound into a room or a hall, `Plate Reverb` gives it the smooth tail of a metal plate, and `Spring Reverb` the chirps of metal springs. These are the [machines for reverbs](#machines-for-reverbs).
 - `Compressor`, `Limiter`, `Noise Gate`, `Bus Compressor`, `Transient Shaper` and `Multiband Compressor` are effects that change the [dynamics](#machines-for-dynamics) of a sound.
 
 They can be opened like the others, but they are read-only. Their params can be changed, but that is not saved, and Reset brings back the values that they started with. To keep a change, choose Duplicate in the menu, which makes a machine of your own with the same code and the current values.
@@ -352,7 +352,7 @@ out[1] = y[1];
 
 ### Machines for reverbs
 
-<!-- search: effect, reverb, reverberation, room, plate, metal, hall, chamber, space, ambience, tail, stereo, decay, RT60, size, damping, low cut, highpass, diffusion, modulation, chorus, predelay, pre-delay, width, freeze, hold, infinite, drone, pad, mix, dry, wet, send, Freeverb, Dattorro -->
+<!-- search: effect, reverb, reverberation, room, plate, spring, tank, boing, dub, amp, tension, chirp, metal, hall, chamber, space, ambience, tail, stereo, decay, RT60, size, damping, low cut, highpass, diffusion, modulation, chorus, drive, saturation, predelay, pre-delay, width, freeze, hold, infinite, drone, pad, mix, dry, wet, send, Freeverb, Dattorro -->
 
 These [standard machines](#machines) put a sound into a space. Each is made of a function of [`std_reverbs`](libs.md#std_reverbs), whose entry explains the settings, and has knobs for them:
 
@@ -366,10 +366,11 @@ out[1] = y[1];
 
 - `Room Reverb` goes from a small box to a hall, with [`room`](libs.md#room). `size` is that of the room, and turning it bends the pitch of the tail. `diffusion` is how much the echoes are blurred. `modulation` lets the delays drift, which detunes the tail a little and makes it less metallic.
 - `Plate Reverb` is smoother and denser, as for a voice or a snare, with [`plate`](libs.md#plate). It has the same knobs. `size` is that of the plate, and turning it bends the pitch of the tail for longer. `diffusion` blurs the tail as well, and `modulation` is on from the start, which keeps the tail from ringing on fixed notes.
+- `Spring Reverb` turns each sound into chirps, with [`spring`](libs.md#spring). `tank` chooses between the long, clear ones of a `dub` effect and the darker, dripping `amp` of a guitar. `tension` takes the place of the `size`: loose springs have slow echoes, and tight ones flutter. `chirp` goes from plain echoes to a long boing, and `drive` is how hard the springs are hit, in dB.
 
 They have two inputs and two outputs. For a sound with a single channel, use it for both, as in `reverb([x, x])`. These params mean the same in each of them:
 
-- `decay` is the time in seconds in which the tail fades by 60 dB. It does not depend on the `size`.
+- `decay` is the time in seconds in which the tail fades by 60 dB. It does not depend on the `size` or the `tension`.
 - `damping` is how much faster the highs fade, and `lowCut` takes away what is below it, in Hz, before it gets into the reverb.
 - `predelayMs` is the time in ms before the reverb starts.
 - `freeze` holds the tail while it is on, and lets nothing new in. The input is still heard, as far as the `mix` lets it through.

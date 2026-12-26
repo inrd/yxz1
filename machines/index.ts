@@ -14,6 +14,7 @@ import pingPongDelay from './ping-pong-delay.yxz1?raw'
 import pitchShifter from './pitch-shifter.yxz1?raw'
 import plateReverb from './plate-reverb.yxz1?raw'
 import roomReverb from './room-reverb.yxz1?raw'
+import springReverb from './spring-reverb.yxz1?raw'
 import tapeDelay from './tape-delay.yxz1?raw'
 import transientShaper from './transient-shaper.yxz1?raw'
 
@@ -54,6 +55,7 @@ export const standardMachines: ReadonlyMap<string, StandardMachine> = new Map([
   ['Pitch Shifter', { code: pitchShifter }],
   ['Plate Reverb', { code: plateReverb }],
   ['Room Reverb', { code: roomReverb }],
+  ['Spring Reverb', { code: springReverb }],
   ['Tape Delay', { code: tapeDelay }],
   ['Transient Shaper', { code: transientShaper }],
 ])

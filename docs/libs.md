@@ -2021,6 +2021,7 @@ out[1] = in[1] + 0.7 * result[1];
 - With `freeze`, a new `tank`, `tension` or `chirp` waits until it is off. One that still glides gets to its end first.
 - This follows the paper "Parametric Spring Reverberation Effect" by Vesa Välimäki, Julian Parker and Jonathan Abel (2010): each of the three springs is a loop of a delay and a long row of allpasses. It runs at about 12000 Hz inside, as Parker suggests in a later paper, and leaves out the much quieter echoes above the chirps.
 - It takes about twice as much computing time as [`room`](#room).
+- With knobs for all of this, there is the machine [`Spring Reverb`](app.md#machines-for-reverbs).
 
 ## `std_scales`
 

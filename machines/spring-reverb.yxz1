@@ -1,0 +1,47 @@
+// The springs of a guitar amplifier or of a dub mix, which turn each sound into chirps.
+// In a patch: const reverb = useMachine('Spring Reverb'); const y = reverb([left, right]); out[0] = y[0]; out[1] = y[1];
+const { spring } = useLib('std_reverbs');
+
+// The springs: "dub" has long, clear chirps, and "amp" is the darker one of a guitar amplifier, which drips.
+const tank = createParam({ choices: ['dub', 'amp'] });
+// The time in seconds in which the tail fades by 60 dB, whatever the tension is.
+const decay = createParam(0.1, 20, 2.5, { mid: 2 });
+// From loose springs with slow echoes to tight ones that flutter. Turning it bends the pitch of the tail.
+const tension = createParam(0, 1, 0.5);
+// How much faster the highs fade.
+const damping = createParam(0, 1, 0.3);
+// In Hz. What is below it does not get into the reverb.
+const lowCut = createParam(0, 2000, 150, { mid: 300 });
+// From plain echoes to a long boing.
+const chirp = createParam(0, 1, 0.8);
+// How hard the springs are hit, in dB. It changes the sound more than the level.
+const drive = createParam(0, 30, 18);
+
+// The time in ms before the reverb starts.
+const predelayMs = createParam(0, 250, 0, { mid: 50 });
+// On, it holds the tail and lets nothing new in.
+const freeze = createParam(0, 1, 0, { step: 1 });
+
+// From the middle at 0 to both sides at 1.
+const width = createParam(0, 1, 1);
+// From the input at 0 to the reverb at 1.
+const mix = createParam(0, 1, 0.3);
+
+// So that a knob does not crackle. The others are smooth by themselves.
+fn follow(value) => smooth(value, msToSamples(20));
+
+const result = spring([in[0], in[1]], {
+  tank,
+  decay: secToSamples(decay),
+  tension,
+  damping,
+  lowCut,
+  chirp,
+  drive,
+  predelay: msToSamples(predelayMs),
+  width: follow(width),
+  freeze,
+  mix: follow(mix),
+});
+out[0] = result[0];
+out[1] = result[1];
