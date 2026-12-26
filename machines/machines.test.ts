@@ -410,14 +410,16 @@ describe('the complex oscillator', () => {
 /** The knobs and menus of a machine, by name. */
 type Settings = Record<string, string | number>
 
-/** What a stereo effect makes of two inputs, whose length is a number of blocks. */
-function playEffect(source: string, inputs: readonly Float32Array[], settings: Settings = {}): [Float64Array, Float64Array] {
+/** What a stereo effect makes of two inputs, whose length is a number of blocks. `move` gives the knobs to turn before a block. */
+function playEffect(source: string, inputs: readonly Float32Array[], settings: Settings = {}, move?: (block: number) => Record<string, number>): [Float64Array, Float64Array] {
   const { patch, diagnostics } = compile(source, standardLibs)
   expect(describeDiagnostics(source, diagnostics)).toEqual([])
   const { bytes, params, ...rest } = patch!
   const instance = new WasmPatch({ module: new WebAssembly.Module(bytes), ...rest }, 48000, blockSize, applySettings(params, settings))
   const outputs = inputs.map((input) => new Float64Array(input.length))
   for (let i = 0; i < inputs[0]!.length; i += blockSize) {
+    const moved = move?.(i / blockSize) ?? {}
+    for (const param of params) if ('id' in param && param.name in moved) instance.setParam(param.id, moved[param.name]!)
     const results = instance.process(inputs.map((input) => input.subarray(i, i + blockSize)))
     outputs.forEach((output, channel) => output.set(results[channel]!, i))
   }
@@ -430,7 +432,7 @@ const toGain = (db: number) => 10 ** (db / 20)
 const createHits = (gain: number, blocks = 100) => Float32Array.from({ length: blocks * blockSize }, (_, i) => gain * Math.exp(-(i % 12000) / 2000) * Math.sin(i * i * 1.7))
 
 // The tests of the libs cover the functions that these are made of.
-test.each(['Bus Compressor', 'Compressor', 'Limiter', 'Multiband Compressor', 'Noise Gate', 'Ping-Pong Delay', 'Transient Shaper'])(
+test.each(['Bus Compressor', 'Compressor', 'Limiter', 'Multiband Compressor', 'Noise Gate', 'Ping-Pong Delay', 'Tape Delay', 'Transient Shaper'])(
   'the machine %s is a stereo effect that keeps silence silent and stays finite at the ends of its knobs',
   (name) => {
     const source = readEffect(name)
@@ -465,6 +467,43 @@ test('the ping-pong delay takes its time from the note length with sync, and fro
   const beats = [1 / 4, 1 / 3, 3 / 8, 1 / 2, 2 / 3, 3 / 4, 1, 4 / 3, 3 / 2, 2]
   expect(choices!.map((noteLength) => findTime({ sync: 1, noteLength, timeMs: 100 }))).toEqual(beats.map((length) => length * 24000))
   for (const noteLength of ['1/16', '1/2']) expect(findTime({ sync: 0, noteLength, timeMs: 100 })).toBe(4800)
+})
+
+describe('the tape delay', () => {
+  const source = readEffect('Tape Delay')
+  const steady = { wow: 0, flutter: 0, mix: 1 }
+
+  test.each<[Settings, number]>([[{ sync: 1, noteLength: '1/16', timeMs: 100 }, 6000], [{ sync: 0, noteLength: '1/16', timeMs: 100 }, 4800]])(
+    'repeats in time with %j',
+    (settings, time) => {
+      const input = new Float32Array(200 * blockSize).fill(0.1, 0, 1)
+      const [output] = playEffect(source, [input, input], { ...steady, highCut: 20000, ...settings })
+      for (const repeat of [1, 2, 3]) {
+        const part = output.subarray((repeat - 0.5) * time, (repeat + 0.5) * time)
+        expect(Math.abs(part.indexOf(getPeak(part)) - time / 2)).toBeLessThanOrEqual(1)
+      }
+    },
+  )
+
+  test.each([0, 15, 24])('goes on by itself at the highest feedback with a drive of %d, without getting loud, and fades once it is turned down', (drive) => {
+    // A hit, and then 8 s of silence.
+    const input = new Float32Array(3000 * blockSize)
+    input.set(createHits(1, 90))
+    const [output] = playEffect(source, [input, input], { mix: 1, drive, sync: 0, timeMs: 50, feedback: 1.2 }, (block) => ({ feedback: block < 2000 ? 1.2 : 0.6 }))
+    expect(getPeak(output)).toBeLessThan(1.5)
+    expect(getLevel(output.subarray(1900 * blockSize, 2000 * blockSize))).toBeGreaterThan(-30)
+    expect(getPeak(output.subarray(2900 * blockSize))).toBeLessThan(1e-4)
+  })
+
+  test('does not click or get louder when the time jumps', () => {
+    const input = Float32Array.from({ length: 1500 * blockSize }, (_, i) => 0.3 * Math.sin((2 * Math.PI * 200 * i) / 48000))
+    // Long enough for the tape to follow in part, and then back again.
+    const [output] = playEffect(source, [input, input], { mix: 1, sync: 0 }, (block) => ({ timeMs: block % 200 < 100 ? 250 : 20 }))
+    expect(getPeak(output)).toBeLessThan(0.6)
+    // A click has steep steps, which a low tone and its first overtones do not.
+    const steps = output.subarray(1).map((y, i) => y - output[i]!)
+    expect(getPeak(steps.subarray(1).map((step, i) => step - steps[i]!))).toBeLessThan(0.02)
+  })
 })
 
 test('the limiter keeps its ceiling with its gain up', () => {
