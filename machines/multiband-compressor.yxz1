@@ -1,0 +1,47 @@
+// Compresses the lows, the mids and the highs by themselves, for a mix or a sound that is uneven.
+// In a patch: const multi = useMachine('Multiband Compressor'); const y = multi([left, right]); out[0] = y[0]; out[1] = y[1];
+const { compressBands } = useLib('std_dynamics');
+
+// Where the lows end, and where the highs start, in Hz.
+const lowHz = createParam(40, 500, 200, { mid: 160 });
+const highHz = createParam(600, 12000, 2000, { mid: 2700 });
+
+// For each band the threshold in dB, the ratio, where 1 leaves the band as it is, and the level in dB.
+const lowThreshold = createParam(-60, 0, -32);
+const lowRatio = createParam(1, 20, 3, { mid: 4 });
+const lowMakeup = createParam(-12, 12, 0);
+
+const midThreshold = createParam(-60, 0, -35);
+const midRatio = createParam(1, 20, 3, { mid: 4 });
+const midMakeup = createParam(-12, 12, 0);
+
+const highThreshold = createParam(-60, 0, -38);
+const highRatio = createParam(1, 20, 3, { mid: 4 });
+const highMakeup = createParam(-12, 12, 0);
+
+// The times of the mids. Those of the lows are twice as long, and those of the highs half as long.
+const attackMs = createParam(0.1, 100, 10, { mid: 10 });
+const releaseMs = createParam(10, 1000, 100, { mid: 150 });
+
+// In dB, for all bands, but only for the compressed signal.
+const makeup = createParam(0, 24, 4);
+// From the bands as they are at 0 to the compressed ones at 1.
+const mix = createParam(0, 1, 1);
+
+// So that a knob does not crackle.
+fn follow(value) => smooth(value, msToSamples(20));
+
+const attack = msToSamples(attackMs);
+const release = msToSamples(releaseMs);
+const result = compressBands([in[0], in[1]], {
+  freqs: [follow(lowHz), follow(highHz)],
+  bands: [
+    { threshold: lowThreshold, ratio: lowRatio, attack: attack * 2, release: release * 2, makeup: follow(lowMakeup) },
+    { threshold: midThreshold, ratio: midRatio, attack, release, makeup: follow(midMakeup) },
+    { threshold: highThreshold, ratio: highRatio, attack: attack / 2, release: release / 2, makeup: follow(highMakeup) },
+  ],
+  makeup: follow(makeup),
+  mix: follow(mix),
+});
+out[0] = result[0];
+out[1] = result[1];

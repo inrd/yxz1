@@ -454,6 +454,16 @@ const effects: Array<{ name: string; latency: number; call: (settings: Settings)
     call: ({ attack, sustain, output }) =>
       `const gain = dbToGain(${output}); const x = dynamics.transients([in[0], in[1]], { attack: ${attack}, sustain: ${sustain} }); const y = [x[0] * gain, x[1] * gain];`,
   },
+  {
+    name: 'Multiband Compressor',
+    latency: 0,
+    call: (settings) => {
+      const { lowHz, highHz, attackMs, releaseMs, makeup, mix } = settings
+      const bands = ([['low', 2], ['mid', 1], ['high', 0.5]] as const).map(([band, factor]) =>
+        `{ threshold: ${settings[`${band}Threshold`]}, ratio: ${settings[`${band}Ratio`]}, attack: msToSamples(${attackMs}) * ${factor}, release: msToSamples(${releaseMs}) * ${factor}, makeup: ${settings[`${band}Makeup`]} }`)
+      return `const y = dynamics.compressBands([in[0], in[1]], { freqs: [${lowHz}, ${highHz}], bands: [${bands.join(', ')}], makeup: ${makeup}, mix: ${mix} });`
+    },
+  },
 ]
 
 const readEffect = (name: string) => standardMachines.get(name)!.code
@@ -696,6 +706,26 @@ test.each<{ knob: string; speed: number }>([
     expect(Math.abs(output[from]! / output[from - 1]! - 1)).toBeLessThan(0.05)
     expect(Math.abs(20 * Math.log10(output[from + 960]! / tone[from + 960]!))).toBeGreaterThan(1)
   }
+})
+
+test('the knobs of each band of the multiband compressor only change that band', () => {
+  const freqs = { low: 50, mid: 650, high: 9000 }
+  const tones = Object.values(freqs).map((hz) => createTone(hz, 0.1))
+  const input = tones[0]!.map((x, i) => x + tones[1]![i]! + tones[2]![i]!)
+  const measure = (settings: Settings) => {
+    const samples = playEffect(readEffect('Multiband Compressor'), [input, input], settings)[0].subarray(24000)
+    return Object.values(freqs).map((hz) => getNoteLevel(samples, 69 + 12 * Math.log2(hz / 440)))
+  }
+  const before = measure({})
+  Object.keys(freqs).forEach((band, index) => {
+    for (const [settings, isLouder] of [[{ [`${band}Makeup`]: 6 }, true], [{ [`${band}Ratio`]: 1 }, true], [{ [`${band}Threshold`]: -50 }, false]] as const) {
+      const changes = measure(settings).map((level, i) => level - before[i]!)
+      changes.forEach((change, i) => {
+        if (i !== index) expect(Math.abs(change), JSON.stringify(settings)).toBeLessThan(0.5)
+        else expect(isLouder ? change : -change, JSON.stringify(settings)).toBeGreaterThan(3)
+      })
+    }
+  })
 })
 
 /** How loud a note is within the samples, in dB. */

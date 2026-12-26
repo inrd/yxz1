@@ -251,6 +251,7 @@ out[1] = result[1];
 - The turned phase moves the peaks, so the result can have higher ones than the signal, even without any `makeup`. If they must not go beyond a level, put [`limit`](#limit) after it.
 - It does not delay the signal. The bands overlap a little, since they fall by 24 dB per octave, so a very loud tone close to one of the `freqs` counts in both bands.
 - Each further band takes longer to compute than the one before it.
+- With knobs for three bands, there is the machine [`Multiband Compressor`](app.md#machines-for-dynamics).
 
 ### `compressBus`
 
