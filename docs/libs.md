@@ -142,7 +142,7 @@ out[1] = result[1];
 
 - A signal is a [list](language.md#lists) of channels, of any length: `[in[0], in[1]]` for stereo, or `[x]` for a single one. An effect gives back a list of the same length, so `compress([x])[0]` is the result for one channel.
 - All channels share one gain, which goes by the loudest of them at each moment. So a stereo image does not move when only one side is loud.
-- `key` is another list, which the effect listens to instead of the signal. This is known as a sidechain. It can have another number of channels, and is not heard itself. If it is left out, it is the signal.
+- `key` is another list, which the effect listens to instead of the signal. This is known as a sidechain. It can have another number of channels, and is not heard itself. If it is left out, it is the signal. Only `limit` has none, because it could not keep its ceiling then.
 - `attack` and `release` are times in samples, so [`msToSamples`](reference.md#mstosamples) and [`beatsToSamples`](reference.md#beatstosamples) both work. After this time, 63% of the way is done, after twice the time 86%, and after three times 95%. The attack is the way up to a louder level, or to a stronger effect, and the release the way back. With 0 or less, it happens at once.
 - Levels are measured by their peaks, so a sine from -1 to 1 has a level of 1, or 0 dB, whatever its pitch is.
 - The options can change on every sample. For a knob that changes the gain directly, such as `makeup` or `mix`, use [`smooth`](reference.md#smooth), so that it does not crackle.
@@ -196,12 +196,40 @@ out[0] = drum + ducked[0];
 - `threshold` is the level in dB above which it turns down. If it is left out, it is -20.
 - `ratio` says by how much. With 4, a signal that is 4 dB further above the threshold only comes out 1 dB louder. If it is left out, it is 4. With 1 it does nothing, which is also the lower limit, and `1 / 0` lets nothing stay above the threshold.
 - `knee` is the width in dB of the bend at the threshold, with half of it on each side. If it is left out, it is 6. With 0, the compression sets in all at once, and with more, it does so more gently. It is limited to 100.
-- `attack` is 10 ms if it is left out. A longer one lets more of the start of each sound through, which gives it punch. A very short one keeps the peaks down, but no `attack` except 0 keeps all of them below a level.
+- `attack` is 10 ms if it is left out. A longer one lets more of the start of each sound through, which gives it punch. A very short one keeps the peaks down, but no `attack` except 0 keeps all of them below a level. For that, there is [`limit`](#limit).
 - `release` is 100 ms if it is left out. A short one makes it denser and louder, but with one of a few milliseconds, low tones distort. A long one is less noticeable, and one in time with the music pumps.
 - `makeup` is a gain in dB after the compression, up to 100. If it is left out, it is 0, so the result is never louder than the signal.
 - `mix` goes from the signal as it is at 0 to the compressed one at 1, and is limited to this range. If it is left out, it is 1. In between, it is known as parallel compression. The `makeup` only counts for the compressed part, so with some of it, quiet parts come up more than loud ones.
 - It works in dB, so the attack and the release take the same time for a small reduction as for a large one. It does not delay the signal, and what stays below the knee comes out exactly as it went in.
 - For each band by itself, split the signal with [`splitBands`](#splitbands) first.
+
+### `limit`
+
+<!-- search: limiter, limiting, brickwall, brick wall, ceiling, peak, clipping, clipper, maximizer, loudness, lookahead, look-ahead, latency, delay, true peak, inter-sample, mastering, master -->
+
+`limit(signal, { ceiling, lookahead, release })`
+
+A limiter: never lets a sample go beyond a level.
+
+```c
+// Makes the input louder, up to full scale but never beyond it.
+const { limit } = useLib('std_dynamics');
+const gainDb = createParam(0, 24, 6);
+const releaseMs = createParam(10, 1000, 100, { mid: 100 });
+const gain = smooth(dbToGain(gainDb), msToSamples(20));
+const result = limit([in[0] * gain, in[1] * gain], { release: msToSamples(releaseMs) });
+out[0] = result[0];
+out[1] = result[1];
+```
+
+- `ceiling` is the highest level in dB. If it is left out, it is 0, which is full scale. No sample ever goes beyond it, however loud the signal is and however the options move.
+- That goes for the samples, not for the curve between them, which can be a little higher where it becomes sound or is converted to another format. If that matters, leave some room with a `ceiling` of about -1.
+- `lookahead` is how far it sees a peak coming, in samples, so that the gain can go down smoothly before it. If it is left out, it is 5 ms. It has to be [fixed](language.md#fixed-values) once the patch starts, goes from 0 to 4096, and a fraction is dropped.
+- The result is late by exactly the `lookahead`. To mix it with another signal, [delay](language.md#delays) that by as much, with `floor(msToSamples(5))` samples for the default.
+- With a `lookahead` of 0, nothing is late, but the gain drops at once at each peak, which distorts more. Low tones need a longer one: with the defaults, a loud tone stays clean from 100 Hz up, and has less than 0.1% of distortion at 50 Hz and about 0.6% at 30 Hz.
+- `release` is the time in which the gain comes back after a peak. If it is left out, it is 100 ms. A shorter one is louder, but distorts low tones more.
+- A signal that stays within the ceiling comes out exactly as it went in, only later.
+- In a patch that plays too loud by mistake, the app [protects the output](app.md#loud-output) by itself. That clips or mutes, so it does not replace a limiter.
 
 ## `std_env`
 

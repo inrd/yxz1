@@ -67,3 +67,53 @@ export fn compress(signal, {
   const reduction = approach(getReduction(getPeak(key), { threshold, ratio, knee }), attack, release);
   return applyGain(signal, getGain(reduction, { makeup, mix }));
 }
+
+// The highest of the last values, up to 8192 of them. Each pass covers up to twice as many as the one before, so a few
+// are enough, and the last one that is needed only adds what is missing.
+fn getHighest(value, count) {
+  let highest = value;
+  for (let i = 0; i < 13; i++) {
+    const covered = pow(2, i);
+    const time = clamp(count - covered, 0, covered);
+    if (time > 0) {
+      const earlier = createDelay(max(time, 1));
+      earlier.write(highest);
+      highest = max(highest, earlier.read(time));
+    }
+  }
+  return highest;
+}
+
+// The average of the last values, from a sum that goes on forever. They are rounded to multiples of a power of 2, so that
+// the sum is exact and no error adds up in it, as long as they are below 1024 and no more than 8192.
+fn getAverage(value, count) {
+  const step = pow(2, -30);
+  const lastSum = createZbuf();
+  const earlier = createDelay(count);
+  const rounded = floor(value / step + 0.5) * step;
+  const sum = lastSum.read() + rounded - earlier.read(count);
+  earlier.write(rounded);
+  lastSum.write(sum);
+  return sum / count;
+}
+
+// The value from a fixed time ago, which can also be 0.
+fn delayBy(x, time) {
+  const late = createDelay(max(time, 1));
+  late.write(x);
+  return time > 0 ? late.read(time) : x;
+}
+
+// Keeps every sample within the ceiling in dB. The result comes later by the lookahead.
+export fn limit(signal, { ceiling = 0, lookahead = msToSamples(5), release = msToSamples(100) }) {
+  const time = floor(clamp(lookahead, 0, 4096));
+  const reduction = min(getReduction(getPeak(signal), { threshold: ceiling, ratio: 1 / 0, knee: 0 }), 1000);
+  // What a peak needs is held until it comes out. Together, the averages reach back exactly as far, so all that they
+  // cover is enough for it by then. With two of them, the gain has no corners, which would be heard as a click.
+  const held = approach(getHighest(reduction, time + 1), 0, release);
+  const half = floor(time / 2);
+  const gain = dbToGain(-getAverage(getAverage(held, half + 1), time - half + 1));
+  // The gain is only right up to rounding, and too high for a moment if the ceiling itself drops.
+  const highest = dbToGain(ceiling);
+  return makeList(signal.length, fn(i) => clamp(delayBy(signal[i], time) * gain, -highest, highest));
+}

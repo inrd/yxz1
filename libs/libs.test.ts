@@ -552,6 +552,161 @@ describe('dynamics', () => {
     })
   })
 
+  describe('limit', () => {
+    /** What the ceiling is as a gain, computed by the language itself. */
+    const getHighest = (ceiling: number) => run(`out[0] = dbToGain(${ceiling}) + 0 * in[0];`, steady(0, 1))[0]!
+    const getPeak = (output: Float64Array) => output.reduce((peak, y) => Math.max(peak, Math.abs(y)), 0)
+    /** Loud signals of all kinds, of a second each. */
+    function getSignals(sampleRate: number): Float32Array<ArrayBuffer>[] {
+      const make = (get: (i: number) => number) => Float32Array.from({ length: sampleRate }, (_, i) => get(i))
+      const random = noise(sampleRate)
+      return [
+        make((i) => 5 * random[i]!),
+        make((i) => (i % 997 === 0 ? 20 : i % 101 === 0 ? -3 : 0.3)),
+        make((i) => (Math.floor(i / 3000) % 2 ? -8 : 0.5)),
+        make((i) => i / 5000),
+        make((i) => random[Math.floor(i / 300)]! * 6 * random[i]!),
+        ...[30, 440, 9000].map((hz) => make((i) => 4 * Math.sin((2 * Math.PI * hz * i) / sampleRate))),
+      ]
+    }
+
+    test.each([44100, 48000, 96000])('never goes beyond the ceiling at a sample rate of %d Hz', (sampleRate) => {
+      const signals = getSignals(sampleRate)
+      for (const [ceiling, lookahead, release] of [[0, 5, 100], [-6, 5, 0], [3, 1, 20], [-0.3, 0.1, 5], [-12, 0, 50], [0, 20, 1000]] as const) {
+        const time = Math.floor((lookahead * sampleRate) / 1000)
+        const highest = getHighest(ceiling)
+        const options = `{ ceiling: ${ceiling}, lookahead: msToSamples(${lookahead}), release: msToSamples(${release}) }`
+        for (const signal of signals) {
+          // The steady second channel is far below the ceiling, so it shows the gain.
+          const [output, steadied] = play(`limit([in[0], in[1]], ${options})`, [signal, steady(2 ** -20, sampleRate)], { sampleRate })
+          expect(getPeak(output!)).toBeLessThanOrEqual(highest)
+          expect(getPeak(output!)).toBeGreaterThan(highest * 0.95)
+          // The gain alone is enough, so the last limit has nothing to do but rounding.
+          let unlimited = 0
+          for (let i = time; i < sampleRate; i++) unlimited = Math.max(unlimited, Math.abs(signal[i - time]!) * steadied![i]! * 2 ** 20)
+          expect(unlimited).toBeLessThan(highest * (1 + 1e-9))
+        }
+      }
+    })
+
+    test('never goes beyond a ceiling that moves', () => {
+      const [signal, moves] = [noise(48000, 6), noise(48000)]
+      const steps = moves.map((_, i) => moves[Math.floor(i / 700)]!)
+      for (const move of [moves, steps]) {
+        for (const lookahead of [0, 1, 240]) {
+          const call = `limit([in[0]], { ceiling: -12 + 12 * in[1], lookahead: ${lookahead}, release: 2000 * in[1] })`
+          const [output] = play(call, [signal, move], { outputs: 1 })
+          const highest = run('out[0] = dbToGain(-12 + 12 * in[0]);', move)
+          expect(output!.every((y, i) => Math.abs(y) <= highest[i]!)).toBe(true)
+        }
+      }
+    })
+
+    test('only delays what is not beyond the ceiling', () => {
+      const input = noise(9600)
+      input[5000] = 1
+      for (const [lookahead, time] of [[0, 0], [-5, 0], [0.9, 0], [1, 1], [2, 2], [3, 3], [100, 100], [240.7, 240], [1023, 1023], [4096, 4096], [1e9, 4096], ['1 / 0', 4096]] as const) {
+        const [output] = play(`limit([in[0]], { lookahead: ${lookahead} })`, [input])
+        expect([...output!]).toEqual([...new Float32Array(time), ...input.subarray(0, 9600 - time)])
+      }
+    })
+
+    test.each([[44100, 220], [48000, 240], [96000, 480]])('is late by 5 ms by default, which at %d Hz is %d samples', (sampleRate, time) => {
+      const input = steady(0, 1000)
+      input[0] = 0.5
+      expect(play('limit([in[0]])', [input], { sampleRate })[0]!.indexOf(0.5)).toBe(time)
+    })
+
+    test('has the defaults that the docs name', () => {
+      const input = noise(9600, 3)
+      expect(play('limit([in[0]])', [input])).toEqual(play('limit([in[0]], { ceiling: 0, lookahead: 240, release: 4800 })', [input]))
+    })
+
+    test('has the gain down exactly when a peak comes out, without corners on the way', () => {
+      const [clicks, level] = [steady(0), steady(0.5)]
+      clicks[1000] = 10
+      const reductions = getReductions(play('limit([in[0], in[1]])', [clicks, level])[1]!, level).map((x, i) => (i < 240 ? 0 : x))
+      expect(reductions[999]!).toBeCloseTo(0, 12)
+      expect(reductions[1240]!).toBeCloseTo(20, 6)
+      expect(Math.max(...reductions)).toBe(reductions[1240]!)
+      const slopes = reductions.map((x, i) => x - (reductions[i - 1] ?? 0))
+      expect(slopes.subarray(1000, 1241).every((slope) => slope >= -1e-9)).toBe(true)
+      // The steepest slope is twice that of a straight line, and each step to it is small.
+      expect(Math.max(...slopes)).toBeLessThan((2.1 * 20) / 240)
+      expect(Math.max(...slopes.map((x, i) => Math.abs(x - (slopes[i - 1] ?? 0))))).toBeLessThan(0.002)
+    })
+
+    test.each([44100, 48000, 96000])('goes 63%% of the way back in the release at a sample rate of %d Hz', (sampleRate) => {
+      const input = Float32Array.from({ length: 2 * sampleRate }, (_, i) => (i < sampleRate ? 10 : 0.5))
+      for (const release of [50, 100, 300]) {
+        const reductions = getReductions(play(`limit([in[0]], { lookahead: 0, release: msToSamples(${release}) })`, [input], { sampleRate })[0]!, input)
+        const time = (release * sampleRate) / 1000
+        for (const count of [1, 2, 3]) expect(reductions[sampleRate + time * count - 1]!).toBeCloseTo(20 * Math.exp(-count), 6)
+      }
+    })
+
+    test('is back to the exact signal after a while, however long it was limiting', () => {
+      const input = noise(480000)
+      for (let i = 0; i < 400000; i++) input[i]! *= 7
+      const [output] = play('limit([in[0]], { release: 480 })', [input])
+      expect([...output!.subarray(440000)]).toEqual([...input.subarray(440000 - 240, 480000 - 240)])
+    })
+
+    test('hardly distorts tones', () => {
+      /** The part of a tone that is not its first harmonic, in dB. The whole length is a number of periods. */
+      function getDistortion(y: Float64Array, hz: number): number {
+        let [re, im, power] = [0, 0, 0]
+        y.forEach((value, i) => {
+          re += (value * Math.cos((2 * Math.PI * hz * i) / 48000) * 2) / y.length
+          im += (value * Math.sin((2 * Math.PI * hz * i) / 48000) * 2) / y.length
+          power += (value * value) / y.length
+        })
+        const tone = (re * re + im * im) / 2
+        return 10 * Math.log10(Math.max(power - tone, 1e-30) / tone)
+      }
+      for (const [hz, most] of [[50, -60], [100, -120], [1000, -120]] as const) {
+        expect(getDistortion(play('limit([in[0]])', [sine(hz, 4, 96000)])[0]!.subarray(48000), hz)).toBeLessThan(most)
+      }
+    })
+
+    test('gives all channels the gain of the loudest one', () => {
+      const [loud, quiet] = [noise(4800, 4), noise(4800, 0.1).reverse()]
+      const [a, b, gains] = play('limit([in[0], in[1], in[2]])', [loud, quiet, steady(2 ** -20)])
+      for (let i = 240; i < 4800; i++) {
+        expect(a![i]).toBeCloseTo(loud[i - 240]! * gains![i]! * 2 ** 20, 8)
+        expect(b![i]).toBeCloseTo(quiet[i - 240]! * gains![i]! * 2 ** 20, 12)
+      }
+      const [mono] = play('limit([in[0]])', [loud])
+      expect(a).toEqual(mono!)
+      for (const output of play(`limit([${Array(5).fill('in[0]').join(', ')}])`, [loud], { outputs: 5 })) expect(output).toEqual(mono!)
+    })
+
+    test('stays finite and within the ceiling with extreme options and levels', () => {
+      const input = noise(9600, 2)
+      input.fill(0, 5000, 7000)
+      input[2000] = 3e38
+      input[3000] = 1e-45
+      for (const options of ['ceiling: -1e9', 'ceiling: -1 / 0', 'ceiling: -300', 'release: 0', 'release: -5', 'release: 1e12', 'release: 1 / 0', 'release: 0.01', 'lookahead: 0, release: 0', 'lookahead: 4096']) {
+        const [output] = play(`limit([in[0]], { ${options} })`, [input])
+        expect(output!.every((y) => Math.abs(y) <= 1)).toBe(true)
+        if (!options.includes('4096')) expect(output!.subarray(5240, 7000).every((y) => y === 0)).toBe(true)
+      }
+      for (const ceiling of ['1e9', '1 / 0']) {
+        expect([...play(`limit([in[0]], { ceiling: ${ceiling}, lookahead: 0 })`, [input])[0]!]).toEqual([...input])
+      }
+      // Numbers of the patch itself can be larger than any input.
+      const [output] = play('limit([in[0] * 1e300])', [input])
+      expect(output!.every((y) => Math.abs(y) <= 1)).toBe(true)
+      // An infinite one gives the ceiling.
+      expect(getPeak(play('limit([1 / in[0]], { lookahead: 0 })', [steady(0)])[0]!)).toBe(1)
+    })
+
+    test('the lookahead has to be fixed', () => {
+      const { patch } = compile("const { limit } = useLib('std_dynamics'); const time = createParam(0, 500, 240); out[0] = limit([in[0]], { lookahead: time })[0];", standardLibs)
+      expect(patch).toBeNull()
+    })
+  })
+
   describe('followLevel', () => {
     test.each([44100, 48000, 96000])('goes 63%% of the way in the attack and in the release at a sample rate of %d Hz', (sampleRate) => {
       const input = Float32Array.from({ length: 2 * sampleRate }, (_, i) => (i < sampleRate ? -0.5 : 0))

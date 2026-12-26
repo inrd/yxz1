@@ -336,6 +336,8 @@ Unmute also sets every [zbuf](language.md#zbufs) of the patch back to its [initi
 
 The main volume comes after this protection. It never raises the level, and changes neither when the output clips nor when it is muted.
 
+This is a protection against mistakes, not an effect. To make a patch loud without clipping, end it with a limiter, such as [`limit`](libs.md#limit).
+
 ## Dropouts
 
 <!-- search: CPU, performance, crackle, glitch, speed -->
