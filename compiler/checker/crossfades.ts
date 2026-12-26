@@ -37,6 +37,7 @@ export function createCrossfadeChecker(
   /** Null if there was an error. */
   function fade({ picker, candidates, position, getNumber, getResultParts }: Selection, time: IrExpression, memory: Memory): Value | null {
     const base = {
+      canPickSymbols: false,
       start: '"crossfade" can only fade between',
       getResultExample: (call: string, position: number) => {
         const { values, index } = getResultParts(call, position)

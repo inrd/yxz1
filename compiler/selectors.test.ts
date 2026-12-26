@@ -186,7 +186,7 @@ test('a function can take a list with a number or an object with a name', () => 
 })
 
 describe('errors', () => {
-  const only = 'A param with choices can only pick numbers, or objects and lists of numbers, but'
+  const only = 'A param with choices can only pick numbers and symbols, or objects and lists of them, but'
   const sameShape = 'A param with choices can only pick values of the same shape, but'
   const isObject = '"o" is an object, so its index has to be a symbol or a param with choices, not'
 
@@ -197,7 +197,7 @@ describe('errors', () => {
     ['const o = {}; const p = { s: source }; out[0] = o[p.s];', [`2:51 [p.s] "o" needs a member for every choice of "p.s", but has none for 'main', 'low' and 'high'. It has none`]],
     ["const o = { low: 2 }; out[0] = o['lwo'];", ['2:34 [\'lwo\'] "o" has no member "lwo". It has "low"']],
     // Members that cannot be picked.
-    ["const o = { main: 1, low: 'a', high: 2 }; out[0] = o[source];", [`2:54 [source] ${only} "o.low" is a symbol`]],
+    ["const o = { main: 1, low: 'a', high: 2 }; out[0] = o[source];", [`2:54 [source] ${sameShape} "o.low" is a symbol, and "o.main" is a number`]],
     ['const o = { main: 1, low: 1, high: tanh }; out[0] = o[source];', [`2:55 [source] ${only} "o.high" is a function. Choose between the results instead, as in "{ high: o.high(x), ... }[source]"`]],
     ['out[0] = { main: 1, low: [1], high: 2 }[source];', [`2:26 [[1]] ${sameShape} the member "low" is a list, and the member "main" is a number`]],
     // An error in a member is not reported again.
@@ -232,7 +232,8 @@ describe('errors', () => {
     expect(check(source + code)).toEqual(errors.map((error) => `error ${error}`))
   })
 
-  const onlyByNumber = 'An index that is not constant can only pick numbers, or objects and lists of numbers, but'
+  const onlyByNumber = 'An index that is not constant can only pick numbers and symbols, or objects and lists of them, but'
+  const sameShapeByNumber = 'An index that is not constant can only pick values of the same shape, but'
   const fits = 'so a param as the index has to stay within 0 to 1, unlike'
 
   test.each([
@@ -242,9 +243,9 @@ describe('errors', () => {
     ['const p = createParam(1, 2, 1); out[0] = [5][p];', ['2:46 [p] This list has only one item, so the index can only be 0, unlike "p", which goes from 1 to 2']],
     ['const p = createParam(0, 2, 0); fn f(x, i) => x[i]; out[0] = f(a, p) + f([1, 2, 3], p);', [`2:62 [f(a, p)] This call does not fit "f". "x" has 2 items, ${fits} "i", which goes from 0 to 2`]],
     // Not the kind of items that can be picked.
-    ["const b = [1, 'x']; out[0] = b[in[0]];", [`2:32 [in[0]] ${onlyByNumber} "b[1]" is a symbol`]],
+    ["const b = [1, 'x']; out[0] = b[in[0]];", [`2:32 [in[0]] ${sameShapeByNumber} "b[1]" is a symbol, and "b[0]" is a number`]],
     ['out[0] = [tanh, sin][in[0]](1);', [`2:11 [tanh] ${onlyByNumber} the item 0 is a function. Choose between the results instead, as in "[tanh(x), ...][i]"`]],
-    ["const b = [[1], ['x']]; fn f(x, i) => x[i][0]; out[0] = f(b, 0) + f(b, in[0]);", [`2:67 [f(b, in[0])] This call does not fit "f". ${onlyByNumber} "x[1][0]" is a symbol`]],
+    ["const b = [[1], ['x']]; fn f(x, i) => x[i][0]; out[0] = f(b, 0) + f(b, in[0]);", [`2:67 [f(b, in[0])] This call does not fit "f". ${sameShapeByNumber} "x[1][0]" is a symbol, and "x[0][0]" is a number`]],
     // Nothing to pick from.
     ['const b = []; out[0] = b[in[0]];', ['2:26 [in[0]] "b" has no items, so there is none to read']],
     ['const x = 1; out[0] = x[in[0]];', ['2:23 [x[in[0]]] "x" is a number, not a list, so it has no items']],

@@ -16,7 +16,7 @@ import { createMachineChecker, type FindMachine, type MachineInstance } from './
 import { createMakeListChecker } from './checker/make-list'
 import { createMatrixChecker } from './checker/matrices'
 import { createMemoryArgumentChecker } from './checker/memory-arguments'
-import { describePath } from './checker/messages'
+import { describeKind, describePath } from './checker/messages'
 import { createNameChecker } from './checker/names'
 import { createObjectChecker } from './checker/objects'
 import { operations } from './checker/operations'
@@ -44,7 +44,6 @@ import {
   isStore,
   isStoreList,
   nameValue,
-  valueNames,
   type CallResult,
   type Scope,
   type Value,
@@ -263,7 +262,7 @@ function createChecker(program: Program, diagnostics: Diagnostic[], { findLib = 
     if (keyword === 'const' && value && (!isNumber(value) || findUnknown(value))) return nameValue(value, name)
     if (value && !isNumber(value)) {
       const reason = value.kind === 'choice' ? '' : ', which never changes'
-      reportMismatch(`"${name}" is declared with let, so it cannot be ${valueNames[value.kind]}${reason}. Use const instead`, expression.span)
+      reportMismatch(`"${name}" is declared with let, so it cannot be ${describeKind(value)}${reason}. Use const instead`, expression.span)
       return null
     }
     const number = requireNumber(value, expression)

@@ -1059,7 +1059,7 @@ out[0] = lowpassGate(tone, stepTrig(time) * accent, { decay: msToSamples(decayMs
 - It opens within 10 ms, and closes on its own once `level` is lower. If `level` falls more slowly than that, it follows it. So for a shape of your own, take an envelope from [`std_env`](#std_env) with a short `decay` here. If `level` moves as fast as a tone, it stays close to the peaks.
 - `decay` is the time in samples in which it closes from 1 to 0.001, which is by 60 dB. At a tenth of this time, it is already 20 dB down, and at about half of it 40 dB. If it is left out, it is one second, `msToSamples(1000)`, and it is limited to at least 1 ms. A softer pluck is on the slower part from the start.
 - `resonance` goes from 0 to 1 and is limited to 0.995, as in [`svf`](#svf), so the output can get much louder with a high one. If it is left out, it is 0. With more, the closing lowpass sweeps through the overtones.
-- `mode` is a [symbol](language.md#symbols), or a param with some of the modes as its [choices](language.md#choices). `'both'` moves the lowpass and the level, `'lowpass'` only the lowpass, and `'level'` only the level, without a filter. If it is left out, it is `'both'`.
+- `mode` is a [symbol](language.md#symbols), which can [change](language.md#symbols-that-change), or a param with some of the modes as its [choices](language.md#choices). `'both'` moves the lowpass and the level, `'lowpass'` only the lowpass, and `'level'` only the level, without a filter. If it is left out, it is `'both'`.
 - The lowpass falls by 12 dB per octave. It is at 20000 Hz times how far the gate is open, so at 2000 Hz when the level is down by 20 dB. Fully open, it takes away at most 0.4 dB at 10000 Hz with a sample rate of 48000, and 1.6 dB at 96000.
 - Once closed, it is silent in all modes. `'lowpass'` alone lets the bass through for longest, and fades it out when it gets below 20 Hz.
 - The recipe [Plucked folded FM](recipes.md#plucked-folded-fm) shows it with a sound that has many overtones.
@@ -1085,7 +1085,7 @@ y = biquad(y, midHz, { type: 'bell', q: 1.4, gain: mid });
 out[0] = biquad(y, 6000, { type: 'highShelf', gain: treble });
 ```
 
-- `type` is a [symbol](language.md#symbols), or a param with some of the types as its [choices](language.md#choices). `'low'` and `'high'` fall by 12 dB per octave. `'band'` is 0 dB at `hz` and falls by 6 dB per octave on both sides. `'notch'` takes `hz` out, and `'allpass'` only turns the phase, by -180 degrees at `hz`.
+- `type` is a [symbol](language.md#symbols), which can [change](language.md#symbols-that-change), or a param with some of the types as its [choices](language.md#choices). `'low'` and `'high'` fall by 12 dB per octave. `'band'` is 0 dB at `hz` and falls by 6 dB per octave on both sides. `'notch'` takes `hz` out, and `'allpass'` only turns the phase, by -180 degrees at `hz`.
 - `'bell'` changes the level around `hz` by `gain`. `'lowShelf'` does so below `hz` and `'highShelf'` above it, with half of the gain at `hz` itself.
 - `gain` is in dB, from -100 to 100, and has no effect on the other types. If it is left out, it is 0.
 - `q` goes from 0.1 to 100. The higher it is, the narrower are `'band'`, `'notch'` and `'bell'`. `'low'` and `'high'` are `q` times as loud as the input at `hz`. If it is left out, it is 0.707, with which these two and the shelves have no bump.
@@ -2383,7 +2383,7 @@ out[0] = y * 0.3;
 ```
 
 - What goes beyond the limit turns around and comes back, and with more `drive`, it does so again and again. Each fold adds higher overtones, so the drive works like a knob for the brightness. This is heard best with simple sounds, such as a sine or a triangle.
-- `type` is a [symbol](language.md#symbols), or a param with the types as its [choices](language.md#choices). `'sine'` is `sin(x)`, which is round, and folds above 1.57. It is what you get if you leave it out. `'triangle'` has straight lines and folds above 1, with sharp corners, so it sounds brighter and harsher. Below that, it changes nothing.
+- `type` is a [symbol](language.md#symbols), which can [change](language.md#symbols-that-change), or a param with the types as its [choices](language.md#choices). `'sine'` is `sin(x)`, which is round, and folds above 1.57. It is what you get if you leave it out. `'triangle'` has straight lines and folds above 1, with sharp corners, so it sounds brighter and harsher. Below that, it changes nothing.
 - Once it folds, the level of a sine stays within about 3 dB, however far the drive goes. Quiet signals keep their level with both types.
 - `bias` goes from 0 to 1, and is limited to that. It moves the signal along the curve, by up to a quarter of its period, which adds even harmonics. At 1, only these are left of a sine, so it sounds an octave higher.
 - With the sine, a bias also makes quiet signals quieter, by 3 dB at 0.5 and 8 dB at 0.75. At 1, they almost vanish, so a sound that fades out ends early. With the triangle, this only happens right at 1.

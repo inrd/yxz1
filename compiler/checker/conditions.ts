@@ -52,7 +52,7 @@ export function createConditionChecker(
   /** Null if there was an error. */
   function compareSymbols({ operator, left, right, span }: BinaryExpression, a: Comparable, b: Comparable): IrExpression | null {
     if (a.kind === 'choice' && b.kind === 'choice') {
-      reportMismatch(`Two params with choices cannot be compared with each other, only with a symbol, as in "${describePath(left) ?? a.name} == '${a.choices[0]}'"`, span)
+      reportMismatch(`Two symbols that can both change while the patch plays cannot be compared with each other, only with a fixed one, as in "${describePath(left) ?? a.name ?? 'mode'} == '${a.choices[0]}'"`, span)
       return null
     }
     if (a.kind === 'choice' && b.kind === 'symbol') return compareChoice(operator, a, left, b, right)
@@ -70,7 +70,8 @@ export function createConditionChecker(
   function compareChoice(operator: BinaryOperator, { name, choices, number }: ChoiceValue, param: Expression, symbol: SymbolValue, expression: Expression): IrExpression | null {
     const index = choices.indexOf(symbol.name)
     if (index >= 0) return combine(operations[operator], number, createConstant(index))
-    reportMismatch(`"${describePath(param) ?? name}" has no choice '${symbol.name}'. ${describeChoices(choices)}`, expression.span)
+    const path = describePath(param) ?? name
+    reportMismatch(`${path === null ? 'This' : `"${path}"`} has no choice '${symbol.name}'. ${describeChoices(choices)}`, expression.span)
     return null
   }
 
@@ -80,9 +81,9 @@ export function createConditionChecker(
     const unknown = findUnknown(value)
     if (unknown) unknown.use ??= 'symbol'
     if (unknown?.use === 'symbol' && isNumber(value)) return value
-    const path = describePath(otherExpression)
+    const path = describePath(otherExpression) ?? (other.kind === 'choice' ? other.name : null)
     const otherName =
-      other.kind === 'choice' ? `"${path ?? other.name}", only a symbol can, as in "${path ?? other.name} == '${other.choices[0]}'"` : 'a symbol'
+      other.kind === 'choice' && path !== null ? `"${path}", only a symbol can, as in "${path} == '${other.choices[0]}'"` : 'a symbol'
     reportMismatch(`${describeSubject(expression)} is ${unknown ? `also used as ${describeUse(unknown)}` : describeKind(value)}, so it cannot be compared with ${otherName}`, expression.span)
     return null
   }
@@ -114,6 +115,7 @@ export function createConditionChecker(
       const picker: Picker = {
         start: 'This condition can change while the patch plays, so it can only choose between',
         getResultExample: (call, i) => (i === 0 ? `... ? ${call} : ...` : `... ? ... : ${call}`),
+        canPickSymbols: true,
         pickNumber: ([first, second]) => choose(sharedCondition, first!, second!),
       }
       const base = { literal: null, span: condition.span }

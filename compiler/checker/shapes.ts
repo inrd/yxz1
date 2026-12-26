@@ -1,10 +1,11 @@
 import type { Span } from '../diagnostics'
-import type { IrExpression } from '../ir'
+import { createConstant, type IrExpression } from '../ir'
 import type { Expression } from '../syntax'
 import type { Place } from './context'
 import type { GrowthChecker } from './growth'
 import { describeItemCount, describePath } from './messages'
 import type { Reporter } from './reporter'
+import { chooseByChoice } from './selectors'
 import type { ValueTracker } from './value-tracker'
 import { isComplete, type ListValue, type ObjectValue, type Value } from './values'
 
@@ -14,6 +15,8 @@ export interface Picker {
   start: string
   /** How to pick between the results of functions instead. The call is that of a function in the candidate with this position. */
   getResultExample: (call: string, position: number) => string
+  /** Whether it always gives one of the values as it is, and never a mix of them. */
+  canPickSymbols: boolean
   /** The expression that picks one of several numbers, in the order of the candidates. For an object or a list, it is used once per number in it. */
   pickNumber: (numbers: IrExpression[]) => IrExpression
 }
@@ -35,14 +38,14 @@ export interface Candidate {
 export type ShapeChecker = ReturnType<typeof createShapeChecker>
 
 /**
- * Creates what picks one of several values that all have the same shape: numbers, objects with the
+ * Creates what picks one of several values that all have the same shape: numbers, symbols, objects with the
  * same members, or lists of the same length. The IR has only numbers, so each one in an object or a
- * list is picked separately.
+ * list is picked separately, and for symbols, it is the number of a choice.
  */
 export function createShapeChecker(
   current: Place,
   { reportMismatch }: Reporter,
-  { createUnknown, findUnknown, findKind, requireNumber, useMember, useItem, settleValue, describeActual }: ValueTracker,
+  { createUnknown, findUnknown, findKind, requireNumber, useMember, useItem, shareValue, settleValue, describeActual }: ValueTracker,
   { isTooLarge, reportPickGrowth }: GrowthChecker,
 ) {
   /** Null if there was an error. There is at least one candidate. */
@@ -50,7 +53,7 @@ export function createShapeChecker(
     if (!candidates.every(({ value }) => isComplete(value))) return null
     const values = candidates.map(({ value }) => value!)
     const kinds = values.map(findKind)
-    const unfit = kinds.findIndex((kind) => kind === 'function' || kind === 'symbol' || kind === 'machine' || kind === 'memory')
+    const unfit = kinds.findIndex((kind) => kind === 'function' || (kind === 'symbol' && !picker.canPickSymbols) || kind === 'machine' || kind === 'memory')
     if (unfit >= 0) {
       reportUnfit(picker, candidates[unfit]!, unfit)
       return null
@@ -66,13 +69,13 @@ export function createShapeChecker(
     }
     if (kind === 'object') return pickObject(picker, candidates, values)
     if (kind === 'list') return pickList(picker, candidates, values)
+    if (kind === 'symbol') return pickSymbol(picker, values)
     const numbers = candidates.map(({ value, expression }) => requireNumber(value, expression))
     return numbers.every((number) => number !== null) ? pickNumber(picker, candidates, numbers, isPart) : null
   }
 
   function pickNumber({ pickNumber }: Picker, candidates: readonly Candidate[], numbers: IrExpression[], isPart: boolean): Value | null {
-    // As many as a chain of `?:` would insert.
-    if (current.callSpan || current.passes.length > 0) current.insertedExpressions += numbers.length
+    countPicked(numbers)
     if (!isPart) return pickNumber(numbers)
     if (isTooLarge()) {
       reportPickGrowth(candidates[0]!.span)
@@ -80,6 +83,26 @@ export function createShapeChecker(
     }
     // An object or a list keeps its values, also if what picked them changes, and can be read many times.
     return settleValue(pickNumber(numbers))
+  }
+
+  /** Has the different names that can be picked as its choices. If there is only one, it is a symbol that never changes. */
+  function pickSymbol(picker: Picker, values: readonly Value[]): Value {
+    if (values.some(findUnknown)) return pickUnknown(values, 'symbol')
+    const names = values.map((value) => (value.kind === 'symbol' ? [value.name] : value.kind === 'choice' ? value.choices : []))
+    const choices = [...new Set(names.flat())]
+    if (choices.length === 1) return { kind: 'symbol', name: choices[0]! }
+    const numbers = values.map((value, i) => {
+      const positions = names[i]!.map((name) => createConstant(choices.indexOf(name)))
+      return value.kind === 'choice' ? chooseByChoice(value.number, positions) : positions[0]!
+    })
+    countPicked(numbers)
+    // Computed here, so that it stays the same if what picked it changes.
+    return { kind: 'choice', name: null, choices, number: shareValue(picker.pickNumber(numbers)) }
+  }
+
+  function countPicked({ length }: readonly IrExpression[]): void {
+    // As many as a chain of `?:` would insert.
+    if (current.callSpan || current.passes.length > 0) current.insertedExpressions += length
   }
 
   /** Null if there was an error. */
@@ -152,18 +175,19 @@ export function createShapeChecker(
     return { kind: 'list', items, isComplete: true }
   }
 
-  /** What stands for one of several unknown values, of which at least one is used as an object or a list. */
-  function pickUnknown(values: readonly Value[], use: 'object' | 'list'): Value {
+  /** What stands for one of several unknown values, of which at least one is used as an object, a list or a symbol. */
+  function pickUnknown(values: readonly Value[], use: 'object' | 'list' | 'symbol'): Value {
     const result = createUnknown()
     for (const value of [...values, result]) findUnknown(value)!.use = use
     return result
   }
 
-  function reportUnfit({ start, getResultExample }: Picker, candidate: Candidate, position: number): void {
+  function reportUnfit({ start, getResultExample, canPickSymbols }: Picker, candidate: Candidate, position: number): void {
     const { value, expression, literal, span } = candidate
     const path = describePath(expression) ?? (literal && describePath(literal)) ?? 'f'
     const hint = findKind(value!) === 'function' ? `. Choose between the results instead, as in "${getResultExample(`${path}(x)`, position)}"` : ''
-    reportMismatch(`${start} numbers, or objects and lists of numbers, but ${describeCandidate(candidate)} ${describeKindOf(candidate)}${hint}`, span)
+    const kinds = canPickSymbols ? 'numbers and symbols, or objects and lists of them' : 'numbers, or objects and lists of numbers'
+    reportMismatch(`${start} ${kinds}, but ${describeCandidate(candidate)} ${describeKindOf(candidate)}${hint}`, span)
   }
 
   function reportDifference({ start }: Picker, candidate: Candidate, difference: string): void {

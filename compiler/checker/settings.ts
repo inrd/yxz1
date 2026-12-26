@@ -59,7 +59,7 @@ export function createSettingChecker(current: Place) {
     return createParamLocal(combine('notEqual', value, createConstant(0)))
   }
 
-  /** Takes a symbol, or a param with choices, each of which has to be one of these. Null if there was an error. */
+  /** Takes a symbol, or one that changes, all of whose choices have to be among these. Null if there was an error. */
   function setChoice(name: string, choices: readonly string[], value: Value): ChoiceValue | null {
     if (value.kind !== 'symbol' && value.kind !== 'choice') return reject(name, `has to be one of its choices, not ${describeKind(value)}. ${describeChoices(choices)}`)
     const given = value.kind === 'symbol' ? [value.name] : value.choices

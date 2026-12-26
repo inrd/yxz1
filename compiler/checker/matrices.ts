@@ -121,6 +121,7 @@ export function createMatrixChecker(
     const read = Array.from({ length: count }, (_, i) => readAmount(matrix, createConstant(i)))
     const amounts = time ? translateSmoothAll(read, time, shareValue, memory) : read
     const picker: Omit<Picker, 'pickNumber'> = {
+      canPickSymbols: false,
       start: `"${path}.mix" can only mix`,
       getResultExample: (call, position) => `${path}.mix(${rows.isNumbered ? `[${call}, ...]` : `{ ${rows.names[position]}: ${call}, ... }`})`,
     }

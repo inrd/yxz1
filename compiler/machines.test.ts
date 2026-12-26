@@ -226,7 +226,21 @@ describe('params that the call sets', () => {
     expect(playNext(1)[0]![0]).toBe(2)
   })
 
+  test('can be choices that change, whatever the order of these is', () => {
+    const lead = wrap("const wave = createParam({ choices: ['a', 'b', 'c'] });", '{ a: 1, b: 2, c: 3 }[wave]')
+    const count = 'const z = createZbuf(); z.write(z.read() + 1);'
+    const [chosen, listed, plain] = play(
+      `${count} const m = useMachine('M'); const n = useMachine('M'); const NAMES = ['c', 'a']; out[0] = m({ wave: z.read() > 2 ? 'b' : 'c' }); out[1] = n({ wave: NAMES[z.read()] }); out[2] = z.read();`,
+      lead,
+    ).map((output) => output.slice(0, 5))
+    expect(plain).toEqual([0, 1, 2, 3, 4])
+    expect(chosen).toEqual([3, 3, 3, 2, 2])
+    expect(listed).toEqual([3, 1, 3, 1, 3])
+  })
+
   test.each([
+    ["{ wave: in[0] > 0 ? 'a' : 'd' }", `[in[0] > 0 ? 'a' : 'd'] "wave" of "m" has no choice 'd'. It has 'a' and 'b'`],
+    ["{ wave: ['c', 'b', 'd'][in[0]] }", `[['c', 'b', 'd'][in[0]]] "wave" of "m" has no choice 'c' and 'd'. It has 'a' and 'b'`],
     ["{ wave: 'd' }", `['d'] "wave" of "m" has no choice 'd'. It has 'a' and 'b'`],
     ['{ wave: 1 }', `[1] "wave" of "m" has to be one of its choices, not a number. It has 'a' and 'b'`],
     ['{ wave: shape }', `[shape] "wave" of "m" has no choice 'x' and 'y'. It has 'a' and 'b'`],
@@ -336,7 +350,7 @@ test.each([
   // What it is
   [`${start} out[0] = m;`, '[m] "m" is a machine, not a number. Its output is what a call gives, as in "m()"'],
   [`${start} out[0] = m.step;`, '[step] "m" is a machine, so it has no member "step"'],
-  [`${start} out[0] = in[0] ? m : m;`, '[in[0]] This condition can change while the patch plays, so it can only choose between numbers, or objects and lists of numbers, but "m" is a machine'],
+  [`${start} out[0] = in[0] ? m : m;`, '[in[0]] This condition can change while the patch plays, so it can only choose between numbers and symbols, or objects and lists of them, but "m" is a machine'],
   // What it is given
   [`${start} out[0] = m(1);`, '[m(1)] "m" takes no inputs, but it is given 1. Call it as "m()"'],
   ["const m = useMachine('Half'); out[0] = m([in[0], in[1]]);", '[m([in[0], in[1]])] "m" takes 1 input, as in "m(in[0])", not 2'],

@@ -391,7 +391,7 @@ const amount = createParam(0, 10, 1);
 out[0] = in[0] * (amount == 0 ? 1 : sin(amount) / amount);
 ```
 
-The two values are numbers, or two [objects](#objects) or [lists](#lists) of [the same shape](#picking-objects-and-lists). If the condition is a [constant expression](#constant-expressions), they can also be two [symbols](#symbols), two [functions](#choosing-between-functions), or objects and lists of any shape. If it only compares symbols, or comes from the [counter of a loop](#the-counter), the value that is not chosen is [left out](#symbols) of the patch.
+The two values are numbers, or two [objects](#objects) or [lists](#lists) of [the same shape](#picking-objects-and-lists). They can also be two [symbols](#symbols-that-change). If the condition is a [constant expression](#constant-expressions), they can be two [functions](#choosing-between-functions) too, or objects and lists of any shape. If it only compares symbols, or comes from the [counter of a loop](#the-counter), the value that is not chosen is [left out](#symbols) of the patch.
 
 ### Running only one side
 
@@ -863,8 +863,8 @@ out[1] = filter(in[1], { type: 'highpass', cutoff: 800 });
 
 `==` gives 1 if two symbols are the same and 0 if not, and `!=` the opposite. A symbol is not a number, and cannot be changed or put together from others.
 
-- A [param with choices](#choices) can take the place of a symbol in a comparison. Its choice can change while the patch plays, so the result is not constant then, and two such params cannot be compared with each other.
-- A symbol can be held by a `const`, be a member of an [object](#objects), and be passed to a function and returned by one. It never changes, so a variable declared with `let` or a [zbuf](#zbufs) cannot hold one.
+- A [param with choices](#choices) can take the place of a symbol, and so can one that is [picked while the patch plays](#symbols-that-change).
+- A symbol can be held by a `const`, be a member of an [object](#objects) or an item of a [list](#lists), and be passed to a function and returned by one. A variable declared with `let` or a [zbuf](#zbufs) cannot hold one.
 - Symbols only exist while the patch is compiled. A comparison of two is a [constant expression](#constant-expressions), and costs nothing while the patch plays.
 - If the condition before `?` or of an [`if`](reference.md#if) consists of nothing but such comparisons, only the side that is chosen gets into the patch. So a function can have many types, and each call only takes the time for its own. This does not apply to what is computed in a variable before, like `low` here.
 - A function does not know which symbols it is meant for, so a misspelled one is not an error. Here, everything but `'lowpass'` gives the high frequencies.
@@ -891,11 +891,35 @@ The page shows a [menu](app.md#knobs-and-menus) with the names. In the patch, th
 
 A param with choices can also be passed to a function that compares its argument with symbols, such as the [filter](#symbols) above. Every name that the function compares it with then has to be among the choices.
 
+### Symbols that change
+
+<!-- search: modulate, modulation, menu, automate, sequence, pick, switch, dynamic -->
+
+A patch can also pick a symbol itself, with [`?` and `:`](#choosing-between-two-values) or from a list [by number](#picking-by-number). Here, each beat has another wave:
+
+```c
+const WAVES = ['sine', 'square', 'saw'];
+const wave = WAVES[floor(beats)];
+
+const phase = createZbuf();
+phase.write(fract(phase.read() + hzToPhase(220)));
+const p = phase.read();
+out[0] = (wave == 'saw' ? p * 2 - 1 : wave == 'square' ? (p < 0.5 ? 1 : -1) : sin(2 * pi * p)) * 0.2;
+```
+
+The result works like a [param with choices](#choices), and wherever one does. Its choices are the different names that can be picked. It is most useful for the [menu of a machine](#setting-params).
+
+- As with a param, a name that is not among the choices is an error in a comparison, and so is a choice for which an object has no member.
+- The names can come from params with choices too, as in `in[0] > 0 ? wave : 'noise'`, and from an object with symbols as its members, as in `NAMES[mode]`.
+- Two symbols that can both change, whether they are picked or params, cannot be compared with each other.
+- A symbol and a number cannot be picked in place of each other.
+- With a condition or an index that is a [constant expression](#constant-expressions), the result is an ordinary symbol, which never changes.
+
 ### Picking by name
 
 <!-- search: selector, select, switch, source, route, routing, index, [], lookup, preset -->
 
-In brackets behind an object, a param with choices picks the member that has the name of its choice. This selects one of several signals:
+In brackets behind an object, a param with choices picks the member that has the name of its choice, and so does a [symbol that changes](#symbols-that-change). This selects one of several signals:
 
 ```c
 const source = createParam({ choices: ['input', 'low', 'high'] });
@@ -908,7 +932,7 @@ out[0] = signals[source];
 ```
 
 - Every choice has to be a member of the object, or it is an error. The object can have other members too.
-- The members that the param picks from have to be numbers, or [objects or lists of the same shape](#picking-objects-and-lists).
+- The members that the param picks from have to be numbers, [symbols](#symbols-that-change), or [objects or lists of the same shape](#picking-objects-and-lists).
 - It switches at once, as any param does, which can click. For a fade, write [`crossfade(signals, source, msToSamples(20))`](reference.md#crossfade) instead of `signals[source]`, as the [selector](recipes.md#selector) does.
 - All members are computed in every sample, whichever is picked, as with [`?` and `:`](#choosing-between-two-values). So a filter goes on running while it is not heard.
 
@@ -979,7 +1003,7 @@ out[0] = waves[time.read()] * 0.2;
 
 - Fractions round down, so the index 1.9 reads the same item as 1. Nothing is blended.
 - Past the ends, it goes round: after the last item comes the first one again, and the index -1 reads the last one. This is why the waves above repeat, although `time` goes on counting. An index that is not a number, such as `0 / 0`, or that is infinite, reads the first item.
-- The items have to be numbers, or [objects or lists of the same shape](#picking-objects-and-lists).
+- The items have to be numbers, [symbols](#symbols-that-change), or [objects or lists of the same shape](#picking-objects-and-lists).
 - As when [picking by name](#picking-by-name), it switches at once, which can click, and all items are computed in every sample. [`crossfade(waves, time.read(), msToSamples(5))`](reference.md#crossfade) picks the same items, but fades.
 
 To stop at the ends instead of going round, limit the index with [`clamp`](reference.md#clamp):
@@ -1047,8 +1071,8 @@ out[0] = tanh(in[0] * drive) * level;
 [`?` and `:`](#choosing-between-two-values) can choose between two of them too, as in `in[0] > 0 ? PRESETS[0] : PRESETS[1]`.
 
 - All that can be picked needs the same shape: objects with the same members, in any order, or lists of the same length. They can contain other objects and lists, for which the same goes, so `BANKS[bank][slot].drive` works as well.
-- In the end, there have to be numbers. [Symbols](#symbols) and [functions](#functions-as-values) cannot be picked while the patch plays, also not inside of an object. For functions, [choose between the results](#choosing-between-functions) instead.
-- [`crossfade`](reference.md#crossfade) takes them too, and fades all of their numbers together.
+- In the end, there have to be numbers or [symbols](#symbols-that-change), and the same of the two in each place. [Functions](#functions-as-values) cannot be picked while the patch plays, also not inside of an object. [Choose between the results](#choosing-between-functions) instead.
+- [`crossfade`](reference.md#crossfade) takes them too, and fades all of their numbers together. It cannot fade between symbols.
 - What is picked is a value like any other, so it keeps its numbers even if the index changes further down.
 
 ### Computed lists
@@ -1723,7 +1747,7 @@ out[0] = wet[0] * 0.5;
 out[1] = wet[1] * 0.5;
 ```
 
-The value is limited to what the knob could have: to the range of the param, and to its steps. If it is constant and does not fit, that is an error. A [button](#buttons) is held as long as its value is not 0, so a condition can press it, as in `kick({ play: isHit })`. A param with [choices](#choices) takes one of their names in quotes, as in `lead({ wave: 'saw' })`, or a param of the patch with the same choices.
+The value is limited to what the knob could have: to the range of the param, and to its steps. If it is constant and does not fit, that is an error. A [button](#buttons) is held as long as its value is not 0, so a condition can press it, as in `kick({ play: isHit })`. A param with [choices](#choices) takes one of their names in quotes, as in `lead({ wave: 'saw' })`. The name [can change](#symbols-that-change) too, as in `lead({ wave: in[0] > 0 ? 'saw' : 'sine' })`, and come from a param of the patch. All names that it can be have to be among the choices, but there can be fewer of them, in any order. A number is an error, also if it changes.
 
 ### Several instances
 

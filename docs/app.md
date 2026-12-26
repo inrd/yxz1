@@ -333,11 +333,22 @@ out[1] = y[1];
 
 All of them have two inputs and two outputs. For a sound with a single channel, use it for both, as in `echo([x, x])`. These params mean the same in each of them, but the `Beat Repeat` only has `noteLength`:
 
-- `sync` decides where the time comes from. While it is on, that is `noteLength`, which follows the [tempo](#tempo), also while Play is off. While it is off, it is `timeMs`, in ms. The other one does nothing then, so a patch can move either of them, and the menu has no entry that turns the sync off.
+- `sync` decides where the time comes from. While it is on, that is `noteLength`, which follows the [tempo](#tempo), also while Play is off. While it is off, it is `timeMs`, in ms. The other one does nothing then, so a patch can [move either of them](language.md#symbols-that-change), and the menu has no entry that turns the sync off.
 - The entries of `noteLength` go from short to long. A `1/4` takes one beat, a dotted note is half as long again, and three triplets take as long as two plain notes of their kind.
 - `feedback` is how much of each repeat is left in the next one. With a lot of it, the repeats go on for a long time, and with a short time they can add up to more than the input.
 - `lowCut` and, where there is one, `highCut` take away what is below and above them, in Hz, a bit more with each repeat. Unlike in the [machines for dynamics](#machines-for-dynamics), this is heard. With 0, the `lowCut` is off.
 - `mix` goes from the sound as it is at 0 to the repeats, or the shifted sound, alone at 1.
+
+Here, the patch goes through three note lengths, one for each beat:
+
+```c
+const LENGTHS = ['1/8', '1/16', '1/8 dotted'];
+
+const echo = useMachine('Ping-Pong Delay');
+const y = echo([in[0], in[1]], { noteLength: LENGTHS[floor(beats)] });
+out[0] = y[0];
+out[1] = y[1];
+```
 
 ### Libs
 

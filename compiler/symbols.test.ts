@@ -143,8 +143,7 @@ describe('errors', () => {
     [`const m = 'a'; out[0] = m != 0;`, [`error 1:30 [0] This is a number, so it cannot be compared with a symbol`]],
     [`const o = { a: 1 }; out[0] = 'a' == o;`, [`error 1:37 [o] "o" is an object, so it cannot be compared with a symbol`]],
     [`out[0] = foo == 'a';`, ['error 1:10 [foo] Unknown name "foo"']],
-    // Chosen while the patch plays.
-    [`const m = in[0] > 0 ? 'a' : 'b'; out[0] = m == 'a';`, ['error 1:11 [in[0] > 0] This condition can change while the patch plays, so it can only choose between numbers, or objects and lists of numbers, but \'a\' is a symbol']],
+    // Chosen together with a number.
     [`out[0] = in[0] > 0 ? 1 : 'b';`, [`error 1:26 ['b'] 'b' is a symbol, not a number. ${hint('mode', 'b')}`]],
     [`out[0] = 1 ? 1 : 'b';`, [`error 1:18 ['b'] 'b' is a symbol, not a number. ${hint('mode', 'b')}`]],
     // Reading something of it.
@@ -169,9 +168,6 @@ describe('errors', () => {
     [`fn same(a, b) { return a == b; }\nout[0] = same('a', 1) + same({}, 1);`, [
       `error 8:10 [same('a', 1)] This call does not fit "same". "b" is a number, so it cannot be compared with a symbol`,
       'error 8:25 [same({}, 1)] This call does not fit "same". "a" is an object, not a number',
-    ]],
-    [`fn pick(x) { return x ? 'a' : 'b'; }\nout[0] = (pick(1) == 'a') + (pick(in[0]) == 'a');`, [
-      'error 8:30 [pick(in[0])] This call does not fit "pick". This condition can change while the patch plays, so it can only choose between numbers, or objects and lists of numbers, but \'a\' is a symbol',
     ]],
     [`fn keep(x) { let y = x; y += 1; return y; }\nout[0] = keep('a');`, [`error 8:10 [keep('a')] This call does not fit "keep". "y" is declared with let, so it cannot be a symbol, which never changes. Use const instead`]],
   ])('that depend on the call are reported there: %j', (source, errors) => {

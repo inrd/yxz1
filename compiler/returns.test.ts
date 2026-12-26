@@ -77,6 +77,7 @@ describe('with a condition that is known', () => {
 
 describe('errors', () => {
   const number = 'Which "return" is reached can change while the patch plays, so it can only give a number'
+  const symbolHint = `Choose between symbols in a single "return" instead, as in "return x > 0 ? 'a' : 'b';"`
   const hint = 'Choose its values before, in variables declared with "let", and return it at the end'
   test.each([
     ['fn f(x) { if (x) return 1; } out[0] = f(1);', ['error 1:28 [}] Not every way through "f" ends with "return". Add one for the rest at the end, as in "return 1;"']],
@@ -97,7 +98,7 @@ describe('errors', () => {
     ['fn f(x) { if (x) return { a: 1 }; return { a: 2 }; } out[0] = f(1).a + f(in[0]).a;', [
       `error 1:72 [f(in[0])] This call does not fit "f". ${number}, not an object. ${hint}`,
     ]],
-    ["fn f() { if (samplerate > 1) return 'a'; return 'b'; } out[0] = f() == 'a';", [`error 1:37 ['a'] ${number}, not a symbol`, `error 1:49 ['b'] ${number}, not a symbol`]],
+    ["fn f() { if (samplerate > 1) return 'a'; return 'b'; } out[0] = f() == 'a';", [`error 1:37 ['a'] ${number}, not a symbol. ${symbolHint}`, `error 1:49 ['b'] ${number}, not a symbol. ${symbolHint}`]],
     ['fn f(x) { const z = createZbuf(); if (x) { z.write(1); if (x > 1) return 1; } z.write(2); return z.read(); } out[0] = f(in[0]);', [
       'error 1:79 [z.write(2)] "z" is already written, and a zbuf can only be written once. More than one can only be in different branches of the same "if"',
     ]],

@@ -7,7 +7,7 @@ import type { Place } from './context'
 import { describeKind, describePath, describeSubject, describeUse, getCallExample, getNumberHint } from './messages'
 import type { Reporter } from './reporter'
 import type { SignalTracker } from './signals'
-import { isFunction, isNumber, storeKinds, valueNames, type Store, type UnknownValue, type Value, type ValueKind } from './values'
+import { isFunction, isNumber, storeKinds, type Store, type UnknownValue, type Value, type ValueKind } from './values'
 
 /** For a value that depends on the arguments of a function, when that is checked by itself. */
 export const undecided = Symbol('undecided')
@@ -93,7 +93,7 @@ export function createValueTracker(current: Place, { reportCreation, reportCreat
       return null
     }
     if (!isNumber(value)) {
-      reportMismatch(`${describeSubject(expression)} is ${valueNames[value.kind]}, not a number${getNumberHint(value, expression)}`, expression.span)
+      reportMismatch(`${describeSubject(expression)} is ${describeKind(value)}, not a number${getNumberHint(value, expression)}`, expression.span)
       return null
     }
     const unknown = unknowns.get(value)

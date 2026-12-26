@@ -286,7 +286,7 @@ out[1] = right;
 - `time` can be left out, and then a changed amount applies at once. With it, each amount follows as with [`smooth(..., time)`](#smooth), while the signals stay as they are. It has to be [fixed](language.md#fixed-values), and each `mix` with a time has memory of its own.
 - A signal with an amount of 0 is left out, so there it does not matter if it is NaN or infinite. With a time, this is once the amount has got to 0.
 - The signals can be [objects or lists of the same shape](language.md#picking-objects-and-lists), such as stereo signals.
-- `amounts.read(row, column)` is a value too. It gives a single amount, as in `amounts.read('dry', 'left')`, or `amounts.read(0, 1)` with numbers, which count from 0. In the place of a name can stand a param with [choices](language.md#choices), if all of them are names there, and a number that changes follows the rules for the [index of a list](language.md#picking-by-number).
+- `amounts.read(row, column)` is a value too. It gives a single amount, as in `amounts.read('dry', 'left')`, or `amounts.read(0, 1)` with numbers, which count from 0. In the place of a name can stand a param with [choices](language.md#choices) or another [symbol that changes](language.md#symbols-that-change), if all of them are names there, and a number that changes follows the rules for the [index of a list](language.md#picking-by-number).
 - `minimum` and `maximum` are the same for all of the amounts. What is said about [params](#createparam) goes for them and the default too.
 - `default` is a number for all of the amounts, or a list with a list for each row, which has a number for each column.
 - `mid` and `step` are [options](language.md#options) that do the same as for a [param](#createparam).
@@ -351,7 +351,7 @@ out[0] = in[0] * gain;
 ```
 
 - The value is required. It can be different for every sample, as in `const quiet = in[0] * 0.5;`.
-- Unlike with `let`, the value can also be an [object](language.md#objects), a [symbol](language.md#symbols), a [function](language.md#functions-as-values) or a [list](language.md#lists). Names in braces stand for the members of an object.
+- Unlike with `let`, the value can also be an [object](language.md#objects), a [symbol](language.md#symbols), also one that [changes](language.md#symbols-that-change), a [function](language.md#functions-as-values) or a [list](language.md#lists). Names in braces stand for the members of an object.
 - It is a [constant expression](language.md#constant-expressions) if its value is one.
 
 ### `fn`
@@ -404,7 +404,7 @@ out[0] = middle(in[0], in[1]);
 
 - Nothing can follow it in the same braces.
 - It can also stand in an [`if`](#if), and then [ends the function early](language.md#returning-early). Every way through a function that gives a value has to end with one.
-- If the condition of that `if` is not a [constant expression](language.md#constant-expressions), each `return` of the function can only give a number.
+- If the condition of that `if` is not a [constant expression](language.md#constant-expressions), each `return` of the function can only give a number. To return one of several symbols, choose between them in a single one, as in `return x > 0 ? 'a' : 'b';`.
 - A [loop](#for) cannot contain it.
 - The value is a number, an [object](language.md#objects) or a [list](language.md#lists) with several values, a [symbol](language.md#symbols) or a [function](language.md#functions-that-make-functions). A function cannot return a zbuf, a delay, a timer, a table, a matrix or a curve, only what it reads.
 - Without a value, it ends a function that [gives none](language.md#memory-as-an-argument). The same function cannot have both.
@@ -592,7 +592,7 @@ out[0] = vibrato(in[0]);
 - `vibrato(inputs, { name: value })` takes the inputs: nothing if the machine has none, a number for one, and a [list](language.md#lists) for several. As many as the machine reads have to be there. After them, or alone if there are none, the braces can [set params](language.md#setting-params).
 - The call gives the outputs: a number for one, and a list for several.
 - Each instance can only be called once, and neither in a function nor in a loop. In a [branch](language.md#memory-and-branches), it stands still while that does not run.
-- A value for a param is limited to its range and its steps, and one for a [button](#createbutton) holds it as long as it is not 0. A constant that does not fit is an error. [Param tables](#createparamtable), [matrices](#createparammatrix) and [curves](#createparamcurve) cannot be set.
+- A value for a param is limited to its range and its steps, and one for a [button](#createbutton) holds it as long as it is not 0. A constant that does not fit is an error. One with `choices` takes a [symbol](language.md#symbols), which [can change](language.md#symbols-that-change). [Param tables](#createparamtable), [matrices](#createparammatrix) and [curves](#createparamcurve) cannot be set.
 - The other [params](#createparam) of the machine are params of the patch, with the name of the variable in front, as in `vibrato.rate`.
 - It can be used for any number of machines, also [in a machine](language.md#machines-that-use-other-machines), but not in a circle.
 - A machine can use the same [libs](language.md#libs) as the patch. A [standard machine](app.md#machines) only gets the standard ones, even if you have a lib with the same name.
@@ -1037,7 +1037,7 @@ out[0] = in[0] * smooth(gain, msToSamples(20));
 
 `crossfade(signals, source, time)`
 
-Picks one of several signals, with a fade. It takes an object with a param with choices, or a list with a number, and picks as `signals[source]` does [by name](language.md#picking-by-name) or [by number](language.md#picking-by-number), with the same rules for the index.
+Picks one of several signals, with a fade. It takes an object with a param with choices or another [symbol that changes](language.md#symbols-that-change), or a list with a number, and picks as `signals[source]` does [by name](language.md#picking-by-name) or [by number](language.md#picking-by-number), with the same rules for the index.
 
 ```c
 const source = createParam({ choices: ['input', 'drive'] });
@@ -1049,7 +1049,7 @@ out[0] = crossfade(signals, source, msToSamples(20));
 - The amounts always add up to 1, also if the pick changes again during a fade. So similar signals keep their level, and a value such as a cutoff never goes past the ones that it fades between. The level of very different signals dips a little in the middle.
 - It starts at the picked signal, without a fade. After about 15 times `time`, a fade is over, and the result is exactly the picked signal.
 - `time` has to be [fixed](language.md#fixed-values). With 0 or less, it switches at once.
-- The signals can be [objects or lists of the same shape](language.md#picking-objects-and-lists), such as stereo signals. All of their numbers fade together.
+- The signals can be [objects or lists of the same shape](language.md#picking-objects-and-lists), such as stereo signals. All of their numbers fade together. There can be no symbols in them.
 - A signal with an amount of 0 is left out, so one that is NaN or infinite only matters while it is picked, and until the fade away from it is over.
 - Each call has memory of its own, which works as that of [`smooth`](#smooth).
 - If the pick never changes, as with a [symbol](language.md#symbols) or a constant index, the result is the signal as it is, and there is no memory.

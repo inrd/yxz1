@@ -100,7 +100,8 @@ export function createReturnChecker(
   function requireReturnedNumber(value: Value, expression: Expression): IrExpression | null {
     const kind = findKind(value)
     if (kind === null || kind === 'number') return requireNumber(value, expression)
-    const hint = kind === 'object' || kind === 'list' ? '. Choose its values before, in variables declared with "let", and return it at the end' : ''
+    const symbolHint = `. Choose between symbols in a single "return" instead, as in "return x > 0 ? 'a' : 'b';"`
+    const hint = kind === 'symbol' ? symbolHint : kind === 'object' || kind === 'list' ? '. Choose its values before, in variables declared with "let", and return it at the end' : ''
     reportMismatch(
       `Which "return" is reached can change while the patch plays, so it can only give a number, not ${valueNames[kind]}${hint}`,
       expression.span,

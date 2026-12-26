@@ -125,7 +125,7 @@ describe('errors', () => {
   const byName = 'A param with choices can only pick'
   const byNumber = 'An index that is not constant can only pick'
   const byCondition = 'This condition can change while the patch plays, so it can only choose between'
-  const numbers = 'numbers, or objects and lists of numbers, but'
+  const numbers = 'numbers and symbols, or objects and lists of them, but'
   const shape = 'values of the same shape, but'
 
   test.each([
@@ -136,8 +136,8 @@ describe('errors', () => {
     ['const a = { p: [1] }; out[0] = (in[0] > 0 ? a : { p: [1, 2] }).p[0];', `2:33 [in[0] > 0] ${byCondition} ${shape} the member "p" of the second value has 2 items, and "a.p" has only one item`],
     ['out[0] = [{ p: 1 }, { p: [1] }][in[0]].p;', `2:26 [[1]] ${byNumber} ${shape} the member "p" of the item 1 is a list, and the member "p" of the item 0 is a number`],
     ['const x = in[0] > 0 ? { a: 1 } : [1]; out[0] = x.a;', `2:11 [in[0] > 0] ${byCondition} ${shape} the second value is a list, and the first value is an object`],
-    // Functions and symbols, also in objects.
-    ["const x = in[0] > 0 ? { a: 'b' } : { a: 'b' }; out[0] = x.a == 'b';", `2:11 [in[0] > 0] ${byCondition} ${numbers} the member "a" of the first value is a symbol`],
+    // Functions, and symbols next to numbers, also in objects.
+    ["const x = in[0] > 0 ? { a: 'b' } : { a: 1 }; out[0] = x.a == 'b';", `2:11 [in[0] > 0] ${byCondition} ${shape} the member "a" of the second value is a number, and the member "a" of the first value is a symbol`],
     ['const a = { f: tanh }; const b = { f: sin }; const x = in[0] > 0 ? a : b; out[0] = x.f(1);', `2:56 [in[0] > 0] ${byCondition} ${numbers} "a.f" is a function. Choose between the results instead, as in "... ? a.f(x) : ..."`],
     ['const o = { main: [1], low: [tanh], high: [1] }; out[0] = o[source][0];', `2:61 [source] ${byName} ${numbers} "o.low[0]" is a function. Choose between the results instead, as in "{ low: o.low[0](x), ... }[source]"`],
     // An error in what is picked is not reported again.

@@ -1,6 +1,6 @@
 import type { IrExpression } from '../ir'
 import { languageFunctions, type LanguageFunction } from '../language-functions'
-import type { Block, PatchBuilder, SimpleExpression } from '../patch-builder'
+import type { Block, PatchBuilder } from '../patch-builder'
 import type { Span } from '../diagnostics'
 import type { Branch, Oversampling, Pass } from './context'
 import type { ParsedMachine } from './machines'
@@ -212,14 +212,15 @@ export interface SymbolValue {
   name: string
 }
 
-/** A param with choices, which takes the place of one of its symbols. */
+/** One of several symbols, which can be another one in each sample: a param with choices, or what a condition or an index picks. */
 export interface ChoiceValue {
   kind: 'choice'
-  /** That of the param. */
-  name: string
+  /** That of the param. Null if it is none. */
+  name: string | null
+  /** At least two, all different. */
   choices: readonly string[]
-  /** Gives the number of the current choice, counted from 0. */
-  number: SimpleExpression
+  /** Gives the number of the current choice, counted from 0. Can be used any number of times. */
+  number: IrExpression
 }
 
 /** Values in a fixed order. Like an object, it only exists while compiling. */
@@ -333,7 +334,7 @@ export function isMemory(content: Variable['content'] | undefined): content is S
 }
 
 export function isParam(content: Variable['content'] | undefined): boolean {
-  return content?.kind === 'param' || content?.kind === 'choice'
+  return content?.kind === 'param' || (content?.kind === 'choice' && content.name !== null)
 }
 
 /** Whether a value has no error anywhere in it. */

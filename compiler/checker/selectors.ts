@@ -71,10 +71,11 @@ export function createSelectorChecker(
         span: literal?.span ?? index.span,
       }
     })
-    const getResultParts: Selection['getResultParts'] = (call, i) => ({ values: `{ ${choices[i]}: ${call}, ... }`, index: describePath(index) ?? choice.name })
+    const getResultParts: Selection['getResultParts'] = (call, i) => ({ values: `{ ${choices[i]}: ${call}, ... }`, index: describePath(index) ?? choice.name ?? 'name' })
     const picker: Picker = {
-      start: 'A param with choices can only pick',
+      start: `${choice.name === null ? 'A changing symbol' : 'A param with choices'} can only pick`,
       getResultExample: (call, i) => getIndexExample(getResultParts(call, i)),
+      canPickSymbols: true,
       pickNumber: (numbers) => chooseByChoice(number, numbers),
     }
     return pick({ picker, candidates, position: number, getNumber: () => number, getResultParts })
@@ -100,6 +101,7 @@ export function createSelectorChecker(
     const picker: Picker = {
       start: 'An index that is not constant can only pick',
       getResultExample: (call, i) => getIndexExample(getResultParts(call, i)),
+      canPickSymbols: true,
       pickNumber: (numbers) => chooseItem(numbers, position),
     }
     // Chosen like an item, so that it is always the number of the same one, also for NaN and beyond 2^53.
@@ -131,21 +133,21 @@ export function createSelectorChecker(
     return false
   }
 
-  /** Whether there is a member, a row or a column for every choice of a param. The `end` of the message lists those that there are. */
+  /** Whether there is a member, a row or a column for every choice of a changing symbol. The `end` of the message lists those that there are. */
   function checkChoices(subject: string, kind: 'member' | 'row' | 'column', names: readonly string[], expression: Expression, { name, choices }: ChoiceValue, end: string): boolean {
     const missing = choices.filter((choice) => !names.includes(choice))
     if (missing.length === 0) return true
     const param = describePath(expression) ?? name
-    reportMismatch(`${subject} needs a ${kind} for every choice of "${param}", but has none for ${describeSymbols(missing)}. ${end}`, expression.span)
+    reportMismatch(`${subject} needs a ${kind} for every choice of ${param === null ? 'this symbol' : `"${param}"`}, but has none for ${describeSymbols(missing)}. ${end}`, expression.span)
     return false
   }
 
   return { selectMember, selectByNumber, checkParamRange, checkChoices }
 }
 
-/** The number for the current choice of a param, in the order of the choices. */
+/** The number for the current choice of a param or of another changing symbol, in the order of the choices. */
 export function chooseByChoice(choice: IrExpression, numbers: readonly IrExpression[]): IrExpression {
-  // The param is always one of its choices, so the last one needs no comparison.
+  // It is always one of its choices, so the last one needs no comparison.
   return numbers.reduceRight((others, number, i) => choose(combine('equal', choice, createConstant(i)), number, others))
 }
 

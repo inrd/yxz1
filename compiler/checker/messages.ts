@@ -20,6 +20,7 @@ import {
 } from './values'
 
 export function describeKind(value: Value): string {
+  if (value.kind === 'choice' && value.name === null) return 'a changing symbol'
   return valueNames[isNumber(value) ? 'number' : value.kind]
 }
 
@@ -132,7 +133,7 @@ export function getNoCallHint(kind: ValueKind | null, argumentCount: number, pat
 export function getNumberHint(value: Exclude<Value, IrExpression | FunctionValue>, expression: Expression): string {
   const path = describePath(expression)
   if (value.kind === 'symbol') return `. It can be compared, as in "${path ?? 'mode'} == '${value.name}'"`
-  if (value.kind === 'choice') return `. It can be compared, as in "${path ?? value.name} == '${value.choices[0]}'"`
+  if (value.kind === 'choice') return `. It can be compared, as in "${path ?? value.name ?? 'mode'} == '${value.choices[0]}'"`
   if (value.kind === 'machine') return `. Its output is what a call gives, as in "${path ?? value.name}()"`
   if (value.kind === 'list') return path && value.items[0] && isNumber(value.items[0]) ? `. Use one of its items, as in "${path}[0]"` : ''
   const example = path && findNumberPath(value)

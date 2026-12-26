@@ -520,6 +520,47 @@ test('the ping-pong delay takes its time from the note length with sync, and fro
   for (const noteLength of ['1/16', '1/2']) expect(findTime({ sync: 0, noteLength, timeMs: 100 })).toBe(4800)
 })
 
+describe.each(['Beat Repeat', 'Bucket Brigade', 'Ping-Pong Delay', 'Pitch Shifter', 'Tape Delay'])('a patch that moves the note length of the %s', (name) => {
+  const codes = new Map(Array.from(standardMachines, ([name, { code }]) => [name, code]))
+  const input = createHits(0.5, 400)
+  /** `count` counts the samples from 0. Without a length, it stays a menu, which is turned to a choice before each block. */
+  const playWith = (noteLength: string | null, choose?: (block: number) => string) => {
+    // The button is for the only machine that has one.
+    const settings = [...(noteLength === null ? [] : [`noteLength: ${noteLength}`]), ...(name === 'Beat Repeat' ? ['repeat: 1'] : [])]
+    const source = `const z = createZbuf(); z.write(z.read() + 1); const count = z.read(); out[2] = count;
+      const machine = useMachine('${name}'); const y = machine([in[0], in[1]], { ${settings.join(', ')} }); out[0] = y[0]; out[1] = y[1];`
+    const { patch, diagnostics } = compile(source, standardLibs, { standardLibs, machines: codes, standardMachines: codes })
+    expect(describeDiagnostics(source, diagnostics)).toEqual([])
+    const { bytes, params, ...rest } = patch!
+    const menu = params.find(({ name }) => name === 'machine.noteLength')
+    expect(menu === undefined).toBe(noteLength !== null)
+    const transport = new Transport(48000)
+    transport.set({ tempo: 120, isPlaying: true }, 0)
+    const instance = new WasmPatch({ module: new WebAssembly.Module(bytes), ...rest }, 48000, blockSize, [], transport)
+    const output = new Float64Array(input.length)
+    for (let i = 0; i < input.length; i += blockSize) {
+      transport.moveTo(i)
+      const block = input.subarray(i, i + blockSize)
+      if (choose && menu?.choices) instance.setParam(menu.id, menu.choices.indexOf(choose(i / blockSize)))
+      output.set(instance.process([block, block])[0]!, i)
+    }
+    return output
+  }
+
+  test('gets the same as if its menu was turned', () => {
+    const turned = playWith(null, (block) => (block % 80 < 40 ? '1/4' : '1/16'))
+    const picked = playWith(`wrap(count, 0, ${80 * blockSize}) < ${40 * blockSize} ? '1/4' : '1/16'`)
+    expect(picked.every((y, i) => y === turned[i])).toBe(true)
+  })
+
+  test.each(['count', 'count / 9600'])('stays at a normal level with %s as the index', (index) => {
+    const output = playWith(`['1/4', '1/16', '1/8 triplet'][${index}]`)
+    expect(output.every(Number.isFinite)).toBe(true)
+    expect(getPeak(output)).toBeLessThan(1)
+    expect(getPeak(output)).toBeGreaterThan(0.1)
+  })
+})
+
 describe('the pitch shifter', () => {
   const source = readEffect('Pitch Shifter')
 
