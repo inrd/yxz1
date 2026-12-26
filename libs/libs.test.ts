@@ -552,6 +552,253 @@ describe('dynamics', () => {
     })
   })
 
+  describe('compressBus', () => {
+    /** The reduction in dB that a key gives, from a steady signal. */
+    const getBusReductions = (options: string, key: Float32Array<ArrayBuffer>, sampleRate = 48000) =>
+      play(`compressBus([in[0]], { key: [in[1]], ${options} })`, [steady(1, key.length), key], { outputs: 1, sampleRate })[0]!.map((y) => -toDb(y))
+    /** A level that is loud up to a sample, and silent after it. */
+    const burst = (loud: number, silent: number) => Float32Array.from({ length: loud + silent }, (_, i) => (i < loud ? 1 : 0))
+    /** After how many ms the reduction has fallen to a part of what it is at a sample. */
+    function getFallTime(reductions: Float64Array, from: number, part = Math.exp(-1), sampleRate = 48000): number {
+      const count = reductions.subarray(from).findIndex((value) => value <= reductions[from]! * part)
+      expect(count).toBeGreaterThan(0)
+      return (count / sampleRate) * 1000
+    }
+    const ratios = [2, 4, 10]
+
+    test.each([44100, 48000, 96000])('gets to the ratio above the knee, which is wider for a lower one, at a sample rate of %d Hz', (sampleRate) => {
+      for (const ratio of ratios) {
+        const width = 20 / ratio
+        const lowest = -20 - 20 / (ratio * (ratio + 1))
+        const getEnd = (level: number) => getBusReductions(`ratio: ${ratio}, attack: 0`, steady(toGain(level)), sampleRate).at(-1)!
+        // Exactly nothing below the knee, and exactly the ratio above it.
+        expect(Math.abs(getEnd(lowest - 0.01))).toBe(0)
+        for (const level of [lowest + width + 0.01, -10, 0, 12]) expect(getEnd(level)).toBeCloseTo((level + 20) * (1 - 1 / ratio), 5)
+        // In the knee, what comes out is on a parabola, as in the loop of the hardware.
+        const knee = 40 / (ratio * (ratio + 1))
+        for (const part of [0.1, 0.5, 0.9]) {
+          const level = lowest + width * part
+          const reduction = getEnd(level)
+          expect(reduction).toBeCloseTo(((ratio - 1) * (level - reduction + 20 + knee / 2) ** 2) / (2 * knee), 5)
+        }
+      }
+    })
+
+    test.each([44100, 48000, 96000])('goes 63%% of the way in the attack, with any ratio, at a sample rate of %d Hz', (sampleRate) => {
+      for (const ratio of ratios) for (const attack of [0.1, 0.3, 1, 3, 10, 30]) {
+        const end = 20 * (1 - 1 / ratio)
+        const reductions = getBusReductions(`ratio: ${ratio}, attack: msToSamples(${attack})`, steady(1, sampleRate / 2), sampleRate)
+        const samples = (attack * sampleRate) / 1000
+        for (const count of [1, 2, 3]) {
+          const index = Math.ceil(samples * count) - 1
+          expect(reductions[index]!).toBeCloseTo(end * (1 - Math.exp(-(index + 1) / samples)), 4)
+        }
+        // It never goes too far, and never back.
+        expect(reductions.every((value, i) => value <= end + 1e-9 && value >= (reductions[i - 1] ?? 0) - 1e-9)).toBe(true)
+        expect(reductions.at(-1)!).toBeCloseTo(end, 5)
+      }
+    })
+
+    test('takes longer for what is only just above the threshold', () => {
+      const getTime = (level: number) => {
+        const reductions = getBusReductions('ratio: 2', steady(toGain(level), 48000))
+        return reductions.findIndex((value) => value >= reductions.at(-1)! * (1 - Math.exp(-1))) / 48
+      }
+      expect(getTime(0)).toBeCloseTo(10, 1)
+      expect(getTime(-20)).toBeGreaterThan(13)
+    })
+
+    test.each([44100, 48000, 96000])('falls by 63%% in the release without the automatic one, at a sample rate of %d Hz', (sampleRate) => {
+      for (const release of [100, 300, 600, 1200]) {
+        // However long it was turned down.
+        for (const ms of [50, 1000]) {
+          const loud = (ms * sampleRate) / 1000
+          const reductions = getBusReductions(`attack: 0, release: msToSamples(${release}), autoRelease: 0`, burst(loud, sampleRate * 1.5), sampleRate)
+          expect(getFallTime(reductions, loud - 1, Math.exp(-1), sampleRate)).toBeCloseTo(release, 1)
+        }
+      }
+    })
+
+    test('the release stops at once where the level still needs it', () => {
+      const key = steady(1, 48000)
+      key.fill(toGain(-10), 24000)
+      const reductions = getBusReductions('autoRelease: 0, release: 4800', key)
+      expect(reductions[23999]!).toBeCloseTo(10, 6)
+      // From 10 to 5 dB, at the speed that would lead to 0.
+      expect(reductions[24000 + 2400]!).toBeCloseTo(10 * Math.exp(-0.5), 2)
+      for (const i of [3400, 10000, 23999]) expect(reductions[24000 + i]!).toBeCloseTo(5, 6)
+    })
+
+    test.each([44100, 48000, 96000])('the automatic release is fast after a hit and slow after a dense passage, at a sample rate of %d Hz', (sampleRate) => {
+      const getTimes = (ms: number, silence: number) => {
+        const loud = Math.round((ms * sampleRate) / 1000)
+        const reductions = getBusReductions('attack: 0', burst(loud, sampleRate * silence), sampleRate)
+        return getFallTime(reductions, loud - 1, Math.exp(-1), sampleRate)
+      }
+      const times = [getTimes(5, 1), getTimes(100, 1), getTimes(400, 3), getTimes(1000, 6), getTimes(5000, 6)]
+      expect(times[0]!).toBeGreaterThan(45)
+      expect(times[0]!).toBeLessThan(55)
+      expect(times[4]!).toBeGreaterThan(4000)
+      expect(times[4]!).toBeLessThan(5000)
+      for (let i = 1; i < times.length; i++) expect(times[i]!).toBeGreaterThan(times[i - 1]!)
+    })
+
+    test('the parts of the automatic release fall with 45 ms and 5 s', () => {
+      // After 20 s, the split between them no longer changes: the slow part has 5000 / 16 of 5000 / 16 + 45 * 15 / 16.
+      const reductions = getBusReductions('attack: 0', burst(960000, 96000))
+      const slow = (10 * 5000) / (5000 + 45 * 15)
+      for (const ms of [0, 20, 45, 100, 500, 1900]) {
+        expect(reductions[960000 - 1 + ms * 48]!).toBeCloseTo((10 - slow) * Math.exp(-ms / 45) + slow * Math.exp(-ms / 5000), 3)
+      }
+    })
+
+    test('takes the nearest step', () => {
+      const input = noise(9600)
+      const getOutput = (options: string) => play(`compressBus([in[0]], { ${options} })`, [input])[0]!
+      const check = (options: string, step: string) => expect(getOutput(options)).toEqual(getOutput(step))
+      for (const [values, step] of [[['-1 / 0', '0', '1', '2.8'], 2], [['2.9', '4', '6.3'], 4], [['6.4', '20', '1 / 0'], 10]] as const) {
+        for (const value of values) check(`ratio: ${value}`, `ratio: ${step}`)
+      }
+      for (const [values, step] of [[[-5, 0, 0.17], 0.1], [[0.18, 0.5], 0.3], [[0.6, 1.7], 1], [[1.8, 5.4], 3], [[5.5, 17], 10], [[17.5, 1e9], 30]] as const) {
+        for (const value of values) check(`attack: msToSamples(${value})`, `attack: msToSamples(${step})`)
+      }
+      for (const [values, step] of [[[-5, 0, 173], 100], [[174, 424], 300], [[425, 848], 600], [[849, 1e9], 1200]] as const) {
+        for (const value of values) check(`autoRelease: 0, release: msToSamples(${value})`, `autoRelease: 0, release: msToSamples(${step})`)
+      }
+      // They all differ.
+      const count = (outputs: Float64Array[]) => new Set(outputs.map((output) => output.join())).size
+      expect(count(ratios.map((ratio) => getOutput(`ratio: ${ratio}`)))).toBe(3)
+      expect(count([0.1, 0.3, 1, 3, 10, 30].map((ms) => getOutput(`attack: msToSamples(${ms})`)))).toBe(6)
+      expect(count([100, 300, 600, 1200].map((ms) => getOutput(`autoRelease: 0, release: msToSamples(${ms})`)))).toBe(4)
+      // The automatic one leaves no use for the other.
+      check('release: 0', 'release: 1e9')
+    })
+
+    test('has the defaults that the docs name', () => {
+      const input = noise(9600)
+      const [output] = play('compressBus([in[0]])', [input])
+      expect(output).toEqual(play('compressBus([in[0]], { threshold: -20, ratio: 2, attack: 480, release: 14400, autoRelease: 1, makeup: 0, mix: 1, key: [in[0]] })', [input])[0]!)
+      const [manual] = play('compressBus([in[0]], { autoRelease: 0 })', [input])
+      expect(manual).toEqual(play('compressBus([in[0]], { release: 14400, autoRelease: 0 })', [input])[0]!)
+    })
+
+    test('hardly reacts to a click, unlike compress', () => {
+      const key = burst(48, 9600)
+      const highest = (call: string) => play(call, [steady(1, key.length), key], { outputs: 1 })[0]!.reduce((peak, y) => Math.max(peak, -toDb(y)), 0)
+      expect(highest('compressBus([in[0]], { key: [in[1]], ratio: 4 })')).toBeLessThan(1.5)
+      expect(highest('compress([in[0]], { key: [in[1]], ratio: 4 })')).toBeGreaterThan(11)
+    })
+
+    test('turns down tones of any pitch by nearly as much as a steady level', () => {
+      for (const hz of [50, 200, 1000, 5000]) {
+        const getRange = (options: string) => {
+          const end = getBusReductions(options, sine(hz, 1, 96000)).subarray(72000)
+          return [Math.min(...end), Math.max(...end)] as const
+        }
+        // 15 dB with a steady level.
+        for (const [options, low, high] of [['ratio: 4', 13.3, 14.3], ['ratio: 4, attack: 0', 14.4, 15.01], ['ratio: 4, attack: 9999, autoRelease: 0, release: 0', 11.2, 12]] as const) {
+          const [lowest, highest] = getRange(options)
+          expect(lowest).toBeGreaterThan(low)
+          expect(highest).toBeLessThan(high)
+        }
+      }
+    })
+
+    test('stays stable with the fastest attack and the highest ratio', () => {
+      for (const sampleRate of [44100, 48000, 96000, 192000]) {
+        const key = Float32Array.from({ length: 9600 }, (_, i) => (i < 100 || i >= 5000 ? 1000 : 0))
+        const reductions = getBusReductions('ratio: 10, attack: 0, autoRelease: 0, release: 0', key, sampleRate)
+        for (let i = 1; i < 100; i++) expect(reductions[i]!).toBeGreaterThanOrEqual(reductions[i - 1]! - 1e-9)
+        expect(reductions[9599]!).toBeCloseTo(72, 6)
+        expect(reductions.every((value) => value >= 0 && value <= 72 + 1e-9)).toBe(true)
+      }
+    })
+
+    test('leaves what is below the knee exactly as it is', () => {
+      const input = noise(4800, toGain(-23.4))
+      expect([...play('compressBus([in[0]])', [input])[0]!]).toEqual([...input])
+    })
+
+    test('gives all channels the gain of the loudest one', () => {
+      const [left, right] = [noise(4800), noise(4800, 0.1).reverse()]
+      const [a, b] = play('compressBus([in[0], in[1]])', [left, right])
+      const gains = play('compressBus([in[2]], { key: [in[0], in[1]] })', [left, right, steady(1)], { outputs: 1 })[0]!
+      gains.forEach((gain, i) => {
+        expect(a![i]).toBe(left[i]! * gain)
+        expect(b![i]).toBe(right[i]! * gain)
+      })
+      expect(play('compressBus([in[1], in[0]])', [left, right])).toEqual([b!, a!])
+      const outputs = play('compressBus([in[0], in[0], in[0]])', [left], { outputs: 3 })
+      for (const output of outputs) expect(output).toEqual(play('compressBus([in[0]])', [left])[0]!)
+    })
+
+    test('listens only to the key', () => {
+      const [signal, silence] = [noise(4800), steady(0)]
+      expect([...play('compressBus([in[0]], { key: [in[1]] })', [signal, silence], { outputs: 1 })[0]!]).toEqual([...signal])
+      // The level of the signal does not matter.
+      const [ducked] = play('compressBus([in[0]], { key: [in[1], 0], attack: 0 })', [steady(0.01), steady(1)], { outputs: 1 })
+      expect(toDb(ducked!.at(-1)! / Math.fround(0.01))).toBeCloseTo(-10, 6)
+    })
+
+    test('makeup is in dB, and only for the compressed signal in the mix', () => {
+      const input = noise(4800)
+      const [wet] = play('compressBus([in[0]])', [input])
+      for (const mix of [-1, 0, 0.25, 0.5, 1, 2]) for (const makeup of [0, 6]) {
+        const amount = Math.min(Math.max(mix, 0), 1)
+        const [output] = play(`compressBus([in[0]], { mix: ${mix}, makeup: ${makeup} })`, [input])
+        output!.forEach((y, i) => expect(y).toBeCloseTo(input[i]! + (wet![i]! * toGain(makeup) - input[i]!) * amount, 12))
+        if (amount === 0) expect([...output!]).toEqual([...input])
+      }
+    })
+
+    test('silence stays silent, and the gain is back after it', () => {
+      const input = steady(0, 240000)
+      input.fill(1, 0, 4800)
+      input[239999] = 0.01
+      const [output] = play('compressBus([in[0]], { autoRelease: 0, release: 0 })', [input])
+      expect(output!.subarray(4800, 239999).every((y) => y === 0)).toBe(true)
+      expect(output![239999]).toBe(input[239999]!)
+    })
+
+    test('stays finite with extreme options and levels', () => {
+      const input = noise(4800)
+      input.fill(0, 1000, 1100)
+      input[2000] = 3e38
+      input[3000] = 1e-45
+      const values = ['-1 / 0', '-1e300', '-5', '0', '1e300', '1 / 0']
+      for (const name of ['threshold', 'ratio', 'attack', 'release', 'autoRelease', 'autoRelease: 0, release', 'makeup', 'mix']) for (const value of values) {
+        const [output] = play(`compressBus([in[0]], { ${name}: ${value} })`, [input])
+        expect(output!.every(Number.isFinite)).toBe(true)
+        expect(output!.subarray(1000, 1100).every((y) => y === 0)).toBe(true)
+        if (name !== 'makeup') output!.forEach((y, i) => expect(Math.abs(y)).toBeLessThanOrEqual(Math.abs(input[i]!)))
+      }
+    })
+
+    test('recovers from an infinite level', () => {
+      const key = steady(0, 48000)
+      key[10] = Infinity
+      const reductions = getBusReductions('autoRelease: 0, release: 0, attack: 0', key)
+      expect(reductions.every(Number.isFinite)).toBe(true)
+      expect(reductions[47999]!).toBeLessThan(1)
+    })
+
+    test('the options can move on every sample, and the gain never jumps', () => {
+      const moves = [noise(9600), noise(9600).reverse()]
+      const all = 'threshold: -30 + 30 * in[1], ratio: 6 + 6 * in[1], attack: 1500 * in[1], release: 60000 * in[1], autoRelease: in[1] > 0, mix: in[1]'
+      const [output] = play(`compressBus([in[0]], { ${all} })`, moves, { outputs: 1 })
+      output!.forEach((y, i) => expect(Math.abs(y)).toBeLessThanOrEqual(Math.abs(moves[0]![i]!)))
+      // Steps that are switched in a steady level: the reduction moves there with the attack or the release.
+      const key = steady(1, 48000)
+      const switched = play(
+        'compressBus([in[0]], { ratio: in[1] > 0 ? 10 : 2, attack: in[1] > 0 ? 1440 : 480, release: in[1] > 0 ? 4800 : 57600, autoRelease: in[1] > 0 })',
+        [key, Float32Array.from({ length: 48000 }, (_, i) => (Math.floor(i / 6000) % 2 ? 1 : -1))], { outputs: 1 },
+      )[0]!.map((y) => -toDb(y))
+      const largest = switched.reduce((step, value, i) => (i > 6000 ? Math.max(step, Math.abs(value - switched[i - 1]!)) : step), 0)
+      expect(largest).toBeLessThan(0.02)
+      expect(largest).toBeGreaterThan(0.001)
+    })
+  })
+
   describe('limit', () => {
     /** What the ceiling is as a gain, computed by the language itself. */
     const getHighest = (ceiling: number) => run(`out[0] = dbToGain(${ceiling}) + 0 * in[0];`, steady(0, 1))[0]!

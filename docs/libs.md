@@ -143,7 +143,7 @@ out[1] = result[1];
 - A signal is a [list](language.md#lists) of channels, of any length: `[in[0], in[1]]` for stereo, or `[x]` for a single one. An effect gives back a list of the same length, so `compress([x])[0]` is the result for one channel.
 - All channels share one gain, which goes by the loudest of them at each moment. So a stereo image does not move when only one side is loud.
 - `key` is another list, which the effect listens to instead of the signal. This is known as a sidechain. It can have another number of channels, and is not heard itself. If it is left out, it is the signal. Only `limit` has none, because it could not keep its ceiling then.
-- `attack` and `release` are times in samples, so [`msToSamples`](reference.md#mstosamples) and [`beatsToSamples`](reference.md#beatstosamples) both work. After this time, 63% of the way is done, after twice the time 86%, and after three times 95%. The attack is the way up to a louder level, or to a stronger effect, and the release the way back. With 0 or less, it happens at once.
+- `attack` and `release` are times in samples, so [`msToSamples`](reference.md#mstosamples) and [`beatsToSamples`](reference.md#beatstosamples) both work. After this time, 63% of the way is done, after twice the time 86%, and after three times 95%. The attack is the way up to a louder level, or to a stronger effect, and the release the way back. With 0 or less, it happens at once, except in `compressBus`, which has fixed steps.
 - Levels are measured by their peaks, so a sine from -1 to 1 has a level of 1, or 0 dB, whatever its pitch is.
 - The options can change on every sample. For a knob that changes the gain directly, such as `makeup` or `mix`, use [`smooth`](reference.md#smooth), so that it does not crackle.
 
@@ -202,6 +202,42 @@ out[0] = drum + ducked[0];
 - `mix` goes from the signal as it is at 0 to the compressed one at 1, and is limited to this range. If it is left out, it is 1. In between, it is known as parallel compression. The `makeup` only counts for the compressed part, so with some of it, quiet parts come up more than loud ones.
 - It works in dB, so the attack and the release take the same time for a small reduction as for a large one. It does not delay the signal, and what stays below the knee comes out exactly as it went in.
 - For each band by itself, split the signal with [`splitBands`](#splitbands) first.
+- For a whole mix, there is [`compressBus`](#compressbus).
+
+### `compressBus`
+
+<!-- search: bus compressor, buss, mix bus, master, mastering, glue, console, desk, VCA, feedback, auto release, automatic release, program dependent, compressor, compression, soft knee, sidechain, side chain, highpass, parallel, group, drums -->
+
+`compressBus(signal, { threshold, ratio, attack, release, autoRelease, makeup, mix, key })`
+
+A compressor that holds a whole mix together.
+
+```c
+// Holds a mix together. The highpass keeps the bass from turning everything else down.
+const { compressBus } = useLib('std_dynamics');
+const { hpf1 } = useLib('std_filters');
+const threshold = createParam(-40, 0, -20);
+const ratios = { gentle: 2, firm: 4, hard: 10 };
+const amount = createParam({ choices: ['gentle', 'firm', 'hard'] });
+const lowCut = createParam(20, 300, 60, { mid: 100 });
+const makeup = createParam(0, 12, 2);
+const key = [hpf1(in[0], lowCut), hpf1(in[1], lowCut)];
+const result = compressBus([in[0], in[1]], { threshold, ratio: ratios[amount], key, makeup: smooth(makeup, msToSamples(20)) });
+out[0] = result[0];
+out[1] = result[1];
+```
+
+- Take it for a mix, or for a group such as all drums, where a few dB make the parts sound like one. It lets the start of short hits through and comes back slowly after dense passages, so it is hard to notice. For a single sound, a precise shape or [ducking](#compress), take [`compress`](#compress), which has free values and reacts more to each peak: after a click of 1 ms at full scale, everything is turned down by up to 12 dB there, and by 1.4 dB here, both with a `ratio` of 4 and otherwise the defaults.
+- `threshold` is the level in dB above which it turns down. If it is left out, it is -20, which takes about 2 to 4 dB from a mix with peaks between -6 and 0 dB. That is a good amount to start with.
+- `ratio` is 2, 4 or 10, as in [`compress`](#compress). If it is left out, it is 2. The lower it is, the softer the compression sets in: the knee is 10 dB wide with 2, 5 dB with 4, and 2 dB with 10.
+- `attack` is 0.1, 0.3, 1, 3, 10 or 30 ms, in samples as always. If it is left out, it is 10 ms. A longer one keeps more punch. That is the time for what is clearly above the `threshold`. At the `threshold` itself it takes longer, up to 2.6 times with a `ratio` of 10.
+- With `autoRelease`, the release adapts to the music, and `release` does not count. A single hit is over after about 50 ms, but the longer the compression goes on, the slower the gain comes back: after a second, it takes more than 3 seconds. It is on if it is left out, and 0 turns it off.
+- `release` is 100, 300, 600 or 1200 ms, in samples too, and only counts with an `autoRelease` of 0. If it is left out, it is 300 ms. It is the time towards no compression at all. If the level only falls a little, the gain gets to its new place sooner.
+- For any other `ratio`, `attack` or `release`, the nearest step counts. Between two steps, the border is where both are equally far away as a factor: 3 counts as 4, and 5 ms as 3 ms. Switching between steps does not click.
+- `makeup` is a gain in dB for the compressed signal, up to 100, and `mix` goes from the signal as it is at 0 to the compressed one at 1. If they are left out, they are 0 and 1. Both work as in [`compress`](#compress).
+- It listens to its own result, not to what comes in, like the compressors in old mixing consoles. With a `key`, it listens to that, turned down by the same gain as the signal.
+- A wave is only at its peak for a part of the time, so a tone is turned down a little less than a steady level: at full scale with a `ratio` of 4, by 14 dB instead of 15. With an `attack` of 30 ms and a `release` of 100 ms, it is less than 12.
+- It has no saturation and does not delay the signal. What stays below the knee comes out exactly as it went in, once the gain is back.
 
 ### `limit`
 
