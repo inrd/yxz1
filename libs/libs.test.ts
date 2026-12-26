@@ -18,6 +18,134 @@ test.each([...standardLibs])('%s has no errors or warnings', (name, code) => {
   expect(describeDiagnostics(code, diagnoseLib(code, { name, libs: standardLibs, standardLibs }))).toEqual([])
 })
 
+describe('delays', () => {
+  const createImpulse = (length: number) => new Float32Array(length).fill(1, 0, 1)
+  const findPeak = (values: Float64Array) => values.reduce((peak, value) => Math.max(peak, Math.abs(value)), 0)
+  const getEnergy = (values: ArrayLike<number>) => Array.from(values).reduce((sum, value) => sum + value * value, 0)
+
+  /** Loud noise, and then silence. */
+  const count = 24000
+  let seed = 1
+  const noise = Float32Array.from({ length: 2 * count }, (_, i) => (i < count ? (seed = (seed * 48271) % 2147483647) / 1073741823.5 - 1 : 0))
+
+  describe('diffuse', () => {
+    const diffuse = (time: number | string, options: string, input: Float32Array<ArrayBuffer>, sampleRate = 48000) =>
+      run(`const { diffuse } = useLib('std_delays'); out[0] = diffuse(in[0], ${time}, { ${options} });`, input, sampleRate)
+
+    /** The level in dB that an impulse response gives a frequency. */
+    function getLevel(response: Float64Array, hz: number, sampleRate: number): number {
+      const w = (2 * Math.PI * hz) / sampleRate
+      const re = response.reduce((sum, value, i) => sum + value * Math.cos(w * i), 0)
+      const im = response.reduce((sum, value, i) => sum + value * Math.sin(w * i), 0)
+      return 20 * Math.log10(Math.hypot(re, im))
+    }
+
+    test.each([44100, 48000, 88200, 96000, 192000])('keeps the level of all frequencies at a sample rate of %d Hz', (sampleRate) => {
+      for (const time of ['1', '1.5', '100', '100.5', 'msToSamples(5.01)']) {
+        for (const feedback of [0.6, -0.8]) {
+          const response = diffuse(time, `feedback: ${feedback}`, createImpulse(sampleRate), sampleRate)
+          expect(getEnergy(response)).toBeCloseTo(1, 9)
+          for (const hz of [20, 997, 5000, 10007, 20000]) expect(getLevel(response, hz, sampleRate)).toBeCloseTo(0, 6)
+        }
+      }
+    })
+
+    test('starts with the input turned over, and repeats it with the feedback as the factor', () => {
+      for (const feedback of [0.6, -0.6]) {
+        const response = diffuse(100, `feedback: ${feedback}`, createImpulse(1000))
+        response.forEach((value, i) => {
+          const round = i / 100
+          expect(value).toBeCloseTo(i === 0 ? -feedback : i % 100 === 0 ? (1 - feedback ** 2) * feedback ** (round - 1) : 0, 12)
+        })
+      }
+    })
+
+    test('without feedback, it is a plain delay', () => {
+      const response = diffuse(100, 'feedback: 0', noise)
+      expect(response.subarray(100)).toEqual(Float64Array.from(noise.subarray(0, -100)))
+    })
+
+    test('has a feedback of 0.6 and a maximum of 200 ms if they are left out', () => {
+      const plain = run("const { diffuse } = useLib('std_delays'); out[0] = diffuse(in[0], 1e9);", noise)
+      expect(plain).toEqual(diffuse(9600, 'feedback: 0.6, maxTime: 20000', noise))
+    })
+
+    test('limits its options and the time', () => {
+      expect(diffuse(100, 'feedback: 1', noise)).toEqual(diffuse(100, 'feedback: 0.998', noise))
+      expect(diffuse(100, 'feedback: -5', noise)).toEqual(diffuse(100, 'feedback: -0.998', noise))
+      for (const time of [-100, 0, 0.5]) expect(diffuse(time, '', noise)).toEqual(diffuse(1, '', noise))
+      expect(diffuse(1e9, 'maxTime: 300.5', noise)).toEqual(diffuse(300.5, '', noise))
+      expect(diffuse(100, 'maxTime: -5', noise)).toEqual(diffuse(1, '', noise))
+    })
+
+    test('the maximum has to be fixed', () => {
+      const source = "const { diffuse } = useLib('std_delays'); const time = createParam(1, 500, 240); out[0] = diffuse(in[0], 100, { maxTime: time });"
+      expect(compile(source, standardLibs).patch).toBeNull()
+    })
+
+    // With "n" as the number of samples so far.
+    const times = [
+      '1', '1.2', '2.5', '9600',
+      '1 + 2 * abs(noise())', '1 + 600 * abs(noise())', 'noise() > 0 ? 1 : 9600',
+      '240 / (1 + 0.9 * sin(2 * pi * n / 40))', '100 + 0.9 * sin(2 * pi * n / 2.2)', '100 * (1 + 0.001 * sin(floor(wrap(n, 0, 100)) * 7))',
+      '100 + 0.0000005 * n', '2 + 0.0000009 * wrap(n, 0, 2)', 'floor(n / 1100) + 1.6',
+    ]
+    test.each(times)('stays bounded and fades with any feedback and a time of %s', (time) => {
+      for (const feedback of ['5', '-5', '0.9', 'noise()', 'noise() > 0 ? 1 : -1']) {
+        const response = run(
+          `const { diffuse } = useLib('std_delays'); const counter = createZbuf(); const n = counter.read(); counter.write(n + 1);
+          out[0] = diffuse(in[0], ${time}, { feedback: ${feedback} }) + 0 * n;`,
+          noise,
+        )
+        expect(response.every(Number.isFinite)).toBe(true)
+        expect(findPeak(response)).toBeLessThan(4)
+        // Not even a feedback or a time that changes on every sample adds much energy.
+        expect(getEnergy(response)).toBeLessThan(1.3 * getEnergy(noise))
+        expect(findPeak(response.subarray(-1000))).toBeLessThan(0.9 * findPeak(response))
+      }
+    })
+
+    test('keeps the level and stays clean while the time moves slowly', () => {
+      const length = 96000
+      const play = (hz: number) =>
+        run(
+          `const { diffuse } = useLib('std_delays'); const counter = createZbuf(); const n = counter.read(); counter.write(n + 1);
+          const time = 240 + 8 * sin(2 * pi * n / samplerate);
+          out[0] = diffuse(sin(2 * pi * ${hz} * n / samplerate), time) + 0 * in[0];`,
+          new Float32Array(length),
+        )
+      for (const [hz, limit] of [[1000, 0.01], [5000, 0.05], [10000, 0.3]] as const) {
+        const level = 10 * Math.log10((2 * getEnergy(play(hz).subarray(length / 2))) / (length / 2))
+        expect(Math.abs(level)).toBeLessThan(limit)
+      }
+      // A smooth sine has a small fourth difference, and any crackle would stand out in it.
+      const response = play(1000).subarray(length / 2)
+      const w = (2 * Math.PI * 1000) / 48000
+      const rough = response.map((_, i) => (i < 4 ? 0 : response[i]! - 4 * response[i - 1]! + 6 * response[i - 2]! - 4 * response[i - 3]! + response[i - 4]!))
+      expect(findPeak(rough)).toBeLessThan(1.2 * findPeak(response) * w ** 4)
+    })
+
+    test('goes back to the exact level without a click once the time stands still', () => {
+      const response = run(
+        `const { diffuse } = useLib('std_delays'); const counter = createZbuf(); const n = counter.read(); counter.write(n + 1);
+        const time = 240 + 0.001 * min(n, 500);
+        out[0] = diffuse(sin(2 * pi * 1000 * n / samplerate), time) + 0 * in[0];`,
+        new Float32Array(48000),
+      )
+      const level = 10 * Math.log10((2 * getEnergy(response.subarray(24000))) / 24000)
+      expect(level).toBeCloseTo(0, 6)
+      const w = (2 * Math.PI * 1000) / 48000
+      const rough = response.map((_, i) => (i < 4000 ? 0 : response[i]! - 4 * response[i - 1]! + 6 * response[i - 2]! - 4 * response[i - 3]! + response[i - 4]!))
+      expect(findPeak(rough)).toBeLessThan(1.05 * w ** 4)
+    })
+
+    test('works in an oversample block', () => {
+      const response = run("const { diffuse } = useLib('std_delays'); let y = 0; oversample (2) y = diffuse(in[0], msToSamples(5)); out[0] = y;", createImpulse(24000))
+      for (const hz of [100, 1003, 5000]) expect(getLevel(response, hz, 48000)).toBeCloseTo(0, 2)
+    })
+  })
+})
+
 describe('drums', () => {
   /** What a drum plays for triggers, given as their heights by sample. */
   const hit = (call: string, trigs: Record<number, number>, length = 48000, sampleRate = 48000) => {

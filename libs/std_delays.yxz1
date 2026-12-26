@@ -1,0 +1,51 @@
+// Times are in samples. "maxTime" is the longest one, and fixed once the patch starts.
+
+// Allpass with a delay (Schroeder): repeats that get quieter, while all frequencies together keep their level.
+// "feedback" goes from -1 to 1. The times are short and a patch can need many of these, so the maximum is short too.
+export fn diffuse(x, time, { feedback = 0.6, maxTime = msToSamples(200) }) {
+  const longest = max(maxTime, 1);
+  // The curve below reaches up to two samples further.
+  const loop = createDelay(longest + 2);
+  const samples = clamp(time, 1, longest);
+  // At 1 it would never fade, so it stops just before.
+  const amount = clamp(feedback, -0.998, 0.998);
+
+  // 1 while the time moves, even by very little, and back to 0 in the 20 ms after that.
+  const lastTime = createZbuf();
+  const movement = createZbuf();
+  const step = lastTime.read() > 0 ? min(1000000 * abs(samples - lastTime.read()), 1) : 0;
+  const moved = max(step, movement.read() - 1 / msToSamples(20));
+  lastTime.write(samples);
+  movement.write(moved);
+
+  // While the time stands still, a small allpass reads between two samples, which keeps the level of all frequencies.
+  // Its own delay is from half a sample to one and a half, which leaves no room for that at the shortest times.
+  const still = samples < 1.5 ? 0 : 1 - moved;
+  const lastTurned = createZbuf();
+  let late = 0;
+  if (still < 1) {
+    // In a time that moves, its memory is wrong, which crackles. So a cubic curve through four samples takes over. It
+    // can go beyond them, by a part of f * (1 - f), and only gets as much of that as the feedback leaves room for. So
+    // nothing can add up without end, however the time moves.
+    const whole = floor(samples);
+    const f = samples - whole;
+    const line = loop.read(samples);
+    const outer = ((2 - f) * loop.read(whole - 1) + (1 + f) * loop.read(whole + 2)) / 3;
+    const bend = whole < 2 ? 0 : min(f * (1 - f), 0.998 / abs(amount) - 1);
+    late = line + bend / 2 * (line - outer);
+  }
+  let turned = late;
+  if (still > 0) {
+    const whole = floor(samples - 0.5);
+    const rest = samples - whole;
+    turned = (1 - rest) / (1 + rest) * (loop.read(whole) - lastTurned.read()) + loop.read(whole + 1);
+    late = lerp(late, turned, still);
+  }
+  lastTurned.write(turned);
+
+  // What goes in and what is in the loop are turned into each other like the sides of a square, so no energy is added
+  // or lost, even if the feedback changes on every sample.
+  const share = sqrt(1 - amount * amount);
+  loop.write(share * x + amount * late);
+  return share * late - amount * x;
+}

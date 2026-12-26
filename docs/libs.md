@@ -4,6 +4,47 @@ The standard [libs](language.md#libs), which every patch can use with [`useLib`]
 
 What is in them stays as it is, so that your patches keep their sound. Only new functions and options are added.
 
+## `std_delays`
+
+<!-- search: standard library, delay, echo, repeats, time, building block -->
+
+Ready-made delays, for what is more than a single [`createDelay`](reference.md#createdelay).
+
+- Times are in samples, so [`msToSamples`](reference.md#mstosamples) and [`beatsToSamples`](reference.md#beatstosamples) both work. They can be fractions, and change on every sample.
+- `maxTime` is the longest time, in samples as well. Longer ones are limited to it. It has to be [fixed](language.md#fixed-values) once the patch starts, because it decides how much memory a call takes from the [limit for all delays](reference.md#createdelay) of a patch.
+
+### `diffuse`
+
+<!-- search: Schroeder, allpass, all-pass, diffusion, diffuser, diffusor, blur, smear, smooth, reverb, reverberation, echo, density, plate, room -->
+
+`diffuse(x, time, { feedback, maxTime })`
+
+Blurs a sound into many quick repeats.
+
+```c
+// An echo that turns into a soft cloud, because each round blurs it more.
+const { diffuse } = useLib('std_delays');
+const feedback = createParam(0, 0.9, 0.6);
+const repeats = createParam(0, 0.9, 0.6);
+const echo = createDelay(msToSamples(400));
+let late = echo.read(msToSamples(400));
+for (const ms of [7, 13, 23, 41]) late = diffuse(late, msToSamples(ms), { feedback });
+echo.write(in[0] + late * repeats);
+out[0] = (in[0] + late) * 0.5;
+```
+
+- It is a delay with a feedback, and with just as much of the input as it takes to keep the level of all frequencies. This is the allpass of Schroeder, a building block of most reverbs. A steady tone comes out as loud as it goes in, while a click is spread out in time.
+- It is meant to be used several times in a row, as in the example, so that the repeats of one are repeated by the next. Times that are not multiples of each other blur best.
+- It is a part for reverbs and echoes, and not an effect by itself. So `x` and the result are a single channel, and there is no dry signal to mix in. For stereo, call it once per side, with slightly different times for a wide sound.
+- `time` is the time between the repeats, and is limited to at least one sample. Up to about 20 ms they melt together, and from about 50 ms on they are heard one by one.
+- `feedback` goes from -1 to 1, and is limited to 0.998 on both sides, so that it always fades. It is the factor for the level after each repeat, so more of it gives a longer tail. If it is left out, it is 0.6, where the input and its first repeat come out about equally loud, which spreads a click the most. With 0, it is a plain delay.
+- The input itself comes out at once, at `-feedback` times its level. With a positive `feedback` it is turned over, and with a negative one every other repeat is.
+- `maxTime` is 200 ms if it is left out, more than reverbs usually need. At 48000 Hz, a call then takes about a thousandth of the memory that all delays of a patch can have. A longer `time` needs a longer `maxTime`.
+- A time that moves slowly, as in a plate reverb, stays clean. While it moves, the highest frequencies lose a little: about 0.2 dB at 10000 Hz. In a time that stands still, they lose nothing, even if it is a fraction, except between 1 and 1.5 samples.
+- A jump of `time` cuts into the sound that is in the delay, which can crackle. For a knob, take [`smooth`](reference.md#smooth), which bends the pitch instead.
+- It stays stable however fast the time and the `feedback` change. Peaks can get louder than the input, because the repeats of different moments add up.
+- [`allpass`](#allpass) in `std_filters` keeps the level of all frequencies too, but has no delay. It only turns their phase around one frequency, as for a phaser, and is not heard as a blur.
+
 ## `std_drums`
 
 <!-- search: standard library, drum machine, percussion, analog, beat, rhythm, accent, velocity -->
@@ -558,6 +599,7 @@ out[0] = (in[0] + y) * 0.5;
 ```
 
 - The phase turns by -90 degrees at `hz`, exactly so at any sample rate. Far below, it hardly turns, and far above by nearly -180 degrees.
+- For an allpass with a delay, which blurs a sound as in a reverb, there is [`diffuse`](#diffuse) in `std_delays`.
 - The level is only the same for each frequency while `hz` stands still.
 
 ### `svf`

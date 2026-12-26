@@ -1,4 +1,5 @@
 import type { Libs } from '../compiler/compile'
+import delays from './std_delays.yxz1?raw'
 import drums from './std_drums.yxz1?raw'
 import dynamics from './std_dynamics.yxz1?raw'
 import env from './std_env.yxz1?raw'
@@ -19,6 +20,7 @@ import utils from './std_utils.yxz1?raw'
  * they only grow: a function that is there keeps its name and arguments, and sounds the same.
  */
 export const standardLibs: Libs = new Map([
+  ['std_delays', delays],
   ['std_drums', drums],
   ['std_dynamics', dynamics],
   ['std_env', env],
