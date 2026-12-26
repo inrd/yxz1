@@ -1989,6 +1989,7 @@ out[1] = result[1];
 - A long and steady tone that fits the delays can add up to more than its own level, above all with a long `decay` and a small `size`.
 - This is the plate of the paper "Effect Design, Part 1" by Jon Dattorro (1997), in the style of David Griesinger: four [allpasses](#diffuse) in a row, and then a loop of two halves, each with two more allpasses, two delays and a lowpass. It has the original lengths, gains and taps, for any sample rate. `decay`, `damping` and the level are set in another way, so that they do not depend on each other, and each delay has a lowpass of its own.
 - It takes about as much computing time as [`room`](#room).
+- With knobs for all of this, there is the machine [`Plate Reverb`](app.md#machines-for-reverbs).
 
 ## `std_scales`
 

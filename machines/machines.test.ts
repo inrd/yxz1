@@ -438,7 +438,7 @@ const toGain = (db: number) => 10 ** (db / 20)
 const createHits = (gain: number, blocks = 100) => Float32Array.from({ length: blocks * blockSize }, (_, i) => gain * Math.exp(-(i % 12000) / 2000) * Math.sin(i * i * 1.7))
 
 // The tests of the libs cover the functions that these are made of.
-test.each(['Beat Repeat', 'Bucket Brigade', 'Bus Compressor', 'Compressor', 'Limiter', 'Multiband Compressor', 'Noise Gate', 'Ping-Pong Delay', 'Pitch Shifter', 'Room Reverb', 'Tape Delay', 'Transient Shaper'])(
+test.each(['Beat Repeat', 'Bucket Brigade', 'Bus Compressor', 'Compressor', 'Limiter', 'Multiband Compressor', 'Noise Gate', 'Ping-Pong Delay', 'Pitch Shifter', 'Plate Reverb', 'Room Reverb', 'Tape Delay', 'Transient Shaper'])(
   'the machine %s is a stereo effect that keeps silence silent and stays finite at the ends of its knobs',
   (name) => {
     const source = readEffect(name)
@@ -590,10 +590,10 @@ describe('the pitch shifter', () => {
   })
 })
 
-test('the room reverb takes its decay in seconds and its predelay in ms', () => {
+test.each([['Room Reverb', 'room'], ['Plate Reverb', 'plate']])('the %s takes its decay in seconds and its predelay in ms', (name, reverb) => {
   const inputs = [createHits(0.5), createHits(0.3).toReversed()]
-  const plain = "const { room } = useLib('std_reverbs'); const y = room([in[0], in[1]], { decay: 24000, size: 0.5, predelay: 960, mix: 0.5 }); out[0] = y[0]; out[1] = y[1];"
-  expect(playEffect(readEffect('Room Reverb'), inputs, { decay: 0.5, size: 0.5, predelayMs: 20, mix: 0.5 })).toEqual(playEffect(plain, inputs))
+  const plain = `const r = useLib('std_reverbs'); const y = r.${reverb}([in[0], in[1]], { decay: 24000, size: 0.5, predelay: 960, mix: 0.5 }); out[0] = y[0]; out[1] = y[1];`
+  expect(playEffect(readEffect(name), inputs, { decay: 0.5, size: 0.5, predelayMs: 20, mix: 0.5 })).toEqual(playEffect(plain, inputs))
 })
 
 describe('the tape delay', () => {
