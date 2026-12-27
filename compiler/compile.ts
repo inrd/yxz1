@@ -14,7 +14,7 @@ export interface CompiledPatch {
   /** A WebAssembly module with the interface in `runtime/abi.ts`. */
   bytes: Uint8Array<ArrayBuffer>
   channels: ChannelCounts
-  /** In the order of the channels. Null if the outputs have numbers instead, or if there are none. */
+  /** In the order of the channels, so those of `cv` come last. Null if the outputs have numbers instead, or if there are none. */
   outputNames: readonly string[] | null
   params: ParamInfo[]
   /** The machines that it uses, in the order of their calls, each before those that it uses itself. */
@@ -40,6 +40,7 @@ export function isSamePatch(a: CompiledPatch, b: CompiledPatch): boolean {
   return (
     a.channels.inputs === b.channels.inputs &&
     a.channels.outputs === b.channels.outputs &&
+    a.channels.cv === b.channels.cv &&
     a.bytes.length === b.bytes.length &&
     a.bytes.every((byte, i) => byte === b.bytes[i]) &&
     // Plain data, always with the same order of keys.

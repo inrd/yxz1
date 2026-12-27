@@ -40,10 +40,30 @@ out[1] = in[0] * 0.5;
 - The channel is a [constant expression](language.md#constant-expressions) that gives a whole number from 0 to 31.
 - It can be assigned more than once, and the last value is the one you hear.
 - It cannot be read, only [changed](language.md#changing-a-value) with `+=` and the like.
-- If `out[0]` is the only output, it plays on both sides. Otherwise `out[0]` plays on the left and `out[1]` on the right, and the others are not heard.
+- If `out[0]` is the only output, it plays on both sides. Otherwise `out[0]` plays on the left and `out[1]` on the right, and the others are not heard. With names, these are the first two in the code.
 - An output that is never assigned is silent if the patch uses a higher one.
-- With a name instead of a number, as in `out.gate`, it becomes a [member](language.md#outputs-with-names) of what the call of a machine gives. A patch or a machine uses either names or numbers for all of its outputs. The names are channels in the order in which they first appear in the code, also in a branch that does not run, and there can be up to 32.
+- With a name instead of a number, as in `out.dry`, it becomes a [member](language.md#outputs-with-names) of what the call of a machine gives. A patch or a machine uses either names or numbers for all of its outputs. The names are channels in the order in which they first appear in the code, also in a branch that does not run, and there can be up to 32.
 - Full scale is the range from `-1` to `1`. Beyond it, the output is [protected](app.md#loud-output).
+
+### `cv`
+
+<!-- search: output, control, voltage, signal, gate, note, trigger, modulation, silent -->
+
+`cv.name = value;`
+
+Sets the current sample of a silent output. It is for what one machine gives to another and is not sound, such as a note number or a gate, and never goes to the speakers.
+
+```c
+// An envelope for other patches to use, and a tone that can be heard.
+const level = exp(-3 * fract(beats));
+cv.level = level;
+out.tone = sin(2 * pi * fract(beats * 110)) * level * 0.5;
+```
+
+- It always has a name, which becomes a [member](language.md#outputs-with-names) of what the call of a machine gives, in the same object as the outputs of [`out`](#out).
+- Next to it, the outputs of `out` need names too. A name can only be in one of the two, and there can be up to 32 outputs in all.
+- Otherwise it works like `out`: the last value counts, `+=` and the like change it, and it cannot be read.
+- It does not count for what plays on which side, and cannot [mute](app.md#loud-output) the output. A patch that only has outputs of `cv` is silent by itself, and the page says so.
 
 ## Creators
 

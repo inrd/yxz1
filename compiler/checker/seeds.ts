@@ -67,7 +67,7 @@ function findStatementName(statement: Statement): string {
     case 'memberDeclaration':
       return statement.names.map(({ name }) => name).join(',')
     case 'assignment':
-      return statement.target.kind === 'namedOutput' ? `out.${statement.target.name}` : statement.target.name
+      return statement.target.kind === 'namedOutput' ? `${statement.target.owner}.${statement.target.name}` : statement.target.name
     case 'callStatement': {
       const { call } = statement
       if (call.kind === 'call') return `${call.name}()`

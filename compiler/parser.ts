@@ -1125,10 +1125,11 @@ function canHaveItems(expression: Expression): boolean {
   return expression.kind === 'list' || expression.kind === 'object' || expression.kind === 'member' || expression.kind === 'conditional' || isCall(expression) || isItem(expression)
 }
 
-/** Turns what is written like the member of an object into an output, if it is one of `out`. */
+/** Turns what is written like the member of an object into an output, if it is one of `out` or `cv`. */
 function toOutput<Target extends Expression>(target: Target): Target | NamedOutput {
-  const isOutput = target.kind === 'member' && target.receiver.kind === 'reference' && target.receiver.name === 'out' && !target.receiver.index
-  return isOutput ? { kind: 'namedOutput', name: target.name, span: target.span } : target
+  if (target.kind !== 'member' || target.receiver.kind !== 'reference' || target.receiver.index) return target
+  const owner = target.receiver.name
+  return owner === 'out' || owner === 'cv' ? { kind: 'namedOutput', owner, name: target.name, span: target.span } : target
 }
 
 function getAssignmentProblem(target: Dotted | Call): string {

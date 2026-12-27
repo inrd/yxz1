@@ -482,3 +482,13 @@ describe('the values of an instance', () => {
     expect(values()).toMatchObject({ 'kick.decay': 0.1 })
   })
 })
+
+test('tells whether what plays only has outputs that are not heard', async () => {
+  const states: boolean[] = []
+  for (const code of ['cv.a = 1;', 'cv.a = 1; out.b = 1;', 'out[0] = 1;', 'const a = 1;', 'cv.a = 1;']) {
+    player.open(create(patches, 'P', code))
+    await player.compile()
+    states.push(player.hasOnlyCv)
+  }
+  expect(states).toEqual([true, false, false, false, true])
+})

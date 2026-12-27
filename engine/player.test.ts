@@ -122,6 +122,17 @@ test('unmutes the patch that caused the mute, and mutes it again if it is still 
   ])
 })
 
+test('neither plays nor mutes for outputs of cv, and a single one of out plays on both sides', () => {
+  const playCode = (code: string) => {
+    const { patch } = compile(code)
+    const { player, reports, run } = create()
+    player.swap(new WasmPatch({ module: new WebAssembly.Module(patch!.bytes), channels: patch!.channels }, sampleRate, blockSize))
+    return { last: run().at(-1), reports }
+  }
+  expect(playCode('cv.note = 60; cv.bad = 0 / 0;')).toEqual({ last: 0, reports: [] })
+  expect(playCode('cv.note = 60; out.mix = 0.5;')).toEqual({ last: 0.5, reports: [] })
+})
+
 describe('a patch with feedback that blew up', () => {
   const source = `
     const feedback = createParam(0, 2, 0.5);

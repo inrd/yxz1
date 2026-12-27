@@ -64,6 +64,12 @@ export class PatchPlayer {
     return this.saved?.name
   }
 
+  /** Whether it has outputs, but none that can be heard. */
+  get hasOnlyCv(): boolean {
+    const { outputs, cv = 0 } = this.module?.channels ?? { outputs: 0 }
+    return outputs === 0 && cv > 0
+  }
+
   get paramValues(): ParamValuesByName {
     return this.values
   }

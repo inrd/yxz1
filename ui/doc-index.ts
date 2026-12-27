@@ -69,7 +69,7 @@ function findKind(name: string): NameKind {
   if (keywords.has(name)) return 'keyword'
   if (creators.has(name)) return 'creator'
   if (languageValues.has(name)) return 'value'
-  if (name === 'in' || name === 'out') return 'channel'
+  if (name === 'in' || name === 'out' || name === 'cv') return 'channel'
   if (languageNames.has(name)) return 'function'
   throw new Error(`The reference has an entry for "${name}", which is not a name of the language`)
 }

@@ -153,6 +153,14 @@ describe('channels', () => {
     expect(empty.process(input)).toEqual([])
   })
 
+  test('leave out those of cv, which stand behind the others', async () => {
+    const { module } = await createCopyPatch(2, [1, 0])
+    const patch = new WasmPatch({ module, channels: { inputs: 2, outputs: 1, cv: 1 } }, sampleRate, blockSize)
+    expect(patch.process(input)).toEqual([asOutput(1)])
+    const silent = new WasmPatch({ module, channels: { inputs: 2, outputs: 0, cv: 2 } }, sampleRate, blockSize)
+    expect(silent.process(input)).toEqual([])
+  })
+
   test('can take more than one page of memory', async () => {
     const sources = Array.from({ length: 100 }, (_, i) => i % 3)
     const patch = new WasmPatch(await createCopyPatch(3, sources), sampleRate, blockSize)

@@ -46,6 +46,7 @@ export const languageValues = new Map<string, IrExpression>([
 export const languageNames: ReadonlySet<string> = new Set([
   'in',
   'out',
+  'cv',
   ...creators.keys(),
   ...languageValues.keys(),
   ...languageFunctions.keys(),

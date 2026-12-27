@@ -334,8 +334,8 @@ input[type='checkbox'] {
   padding: 0;
 }
 
-/* Not a problem, unless the link is damaged. */
-#link-status:not(.error) {
+/* Not a problem, unless the link is damaged or the output too loud. */
+:is(#link-status, #output-status):not(.error) {
   color: var(--text);
 }
 

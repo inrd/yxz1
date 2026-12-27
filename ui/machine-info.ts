@@ -54,7 +54,7 @@ export function describeMachine(name: string, variable: string, sources: CodeSou
   if (!info) return null
   const { channels, outputNames, params, summary } = info
   const usage = channels ? describeCall(variable, channels, params.length > 0) : variable
-  const about = channels ? `${describeCount(channels.inputs, 'input')} and ${describeCount(channels.outputs, 'output')}${outputNames ? ` (${outputNames.join(', ')})` : ''}` : 'errors'
+  const about = channels ? describeChannels(channels, outputNames) : 'errors'
   return { id: null, name: variable, usages: [usage], description: `${name}, a machine with ${about}. ${summary}`.trim() }
 }
 
@@ -103,6 +103,16 @@ function findSummary(code: string): string {
 function describeCall(variable: string, { inputs }: ChannelCounts, hasParams: boolean): string {
   if (inputs === 0) return `${variable}(${hasParams ? '{ ... }' : ''})`
   return getInputExample(variable, inputs, hasParams ? ', { ... }' : '')
+}
+
+function describeChannels({ inputs, outputs, cv = 0 }: ChannelCounts, outputNames: readonly string[] | null): string {
+  const describeOutputs = (count: number, name: string, names: readonly string[] = []) => describeCount(count, name) + (names.length > 0 ? ` (${names.join(', ')})` : '')
+  const parts = [
+    describeCount(inputs, 'input'),
+    ...(outputs > 0 || cv === 0 ? [describeOutputs(outputs, 'output', outputNames?.slice(0, outputs))] : []),
+    ...(cv > 0 ? [describeOutputs(cv, 'cv output', outputNames?.slice(outputs))] : []),
+  ]
+  return `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`
 }
 
 function describeCount(count: number, name: string): string {

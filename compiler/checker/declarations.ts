@@ -17,7 +17,7 @@ export function getDeclarations(statement: Statement): DeclaredName[] {
   }
 }
 
-/** What statements assign that belongs to `out`, in the order of the code. Also in branches that never run, but not in functions, where it is an error. */
+/** What statements assign that belongs to `out` or has a name in `cv`, in the order of the code. Also in branches that never run, but not in functions, where it is an error. */
 export function findOutputs(statements: readonly Statement[]): Assignment['target'][] {
   return statements.flatMap((statement) => {
     switch (statement.kind) {

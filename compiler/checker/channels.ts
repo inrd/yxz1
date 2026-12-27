@@ -20,8 +20,11 @@ const silence: IrExpression = { kind: 'constant', type: 'sample', value: 0 }
 interface Channels {
   /** As many as it uses. */
   counts: ChannelCounts
-  /** In the order of the channels, which is that of the code. Null if the first output has a number, or if there is none. */
-  outputNames: readonly string[] | null
+  /**
+   * Where the code first assigns each name, in the order of the channels. That is the order of the code, but with those
+   * of `cv` behind the others. Null if the outputs have numbers, or if there are none.
+   */
+  namedOutputs: readonly NamedOutput[] | null
   /** What a machine is given. Null for the patch. */
   inputs: readonly IrExpression[] | null
   /** Only what goes into this one counts. The others are for code that is checked, but left out of the patch. */
@@ -48,26 +51,29 @@ interface Channels {
 export interface MachineChannels {
   inputCount: number
   outputs: IrExpression[]
-  outputNames: Channels['outputNames']
+  /** Null if the outputs have numbers, or if there are none. */
+  outputNames: string[] | null
 }
 
 export type ChannelChecker = ReturnType<typeof createChannelChecker>
 
-/** Creates what checks the uses of `in` and `out`, in the patch and in its machines, which each have channels of their own. */
+/** Creates what checks the uses of `in`, `out` and `cv`, in the patch and in its machines, which each have channels of their own. */
 export function createChannelChecker(current: Place, { report, reportValue }: Reporter, { isUndecided }: ValueTracker, { getTarget }: SignalTracker, { checkExpression }: CodeChecker) {
   const patchBody = current.builder.block.body
   /** Those of the patch, or of the machine whose code is being checked. */
   let channels = createChannels(current.source.statements, null)
-  const { counts, outputNames } = channels
+  const { counts } = channels
+  const outputNames = listNames(channels)
 
   /** For these statements, which are those of a machine if there are inputs. */
   function createChannels(statements: readonly Statement[], inputs: readonly IrExpression[] | null): Channels {
     const { builder, branch } = current
     const { block } = builder
     const { steps, body } = block
-    const outputNames = listOutputNames(statements)
-    const counts = { inputs: 0, outputs: outputNames?.length ?? 0 }
-    return { counts, outputNames, inputs, builder, branch, steps, block, body, start: body.length, assignedOutputs: new Set(), branchOutputs: new Set(), outputLocals: new Map() }
+    const namedOutputs = findNamedOutputs(statements)
+    const cv = namedOutputs?.filter(({ owner }) => owner === 'cv').length ?? 0
+    const counts = { inputs: 0, outputs: (namedOutputs?.length ?? 0) - cv, ...(cv > 0 && { cv }) }
+    return { counts, namedOutputs, inputs, builder, branch, steps, block, body, start: body.length, assignedOutputs: new Set(), branchOutputs: new Set(), outputLocals: new Map() }
   }
 
   /**
@@ -82,8 +88,8 @@ export function createChannelChecker(current: Place, { report, reportValue }: Re
     return () => {
       channels = outer
       own.body.splice(own.start, 0, ...silenceBranchOutputs(own))
-      const outputs = Array.from({ length: own.counts.outputs }, (_, channel) => readOutput(own, channel))
-      return { inputCount: own.counts.inputs, outputs, outputNames: own.outputNames }
+      const outputs = Array.from({ length: countOutputs(own.counts) }, (_, channel) => readOutput(own, channel))
+      return { inputCount: own.counts.inputs, outputs, outputNames: listNames(own) }
     }
   }
 
@@ -110,21 +116,28 @@ export function createChannelChecker(current: Place, { report, reportValue }: Re
     return Math.abs(channel)
   }
 
-  /** The channel that an assignment to `out` selects. Null if there was an error. */
+  /** The channel that an assignment to `out` or `cv` selects. Null if there was an error. */
   function checkOutput(target: Reference | NamedOutput): number | null {
-    const { outputNames } = channels
+    const { namedOutputs, counts } = channels
     if (target.kind === 'reference') {
-      if (!outputNames || !target.index) return checkChannel(target)
-      report('The outputs above have names, so this one cannot have a number. Use either names or numbers for all of them', target.span)
+      if (!namedOutputs || !target.index) return checkChannel(target)
+      if (counts.cv) report('Next to "cv", the outputs of "out" need names too, as in "out.level"', target.span)
+      else report('The outputs above have names, so this one cannot have a number. Use either names or numbers for all of them', target.span)
       return null
     }
-    if (!outputNames) {
+    if (!namedOutputs) {
       report('The outputs above have numbers, so this one cannot have a name. Use either names or numbers for all of them', target.span)
       return null
     }
-    const channel = outputNames.indexOf(target.name)
+    const { owner, name } = target
+    const channel = namedOutputs.findIndex((output) => output.name === name)
+    const other = namedOutputs[channel]!.owner
+    if (other !== owner) {
+      report(`"${name}" is an output of "${other}" already, so "${owner}" needs another name for this one`, target.span)
+      return null
+    }
     if (channel < maxChannels) return channel
-    report(`There can be at most ${maxChannels} outputs, and "${target.name}" is one more`, target.span)
+    report(`There can be at most ${maxChannels} outputs in all, and "${owner}.${name}" is one more`, target.span)
     return null
   }
 
@@ -149,15 +162,16 @@ export function createChannelChecker(current: Place, { report, reportValue }: Re
   function checkOutputAssignment({ target, operator, value }: Assignment): void {
     const { scope } = current
     if (scope.declaration) {
-      const example = scope.name === null ? '' : `, as in "${target.kind === 'namedOutput' ? `out.${target.name}` : 'out[0]'} = ${scope.name}(...);"`
-      report(`A function cannot use "out". Return the value instead, and assign it where ${describeScope(scope)} is called${example}`, target.span)
+      const example = scope.name === null ? '' : `, as in "${target.kind === 'namedOutput' ? `${target.owner}.${target.name}` : 'out[0]'} = ${scope.name}(...);"`
+      report(`A function cannot use "${target.kind === 'namedOutput' ? target.owner : 'out'}". Return the value instead, and assign it where ${describeScope(scope)} is called${example}`, target.span)
       checkExpression(value)
       return
     }
     const channel = checkOutput(target)
     const checkedValue = checkExpression(value)
     if (channel === null || !checkedValue || current.builder !== channels.builder) return
-    channels.counts.outputs = Math.max(channels.counts.outputs, channel + 1)
+    // Those with names are counted already.
+    if (!channels.namedOutputs) channels.counts.outputs = Math.max(channels.counts.outputs, channel + 1)
     if (current.builder.block.steps !== channels.steps) return assignFromSteps(channel, operator, checkedValue)
     assignOutput(channel, operator ? combine(operations[operator], keepOutput(channel), checkedValue) : checkedValue)
   }
@@ -207,7 +221,7 @@ export function createChannelChecker(current: Place, { report, reportValue }: Re
 
   /** Sets the outputs that were kept in locals, and those that nothing was assigned to. */
   function finishOutputs(): void {
-    for (let channel = 0; channel < counts.outputs; channel++) {
+    for (let channel = 0; channel < countOutputs(counts); channel++) {
       if (channels.outputLocals.has(channel) || !channels.assignedOutputs.has(channel)) {
         patchBody.push({ kind: 'setOutput', channel, value: readOutput(channels, channel) })
       }
@@ -218,11 +232,22 @@ export function createChannelChecker(current: Place, { report, reportValue }: Re
   return { counts, outputNames, checkInputRead, checkOutputAssignment, enterMachine, finishOutputs }
 }
 
-/** Each name once. Null if the first output has a number, or if there is none. */
-function listOutputNames(statements: readonly Statement[]): string[] | null {
+/** Finds the `namedOutputs`. The first output tells whether they have names, unless there are any of `cv`. */
+function findNamedOutputs(statements: readonly Statement[]): NamedOutput[] | null {
   const outputs = findOutputs(statements)
-  if (outputs[0]?.kind !== 'namedOutput') return null
-  return [...new Set(outputs.flatMap((output) => (output.kind === 'namedOutput' ? output.name : [])))]
+  const named = outputs.filter((output) => output.kind === 'namedOutput')
+  if (outputs[0]?.kind !== 'namedOutput' && !named.some(({ owner }) => owner === 'cv')) return null
+  const firsts = named.filter(({ name }, i) => named.findIndex((output) => output.name === name) === i)
+  return [...firsts.filter(({ owner }) => owner === 'out'), ...firsts.filter(({ owner }) => owner === 'cv')]
+}
+
+function listNames({ namedOutputs }: Channels): string[] | null {
+  return namedOutputs?.map(({ name }) => name) ?? null
+}
+
+/** Also those that cannot be heard. */
+function countOutputs({ outputs, cv = 0 }: ChannelCounts): number {
+  return outputs + cv
 }
 
 /** What an output that is kept in a local was assigned so far, or 0. */

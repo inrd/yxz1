@@ -173,9 +173,11 @@ export interface Assignment {
   span: Span
 }
 
-/** `out.name`, which only an assignment can have as its target. */
+/** `out.name` or `cv.name`, which only an assignment can have as its target. */
 export interface NamedOutput {
   kind: 'namedOutput'
+  /** What stands before the dot. Only the outputs of `out` can be heard. */
+  owner: 'out' | 'cv'
   /** What stands after the dot. */
   name: string
   span: Span

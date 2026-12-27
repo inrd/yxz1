@@ -232,6 +232,9 @@ describe('a machine', () => {
 
   test('is described with the names of its outputs', () => {
     expect(describeAt("const s = useMachine('S|eq');")).toEqual(['s()', 'Seq, a machine with no inputs and 2 outputs (note, gate). Steps.'])
+    const describeCode = (code: string) => find("const m = useMachine('M|');", standardLibs, new Map([['M', code]]))!.entry.description
+    expect(describeCode('cv.note = 1; out.mix = in[0]; cv.gate = 2;')).toBe('M, a machine with 1 input, 1 output (mix) and 2 cv outputs (note, gate).')
+    expect(describeCode('cv.note = 1;')).toBe('M, a machine with no inputs and 1 cv output (note).')
   })
 
   test('of the user counts before a standard one', () => {

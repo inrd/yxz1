@@ -169,7 +169,7 @@ function isEntryFor(place: Place, scope: Scope, { name, kind }: DocName): boolea
       if (name === 'return') return canReturn(scope)
       return name !== 'fn' || scope.body === null
     case 'channel':
-      return !isInFunction(scope) && (name === 'out' ? place === 'statement' : isValue(place))
+      return !isInFunction(scope) && (name === 'in' ? isValue(place) : place === 'statement')
     case 'creator':
       if (name === 'useMachine') return place === 'declared value' && scope.body === null
       if (name === 'useLib') return (place === 'declared value' || place === 'object value') && scope.body === null

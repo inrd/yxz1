@@ -36,7 +36,10 @@ export interface PatchExports {
  */
 export interface ChannelCounts {
   inputs: number
+  /** Those that can be heard. */
   outputs: number
+  /** How many further outputs `process` writes behind those, which are control signals and are never heard. Missing if there are none. */
+  cv?: number
 }
 
 /** A value that can be set from outside while the patch runs. Travels next to the module too. */

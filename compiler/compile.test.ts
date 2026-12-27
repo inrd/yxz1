@@ -952,6 +952,7 @@ describe('isSamePatch', () => {
     ['a number', source.replace('= 2', '= 3')],
     ['an output', source.replace('out[0]', 'out[1]')],
     ['an input', source.replace('in[0]', 'in[1]')],
+    ['whether an output is heard', source.replace('out[0]', 'cv.a')],
     ['the name of a param', source.replaceAll('gain', 'level')],
     ['the range of a param', source.replace('0, 1,', '0, 2,')],
     ['the default of a param', source.replace('0.5', '0.25')],

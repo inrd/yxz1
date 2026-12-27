@@ -187,7 +187,7 @@ describe('outputs with names', () => {
   const names = (count: number) => Array.from({ length: count }, (_, i) => `out.n${i} = ${i};`).join(' ')
   test('can be as many as there are channels', () => {
     expect(getPatch(names(32)).channels.outputs).toBe(32)
-    expect(check(names(33))).toEqual([expect.stringMatching(/\[out\.n32\] There can be at most 32 outputs, and "n32" is one more$/)])
+    expect(check(names(33))).toEqual([expect.stringMatching(/\[out\.n32\] There can be at most 32 outputs in all, and "out\.n32" is one more$/)])
   })
 
   const useNamesOrNumbers = 'Use either names or numbers for all of them'
@@ -201,6 +201,51 @@ describe('outputs with names', () => {
     ["const m = useMachine('Mixed'); out.a = m();", `error 1:11 [useMachine('Mixed')] The machine "Mixed" has an error in line 2: The outputs above have names, so this one cannot have a number. ${useNamesOrNumbers}`],
   ])('reports the right error for %j', (source, expected) => {
     expect(check(source, { ...seq, Mixed: 'out.a = 1;\nout[1] = 2;' })).toEqual([expected])
+  })
+})
+
+describe('outputs of cv', () => {
+  const both = { Both: 'cv.gate = in[0] > 0; out.left = in[0]; cv.note = 60; out.right = 2;' }
+
+  test('are in the same object as those of out', () => {
+    const expected = playAlone('out[0] = in[0] > 0; out[1] = in[0]; out[2] = 60; out[3] = 2;')
+    expect(play("const m = useMachine('Both'); const { gate, left, note, right } = m(in[0]); out[0] = gate; out[1] = left; out[2] = note; out[3] = right;", both)).toEqual(expected)
+  })
+
+  test('are channels behind those that are heard, and play nothing', () => {
+    const patch = getPatch(both.Both)
+    expect([patch.channels, patch.outputNames]).toEqual([{ inputs: 1, outputs: 2, cv: 2 }, ['left', 'right', 'gate', 'note']])
+    expect(startPatch(patch).play()).toEqual(playAlone('out[0] = in[0]; out[1] = 2;'))
+    expect(getPatch('cv.a = 1; out.b = 2;').channels).toEqual({ inputs: 0, outputs: 1, cv: 1 })
+    expect(startPatch(getPatch('cv.a = 100;')).play()).toEqual([])
+    expect(getPatch('out.a = 1;').channels.cv).toBeUndefined()
+  })
+
+  test.each([
+    'cv.a += in[1]; cv.a -= in[0]; out.b = 1; cv.a++;',
+    'if (in[0] > 0) cv.a = 1; else out.b = in[1];',
+    'let sum = 0; cv.a = 1; oversample (4) { sum += in[0]; out.b = sum; cv.a += in[1]; }',
+    'for (let i = 0; i < 2; i++) { cv.a += in[i]; if (in[i] > 0) out.b = i; }',
+  ])('work like those of out, also in a machine in a machine: %s', (code) => {
+    const outer = "const inner = useMachine('Inner'); const { a, b } = inner([in[0], in[1]]); cv.a = a; out.b = b;"
+    expect(play("const m = useMachine('Outer'); const y = m([in[0], in[1]]); out[0] = y.a; out[1] = y.b;", { Inner: code, Outer: outer })).toEqual(
+      playAlone(code.replaceAll('cv.a', 'out[0]').replaceAll('out.b', 'out[1]')),
+    )
+  })
+
+  const needsNames = 'Next to "cv", the outputs of "out" need names too, as in "out.level"'
+  test.each([
+    ['out[0] = 1; cv.a = 2; out[1] = 3;', [`error 1:1 [out[0]] ${needsNames}`, `error 1:23 [out[1]] ${needsNames}`]],
+    ['out.a = 1; cv.a = 2;', ['error 1:12 [cv.a] "a" is an output of "out" already, so "cv" needs another name for this one']],
+    ['if (in[0] > 0) cv.a = 1; else out.a = 2;', ['error 1:31 [out.a] "a" is an output of "cv" already, so "out" needs another name for this one']],
+    ['cv = 1;', ['error 1:1 [cv] An output of "cv" needs a name, as in "cv.gate"']],
+    ['cv[0] = 1;', ['error 1:1 [cv[0]] An output of "cv" needs a name, as in "cv.gate"']],
+    ['cv.a = 1; cv.b = cv.a;', ['error 1:18 [cv] Outputs cannot be read']],
+    ['fn f(x) { cv.a = x; return x; } cv.b = f(1);', ['error 1:11 [cv.a] A function cannot use "cv". Return the value instead, and assign it where "f" is called, as in "cv.a = f(...);"']],
+    ['const cv = 1; out[0] = cv;', [expect.stringMatching(/^error 1:7 \[cv\] "cv" is part of the language/), 'error 1:24 [cv] Outputs cannot be read']],
+    [Array.from({ length: 33 }, (_, i) => `${i % 2 ? 'cv' : 'out'}.n${i} = 1;`).join(' '), [expect.stringContaining('[cv.n31] There can be at most 32 outputs in all, and "cv.n31" is one more')]],
+  ])('report the right errors for %j', (source, expected) => {
+    expect(check(source)).toEqual(expected)
   })
 })
 

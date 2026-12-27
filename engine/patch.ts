@@ -20,7 +20,7 @@ export interface PatchModule {
 export interface Patch {
   /**
    * Missing input channels are silent and extra ones are ignored. Returns one
-   * buffer per output channel, which the next call overwrites.
+   * buffer per output channel that can be heard, which the next call overwrites.
    */
   process(input: readonly Float32Array[]): readonly Float64Array[]
   setParam(id: number, value: number): void
@@ -88,7 +88,7 @@ export class WasmPatch implements Patch {
     // Growing detaches existing views, so this comes after init.
     const { memory } = this.exports
     const channelBytes = blockSize * Float64Array.BYTES_PER_ELEMENT
-    const bytes = (channels.inputs + channels.outputs) * channelBytes
+    const bytes = (channels.inputs + channels.outputs + (channels.cv ?? 0)) * channelBytes
     this.inPtr = memory.grow(Math.ceil(bytes / pageSize)) * pageSize
     this.outPtr = this.inPtr + channels.inputs * channelBytes
     const createViews = (ptr: number, count: number) =>

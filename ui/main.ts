@@ -135,13 +135,19 @@ function findAudioProblem(): string | null {
   return 'No audio: this page is not cross-origin isolated. Its server has to send the COOP and COEP headers.'
 }
 
+let lastOutputStatus: OutputStatus = { state: 'clear' }
+/** Whether what plays has no outputs that can be heard, only those of `cv`. */
+let hasOnlyCv = false
+
 function showOutputStatus(status: OutputStatus): void {
+  lastOutputStatus = status
   const isMuted = status.state === 'muted'
   unmuteButton.hidden = !isMuted
   dspButton.classList.toggle('muted', isMuted)
+  outputStatus.classList.toggle('error', status.state !== 'clear')
   switch (status.state) {
     case 'clear':
-      outputStatus.textContent = ''
+      outputStatus.textContent = hasOnlyCv ? 'Silent: this patch only has outputs of "cv", which are not heard' : ''
       break
     case 'clipping':
       outputStatus.textContent = 'Clipping: the output is above full scale'
@@ -403,6 +409,8 @@ async function main(): Promise<void> {
   }
 
   function showParams(): void {
+    hasOnlyCv = player.hasOnlyCv
+    showOutputStatus(lastOutputStatus)
     const { id, params, instances, paramValues } = player
     resetParamsButton.disabled = !params.some(hasValue)
     const emptyNote = player.name === undefined ? 'No patch is playing' : 'This patch has no params'

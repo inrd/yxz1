@@ -71,7 +71,7 @@ import type {
 
 interface CheckedPatch {
   ir: IrPatch
-  /** In the order of the channels. Null if the outputs have numbers instead, or if there are none. */
+  /** In the order of the channels, so those of `cv` come last. Null if the outputs have numbers instead, or if there are none. */
   outputNames: readonly string[] | null
   /** In the order of the source, with those of a machine where it is called. */
   params: ParamInfo[]
@@ -291,6 +291,10 @@ function createChecker(program: Program, diagnostics: Diagnostic[], { findLib = 
       case 'out':
         checkOutputAssignment(assignment)
         break
+      case 'cv':
+        report('An output of "cv" needs a name, as in "cv.gate"', target.span)
+        checkExpression(value)
+        break
       default: {
         const variable = checkAssignedVariable(target, operator)
         if (!variable) {
@@ -414,7 +418,7 @@ function createChecker(program: Program, diagnostics: Diagnostic[], { findLib = 
       report(`"${reference.name}" has to be called, as in "${example}"`, reference.span)
       return null
     }
-    if (reference.name === 'out') {
+    if (reference.name === 'out' || reference.name === 'cv') {
       report('Outputs cannot be read', reference.span)
       return null
     }

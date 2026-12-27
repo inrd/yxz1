@@ -1951,16 +1951,16 @@ The value is limited to what the knob could have: to the range of the param, and
 
 ### Outputs with names
 
-The outputs of a machine can have names instead of numbers, which tell what each is for. This one is called `Riff`. It makes no sound itself, but gives a note number and a gate, which is 1 while the note is held and 0 otherwise:
+The outputs of a machine can have names instead of numbers, which tell what each is for. A name after `out` is for sound. One after [`cv`](reference.md#cv) is for anything else, such as a control signal, and is never heard. This machine is called `Riff`. It gives a note number and a gate, which is 1 while the note is held and 0 otherwise:
 
 ```c machine Riff
 const NOTES = [45, 45, 57, 48];
 
-out.note = NOTES[floor(beats * 2)];
-out.gate = fract(beats * 2) < 0.5;
+cv.note = NOTES[floor(beats * 2)];
+cv.gate = fract(beats * 2) < 0.5;
 ```
 
-Its call gives an [object](#objects), with a member for each name:
+Its call gives an [object](#objects), with a member for each name, whether it comes from `out` or `cv`:
 
 ```c
 const riff = useMachine('Riff');
@@ -1970,7 +1970,7 @@ const { note, gate } = riff();
 out[0] = bass({ pitch: note }) * smooth(gate, msToSamples(5));
 ```
 
-It is an object also if there is only one name, so a machine can get another output later without a change to the patches that use it. The outputs of a machine have either names or numbers, not both. Names are the better choice for what is not the sound itself.
+It is an object also if there is only one name, so a machine can get another output later without a change to the patches that use it. The outputs of a machine have either names or numbers, not both. Next to `cv`, those of `out` therefore need names too.
 
 ### Several instances
 
