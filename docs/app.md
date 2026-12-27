@@ -536,7 +536,7 @@ What helps is a patch with less to compute for each sample. Functions such as [`
 
 <!-- search: autocomplete, completion, popup, Ctrl+Space, Tab, Enter -->
 
-While you type a name, a list below it suggests those that start the same and can stand there: names of the language, what the patch declares above, and what a [lib](language.md#libs) exports. It opens from the second letter on, and right after the dot of a lib, a [zbuf](language.md#zbufs), a [delay](language.md#delays), a [timer](language.md#timers), a [table](language.md#tables), a [matrix](language.md#matrices), a [curve](language.md#drawn-curves), an [object](language.md#objects), an item of a [list of zbufs or delays](language.md#lists-of-zbufs-and-delays), or an argument that can be [one of these](language.md#memory-as-an-argument). It also opens right away in the quotes of [`useLib`](reference.md#uselib) and [`useMachine`](reference.md#usemachine), with the names of the libs or machines. Ctrl+Space opens it anywhere.
+While you type a name, a list below it suggests those that start the same and can stand there: names of the language, what the patch declares above, and what a [lib](language.md#libs) exports. It opens from the second letter on, and right after the dot of a lib, a [zbuf](language.md#zbufs), a [delay](language.md#delays), a [timer](language.md#timers), a [table](language.md#tables), a [matrix](language.md#matrices), a [curve](language.md#drawn-curves), an [object](language.md#objects), a bin of [`spectral`](reference.md#spectral), an item of a [list of zbufs or delays](language.md#lists-of-zbufs-and-delays), or an argument that can be [one of these](language.md#memory-as-an-argument). It also opens right away in the quotes of [`useLib`](reference.md#uselib) and [`useMachine`](reference.md#usemachine), with the names of the libs or machines. Ctrl+Space opens it anywhere.
 
 - Tab takes the first name. While there is no list, it moves on to the next control as usual, or [indents the line](#editor-settings).
 - The up and down arrow keys select a name, which also shows how it is written, and then Enter takes it. Without a selection, Enter starts a new line.
@@ -576,7 +576,7 @@ They count for all patches, machines and libs, and the browser remembers them wh
 
 <!-- search: help, docs, index, F1, Shift+F1, shortcut, hover, tooltip -->
 
-Point at a name of the language in the code, or tap it, to see how it is written and what it is. This also works for what a [lib](language.md#libs) exports. For libs of your own, it shows the comment right above the function or constant.
+Point at a name of the language in the code, or tap it, to see how it is written and what it is. This also works for the members of a bin of [`spectral`](reference.md#spectral), and for what a [lib](language.md#libs) exports. For libs of your own, it shows the comment right above the function or constant.
 
 For a [machine](language.md#machines), point at its name in quotes, or at its variable where that is used. This shows how to call it, how many inputs and outputs it has, and the first sentence of the comment at the top of its code. A param in the braces of the call shows its range or choices, and the comment right above it in the machine.
 

@@ -1,6 +1,7 @@
 import { findArgumentNames, getDeclarations } from '../compiler/checker/declarations'
 import { writers } from '../compiler/checker/messages'
-import type { Argument, Branch, Expression, FunctionNode, IfStatement, Loop, MemberDeclaration, OversampleStatement, Program, Statement } from '../compiler/syntax'
+import type { Argument, Branch, Call, Expression, FunctionNode, IfStatement, Loop, MemberDeclaration, OversampleStatement, Program, Statement } from '../compiler/syntax'
+import { binMembers, otherBinMembers, type BinMember } from './bin-members'
 
 /** A zbuf, a delay, a timer or a table. */
 export type StoreKind = keyof typeof writers
@@ -11,7 +12,8 @@ export type StoreListKind = 'zbufs' | 'delays'
 /** What is set on the page and only read here, but has methods: a table of sliders, a matrix or a curve. */
 export type ParamStoreKind = 'param table' | 'matrix' | 'curve'
 
-export type VisibleKind = 'let' | 'const' | 'param' | ParamStoreKind | StoreKind | StoreListKind | 'machine' | 'function' | 'argument' | 'counter'
+/** A `bin` is an argument of a function that `spectral` calls. */
+export type VisibleKind = 'let' | 'const' | 'param' | ParamStoreKind | StoreKind | StoreListKind | 'machine' | 'function' | 'argument' | 'bin' | 'counter'
 
 /** A name that the patch declares, or that something in it has as a member. */
 export interface VisibleName {
@@ -23,6 +25,8 @@ export interface VisibleName {
   scope: Scope | null
   /** The lib that exports it. Null for anything else. */
   lib: string | null
+  /** Only there for a member of a bin, also under its name as a variable. */
+  binMember?: BinMember
 }
 
 /** Finds what a lib exports by the name of the lib. Empty if there is none. */
@@ -38,6 +42,8 @@ export interface Scope {
   previous: Statement | null
   /** The same in all scopes of a patch. */
   findExports: FindExports
+  /** What the calls of `spectral` are given for the bins. Also the same in all scopes. */
+  binFunctions: readonly Expression[]
 }
 
 const createdKinds = new Map<string, VisibleKind>([
@@ -57,9 +63,20 @@ const createdKinds = new Map<string, VisibleKind>([
 
 const itemKinds: Record<StoreListKind, StoreKind> = { zbufs: 'zbuf', delays: 'delay' }
 
-/** Finds the innermost scope around an offset, with what is declared before it. The program has to end there. */
-export function findScope({ statements }: Program, offset: number, findExports: FindExports = () => []): Scope {
-  return enter(statements, { parent: null, body: null, names: new Map(), previous: null, findExports }, offset)
+/**
+ * Finds the innermost scope around an offset, with what is declared before it. The program has to end there.
+ * `following` is what comes after it, which only matters for how the functions are used.
+ */
+export function findScope({ statements }: Program, offset: number, findExports: FindExports = () => [], following: Program = { statements: [] }): Scope {
+  const binFunctions = [...statements, ...following.statements].flatMap(listBinFunctions)
+  return enter(statements, { parent: null, body: null, names: new Map(), previous: null, findExports, binFunctions }, offset)
+}
+
+/** What the calls of `spectral` in a part of the syntax tree are given for the bins. */
+function listBinFunctions(node: object): Expression[] {
+  const inner = Object.values(node).flatMap((child) => (typeof child === 'object' && child !== null ? listBinFunctions(child) : []))
+  const change = isCall(node) && node.name === 'spectral' ? node.args[1] : undefined
+  return change ? [change, ...inner] : inner
 }
 
 /** Whether the point can go on with `else`. That may belong to an `if` that ends the statement before it, such as a loop without braces. */
@@ -143,8 +160,14 @@ export function findItem({ kind, value }: VisibleName): { kind: StoreKind; value
 /** The members that a path like `object.member` has. Empty if it is no object, or if that cannot be told. */
 export function listMembers(scope: Scope, path: readonly string[]): VisibleName[] {
   const owner = findByPath(scope, path)
-  const members = owner?.value && findMembers(owner.value, owner.scope)
+  const members = owner && findMembersOf(owner)
   return members ? Array.from(members.values()) : []
+}
+
+/** The members of what a method gives, as in `bin.read(index)`. Empty if that is no object, or if it cannot be told. */
+export function listResultMembers(scope: Scope, path: readonly string[], method: string): VisibleName[] {
+  const isOtherBin = method === 'read' && findByPath(scope, path)?.kind === 'bin'
+  return isOtherBin ? Array.from(createBinMembers(otherBinMembers).values()) : []
 }
 
 /** The name of the machine that a path like `name` or `object.member` stands for. Null if it is anything else. */
@@ -155,13 +178,27 @@ export function findMachineName(scope: Scope, path: readonly string[]): string |
 
 function findByPath(scope: Scope, [first, ...path]: readonly string[]): VisibleName | undefined {
   let found = listVisibleNames(scope).find(({ name }) => name === first)
-  for (const name of path) found = found?.value ? findMembers(found.value, found.scope)?.get(name) : undefined
+  for (const name of path) found = found && findMembersOf(found)?.get(name)
   return found
 }
 
+function findMembersOf({ kind, value, scope }: VisibleName): ReadonlyMap<string, VisibleName> | null {
+  if (kind === 'bin') return createBinMembers(binMembers)
+  return value && findMembers(value, scope)
+}
+
+function createBinMembers(members: ReadonlyMap<string, BinMember>): Map<string, VisibleName> {
+  return new Map(Array.from(members, ([name, binMember]) => [name, { name, kind: 'const', value: null, scope: null, lib: null, binMember }]))
+}
+
+/** Whether an expression is a bin that the function of `spectral` gets, by the name of the argument. */
+function isBin(value: Expression | FunctionNode, scope: Scope): boolean {
+  return value.kind === 'reference' && !value.index && listVisibleNames(scope).some(({ name, kind }) => name === value.name && kind === 'bin')
+}
+
 /**
- * Only for what is an object as it is written, for calls of functions that return one like that, and
- * for libs, also under another name. The scope is where the value is computed.
+ * Only for what is an object as it is written, for calls of functions that return one like that, for
+ * libs, also under another name, and for bins and what their `read` gives. The scope is where the value is computed.
  */
 export function findMembers(value: Expression | FunctionNode, scope: Scope | null): ReadonlyMap<string, VisibleName> | null {
   if (value.kind === 'object') {
@@ -170,6 +207,8 @@ export function findMembers(value: Expression | FunctionNode, scope: Scope | nul
   if (!scope) return null
   const lib = findUsed('useLib', value, scope)
   if (lib !== null) return new Map(scope.findExports(lib).map((name) => [name.name, name]))
+  if (isBin(value, scope)) return createBinMembers(binMembers)
+  if (value.kind === 'methodCall' && value.method === 'read' && isBin(value.receiver, scope)) return createBinMembers(otherBinMembers)
   if (value.kind !== 'call') return null
   const callee = listVisibleNames(scope).find(({ name }) => name === value.name)?.value
   if (callee?.kind !== 'function' && callee?.kind !== 'functionExpression') return null
@@ -205,7 +244,7 @@ function describeArgument(argument: Argument): string {
 }
 
 function createScope(parent: Scope, body: Scope['body']): Scope {
-  return { parent, body, names: new Map(), previous: null, findExports: parent.findExports }
+  return { parent, body, names: new Map(), previous: null, findExports: parent.findExports, binFunctions: parent.binFunctions }
 }
 
 function enter(statements: readonly Statement[], scope: Scope, offset: number): Scope {
@@ -235,8 +274,10 @@ function enterNode(node: object, scope: Scope, offset: number): Scope {
 function enterFunction(node: FunctionNode, outer: Scope, offset: number): Scope {
   if (node.span.start > offset || node.span.end <= offset) return outer
   const scope = createScope(outer, 'function')
+  const getsBins = outer.binFunctions.some((change) => change === node || (change.kind === 'reference' && !change.index && change.name === node.name))
   for (const { name, nameSpan } of findArgumentNames(node)) {
-    if (!isDefaultOf(node.args, name, offset)) add(scope, name, 'argument', null)
+    const isOption = !node.args.some((argument) => argument.kind === 'name' && argument.name === name)
+    if (!isDefaultOf(node.args, name, offset)) add(scope, name, getsBins && !isOption ? 'bin' : 'argument', null)
     if (nameSpan.end > offset) break
   }
   return enter(node.body.statements, scope, offset)
@@ -301,6 +342,10 @@ function add(scope: Scope, name: string, kind: VisibleKind, value: VisibleName['
 
 function isFunction(node: object): node is FunctionNode {
   return 'kind' in node && (node.kind === 'function' || node.kind === 'functionExpression')
+}
+
+function isCall(node: object): node is Call {
+  return 'kind' in node && node.kind === 'call'
 }
 
 function isIf(node: object): node is IfStatement {

@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { join } from 'node:path'
 import { renderMarkdown } from '../scripts/markdown'
-import type { Libs, Machines } from '../compiler/compile'
+import { compile, type Libs, type Machines } from '../compiler/compile'
 import { standardLibs } from '../libs'
 import { standardSources } from './code-sources'
 import { createDocIndex } from './doc-index'
@@ -399,6 +399,65 @@ test.each([
   ['const l = [{ a: 1 }]; out[0] = l[0].|', []],
 ])('suggests after the dot in %j %j', (marked, names) => {
   expect(listNames(marked)).toEqual(names)
+})
+
+const ofBin = ['index', 'frequency', 'level', 're', 'im', 'read']
+const ofOtherBin = ['level', 're', 'im']
+const ofArgument = ['read', 'length', 'mix']
+
+test.each([
+  // The function stands in the call.
+  ['out[0] = spectral(in[0], fn(bin) => bin.|', ofBin],
+  ['out[0] = spectral(in[0], fn(b) => b.|', ofBin],
+  ['out[0] = spectral(in[0], fn(bin) => bin.le| > 1 ? 1 : 0, { size: 2048 });', ofBin],
+  ['out[0] = spectral(in[0], fn(bin) => bin.|);\nout[1] = 0;', ofBin],
+  ['out[0] = spectral(in[0], fn(bin) => ({ re: bin.|', ofBin],
+  ['out[0] = spectral(in[0], fn(bin) { const a = bin.|\n return a; });', ofBin],
+  ['out[0] = spectral(in[0], fn(bin) { if (bin.|', ofBin],
+  ['out[0] = 1 + min(1, spectral(in[0], fn(bin) => tanh(bin.|', ofBin],
+  ['out[0] = spectral(in[0], fn(bin) { const f = fn(x) => bin.|', ofBin],
+  ['fn f(x) => spectral(x, fn(bin) => bin.|', ofBin],
+  ['out[0] = spectral([in[0], in[1]], fn(carrier, voice) => carrier.|', ofBin],
+  ['out[0] = spectral([in[0], in[1]], fn(carrier, voice) => voice.|', ofBin],
+  ['out[0] = spectral([in[0], in[1]], fn(carrier, voice) => carrier.level * voice.|', ofBin],
+  // It has a name, and is used before or after the cursor.
+  ['fn freeze(bin) => bin.|\nout[0] = spectral(in[0], freeze);', ofBin],
+  ['fn freeze(bin) { return bin.| }\nout[0] = spectral(in[0], freeze, { size: 4096 });', ofBin],
+  ['fn freeze(bin) { const a = tanh(bin.|\n return { re: a, im: 0 }; }\nout[0] = spectral(in[0], freeze);', ofBin],
+  ['const freeze = fn(bin) => bin.|;\nout[0] = spectral(in[0], freeze);', ofBin],
+  ['fn mix(a, b) => b.|;\nfn both(x, y) => spectral([x, y], mix);', ofBin],
+  ['out[0] = spectral(in[0], freeze); fn freeze(bin) => bin.|', ofBin],
+  // Another bin.
+  ['out[0] = spectral(in[0], fn(bin) => bin.read(bin.|', ofBin],
+  ['out[0] = spectral(in[0], fn(bin) => bin.read(max(bin.index - 1, 0)).|', ofOtherBin],
+  ['out[0] = spectral(in[0], fn(bin) { const other = bin.read(1); return other.|', ofOtherBin],
+  ['out[0] = spectral(in[0], fn(bin) { const other = bin; return other.|', ofBin],
+  ['out[0] = spectral(in[0], fn(bin) { const { level, | } = bin.read(1);', ['re', 'im']],
+  // A member is a number, and nothing changes a bin.
+  ['out[0] = spectral(in[0], fn(bin) => bin.level.|', []],
+  ['out[0] = spectral(in[0], fn(bin) { bin.|', []],
+  // Any other argument.
+  ['fn freeze(bin) => bin.|\nout[0] = spectral(in[0], other);', ofArgument],
+  ['fn f(x) => x.|\nout[0] = spectral(f(in[0]), fn(bin) => 1);', ofArgument],
+  ['out[0] = spectral(in[0], fn(bin, { x }) => x.|', ofArgument],
+  ['out[0] = spectral(in[0], fn(bin) { const f = fn(bin) => bin.|', ofArgument],
+  ['fn f(x) => x.read(1).|', []],
+])('suggests of a bin in %j %j', (marked, names) => {
+  expect(listNames(marked)).toEqual(names)
+})
+
+test.each([
+  ['bin', ofBin],
+  ['bin.read(1)', ofOtherBin],
+])('a bin has the members that the compiler gives "%s"', (owner, names) => {
+  const [diagnostic] = compile(`out[0] = spectral(in[0], fn(bin) => ${owner}.unknown);`).diagnostics
+  const [, listed] = diagnostic!.message.split(' It has ')
+  expect(Array.from(listed!.matchAll(/"(\w+)"/g), ([, name]) => name!).sort()).toEqual([...names].sort())
+})
+
+test('describes the members of a bin, with the entry of "spectral"', () => {
+  const entry = entries.find(({ name }) => name === 'spectral')!
+  expect(find('out[0] = spectral(in[0], fn(bin) => bin.|')!.items).toContainEqual({ name: 're', detail: 'The real part of the bin', entry })
 })
 
 test('a method leads to the entry of what it belongs to', () => {

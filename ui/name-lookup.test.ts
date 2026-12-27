@@ -111,6 +111,16 @@ test.each([
   expect(find(marked)).toBeNull()
 })
 
+test('describes the members of a bin', () => {
+  const read = { id: 'doc-reference-spectral', name: 'read', usages: ['read(index)'], description: 'Another bin of the same frame' }
+  expect(find('out[0] = spectral(in[0], fn(bin) => bin.re|ad(1).level);')?.entry).toEqual(read)
+  expect(find('fn shift(bin) => bin.re|ad(1); out[0] = spectral(in[0], shift);')?.entry).toEqual(read)
+  for (const value of ['bin.le|vel', 'bin.read(1).le|vel']) {
+    expect(find(`out[0] = spectral(in[0], fn(bin) => ${value});`)?.entry).toMatchObject({ usages: ['level'], description: 'How loud the bin is' })
+  }
+  expect(find('fn f(bin) => bin.le|vel;')).toBeNull()
+})
+
 test('names of the language stay what they are', () => {
   expect(findId(`${filters} out[0] = m|in(1, 2);`)).toBe('doc-reference-min')
   expect(findId(`${filters} const z = createZbuf(); out[0] = z.re|ad();`)).toBe('doc-reference-createzbuf')

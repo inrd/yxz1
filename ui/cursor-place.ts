@@ -217,11 +217,20 @@ export function splitMemberDeclaration(before: readonly Token[], after: readonly
 
 /** Where a name with an index starts that ends the tokens, as in "name[...]". Null if they end with anything else. */
 export function findItemStart(tokens: readonly Token[]): number | null {
+  const opening = findOpening(tokens)
+  if (opening === null || tokens[opening]!.text !== '[') return null
+  return tokens[opening - 1]?.kind === 'name' && tokens[opening - 2]?.text !== '.' ? opening - 1 : null
+}
+
+/** The position of the bracket or the parenthesis that the last token closes. Null if it closes none. */
+export function findOpening(tokens: readonly Token[]): number | null {
+  const closing = tokens.at(-1)?.text
+  const opening = closing === ']' ? '[' : closing === ')' ? '(' : null
   let depth = 0
-  for (let i = tokens.length - 1; i > 0; i--) {
-    if (tokens[i]!.text === ']') depth++
-    if (tokens[i]!.text === '[') depth--
-    if (depth === 0) return tokens[i]!.text === '[' && tokens[i - 1]!.kind === 'name' && tokens[i - 2]?.text !== '.' ? i - 1 : null
+  for (let i = tokens.length - 1; opening && i >= 0; i--) {
+    if (tokens[i]!.text === closing) depth++
+    if (tokens[i]!.text === opening) depth--
+    if (depth === 0) return i
   }
   return null
 }

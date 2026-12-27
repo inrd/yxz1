@@ -1,16 +1,30 @@
 import type { Libs } from '../compiler/compile'
 import type { Token } from '../compiler/lexer'
 import { parse } from '../compiler/parser'
-import { completeTokens, splitMemberDeclaration } from './cursor-place'
+import { completeTokens, findOpening, splitMemberDeclaration } from './cursor-place'
 import { readExports } from './lib-exports'
-import { findMachineName, findMembers, findScope, type Scope, type VisibleName } from './visible-names'
+import { findMachineName, findMembers, findScope, listMembers, listResultMembers, type Scope, type VisibleName } from './visible-names'
 
-/** Finds the scope at an offset from the tokens before it, whatever is still open there. The libs are those that the code can use. */
-export function findScopeAt(tokens: readonly Token[], offset: number, libs: Libs): Scope {
-  return findScope(parse(completeTokens(tokens, offset), []), offset, (lib) => {
+/**
+ * Finds the scope at an offset from the tokens before it, whatever is still open there. Those after it, up to the
+ * end of the code, only tell which functions `spectral` gets. The libs are those that the code can use.
+ */
+export function findScopeAt(before: readonly Token[], after: readonly Token[], offset: number, libs: Libs): Scope {
+  const findExports = (lib: string) => {
     const code = libs.get(lib)
     return code === undefined ? [] : readExports(lib, code)
-  })
+  }
+  return findScope(parse(completeTokens(before, offset), []), offset, findExports, parse(after, []))
+}
+
+/** The members of what is before the dot that ends the tokens, if it is a path or the call of a method, as in "bin.read(1).". */
+export function listMembersAfterDot(tokens: readonly Token[], scope: Scope): VisibleName[] {
+  const found = findPath(tokens)
+  if (found) return listMembers(scope, found.path)
+  const opening = findOpening(tokens.slice(0, -1))
+  const method = opening === null ? undefined : tokens[opening - 1]
+  const owner = method?.kind === 'name' ? findPath(tokens.slice(0, opening! - 1)) : null
+  return owner ? listResultMembers(scope, owner.path, method!.text) : []
 }
 
 /**

@@ -8,7 +8,7 @@ import type { FunctionNode } from '../compiler/syntax'
 import { standardLibs } from '../libs'
 import { standardSources, type CodeSources } from './code-sources'
 import { findCallBraces, findItemStart, findPlace, findQuotes, findTypedName, isExported, listObjectNames, type Place } from './cursor-place'
-import { findCalledMachine, findDeclarableMembers, findPath, findScopeAt } from './cursor-scope'
+import { findCalledMachine, findDeclarableMembers, findPath, findScopeAt, listMembersAfterDot } from './cursor-scope'
 import type { DocName } from './doc-index'
 import { findExportEntry, listValidEntries } from './lib-exports'
 import { isStandardMachine, readMachine } from './machine-info'
@@ -22,7 +22,6 @@ import {
   isStore,
   isStoreList,
   listArguments,
-  listMembers,
   listVisibleNames,
   type ParamStoreKind,
   type Scope,
@@ -76,15 +75,15 @@ export function findSuggestions(code: string, offset: number, entries: readonly 
   const place = findPlace(tokens)
   const suggestions = { start, end: offset, typed, suffix: '', isShort: place === 'after dot' || place === 'declared member' }
   if (place === 'nothing') return { ...suggestions, items: [] }
-  // What comes after cannot be used here anyway.
-  const scope = findScopeAt(tokens, start, libs)
-  const listFollowing = () => tokenize(code, []).filter(({ span }) => span.start >= offset)
-  const params = place === 'member' ? suggestMachineParams(tokens, listFollowing, scope, sources) : null
+  // The end can lie before the cursor, if only spaces are between.
+  const following = tokenize(code, []).filter(({ kind, span }) => kind === 'end' || span.start >= offset)
+  const scope = findScopeAt(tokens, following, start, libs)
+  const params = place === 'member' ? suggestMachineParams(tokens, following, scope, sources) : null
   if (params) return { ...suggestions, isShort: true, items: params }
   const validEntries = listValidEntries(entries, libs)
   if (place === 'after dot') return { ...suggestions, items: suggestAfterDot(tokens, scope, validEntries) }
   if (place === 'declared member') {
-    return { ...suggestions, items: suggestDeclaredMembers(tokens, listFollowing(), scope, validEntries) }
+    return { ...suggestions, items: suggestDeclaredMembers(tokens, following, scope, validEntries) }
   }
   return { ...suggestions, items: suggestNames(place, scope, validEntries, isLib, isExported(tokens)) }
 }
@@ -112,11 +111,11 @@ function suggestSources(creator: string | undefined, { libs, machines }: CodeSou
 }
 
 /** The params that the call of a machine does not set yet, in its braces. Null anywhere else. */
-function suggestMachineParams(tokens: readonly Token[], listFollowing: () => Token[], scope: Scope, sources: CodeSources): Suggestion[] | null {
+function suggestMachineParams(tokens: readonly Token[], following: readonly Token[], scope: Scope, sources: CodeSources): Suggestion[] | null {
   const braces = findCallBraces(tokens)
   const machine = braces && findCalledMachine(tokens, braces.callee, scope)
   if (!braces || machine === null) return null
-  const names = listObjectNames([...tokens, ...listFollowing()], braces.opening)
+  const names = listObjectNames([...tokens, ...following], braces.opening)
   const params = readMachine(machine, sources)?.params ?? []
   return params.filter(({ name }) => !names.includes(name)).map(({ name, values }) => ({ name, detail: values, entry: null }))
 }
@@ -217,7 +216,7 @@ function suggestAfterDot(tokens: readonly Token[], scope: Scope, entries: readon
     return item ? suggestForStore(item.kind, item.value, tokens.slice(0, itemStart), entries) : []
   }
   const found = findPath(tokens)
-  if (!found) return []
+  if (!found) return listMembersAfterDot(tokens, scope).map((member) => suggestMember(member, entries))
   const { path, position } = found
   const owner = path.length === 1 ? find(path[0]) : undefined
   if (owner?.kind === 'argument') return suggestForArgument(tokens.slice(0, position))
@@ -225,7 +224,9 @@ function suggestAfterDot(tokens: readonly Token[], scope: Scope, entries: readon
   if (owner && isStatement && !canChange(scope, owner)) return []
   if (owner && (isStore(owner.kind) || isParamStore(owner.kind))) return suggestForStore(owner.kind, owner.value, tokens.slice(0, position), entries)
   if (owner && isStoreList(owner.kind)) return [{ name: 'length', detail: owner.kind, entry: findCreator(owner.value, entries) }]
-  return listMembers(scope, path).map((member) => suggestMember(member, entries))
+  // Nothing changes a bin.
+  if (owner?.kind === 'bin' && isStatement) return []
+  return listMembersAfterDot(tokens, scope).map((member) => suggestMember(member, entries))
 }
 
 /** What the braces of a declaration can name, apart from what they do already. `following` is what comes after the cursor. */
@@ -235,6 +236,7 @@ function suggestDeclaredMembers(tokens: readonly Token[], following: readonly To
 }
 
 function suggestMember(member: VisibleName, entries: readonly DocName[]): Suggestion {
+  if (member.binMember) return { name: member.name, detail: member.binMember.description, entry: entries.find(({ name }) => name === 'spectral') ?? null }
   // Nothing says what the member of an object is, unless it is a function.
   const detail = member.lib === null && member.kind !== 'function' ? '' : describe(member)
   return { name: member.name, detail, entry: findExportEntry(member, entries) }
