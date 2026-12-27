@@ -1080,6 +1080,34 @@ out[0] = (waves[0] + waves[1] + waves[2] + waves[3]) * 0.2;
 - `matrix` is a [matrix](#createparammatrix). The list has a list for each row, with the amount for each column, so `makeList(amounts)[0][1]` is the one in the first row and the second column. The rows and columns are counted from 0, also if they have names. As with a table, all amounts are read on every sample.
 - Unlike what the [creators](#creators) make, a list is a value. So the call can stand anywhere, such as after `return` or as an argument.
 
+## Spectrum
+
+### `spectral`
+
+<!-- search: FFT, fourier, frequency domain, spectrum, STFT, transform, bin, bins, window, overlap, gate, denoise, noise reduction, vocoder, brickwall, latency, size -->
+
+`spectral(x, change, { size })`
+
+Changes each frequency of a signal by itself. It takes the signal apart, lets a function change each part, and puts them together again.
+
+```c
+// A spectral gate: only the frequencies above a level get through.
+const threshold = createParam(0, 0.05, 0.005);
+out[0] = spectral(in[0], fn(bin) => bin.level > threshold ? 1 : 0, { size: 2048 });
+```
+
+- The result comes exactly `size` samples later. To mix it with the dry signal, send that through a [delay](#createdelay) of the same length.
+- `change` is a [function](language.md#functions-as-values) that gets a bin, which stands for a narrow range of frequencies. It is called for each of them, from 0 Hz to half the sample rate. A bin is an [object](language.md#objects) with these members:
+  - `index` is its number, from 0 up to `size / 2`.
+  - `frequency` is the middle of its range, in Hz.
+  - `level` is how loud it is. A sine at full scale gives 1 if it lies on the middle of a bin, and a little less in between. Each sine also shows in the bins next to it.
+  - `re` and `im` are the real and the imaginary part, which contain the phase. `level` is `sqrt(re * re + im * im)`.
+- The function gives the gain of the bin, where 1 leaves it as it is, or an object with a new `re` and `im`, and nothing else: `{ re: bin.re * 0.5, im: bin.im * 0.5 }`. The first and the last bin have no imaginary part, so there `im` is ignored.
+- `size` is an [option](language.md#options): how many samples are taken apart at once. It is a power of two from 256 to 4096, 1024 by default, and has to be a [constant expression](language.md#constant-expressions). With more, the bins are narrower and lows are told apart better, but the result comes later, and short sounds such as drums smear.
+- The signal is cut into frames of this size, which overlap: a new one starts every `size / 4` samples. They fade in and out with a Hann window, before the function and once more after it.
+- The function runs once per frame for each bin, not in every sample. In it, [`samplerate`](#samplerate) is therefore the number of frames per second. Variables from outside have the value that they have when the frame is complete.
+- The function cannot keep anything for the next bin or frame. So it cannot write to zbufs, delays, timers or tables, or use [`noise`](#noise), [`smooth`](#smooth), [`crossfade`](#crossfade), [`oversample`](#oversample) or another `spectral`.
+
 ## Limits
 
 ### `min`

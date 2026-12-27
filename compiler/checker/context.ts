@@ -74,6 +74,8 @@ export interface Place {
   branch: Branch | null
   /** The innermost `oversample` that contains the current code, also across calls. Null if there is none. */
   oversampling: Oversampling | null
+  /** How many samples apart the frames of the `spectral` are whose function is being inserted. Null outside of one. */
+  hop: number | null
   /** Those of the innermost function. Null in the code of the patch. */
   returns: Returns | null
   /**

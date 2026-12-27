@@ -33,6 +33,7 @@ import type { MatrixChecker } from './matrices'
 import type { Reporter } from './reporter'
 import type { SeedTracker } from './seeds'
 import type { SignalTracker } from './signals'
+import type { SpectralChecker } from './spectral'
 import type { StoreChecker } from './stores'
 import type { ValueTracker } from './value-tracker'
 import {
@@ -82,6 +83,7 @@ export function createCallChecker(
   { insertBody, findCaller }: FunctionChecker,
   { checkCrossfade }: CrossfadeChecker,
   { checkMakeList }: MakeListChecker,
+  { checkSpectral }: SpectralChecker,
   { checkMatrixCall }: MatrixChecker,
   { checkCurveRead }: CurveChecker,
   { checkMachineCall }: MachineChecker,
@@ -283,6 +285,7 @@ export function createCallChecker(
     const { translate } = languageFunction
     if (!translate) {
       if (!problem && name === 'makeList') return checkMakeList(args, call.span, callFill)
+      if (!problem && name === 'spectral') return checkSpectral(args, call.span)
       if (!problem) return checkCrossfade(args, memory, (time) => checkTiming(languageFunction.fixed!.name, time, args[2]!.span))
       args.forEach(checkValue)
       return null

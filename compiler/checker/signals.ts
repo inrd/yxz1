@@ -110,8 +110,14 @@ export function createSignalTracker(current: Place) {
     if (current.callSpan || current.passes.length > 0) current.insertedExpressions += expressions
   }
 
-  /** How many steps there are per second, or samples outside of an `oversample`. */
+  /** How often per second the current code runs: once per sample, step of an `oversample` or frame of a `spectral`. */
   function getSampleRate(): IrExpression {
+    const { builder, hop } = current
+    const rate = getStepRate()
+    return hop === null ? rate : builder.createFixed(combine('divide', rate, createConstant(hop)))!
+  }
+
+  function getStepRate(): IrExpression {
     const { builder } = current
     const { steps } = builder.block
     if (!steps) return sampleRate

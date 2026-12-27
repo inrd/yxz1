@@ -33,6 +33,7 @@ import { createSelectorChecker } from './checker/selectors'
 import { createSettingChecker } from './checker/settings'
 import { createShapeChecker } from './checker/shapes'
 import { createSignalTracker } from './checker/signals'
+import { createSpectralChecker } from './checker/spectral'
 import { createStoreListChecker } from './checker/store-lists'
 import { createStoreChecker } from './checker/stores'
 import { createTableChecker } from './checker/tables'
@@ -117,6 +118,7 @@ function createChecker(program: Program, diagnostics: Diagnostic[], { findLib = 
     passes: [],
     branch: null,
     oversampling: null,
+    hop: null,
     returns: null,
     isLeftOut: false,
     changesArguments: false,
@@ -156,9 +158,10 @@ function createChecker(program: Program, diagnostics: Diagnostic[], { findLib = 
   const matrices = createMatrixChecker(current, reporter, tracker, selectors, shapes, code)
   const curves = createCurveChecker(current, reporter, tracker, code)
   const makeList = createMakeListChecker(current, reporter, tracker, owners, matrices, growth, code)
+  const spectral = createSpectralChecker(current, reporter, tracker, signals, objects, functions, code)
   const libs = createLibChecker(current, reporter, names, seeds, findLib, code)
   const machines = createMachineChecker(current, reporter, tracker, channels, growth, seeds, libs, findMachine, code)
-  const calls = createCallChecker(current, reporter, tracker, names, owners, objects, stores, memoryArguments, signals, seeds, functions, crossfades, makeList, matrices, curves, machines, code)
+  const calls = createCallChecker(current, reporter, tracker, names, owners, objects, stores, memoryArguments, signals, seeds, functions, crossfades, makeList, spectral, matrices, curves, machines, code)
   const tables = createTableChecker(current, reporter, tracker, objects, calls, growth, code)
   const paramTables = createParamTableChecker(current, reporter, params, tables, code)
   const paramMatrices = createParamMatrixChecker(current, reporter, params, tables, code)

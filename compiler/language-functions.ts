@@ -26,7 +26,7 @@ export interface LanguageFunction {
    * go through `share`. The amounts are for the values given as a `curve`, which only `segments` can have.
    * Only functions that keep values from one sample to the next use `memory`, which gives each call its own.
    * The sample rate is that of the place where the call stands, which `oversample` makes higher.
-   * Null for `crossfade` and `makeList`, whose values are not only numbers, so that the checker translates them itself.
+   * Null for `crossfade`, `makeList` and `spectral`, whose values are not only numbers, so that the checker translates them itself.
    */
   translate: ((values: IrExpression[], share: Share, amounts: Amounts, memory: Memory, sampleRate: IrExpression) => IrExpression) | null
   /** A value that has to be fixed once the patch starts, by its index, and how messages name it. */
@@ -108,6 +108,14 @@ export const languageFunctions = new Map<string, LanguageFunction>([
       findProblem: (count) => (count === 1 || count === 2 ? null : ''),
     },
     example: 'makeList(8, fn(i) => i * 100)',
+    translate: null,
+  }],
+  ['spectral', {
+    count: {
+      description: 'a signal and a function that changes each bin, and after that only options',
+      findProblem: (count) => (count === 2 || count === 3 ? null : ''),
+    },
+    example: 'spectral(in[0], fn(bin) => bin.frequency < 1000 ? 1 : 0)',
     translate: null,
   }],
 ])

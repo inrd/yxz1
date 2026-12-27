@@ -223,6 +223,16 @@ export class PatchBuilder {
     outer.body.push({ kind: 'repeat', count: amount, index: index.local, body: [...start.body, ...body] })
   }
 
+  /** Runs what is added in the meantime several times in a row, with an index that counts from 0. */
+  addRepeat(count: number, add: (index: LocalExpression) => void): void {
+    const outer = this.block
+    const index = this.addLocal(outer)
+    this.localTraits.set(index, Trait.none)
+    this.block = createBlock(outer)
+    add({ kind: 'local', type: 'sample', local: index })
+    outer.body.push({ kind: 'repeat', count, index, body: this.closeBlock(outer) })
+  }
+
   /** Adds statements to another block than the current one. */
   addTo<Result>(block: Block, add: () => Result): Result {
     const { block: current } = this
