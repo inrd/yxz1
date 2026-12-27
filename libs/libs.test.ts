@@ -4056,6 +4056,21 @@ describe('granular', () => {
     }
   })
 
+  test('grains of the same moment add up to the input, and do not get louder', () => {
+    for (const options of ['hz: 40, length: 4800', 'hz: 80, length: 4800', 'hz: 200, length: 24000, time: 0']) {
+      const [y] = play(`${options}, scatter: 0, jitter: 0, width: 0, mix: 1`, noise)
+      expect(getLevel(y.subarray(60000))).toBeCloseTo(getLevel(noise.subarray(20000)), 0)
+      expect(findPeak(y.subarray(60000))).toBeLessThan(1.001)
+    }
+  })
+
+  test('the scatter also counts for grains that are longer than the time', () => {
+    const [y] = play('hz: 200, length: 24000, time: 0, scatter: 4800, width: 0, mix: 1', noise)
+    // Many sounds that have nothing in common get beyond the peak of a single one.
+    expect(findPeak(y.subarray(60000))).toBeGreaterThan(1.3)
+    expect(getLevel(y.subarray(60000))).toBeCloseTo(getLevel(noise), 0)
+  })
+
   test('with more than fit, the grains go on evenly instead of all at once', () => {
     const [y] = play('hz: 24000, length: 12000, scatter: 24000, jitter: 0, width: 0, mix: 1', noise)
     const levels = Array.from({ length: 20 }, (_, i) => getLevel(y.subarray(45000 + i * 2400, 47400 + i * 2400)))

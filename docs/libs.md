@@ -1178,7 +1178,8 @@ out[1] = result[1];
 - `maxTime` is how much of the input is kept, in samples. If it is left out, it is 3 s. It has to be [fixed](language.md#fixed-values) once the patch starts, and each call takes twice as much from the [limit for all tables](reference.md#createtable) of a patch.
 - A grain keeps the settings that it starts with, so all of them can change on every sample without a click. Only `window` counts at once, with a short fade. For a knob that changes `mix`, use [`smooth`](reference.md#smooth), so that it does not crackle.
 - A grain never gets to the latest sample, or a freeze would cut it off. So it always starts at least its own length ago, twice that for a shift up by an octave, even if `time` is less.
-- The level stays about the same, however many grains there are, if they come from different moments. Without a `scatter`, they are all alike and add up to more, by about 7 dB for 8 at a time. In a feedback loop, this can grow without end, so keep the feedback low.
+- The level stays about the same, however many grains there are. With fewer than two at a time, there are gaps, so it is quieter. Without a `scatter` or a shift, dense grains add up to the input as it was, only later.
+- In a feedback loop, some moments can still get louder on each round, so limit what goes back, such as with [`tanh`](reference.md#tanh).
 - Without a `freeze`, the grains follow the input, so this cannot stretch it.
 - With the defaults, it takes about 13 times the computing time of a [`pingPong`](#pingpong), and with all 16 grains about five times as much as that.
 - To see how grains work, there is the recipe [Grains](recipes.md#grains).

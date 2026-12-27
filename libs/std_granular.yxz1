@@ -126,6 +126,7 @@ export fn grains(signal, {
   let starts = isDue || trig;
   let sumLeft = 0;
   let sumRight = 0;
+  let sum = 0;
   let power = 0;
   for (let i = 0; i < COUNT; i++) {
     // How far the grain is, from 0 to 1, and what it goes on by on each sample.
@@ -152,9 +153,10 @@ export fn grains(signal, {
       step = 1 / samples;
       // Far enough from the latest sample not to get there, even if that stops now because of a freeze, and from the
       // oldest one not to be overwritten.
-      const late = time + max(scatter, 0) * (noise() * 0.5 + 0.5);
-      const limited = clamp(late, ratio * samples + 4, longest - 4 - max(1 - ratio, 0) * samples);
-      place = wrap(head - floor(limited), 0, longest);
+      const furthest = longest - 4 - max(1 - ratio, 0) * samples;
+      const nearest = clamp(time, ratio * samples + 4, furthest);
+      const late = nearest + clamp(scatter, 0, furthest - nearest) * (noise() * 0.5 + 0.5);
+      place = wrap(head - floor(late), 0, longest);
       // The same power everywhere, and as it is in the middle.
       const gains = panMono(sqrt(2), clamp(width, 0, 1) * noise());
       gainLeft = gains[0];
@@ -170,6 +172,7 @@ export fn grains(signal, {
       const at = whole > 0 ? whole - 1 : longest - 1;
       sumLeft += level * gainLeft * readCurve(left, at, place - whole);
       sumRight += level * gainRight * readCurve(right, at, place - whole);
+      sum += level;
       power += level * level;
       const next = place + ratio;
       lastPlace.write(next < longest ? next : next - longest);
@@ -177,7 +180,13 @@ export fn grains(signal, {
     }
   }
 
-  // Grains that have nothing in common add up by their power. Fewer than that makes one are left as they are.
-  const level = 1 / sqrt(max(power, 1));
+  // How far apart the grains read: at random, and because each moves away from the place where the next one starts. From
+  // 10 ms on, they have little in common and add up by their power. Those of the same moment add up as they are.
+  const middle = pow(2, clamp(semitones, -24, 24) / 12);
+  const drift = duration * (abs(middle - (freeze ? 0 : 1)) + middle * spread / 12);
+  const random = clamp(scatter, 0, max(longest - max(time, middle * duration), 0));
+  const distance = smooth(smooth(min((random + drift) / msToSamples(10), 1), msToSamples(20)), msToSamples(20));
+  // Fewer than what makes one are left as they are.
+  const level = 1 / max(lerp(sum, sqrt(power), distance), 1);
   return mixStereo(signal, [hideJump(sumLeft * level, isJump), hideJump(sumRight * level, isJump)], mix);
 }
