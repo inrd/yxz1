@@ -6,12 +6,12 @@ import type { LanguageFunction } from '../language-functions'
 import type { Bins } from '../patch-builder'
 import type { Expression } from '../syntax'
 import type { CodeChecker, Place } from './context'
+import { countRequired } from './declarations'
 import type { FunctionChecker } from './functions'
-import { describeKind, describePlace, describeUse } from './messages'
+import { describeItemCount, describeKind, describePath, describePlace, describeUse } from './messages'
 import { findMemberExpression, type ObjectChecker } from './objects'
 import type { Reporter } from './reporter'
 import type { SignalTracker } from './signals'
-import { findFillProblem } from './tables'
 import { undecided, type ValueTracker } from './value-tracker'
 import { canBeFunction, isFunction, isNumber, type ObjectValue, type PatchFunction, type Value } from './values'
 
@@ -19,10 +19,14 @@ const minSize = 256
 const maxSize = 4096
 const defaultSize = 1024
 
-/** About as many expressions as a call adds, besides those of the function. */
+const maxInputs = 4
+
+/** About as many expressions as a call adds, besides those of the function and of the inputs after the first. */
 const expressionsPerCall = 300
+const expressionsPerInput = 130
 
 const example = 'spectral(in[0], fn(bin) => bin.frequency < 1000 ? 1 : 0)'
+const exampleOfTwo = 'spectral([in[0], in[1]], fn(carrier, voice) => voice.level)'
 
 /** The `read` of a bin, which gives another one of the same frame. */
 const readFunction: LanguageFunction = { count: 1, example: 'bin.read(bin.index + 1)', translate: null }
@@ -33,26 +37,74 @@ export type SpectralChecker = ReturnType<typeof createSpectralChecker>
 
 /**
  * Creates what checks calls of `spectral`. Once enough new samples are there for the next frame, all of its
- * work is done in a single sample: the transform, the body of the function in a loop over the bins, and the way back.
+ * work is done in a single sample: the transform of each input, the body of the function in a loop over the bins, and the way back.
  */
 export function createSpectralChecker(
   current: Place,
   { reportMismatch, reportValue }: Reporter,
-  { createUnknown, findUnknown, isUndecided, requireNumber, shareValue }: ValueTracker,
+  { createUnknown, findUnknown, useItem, isUndecided, requireNumber, shareValue }: ValueTracker,
   { getSampleRate }: SignalTracker,
   { checkOptions }: ObjectChecker,
   { insertBody }: FunctionChecker,
-  { checkValue, checkExpression }: CodeChecker,
+  { checkValue }: CodeChecker,
 ) {
   /** Takes two or three values. Null if there was an error. */
   function checkSpectral(args: readonly Expression[], span: Span): Value | null {
     const [signal, fill, options] = args as [Expression, Expression, Expression | undefined]
-    const x = checkExpression(signal)
+    const value = checkValue(signal)
     const change = checkChange(fill)
     const size = options ? checkSize(options) : defaultSize
-    if (!x || !change || size === null) return null
-    if (change === undecided) return createUnknown()
-    return translate(shareValue(x), change, fill, size, span)
+    const inputs = value && change && checkInputs(value, change, signal)
+    if (!inputs || size === null) return null
+    if (change === undecided || inputs === undecided) return createUnknown()
+    if (!checkCount(change, inputs.length, fill)) return null
+    return translate(inputs.map(shareValue), change, fill, size, span)
+  }
+
+  /** The signals, of which a list can have several. Null if there was an error. */
+  function checkInputs(value: Value, change: PatchFunction | typeof undecided, expression: Expression): IrExpression[] | typeof undecided | null {
+    const unknown = findUnknown(value)
+    // Each call decides whether it is a list, unless the function tells.
+    if (unknown?.use === null && change === undecided) return undecided
+    const count = change === undecided ? 1 : change.declaration.args.filter(({ kind }) => kind === 'name').length
+    if (unknown && (unknown.use === 'list' || (unknown.use === null && count > 1))) {
+      unknown.use = 'list'
+      if (change === undecided) return undecided
+      // More are reported below, because the list cannot have as many.
+      return Array.from({ length: Math.min(Math.max(count, 1), maxInputs) }, (_, i) => useItem(unknown, i))
+    }
+    if (value.kind !== 'list') {
+      const number = requireNumber(value, expression)
+      return number && [number]
+    }
+    if (!value.isComplete || !checkInputCount(value.items.length, expression)) return null
+    const path = describePath(expression)
+    const inputs = value.items.map((item, i) => {
+      const { span } = expression
+      if (expression.kind === 'list') return requireNumber(item, expression.items[i]!)
+      return requireNumber(item, path === null ? expression : { kind: 'item', receiver: expression, index: { kind: 'number', value: i, span }, span })
+    })
+    return inputs.every((input) => input !== null) ? inputs : null
+  }
+
+  function checkInputCount(count: number, { span }: Expression): boolean {
+    if (count >= 1 && count <= maxInputs) return true
+    reportMismatch(`"spectral" takes from 1 to ${maxInputs} signals, but this list has ${describeItemCount(count)}`, span)
+    return false
+  }
+
+  /** Whether the function takes a bin of each input. */
+  function checkCount({ declaration }: PatchFunction, count: number, { span }: Expression): boolean {
+    const { args } = declaration
+    // Options with defaults can follow.
+    if (args.length >= count && args.every(({ kind }, i) => (kind === 'name') === i < count) && countRequired(declaration) <= count) return true
+    reportMismatch(
+      count === 1
+        ? `The function of "spectral" takes one value, the bin, as in "${example}". For several signals, put them in a list, as in "${exampleOfTwo}"`
+        : `The function of "spectral" takes one value for each signal in the list, so ${count} here, as in "${exampleOfTwo}"`,
+      span,
+    )
+    return false
   }
 
   /** The function for the bins. Null if there was an error. */
@@ -68,9 +120,8 @@ export function createSpectralChecker(
       reportMismatch(`After the signal, "spectral" takes a function that changes each bin, not ${unknown ? describeUse(unknown) : describeKind(change)}, as in "${example}"`, expression.span)
       return null
     }
-    // Those of the language only take numbers.
-    if (change.kind === 'languageFunction' || findFillProblem(change)) {
-      reportMismatch(`The function of "spectral" takes one value, the bin, as in "${example}"`, expression.span)
+    if (change.kind === 'languageFunction') {
+      reportMismatch(`The function of "spectral" takes a bin, but those of the language only take numbers. Write one, as in "${example}"`, expression.span)
       return null
     }
     return change.checked.hasErrors ? null : change
@@ -101,19 +152,20 @@ export function createSpectralChecker(
   }
 
   /** Null if there was an error. */
-  function translate(x: IrExpression, change: PatchFunction, expression: Expression, size: number, span: Span): IrExpression | null {
+  function translate(signals: readonly IrExpression[], change: PatchFunction, expression: Expression, size: number, span: Span): IrExpression | null {
     const { builder } = current
-    if (current.callSpan || current.passes.length > 0) current.insertedExpressions += expressionsPerCall
+    if (current.callSpan || current.passes.length > 0) current.insertedExpressions += expressionsPerCall + (signals.length - 1) * expressionsPerInput
     const name = describePlace(current, 'spectral')
     const createTable = (length: number) => builder.addTable(name, createConstant(length), null)
     const write = (table: number, index: IrExpression, value: IrExpression) => void builder.block.body.push({ kind: 'writeTable', table, index, value })
-    const [input, output] = [createTable(size), createTable(size)]
+    const inputs = signals.map((signal) => ({ signal, table: createTable(size) }))
+    const output = createTable(size)
     const state = builder.addState(0)
     const position = builder.createLocal({ kind: 'state', type: 'sample', state })
     // Read before the frame is added that starts with the next sample, so that the delay is exactly the size.
     const result = builder.createLocal({ kind: 'readTable', type: 'sample', table: output, index: position })
     write(output, position, createConstant(0))
-    write(input, position, flush(x))
+    for (const { signal, table } of inputs) write(table, position, flush(signal))
     const next = builder.createLocal(wrapIndex(combine('add', position, createConstant(1)), size, shareValue))
     builder.block.body.push({ kind: 'setState', state, value: next })
 
@@ -133,13 +185,14 @@ export function createSpectralChecker(
         return { value, set: (next) => builder.setLocal(value.local, next) }
       },
     }
-    const spectrum = translateAnalysis(size, input, next, code)
+    const spectra = inputs.map(({ table }) => translateAnalysis(size, table, next, code))
     // Apart from what the function reads, so that this stays the same for all bins.
     const changed = { re: createTable(size / 2 + 1), im: createTable(size / 2 + 1) }
     let isValid = true
     code.repeat(size / 2 + 1, (index) => {
-      const bin = createBin(index, spectrum, size / 2 + 1, binWidth)
-      const values = applyChange(change, bin, expression, hop, span, { name, count: size / 2 + 1, index, states: new Set(), usesNoise: false })
+      const frequency = shareValue(combine('multiply', index, binWidth))
+      const ownBins = spectra.map((spectrum) => createBin(index, frequency, spectrum, size / 2 + 1))
+      const values = applyChange(change, ownBins, expression, hop, span, { name, count: size / 2 + 1, index, states: new Set(), usesNoise: false })
       isValid = values !== null
       if (!values) return
       write(changed.re, index, flush(values.re))
@@ -165,8 +218,8 @@ export function createSpectralChecker(
     return Math.floor(spread(kind) * hop)
   }
 
-  /** What the function gets. */
-  function createBin(index: IrExpression, spectrum: Spectrum, count: number, binWidth: IrExpression): ObjectValue {
+  /** What the function gets for an input. */
+  function createBin(index: IrExpression, frequency: IrExpression, spectrum: Spectrum, count: number): ObjectValue {
     const readAt = (table: number, index: IrExpression): IrExpression => ({ kind: 'readTable', type: 'sample', table, index })
     const readOther = (position: IrExpression): Value => {
       const index = shareValue(position)
@@ -177,7 +230,7 @@ export function createSpectralChecker(
     }
     const members = new Map<string, Value>([
       ['index', index],
-      ['frequency', shareValue(combine('multiply', index, binWidth))],
+      ['frequency', frequency],
       ...createParts(shareValue(readAt(spectrum.re, index)), shareValue(readAt(spectrum.im, index))),
       ['read', { kind: 'languageFunction', name: 'bin.read', languageFunction: readFunction, apply: readOther }],
     ])
@@ -189,13 +242,13 @@ export function createSpectralChecker(
     return new Map([['re', re], ['im', im], ['level', shareValue(createUnary('squareRoot', power))]])
   }
 
-  /** The new values of a bin. Null if there was an error. */
-  function applyChange(change: PatchFunction, bin: ObjectValue, expression: Expression, hop: number, span: Span, bins: Bins): { re: IrExpression; im: IrExpression } | null {
+  /** The new values of a bin, of which there is one for each input. A gain is for the first. Null if there was an error. */
+  function applyChange(change: PatchFunction, ownBins: readonly ObjectValue[], expression: Expression, hop: number, span: Span, bins: Bins): { re: IrExpression; im: IrExpression } | null {
     const { builder, hop: outerHop } = current
     const { block, bins: outerBins } = builder
     current.hop = hop
     builder.bins = bins
-    const { value, givesValue } = insertBody(change, [bin], span)
+    const { value, givesValue } = insertBody(change, [...ownBins], span)
     current.hop = outerHop
     builder.bins = outerBins
     if (givesValue === false) {
@@ -217,7 +270,7 @@ export function createSpectralChecker(
     }
     // Each call decides what it is.
     const gain = findUnknown(value) ? value : requireNumber(value, expression)
-    const multiply = (name: string) => combine('multiply', bin.members.get(name) as IrExpression, gain!)
+    const multiply = (name: string) => combine('multiply', ownBins[0]!.members.get(name) as IrExpression, gain!)
     return gain && { re: multiply('re'), im: multiply('im') }
   }
 

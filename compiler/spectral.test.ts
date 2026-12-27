@@ -321,6 +321,88 @@ describe('reading other bins', () => {
   })
 })
 
+describe('several inputs', () => {
+  const size = 1024
+  const other: Signal = (i) => (i < 0 ? 0 : Math.fround(Math.sin(i * i * 0.003) * 0.4 + Math.cos(i * 0.31) * 0.2))
+  const several = (inputs: string, change: string, frame = size) => `out[0] = spectral([${inputs}], ${change}, { size: ${frame} });`
+
+  test('applies a gain to the first one, whose result is that of a single input', () => {
+    const plain = run(spectral('fn(bin) => bin.level > 0.01 ? 1 : 0.1'), 4096, mixture)
+    expect(run(several('in[0], in[1]', 'fn(a, b) => a.level > 0.01 ? 1 : 0.1'), 4096, mixture, other)).toEqual(plain)
+    expect(run(several('in[1], in[0]', 'fn(a, b) => a.level > 0.01 ? 1 : 0.1'), 4096, other, mixture)).toEqual(plain)
+    expect(run(several('in[0]', 'fn(a) => a.level > 0.01 ? 1 : 0.1'), 4096, mixture)).toEqual(plain)
+  })
+
+  for (const size of sizes) {
+    test(`gives any of them back, with a size of ${size}`, () => {
+      const signals = [mixture, other, sineAt(20, size, 0.3), (i: number) => mixture(i + 99)]
+      for (const [i, signal] of signals.entries()) {
+        const name = 'abcd'[i]
+        const output = run(several('in[0], in[1], in[2], in[3]', `fn(a, b, c, d) => ({ re: ${name}.re, im: ${name}.im })`, size), size * 4, ...signals)
+        // Inputs are f32.
+        expect(getLargestDifference(output, (i) => (i < size ? 0 : Math.fround(signal(i - size))))).toBeLessThan(1e-14)
+      }
+    })
+  }
+
+  test('takes all of them from the same frame', () => {
+    // The difference of the bins is that of the signals, so nothing is left if they are the same.
+    expect(getLargestDifference(run(several('in[0], in[1]', 'fn(a, b) => ({ re: a.re - b.re, im: a.im - b.im })'), 4096, mixture, other), (i) => mixture(i - size) - other(i - size))).toBeLessThan(1e-14)
+    expect(run(several('in[0], in[1]', 'fn(a, b) => ({ re: a.re - b.re, im: a.im - b.im })'), 4096, mixture, mixture).every((value) => value === 0)).toBe(true)
+  })
+
+  test('shapes one with the spectrum of another', () => {
+    const carrier: Signal = (i) => sineAt(20, size, 0.4)(i) + sineAt(200, size, 0.4)(i)
+    // The second one only has the upper of the two frequencies, and only from the middle on.
+    const voice: Signal = (i) => (i < 8192 ? 0 : sineAt(200, size, 0.5)(i))
+    const output = run(several('in[0], in[1]', 'fn(carrier, voice) => voice.level > 0.1 ? 1 : 0'), 16384, carrier, voice)
+    expect(getLargestDifference(output.slice(0, 8192), () => 0)).toBe(0)
+    expect(getLargestDifference(output, sineAt(200, size, 0.4), 8192 + size * 2)).toBeLessThan(1e-6)
+  })
+
+  test('reads other bins of each', () => {
+    const output = run(several('in[0], in[1]', 'fn(a, b) => b.read(b.index - 8)'), 4096, mixture, sineAt(20, size, 0.5))
+    expect(getLargestDifference(output, sineAt(28, size, 0.5), size * 2)).toBeLessThan(1e-6)
+  })
+
+  test('can be a list from elsewhere, also in functions', () => {
+    const change = 'fn(a, b) => b.level'
+    const plain = run(several('in[0], in[1]', change), 4096, mixture, other)
+    for (const source of [
+      `const both = [in[0], in[1]]; out[0] = spectral(both, ${change});`,
+      `fn effect(both) => spectral(both, ${change}); out[0] = effect([in[0], in[1]]);`,
+      `fn effect(both, change) => spectral(both, change); out[0] = effect([in[0], in[1]], ${change});`,
+      `fn effect(x, y) => spectral([x, y], ${change}); out[0] = effect(in[0], in[1]);`,
+    ]) {
+      expect(run(source, 4096, mixture, other)).toEqual(plain)
+    }
+  })
+
+  test('keeps the value that a variable has at the call', () => {
+    const source = 'let x = in[1]; const y = spectral([in[0], x], fn(a, b) => ({ re: b.re, im: b.im })); x = 5; out[0] = y + x * 0;'
+    expect(getLargestDifference(run(source, 4096, mixture, other), (i) => other(i - size))).toBeLessThan(1e-14)
+  })
+
+  test('works in an "oversample"', () => {
+    const patch = (x: string) => `let y = 0; oversample (2) y = ${x}; out[0] = y;`
+    const [output, expected] = [patch('spectral([in[0], in[1]], fn(a, b) => ({ re: b.re, im: b.im }))'), patch('spectral(in[1], fn(b) => 1)')].map((source) => run(source, 4096, mixture, other))
+    expect(getLargestDifference(output!, (i) => expected![i]!)).toBeLessThan(1e-14)
+  })
+
+  test('starts from silence after a reset', () => {
+    const { instance, run: go } = startSource(several('in[0], in[1]', 'fn(a, b) => b.level'))
+    const inputs = [mixture, other].map((signal): Signal => (i) => signal(i % 4096))
+    const first = go(4096, ...inputs)
+    instance.reset()
+    expect(go(4096, ...inputs)).toEqual(first)
+  })
+
+  test('shares the moment between channels with swapped inputs', () => {
+    const source = 'fn gate(own, other) => max(own.level, other.level) > 0.01 ? 1 : 0; out[0] = spectral([in[0], in[1]], gate) - spectral([in[1], in[0]], gate);'
+    expect(run(source, 4096, mixture, mixture).every((value) => value === 0)).toBe(true)
+  })
+})
+
 describe('the moments at which frames are complete', () => {
   /** The samples of the first hop at which the function of the last call runs, whose gain is 1 only during a pulse. */
   const findMoments = (before: string, last: string) =>
@@ -378,7 +460,7 @@ describe('errors', () => {
     ["fn(bin) => 'a'", 'has to give a number, the gain of the bin, or an object with its new "re" and "im", not a symbol'],
     ['fn(bin) { }', 'has to return a gain for the bin'],
     ['fn(a, b) => 1', 'takes one value, the bin'],
-    ['abs', 'takes one value, the bin'],
+    ['abs', 'takes a bin, but those of the language only take numbers'],
     ['2', 'takes a function that changes each bin, not a number'],
     ['fn(bin) => 1, { size: 1000 }', 'has to be a power of two from 256 to 4096, not 1000'],
     ['fn(bin) => 1, { size: 128 }', 'has to be a power of two from 256 to 4096, not 128'],
@@ -393,6 +475,39 @@ describe('errors', () => {
       expect(problems[0]).toContain(message)
     })
   }
+
+  const wrongInputs: [args: string, message: string][] = [
+    ['[in[0], in[1]], fn(a) => 1', 'takes one value for each signal in the list, so 2 here'],
+    ['[in[0], in[1]], fn(a, b, c) => 1', 'takes one value for each signal in the list, so 2 here'],
+    ['[in[0], in[1]], fn(a, { b = 1 }) => b', 'takes one value for each signal in the list, so 2 here'],
+    ['[in[0]], fn(a, b) => 1', 'takes one value, the bin'],
+    ['in[0], fn(a, b) => 1', 'For several signals, put them in a list'],
+    ['[], fn(a) => 1', 'takes from 1 to 4 signals, but this list has no items'],
+    ['[1, 2, 3, 4, 5], fn(a, b, c, d, e) => 1', 'takes from 1 to 4 signals, but this list has 5 items'],
+    ["[in[0], 'a'], fn(a, b) => 1", "'a' is a symbol, not a number"],
+    ['[in[0], [1, 2]], fn(a, b) => 1', 'is a list, not a number'],
+    ['[in[0], unknown], fn(a, b) => 1', 'Unknown name "unknown"'],
+    ['{ a: 1 }, fn(a, b) => 1', 'is an object, not a number'],
+    ['[in[0], in[1]], fn(a, b) => noise()', memory],
+  ]
+  for (const [args, message] of wrongInputs) {
+    test(args, () => {
+      const problems = check(`out[0] = spectral(${args});`)
+      expect(problems).toHaveLength(1)
+      expect(problems[0]).toContain(message)
+    })
+  }
+
+  test('for a function that is called with other signals than it needs', () => {
+    const effect = 'fn effect(x) => spectral(x, fn(a, b) => b.level);'
+    for (const [args, message] of [['in[0]', 'For several signals, put them in a list'], ['[in[0], in[1], 1]', 'so 3 here']] as const) {
+      const problems = check(`${effect} out[0] = effect(${args});`)
+      expect(problems).toHaveLength(1)
+      expect(problems[0]).toContain(`[effect(${args})] This call does not fit "effect".`)
+      expect(problems[0]).toContain(message)
+    }
+    expect(check('fn effect(x) => spectral(x, fn(a, b) => b.phase);')[0]).toContain('"b" has no member "phase"')
+  })
 
   test('are reported at the call of a function that passes something on', () => {
     const [problem, ...others] = check('fn f(x, change) => spectral(x, change); out[0] = f(in[0], fn(bin) => noise());')

@@ -1084,9 +1084,9 @@ out[0] = (waves[0] + waves[1] + waves[2] + waves[3]) * 0.2;
 
 ### `spectral`
 
-<!-- search: FFT, fourier, frequency domain, spectrum, STFT, transform, bin, bins, window, overlap, gate, denoise, noise reduction, vocoder, brickwall, latency, size, neighbors, shift, blur, read -->
+<!-- search: FFT, fourier, frequency domain, spectrum, STFT, transform, bin, bins, window, overlap, gate, denoise, noise reduction, vocoder, brickwall, latency, size, neighbors, shift, blur, read, cross synthesis, sidechain, several inputs, morph -->
 
-`spectral(x, change, { size })`
+`spectral(x, change, { size })` or `spectral([x, y, ...], change, { size })`
 
 Changes each frequency of a signal by itself. It takes the signal apart, lets a function change each part, and puts them together again. The page about the language [explains how](language.md#spectrum).
 
@@ -1104,6 +1104,7 @@ out[0] = spectral(in[0], fn(bin) => smooth(bin.level > threshold, msToSamples(10
   - `re` and `im` are the real and the imaginary part, which contain the phase. `level` is `sqrt(re * re + im * im)`.
   - `read(index)` gives [another bin](language.md#other-bins) of the same frame, as an object with its `re`, `im` and `level`. It is always what came in, never what the function gave for that bin. A fraction is rounded down. Below 0, above `size / 2` and for NaN, all three are 0.
 - The function gives the gain of the bin, where 1 leaves it as it is, or an object with a new `re` and `im`, as in `{ re: bin.re * 0.5, im: bin.im * 0.5 }`. That can also have a `level`, which is ignored, so what `bin.read` gives can be returned as it is. Other members are an error. The first and the last bin have no imaginary part, so there `im` is ignored.
+- Instead of one signal, it takes a [list](language.md#lists) of up to 4, so that one can [shape another](language.md#several-signals). `change` then gets as many bins, one of each signal, in the same order. They have the same `index` and come from the same frame. A gain is for the bin of the first signal, and an object with `re` and `im` is the result itself, whichever bins it was made of.
 - `size` is an [option](language.md#options): how many samples are taken apart at once. It is a power of two from 256 to 4096, 1024 by default, and has to be a [constant expression](language.md#constant-expressions). With more, the bins are narrower and lows are told apart better, but the result comes later, and short sounds such as drums smear.
 - The signal is cut into frames of this size, which overlap: a new one starts every `size / 4` samples. They fade in and out with a Hann window, before the function and once more after it. Calls with different functions start their frames at different moments, which spreads the work. Those with the same function and size start them together, so an effect treats both channels alike.
 - The function runs once per frame for each bin, not in every sample. In it, [`samplerate`](#samplerate) is therefore the number of frames per second. Variables from outside, and [`beats`](#beats), have the value of the sample that completes the frame.

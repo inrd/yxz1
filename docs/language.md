@@ -1697,6 +1697,32 @@ out[0] = spectral(in[0], fn(bin) {
 
 A [loop](#loops) can read many bins, for example to average their levels. Each pass runs for every bin, and all of a frame is computed at once. A few dozen passes are fine, but hundreds of them can take so long that the sound [drops out](#what-takes-time).
 
+### Several signals
+
+<!-- search: vocoder, cross synthesis, sidechain, carrier, modulator, inputs, list, stereo, link, duck -->
+
+One sound can change another. Give `spectral` a [list](#lists) of signals, and the function gets a bin of each, with the same number and from the same frame. Its gain is for the first one. Here, the second input makes room for itself, only at the frequencies that it has:
+
+```c
+out[0] = spectral([in[0], in[1]], fn(pad, voice) => smooth(voice.level > 0.01 ? 0.2 : 1, msToSamples(50)));
+```
+
+To make a new bin out of several, return its `re` and `im`. This takes the louder one of the two everywhere:
+
+```c
+out[0] = spectral([in[0], in[1]], fn(a, b) => a.level > b.level ? a.read(a.index) : b.read(b.index));
+```
+
+There is always a single result. For an effect that treats the left and the right alike, call `spectral` twice with the same function, and swap the signals:
+
+```c
+fn gate(own, other) => smooth(max(own.level, other.level) > 0.01, msToSamples(80));
+out[0] = spectral([in[0], in[1]], gate);
+out[1] = spectral([in[1], in[0]], gate);
+```
+
+Each signal has to be taken apart, so every further one takes about half as much time again as a `spectral` with a single one.
+
 The function can return what it reads. As every bin then gives what is 8 bins below it, all frequencies move up, here by 375 Hz at 48 kHz:
 
 ```c

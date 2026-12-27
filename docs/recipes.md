@@ -795,6 +795,39 @@ out[0] = spectral(in[0], fn(bin) {
 - What is moved below 0 Hz or above half the sample rate is gone.
 - With a smaller `size`, the result comes earlier, but each step of `shift` is larger.
 
+### Vocoder
+
+<!-- search: spectral, FFT, voice, speech, robot, talk, talkbox, sing, carrier, modulator, formant, cross synthesis -->
+
+Makes a chord speak. Play a voice into the input:
+
+```c
+const breath = createParam(0, 1, 0.3);
+const { saw } = useLib('std_osc');
+
+const chord = saw(110) + saw(164.8) + saw(220.5) + saw(277.2);
+const carrier = (chord + noise() * breath) * 0.1;
+
+// The level around a bin, without the single overtones.
+fn envelope(bin) {
+  let sum = 0;
+  for (let i = -4; i <= 4; i++) sum += bin.read(bin.index + i).level;
+  return sum / 9;
+}
+
+out[0] = spectral([carrier, in[0]], fn(own, voice) {
+  const gain = envelope(voice) / max(envelope(own), 0.0001);
+  return smooth(min(gain, 30), msToSamples(15));
+});
+```
+
+- [`spectral`](language.md#several-signals) gets two signals, and calls the function with a bin of each. The gain is for the first one, the `carrier`, which is what you hear.
+- What makes a vowel is which ranges of frequencies are loud, not the pitch. `envelope` finds that out: it averages the levels of [nine bins](language.md#other-bins), about 420 Hz at 48 kHz, so that the overtones of the voice do not show. With fewer, its own pitch starts to get through, and with more, the words get less clear.
+- Divided by its own envelope, the carrier has the same level everywhere, so what is left is that of the voice. The [`max`](reference.md#max) and the [`min`](reference.md#min) keep the gain from getting huge where the carrier is almost silent.
+- `breath` adds [`noise`](reference.md#noise) to the chord. An "s" is noise too, and without it, consonants are hard to understand.
+- [`smooth`](reference.md#smooth) makes the changes softer. A longer time blurs the words into a pad.
+- Any sound can be the carrier, as long as it has many overtones. To use a recording, put it on one channel of a stereo file and the voice on the other, and take `in[0]` and `in[1]`.
+
 ## Routing
 
 ### Router
