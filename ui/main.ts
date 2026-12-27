@@ -30,6 +30,7 @@ import { createOscilloscope } from './oscilloscope'
 import { setUpNotice } from './notice'
 import { setUpOffline } from './offline'
 import { createOpenGroups } from './open-groups'
+import type { Display } from './display'
 import { showParamControls } from './param-controls'
 import { groupParams } from './param-groups'
 import { hasValue } from './param-values'
@@ -233,11 +234,14 @@ async function main(): Promise<void> {
     onOpenDocs: docs.open,
   })
   setUpEditorSettings(editorSettings, editor.applySettings)
+  /** Those of the scopes of the patch. */
+  let scopeDisplays: readonly Display[] = []
   const visualizer = createVisualizer([
     createLevelStrip(levelStripCanvas),
     createSpectrum(spectrumPlot.querySelector('canvas')!),
     createOscilloscope(oscilloscopePlot.querySelector('canvas')!),
     { show: movePlayhead },
+    { show: (frame) => scopeDisplays.forEach((display) => display.show(frame)) },
   ])
   let engine: Engine | undefined
   let playing = false
@@ -416,7 +420,7 @@ async function main(): Promise<void> {
     const emptyNote = player.name === undefined ? 'No patch is playing' : 'This patch has no params'
     const version = ++paramControlsVersion
     if (id !== selection.id) selection = { id, points: new Map() }
-    showParamControls(paramControls, groupParams(params, instances), {
+    scopeDisplays = showParamControls(paramControls, groupParams(params, instances), {
       values: paramValues,
       emptyNote,
       onChange(param, value) {
@@ -433,6 +437,7 @@ async function main(): Promise<void> {
       isOpen: (path) => openGroups.isOpen(id, path),
       onToggle: (path, isOpen) => openGroups.setOpen(id, path, isOpen),
       selectedPoints: selection.points,
+      getScopes: () => engine?.scopes ?? null,
     })
   }
 

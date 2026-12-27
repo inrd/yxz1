@@ -82,7 +82,7 @@ function createInfo(code: string, sources: CodeSources): MachineInfo {
 
 /** What a param can be set to. Null for those that a call cannot set. */
 function describeValues(param: ParamInfo): string | null {
-  if (param.items || param.points) return null
+  if (param.items || param.points || param.isScope) return null
   if (param.isButton) return 'button'
   if (param.choices) return param.choices.map((choice) => `'${choice}'`).join(', ')
   const { min, max, step } = param

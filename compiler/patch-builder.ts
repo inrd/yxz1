@@ -333,6 +333,12 @@ function createBlock(parent: Block | null, { isChanging = false, steps = parent?
   return { body: [], stateUpdates: [], parent, isChanging, steps }
 }
 
+/** The block of the patch itself, which all others stand in. */
+export function getRootBlock(block: Block): Block {
+  while (block.parent) block = block.parent
+  return block
+}
+
 function finishBlock({ body, stateUpdates }: Block): IrStatement[] {
   return [...body, ...stateUpdates]
 }

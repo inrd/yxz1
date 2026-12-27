@@ -1,0 +1,150 @@
+import { defaultScopeSeconds, maxScopes, maxScopeSeconds, minScopeSeconds, type ChannelCounts, type ScopeParam } from '../../runtime/abi'
+import { getRootBlock, type State } from '../patch-builder'
+import { creators } from '../language-names'
+import type { Call, MethodCall } from '../syntax'
+import type { CodeChecker, Place } from './context'
+import { describePath, getReadExample } from './messages'
+import { findMemberExpression, type ObjectChecker, type OptionInfo } from './objects'
+import type { ParamChecker } from './params'
+import type { Reporter } from './reporter'
+import type { StoreChecker } from './stores'
+import type { SignalScope } from './values'
+
+const creator = 'createScope'
+
+/** How messages name one. */
+const kind = 'scope'
+
+/** How many signals one can show. */
+const maxSignals = 2
+
+const options: OptionInfo[] = [
+  { name: 'seconds', isRequired: false, example: '2' },
+  { name: 'min', isRequired: false, example: '0' },
+  { name: 'max', isRequired: false, example: '1' },
+]
+
+/** What a scope is given, which ends up in a channel of its own. */
+export interface ScopeSignal {
+  /** Set by the statement that writes it. Belongs to the patch itself, also if that statement is in a branch. */
+  local: number
+  /** Keeps the value for the samples in which no statement writes it. Null if one always does. */
+  held: State | null
+}
+
+export type ScopeChecker = ReturnType<typeof createScopeChecker>
+
+/**
+ * Creates what checks `createScope` and what is written to one. The IR has no scopes: what they are given goes into
+ * further output channels, behind all others, which only the display reads. So a scope cannot change the sound.
+ */
+export function createScopeChecker(
+  current: Place,
+  { report, reportUse }: Reporter,
+  { infos, getFullName, evaluateNumber, checkRange }: ParamChecker,
+  { checkOptions }: ObjectChecker,
+  { createStore, addWrite }: StoreChecker,
+  { checkValue, checkExpression }: CodeChecker,
+) {
+  const patchBuilder = current.builder
+  /** Those of the patch and of its machines, in the order of the code. */
+  const scopes: Array<{ scope: SignalScope; info: ScopeParam }> = []
+
+  /** Null if there was an error. */
+  function checkScope(name: string, { args, span }: Call): SignalScope | null {
+    const settings = checkSettings(name, args, span)
+    if (!settings) return null
+    if (scopes.length === maxScopes) {
+      report(`A patch can have up to ${maxScopes} scopes, those of its machines included, and this is one more`, span)
+      return null
+    }
+    current.settings?.fixedNames.set(name, 'a scope, whose time and range')
+    const info: ScopeParam = { isScope: true, name: getFullName(name), channel: 0, signals: 0, ...settings }
+    infos.push(info)
+    const scope: SignalScope = { kind, ...createStore(name), signals: [] }
+    scopes.push({ scope, info })
+    return scope
+  }
+
+  /** What the page starts with. Null if there was an error. */
+  function checkSettings(name: string, args: Call['args'], span: Call['span']): Pick<ScopeParam, 'seconds' | 'range'> | null {
+    const values = args.map(checkValue)
+    const [expression] = args
+    if (!expression) return { seconds: defaultScopeSeconds, range: null }
+    if (args.length > 1) {
+      report(`"${creator}" takes nothing but options in braces, as in "${creators.get(creator)}"`, span)
+      return null
+    }
+    const [value] = values
+    if (!value || !checkOptions(creator, options, value, expression) || value.kind !== 'object') return null
+    const evaluate = (option: string) => {
+      const member = value.members.get(option)
+      return member === undefined ? undefined : evaluateNumber(creator, name, member, findMemberExpression(expression, option))
+    }
+    const [seconds, min, max] = ['seconds', 'min', 'max'].map(evaluate)
+    // Reported where it is.
+    if (seconds === null || min === null || max === null) return null
+    if (seconds && !(seconds.value >= minScopeSeconds && seconds.value <= maxScopeSeconds)) {
+      report(`A ${kind} can show from ${minScopeSeconds} to ${maxScopeSeconds} seconds, not ${seconds.value}`, seconds.span)
+      return null
+    }
+    if (!min !== !max) {
+      report(`The range of a ${kind} needs both "min" and "max", as in "{ min: 0, max: 1 }". Without them, it follows the signal`, expression.span)
+      return null
+    }
+    const range = min && max ? checkRange(kind, min, max, [], new Map()) : null
+    if (min && !range) return null
+    return { seconds: seconds?.value ?? defaultScopeSeconds, range: range && { min: range.min, max: range.max } }
+  }
+
+  /** A call of a method as a statement, which can only be `write`. */
+  function checkScopeWrite(scope: SignalScope, call: MethodCall): void {
+    const { receiver, args, span } = call
+    const path = describePath(receiver) ?? scope.name
+    if (args.length < 1 || args.length > maxSignals) {
+      reportUse(`"${path}.write" takes one or two signals, as in "${getReadExample(kind, path)}"`, span)
+      return void args.forEach(checkExpression)
+    }
+    addWrite(scope, `a ${kind}`, call)
+    const values = args.map(checkExpression)
+    const { builder } = current
+    // Otherwise, only one of the two gets into the patch.
+    if (scope.builder !== builder || builder !== patchBuilder) return
+    for (const [i, value] of values.entries()) {
+      scope.signals[i] ??= createSignal()
+      if (value) builder.setLocal(scope.signals[i].local, value)
+    }
+  }
+
+  function createSignal(): ScopeSignal {
+    const root = getRootBlock(patchBuilder.block)
+    return { local: patchBuilder.addLocal(root), held: patchBuilder.block === root ? null : patchBuilder.createState(0) }
+  }
+
+  /** Reports a call of a method that is used as a value. */
+  function rejectScopeValue({ name }: SignalScope, { receiver, method, args, span }: MethodCall): null {
+    const path = describePath(receiver) ?? name
+    reportUse(`"${path}.${method}" gives no value, so it has to be a statement of its own`, span)
+    args.forEach(checkExpression)
+    return null
+  }
+
+  /** Gives each signal its channel, once those of the patch are known. */
+  function finishScopes(counts: ChannelCounts): void {
+    const { body } = patchBuilder.block
+    const first = counts.outputs + (counts.cv ?? 0)
+    let channel = 0
+    for (const { scope, info } of scopes) {
+      Object.assign(info, { channel, signals: scope.signals.length })
+      for (const { local, held } of scope.signals) {
+        if (held) body.unshift({ kind: 'setLocal', local, value: held.read })
+        body.push({ kind: 'setOutput', channel: first + channel, value: { kind: 'local', type: 'sample', local } })
+        if (held) body.push(held.write({ kind: 'local', type: 'sample', local }))
+        channel++
+      }
+    }
+    if (channel > 0) counts.scopes = channel
+  }
+
+  return { checkScope, checkScopeWrite, rejectScopeValue, finishScopes }
+}

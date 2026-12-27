@@ -5,7 +5,7 @@ import type { PatchModule } from '../engine/patch'
 import type { ButtonParam, ParamInfo } from '../runtime/abi'
 import { compileCode, type CodeSources } from './code-sources'
 import { listStartValues, type GetMachineValues } from './machine-values'
-import { carryOver, hasValue, listSettings, type ParamValue, type ParamValuesByName, type ValueParam } from './param-values'
+import { carryOver, hasValue, isScopeValue, listSettings, type ParamValue, type ParamValuesByName, type ValueParam } from './param-values'
 import type { PatchLibrary, SavedPatch } from './patch-library'
 
 export interface PatchPlayerOptions {
@@ -126,9 +126,9 @@ export class PatchPlayer {
     this.module = { module, channels, hasNamedInputs: inputNames !== null, delayNames, tableNames, tableDelays }
     this.params = compiled.params
     this.instances = compiled.instances
-    const isNew = ({ name }: ParamInfo) => this.instances.some(({ path }) => name.startsWith(`${path}.`)) && !this.values.has(name)
-    const hasNew = this.params.filter(hasValue).some(isNew)
-    this.values = this.complete(this.values)
+    const { values } = this
+    this.values = this.complete(values)
+    const hasNew = Array.from(this.values.keys()).some((name) => !values.has(name) && this.instances.some(({ path }) => name.startsWith(`${path}.`)))
     this.announceParams()
     this.play(this.isOpening ? 'silence' : 'previous')
     this.isOpening = false
@@ -182,7 +182,9 @@ export class PatchPlayer {
     if (this.isOpening) return
     const settings = listSettings(param, value, this.values.get(param.name))
     if (settings.length > 0) this.engine?.setParams(settings)
-    this.values.set(param.name, value)
+    // What a scope shows as in the code has no value.
+    if (param.isScope && !isScopeValue(value)) this.values.delete(param.name)
+    else this.values.set(param.name, value)
     this.isChanged = true
     this.save()
   }

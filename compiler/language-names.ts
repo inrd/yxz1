@@ -14,6 +14,7 @@ export const creators = new Map([
   ['createParamTable', 'const levels = createParamTable(8, 0, 1, 0.5);'],
   ['createParamMatrix', "const amounts = createParamMatrix(['dry', 'drive'], ['left', 'right'], 0, 1, 0);"],
   ['createParamCurve', 'const shape = createParamCurve(0, 1, [[0, 0], [0.1, 1], [1, 0, 4]]);'],
+  ['createScope', 'const view = createScope({ seconds: 2, min: 0, max: 1 });'],
   ['createZbuf', 'const z = createZbuf();'],
   ['createZbufs', 'const zs = createZbufs(4);'],
   ['createDelay', 'const echo = createDelay(secToSamples(1));'],
@@ -25,13 +26,14 @@ export const creators = new Map([
   ['useMachine', machineExample],
 ])
 
-/** Those of the creators that only the patch itself can call, not its functions, loops and branches, with what each creates. */
+/** Those of the creators for what the page shows, which only the patch itself can call, not its functions, loops and branches, with what each creates. */
 export const paramCreators = new Map([
   ['createParam', 'a param'],
   ['createButton', 'a button'],
   ['createParamTable', 'a param table'],
   ['createParamMatrix', 'a matrix'],
   ['createParamCurve', 'a curve'],
+  ['createScope', 'a scope'],
 ])
 
 /** The names that read as a number without being declared. */

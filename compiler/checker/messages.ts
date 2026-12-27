@@ -182,7 +182,7 @@ export function getCurveWriteProblem(path: string): string {
   return `"${path}" is a curve, whose points can only be changed on the page, so a patch cannot write to it`
 }
 
-/** How messages introduce the example of a read. */
+/** How messages introduce the example of a read, or for a scope, which has none, of a write. */
 export const readHints = {
   zbuf: 'Its value is',
   delay: 'Read it at a time in samples, as in',
@@ -190,12 +190,14 @@ export const readHints = {
   table: 'Read it at a position, as in',
   matrix: 'Mix signals with it, as in',
   curve: 'Read its height at a position from 0 to 1, as in',
+  scope: 'It only shows what is written to it, as in',
 } as const
 
-/** How to read what messages name with `path`. */
+/** How to read what messages name with `path`, or how to write to it if it is a scope. */
 export function getReadExample(kind: Store['kind'], path: string): string {
   if (kind === 'matrix') return `${path}.mix(signals)`
   if (kind === 'curve') return `${path}.read(0.5)`
+  if (kind === 'scope') return `${path}.write(in[0]);`
   return kind === 'delay' ? `${path}.read(100)` : kind === 'table' ? `${path}.read(0)` : `${path}.read()`
 }
 

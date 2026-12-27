@@ -4,12 +4,12 @@ import { keywords, tokenize, type Token } from '../compiler/lexer'
 import { isMemberName } from './member-names'
 
 /** Those among them without a length. */
-const ownersWithoutLength: ReadonlySet<string | undefined> = new Set(['createZbuf', 'createTimer', 'createParamMatrix', 'createParamCurve'])
+const ownersWithoutLength: ReadonlySet<string | undefined> = new Set(['createZbuf', 'createTimer', 'createParamMatrix', 'createParamCurve', 'createScope'])
 
 const methods: ReadonlySet<string> = new Set(['read', 'write', 'restart', 'mix'])
 
 /** The names whose entries describe the methods of what they create. */
-const methodOwners: ReadonlySet<string> = new Set(['createZbuf', 'createZbufs', 'createDelay', 'createDelays', 'createTimer', 'createTable', 'createTables', 'createParamTable', 'createParamMatrix', 'createParamCurve'])
+const methodOwners: ReadonlySet<string> = new Set(['createZbuf', 'createZbufs', 'createDelay', 'createDelays', 'createTimer', 'createTable', 'createTables', 'createParamTable', 'createParamMatrix', 'createParamCurve', 'createScope'])
 
 export interface DocumentedName {
   /** The name whose entry in the reference describes this one. */

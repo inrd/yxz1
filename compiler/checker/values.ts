@@ -4,6 +4,7 @@ import type { Block, DelayLine, PatchBuilder, State } from '../patch-builder'
 import type { Span } from '../diagnostics'
 import type { Branch, Oversampling, Pass } from './context'
 import type { ParsedMachine } from './machines'
+import type { ScopeSignal } from './scopes'
 import type { Declaration, FunctionNode, MethodCall } from '../syntax'
 
 interface StoreBase {
@@ -107,11 +108,18 @@ export interface Curve extends StoreBase {
   bends: number
 }
 
-/** What keeps values from one sample to the next, and is used through its methods. */
-export type Store = Zbuf | Delay | Timer | Table | Matrix | Curve
+/** Shows on the page what the patch writes to it. The patch cannot read it. */
+export interface SignalScope extends StoreBase {
+  kind: 'scope'
+  /** In the order in which a write gives them. Empty until there is one. */
+  signals: ScopeSignal[]
+}
 
-/** Those that a patch can change, apart from a table with params. */
-export type WritableStore = Exclude<Store, Matrix | Curve>
+/** What keeps values from one sample to the next, or shows them, and is used through its methods. */
+export type Store = Zbuf | Delay | Timer | Table | Matrix | Curve | SignalScope
+
+/** Those that a patch can change and read, apart from a table with params. */
+export type WritableStore = Exclude<Store, Matrix | Curve | SignalScope>
 
 /** Zbufs, delays or tables that were created together. Each is used as if it had been created by itself. */
 export interface StoreList {
@@ -311,10 +319,10 @@ export const valueNames: Record<Exclude<Value, IrExpression>['kind'] | 'number' 
   function: 'a function',
   languageFunction: 'a function',
   machine: 'a machine',
-  memory: 'a zbuf, a delay, a timer, a table, a matrix or a curve',
+  memory: 'a zbuf, a delay, a timer, a table, a matrix, a curve or a scope',
 }
 
-export const storeKinds: readonly Store['kind'][] = ['zbuf', 'delay', 'timer', 'table', 'matrix', 'curve']
+export const storeKinds: readonly Store['kind'][] = ['zbuf', 'delay', 'timer', 'table', 'matrix', 'curve', 'scope']
 
 /** Whether a value is in the IR. That includes what stands for an unknown value, which can turn out to be something else. */
 export function isNumber(value: Value): value is IrExpression {

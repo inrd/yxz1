@@ -33,6 +33,7 @@ export type FindLib = (name: string, user: User) => ParsedLib | null
 export type LibChecker = ReturnType<typeof createLibChecker>
 
 export const noParams = 'A lib has no params. Pass the value in as an argument instead'
+export const noScopes = 'A lib has no scopes. Pass one in as an argument instead'
 export const noMachines = 'A lib cannot use machines, only a patch can'
 
 /** Creates what checks libs, and gives a patch or another lib what they export. */
@@ -155,7 +156,7 @@ export function createLibChecker(
 
   function findDeclarationProblem({ keyword, value }: Declaration | MemberDeclaration): string | null {
     if (value.kind === 'call' && value.name === 'useMachine') return noMachines
-    if (value.kind === 'call' && paramCreators.has(value.name)) return noParams
+    if (value.kind === 'call' && paramCreators.has(value.name)) return value.name === 'createScope' ? noScopes : noParams
     if (value.kind === 'call' && value.name !== 'useLib' && creators.has(value.name)) {
       return `A lib has no memory of its own. Put "${value.name}" into a function, where each call creates its own, or pass the memory in as an argument`
     }

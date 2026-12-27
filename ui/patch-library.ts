@@ -1,4 +1,4 @@
-import { isCurveValue, type ParamValue, type ParamValuesByName } from './param-values'
+import { isCurveValue, isScopeValue, type ParamValue, type ParamValuesByName } from './param-values'
 import { compareNames, findCopyName, findFreeName, isSameName, removeQuotes, tidyName } from './patch-names'
 
 /** What makes up a patch, apart from its name. */
@@ -326,6 +326,7 @@ export function parsePatchData(data: unknown): Omit<SavedPatch, 'id'> | null {
   const isParamValue = (entry: [string, unknown]): entry is [string, ParamValue] => {
     const [, value] = entry
     if (typeof value !== 'object' || value === null) return isNumber(value) || typeof value === 'string'
+    if (isScopeValue(value)) return true
     // A list with lists in it can only be a curve. Otherwise it has numbers, as has an object with the amounts of a matrix.
     if (Array.isArray(value) && Array.isArray(value[0])) return isCurveValue(value)
     const numbers = Object.values(value)

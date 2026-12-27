@@ -4,7 +4,10 @@ import { createCurvePlot } from './curve-plot'
 import { setUpKnob } from './knob'
 import { createMatrixGrid } from './matrix-grid'
 import { getShortName, type ParamGroup, type ParamList } from './param-groups'
-import { listAmounts, moveByKey, parseEntry, setAmounts, turnTo, type CurveValue, type ParamValue, type ParamValuesByName, type ValueParam } from './param-values'
+import { isScopeValue, listAmounts, moveByKey, parseEntry, setAmounts, turnTo, type CurveValue, type ParamValue, type ParamValuesByName, type ValueParam } from './param-values'
+import type { ScopeReader } from '../engine/scope-buffer'
+import type { Display } from './display'
+import { createScopeView } from './scope-view'
 import { createSliderRow } from './slider-row'
 import { createSwitch, createToggleRow, isToggle } from './toggles'
 
@@ -22,26 +25,30 @@ export interface ParamControlOptions {
   onToggle: (path: string, isOpen: boolean) => void
   /** The selected point of each curve, by the name of the param. Kept up to date here. */
   selectedPoints: Map<string, number>
+  /** What the scopes of the patch that plays are given. Null if there is nothing. */
+  getScopes: () => ScopeReader | null
 }
 
 interface InnerOptions extends ParamControlOptions {
   /** Called after each value that the user sets. */
   followers: Array<() => void>
+  /** Those of the scopes. */
+  displays: Display[]
 }
 
 /**
  * Fills the container with a control for each param, in place of what it held: a menu for one with choices, a row
- * of sliders for a table, a grid for a matrix, a plot for a curve, a button for a button, otherwise a knob and a number
+ * of sliders for a table, a grid for a matrix, a plot for a curve, a display for a scope, a button for a button, otherwise a knob and a number
  * field. What can only be 0 or 1 is a switch instead, or a row or a grid of toggles. Those of a machine stand in a group
- * that opens and closes.
+ * that opens and closes. Returns the displays, which have to be shown every frame.
  */
-export function showParamControls(container: HTMLElement, list: ParamList, options: ParamControlOptions): void {
+export function showParamControls(container: HTMLElement, list: ParamList, options: ParamControlOptions): Display[] {
   if (list.params.length === 0 && list.groups.length === 0) {
     const note = document.createElement('p')
     note.className = 'empty'
     note.textContent = options.emptyNote
     container.replaceChildren(note)
-    return
+    return []
   }
   /** What shows the values of other params, and has to follow them. */
   const followers: Array<() => void> = []
@@ -49,15 +56,23 @@ export function showParamControls(container: HTMLElement, list: ParamList, optio
     options.onChange(param, value)
     for (const follow of followers) follow()
   }
-  container.replaceChildren(...createControls(list, { ...options, onChange, followers }))
+  const displays: Display[] = []
+  container.replaceChildren(...createControls(list, { ...options, onChange, followers, displays }))
+  return displays
 }
 
 function createControls({ params, groups }: ParamList, options: InnerOptions): HTMLElement[] {
   return [...params.map((param) => createParamControl(param, options)), ...groups.map((group) => createGroup(group, options))]
 }
 
-function createParamControl(param: ParamInfo, { values, onChange, onButton, selectedPoints, followers }: InnerOptions): HTMLElement {
+function createParamControl(param: ParamInfo, { values, onChange, onButton, selectedPoints, followers, getScopes, displays }: InnerOptions): HTMLElement {
   if (param.isButton) return createButton(param, (isHeld) => onButton(param, isHeld))
+  if (param.isScope) {
+    const value = values.get(param.name)
+    const { control, display } = createScopeView(param, { value: isScopeValue(value) ? value : {}, getReader: getScopes, onChange: (value) => onChange(param, value) })
+    displays.push(display)
+    return control
+  }
   const value = values.get(param.name)!
   if (param.rows) return createMatrixGrid(param, listAmounts(param, value), (amounts) => onChange(param, setAmounts(param, value, amounts)))
   if (param.points) {

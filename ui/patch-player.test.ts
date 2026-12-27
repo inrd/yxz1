@@ -509,3 +509,39 @@ test('tells whether what plays only has outputs that are not heard', async () =>
   }
   expect(states).toEqual([true, false, false, false, true])
 })
+
+describe('a scope', () => {
+  const code = 'const view = createScope({ seconds: 2 }); view.write(in[0]); out[0] = in[0];'
+  const getScope = () => player.params.find((param): param is ValueParam => param.name === 'view')!
+
+  test('only has a value for what differs from the code, and sends nothing', async () => {
+    const { id } = patches.create('Scope', { code, params: new Map() })
+    player.open(id)
+    await player.compile()
+    expect(player.paramValues).toEqual(new Map())
+    engine.take()
+    player.setParam(getScope(), { seconds: 5, range: 'bipolar' })
+    expect(patches.get(id)!.params).toEqual(new Map([['view', { seconds: 5, range: 'bipolar' }]]))
+    player.setParam(getScope(), {})
+    expect(patches.get(id)!.params).toEqual(new Map())
+    player.setParam(getScope(), { seconds: 5 })
+    player.resetParams()
+    expect(patches.get(id)!.params).toEqual(new Map())
+    expect(engine.take().filter((call) => call !== 'set ')).toEqual([])
+  })
+
+  test('of a machine starts as the machine shows it, and keeps what is set in the patch', async () => {
+    machines.create("Meter", { code, params: new Map([['view', { seconds: 1 }]]) })
+    const { id } = patches.create("User", { code: "const a = useMachine('Meter'); out[0] = a(in[0]);", params: new Map() })
+    player.open(id)
+    await player.compile()
+    expect(player.paramValues).toEqual(new Map([['a.view', { seconds: 1 }]]))
+    expect(player.params.map(({ name }) => name)).toEqual(['a.view'])
+    // As in the code of the machine, which is not what it starts with.
+    player.setParam(player.params[0] as ValueParam, { seconds: 2 })
+    player.open(patches.create('Other', { code, params: new Map() }).id)
+    player.open(id)
+    await player.compile()
+    expect(player.paramValues).toEqual(new Map([['a.view', { seconds: 2 }]]))
+  })
+})

@@ -1,13 +1,16 @@
-import { maxCurveBend, maxCurvePoints, type ButtonParam, type CurveParam, type CurvePoint, type MatrixParam, type ParamInfo, type RangeParam } from '../runtime/abi'
+import { maxCurveBend, maxCurvePoints, type ButtonParam, type CurveParam, type CurvePoint, type MatrixParam, type ParamInfo, type RangeParam, type ScopeParam } from '../runtime/abi'
 import { createPoint, listCurveNumbers, readCurveNumbers } from '../runtime/param-curves'
 import { getPosition, getSlope, getValueAt, limitToRange, limitValue, moveBySteps } from '../runtime/params'
+import { isScopeValue, type ScopeValue } from './scope-settings'
+
+export { isScopeValue, type ScopeValue }
 
 /**
  * A number, or the name of a choice, because that stays the same when choices are added or change their order.
  * For a table, the numbers of its items. There can be more of them than it has now, see `carryOver`. For a curve,
- * its points.
+ * its points. For a scope, how it is shown.
  */
-export type ParamValue = number | string | readonly number[] | MatrixValue | CurveValue
+export type ParamValue = number | string | readonly number[] | MatrixValue | CurveValue | ScopeValue
 
 /** The points of a curve, by the rules for those of a `CurveParam`. Its heights can be out of the range that the param has now. */
 export type CurveValue = readonly CurvePoint[]
@@ -36,13 +39,20 @@ export type ParamValuesByName = ReadonlyMap<string, ParamValue>
  * If a table has fewer items than before, the values of the others stay behind them. So typing 12 in the
  * place of 16 loses none, although the patch has a single item in between. Each amount of a matrix stays with
  * the names of its row and its column, and those of other names stay behind them in the same way.
- * A curve keeps all of its points, with their heights limited to the range. Buttons have none.
+ * A curve keeps all of its points, with their heights limited to the range. Buttons have none, and a scope only has
+ * one if something other than in the code was picked for it.
  */
 export function carryOver(params: readonly ParamInfo[], previous: ParamValuesByName): Map<string, ParamValue> {
-  return new Map(params.filter(hasValue).map((param) => [param.name, adapt(param, previous.get(param.name))]))
+  return new Map(
+    params.filter(hasValue).flatMap((param): Array<[string, ParamValue]> => {
+      const value = previous.get(param.name)
+      if (!param.isScope) return [[param.name, adapt(param, value)]]
+      return isScopeValue(value) ? [[param.name, value]] : []
+    }),
+  )
 }
 
-function adapt(param: ValueParam, value: ParamValue | undefined): ParamValue {
+function adapt(param: Exclude<ValueParam, ScopeParam>, value: ParamValue | undefined): ParamValue {
   if (param.rows) return adaptMatrix(param, isMatrixValue(value) ? value : {})
   if (param.points) return adaptCurve(param, isCurveValue(value) ? value : param.points)
   if (param.items) {
@@ -81,7 +91,7 @@ export function isCurveValue(value: unknown): value is CurveValue {
 }
 
 export function isMatrixValue(value: ParamValue | undefined): value is MatrixValue {
-  return typeof value === 'object' && !Array.isArray(value)
+  return typeof value === 'object' && !Array.isArray(value) && !isScopeValue(value)
 }
 
 /** Whether two patches have values for the same params, and the same ones, in whatever order. */
@@ -119,9 +129,10 @@ export function setAmounts(param: MatrixParam, value: ParamValue, amounts: reado
 /**
  * What a patch has to be set to for a value of one of its params: a number for each id. If the value
  * before is given, leaves out what still has the same number in a table, a matrix or a curve. The patch has to
- * get all of them at once.
+ * get all of them at once. It knows nothing of how a scope is shown.
  */
 export function listSettings(param: ValueParam, value: ParamValue, previous?: ParamValue): Array<[id: number, number: number]> {
+  if (param.isScope) return []
   if (param.points) {
     const before = new Map(isCurveValue(previous) ? listCurveNumbers(param, previous) : [])
     return listCurveNumbers(param, value as CurveValue).filter(([id, number]) => before.get(id) !== number)
@@ -133,7 +144,7 @@ export function listSettings(param: ValueParam, value: ParamValue, previous?: Pa
   return [[param.id, typeof value === 'string' ? param.choices!.indexOf(value) : (value as number)]]
 }
 
-/** The values by name for what `listSettings` gives, with a number for each id. They are rounded, as if they were set by hand. */
+/** The values by name for what `listSettings` gives, with a number for each id. They are rounded, as if they were set by hand. Scopes have none. */
 export function readSettings(params: readonly ParamInfo[], settings: Iterable<readonly [id: number, number: number]>): Map<string, ParamValue> {
   const numbers = new Map(settings)
   const read = (param: RangeParam) => {
@@ -141,7 +152,7 @@ export function readSettings(params: readonly ParamInfo[], settings: Iterable<re
     return param.step === undefined ? roundValue(param, value) : value
   }
   return new Map(
-    params.filter(hasValue).map((param): [string, ParamValue] => {
+    params.filter(hasValue).filter((param) => !param.isScope).map((param): [string, ParamValue] => {
       if (param.points) return [param.name, readCurveNumbers(param, numbers)]
       if (param.rows) return [param.name, setAmounts(param, {}, param.items.map(read))]
       if (param.items) return [param.name, param.items.map(read)]

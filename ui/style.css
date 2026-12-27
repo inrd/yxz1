@@ -1427,6 +1427,30 @@ input[type='checkbox'] {
   pointer-events: none;
 }
 
+/* A scope: its display below the name and the menus. */
+.scope {
+  grid-column: 1 / -1;
+  grid-template: var(--control-height) 160px / minmax(0, 1fr) auto auto;
+  width: auto;
+  max-width: 428px;
+}
+
+.scope > .name {
+  align-self: center;
+}
+
+.scope > select {
+  grid-column: auto;
+}
+
+.scope > canvas {
+  grid-column: 1 / -1;
+  width: 100%;
+  height: 100%;
+  background: var(--screen);
+  border-radius: 3px;
+}
+
 /* A matrix: its cells below the name, as wide as they need, and at least so that the readout has room. */
 .matrix {
   /* Behind what stays in place while the cells scroll. */

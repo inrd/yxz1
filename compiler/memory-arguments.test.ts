@@ -197,7 +197,7 @@ describe('a function that gives no value', () => {
     expect(findErrors('fn put(a) => a.write(1, 2); fn f(b) { return put(b); }\nout[0] = f(t);')).toEqual([
       `2:10 [f(t)] This call does not fit "f". ${noValue('put', 'put(a);')}`,
     ])
-    expect(findErrors('fn put(a) => a.write(1, 2);\nput(z);')).toEqual(['2:1 [put(z)] This call does not fit "put". "a" has to be a table, not a zbuf'])
+    expect(findErrors('fn put(a) => a.write(1, 2);\nput(z);')).toEqual(['2:1 [put(z)] This call does not fit "put". "a" has to be a table or a scope, not a zbuf'])
     expect(findErrors('fn put(a) => a.write(1);\nput(z);\nput(z);')).toEqual([
       '3:1 [put(z)] This call does not fit "put". "z" is already written, and a zbuf can only be written once',
     ])
@@ -301,7 +301,7 @@ describe('the single write of a zbuf, a delay or a timer', () => {
     ['z.write(1);\nput(z);', `3:1 [put(z)] ${misfit} "z" is already written, and a zbuf can only be written once`],
     ['put(d);\nd.write(1);', '3:1 [d.write(1)] "d" is already written, and a delay can only be written once'],
     ['put(zs[1]);\nput(zs[1]);', `3:1 [put(zs[1])] ${misfit} "zs[1]" is already written, and a zbuf can only be written once`],
-    ['fn twice(a) { put(a); put(a); }\ntwice(z);', `2:23 [put(a)] ${misfit} "a" is already written, and a zbuf or a delay can only be written once`],
+    ['fn twice(a) { put(a); put(a); }\ntwice(z);', `2:23 [put(a)] ${misfit} "a" is already written, and a zbuf, a delay or a scope can only be written once`],
     ['fn twice(g, a) { g(a); g(a); }\ntwice(put, z);', `3:1 [twice(put, z)] ${misfit} "z" is already written, and a zbuf can only be written once`],
     ['fn both(a, b) { a.write(1); b.write(2); }\nboth(z, z);', '3:1 [both(z, z)] This call does not fit "both". "z" is already written, and a zbuf can only be written once'],
     ['fn f(a) { a.write(1); return a.read(); }\nz.write(f(z));', '3:9 [f(z)] This call does not fit "f". "z" is already written, and a zbuf can only be written once'],
@@ -310,7 +310,7 @@ describe('the single write of a zbuf, a delay or a timer', () => {
       'for (let i = 0; i < 2; i++) put(z);',
       `2:29 [put(z)] ${misfit} "z" is written in every pass of the loop, but a zbuf can only be written once. Create it inside of the loop, so that every pass has a zbuf of its own`,
     ],
-    ['fn all(a) { for (let i = 0; i < 2; i++) a.write(i); }\nall(z);', '2:41 [a.write(i)] "a" is written in every pass of the loop, but a zbuf or a delay can only be written once'],
+    ['fn all(a) { for (let i = 0; i < 2; i++) a.write(i); }\nall(z);', '2:41 [a.write(i)] "a" is written in every pass of the loop, but a zbuf, a delay or a scope can only be written once'],
   ])('is counted across calls in %s', (code, message) => {
     expect(findErrors(put + code)).toEqual([message])
   })
@@ -332,7 +332,7 @@ describe('an argument', () => {
     ['fn f(a) => a.read(1);\nout[0] = f(3);', `2:10 [f(3)] ${misfit} "a" has to be a delay, a table or a curve, not a number`],
     ['fn f(a) => a.read(1);\nout[0] = f(zs);', `2:10 [f(zs)] ${misfit} "a" has to be a delay, a table or a curve, not a list of zbufs`],
     ['fn f(a) => a.read();\nout[0] = f(t);', `2:10 [f(t)] ${misfit} "a" has to be a zbuf or a timer, not a table`],
-    ['fn f(a) { a.write(1, 1); }\nf(d);', `2:1 [f(d)] ${misfit} "a" has to be a table, not a delay`],
+    ['fn f(a) { a.write(1, 1); }\nf(d);', `2:1 [f(d)] ${misfit} "a" has to be a table or a scope, not a delay`],
     ['fn f(a) { a.write(1); return a.length; }\nout[0] = f(z);', `2:10 [f(z)] ${misfit} "a" has to be a delay, not a zbuf`],
     ['fn f(a) => a.length;\nout[0] = f(z);', `2:10 [f(z)] ${misfit} "a" has to be a delay, a table or a list, not a zbuf`],
     ['fn f(a) => a[0].read();\nout[0] = f(t);', `2:10 [f(t)] ${misfit} "a" has to be a list, not a table`],

@@ -29,6 +29,7 @@ import { createParamChecker } from './checker/params'
 import { createReporter } from './checker/reporter'
 import { createReturnChecker } from './checker/returns'
 import { createSeedTracker } from './checker/seeds'
+import { createScopeChecker } from './checker/scopes'
 import { createSelectorChecker } from './checker/selectors'
 import { createSettingChecker } from './checker/settings'
 import { createShapeChecker } from './checker/shapes'
@@ -167,8 +168,9 @@ function createChecker(program: Program, diagnostics: Diagnostic[], { findLib = 
   const makeList = createMakeListChecker(current, reporter, tracker, owners, matrices, growth, code)
   const spectral = createSpectralChecker(current, reporter, tracker, signals, objects, functions, code)
   const libs = createLibChecker(current, reporter, names, seeds, findLib, code)
+  const scopes = createScopeChecker(current, reporter, params, objects, stores, code)
   const machines = createMachineChecker(current, reporter, tracker, channels, growth, seeds, libs, findMachine, code)
-  const calls = createCallChecker(current, reporter, tracker, names, owners, objects, stores, memoryArguments, signals, seeds, functions, crossfades, makeList, spectral, matrices, curves, machines, code)
+  const calls = createCallChecker(current, reporter, tracker, names, owners, objects, stores, memoryArguments, signals, seeds, functions, crossfades, makeList, spectral, matrices, curves, scopes, machines, code)
   const tables = createTableChecker(current, reporter, tracker, objects, calls, growth, code)
   const tableLists = createTableListChecker(current, reporter, tracker, owners, storeLists, selectors, tables, code)
   const paramTables = createParamTableChecker(current, reporter, params, tables, code)
@@ -190,6 +192,7 @@ function createChecker(program: Program, diagnostics: Diagnostic[], { findLib = 
   const { checkParamTable } = paramTables
   const { checkParamMatrix } = paramMatrices
   const { checkParamCurve } = paramCurves
+  const { checkScope } = scopes
   const { checkReturn } = returns
   const { createFunction } = functions
   const { checkLoop } = loops
@@ -236,7 +239,7 @@ function createChecker(program: Program, diagnostics: Diagnostic[], { findLib = 
     current.scope.variables.set(declaration.name, { role: 'function', content: createFunction(declaration), isUsed: false })
   }
 
-  /** Whether a declaration creates a param of the patch or of a machine. Anywhere else, `checkValue` reports it. */
+  /** Whether a declaration creates a param or a scope of the patch or of a machine. Anywhere else, `checkValue` reports it. */
   function isParamDeclaration(value: Call): boolean {
     return paramCreators.has(value.name) && current.source.kind !== 'lib' && isOutsideBlocks()
   }
@@ -249,6 +252,7 @@ function createChecker(program: Program, diagnostics: Diagnostic[], { findLib = 
     if (value.kind === 'call' && isParamDeclaration(value)) {
       if (value.name === 'createParam') return checkParam(name, value)
       if (value.name === 'createButton') return checkButton(name, value)
+      if (value.name === 'createScope') return checkScope(name, value)
       if (value.name === 'createParamTable') return checkParamTable(name, value)
       return value.name === 'createParamMatrix' ? checkParamMatrix(name, value) : checkParamCurve(name, value)
     }
@@ -477,6 +481,7 @@ function createChecker(program: Program, diagnostics: Diagnostic[], { findLib = 
     program.statements.forEach(checkSourceStatement)
     warnAboutUnusedNames(program, patchScope, diagnostics)
     channels.finishOutputs()
+    scopes.finishScopes(channels.counts)
     const { builder } = current
     const { delayNames, tableNames } = builder
     const tableDelays = builder.tables.map(({ delays }) => delays)

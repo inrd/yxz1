@@ -3,6 +3,7 @@ import type { LoopTiming } from './file-loop'
 import { hostChannels, processorName, type HostMessage, type HostOptions, type HostReport } from './messages'
 import type { ParamValues, PatchModule } from './patch'
 import { rampSeconds, rampTo } from './ramp'
+import { createScopeBuffer, ScopeReader } from './scope-buffer'
 import { createSignalBuffer, SignalReader } from './signal-ring'
 import { TestSource, type TestSourceSettings } from './test-source'
 import type { TransportSettings } from './transport'
@@ -14,6 +15,7 @@ export class Engine {
   /** How many patches were swapped in so far. */
   private swaps = 0
   private isStarted = false
+  private scopeReader: ScopeReader | null = null
 
   private constructor(
     private readonly context: AudioContext,
@@ -59,6 +61,11 @@ export class Engine {
     return engine
   }
 
+  /** What the scopes of the patch most recently swapped in show. Null if it has none. */
+  get scopes(): ScopeReader | null {
+    return this.scopeReader
+  }
+
   get sampleRate(): number {
     return this.context.sampleRate
   }
@@ -87,12 +94,16 @@ export class Engine {
    * the previous patch goes on, or there is silence.
    */
   swap(patch: PatchModule, params: ParamValues, otherwise: 'previous' | 'silence'): void {
-    this.post({ type: 'swap', number: ++this.swaps, patch, params, otherwise })
+    const count = patch.channels.scopes ?? 0
+    const scopes = count > 0 ? createScopeBuffer(count) : null
+    this.scopeReader = scopes && new ScopeReader(scopes)
+    this.post({ type: 'swap', number: ++this.swaps, patch, params, otherwise, scopes })
   }
 
   /** Fades out the patch. Nothing plays until the next one is swapped in. */
   silence(): void {
     this.swaps++
+    this.scopeReader = null
     this.post({ type: 'silence' })
   }
 

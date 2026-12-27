@@ -17,7 +17,7 @@ export type OwnerChecker = ReturnType<typeof createOwnerChecker>
 
 /**
  * Creates what looks up whose member, method or item is meant. Unlike a value, that can also be a
- * zbuf, a delay, a timer, a table, a matrix or a curve, or a list of zbufs, delays or tables.
+ * zbuf, a delay, a timer, a table, a matrix, a curve or a scope, or a list of zbufs, delays or tables.
  */
 export function createOwnerChecker(
   { reportMismatch, reportValue }: Reporter,

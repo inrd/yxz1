@@ -369,6 +369,33 @@ out[0] = in[0] * shape.read(fract(beats));
 - There is no `write` and no `length`. The points cannot be read either, only the curve.
 - It takes the name of the variable, and has to be created where a [param](#createparam) can be: outside of functions, loops and branches. A function only reads it as an [argument](language.md#memory-as-an-argument).
 
+### `createScope`
+
+<!-- search: scope, oscilloscope, display, view, monitor, debug, probe, waveform, signal, show, plot, graph, meter, write -->
+
+`createScope({ seconds, min, max })`
+
+Creates a [scope](language.md#scopes) on the page. It [shows](app.md#scopes) one or two signals from inside of the patch, and never changes the sound.
+
+```c
+// A slow wave and what it does to the input.
+const view = createScope({ seconds: 2, min: -1, max: 1 });
+const phase = createZbuf();
+phase.write(fract(phase.read() + hzToPhase(1)));
+const level = phase.read();
+view.write(level, in[0] * level);
+out[0] = in[0] * level;
+```
+
+- `view.write(a)` or `view.write(a, b)` is a statement that shows one signal or two. At fast times, the first one decides where the picture starts. Like a [zbuf](#createzbuf), a scope can only be written by one statement in the same sample.
+- `seconds` is the time that it covers at first, from 0.02 to 10. Without it, this is 0.05.
+- `min` and `max` are the range at first. They need each other, and the minimum has to be less than the maximum. Without them, the range follows the signals.
+- All three are [options](language.md#options), and have to be [constant](language.md#constant-expressions). The page can set another time and range, which are then saved with the patch.
+- In a [branch](language.md#memory-and-branches) that does not run, it goes on with the last value, and before the first one with 0. In [`oversample`](#oversample), it shows the last step of each sample.
+- There is no `read` and no `length`, so nothing in the patch can depend on it.
+- A patch can have up to 32, those of its machines included.
+- It takes the name of the variable, and has to be created where a [param](#createparam) can be: outside of functions, loops and branches, and not in a [lib](language.md#libs). A function can write one that it gets as an [argument](language.md#memory-as-an-argument).
+
 ## Keywords
 
 ### `let`
@@ -566,7 +593,7 @@ out[0] = y * 0.5;
 - Params, what is computed from them alone, and [conditions](language.md#conditions) are not filtered or delayed. They stay the same for all steps of a sample. A trigger from outside therefore holds for several steps.
 - In each step, a variable from outside starts with its value from there.
 - [`samplerate`](#samplerate) is the higher rate, also for functions such as [`msToSamples`](#mstosamples) and for libs that are used there. A length in samples that was computed outside is too short. [`beats`](#beats) moves on with each step.
-- Zbufs, delays and timers have to be created inside, and go on with each step. Those from outside cannot be used. Tables, matrices and curves from outside can be read, but not written.
+- Zbufs, delays and timers have to be created inside, and go on with each step. Those from outside cannot be used. Tables, matrices and curves from outside can be read, but not written, and a [scope](#createscope) can be written.
 - The amounts of one inside of another multiply, also if that is in a function, and can be up to 16 together. With the default filter, the inner one delays by 32 of the steps around it.
 - The statements can be any except for [`return`](#return) and the declaration of a named [`fn`](#fn). They also cannot create a [param](#createparam). The variables that they declare exist only there.
 

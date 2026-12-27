@@ -143,6 +143,19 @@ Tab goes to the selected point, then to the fields. On a point, these keys work:
 
 When the patch is compiled again, a curve keeps all of its points, even if those in the code are different. Only the heights are limited to the new range. Reset brings back the points in the code.
 
+### Scopes
+
+<!-- search: scope, oscilloscope, display, monitor, signal, waveform, time, rate, range, scale, trigger, gate, envelope, red -->
+
+A [scope](language.md#scopes) shows the signals that the code writes to it while the audio is on. The first one has the color of the left channel in the oscilloscope and is on top, and the second one has that of the right channel.
+
+- The first menu is the time that it covers, from 20 ms to 10 s. Up to 100 ms, each picture starts a little before the first signal rises through its middle, so a tone stands still. With longer times, the picture moves to the left, and the latest is on the right.
+- The second menu is the range. With "auto", it follows the signals: it grows at once and shrinks slowly, and starts at 0 if none of them goes below. The others stay as they are, and what is beyond them is drawn at the edge.
+
+Each point of the picture shows the lowest and the highest value of its time, so a [trigger](language.md#triggers) of a single sample is visible with every time. Where a signal is NaN or infinite, the scope is red over its whole height.
+
+The time and the range are saved with the patch, and Reset goes back to those in the code. What is not set here follows the code. The picture itself is not saved, and starts anew when the patch is compiled again. It goes on while the output is [muted](#loud-output), which helps to find the reason.
+
 ## Test source
 
 <!-- search: input, signal, sine, saw, square, white noise, oscillator, arpeggio, beat, drums, rhythm, pad, ambient, chords, drone, machine, melody, randomize, generative, random, level, frequency -->
@@ -467,7 +480,7 @@ The patches, [machines](#machines) and [libs](#libs) are only in this browser, o
   // wave = 'hard'
   ```
 
-  The amounts of a matrix look like this: `// amounts = { dry left: 0.5, dry right: 0 }`, and the points of a [curve](language.md#drawn-curves) like this: `// shape = [[0, 0], [0.02, 1], [1, 0, 4]]`.
+  The amounts of a matrix look like this: `// amounts = { dry left: 0.5, dry right: 0 }`, and the points of a [curve](language.md#drawn-curves) like this: `// shape = [[0, 0], [0.02, 1], [1, 0, 4]]`. What was set for a [scope](#scopes) looks like this: `// view = { seconds: 2, range: auto }`. The range is `auto`, `unipolar` for 0 to 1, or `bipolar` for −1 to 1.
 
   If the patch uses libs of your own, the file contains what it needs of them in the place of `useLib`, between comments with the name of the lib, so that it works by itself. That includes the [libs that these use](language.md#libs-that-use-other-libs), and each stands there once, in front of what uses it. Most of their names get a prefix there, as in `osc_phasor`, so that none is the same as one of the patch. [Standard libs](libs.md) stay as `useLib`. If the patch or a lib has an error, the file contains the patch as it is, and a message says why.
 

@@ -204,7 +204,7 @@ describe('as an argument', () => {
 
   test.each([
     ['fn f(m) => m.read(0); out[1] = f(m);', '[f(m)] This call does not fit "f". "m" has to be a delay, a table or a curve, not a matrix'],
-    ['fn f(m) { m.write(0, 1); } f(m);', '[f(m)] This call does not fit "f". "m" has to be a table, not a matrix'],
+    ['fn f(m) { m.write(0, 1); } f(m);', '[f(m)] This call does not fit "f". "m" has to be a table or a scope, not a matrix'],
     ["fn f(m) => m.read('dry', 'left'); out[1] = f(1);", '[f(1)] This call does not fit "f". "m" has to be a matrix, not a number'],
     ["fn f(m) => m.read('wet', 'left'); out[1] = f(m);", `[f(m)] This call does not fit "f". "m" has no row 'wet'. It has 'dry' and 'drive'`],
     ['fn f(m) => m.mix({ dry: 1 }).left; out[1] = f(m);', `[f(m)] This call does not fit "f". "m.mix" needs a signal for every row, but there is none for 'drive'`],

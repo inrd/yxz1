@@ -40,13 +40,19 @@ export interface ChannelCounts {
   outputs: number
   /** How many further outputs `process` writes behind those, which are control signals and are never heard. Missing if there are none. */
   cv?: number
+  /**
+   * How many further outputs come behind those, which only the scopes of the page show. Missing if there are none.
+   * A `ScopeParam` tells which are whose.
+   */
+  scopes?: number
 }
 
-/** A value that can be set from outside while the patch runs. Travels next to the module too. */
-export type ParamInfo = RangeParam | ChoiceParam | ButtonParam | TableParam | MatrixParam | CurveParam
+/** A value that can be set from outside while the patch runs, or a scope between them. Travels next to the module too. */
+export type ParamInfo = RangeParam | ChoiceParam | ButtonParam | TableParam | MatrixParam | CurveParam | ScopeParam
 
 /** A table whose items are set from outside, each like a param of its own. */
 export interface TableParam {
+  isScope?: undefined
   isButton?: undefined
   choices?: undefined
   rows?: undefined
@@ -62,6 +68,7 @@ export interface TableParam {
 
 /** An amount for each pair of a row and a column, each set from outside like a param of its own. The rows are what is mixed, and the columns where it goes. */
 export interface MatrixParam {
+  isScope?: undefined
   isButton?: undefined
   choices?: undefined
   points?: undefined
@@ -94,6 +101,7 @@ export type CurvePoint = readonly [position: number, height: number, bend?: numb
  * are, what the patch reads is finite and within the range.
  */
 export interface CurveParam {
+  isScope?: undefined
   isButton?: undefined
   choices?: undefined
   items?: undefined
@@ -118,7 +126,31 @@ export interface CurveParam {
   marks?: readonly string[]
 }
 
+/**
+ * A display for one or two signals from inside the patch, with a place among the params. The patch knows nothing of its time and its
+ * range, which are up to what shows it, so it has no id. What it shows are outputs of `process` behind all others.
+ */
+export interface ScopeParam {
+  isScope: true
+  isButton?: undefined
+  choices?: undefined
+  items?: undefined
+  rows?: undefined
+  points?: undefined
+  /** Unique within the patch. */
+  name: string
+  /** The first of its outputs, counted from the first one of all scopes. */
+  channel: number
+  /** How many it has, which is 0 if nothing is written to it. */
+  signals: number
+  /** The time that it covers at first, from `minScopeSeconds` to `maxScopeSeconds`. */
+  seconds: number
+  /** What the height stands for at first, both finite and `min` below `max`. Null if it follows the signal. */
+  range: { min: number; max: number } | null
+}
+
 interface ParamBase {
+  isScope?: undefined
   items?: undefined
   rows?: undefined
   points?: undefined
@@ -207,6 +239,13 @@ export const maxCurvePoints = 16
 
 /** The greatest amount that a segment can be bent by, upwards or downwards. Beyond that, `curve` changes nothing either. */
 export const maxCurveBend = 700
+
+/** How many scopes a patch can have, those of its machines included. */
+export const maxScopes = 32
+
+export const minScopeSeconds = 0.02
+export const maxScopeSeconds = 10
+export const defaultScopeSeconds = 0.05
 
 const functionNames = ['init', 'process', 'setParam', 'setTransport', 'reset'] as const
 

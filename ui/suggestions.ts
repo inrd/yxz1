@@ -139,7 +139,7 @@ function isOwnNameFor(place: Place, name: VisibleName): boolean {
     case 'statement':
       // Only what a statement can change, and functions that give no value. An argument can be either.
       if (kind === 'function') return canGiveNothing(name)
-      return kind === 'let' || kind === 'argument' || isStore(kind) || isStoreList(kind)
+      return kind === 'let' || kind === 'argument' || kind === 'scope' || isStore(kind) || isStoreList(kind)
     case 'member':
       return !isMemory(kind)
     default:
@@ -224,7 +224,7 @@ function suggestAfterDot(tokens: readonly Token[], scope: Scope, entries: readon
   if (owner?.kind === 'argument') return suggestForArgument(tokens.slice(0, position))
   const isStatement = findPlace(tokens.slice(0, position)) === 'statement'
   if (owner && isStatement && !canChange(scope, owner)) return []
-  if (owner && (isStore(owner.kind) || isParamStore(owner.kind))) return suggestForStore(owner.kind, owner.value, tokens.slice(0, position), entries)
+  if (owner && (isStore(owner.kind) || isParamStore(owner.kind) || owner.kind === 'scope')) return suggestForStore(owner.kind, owner.value, tokens.slice(0, position), entries)
   if (owner && isStoreList(owner.kind)) return [{ name: 'length', detail: owner.kind, entry: findCreator(owner.value, entries) }]
   // Nothing changes a bin.
   if (owner?.kind === 'bin' && isStatement) return []
@@ -244,8 +244,8 @@ function suggestMember(member: VisibleName, entries: readonly DocName[]): Sugges
   return { name: member.name, detail, entry: findExportEntry(member, entries) }
 }
 
-/** The methods of a zbuf, a delay, a timer, a table, a matrix or a curve, and what can be read of it. `before` is what comes before its name. */
-function suggestForStore(kind: StoreKind | ParamStoreKind, value: VisibleName['value'], before: readonly Token[], entries: readonly DocName[]): Suggestion[] {
+/** The methods of a zbuf, a delay, a timer, a table, a matrix, a curve or a scope, and what can be read of it. `before` is what comes before its name. */
+function suggestForStore(kind: StoreKind | ParamStoreKind | 'scope', value: VisibleName['value'], before: readonly Token[], entries: readonly DocName[]): Suggestion[] {
   const entry = findCreator(value, entries)
   return listMethods(kind, before).map((name) => ({ name, detail: kind, entry }))
 }
@@ -257,7 +257,8 @@ function suggestForArgument(before: readonly Token[]): Suggestion[] {
   return Array.from(names, (name) => ({ name, detail: 'argument', entry: null }))
 }
 
-function listMethods(kind: StoreKind | ParamStoreKind, before: readonly Token[]): string[] {
+function listMethods(kind: StoreKind | ParamStoreKind | 'scope', before: readonly Token[]): string[] {
+  if (kind === 'scope') return findPlace(before) === 'statement' ? ['write'] : []
   // What changes it gives no value, and reading it does nothing as a statement.
   if (findPlace(before) === 'statement') return isParamStore(kind) ? [] : [writers[kind].method]
   if (kind === 'matrix') return ['mix', 'read']

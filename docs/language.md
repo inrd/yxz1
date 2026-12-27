@@ -712,7 +712,7 @@ The arguments and variables of a function exist only inside of it. They can have
 
 <!-- search: pass, share, reference, void, procedure, no value, write -->
 
-A function can be given a [zbuf](#zbufs), a [delay](#delays), a [timer](#timers), a [table](#tables), a [matrix](#matrices) or a [curve](#drawn-curves). It reads and writes it as if its statements stood in the place of the call:
+A function can be given a [zbuf](#zbufs), a [delay](#delays), a [timer](#timers), a [table](#tables), a [matrix](#matrices), a [curve](#drawn-curves) or a [scope](#scopes). It reads and writes it as if its statements stood in the place of the call:
 
 ```c
 fn feed(line, x, feedback) {
@@ -732,7 +732,7 @@ out[1] = in[0] * 0.5 + tap(echo, 310);
 
 `feed` has no `return`, so it gives no value, and its call is a statement of its own. If such a function consists of a single `write`, `restart` or call, [`=>`](reference.md#fn) makes it short: `fn put(t, x) => t.write(0, x);`. A function that gives a value can also be called as a statement, if it writes to what it is given.
 
-- As anywhere, only [one statement](reference.md#createzbuf) can write a zbuf or a delay in the same sample, or restart a timer. This counts across calls, so a second `feed(echo, ...)` would be an error. Tables have no such limit.
+- As anywhere, only [one statement](reference.md#createzbuf) can write a zbuf, a delay or a scope in the same sample, or restart a timer. This counts across calls, so a second `feed(echo, ...)` would be an error. Tables have no such limit.
 - What a function does with an argument decides what can be passed in: `line.read(time)` works for a delay, a table and a curve, `z.read()` for a zbuf and a timer.
 - An item of a [list of zbufs or delays](#lists-of-zbufs-and-delays) or of [tables](#lists-of-tables) can be passed too, as in `feed(lines[i], x, 0.5)`, and so can the whole list.
 - The memory still belongs to where it was created. It only [stands still](#memory-and-branches) if that is in a branch that does not run, wherever the call stands.
@@ -1501,6 +1501,29 @@ out[0] = in[0] * shape.read(curvePosition(fract(beats / 4) < 0.7, { length: beat
 ```
 
 Like the values of [params](#params), the points are saved with the patch, and the patch can only read the curve. The [drawn note](recipes.md#drawn-note) recipe has one for the level and one for the pitch, and the [held drawn note](recipes.md#held-drawn-note) repeats a part of its curves.
+
+## Scopes
+
+<!-- search: scope, oscilloscope, display, monitor, debug, probe, print, log, show, signal, waveform, createScope -->
+
+The oscilloscope of the app only shows what is played. [`createScope`](reference.md#createscope) shows a signal from inside of the patch, such as an envelope or a gate, [between the knobs](app.md#scopes):
+
+```c
+const view = createScope({ seconds: 2, min: 0, max: 1 });
+
+const phase = createZbuf();
+phase.write(fract(phase.read() + hzToPhase(2)));
+const envelope = pow(1 - phase.read(), 3);
+
+view.write(envelope);
+out[0] = in[0] * envelope;
+```
+
+It covers two seconds here, and a range from 0 to 1. Without these, it covers a twentieth of a second, and its range follows the signal. You can set both on the page as well.
+
+`write` also takes two signals, as in `view.write(in[0], envelope)`, to see one next to the other. A scope only shows what it is given: the patch cannot read it, and sounds the same without it.
+
+A [function](#memory-as-an-argument) can write to a scope that is passed to it, but not create one. A [machine](#machines) can have scopes of its own, and each instance shows them in its [group](app.md#params-of-machines).
 
 ## Functions as values
 

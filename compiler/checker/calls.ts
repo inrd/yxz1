@@ -11,7 +11,7 @@ import type { CrossfadeChecker } from './crossfades'
 import type { CurveChecker } from './curves'
 import { countRequired } from './declarations'
 import { failedCall, type FunctionChecker } from './functions'
-import { noMachines, noParams } from './libs'
+import { noMachines, noParams, noScopes } from './libs'
 import type { MachineChecker } from './machines'
 import type { MemoryArgumentChecker } from './memory-arguments'
 import {
@@ -32,6 +32,7 @@ import type { OwnerChecker } from './owners'
 import type { MakeListChecker } from './make-list'
 import type { MatrixChecker } from './matrices'
 import type { Reporter } from './reporter'
+import type { ScopeChecker } from './scopes'
 import { getBinSeed, type SeedTracker } from './seeds'
 import type { SignalTracker } from './signals'
 import type { SpectralChecker } from './spectral'
@@ -87,6 +88,7 @@ export function createCallChecker(
   { checkSpectral }: SpectralChecker,
   { checkMatrixCall }: MatrixChecker,
   { checkCurveRead }: CurveChecker,
+  { checkScopeWrite, rejectScopeValue }: ScopeChecker,
   { checkMachineCall }: MachineChecker,
   { checkValue, checkExpression }: CodeChecker,
 ) {
@@ -114,7 +116,10 @@ export function createCallChecker(
 
   function checkCallStatement(call: AnyCall): void {
     const callee = call.kind === 'call' ? findCallee(call) : call.kind === 'resultCall' ? checkValue(call.callee) : checkReceiver(call, true)
-    if (call.kind === 'methodCall' && isStore(callee)) return callee.kind === 'matrix' || callee.kind === 'curve' ? rejectReadStatement(callee, call) : checkStoreStatement(callee, call)
+    if (call.kind === 'methodCall' && isStore(callee)) {
+      if (callee.kind === 'scope') return checkScopeWrite(callee, call)
+      return callee.kind === 'matrix' || callee.kind === 'curve' ? rejectReadStatement(callee, call) : checkStoreStatement(callee, call)
+    }
     if (call.kind === 'methodCall' && !callee) return checkMethodArguments(call)
     if (callee && !isStore(callee) && callee.kind !== 'languageFunction') return void checkValueCall(callee, call, 'statement')
     if (callee?.kind === 'languageFunction') reportNoEffect(callee, call)
@@ -127,7 +132,8 @@ export function createCallChecker(
     const callee = call.kind === 'call' ? findCallee(call) : call.kind === 'resultCall' ? checkValue(call.callee) : checkReceiver(call, isWrite)
     if (call.kind === 'methodCall' && isStore(callee)) {
       if (!isWrite || callee.kind === 'matrix' || callee.kind === 'curve') return { value: checkStoreCall(callee, call), givesValue: true }
-      checkStoreStatement(callee, call)
+      if (callee.kind === 'scope') checkScopeWrite(callee, call)
+      else checkStoreStatement(callee, call)
       return { value: null, givesValue: false }
     }
     if (callee && !isStore(callee)) return checkValueCall(callee, call, 'either')
@@ -139,6 +145,7 @@ export function createCallChecker(
   /** A call of a method that gives a value. Null if there was an error. */
   function checkStoreCall(store: Store, call: MethodCall): Value | null {
     if (store.kind === 'curve') return checkCurveRead(store, call)
+    if (store.kind === 'scope') return rejectScopeValue(store, call)
     if (store.kind !== 'matrix') return checkStoreRead(store, call)
     return checkMatrixCall(store, call, memory, (time, span) => checkTiming('The time of "mix"', time, span))
   }
@@ -173,13 +180,19 @@ export function createCallChecker(
   function checkReceiver(call: MethodCall, isStatement = false): Store | Value | null {
     const { receiver, method, methodSpan } = call
     const name = receiver.kind === 'reference' ? receiver.name : null
-    const noMethods = name === null ? 'Only a zbuf, a delay, a timer, a table, a matrix or a curve has methods' : `"${name}" is not a zbuf, a delay, a timer, a table, a matrix or a curve, so it has no methods`
+    const noMethods = name === null ? 'Only a zbuf, a delay, a timer, a table, a matrix, a curve or a scope has methods' : `"${name}" is not a zbuf, a delay, a timer, a table, a matrix, a curve or a scope, so it has no methods`
     if (receiver.kind === 'reference' && languageNames.has(receiver.name)) {
       report(noMethods, receiver.span)
       return null
     }
     const owner = checkOwner(receiver)
     if (!owner) return null
+    if (isStore(owner) && owner.kind === 'scope') {
+      if (method === 'write') return owner
+      if (method === 'length') return findMember(owner, receiver, method, methodSpan)
+      reportUse(`Unknown method "${method}". A scope only has "write"`, methodSpan)
+      return null
+    }
     if (isStore(owner)) {
       const writer = owner.kind === 'matrix' ? 'mix' : owner.kind === 'curve' ? 'read' : writers[owner.kind].method
       if (method === 'read' || method === writer) return owner
@@ -365,13 +378,13 @@ export function createCallChecker(
       const advice = name === 'useLib' ? `above the ${place}, which can then use it` : `outside of the ${place}`
       report(`${owner} cannot use "${name}". Write "${example}" ${advice}`, span)
     } else if (param && current.source.kind === 'lib') {
-      report(noParams, span)
+      report(name === 'createScope' ? noScopes : noParams, span)
     } else if (param && isInFunction) {
       const advice = name === 'createParam' || name === 'createButton' ? 'which can then read it, or' : 'and'
       report(`A function cannot create ${param}. Create it above ${describeScope(current.scope)}, ${advice} pass it in as an argument`, span)
     } else if (param && current.scope.block) {
       const [owner, place] = blockNames[current.scope.block]
-      report(`${owner} cannot create ${param}. Create it above the ${place}, which can then read it`, span)
+      report(`${owner} cannot create ${param}. Create it above the ${place}, which can then ${name === 'createScope' ? 'write' : 'read'} it`, span)
     } else if (example) {
       report(`"${name}" has to be the whole value of a declaration, as in "${example}"`, span)
     } else if (isDeclared && !variable && isFunctionAround(name)) {

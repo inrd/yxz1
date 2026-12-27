@@ -204,7 +204,8 @@ export function createStoreChecker(
     }
     if (pass) {
       const limit = isTimer ? 'a timer can only have one "restart"' : `${kind} can only be written once`
-      const isCreatedThere = declaration !== undefined && declaration === pass.scope.declaration
+      // No loop can create a scope.
+      const isCreatedThere = kind !== 'a scope' && declaration !== undefined && declaration === pass.scope.declaration
       const advice = isCreatedThere ? `. Create it inside of the loop, so that every pass has ${kind} of its own` : ''
       reportRepetition(`"${name}" is ${isTimer ? 'restarted' : 'written'} in every pass of the loop, but ${limit}${advice}`, span)
       return
@@ -245,7 +246,7 @@ export function createStoreChecker(
     }
   }
 
-  return { checkZbuf, createZbuf, checkDelay, createDelay, checkTimer, checkStoreRead, checkStoreStatement, addWrite }
+  return { createStore, checkZbuf, createZbuf, checkDelay, createDelay, checkTimer, checkStoreRead, checkStoreStatement, addWrite }
 }
 
 /** Whether only the sliders can write it. */

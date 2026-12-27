@@ -13,7 +13,7 @@ export type StoreListKind = 'zbufs' | 'delays' | 'tables'
 export type ParamStoreKind = 'param table' | 'matrix' | 'curve'
 
 /** A `bin` is an argument of a function that `spectral` calls. */
-export type VisibleKind = 'let' | 'const' | 'param' | ParamStoreKind | StoreKind | StoreListKind | 'machine' | 'function' | 'argument' | 'bin' | 'counter'
+export type VisibleKind = 'let' | 'const' | 'param' | ParamStoreKind | 'scope' | StoreKind | StoreListKind | 'machine' | 'function' | 'argument' | 'bin' | 'counter'
 
 /** A name that the patch declares, or that something in it has as a member. */
 export interface VisibleName {
@@ -57,6 +57,7 @@ const createdKinds = new Map<string, VisibleKind>([
   ['createParamTable', 'param table'],
   ['createParamMatrix', 'matrix'],
   ['createParamCurve', 'curve'],
+  ['createScope', 'scope'],
   ['createZbuf', 'zbuf'],
   ['createZbufs', 'zbufs'],
   ['createDelay', 'delay'],
@@ -160,7 +161,7 @@ export function isParamStore(kind: VisibleKind): kind is ParamStoreKind {
 
 /** Whether it is used through its methods or items, and not as a value. */
 export function isMemory(kind: VisibleKind): boolean {
-  return isStore(kind) || isStoreList(kind) || isParamStore(kind)
+  return isStore(kind) || isStoreList(kind) || isParamStore(kind) || kind === 'scope'
 }
 
 /** What an item of a list of zbufs, delays or tables is. Undefined if the name stands for anything else. */

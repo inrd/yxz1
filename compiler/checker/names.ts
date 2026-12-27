@@ -100,10 +100,11 @@ export function createNameChecker(current: Place, { report, reportUse }: Reporte
     return variable
   }
 
-  /** Whether memory from outside of an `oversample` can be read there, because its value does not depend on when that happens. */
+  /** Whether memory from outside of an `oversample` can be used there, because its value does not depend on when that happens. */
   function isReadable(memory: Store | StoreList): boolean {
     const kind = isStoreList(memory) ? memory.itemKind : memory.kind
-    return kind === 'table' || kind === 'matrix' || kind === 'curve'
+    // Of what a scope is given there, it shows the last step.
+    return kind === 'scope' || kind === 'table' || kind === 'matrix' || kind === 'curve'
   }
 
   /** Null if there was an error. */
@@ -140,7 +141,8 @@ export function createNameChecker(current: Place, { report, reportUse }: Reporte
     // What cannot be used at all is reported when it is read.
     if (isOutside || !isMemory(content) || (isStore(content) && expression.index)) return false
     const path = describePath(expression)!
-    if (isStore(content)) reportUse(getMessage(`a ${content.kind}`, getReadExample(content.kind, path)), expression.span)
+    if (content.kind === 'scope') reportUse(`"${path}" is a scope, which can only be written, or passed to a function as an argument of its own`, expression.span)
+    else if (isStore(content)) reportUse(getMessage(`a ${content.kind}`, getReadExample(content.kind, path)), expression.span)
     else if (expression.index) reportUse(getMessage(`a ${content.itemKind}`, getReadExample(content.itemKind, path)), expression.span)
     else reportUse(getMessage(describeStoreList(content), getReadExample(content.itemKind, describeStoreItem(content, path))), expression.span)
     return true
@@ -182,6 +184,10 @@ export function createNameChecker(current: Place, { report, reportUse }: Reporte
     }
     if (content?.kind === 'curve') {
       report(getCurveWriteProblem(target.name), target.span)
+      return null
+    }
+    if (content?.kind === 'scope') {
+      report(`"${target.name}" is a scope, so it cannot be assigned, only written, as in "${getReadExample('scope', target.name)}"`, target.span)
       return null
     }
     if (isStore(content) || isStoreList(content)) {
