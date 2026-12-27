@@ -1393,7 +1393,72 @@ out[0] = sine(noteToHz(note)) * env * 0.3;
 - The rhythm has a seed of its own, because it would follow the melody otherwise. About half of the steps have a note.
 - [`hold`](libs.md#hold) keeps the pitch while a note rings out over a rest.
 - With two lengths, such as 16 for the melody and 12 for the rhythm, the loops shift against each other. A chance for each lets you keep the rhythm while the notes change.
-- The standard machine [`Shift Register`](app.md#machines-for-control) gives a melody and its rhythm from a single loop, for a clock of your choice, and [`Quantizer`](app.md#machines-for-control) turns it into notes of a scale.
+- The standard machine [`Shift Register`](app.md#machines-for-control) gives a melody and its rhythm from a single loop, for a clock of your choice, and [`Quantizer`](app.md#machines-for-control) turns it into notes of a scale. The recipe [below](#two-evolving-melodies) has two such loops.
+
+### Two evolving melodies
+
+<!-- search: generative, ambient, modular, machines, patch, polyrhythm, polymeter, shift register, quantizer, clock, envelope, lowpass gate, pluck, drone, drift, self-playing, endless -->
+
+A high and a low voice that never play quite the same again, made of [machines](language.md#machines) and what connects them:
+
+```c
+const clock = useMachine('Clock');
+const lowClock = useMachine('Clock');
+const highLoop = useMachine('Shift Register');
+const lowLoop = useMachine('Shift Register');
+const highNotes = useMachine('Quantizer');
+const lowNotes = useMachine('Quantizer');
+const highTone = useMachine('Complex');
+const lowTone = useMachine('Complex');
+const highGate = useMachine('Lowpass Gate');
+const lowGate = useMachine('Lowpass Gate');
+const wander = useMachine('Envelope');
+const swell = useMachine('Envelope');
+const echo = useMachine('Tape Delay');
+const plate = useMachine('Plate Reverb');
+
+const scale = createParam({ choices: ['minorPentatonic', 'hiraJoshi', 'dorian', 'wholeTone'] });
+// How much the loops change while the first envelope is up.
+const restless = createParam(0, 0.5, 0.25);
+// How far the second one opens the timbre.
+const bright = createParam(0, 1, 0.6);
+// The level of the low voice.
+const low = createParam(0, 1, 0.8);
+
+const { gate, reset } = clock({ width: 0.1 });
+const slow = lowClock({ noteLength: '1/8', width: 0.1 });
+
+// Slow movement. Their lengths differ, so they never line up in the same way.
+const change = wander({ loop: 1, attackMs: 9000, decayMs: 7000 }).level;
+const light = swell({ loop: 1, attackMs: 10000, decayMs: 10000, decayBend: 0 }).level;
+
+const a = highLoop({ clock: gate, reset, length: 16, chance: restless * change });
+const high = highNotes({ value: a.value, gate: a.gate, scale, root: 57, range: 10 });
+const highPluck = highGate({
+  signal: highTone({ note: high.note, fold: 4 + 18 * bright * light }),
+  level: a.gate * (0.3 + 0.7 * a.value),
+});
+
+const b = lowLoop({ clock: slow.gate, reset: slow.reset, length: 7, chance: restless * change, seed: 5 });
+const bass = lowNotes({ value: b.value, gate: b.gate, scale, root: 33, range: 5 });
+const lowPluck = lowGate({
+  signal: lowTone({ note: bass.note, fold: 16 * bright * (1 - light) }),
+  level: b.gate,
+});
+
+const x = echo([highPluck.signal, highPluck.signal]);
+const mixed = [x[0] + low * lowPluck.signal, x[1] + low * lowPluck.signal];
+const wet = plate(mixed);
+out[0] = 1.8 * wet[0];
+out[1] = 1.8 * wet[1];
+```
+
+- Each voice is a chain: a loop of random bits, the notes of a scale, a tone that sounds all the time, and a gate that plucks it. They are all [standard machines](app.md#machines), most of them those [for control](app.md#machines-for-control).
+- The high loop has 16 steps of a sixteenth, and the low one 7 of an eighth, so they fall together in a new way each time. Other values for `length` and `noteLength` give other patterns.
+- `wander` is a slow envelope that starts itself again and again. While it is down, the loops hardly change, so a melody stays for some bars, and while it is up, it turns into another one. Set `restless` to 0 to keep what you hear, until you change the code.
+- `swell` opens the timbre of one voice while it closes that of the other. The two envelopes have different lengths, so what they do together also changes all the time.
+- High values of the high loop are not only high notes, but also louder and brighter ones, because they open its gate further.
+- What the code does not set has a knob in the [group](app.md#params-of-machines) of its machine. Try `decayMs` of the gates first, which goes from short plucks to notes that ring into each other.
 
 ### Melody that drifts away
 
