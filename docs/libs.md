@@ -2826,9 +2826,9 @@ out[0] = sine(noteToHz(notes.read(floor(beats * 4)))) * 0.2;
 
 ## `std_utils`
 
-<!-- search: standard library, utilities, helpers, stereo, left, right, channels -->
+<!-- search: standard library, utilities, helpers, stereo, left, right, channels, modulation -->
 
-Small helpers for stereo signals. Such a signal is a [list](language.md#lists) with both sides, `[left, right]`. The input is `[in[0], in[1]]`, and a result goes to the outputs one side at a time, as in `out[0] = signal[0]` and `out[1] = signal[1]`.
+Small helpers, all but [`modulate`](#modulate) for stereo signals. Such a signal is a [list](language.md#lists) with both sides, `[left, right]`. The input is `[in[0], in[1]]`, and a result goes to the outputs one side at a time, as in `out[0] = signal[0]` and `out[1] = signal[1]`.
 
 - What gives a stereo signal fits into what takes one, so the calls can be nested: `gainStereo(widenStereo(signal, 1.5), 0.5)`.
 - Apart from the filters of [`splitStereo`](#splitstereo), they have no memory. They smooth nothing, so an LFO or any other signal can move a position or an amount at full speed. For a knob, use [`smooth`](reference.md#smooth), as in the examples, so that it does not crackle.
@@ -3099,6 +3099,35 @@ out[1] = result[1];
 - `bands` can be the bands of [`splitStereo`](#splitstereo), or any other list of stereo signals, such as voices or layers. The levels add up, so turn the signals down if there are many.
 - It takes a single list with any number of signals, while [`addStereo`](#addstereo) takes two signals: `sumStereo([a, b])` is the same as `addStereo(a, b)`. An empty list gives silence, `[0, 0]`.
 - To change each band before the sum, make a new list with [`makeList`](reference.md#makelist), as above.
+
+### `modulate`
+
+<!-- search: modulation, amount, depth, attenuverter, LFO, envelope, sweep, vibrato, CV, control voltage, range, travel, knob, octaves, exponential, logarithmic, cutoff, mod matrix -->
+
+`modulate(value, by, { min, max, mid })`
+
+Moves a value by a share of a knob's travel.
+
+```c
+// A slow and a fast LFO move the cutoff together. Each has its own amount.
+const { modulate } = useLib('std_utils');
+const { sine } = useLib('std_osc');
+const { svf } = useLib('std_filters');
+const cutoff = createParam(20, 15000, 800, { mid: 548 });
+const slowAmount = createParam(-1, 1, 0.2);
+const fastAmount = createParam(-1, 1, 0.05);
+
+const by = slowAmount * sine(0.2) + fastAmount * sine(7);
+const hz = modulate(cutoff, by, { min: 20, max: 15000, mid: 548 });
+out[0] = svf(in[0], hz, { resonance: 0.6 }).low * 0.5;
+```
+
+- `by` is the share: 1 is the whole travel up, -1 the whole travel down, and 0 leaves the value exactly as it is. For several modulations, add them up first, each times its own amount, as above.
+- The travel is that of a [param](language.md#the-travel-of-a-knob) with the same `min`, `max` and `mid`. `mid` has to be between the other two. If it is left out, the travel is a straight line, so `by` is a share of the range.
+- For frequencies and times, use the geometric mean as `mid`, which is `sqrt(min * max)`. The movement is then the same in octaves wherever the value is. From 20 to 15000, that is 548, and the whole travel is about 9.6 octaves, so 0.1 is almost one octave.
+- The range stands for itself, and need not be that of a param. The result never leaves it. A `value` outside is moved to the nearest end first, also if `by` is 0.
+- All of them can change with every sample. With a fixed range, or one that only depends on params, a call takes a little longer than an [`exp`](reference.md#exp), and almost no time without `mid`. If the range itself changes with every sample, it takes several times as long.
+- In a machine, the modulation can come in through an [input](language.md#inputs-with-names). That needs another name than the param, because the two cannot share one, as in `modulate(cutoff, in.lfo, { min: 20, max: 15000, mid: 548 })` for a param `cutoff`. Nothing moves as long as the input is not set.
 
 ## `std_windows`
 

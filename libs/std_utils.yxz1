@@ -64,3 +64,25 @@ export fn sumStereo(bands) {
   }
   return [left, right];
 }
+
+// e^x - 1. Subtracting the 1 would leave few correct digits of a result close to 0.
+fn expMinusOne(x) {
+  if (abs(x) > 1) return exp(x) - 1;
+  const t = tanh(x / 2);
+  return 2 * t / (1 - t);
+}
+
+// Moves a value by a share of the travel that a knob with the same "min", "max" and "mid" has: 1 is all of it.
+// The knob follows low + range * (e^(bend * position) - 1) / (e^bend - 1), with a position from 0 to 1.
+export fn modulate(value, by, { min: low, max: high, mid = (low + high) / 2 }) {
+  const start = clamp(value, low, high);
+  const range = high - low;
+  const bend = clamp(2 * log(max(high - mid, 0) / max(mid - low, 0)), -700, 700);
+  // Without a bend, the travel is a straight line. An empty range ends up here too, because its bend is NaN.
+  if (!(abs(bend) > 1e-12)) return clamp(start + by * range, low, high);
+
+  // Moving along the curve multiplies the distance to the value that it comes from, which lies beyond the flat end.
+  const beyond = range / expMinusOne(abs(bend));
+  const distance = bend > 0 ? start - low + beyond : start - high - beyond;
+  return clamp(start + expMinusOne(bend * clamp(by, -1, 1)) * distance, low, high);
+}

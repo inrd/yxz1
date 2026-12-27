@@ -125,7 +125,7 @@ test.each([
 })
 
 test('an exact search word comes right after the names that start with it', () => {
-  expect(search('mod').names.slice(0, 2)).toEqual(['modes', 'wrap'])
+  expect(search('mod').names.slice(0, 3)).toEqual(['modes', 'modulate', 'wrap'])
 })
 
 test.each([

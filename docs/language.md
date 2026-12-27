@@ -197,7 +197,7 @@ out[0] = tanh(in[0] * drive) * 0.5;
 
 The knob follows a smooth curve from the minimum over `mid` to the maximum. If the minimum is above 0, the square root of `minimum * maximum` in the middle, as here, makes equal turns multiply the value by equal factors. This suits frequencies and times as well. A `mid` above the center gives the high values more room instead.
 
-The curve only changes how the knob turns. The patch always reads the value that the field shows.
+The curve only changes how the knob turns. The patch always reads the value that the field shows. To move the value from there with an LFO or an envelope, along the same curve, there is [`modulate`](libs.md#modulate).
 
 ### Steps
 
@@ -2009,7 +2009,7 @@ out[0] = amp({ signal: bass({ pitch: note }), gate, drive: 8 }) * 0.5;
 
 An input takes any number, which can change with every sample. Unlike a param, it has no range and no knob, and is silent if the call does not set it. A machine can therefore get another input later without a change to the patches that use it.
 
-Only braces in the call itself can set inputs. With `amp(riff())`, the gate of one would go into the gate of the other just because their names are equal, so that is an error. An input and a param of the same machine cannot have the same name. The inputs have either names or numbers, not both, whatever the outputs have.
+Only braces in the call itself can set inputs. With `amp(riff())`, the gate of one would go into the gate of the other just because their names are equal, so that is an error. An input and a param of the same machine cannot have the same name, so one that [modulates](libs.md#modulate) a param needs a name of its own. The inputs have either names or numbers, not both, whatever the outputs have.
 
 ### Several instances
 

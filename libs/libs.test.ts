@@ -3,6 +3,7 @@ import { compile, diagnoseLib } from '../compiler/compile'
 import { describeDiagnostics } from '../compiler/test-utils'
 import { WasmPatch } from '../engine/patch'
 import { Transport } from '../engine/transport'
+import { getPosition, getValueAt } from '../runtime/params'
 import { standardLibs } from '.'
 
 /** The first output of a patch that uses the libs, which has to compile without any warning. */
@@ -6706,6 +6707,87 @@ describe('utils', () => {
     const { patch, diagnostics } = compile(source, standardLibs)
     expect(patch).toBeNull()
     expect(describeDiagnostics(source, diagnostics)).toEqual([expect.stringContaining('[toMono(in[0])] This call does not fit "toMono"')])
+  })
+})
+
+describe('modulate', () => {
+  /** Moves each of the values by the share at the same index, with the range as constants or as what a signal gives. */
+  function modulate(values: number[], shares: number[], { min, max, mid }: { min: number; max: number; mid?: number }, isChanging = false): number[] {
+    // In tables, because the inputs only have 32 bits.
+    const write = (value: number) => (isChanging ? `${value} + 0 * in[0]` : String(value))
+    const options = [`min: ${write(min)}`, `max: ${write(max)}`, ...(mid === undefined ? [] : [`mid: ${write(mid)}`])]
+    const source = `const { modulate } = useLib('std_utils');
+      const values = createTable([${values.join(', ')}]);
+      const shares = createTable([${shares.join(', ')}]);
+      const count = createZbuf();
+      count.write(count.read() + 1);
+      out[0] = modulate(values.read(count.read()), shares.read(count.read()), { ${options.join(', ')} }) + 0 * in[0];`
+    return [...run(source, new Float32Array(values.length))]
+  }
+
+  /** What a knob would show after the same movement. */
+  function turn(value: number, by: number, { min, max, mid }: { min: number; max: number; mid?: number }): number {
+    const param = { min, max, mid } as Parameters<typeof getPosition>[0]
+    return getValueAt(param, Math.min(Math.max(getPosition(param, value) + by, 0), 1))
+  }
+
+  const steps = Array.from({ length: 13 }, (_, i) => i / 10 - 0.1)
+  const shares = [-2, -1, -0.99, -0.5, -0.03, -1e-9, 0, 1e-9, 0.03, 0.5, 0.99, 1, 2]
+  const pairs = steps.flatMap((step) => shares.map((by) => [step, by] as const))
+
+  const ranges: { min: number; max: number; mid?: number }[] = [
+    { min: 20, max: 15000, mid: 548 }, { min: 20, max: 15000, mid: 14000 }, { min: 0, max: 1, mid: 0.1 }, { min: 0, max: 1, mid: 0.9 },
+    { min: -60, max: 0, mid: -20 }, { min: -5, max: 5, mid: 1 }, { min: 0, max: 1, mid: 1e-6 }, { min: 0, max: 1, mid: 1 - 1e-6 },
+    // Straight, or almost.
+    { min: 0, max: 1 }, { min: -3, max: 17 }, { min: 0.1, max: 0.7 }, { min: 0, max: 1, mid: 0.5 }, { min: 0.1, max: 0.7, mid: 0.4 },
+    ...[1e-15, 1e-13, 1e-12, 1e-11, 1e-9, 1e-6, 1e-3].flatMap((offset) => [{ min: 0, max: 1, mid: 0.5 + offset }, { min: 0, max: 1, mid: 0.5 - offset }]),
+  ]
+
+  test.each(ranges)('moves a value like the knob of a param with %j', (range) => {
+    const size = range.max - range.min
+    const values = pairs.map(([step]) => range.min + step * size)
+    for (const isChanging of [false, true]) {
+      const results = modulate(values, pairs.map(([, by]) => by), range, isChanging)
+      results.forEach((result, i) => {
+        const [value, by] = [values[i]!, pairs[i]![1]]
+        expect(Math.abs(result - turn(value, by, range)) / size).toBeLessThan(3e-13)
+        expect(result >= range.min && result <= range.max).toBe(true)
+        // Not even a rounding error, and only limited to the range.
+        if (by === 0) expect(result).toBe(Math.min(Math.max(value, range.min), range.max))
+      })
+    }
+  })
+
+  test('moves by the same octaves everywhere if mid is the geometric mean', () => {
+    const range = { min: 20, max: 20480, mid: 640 }
+    const values = [20, 55, 640, 3000, 10000]
+    modulate(values, values.map(() => 0.1), range).forEach((result, i) => expect(result / values[i]!).toBeCloseTo(2, 12))
+    modulate(values.slice(1), values.slice(1).map(() => -0.1), range).forEach((result, i) => expect(result / values[i + 1]!).toBeCloseTo(0.5, 12))
+  })
+
+  test('is a straight line without mid, exactly as with one in the middle', () => {
+    expect(modulate([0.5, 0.5, 0.25, 2], [0.25, -0.25, 1, -0.25], { min: 0, max: 1 })).toEqual([0.75, 0.25, 1, 0.75])
+    const range = { min: 0.1, max: 0.7 }
+    const values = pairs.map(([step]) => step)
+    const amounts = pairs.map(([, by]) => by)
+    expect(modulate(values, amounts, range)).toEqual(modulate(values, amounts, { ...range, mid: (range.min + range.max) / 2 }))
+  })
+
+  test('gives a number in the range even if mid is not inside, or the range is empty', () => {
+    for (const mid of [-1, 0, 1, 2]) {
+      expect(modulate([0.5, 0.5, 0.5], [-0.3, 0, 0.3], { min: 0, max: 1, mid }, true).every((value) => value >= 0 && value <= 1)).toBe(true)
+    }
+    expect(modulate([0, 3, 5], [-1, 0, 1], { min: 3, max: 3 }, true)).toEqual([3, 3, 3])
+  })
+
+  test('reports missing and misspelled options', () => {
+    const check = (options: string) => {
+      const source = `const { modulate } = useLib('std_utils'); out[0] = modulate(in[0], 0.1, ${options});`
+      return describeDiagnostics(source, compile(source, standardLibs).diagnostics).map((message) => message.replace(/^.*?\] /, ''))
+    }
+    expect(check('{ min: 0, max: 1, middle: 0.2 }')).toEqual(['"modulate" has no option "middle". It has "min", "max" and "mid"'])
+    expect(check('{ min: 0 }')).toEqual(['"modulate" needs the option "max"'])
+    expect(check('3')).toEqual(['The options of "modulate" have to be in braces, as in "{ min: 1 }"'])
   })
 })
 
