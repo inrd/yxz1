@@ -889,3 +889,233 @@ describe('the scope', () => {
     expect(readScope(1)).toEqual(samples.map(() => 0))
   })
 })
+
+describe('the clock', () => {
+  const { code } = standardMachines.get('Clock')!
+  const sources = new Map([['Clock', code]])
+  const build = (source: string) => {
+    const { patch, diagnostics } = compile(source, standardLibs, { machines: sources, standardLibs, standardMachines: sources })
+    expect(describeDiagnostics(source, diagnostics)).toEqual([])
+    return patch!
+  }
+  const patches = {
+    clock: build("const clock = useMachine('Clock'); const { gate, reset } = clock(); out[0] = gate; out[1] = reset;"),
+    sequence: build(`
+      const { advance, gateTrig } = useLib('std_seq');
+      const clock = useMachine('Clock');
+      const { gate, reset } = clock();
+      const step = advance(4, gateTrig(gate), { reset });
+      const phase = createZbuf();
+      phase.write(fract(phase.read() + hzToPhase([200, 300, 400, 500][step])));
+      out[0] = sin(2 * pi * phase.read()) * gate;
+      out[1] = step;`),
+  }
+
+  type Settings = Record<string, string | number>
+  interface Options {
+    sampleRate?: number
+    changes?: Change[]
+    /** Which params to set while it plays, and from which second on. */
+    knobs?: Array<readonly [seconds: number, settings: Settings]>
+    patch?: keyof typeof patches
+  }
+
+  /** What the two outputs give, from the first beat on at 120 bpm, unless the changes say something else. */
+  const run = (settings: Settings, seconds: number, { sampleRate = 48000, changes = [playAt(120)], knobs = [], patch = 'clock' }: Options = {}) => {
+    const { bytes, params, ...rest } = patches[patch]
+    const named = (values: Settings) => Object.fromEntries(Object.entries(values).map(([name, value]) => [`clock.${name}`, value]))
+    const transport = new Transport(sampleRate)
+    const instance = new WasmPatch({ module: new WebAssembly.Module(bytes), ...rest }, sampleRate, blockSize, applySettings(params, named(settings)), transport)
+    const length = Math.ceil((seconds * sampleRate) / blockSize) * blockSize
+    const outputs = [new Float64Array(length), new Float64Array(length)] as const
+    let current = settings
+    let changed = 0
+    let turned = 0
+    for (let i = 0; i < length; i += blockSize) {
+      for (; changed < changes.length && changes[changed]![0] * sampleRate <= i; changed++) transport.set(changes[changed]![1], i)
+      for (; turned < knobs.length && knobs[turned]![0] * sampleRate <= i; turned++) {
+        current = { ...current, ...knobs[turned]![1] }
+        for (const [id, value] of applySettings(params, named(current))) instance.setParam(id, value)
+      }
+      transport.moveTo(i)
+      instance.process([]).forEach((output, channel) => outputs[channel]!.set(output, i))
+    }
+    return outputs
+  }
+
+  /** The samples where a gate opens, and those where it closes. */
+  const findEdges = (gate: Float64Array) => {
+    const opened: number[] = []
+    const closed: number[] = []
+    let last = 0
+    gate.forEach((value, i) => {
+      if (value !== 0 && value !== 1) throw new Error(`The gate is ${value} at ${i}`)
+      if (value > last) opened.push(i)
+      if (value < last) closed.push(i)
+      last = value
+    })
+    return { opened, closed }
+  }
+
+  /** Each has to come on the sample after its place, or on that after it because of rounding. */
+  const expectPlaces = (samples: number[], places: number[], context = '') => {
+    expect(samples, context).toHaveLength(places.length)
+    samples.forEach((sample, i) => {
+      expect(sample - places[i]!, `${context} ${i}`).toBeGreaterThan(-1e-3)
+      expect(sample - places[i]!, `${context} ${i}`).toBeLessThanOrEqual(2)
+    })
+  }
+
+  const count = (length: number, create: (i: number) => number) => Array.from({ length }, (_, i) => create(i))
+  const lengths = {
+    '1/16': 1 / 4, '1/8 triplet': 1 / 3, '1/16 dotted': 3 / 8, '1/8': 1 / 2, '1/4 triplet': 2 / 3, '1/8 dotted': 3 / 4, '1/4': 1,
+    '1/2 triplet': 4 / 3, '1/4 dotted': 3 / 2, '1/2': 2, '1 bar': 4, '2 bars': 8, '4 bars': 16, '8 bars': 32,
+  }
+
+  test('is silent by itself, and shows the gate and the reset', () => {
+    const { channels, outputNames, params } = build(code)
+    expect(channels).toEqual({ inputs: 0, outputs: 0, cv: 2, scopes: 2 })
+    expect(outputNames).toEqual(['gate', 'reset'])
+    expect(params.map(({ name }) => name)).toEqual(['sync', 'noteLength', 'rateHz', 'swing', 'width', 'view'])
+    expect(params.find(({ name }) => name === 'noteLength')!.choices).toEqual(Object.keys(lengths))
+  })
+
+  test.each([40, 97, 120, 240].flatMap((tempo) => [22050, 44100, 48000, 96000].map((sampleRate) => [tempo, sampleRate] as const)))(
+    'opens once per step over two bars, for half of it, at %d bpm and %d Hz',
+    (tempo, sampleRate) => {
+      const step = (60 / tempo / 4) * sampleRate
+      // Ends within the last step, after its gate.
+      const [gate] = run({}, (31.8 * step) / sampleRate, { sampleRate, changes: [playAt(tempo)] })
+      const { opened, closed } = findEdges(gate)
+      expectPlaces(opened, count(32, (i) => i * step), 'opens')
+      expectPlaces(closed, count(32, (i) => (i + 0.5) * step), 'closes')
+    },
+  )
+
+  test('has the right length for each choice', () => {
+    for (const [noteLength, beats] of Object.entries(lengths)) {
+      const step = beats * 0.25 * 8000
+      const { opened, closed } = findEdges(run({ noteLength }, (2.6 * step) / 8000, { sampleRate: 8000, changes: [playAt(240)] })[0])
+      expectPlaces(opened, count(3, (i) => i * step), noteLength)
+      expectPlaces(closed, count(3, (i) => (i + 0.5) * step), noteLength)
+    }
+  })
+
+  test('closes between two steps at the ends of all knobs', () => {
+    for (const width of [0.05, 0.95]) {
+      for (const swing of [0, 0.5]) {
+        for (const sampleRate of [22050, 48000]) {
+          const context = `width ${width}, swing ${swing}, ${sampleRate} Hz`
+          const place = (i: number) => i + (i % 2 ? swing : 0)
+          const short = (0.25 * 60 * sampleRate) / 240
+          expectPlaces(findEdges(run({ width, swing }, (31.4 * short) / sampleRate, { sampleRate, changes: [playAt(240)] })[0]).opened, count(swing ? 31 : 32, (i) => place(i) * short), context)
+          // The fastest free rate only has a few samples for each step.
+          const free = findEdges(run({ sync: 0, rateHz: 1000, width, swing }, 1, { sampleRate })[0])
+          expect(Math.abs(free.opened.length - 1000), context).toBeLessThanOrEqual(10)
+          expectPlaces(free.opened, count(free.opened.length, (i) => (place(i) * sampleRate) / 1000), context)
+        }
+        // The longest, with 48 seconds at the slowest tempo.
+        const long = findEdges(run({ noteLength: '8 bars', width, swing }, 100, { sampleRate: 4000, changes: [playAt(40)] })[0])
+        expectPlaces(long.opened, count(3, (i) => (i + (i % 2 ? swing : 0)) * 48 * 4000), '8 bars')
+      }
+    }
+  })
+
+  test('stays open for its width, also in the steps that swing makes longer and shorter', () => {
+    const { opened, closed } = findEdges(run({ width: 0.25, swing: 0.2 }, 0.99)[0])
+    expectPlaces(opened, count(8, (i) => (i + (i % 2 ? 0.2 : 0)) * 6000))
+    expectPlaces(closed, count(8, (i) => (i + (i % 2 ? 0.2 + 0.25 * 0.8 : 0.25 * 1.2)) * 6000))
+  })
+
+  test.each([
+    // Stops within a gate, between two, and exactly where a step starts, which only means something for the beats.
+    ['the beats', {}, [1.03, 1.09, 1]],
+    ['a rate of its own', { sync: 0, rateHz: 8 }, [1.03, 1.09]],
+  ] as Array<[string, Settings, number[]]>)('closes while Play is off and starts over with it, for %s', (_, settings, stops) => {
+    for (const stop of stops) {
+      for (const tempo of [40, 120, 240]) {
+        const step = settings.sync === 0 ? 6000 : (60 / tempo / 4) * 48000
+        const context = `${tempo} bpm, stops at ${stop}`
+        const [gate, reset] = run(settings, 3, { changes: [playAt(tempo), stopAt(stop), playAt(tempo, 2)] })
+        const stopped = Math.ceil((stop * 48000) / blockSize) * blockSize
+        const started = 2 * 48000
+        // The sample after the last beat is the first one that can tell.
+        expect(getPeak(gate.subarray(stopped + 1, started + 1)), context).toBe(0)
+        expect(getPeak(reset.subarray(stopped + 1, started + 1)), context).toBe(0)
+        const { opened } = findEdges(gate)
+        const before = count(Math.ceil(stopped / step - 1e-9), (i) => i * step)
+        const after = count(Math.ceil(48000 / step - 1e-9), (i) => started + i * step)
+        expectPlaces(opened, [...before, ...after], context)
+        // The reset comes on the sample in which the first gate of each start opens, and only on that.
+        const first = [opened[0]!, opened[before.length]!]
+        expect(findEdges(reset), context).toEqual({ opened: first, closed: first.map((sample) => sample + 1) })
+      }
+    }
+  })
+
+  test('stays closed until Play is on for the first time', () => {
+    const [gate, reset] = run({}, 2, { changes: [playAt(120, 1)] })
+    expect(getPeak(gate.subarray(0, 48000 + 1))).toBe(0)
+    expect(gate[48000 + 1]).toBe(1)
+    expect(reset[48000 + 1]).toBe(1)
+  })
+
+  test('a patch that comes in while Play is on waits for the next step, without a reset', () => {
+    const { bytes, ...rest } = patches.clock
+    const transport = new Transport(48000)
+    transport.set({ tempo: 120, isPlaying: true }, 0)
+    const instance = new WasmPatch({ module: new WebAssembly.Module(bytes), ...rest }, 48000, blockSize, [], transport)
+    const gate = new Float64Array(blockSize * 100)
+    for (let i = 0; i < gate.length; i += blockSize) {
+      transport.moveTo(1280 + i)
+      const outputs = instance.process([])
+      gate.set(outputs[0]!, i)
+      expect(getPeak(outputs[1]! as Float64Array)).toBe(0)
+    }
+    expectPlaces(findEdges(gate).opened, [6000 - 1280, 12000 - 1280])
+  })
+
+  test('goes on in time when the tempo changes', () => {
+    // One second at 120 bpm has 8 steps, and the next one at 60 bpm has 4.
+    const { opened } = findEdges(run({}, 1.99, { changes: [playAt(120), playAt(60, 1)] })[0])
+    expectPlaces(opened, [...count(8, (i) => i * 6000), ...count(4, (i) => 48000 + i * 12000)])
+    // Within a gate, which only gets longer.
+    const { opened: later, closed } = findEdges(run({}, 0.4, { changes: [playAt(120), playAt(40, 1280 / 48000)] })[0])
+    expectPlaces(later, [0, 1280 + (6000 - 1280) * 3])
+    expectPlaces(closed.slice(0, 1), [1280 + (3000 - 1280) * 3])
+  })
+
+  test('starts no step out of time when the note length changes', () => {
+    // After 0.4 seconds, 3.2 sixteenth notes or 1.6 eighth notes are over.
+    const longer = run({}, 0.99, { knobs: [[0.4, { noteLength: '1/8' }]] })
+    expectPlaces(findEdges(longer[0]).opened, [0, 6000, 12000, 18000, 24000, 36000])
+    const shorter = run({ noteLength: '1/8' }, 0.99, { knobs: [[0.4, { noteLength: '1/16' }]] })
+    expectPlaces(findEdges(shorter[0]).opened, [0, 12000, 24000, 30000, 36000, 42000])
+    // The first step has no second reset, even if the longer one started there too.
+    for (const [, reset] of [longer, shorter]) expect(findEdges(reset).opened).toEqual([1])
+  })
+
+  test('has as many steps while the swing and the width are turned', () => {
+    const knobs = count(180, (i) => i).map((i) => [i / 60, { swing: 0.25 + 0.25 * Math.sin(i), width: 0.5 + 0.45 * Math.cos(i * 1.7) }] as const)
+    const { opened } = findEdges(run({}, 2.99, { knobs })[0])
+    expect(opened).toHaveLength(24)
+    // The first one of each pair stays in time.
+    expectPlaces(opened.filter((_, i) => i % 2 === 0), count(12, (i) => i * 12000))
+  })
+
+  test('moves a sequence on, which plays its first step first after each start', () => {
+    const [sound, step] = run({}, 2.99, { patch: 'sequence', changes: [playAt(120), stopAt(0.8), playAt(120, 1.5)] })
+    const stepAt = (seconds: number) => step[Math.round(seconds * 48000)]!
+    expect(count(6, (i) => stepAt(i * 0.125 + 0.03))).toEqual([0, 1, 2, 3, 0, 1])
+    // It stops in the seventh step, and starts over from the first one.
+    expect(stepAt(1.4)).toBe(2)
+    expect(count(8, (i) => stepAt(1.5 + i * 0.125 + 0.03))).toEqual([0, 1, 2, 3, 0, 1, 2, 3])
+    // Each step is heard with its own pitch, for the 62.5 ms in which the gate is open.
+    const countPeriods = (start: number) => {
+      const part = sound.subarray(Math.round(start * 48000) + 2, Math.round((start + 0.06) * 48000))
+      return part.reduce((sum, value, i) => sum + (i > 0 && part[i - 1]! < 0 && value >= 0 ? 1 : 0), 0) / 0.06
+    }
+    count(4, (i) => i).forEach((i) => expect(Math.abs(countPeriods(1.5 + i * 0.125) - (200 + 100 * i))).toBeLessThanOrEqual(20))
+    expect(getPeak(sound.subarray(Math.round(0.81 * 48000), 1.5 * 48000))).toBe(0)
+  })
+})

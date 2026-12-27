@@ -228,7 +228,7 @@ If several tabs are open, the list is the same in all of them. If two show the s
 
 ### Machines
 
-<!-- search: instrument, voice, synth, effect, module, standard machines, built-in, arpeggio, beat, pad, FM, bell, electric piano, Complex, complex oscillator, drone, wavefolder, Scope, oscilloscope, move to machines, move to patches, useMachine, Machines tab -->
+<!-- search: instrument, voice, synth, effect, module, standard machines, built-in, arpeggio, beat, pad, FM, bell, electric piano, Complex, complex oscillator, drone, wavefolder, Clock, sequencer, Scope, oscilloscope, move to machines, move to patches, useMachine, Machines tab -->
 
 The list has a second tab for [machines](language.md#machines), which are patches that others can use as a part. Only what is in this tab can be used with [`useMachine`](reference.md#usemachine). A machine is written, played and saved like a patch, with the values of its params. A new one starts with a short example.
 
@@ -250,6 +250,7 @@ Below your own machines stand the standard ones:
 - `Room Reverb` puts a sound into a room or a hall, `Plate Reverb` gives it the smooth tail of a metal plate, `Spring Reverb` the chirps of metal springs, and `Shimmer Reverb` a tail that rises. These are the [machines for reverbs](#machines-for-reverbs).
 - `Phaser`, `Flanger` and `Chorus` move through a sound with a slow swing, and `Tremolo` lets its level swing, also from side to side. These are the [machines for modulation](#machines-for-modulation).
 - `Granular` turns a sound into a cloud of short pieces, or holds a moment of it. It is the [machine for grains](#machine-for-grains).
+- `Clock` gives the steps that sequences move on with. It is one of the [machines for control](#machines-for-control).
 - `Scope` shows two signals, and passes them on.
 - `Compressor`, `Limiter`, `Noise Gate`, `Bus Compressor`, `Transient Shaper` and `Multiband Compressor` are effects that change the [dynamics](#machines-for-dynamics) of a sound.
 
@@ -273,6 +274,34 @@ out[0] = a * b;
 A second one shows two more, in a group of its own. Its outputs are those of [`cv`](reference.md#cv), so when you open it by itself, it shows the test source but is silent.
 
 A machine of your own cannot get the name of a standard one. If you had one with exactly this name before, your patches still use yours. The standard ones themselves only use standard libs and machines.
+
+### Machines for control
+
+<!-- search: control, voltage, cv, modular, generative, sequence, sequencer, Clock, metronome, gate, trigger, reset, step, tempo, sync, note length, swing, shuffle, pulse width, duty cycle, rate, Hz, play, stop -->
+
+These [standard machines](#machines) make no sound. They give the signals that decide what others play, and when:
+
+```c
+// Four notes in a circle, which start over with Play.
+const { advance, gateTrig } = useLib('std_seq');
+const clock = useMachine('Clock');
+const fm = useMachine('FM');
+const { gate, reset } = clock({ noteLength: '1/8', swing: 0.2 });
+const step = advance(4, gateTrig(gate), { reset });
+out[0] = fm({ note: [45, 57, 60, 52][step], play: gate });
+```
+
+- `Clock` opens a gate with each step. It follows [Play and the tempo](#tempo), so that what moves on with it need not do that by itself.
+
+Their outputs are those of [`cv`](reference.md#cv), so they are silent when you open them by themselves. A [scope](#scopes) then shows what they do. A gate is 1 while it is open, and 0 otherwise.
+
+`Clock` has two outputs. `gate` opens at the start of each step, and always closes before the next one. `reset` opens for a single sample, together with the first gate after Play is switched on, so that sequences start with their first step. While Play is off, both stay closed. Its scope shows the reset on top of the gate. These are its params:
+
+- `sync` decides how long a step takes. While it is on, that is the `noteLength`, up to 8 bars of four beats. While it is off, there are `rateHz` steps per second, counted from the start of Play. Fast ones are a tone of their own: a sequence of 8 steps at 880 Hz repeats 110 times per second.
+- `swing` is how much later every other step comes, as in [`swing`](libs.md#swing). A change counts from the next pair of steps on.
+- `width` is the part of a step for which the gate is open.
+
+For a second speed, use a second clock. Both stay in time with each other, since they follow the same beats.
 
 ### Machines for dynamics
 

@@ -1767,7 +1767,7 @@ out[0] = in[0] * (timer.read() < msToSamples(50));
 
 [`stepTrig`](libs.md#steptrig) gives a trigger [whenever a new step begins](language.md#steps-in-time), which restarts the timer. What follows from `timer` then happens once per step, `perBeat` times in each [beat](language.md#beats). For steps that are longer than a beat, divide: with `beats / 4`, there is one per bar.
 
-For a clock that has nothing to do with the tempo, use a phase, as in [sample and hold](#sample-and-hold).
+For a clock that has nothing to do with the tempo, use a phase, as in [sample and hold](#sample-and-hold). To move sequences on, there is the standard machine [`Clock`](app.md#machines-for-control), with a gate and a reset.
 
 ### Trigger from the input
 

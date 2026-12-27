@@ -4,6 +4,7 @@ import beatRepeat from './beat-repeat.yxz1?raw'
 import bucketBrigade from './bucket-brigade.yxz1?raw'
 import busCompressor from './bus-compressor.yxz1?raw'
 import chorus from './chorus.yxz1?raw'
+import clock from './clock.yxz1?raw'
 import complex from './complex.yxz1?raw'
 import compressor from './compressor.yxz1?raw'
 import flanger from './flanger.yxz1?raw'
@@ -42,8 +43,8 @@ export interface StandardMachine {
 
 /**
  * The machines that every patch can use, by name: the same patches, with all of their params, and those that are
- * made for a patch, an oscillator, an instrument, effects and a scope. With the defaults in their code, the first ones would
- * sound plain.
+ * made for a patch, a clock, an oscillator, an instrument, effects and a scope. With the defaults in their code, the
+ * first ones would sound plain.
  */
 export const standardMachines: ReadonlyMap<string, StandardMachine> = new Map([
   ['Arpeggio', { code: arpeggio, seed: 4 }],
@@ -52,6 +53,7 @@ export const standardMachines: ReadonlyMap<string, StandardMachine> = new Map([
   ['Bucket Brigade', { code: bucketBrigade }],
   ['Bus Compressor', { code: busCompressor }],
   ['Chorus', { code: chorus }],
+  ['Clock', { code: clock }],
   ['Complex', { code: complex }],
   ['Compressor', { code: compressor }],
   ['Flanger', { code: flanger }],
