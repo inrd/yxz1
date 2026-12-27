@@ -4,7 +4,7 @@ import { createCallChecker } from './checker/calls'
 import { createChannelChecker } from './checker/channels'
 import { createConditionChecker } from './checker/conditions'
 import type { CodeChecker, Place } from './checker/context'
-import { findDeclaredNames } from './checker/declarations'
+import { findDeclaredNames, isNamedInput } from './checker/declarations'
 import { createCrossfadeChecker } from './checker/crossfades'
 import { createCurveChecker } from './checker/curves'
 import { createFunctionChecker } from './checker/functions'
@@ -71,6 +71,8 @@ import type {
 
 interface CheckedPatch {
   ir: IrPatch
+  /** In the order of the channels. Null if the inputs have numbers instead, or if there are none. */
+  inputNames: readonly string[] | null
   /** In the order of the channels, so those of `cv` come last. Null if the outputs have numbers instead, or if there are none. */
   outputNames: readonly string[] | null
   /** In the order of the source, with those of a machine where it is called. */
@@ -175,7 +177,7 @@ function createChecker(program: Program, diagnostics: Diagnostic[], { findLib = 
   const { report, reportMismatch } = reporter
   const { findUnknown, requireNumber, createContent, combineConditions, combinePassConstants } = tracker
   const { findVariable, checkNewName, checkVariableRead, reportStoreValue, checkAssignedVariable } = names
-  const { checkInputRead, checkOutputAssignment } = channels
+  const { checkParamName, checkInputRead, checkOutputAssignment } = channels
   const { checkOwner } = owners
   const { checkObject, checkMember, findMember } = objects
   const { checkList, checkItem } = lists
@@ -210,6 +212,7 @@ function createChecker(program: Program, diagnostics: Diagnostic[], { findLib = 
 
   function checkDeclaration({ keyword, name, nameSpan, value }: Declaration): void {
     checkNewName(name, nameSpan)
+    if (value.kind === 'call' && isParamDeclaration(value)) checkParamName(name, nameSpan)
     // Before the variable exists, because its own value cannot use it.
     const content = checkDeclaredValue(keyword, name, value)
     current.scope.variables.set(name, { role: keyword, content, isUsed: false })
@@ -233,13 +236,17 @@ function createChecker(program: Program, diagnostics: Diagnostic[], { findLib = 
     current.scope.variables.set(declaration.name, { role: 'function', content: createFunction(declaration), isUsed: false })
   }
 
+  /** Whether a declaration creates a param of the patch or of a machine. Anywhere else, `checkValue` reports it. */
+  function isParamDeclaration(value: Call): boolean {
+    return paramCreators.has(value.name) && current.source.kind !== 'lib' && isOutsideBlocks()
+  }
+
   function checkDeclaredValue(
     keyword: Declaration['keyword'],
     name: string,
     value: Expression,
   ): Variable['content'] {
-    // Anywhere else, `checkValue` reports it.
-    if (value.kind === 'call' && paramCreators.has(value.name) && current.source.kind !== 'lib' && isOutsideBlocks()) {
+    if (value.kind === 'call' && isParamDeclaration(value)) {
       if (value.name === 'createParam') return checkParam(name, value)
       if (value.name === 'createButton') return checkButton(name, value)
       if (value.name === 'createParamTable') return checkParamTable(name, value)
@@ -374,7 +381,7 @@ function createChecker(program: Program, diagnostics: Diagnostic[], { findLib = 
       case 'item':
         return checkItem(checkValue(expression.receiver), expression.receiver, expression.index, expression.span)
       case 'member':
-        return checkMember(expression)
+        return isNamedInput(expression) ? checkInputRead(expression) : checkMember(expression)
       case 'negate': {
         const operand = checkExpression(expression.operand)
         return operand && combinePassConstants(createUnary('negate', operand), operand)
@@ -473,7 +480,7 @@ function createChecker(program: Program, diagnostics: Diagnostic[], { findLib = 
     const { builder } = current
     const { delayNames, tableNames } = builder
     const tableDelays = builder.tables.map(({ delays }) => delays)
-    return { ir: builder.build(channels.counts, params.irParams), outputNames: channels.outputNames, params: params.infos, instances: machines.instances, delayNames, tableNames, tableDelays }
+    return { ir: builder.build(channels.counts, params.irParams), inputNames: channels.inputNames, outputNames: channels.outputNames, params: params.infos, instances: machines.instances, delayNames, tableNames, tableDelays }
   }
 
   function checkLibAlone(lib: ParsedLib): void {

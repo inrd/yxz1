@@ -190,6 +190,7 @@ describe('a lib by itself', () => {
 
   test.each([
     ['export const a = in[0];', `error 1:18 [in[0]] A lib has no inputs. Pass the value to a function as an argument instead`],
+    ['export const a = in.signal;', `error 1:18 [in.signal] A lib has no inputs. Pass the value to a function as an argument instead`],
     ['out[0] = 1;', 'error 1:1 [out[0]] A lib has no outputs. Return the value from a function instead'],
     ['cv.a = 1;', 'error 1:1 [cv.a] A lib has no outputs. Return the value from a function instead'],
     ['out.a = 1;', 'error 1:1 [out.a] A lib has no outputs. Return the value from a function instead'],

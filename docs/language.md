@@ -57,7 +57,7 @@ A patch has as many channels as the highest one it uses requires. With `out[0]` 
 out[1] = in[0];
 ```
 
-Instead of a number, a [constant expression](#constant-expressions) can select the channel, for example to give the channels names. In a [machine](#outputs-with-names), outputs can have names of their own.
+Instead of a number, a [constant expression](#constant-expressions) can select the channel, for example to give the channels names. In a [machine](#machines), [outputs](#outputs-with-names) and [inputs](#inputs-with-names) can have names of their own.
 
 ## Values
 
@@ -1928,7 +1928,7 @@ out[0] = wet[0] * 0.5;
 out[1] = wet[1] * 0.5;
 ```
 
-A single input or output is a number, and several are a [list](#lists), so what one machine gives fits into the next. Only outputs with [names](#outputs-with-names) are different. The number of inputs has to match. For a machine with two inputs, two signals go into brackets, as in `reverb([left, right])`.
+A single input or output is a number, and several are a [list](#lists), so what one machine gives fits into the next. Only [outputs](#outputs-with-names) and [inputs](#inputs-with-names) with names are different. The number of inputs has to match. For a machine with two inputs, two signals go into brackets, as in `reverb([left, right])`.
 
 The params of a machine become params of the patch, with the name of the variable in front: `bass.pitch`, `bass.decay` and `wide.ms`. The page shows them in a [group for each machine](app.md#params-of-machines).
 
@@ -1971,6 +1971,31 @@ out[0] = bass({ pitch: note }) * smooth(gate, msToSamples(5));
 ```
 
 It is an object also if there is only one name, so a machine can get another output later without a change to the patches that use it. The outputs of a machine have either names or numbers, not both. Next to `cv`, those of `out` therefore need names too.
+
+### Inputs with names
+
+The inputs of a machine can have names too, after `in`. This one is called `Amp`. It has two inputs, a signal and a gate that opens it:
+
+```c machine Amp
+const drive = createParam(1, 20, 4);
+
+out[0] = tanh(in.signal * drive) * smooth(in.gate, msToSamples(5));
+```
+
+The call sets them in braces, next to the [params](#setting-params) and in any order:
+
+```c
+const riff = useMachine('Riff');
+const bass = useMachine('Pulse');
+const amp = useMachine('Amp');
+
+const { note, gate } = riff();
+out[0] = amp({ signal: bass({ pitch: note }), gate, drive: 8 }) * 0.5;
+```
+
+An input takes any number, which can change with every sample. Unlike a param, it has no range and no knob, and is silent if the call does not set it. A machine can therefore get another input later without a change to the patches that use it.
+
+Only braces in the call itself can set inputs. With `amp(riff())`, the gate of one would go into the gate of the other just because their names are equal, so that is an error. An input and a param of the same machine cannot have the same name. The inputs have either names or numbers, not both, whatever the outputs have.
 
 ### Several instances
 

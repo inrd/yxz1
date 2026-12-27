@@ -10,7 +10,7 @@ All of the [functions](language.md#built-in-functions) except for [`curve`](#cur
 
 <!-- search: input, channel, left, right, stereo -->
 
-`in[channel]`
+`in[channel]` or `in.name`
 
 The current sample of an input channel. `in[0]` is the left channel and `in[1]` the right one.
 
@@ -21,7 +21,8 @@ out[0] = (in[0] + in[1]) * 0.5;
 
 - The channel is a [constant expression](language.md#constant-expressions) that gives a whole number from 0 to 31.
 - It can only be read, not assigned.
-- Channels from `in[2]` on are silent, because the input is stereo. The built-in [test source](app.md#test-source) plays the same signal on `in[0]` and `in[1]`, unless it is a stereo [audio file](app.md#audio-files).
+- With a name instead of a number, as in `in.signal`, the call of a machine [sets it in braces](language.md#inputs-with-names). A patch or a machine uses either names or numbers for all of its inputs. The names are channels in the order in which they first appear in the code, also in a branch that does not run, and there can be up to 32. A [param](#createparam) cannot have the same name.
+- Channels from `in[2]` on, or from the third name on, are silent where a patch or a machine plays by itself, because the input is stereo. The built-in [test source](app.md#test-source) plays the same signal on `in[0]` and `in[1]`, unless it is a stereo [audio file](app.md#audio-files).
 
 ### `out`
 
@@ -641,6 +642,7 @@ out[0] = vibrato(in[0]);
 - The name is that of a machine in the [Machines tab](app.md#machines). It stands in quotes, and cannot be a variable.
 - It can only be the whole value of a `const`, outside of functions, loops and branches, and not in a lib.
 - `vibrato(inputs, { name: value })` takes the inputs: nothing if the machine has none, a number for one, and a [list](language.md#lists) for several. As many as the machine reads have to be there. After them, or alone if there are none, the braces can [set params](language.md#setting-params).
+- `vibrato({ name: value })` also sets inputs that have [names](language.md#inputs-with-names). They take any number, and those that are left out are silent. The braces have to stand in the call itself, while an object from elsewhere can only set params.
 - The call gives the outputs: a number for one, and a list for several. If they have [names](language.md#outputs-with-names), it gives an [object](language.md#objects) with a member for each, also for a single one.
 - Each instance can only be called once, and neither in a function nor in a loop. In a [branch](language.md#memory-and-branches), it stands still while that does not run.
 - A value for a param is limited to its range and its steps, and one for a [button](#createbutton) holds it as long as it is not 0. A constant that does not fit is an error. One with `choices` takes a [symbol](language.md#symbols), which [can change](language.md#symbols-that-change). [Param tables](#createparamtable), [matrices](#createparammatrix) and [curves](#createparamcurve) cannot be set.

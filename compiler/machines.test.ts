@@ -249,6 +249,100 @@ describe('outputs of cv', () => {
   })
 })
 
+describe('inputs with names', () => {
+  const vca = { Vca: 'const level = createParam(0, 1, 1); out[0] = in.signal * level + in.offset;' }
+
+  test('are set in the braces of the call, next to the params, in any order', () => {
+    expect(play("const vca = useMachine('Vca'); out[0] = vca({ offset: in[1], level: 0.5, signal: in[0] });", vca)).toEqual(playAlone('out[0] = in[0] * 0.5 + in[1];'))
+    expect(play("const vca = useMachine('Vca'); const signal = in[0]; out[0] = vca({ signal });", vca)).toEqual(playAlone('out[0] = in[0];'))
+  })
+
+  test('are silent if they are not set', () => {
+    expect(play("const vca = useMachine('Vca'); out[0] = vca({ offset: in[1] });", vca)).toEqual(playAlone('out[0] = in[1];'))
+    for (const call of ['vca()', 'vca({})', 'vca({ level: 1 })']) expect(play(`const vca = useMachine('Vca'); out[0] = ${call} + 1;`, vca)).toEqual(playAlone('out[0] = 1;'))
+  })
+
+  test('have no range, unlike params', () => {
+    expect(play("const vca = useMachine('Vca'); out[0] = vca({ signal: in[0] * 1000, offset: -5000 });", vca)).toEqual(playAlone('out[0] = in[0] * 1000 - 5000;'))
+  })
+
+  test('are channels in the order of the code, with the names next to them', () => {
+    const { channels, inputNames } = getPatch('if (0) out[0] = in.b; else out[0] = in.a; oversample (2) out[0] += [in.b, in.c * 2][0];')
+    expect([channels, inputNames]).toEqual([{ inputs: 3, outputs: 1 }, ['b', 'a', 'c']])
+    expect(getPatch('out[0] = in[1];').inputNames).toBeNull()
+    expect(getPatch('out[0] = 1;').inputNames).toBeNull()
+  })
+
+  test.each([
+    'out[0] = in.a - in.b;',
+    'if (in.a > 0) out[0] = 1; else out[0] = in.b;',
+    'let sum = 0; oversample (4) { sum += in.a; out[0] = sum + tanh(in.b); }',
+    'fn f(x) { const d = createDelay(9); d.write(x); return d.read(3); } out[0] = f(in.a) + f(in.b);',
+    'for (const x of [in.a, in.b]) out[0] += smooth(x, 10);',
+  ])('play the same as with numbers, also in a machine in a machine: %s', (code) => {
+    const alone = playAlone(code.replaceAll('in.a', 'in[0]').replaceAll('in.b', 'in[1]'))
+    expect(playAlone(code)).toEqual(alone)
+    const outer = "const inner = useMachine('Inner'); out[0] = inner({ b: in.y, a: in.x });"
+    expect(play("const m = useMachine('Outer'); out[0] = m({ x: in[0], y: in[1] });", { Inner: code, Outer: outer })).toEqual(alone)
+  })
+
+  test('have nothing to do with how the outputs are written', () => {
+    expect(play("const m = useMachine('M'); out[0] = m({ a: in[0] }).b;", { M: 'out.b = in.a;' })).toEqual(playAlone('out[0] = in[0];'))
+    expect(play("const m = useMachine('M'); out[0] = m(in[0]).b;", { M: 'out.b = in[0];' })).toEqual(playAlone('out[0] = in[0];'))
+  })
+
+  test('can be called like names of the language', () => {
+    expect(play("const m = useMachine('M'); out[0] = m({ in: 1, out: 2, noise: 4 });", { M: 'out[0] = in.in + in.out + in.noise;' })[0]![0]).toBe(7)
+  })
+
+  const names = (count: number) => `out[0] = ${Array.from({ length: count }, (_, i) => `in.n${i}`).join(' + ')};`
+  test('can be as many as there are channels', () => {
+    expect(getPatch(names(32)).channels.inputs).toBe(32)
+    expect(check(names(33))).toEqual([expect.stringMatching(/\[in\.n32\] There can be at most 32 inputs, and "in\.n32" is one more$/)])
+  })
+
+  test('leave it to an object from elsewhere to set only params', () => {
+    expect(play("const vca = useMachine('Vca'); const settings = { level: 0.5 }; out[0] = vca(settings) + 1;", vca)).toEqual(playAlone('out[0] = 1;'))
+  })
+
+  const useNamesOrNumbers = 'Use either names or numbers for all of them'
+  test.each([
+    ['out[0] = in.a + in[0];', `error 1:17 [in[0]] The inputs above have names, so this one cannot have a number. ${useNamesOrNumbers}`],
+    ['if (0) out[0] = in[0]; out[0] = in.a;', `error 1:33 [in.a] The inputs above have numbers, so this one cannot have a name. ${useNamesOrNumbers}`],
+    ['fn f(x) { return x * in.a; } out[0] = f(in.a);', 'error 1:22 [in.a] A function cannot use "in". Give it an argument for the input, and pass "in.a" in where "f" is called'],
+    ['const { a } = in; out[0] = a;', 'error 1:15 [in] "in" needs a channel, as in "in[0]", or a name, as in "in.signal"'],
+    ...['createParam(0, 1, 0)', 'createButton()', 'createParamTable(3, 0, 1, 0)', "createParamMatrix(['x'], ['y'], 0, 1, 0)", 'createParamCurve(0, 1, [[0, 0], [1, 1]])'].map((creator) => [
+      `const a = ${creator}; out[0] = in.a;`,
+      'error 1:7 [a] "a" is also an input, as "in.a". The call of a machine sets both by their names, so one of them needs another name',
+    ]),
+  ])('report the right error for %j', (source, expected) => {
+    expect(check(source!)).toEqual([expected!])
+  })
+
+  const byNames = '"vca" takes its inputs by their names, in the same braces as its params, as in "vca({ signal: in[0], offset: in[1] })"'
+  const onlyBraces = 'Only braces in the call itself can set the inputs of "vca", so that equal names alone connect nothing.'
+  test.each([
+    ['vca(in[0])', `[vca(in[0])] ${byNames}`],
+    ['vca([in[0], in[1]])', `[vca([in[0], in[1]])] ${byNames}`],
+    ['vca(in[0], { level: 1 })', `[vca(in[0], { level: 1 })] ${byNames}`],
+    ['vca({ signal: 1 }, { level: 1 })', `[vca({ signal: 1 }, { level: 1 })] ${byNames}`],
+    ['vca(seq())', `[seq()] ${onlyBraces} Declare a const for the object, such as "values", and write out what each input gets, as in "vca({ signal: values.signal })"`],
+    ['vca(some)', `[some] ${onlyBraces} Write out what each input gets, as in "vca({ signal: some.signal })"`],
+    ['vca({ signal: seq() })', '[seq()] "seq(...)" is an object, not a number. Use one of its members, as in "seq(...).gate"'],
+    ['vca({ signal: [1, 2] })', '[[1, 2]] This is a list, not a number'],
+    ['vca({ sinal: 1 })', '[sinal] "vca" has no input or param "sinal". It has "signal", "offset" and "level"'],
+    ['vca({ signal: 1, level: 2 })', '[2] "level" of "vca" goes from 0 to 1, so it cannot be 2'],
+  ])('report the right error for the call %s', (call, expected) => {
+    const source = `const vca = useMachine('Vca'); const seq = useMachine('Seq'); const some = { signal: 1 }; out[0] = ${call};`
+    const errors = check(source, { ...vca, Seq: 'cv.gate = 1; cv.signal = 2;' }).filter((message) => message.startsWith('error'))
+    expect(errors.map((message) => message.replace(/^error \d+:\d+ /, ''))).toEqual([expected])
+  })
+
+  test('with numbers stay as they are', () => {
+    expect(check("const half = useMachine('Half'); out[0] = half({ signal: 1 });")).toEqual(['error 1:50 [signal] "half" has no param "signal". It has none'])
+  })
+})
+
 test('tells which machine each instance is, the outer ones first', () => {
   const outer = "const kick = useMachine('Count'); out[0] = kick();"
   const options = { machines: new Map([['Drums', outer], ['Count', machines.Count]]), standardMachines: new Map([['Count', machines.Count]]) }

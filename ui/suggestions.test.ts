@@ -712,6 +712,13 @@ out[0] = play * hz * steps * levels.read(0) * routes.mix({ a: 1 }).b * beat() + 
     for (const name of ['Unknown', 'Broken']) expect(list(`const a = 1; const m = useMachine('${name}'); out[0] = m({ | });`)).toEqual([])
   })
 
+  test('suggests its inputs that have names before its params', () => {
+    const all = new Map([['Vca', 'const level = createParam(0, 1, 1); out[0] = in.signal * level + in.offset;']])
+    const start = "const vca = useMachine('Vca'); out[0] ="
+    expect(list(`${start} vca({ | });`, all)).toEqual(['signal: input', 'offset: input', 'level: 0 to 1'])
+    expect(list(`${start} vca({ signal: 1, | });`, all)).toEqual(['offset: input', 'level: 0 to 1'])
+  })
+
   test('suggests its outputs that have names', () => {
     const all = new Map([['Seq', "const n = useMachine('Pad'); out.note = 60; if (n() > 0) cv.gate = 1;"], ['Pad', 'out[0] = 1;']])
     const start = "const seq = useMachine('Seq'); const pad = useMachine('Pad');"

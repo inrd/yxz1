@@ -1,10 +1,11 @@
 import type { ChannelCounts } from '../../runtime/abi'
 import { evaluateConstant } from '../constants'
+import type { Span } from '../diagnostics'
 import { combine, type IrExpression, type IrStatement } from '../ir'
 import type { Block, LocalExpression, PatchBuilder, Steps } from '../patch-builder'
 import type { Assignment, NamedOutput, Reference, Statement } from '../syntax'
 import type { Branch, CodeChecker, Place } from './context'
-import { findOutputs } from './declarations'
+import { findInputNames, findOutputs, type NamedInput } from './declarations'
 import { describeScope } from './messages'
 import { operations } from './operations'
 import type { Reporter } from './reporter'
@@ -14,12 +15,16 @@ import type { ValueTracker } from './value-tracker'
 /** As many as Web Audio guarantees for a connection. */
 const maxChannels = 32
 
-const silence: IrExpression = { kind: 'constant', type: 'sample', value: 0 }
+const useNamesOrNumbers = 'Use either names or numbers for all of them'
+
+export const silence: IrExpression = { kind: 'constant', type: 'sample', value: 0 }
 
 /** What is known about the channels of the patch, or of a machine. */
 interface Channels {
   /** As many as it uses. */
   counts: ChannelCounts
+  /** In the order of the channels. Null if the inputs have numbers, or if there are none. */
+  inputNames: readonly string[] | null
   /**
    * Where the code first assigns each name, in the order of the channels. That is the order of the code, but with those
    * of `cv` behind the others. Null if the outputs have numbers, or if there are none.
@@ -62,7 +67,7 @@ export function createChannelChecker(current: Place, { report, reportValue }: Re
   const patchBody = current.builder.block.body
   /** Those of the patch, or of the machine whose code is being checked. */
   let channels = createChannels(current.source.statements, null)
-  const { counts } = channels
+  const { counts, inputNames } = channels
   const outputNames = listNames(channels)
 
   /** For these statements, which are those of a machine if there are inputs. */
@@ -70,16 +75,17 @@ export function createChannelChecker(current: Place, { report, reportValue }: Re
     const { builder, branch } = current
     const { block } = builder
     const { steps, body } = block
+    const inputNames = findInputNames(statements)
     const namedOutputs = findNamedOutputs(statements)
     const cv = namedOutputs?.filter(({ owner }) => owner === 'cv').length ?? 0
-    const counts = { inputs: 0, outputs: (namedOutputs?.length ?? 0) - cv, ...(cv > 0 && { cv }) }
-    return { counts, namedOutputs, inputs, builder, branch, steps, block, body, start: body.length, assignedOutputs: new Set(), branchOutputs: new Set(), outputLocals: new Map() }
+    const counts = { inputs: inputNames?.length ?? 0, outputs: (namedOutputs?.length ?? 0) - cv, ...(cv > 0 && { cv }) }
+    return { counts, inputNames, namedOutputs, inputs, builder, branch, steps, block, body, start: body.length, assignedOutputs: new Set(), branchOutputs: new Set(), outputLocals: new Map() }
   }
 
   /**
    * Goes on with the channels of a machine with these statements, which is given these inputs. They have to keep their values until
    * its end. Returns what goes back to those from before, and gives the values of its outputs. The number of
-   * inputs is how many it reads, whatever it is given.
+   * inputs is how many it reads, whatever it is given. Those with names are given in the order of their channels.
    */
   function enterMachine(statements: readonly Statement[], inputs: readonly IrExpression[]): () => MachineChannels {
     const outer = channels
@@ -96,7 +102,7 @@ export function createChannelChecker(current: Place, { report, reportValue }: Re
   /** The channel that a reference to `in` or `out` selects. Null if there was an error. */
   function checkChannel({ name, index, span }: Reference): number | null {
     if (!index) {
-      report(`"${name}" needs a channel, as in "${name}[0]"${name === 'out' ? ', or a name, as in "out.level"' : ''}`, span)
+      report(`"${name}" needs a channel, as in "${name}[0]", or a name, as in "${name}.${name === 'in' ? 'signal' : 'level'}"`, span)
       return null
     }
     const checkedIndex = checkExpression(index)
@@ -122,11 +128,11 @@ export function createChannelChecker(current: Place, { report, reportValue }: Re
     if (target.kind === 'reference') {
       if (!namedOutputs || !target.index) return checkChannel(target)
       if (counts.cv) report('Next to "cv", the outputs of "out" need names too, as in "out.level"', target.span)
-      else report('The outputs above have names, so this one cannot have a number. Use either names or numbers for all of them', target.span)
+      else report(`The outputs above have names, so this one cannot have a number. ${useNamesOrNumbers}`, target.span)
       return null
     }
     if (!namedOutputs) {
-      report('The outputs above have numbers, so this one cannot have a name. Use either names or numbers for all of them', target.span)
+      report(`The outputs above have numbers, so this one cannot have a name. ${useNamesOrNumbers}`, target.span)
       return null
     }
     const { owner, name } = target
@@ -141,17 +147,42 @@ export function createChannelChecker(current: Place, { report, reportValue }: Re
     return null
   }
 
+  /** The channel that a use of `in` selects. Null if there was an error. */
+  function checkInput(expression: Reference | NamedInput): number | null {
+    const { inputNames } = channels
+    if (expression.kind === 'reference') {
+      if (!inputNames || !expression.index) return checkChannel(expression)
+      report(`The inputs above have names, so this one cannot have a number. ${useNamesOrNumbers}`, expression.span)
+      return null
+    }
+    const { name, span } = expression
+    if (!inputNames) {
+      report(`The inputs above have numbers, so this one cannot have a name. ${useNamesOrNumbers}`, span)
+      return null
+    }
+    const channel = inputNames.indexOf(name)
+    if (channel < maxChannels) return channel
+    report(`There can be at most ${maxChannels} inputs, and "in.${name}" is one more`, span)
+    return null
+  }
+
+  /** Reports a param with the name of an input, because the call of a machine sets both in the same braces. */
+  function checkParamName(name: string, nameSpan: Span): void {
+    if (channels.inputNames?.includes(name)) report(`"${name}" is also an input, as "in.${name}". The call of a machine sets both by their names, so one of them needs another name`, nameSpan)
+  }
+
   /** Null if there was an error. */
-  function checkInputRead(reference: Reference): IrExpression | null {
+  function checkInputRead(expression: Reference | NamedInput): IrExpression | null {
+    const { span } = expression
     if (current.scope.declaration) {
-      report(`A function cannot use "in". Give it an argument for the input, and pass "in[0]" in where ${describeScope(current.scope)} is called`, reference.span)
+      report(`A function cannot use "in". Give it an argument for the input, and pass "${expression.kind === 'member' ? `in.${expression.name}` : 'in[0]'}" in where ${describeScope(current.scope)} is called`, span)
       return null
     }
     if (current.source.kind === 'lib') {
-      report('A lib has no inputs. Pass the value to a function as an argument instead', reference.span)
+      report('A lib has no inputs. Pass the value to a function as an argument instead', span)
       return null
     }
-    const channel = checkChannel(reference)
+    const channel = checkInput(expression)
     if (channel === null) return null
     const { counts, inputs } = channels
     counts.inputs = Math.max(counts.inputs, channel + 1)
@@ -229,7 +260,7 @@ export function createChannelChecker(current: Place, { report, reportValue }: Re
     patchBody.unshift(...silenceBranchOutputs(channels))
   }
 
-  return { counts, outputNames, checkInputRead, checkOutputAssignment, enterMachine, finishOutputs }
+  return { counts, inputNames, outputNames, checkParamName, checkInputRead, checkOutputAssignment, enterMachine, finishOutputs }
 }
 
 /** Finds the `namedOutputs`. The first output tells whether they have names, unless there are any of `cv`. */

@@ -544,7 +544,7 @@ While you type a name, a list below it suggests those that start the same and ca
 
 Where a new name is declared, nothing is suggested, except between the braces of a declaration like `const { sine } = useLib('std_osc');`. Once the part behind the braces is written, the list opens right away there, with the names that are still missing. The members of an object are only known if it is written in braces, or comes from a function that returns one like that.
 
-In the braces of a call of a [machine](language.md#machines), as in `kick({ })`, the list opens right away too. It has the params and buttons that the call does not set yet, with their range or choices. Param tables, matrices and curves are missing, because a call cannot set them. If the machine has errors, nothing is suggested there.
+In the braces of a call of a [machine](language.md#machines), as in `kick({ })`, the list opens right away too. It has the [inputs with names](language.md#inputs-with-names), the params and the buttons that the call does not set yet, with the range or the choices of the params. Param tables, matrices and curves are missing, because a call cannot set them. If the machine has errors, nothing is suggested there.
 
 ## Find and replace
 

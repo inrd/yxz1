@@ -33,7 +33,7 @@ export interface Suggestion {
   name: string
   /** A few words about it, or the arguments of a function that the patch declares or that a lib exports. */
   detail: string
-  /** Its entry in the docs. Null for what the patch or a lib of the user declares, for libs, and for machines and their params. */
+  /** Its entry in the docs. Null for what the patch or a lib of the user declares, for libs, and for machines, their inputs and their params. */
   entry: DocName | null
 }
 
@@ -78,8 +78,8 @@ export function findSuggestions(code: string, offset: number, entries: readonly 
   // The end can lie before the cursor, if only spaces are between.
   const following = tokenize(code, []).filter(({ kind, span }) => kind === 'end' || span.start >= offset)
   const scope = findScopeAt(tokens, following, start, sources)
-  const params = place === 'member' ? suggestMachineParams(tokens, following, scope, sources) : null
-  if (params) return { ...suggestions, isShort: true, items: params }
+  const members = place === 'member' ? suggestMachineMembers(tokens, following, scope, sources) : null
+  if (members) return { ...suggestions, isShort: true, items: members }
   const validEntries = listValidEntries(entries, libs)
   if (place === 'after dot') return { ...suggestions, items: suggestAfterDot(tokens, scope, validEntries) }
   if (place === 'declared member') {
@@ -110,14 +110,15 @@ function suggestSources(creator: string | undefined, { libs, machines }: CodeSou
   return Array.from(machines, ([name, code]) => ({ name, detail: describeMachine(name, code), entry: null })).filter(({ name }) => name !== machineName)
 }
 
-/** The params that the call of a machine does not set yet, in its braces. Null anywhere else. */
-function suggestMachineParams(tokens: readonly Token[], following: readonly Token[], scope: Scope, sources: CodeSources): Suggestion[] | null {
+/** The inputs with names and the params that the call of a machine does not set yet, in its braces. Null anywhere else. */
+function suggestMachineMembers(tokens: readonly Token[], following: readonly Token[], scope: Scope, sources: CodeSources): Suggestion[] | null {
   const braces = findCallBraces(tokens)
   const machine = braces && findCalledMachine(tokens, braces.callee, scope)
   if (!braces || machine === null) return null
   const names = listObjectNames([...tokens, ...following], braces.opening)
-  const params = readMachine(machine, sources)?.params ?? []
-  return params.filter(({ name }) => !names.includes(name)).map(({ name, values }) => ({ name, detail: values, entry: null }))
+  const { inputNames, params } = readMachine(machine, sources) ?? {}
+  const members = [...(inputNames ?? []).map((name) => ({ name, detail: 'input' })), ...(params ?? []).map(({ name, values }) => ({ name, detail: values }))]
+  return members.filter(({ name }) => !names.includes(name)).map((member) => ({ ...member, entry: null }))
 }
 
 function suggestNames(place: Place, scope: Scope, entries: readonly DocName[], isLib: boolean, isExported: boolean): Suggestion[] {

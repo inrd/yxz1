@@ -12,7 +12,9 @@ import { isNumber, type ChoiceValue, type Value } from './values'
 export interface Settings {
   /** How messages name the machine. */
   path: string
-  /** By the names of the params. */
+  /** The names of the inputs, which are set next to the params. Null if they have numbers, or if there are none. */
+  inputNames: readonly string[] | null
+  /** By the names of the params. Without what the call sets inputs to. */
   values: ReadonlyMap<string, Value>
   /** The names of all params that a call can set. */
   names: string[]
@@ -22,8 +24,9 @@ export interface Settings {
   problems: Map<string, string>
 }
 
-export function createSettings(path: string, values: ReadonlyMap<string, Value>): Settings {
-  return { path, values, names: [], fixedNames: new Map(), problems: new Map() }
+export function createSettings(path: string, inputNames: readonly string[] | null, members: ReadonlyMap<string, Value>): Settings {
+  const values = new Map([...members].filter(([name]) => !inputNames?.includes(name)))
+  return { path, inputNames, values, names: [], fixedNames: new Map(), problems: new Map() }
 }
 
 export type SettingChecker = ReturnType<typeof createSettingChecker>

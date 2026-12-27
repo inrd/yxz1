@@ -237,6 +237,18 @@ describe('a machine', () => {
     expect(describeCode('cv.note = 1;')).toBe('M, a machine with no inputs and 1 cv output (note).')
   })
 
+  test('is described with the names of its inputs, and so are these in its call', () => {
+    const all = new Map([['Vca', 'const level = createParam(0, 1, 1); out[0] = in.signal * level;'], ['Mix', 'out[0] = in.a + in.b + in.c;']])
+    const describeCode = (marked: string) => {
+      const { usages, description } = find(marked, standardLibs, all)!.entry
+      return [usages[0], description]
+    }
+    expect(describeCode("const v = useMachine('V|ca');")).toEqual(['v({ signal: in[0], ... })', 'Vca, a machine with 1 input (signal) and 1 output.'])
+    expect(describeCode("const m = useMachine('M|ix');")).toEqual(['m({ a: in[0], b: in[1], ... })', 'Mix, a machine with 3 inputs (a, b, c) and 1 output.'])
+    expect(describeCode("const v = useMachine('Vca'); out[0] = v({ sig|nal: 1 });")).toEqual(['signal', 'An input, which takes any number and is silent if it is not set.'])
+    expect(describeCode("const v = useMachine('Vca'); out[0] = v({ lev|el: 1 });")).toEqual(['level', '0 to 1'])
+  })
+
   test('of the user counts before a standard one', () => {
     expect(describeAt("const p = useMachine('P|ad');")).toEqual(['p()', 'Pad, a machine with no inputs and 1 output.'])
   })

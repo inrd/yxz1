@@ -7,7 +7,7 @@ import { findCalledMachine, findDeclarableMembers, findScopeAt, listMembersAfter
 import type { DocName } from './doc-index'
 import { findDocumentedName } from './doc-lookup'
 import { findExportComment, findExportEntry, listValidEntries } from './lib-exports'
-import { describeMachine, describeMachineParam, readMachine } from './machine-info'
+import { describeMachine, describeMachineInput, describeMachineParam, readMachine } from './machine-info'
 import { isMemberName } from './member-names'
 import type { Description } from './name-description'
 import { listArguments, listVisibleNames, type VisibleName } from './visible-names'
@@ -19,7 +19,7 @@ export interface FoundName {
 
 /**
  * Finds what describes the name at an offset of the code of a patch, a machine or a lib: a name of the language,
- * what a lib exports, a member of a bin, a machine, or a param that its call sets. The entries are all names in the docs, which has
+ * what a lib exports, a member of a bin, a machine, or an input or a param that its call sets. The entries are all names in the docs, which has
  * none for machines and the libs of the user.
  * Null if there is nothing.
  */
@@ -43,7 +43,7 @@ export function findName(code: string, offset: number, entries: readonly DocName
   return entry ? { entry, span: found.span } : null
 }
 
-/** Describes a machine where its name stands in quotes or its variable is used, or one of its params in the braces of its call. */
+/** Describes a machine where its name stands in quotes or its variable is used, or one of its inputs or params in the braces of its call. */
 function findMachine(code: string, offset: number, sources: CodeSources): FoundName | null {
   const tokens = tokenize(code, [])
   const index = tokens.findIndex(({ kind, span }) => (kind === 'name' || kind === 'symbol') && span.start <= offset && offset <= span.end)
@@ -64,7 +64,9 @@ function findMachine(code: string, offset: number, sources: CodeSources): FoundN
     const braces = place === 'member' ? findCallBraces(before) : null
     const called = braces && findCalledMachine(before, braces.callee, scope)
     if (called !== null) {
-      const param = readMachine(called, sources)?.params.find(({ name }) => name === text)
+      const { inputNames, params } = readMachine(called, sources) ?? {}
+      if (inputNames?.includes(text)) return describeMachineInput(text)
+      const param = params?.find(({ name }) => name === text)
       return param ? describeMachineParam(param) : null
     }
     if (place !== 'after dot' && isMemberName(before.at(-1)?.text, code.slice(span.end))) return null
