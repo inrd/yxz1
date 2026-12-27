@@ -766,6 +766,35 @@ out[0] = spectral(in[0], freeze, { size: 4096 });
 - It works best with chords and other steady sounds. Voices and noise can get a metallic ring, and the start of a drum becomes a drone.
 - A `size` of 4096 tells low notes apart. The result comes that many samples later, so press the button a little after the moment that you want.
 
+### Spectral shift
+
+<!-- search: spectral, FFT, frequency shifter, shift, inharmonic, metallic, bell, detune, ring modulation -->
+
+Moves all frequencies up or down by the same number of Hz, which makes harmonic sounds metallic, like bells:
+
+```c
+const shift = createParam(-100, 100, 5, { step: 1 });
+
+out[0] = spectral(in[0], fn(bin) {
+  // How far the frame has to be turned, in quarters of a full turn.
+  const quarters = createZbuf();
+  quarters.write(wrap(quarters.read() + shift, 0, 4));
+  const angle = quarters.read() * pi / 2;
+
+  const from = bin.read(bin.index - shift);
+  return {
+    re: from.re * cos(angle) - from.im * sin(angle),
+    im: from.re * sin(angle) + from.im * cos(angle),
+  };
+}, { size: 4096 });
+```
+
+- Each bin [reads another one](language.md#other-bins), which is `shift` bins below it. With a `size` of 4096, a bin is 11.7 Hz wide at 48 kHz, so 5 bins are about 59 Hz.
+- This is not a change of pitch, which would multiply all frequencies. Here, the same number of Hz is added to each, so the overtones are no longer multiples of the lowest one.
+- A new frame starts every quarter of its length. Within that time, a tone that is moved by one bin gains a quarter of a turn, which the frame itself does not know about. Without `angle`, the overlapping frames would therefore partly cancel each other.
+- What is moved below 0 Hz or above half the sample rate is gone.
+- With a smaller `size`, the result comes earlier, but each step of `shift` is larger.
+
 ## Routing
 
 ### Router

@@ -1,7 +1,8 @@
-import { overlap, translateAnalysis, translateSynthesis, wrapIndex, type FrameCode } from '../../runtime/spectrum'
+import { overlap, translateAnalysis, translateSynthesis, wrapIndex, type FrameCode, type Spectrum } from '../../runtime/spectrum'
 import { evaluateConstant } from '../constants'
 import type { Span } from '../diagnostics'
-import { combine, createConstant, createUnary, type IrExpression, type IrStatement } from '../ir'
+import { choose, combine, createConstant, createUnary, type IrExpression, type IrStatement } from '../ir'
+import type { LanguageFunction } from '../language-functions'
 import type { Bins } from '../patch-builder'
 import type { Expression } from '../syntax'
 import type { CodeChecker, Place } from './context'
@@ -22,6 +23,9 @@ const defaultSize = 1024
 const expressionsPerCall = 300
 
 const example = 'spectral(in[0], fn(bin) => bin.frequency < 1000 ? 1 : 0)'
+
+/** The `read` of a bin, which gives another one of the same frame. */
+const readFunction: LanguageFunction = { count: 1, example: 'bin.read(bin.index + 1)', translate: null }
 
 const sizeOption = { name: 'size', isRequired: false, example: '2048' }
 
@@ -134,9 +138,7 @@ export function createSpectralChecker(
     const changed = { re: createTable(size / 2 + 1), im: createTable(size / 2 + 1) }
     let isValid = true
     code.repeat(size / 2 + 1, (index) => {
-      const read = (table: number) => builder.createLocal({ kind: 'readTable', type: 'sample', table, index })
-      const [re, im] = [read(spectrum.re), read(spectrum.im)]
-      const bin = createBin(index, re, im, binWidth)
+      const bin = createBin(index, spectrum, size / 2 + 1, binWidth)
       const values = applyChange(change, bin, expression, hop, span, { name, count: size / 2 + 1, index, states: new Set(), usesNoise: false })
       isValid = values !== null
       if (!values) return
@@ -164,16 +166,27 @@ export function createSpectralChecker(
   }
 
   /** What the function gets. */
-  function createBin(index: IrExpression, re: IrExpression, im: IrExpression, binWidth: IrExpression): ObjectValue {
-    const power = combine('add', combine('multiply', re, re), combine('multiply', im, im))
+  function createBin(index: IrExpression, spectrum: Spectrum, count: number, binWidth: IrExpression): ObjectValue {
+    const readAt = (table: number, index: IrExpression): IrExpression => ({ kind: 'readTable', type: 'sample', table, index })
+    const readOther = (position: IrExpression): Value => {
+      const index = shareValue(position)
+      // Does not hold for NaN either. The backend rounds the index down.
+      const isInside = shareValue(combine('and', combine('greaterOrEqual', index, createConstant(0)), combine('lessThan', index, createConstant(count))))
+      const read = (table: number) => shareValue(choose(isInside, readAt(table, index), createConstant(0)))
+      return { kind: 'object', members: createParts(read(spectrum.re), read(spectrum.im)), isComplete: true }
+    }
     const members = new Map<string, Value>([
       ['index', index],
       ['frequency', shareValue(combine('multiply', index, binWidth))],
-      ['re', re],
-      ['im', im],
-      ['level', shareValue(createUnary('squareRoot', power))],
+      ...createParts(shareValue(readAt(spectrum.re, index)), shareValue(readAt(spectrum.im, index))),
+      ['read', { kind: 'languageFunction', name: 'bin.read', languageFunction: readFunction, apply: readOther }],
     ])
     return { kind: 'object', members, isComplete: true }
+  }
+
+  function createParts(re: IrExpression, im: IrExpression): Map<string, Value> {
+    const power = combine('add', combine('multiply', re, re), combine('multiply', im, im))
+    return new Map([['re', re], ['im', im], ['level', shareValue(createUnary('squareRoot', power))]])
   }
 
   /** The new values of a bin. Null if there was an error. */
@@ -208,10 +221,10 @@ export function createSpectralChecker(
     return gain && { re: multiply('re'), im: multiply('im') }
   }
 
-  /** Null if there was an error. */
+  /** Null if there was an error. A level is ignored, so that the function can give what it reads of another bin. */
   function getParts({ members }: ObjectValue, expression: Expression): { re: IrExpression; im: IrExpression } | null {
-    if (members.size !== 2 || !members.has('re') || !members.has('im')) {
-      reportMismatch('An object that the function of "spectral" gives has to have the members "re" and "im", and no others, as in "{ re: bin.re * 0.5, im: bin.im * 0.5 }"', expression.span)
+    if (!members.has('re') || !members.has('im') || members.size !== (members.has('level') ? 3 : 2)) {
+      reportMismatch('An object that the function of "spectral" gives has to have the members "re" and "im", and besides them at most "level", as in "{ re: bin.re * 0.5, im: bin.im * 0.5 }"', expression.span)
       return null
     }
     const [re, im] = ['re', 'im'].map((name) => requireNumber(members.get(name)!, findMemberExpression(expression, name)))

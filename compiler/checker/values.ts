@@ -185,6 +185,8 @@ export interface LanguageFunctionValue {
   kind: 'languageFunction'
   name: string
   languageFunction: LanguageFunction
+  /** Gives the result for its only value. Only there for a member of something that the language passes in, such as the `read` of a bin. */
+  apply?: (value: IrExpression) => Value
 }
 
 export type FunctionValue = PatchFunction | LanguageFunctionValue

@@ -283,6 +283,10 @@ export function createCallChecker(
     const problem = findCountProblem(languageFunction.count, args.length)
     if (problem) reportCount(callee, call, problem.expected, problem.hint)
     const { translate } = languageFunction
+    if (callee.apply) {
+      const [value] = args.map(checkExpression)
+      return !problem && value ? callee.apply(value) : null
+    }
     if (!translate) {
       if (!problem && name === 'makeList') return checkMakeList(args, call.span, callFill)
       if (!problem && name === 'spectral') return checkSpectral(args, call.span)

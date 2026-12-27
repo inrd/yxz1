@@ -234,6 +234,93 @@ describe('memory in the function', () => {
   })
 })
 
+describe('reading other bins', () => {
+  const size = 1024
+  const same = (change: string, other: string, before = '') => expect(run(`${before} ${spectral(change)}`, 4096, mixture)).toEqual(run(spectral(other), 4096, mixture))
+
+  test('gives the same values as the bin itself has', () => {
+    same('fn(bin) => bin.read(bin.index)', 'fn(bin) => ({ re: bin.re, im: bin.im })')
+    same('fn(bin) => bin.read(bin.index).level', 'fn(bin) => bin.level')
+  })
+
+  for (const size of sizes) {
+    test(`shifts a sine up and down, with a size of ${size}`, () => {
+      // Multiples of four turn by whole periods from one frame to the next, so nothing cancels.
+      for (const shift of [8, -8]) {
+        const output = run(spectral(`fn(bin) => bin.read(bin.index - ${shift})`, size), size * 4, sineAt(20, size, 0.5))
+        expect(getLargestDifference(output, sineAt(20 + shift, size, 0.5), size * 2)).toBeLessThan(1e-6)
+      }
+    })
+  }
+
+  test('shifts by any number of bins if each frame is turned', () => {
+    const change = (shift: number) => `fn(bin) {
+      const frames = createZbuf();
+      frames.write(wrap(frames.read() + 1, 0, 4));
+      const angle = frames.read() * ${shift} * pi / 2;
+      const other = bin.read(bin.index - ${shift});
+      return { re: other.re * cos(angle) - other.im * sin(angle), im: other.re * sin(angle) + other.im * cos(angle) };
+    }`
+    for (const shift of [1, 2, 3, 5]) {
+      const output = run(spectral(change(shift), size), size * 4, sineAt(20, size, 0.5)).slice(size * 2)
+      // Whatever the phase is, a steady sine has the same power everywhere.
+      const power = output.reduce((sum, value) => sum + value * value, 0) / output.length
+      expect(power).toBeCloseTo(0.125, 5)
+      const [re, im] = [Math.cos, Math.sin].map((wave) => output.reduce((sum, value, i) => sum + value * wave((2 * Math.PI * (20 + shift) * i) / size), 0) / output.length)
+      expect(Math.hypot(re!, im!)).toBeCloseTo(0.25, 5)
+    }
+  })
+
+  test('blurs the levels, which a sine has at three bins', () => {
+    const blur = 'fn(bin) { let sum = 0; for (let i = -2; i <= 2; i++) sum += bin.read(bin.index + i).level; return abs(sum - expected(bin.index)) < 0.00001 ? 1 : 0; }'
+    // 0.5, 1 and 0.5 around the bin 20, summed over five bins.
+    const expected = 'const sums = [0, 0.5, 1.5, 2, 2, 2, 1.5, 0.5, 0]; fn expected(i) => i >= 16 && i <= 24 ? sums[i - 16] : 0;'
+    const output = run(`${expected} ${spectral(blur)}`, 4096, sineAt(20, size))
+    expect(getLargestDifference(output, sineAt(20, size), 2048)).toBeLessThan(1e-4)
+  })
+
+  test('reads what came in, not what the function gave for a bin before', () => {
+    // Otherwise, the first bin would spread to all of them.
+    same('fn(bin) => bin.index == 0 ? { re: 9, im: 9, level: 0 } : bin.read(bin.index - 1)', 'fn(bin) { const z = bin.read(bin.index - 1); return { re: bin.index == 0 ? 9 : z.re, im: bin.index == 0 ? 9 : z.im }; }')
+    const output = run(spectral('fn(bin) => bin.read(bin.index - 4)'), 4096, sineAt(20, size, 0.5))
+    expect(getLargestDifference(output, sineAt(24, size, 0.5), 2048)).toBeLessThan(1e-6)
+  })
+
+  test('rounds the index down', () => {
+    same('fn(bin) => bin.read(bin.index + 0.99)', 'fn(bin) => ({ re: bin.re, im: bin.im })')
+    same('fn(bin) => bin.read(bin.index - 0.01)', 'fn(bin) => bin.read(bin.index - 1)')
+  })
+
+  test('is silent past the ends, and for NaN', () => {
+    // An offset lets the first bin have a level too, and the alternating sign the last one.
+    const input: Signal = (i) => 0.3 + (i % 2 === 0 ? 0.2 : -0.2)
+    const go = (index: string) => run(spectral(`fn(bin) => bin.read(${index}).level`), 4096, input).some((value) => value !== 0)
+    for (const index of ['0', '512', '512.9']) expect(go(index)).toBe(true)
+    for (const index of ['-1', '-0.001', '513', '1 / 0', '-1 / 0', '0 / 0', 'bin.index * 0 - 1', 'bin.index * 0 + 513', '(bin.index - bin.index) / 0']) expect(go(index)).toBe(false)
+  })
+
+  test('works in functions, branches, loops and lists', () => {
+    const plain = 'fn(bin) => bin.read(bin.index - 1).level + bin.read(bin.index + 1).level'
+    same('fn(bin) => sides(bin)', plain, 'fn at(bin, i) => bin.read(bin.index + i).level; fn sides(bin) => at(bin, -1) + at(bin, 1);')
+    same('fn(bin) => sides(bin.read, bin.index)', plain, 'fn sides(read, i) => read(i - 1).level + read(i + 1).level;')
+    same('fn(bin) { const at = fn(i) => bin.read(bin.index + i).level; return at(-1) + at(1); }', plain)
+    same('fn(bin) { const all = makeList(3, fn(i) => bin.read(bin.index - 1 + i)); return all[0].level + all[2].level; }', plain)
+    same('fn(bin) { let sum = 0; if (bin.index >= 0) sum = bin.read(bin.index - 1).level; return sum + bin.read(bin.index + 1).level; }', plain)
+    same('fn(bin) { let i = bin.index - 1; const below = bin.read(i); i += 2; return below.level + bin.read(i).level; }', plain)
+  })
+
+  test('works in the functions of libs', () => {
+    const libs = new Map([['Lib', 'export fn sides(bin) => bin.read(bin.index - 1).level + bin.read(bin.index + 1).level;']])
+    const output = startSource(`const lib = useLib('Lib'); ${spectral('fn(bin) => lib.sides(bin)')}`, libs).run(4096, mixture)
+    expect(output).toEqual(run(spectral('fn(bin) => bin.read(bin.index - 1).level + bin.read(bin.index + 1).level'), 4096, mixture))
+  })
+
+  test('can be picked, kept and given with another level', () => {
+    same('fn(bin) => bin.index < 40 ? bin.read(bin.index) : bin.read(-1)', 'fn(bin) => bin.index < 40 ? 1 : 0')
+    same('fn(bin) => ({ re: bin.re, im: bin.im, level: 7 })', 'fn(bin) => ({ re: bin.re, im: bin.im })')
+  })
+})
+
 describe('the moments at which frames are complete', () => {
   /** The samples of the first hop at which the function of the last call runs, whose gain is 1 only during a pulse. */
   const findMoments = (before: string, last: string) =>
@@ -278,9 +365,16 @@ describe('errors', () => {
     ['fn(bin) { const d = createDelay(4); d.write(bin.level); return d.read(2); }', memory],
     ['fn(bin) { const t = createTable(4); t.write(0, bin.level); return t.read(1); }', memory],
     ['fn(bin) => spectral(1, fn(other) => 1)', memory],
-    ['fn(bin) => bin.phase', '"bin" has no member "phase". It has "index", "frequency", "re", "im" and "level"'],
-    ['fn(bin) => bin', 'has to have the members "re" and "im", and no others'],
-    ['fn(bin) => ({ re: 1 })', 'has to have the members "re" and "im", and no others'],
+    ['fn(bin) => bin.phase', '"bin" has no member "phase". It has "index", "frequency", "re", "im", "level" and "read"'],
+    ['fn(bin) => bin', 'has to have the members "re" and "im", and besides them at most "level"'],
+    ['fn(bin) => ({ re: 1 })', 'has to have the members "re" and "im", and besides them at most "level"'],
+    ['fn(bin) => ({ re: 1, im: 0, gain: 1 })', 'and besides them at most "level"'],
+    ['fn(bin) => bin.read(1, 2).level', 'but the function takes one value, as in "bin.read(bin.index + 1)"'],
+    ['fn(bin) => bin.read().level', '"bin.read" is called with no values'],
+    ["fn(bin) => bin.read('a').level", "a symbol, not a number"],
+    ['fn(bin) => bin.read(1).index', 'has no member "index". It has "re", "im" and "level"'],
+    ['fn(bin) => bin.read.level', 'is a function'],
+    ['fn(bin) { bin.read(1); return 1; }', '"bin.read" has no effect as a statement'],
     ["fn(bin) => 'a'", 'has to give a number, the gain of the bin, or an object with its new "re" and "im", not a symbol'],
     ['fn(bin) { }', 'has to return a gain for the bin'],
     ['fn(a, b) => 1', 'takes one value, the bin'],

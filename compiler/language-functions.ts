@@ -26,7 +26,8 @@ export interface LanguageFunction {
    * go through `share`. The amounts are for the values given as a `curve`, which only `segments` can have.
    * Only functions that keep values from one sample to the next use `memory`, which gives each call its own.
    * The sample rate is that of the place where the call stands, which `oversample` makes higher.
-   * Null for `crossfade`, `makeList` and `spectral`, whose values are not only numbers, so that the checker translates them itself.
+   * Null for `crossfade`, `makeList` and `spectral`, whose values are not only numbers, so that the checker translates them itself,
+   * as it does with the `read` of a bin.
    */
   translate: ((values: IrExpression[], share: Share, amounts: Amounts, memory: Memory, sampleRate: IrExpression) => IrExpression) | null
   /** A value that has to be fixed once the patch starts, by its index, and how messages name it. */

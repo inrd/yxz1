@@ -1677,6 +1677,34 @@ The same goes for [`smooth`](reference.md#smooth) and for the functions of [libs
 
 [Delays](#delays) and [`noise`](reference.md#noise) cannot be used in the function. What it reads from outside is the value of the moment at which the frame is complete.
 
+### Other bins
+
+<!-- search: read, neighbor, neighbors, blur, smooth, envelope, shift, transpose, peak, index -->
+
+The function can also look at the other bins of the frame. `bin.read(index)` gives the `level`, `re` and `im` of the one with that number, and `bin.index` is that of the bin itself. This only keeps the peaks, the bins that are louder than the two next to them:
+
+```c
+out[0] = spectral(in[0], fn(bin) {
+  const below = bin.read(bin.index - 1).level;
+  const above = bin.read(bin.index + 1).level;
+  return bin.level > below && bin.level > above ? 1 : 0;
+});
+```
+
+- It gives what came in, whatever the function does to that bin, so the order of the bins makes no difference.
+- Below the first bin and above the last one, there is silence.
+- The index is rounded down. For a level between two bins, blend theirs with [`lerp`](reference.md#lerp). This does not work for `re` and `im`: in bins next to each other, the same tone has opposite signs, so it would cancel itself out.
+
+A [loop](#loops) can read many bins, for example to average their levels. Each pass runs for every bin, and all of a frame is computed at once. A few dozen passes are fine, but hundreds of them can take so long that the sound [drops out](#what-takes-time).
+
+The function can return what it reads. As every bin then gives what is 8 bins below it, all frequencies move up, here by 375 Hz at 48 kHz:
+
+```c
+out[0] = spectral(in[0], fn(bin) => bin.read(bin.index - 8));
+```
+
+Only multiples of 4 bins work this simply. With others, the frames no longer fit together where they overlap, and the sound gets quieter. The recipe for a [spectral shift](recipes.md#spectral-shift) solves that.
+
 ### Changing the phase
 
 <!-- search: re, im, real, imaginary, complex, phase, angle, rotate -->
