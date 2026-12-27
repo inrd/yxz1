@@ -1119,3 +1119,236 @@ describe('the clock', () => {
     expect(getPeak(sound.subarray(Math.round(0.81 * 48000), 1.5 * 48000))).toBe(0)
   })
 })
+
+describe('the shift register', () => {
+  const { code } = standardMachines.get('Shift Register')!
+  const sources = new Map(['Clock', 'Shift Register'].map((name) => [name, standardMachines.get(name)!.code]))
+  const build = (source: string) => {
+    const { patch, diagnostics } = compile(source, standardLibs, { machines: sources, standardLibs, standardMachines: sources })
+    expect(describeDiagnostics(source, diagnostics)).toEqual([])
+    return patch!
+  }
+  const patches = {
+    single: build(`
+      const loop = useMachine('Shift Register');
+      const { value, gate } = loop({ clock: in[0], reset: in[1] });
+      out[0] = value; out[1] = gate;`),
+    pair: build(`
+      const loop = useMachine('Shift Register');
+      const other = useMachine('Shift Register');
+      out[0] = loop({ clock: in[0] }).value; out[1] = other({ clock: in[0] }).value;`),
+    // The length and the chance change with every sample.
+    wild: build(`
+      const loop = useMachine('Shift Register');
+      const { value, gate } = loop({ clock: in[0], length: 16 + 40 * noise(), chance: 0.5 + noise() });
+      out[0] = value; out[1] = gate;`),
+    withClock: build(`
+      const clock = useMachine('Clock');
+      const loop = useMachine('Shift Register');
+      const { gate, reset } = clock();
+      const steps = loop({ clock: gate, reset });
+      out[0] = steps.value; out[1] = steps.gate;`),
+  }
+
+  type Settings = Record<string, number>
+  interface Options {
+    reset?: Float32Array
+    changes?: Change[]
+    /** Which params to set while it plays, and from which block on. */
+    knobs?: Array<readonly [block: number, settings: Settings]>
+    patch?: keyof typeof patches
+  }
+
+  /** What the two outputs give. The params have the name of their instance in front. */
+  const run = (settings: Settings, clock: Float32Array, { reset = new Float32Array(clock.length), changes = [], knobs = [], patch = 'single' }: Options = {}) => {
+    const { bytes, params, ...rest } = patches[patch]
+    const transport = new Transport(48000)
+    const instance = new WasmPatch({ module: new WebAssembly.Module(bytes), ...rest }, 48000, blockSize, applySettings(params, settings), transport)
+    const outputs = [new Float64Array(clock.length), new Float64Array(clock.length)] as const
+    let current = settings
+    for (let i = 0; i < clock.length; i += blockSize) {
+      for (const [seconds, change] of changes) if (Math.ceil((seconds * 48000) / blockSize) * blockSize === i) transport.set(change, i)
+      for (const [block, change] of knobs) {
+        if (block * blockSize !== i) continue
+        current = { ...current, ...change }
+        for (const [id, value] of applySettings(params, current)) instance.setParam(id, value)
+      }
+      transport.moveTo(i)
+      const inputs = rest.channels.inputs ? [clock, reset].map((input) => input.subarray(i, i + blockSize)) : []
+      instance.process(inputs).forEach((output, channel) => outputs[channel]!.set(output, i))
+    }
+    return outputs
+  }
+
+  const count = <T>(length: number, create: (i: number) => T) => Array.from({ length }, (_, i) => create(i))
+  /** A clock with a step every 16 samples, open for the first half of each. */
+  const createClock = (length: number) => Float32Array.from({ length: length * 16 }, (_, i) => (i % 16 < 8 ? 1 : 0))
+  /** One value per step, from the samples in which it starts. */
+  const getSteps = (samples: Float64Array) => count(samples.length / 16, (i) => samples[i * 16]!)
+  const play = (settings: Settings, length: number, options?: Options) => run(settings, createClock(length), options).map(getSteps) as [number[], number[]]
+  /** The newest bit of each step. */
+  const getNewest = (values: readonly number[]) => values.map((value) => Number(value >= 0.5))
+
+  test('is silent by itself, and shows the value and the gate', () => {
+    const { channels, inputNames, outputNames, params } = build(code)
+    expect(channels).toEqual({ inputs: 2, outputs: 0, cv: 2, scopes: 2 })
+    expect(inputNames).toEqual(['clock', 'reset'])
+    expect(outputNames).toEqual(['value', 'gate'])
+    expect(params.map(({ name }) => name)).toEqual(['length', 'chance', 'seed', 'view'])
+  })
+
+  test('repeats to the bit at a chance of 0, for every length', () => {
+    for (let length = 1; length <= 32; length++) {
+      const [values, gates] = play({ 'loop.length': length, 'loop.chance': 0, 'loop.seed': 7 }, 160)
+      // The value also has older bits, which take up to 32 steps to be those of the loop.
+      values.slice(32 + length).forEach((value, i) => expect(value, `length ${length}`).toBe(values[32 + i]!))
+      gates.slice(length).forEach((gate, i) => expect(gate, `length ${length}`).toBe(gates[i]!))
+      if (length > 1) expect(new Set(gates).size, `length ${length}`).toBe(2)
+    }
+  })
+
+  test('changes about as often as the chance says', () => {
+    for (const chance of [0, 0.05, 0.2, 0.5, 1]) {
+      const newest = getNewest(play({ 'loop.length': 8, 'loop.chance': chance }, 8000)[0])
+      const flips = newest.slice(8).filter((bit, i) => bit !== newest[i]).length / (newest.length - 8)
+      if (chance === 0 || chance === 1) expect(flips).toBe(chance)
+      else expect(Math.abs(flips - chance), `chance ${chance}`).toBeLessThan(0.025)
+    }
+  })
+
+  test('keeps its value between the steps, and opens the gate only while the clock is', () => {
+    const clock = createClock(200)
+    const [value, gate] = run({ 'loop.chance': 0.5 }, clock)
+    let opened = 0
+    for (let i = 0; i < clock.length; i++) {
+      const start = i - (i % 16)
+      expect(value[i]).toBe(value[start]!)
+      expect(gate[i]).toBe(clock[i] ? gate[start]! : 0)
+      if (i === start) opened += gate[i]!
+    }
+    expect(opened).toBeGreaterThan(60)
+    expect(opened).toBeLessThan(140)
+  })
+
+  test('has low and high values while the gate is open', () => {
+    const [values, gates] = play({ 'loop.length': 16, 'loop.chance': 0.5 }, 4000)
+    const open = values.filter((_, i) => gates[i])
+    expect(Math.abs(open.filter((value) => value < 0.5).length / open.length - 0.5)).toBeLessThan(0.05)
+    expect(Math.min(...open)).toBeLessThan(0.02)
+    expect(Math.max(...open)).toBeGreaterThan(0.98)
+  })
+
+  test('goes on when the length changes while it plays', () => {
+    const [before] = play({ 'loop.length': 16, 'loop.chance': 0 }, 200)
+    // A block has 8 steps. The change comes with a step, whose bit is already that of the new length.
+    const [values] = play({ 'loop.length': 16, 'loop.chance': 0 }, 200, { knobs: [[5, { 'loop.length': 5 }]] })
+    expect(values.slice(0, 40)).toEqual(before.slice(0, 40))
+    const newest = getNewest(values)
+    for (let i = 40; i < 200; i++) expect(newest[i]).toBe(newest[i - 5]!)
+    // Within a step, the gate stays as it is.
+    const slow = Float32Array.from({ length: 40 * blockSize }, (_, i) => (i % (4 * blockSize) < 3 * blockSize ? 1 : 0))
+    const knobs = count(40, (i) => [i, { 'loop.length': 1 + ((i * 7) % 32) }] as const)
+    const [value, gate] = run({ 'loop.chance': 0.5 }, slow, { knobs })
+    for (let i = 0; i < slow.length; i++) {
+      const start = i - (i % (4 * blockSize))
+      expect(value[i]).toBe(value[start]!)
+      expect(gate[i]).toBe(slow[i] ? gate[start]! : 0)
+    }
+  })
+
+  test('stays within its range whatever a patch sets with every sample', () => {
+    const [value, gate] = run({}, createClock(4000), { patch: 'wild' })
+    expect(value.every((x) => x >= 0 && x < 1)).toBe(true)
+    expect(gate.every((x) => x === 0 || x === 1)).toBe(true)
+    expect(new Set(value).size).toBeGreaterThan(3000)
+  })
+
+  test.each([
+    ['on the sample of the clock', 0, 1],
+    ['between two steps', -5, 1],
+    ['while the clock is open, for the next step', -12, 1],
+    ['and only once if it stays open', -5, 200],
+    ['also from a wave', 0, 0.001],
+  ])('starts over with a reset %s', (_, offset, size) => {
+    const reset = new Float32Array(160 * 16).fill(-1)
+    // Within the loop of 12 steps, after 100 steps.
+    if (size < 1) reset[100 * 16 + offset] = size
+    else reset.fill(1, 100 * 16 + offset, 100 * 16 + offset + size)
+    const settings = { 'loop.length': 12, 'loop.chance': 0 }
+    const [plain, plainGates] = play(settings, 160)
+    const [values, gates] = play(settings, 160, { reset })
+    expect(values.slice(0, 100)).toEqual(plain.slice(0, 100))
+    // The loop starts with step 96, and not with step 100.
+    expect(plain[100]).not.toBe(plain[96]!)
+    expect(values.slice(100)).toEqual(plain.slice(96, 156))
+    expect(gates.slice(100)).toEqual(plainGates.slice(96, 156))
+  })
+
+  test('keeps what chance has made of the loop after a reset', () => {
+    const reset = new Float32Array(200 * 16)
+    reset[133 * 16] = 1
+    const [values] = play({ 'loop.length': 8, 'loop.chance': 0.5 }, 200, { reset, knobs: [[10, { 'loop.chance': 0 }]] })
+    // Locked from step 80 on, and settled 32 steps later.
+    expect(values.slice(133, 141)).toEqual(values.slice(120, 128))
+    expect(values.slice(133, 141)).not.toEqual(play({ 'loop.length': 8, 'loop.chance': 0 }, 200)[0].slice(120, 128))
+  })
+
+  test('moves on with a clock at audio rate', () => {
+    const settings = { 'loop.length': 16, 'loop.chance': 0 }
+    const [slow, slowGates] = play(settings, 1024)
+    const [value, gate] = run(settings, Float32Array.from({ length: 2048 }, (_, i) => (i % 2 ? 0 : 1)))
+    expect(count(1024, (i) => value[2 * i]!)).toEqual(slow)
+    expect(count(1024, (i) => gate[2 * i]!)).toEqual(slowGates)
+    expect(count(1024, (i) => gate[2 * i + 1]!).every((x) => x === 0)).toBe(true)
+  })
+
+  test('takes a wave from -1 to 1 as a clock, which is open above 0', () => {
+    const settings = { 'loop.length': 16, 'loop.chance': 0 }
+    const wave = Float32Array.from({ length: 64 * 100 }, (_, i) => Math.sin((2 * Math.PI * (i - 0.5)) / 100))
+    const [value, gate] = run(settings, wave)
+    const [slow, slowGates] = play(settings, 64)
+    // The first sample is just below 0.
+    expect(value[0]).toBe(0)
+    count(64, (i) => i).forEach((i) => {
+      expect(value[i * 100 + 1]).toBe(slow[i]!)
+      expect(value[i * 100 + 99]).toBe(slow[i]!)
+      expect(gate[i * 100 + 25]).toBe(slowGates[i]!)
+      expect(gate[i * 100 + 75]).toBe(0)
+    })
+  })
+
+  test('two instances play the same with equal seeds until chance sets them apart, and otherwise not', () => {
+    const [same, copy] = play({ 'loop.chance': 0, 'other.chance': 0 }, 200, { patch: 'pair' })
+    expect(same).toEqual(copy)
+    const [first, second] = play({ 'loop.chance': 0, 'other.chance': 0, 'other.seed': 1 }, 200, { patch: 'pair' })
+    expect(first).toEqual(same)
+    expect(second.filter((value, i) => value === first[i])).toEqual([])
+    const [free, other] = play({ 'loop.chance': 0.5, 'other.chance': 0.5 }, 200, { patch: 'pair' })
+    expect(free[0]).toBe(other[0]!)
+    expect(free.slice(100).filter((value, i) => value === other[100 + i])).toEqual([])
+  })
+
+  test('starts anew with the next step when the seed changes', () => {
+    const [values] = play({ 'loop.chance': 0 }, 80, { knobs: [[5, { 'loop.seed': 3 }]] })
+    expect(values.slice(0, 40)).toEqual(play({ 'loop.chance': 0 }, 40)[0])
+    expect(values.slice(40)).toEqual(play({ 'loop.chance': 0, 'loop.seed': 3 }, 40)[0])
+  })
+
+  test('plays a loop with the clock, which starts over with Play', () => {
+    const settings = { 'loop.length': 8, 'loop.chance': 0 }
+    // Stops within the 43rd step.
+    const changes = [playAt(120), stopAt(5.3), playAt(120, 6)]
+    const [value, gate] = run(settings, new Float32Array(7 * 48000), { patch: 'withClock', changes })
+    const [steps, gates] = play(settings, 48)
+    const at = (samples: Float64Array, seconds: number) => samples[Math.round(seconds * 48000)]!
+    count(42, (i) => i).forEach((i) => {
+      expect(at(value, i * 0.125 + 0.03)).toBe(steps[i]!)
+      expect(at(gate, i * 0.125 + 0.03)).toBe(gates[i]!)
+      expect(at(gate, i * 0.125 + 0.1)).toBe(0)
+    })
+    // It stands still while Play is off, and then goes back to the first step.
+    expect(at(value, 5.9)).toBe(steps[42]!)
+    expect(at(gate, 5.9)).toBe(0)
+    count(8, (i) => i).forEach((i) => expect(at(value, 6 + i * 0.125 + 0.03)).toBe(steps[40 + i]!))
+  })
+})

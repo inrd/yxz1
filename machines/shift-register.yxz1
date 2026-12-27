@@ -1,0 +1,26 @@
+// A loop of random bits that moves on with a clock, as a value for a melody and a gate for its rhythm.
+// In a patch: const shiftRegister = useMachine('Shift Register'); const loop = shiftRegister({ clock: gate, reset });
+const { randomTrig, shiftReg } = useLib('std_random');
+const { gateTrig, hold } = useLib('std_seq');
+
+// How many steps the loop has.
+const length = createParam(1, 32, 16, { step: 1 });
+// How often a bit is flipped when it comes back. At 0 the loop repeats, at 0.5 it is random.
+const chance = createParam(0, 1, 0.1, { mid: 0.2 });
+// What the loop starts with.
+const seed = createParam(0, 100, 0, { step: 1 });
+
+const isOpen = in.clock > 0;
+const trig = gateTrig(isOpen);
+const reset = gateTrig(in.reset > 0);
+const value = shiftReg(randomTrig(trig), trig, { length, chance, seed, reset });
+
+// The oldest bit of the loop. It counts least, so an open gate says next to nothing about the value.
+const oldest = fract(value * pow(2, clamp(floor(length), 1, 32) - 1)) >= 0.5;
+const gate = isOpen && hold(oldest, trig);
+
+const view = createScope({ seconds: 4, min: 0, max: 1 });
+view.write(value, gate);
+
+cv.value = value;
+cv.gate = gate;

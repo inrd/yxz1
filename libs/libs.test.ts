@@ -5737,6 +5737,65 @@ describe('random', () => {
     expect(measureUnevenness(tally(starts.map((value) => Math.floor((value - 0.5) * 400)), 100))).toBeLessThan(4)
   })
 
+  /** What shiftReg gives, for inputs of 0 or 1 for a trigger, plus 2 for a reset, and a length for each. */
+  const followLoop = (inputs: readonly number[], lengthAt: (i: number) => number, chance: number, flips: readonly number[], first: number) => {
+    let bits: number[] | null = null
+    let step = 0
+    let isFirst = false
+    return inputs.map((input, i) => {
+      isFirst ||= input >= 2
+      if (input % 2 === 0) return bits ? toValue(bits) : 0
+      const length = lengthAt(i)
+      const move = (isFlipped: boolean) => {
+        const oldest = bits![length - 1]!
+        bits = [isFlipped ? 1 - oldest : oldest, ...bits!.slice(0, 31)]
+      }
+      if (bits) {
+        for (; isFirst && step < length - 1; step++) move(false)
+        move(flips[i]! < chance)
+        step = step + 1 < length ? step + 1 : 0
+      } else {
+        bits = toBits(first)
+      }
+      isFirst = false
+      return toValue(bits)
+    })
+  }
+
+  test('shiftReg goes back to the first step after a reset, and keeps what has changed', () => {
+    const inputs = Array.from({ length: 600 }, (_, i) => (i % 3 === 0 ? 1 : 0) + ([100, 200, 201, 333, 334, 336, 450].includes(i) ? 2 : 0))
+    const flips = list('random.randomAt(in[0])', steps(600))
+    for (const length of lengths) {
+      const [first] = list('random.shiftReg(0, 1, { length: 8, chance: 0, seed: 3 })', steps(1))
+      for (const chance of [0, 0.2, 1]) {
+        const source = `${lib}
+          const time = createZbuf();
+          time.write(time.read() + 1);
+          out[0] = random.shiftReg(random.randomAt(time.read()), in[0] == 1 || in[0] == 3, { length: ${length}, chance: ${chance}, seed: 3, reset: in[0] >= 2 });`
+        expect([...run(source, Float32Array.from(inputs))], `length ${length}, chance ${chance}`).toEqual(followLoop(inputs, () => length, chance, flips, first!))
+      }
+    }
+  })
+
+  test('shiftReg finds the first step after a reset when the length has changed', () => {
+    const inputs = Array.from({ length: 400 }, (_, i) => (i % 37 === 36 ? 3 : 1))
+    const [first] = list('random.shiftReg(0, 1, { length: 8, chance: 0 })', steps(1))
+    for (const [a, b] of [[16, 5], [5, 16], [32, 1], [7, 12]] as const) {
+      const source = `${lib}
+        const time = createZbuf();
+        time.write(time.read() + 1);
+        const length = wrap(time.read(), 0, 50) < 25 ? ${a} : ${b};
+        out[0] = random.shiftReg(0, 1, { length, chance: 0, reset: in[0] == 3 });`
+      expect([...run(source, Float32Array.from(inputs))]).toEqual(followLoop(inputs, (i) => (i % 50 < 25 ? a : b), 0, inputs.map(() => 0), first!))
+    }
+  })
+
+  test('shiftReg plays the first step again for as long as the reset holds', () => {
+    const values = list('random.shiftReg(0, 1, { length: 8, chance: 0, reset: in[0] >= 40 && in[0] < 45 })', steps(60))
+    expect(values.slice(40, 45)).toEqual(Array(5).fill(values[32]!))
+    expect(values.slice(45, 60)).toEqual(values.slice(33, 48 - 8).concat(values.slice(32, 40)))
+  })
+
   test('markov follows the weights in the row of the current state', () => {
     const weights = [[0, 1, 3], [2, 0, 2], [5, 4, 1]]
     const values = list(`random.markov(${JSON.stringify(weights)}, random.randomAt(in[0]), 1)`, steps(count))

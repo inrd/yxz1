@@ -2021,7 +2021,7 @@ out[1] = lpf1(right, 1500) * 0.2;
 
 <!-- search: shift register, loop, looping, bits, lock, evolving, mutate, generative, random sequence, chance -->
 
-`shiftReg(random, trig, { length, chance, seed })`
+`shiftReg(random, trig, { length, chance, seed, reset })`
 
 A random loop that changes by chance.
 
@@ -2044,7 +2044,9 @@ out[0] = sine(noteToHz(note)) * 0.2;
 - For a rhythm, take the newest bit alone: `trig && x >= 0.5`.
 - `length` goes from 1 to 32, and fractions are rounded down. It can change at any time, and counts from the next trigger. The value of a very short loop needs a few rounds to settle, because it also depends on older bits.
 - `seed` picks the bits that it starts with, on the first trigger and whenever the seed changes. If it is left out, it is 0, and the loop has no shorter one inside, whatever its length. With others, a loop of 4 may be one of 2 played twice, for example.
+- `reset` is another trigger, after which the next `trig` gives the first step of the loop again. If both come at once, that one is the first step already. The loop stays as it is now, with all that has been flipped. For the bits that it started with, change the `seed`.
 - It keeps its value between the triggers. Before the first one, it is 0.
+- The standard machine [`Shift Register`](app.md#machines-for-control) has knobs for it, and a gate for a rhythm.
 
 ### `markov`
 
