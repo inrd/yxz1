@@ -12,8 +12,8 @@ import { findFillProblem, translateTableRead } from './tables'
 import { undecided, type ValueTracker } from './value-tracker'
 import { canBeFunction, isComplete, isFunction, isMemory, type CallResult, type FunctionValue, type ListValue, type Matrix, type Table, type Value } from './values'
 
-/** Calls a function with the position of an item, or with one for each of its values. */
-export type CallFill = (fill: FunctionValue, positions: readonly number[], expression: Expression, span: Span) => CallResult
+/** Calls a function with the position of an item, or with several numbers and names. */
+export type CallFill = (fill: FunctionValue, positions: readonly (number | string)[], expression: Expression, span: Span) => CallResult
 
 const example = 'makeList(8, fn(i) => i * 100)'
 

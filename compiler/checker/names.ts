@@ -2,7 +2,7 @@ import type { Span } from '../diagnostics'
 import { languageNames } from '../language-names'
 import type { Assignment, Expression, Reference } from '../syntax'
 import type { Place } from './context'
-import { describeIndex, describeKind, describePassed, describePath, describeStoreList, getCurveWriteProblem, getMatrixWriteProblem, getParamWriteProblem, getReadExample, readHints, writers } from './messages'
+import { describeIndex, describeKind, describePassed, describePath, describeStoreItem, describeStoreList, getCurveWriteProblem, getMatrixWriteProblem, getParamWriteProblem, getReadExample, readHints, writers } from './messages'
 import type { Reporter } from './reporter'
 import { isMemory, isNumber, isParam, isStore, isStoreList, type Scope, type Store, type StoreList, type Value, type Variable } from './values'
 
@@ -125,7 +125,7 @@ export function createNameChecker(current: Place, { report, reportUse }: Reporte
 
   /** Like `reportStoreValue`, for a list of stores. Its items are not read by themselves either. */
   function reportStoreListValue(list: StoreList, { name, span }: Reference): void {
-    reportUse(`"${name}" is ${describeStoreList(list)}, which can only be used through its items, as in "${getReadExample(list.itemKind, `${name}[0]`)}"`, span)
+    reportUse(`"${name}" is ${describeStoreList(list)}, which can only be used through its items, as in "${getReadExample(list.itemKind, describeStoreItem(list, name))}"`, span)
   }
 
   /**
@@ -141,7 +141,7 @@ export function createNameChecker(current: Place, { report, reportUse }: Reporte
     const path = describePath(expression)!
     if (isStore(content)) reportUse(getMessage(`a ${content.kind}`, getReadExample(content.kind, path)), expression.span)
     else if (expression.index) reportUse(getMessage(`a ${content.itemKind}`, getReadExample(content.itemKind, path)), expression.span)
-    else reportUse(getMessage(describeStoreList(content), getReadExample(content.itemKind, `${path}[0]`)), expression.span)
+    else reportUse(getMessage(describeStoreList(content), getReadExample(content.itemKind, describeStoreItem(content, path))), expression.span)
     return true
   }
 
@@ -168,7 +168,7 @@ export function createNameChecker(current: Place, { report, reportUse }: Reporte
     if (isStoreList(content) && !target.index) {
       const { itemKind } = content
       const { method, example } = writers[itemKind]
-      report(`"${target.name}" is a list of ${itemKind}s, so it cannot be assigned. Write to one of its items, as in "${target.name}[0].${method}(${example});"`, target.span)
+      report(`"${target.name}" is a list of ${itemKind}s, so it cannot be assigned. Write to one of its items, as in "${describeStoreItem(content, target.name)}.${method}(${example});"`, target.span)
       return null
     }
     if (content?.kind === 'table' && content.isParam) {

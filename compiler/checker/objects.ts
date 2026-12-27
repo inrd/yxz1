@@ -2,7 +2,7 @@ import type { Span } from '../diagnostics'
 import { languageFunctions } from '../language-functions'
 import type { Expression, MemberExpression, ObjectExpression, Option } from '../syntax'
 import type { CodeChecker } from './context'
-import { describeKind, describeMembers, describePath, describeStores, describeSubject, describeUse, getReadExample, readHints, writers } from './messages'
+import { describeKind, describeMembers, describePath, describeStoreItem, describeStores, describeSubject, describeUse, getReadExample, readHints, writers } from './messages'
 import type { NameChecker } from './names'
 import type { OwnerChecker } from './owners'
 import type { Reporter } from './reporter'
@@ -88,7 +88,8 @@ export function createObjectChecker(
   }
 
   /** Null if there was an error. */
-  function findStoreListMember({ itemKind, name: listName, items }: StoreList, subject: string, name: string, span: Span): Value | null {
+  function findStoreListMember(list: StoreList, subject: string, name: string, span: Span): Value | null {
+    const { itemKind, items } = list
     if (name === 'length') {
       if (items) return createPassConstant(items.length)
       const length = createUnknown()
@@ -96,7 +97,7 @@ export function createObjectChecker(
       return length
     }
     const { method, example } = writers[itemKind]
-    const item = `${listName}[0]`
+    const item = describeStoreItem(list, list.name)
     const hint = name === 'read' ? `. Read one of its items, as in "${getReadExample(itemKind, item)}"` : name === method ? `. Write to one of its items, as in "${item}.${method}(${example});"` : ', only "length"'
     reportUse(`${subject} is a list of ${itemKind}s, so it has no "${name}"${hint}`, span)
     return null

@@ -155,8 +155,8 @@ export function createSelectorChecker(
     return false
   }
 
-  /** Whether there is a member, a row or a column for every choice of a changing symbol. The `end` of the message lists those that there are. */
-  function checkChoices(subject: string, kind: 'member' | 'row' | 'column', names: readonly string[], expression: Expression, { name, choices }: ChoiceValue, end: string): boolean {
+  /** Whether there is a member, a row, a column or a table for every choice of a changing symbol. The `end` of the message lists those that there are. */
+  function checkChoices(subject: string, kind: 'member' | 'row' | 'column' | 'table', names: readonly string[], expression: Expression, { name, choices }: ChoiceValue, end: string): boolean {
     const missing = choices.filter((choice) => !names.includes(choice))
     if (missing.length === 0) return true
     const param = describePath(expression) ?? name

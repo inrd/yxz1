@@ -85,6 +85,11 @@ export function describeIndex(index: Expression): string {
   return index.kind === 'number' ? String(index.value) : (describePath(index) ?? '...')
 }
 
+/** How code writes an item of a list of stores, of which messages name the list with `path`. */
+export function describeStoreItem({ names }: StoreList, path: string, position = 0): string {
+  return `${path}[${names ? `'${names[position]}'` : position}]`
+}
+
 export function describeItemCount(count: number): string {
   return count === 0 ? 'no items' : count === 1 ? 'only one item' : `${count} items`
 }

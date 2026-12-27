@@ -1373,6 +1373,22 @@ phase.write(fract(phase.read() + hzToPhase(noteToHz(note))));
 out[0] = sin(2 * pi * phase.read()) * 0.2;
 ```
 
+The tables can also have names, which the function gets instead of the number. A param with [choices](#choices) then picks one of them:
+
+```c
+const shape = createParam({ choices: ['soft', 'hollow', 'bright'] });
+const waves = createTables(['soft', 'hollow', 'bright'], 256, fn(name, i) {
+  const p = i / 256;
+  if (name == 'soft') return sin(2 * pi * p);
+  if (name == 'hollow') return sin(2 * pi * p) + sin(6 * pi * p) / 3;
+  return 1 - 2 * p;
+});
+
+const phase = createZbuf();
+phase.write(fract(phase.read() + hzToPhase(110)));
+out[0] = waves[shape].read(phase.read() * 256) * 0.2;
+```
+
 A picked table can also be written, as in `patterns[which].write(0, 60);`, or [passed to a function](#memory-as-an-argument).
 
 ### Sliders

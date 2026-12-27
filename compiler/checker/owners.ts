@@ -38,11 +38,14 @@ export function createOwnerChecker(
 
   /** Null if there was an error. */
   function checkStoreItem(list: StoreList, expression: Reference, index: Expression): Store | null {
+    if (list.itemKind === 'table') {
+      const value = checkValue(index)
+      return value && pickTable(list, expression, index, value)
+    }
     const checkedIndex = checkExpression(index)
     if (!checkedIndex) return null
     if (isUndecided(checkedIndex)) return createStandIn(list)
     const value = evaluateConstant(checkedIndex)
-    if (value === null && list.itemKind === 'table') return list.items ? pickTable(list, expression, index, checkedIndex) : createStandIn(list)
     if (value === null) {
       reportMismatch(
         `Which ${list.itemKind} of a list is meant has to be known while compiling, so the index cannot depend on inputs, params, zbufs, delays, timers, tables, matrices, curves, the sample rate, the tempo or "let" variables. Only a list of values or of tables can have an index that changes`,

@@ -118,6 +118,8 @@ export interface StoreList {
   kind: 'storeList'
   name: string
   itemKind: 'zbuf' | 'delay' | 'table'
+  /** What picks each item, in their order. Null if that is a number, or if it depends on the call of the function that the list is in. */
+  names: readonly string[] | null
   declaration: FunctionNode | null
   /** Never empty. Null if their number depends on the call of the function that the list is in. */
   items: readonly (Zbuf | Delay | Table)[] | null

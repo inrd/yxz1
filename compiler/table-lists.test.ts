@@ -138,9 +138,61 @@ describe('use', () => {
   })
 })
 
+describe('names', () => {
+  const named = "const ts = createTables(['low', 'mid', 'high'], 2, fn(name, i) => (name == 'low' ? 10 : name == 'mid' ? 20 : 30) + i);"
+
+  test('pick a table by a symbol, a param with choices and another changing symbol', () => {
+    // In another order, and without one of them.
+    const source = `${named} const which = createParam({ choices: ['high', 'low'] }); ${counter}
+      const changing = n == 1 ? 'mid' : 'high';
+      out[0] = ts['mid'].read(1); out[1] = ts[which].read(1); out[2] = ts[changing].read(0); out[3] = ts['low'].length * ts.length;`
+    expect(start(source).play(1).map((output) => output.slice(0, 3))).toEqual([[21, 21, 21], [31, 31, 31], [30, 20, 30], [6, 6, 6]])
+  })
+
+  test('only write to the table that is picked', () => {
+    const source = `const ts = createTables(['a', 'b', 'c'], 2); let n = 1; const name = n ? 'b' : 'a';
+      ts[name].write(3, 5); ts['c'].write(0, 7);
+      let sum = 0; for (const t of ts) for (let i = 0; i < t.length; i++) sum = sum * 10 + t.read(i); out[0] = sum;`
+    expect(compute(source, 1)).toEqual([570])
+  })
+
+  test('work through functions, whose arguments can be the list, the name and the names', () => {
+    const source = `${named}
+      fn read(tables, name, i) { return tables[name].read(i); }
+      fn readHigh(tables) { return tables['high'].read(0); }
+      fn create(names, name) { const own = createTables(names, 1, fn(name, i) => name == 'x' ? 1 : 2); return own[name].read(0); }
+      fn createAny(keys, key) { const own = createTables(keys, 1, fn(key, i) => i + 1); return own[key].read(0); }
+      let n = 1; const name = n ? 'mid' : 'low';
+      out[0] = read(ts, name, 1) + 100 * readHigh(ts) + 10000 * create(['x', 'y'], 'y') + 100000 * (createAny(3, 2) + createAny(['p', 'q'], 'q'));`
+    expect(compute(source, 1)).toEqual([21 + 3000 + 20000 + 200000])
+  })
+
+  test('give the same patch as numbers', () => {
+    const byName = "const ts = createTables(['a', 'b'], 2, fn(name, i) => name == 'a' ? i : -i); out[0] = ts['b'].read(in[0]);"
+    const byNumber = 'const ts = createTables(2, 2, fn(w, i) => w == 0 ? i : -i); out[0] = ts[1].read(in[0]);'
+    expect(compile(byName).patch!.bytes).toEqual(compile(byNumber).patch!.bytes)
+  })
+
+  test.each([
+    ["out[0] = ts['x'].read(0);", `error 2:13 ['x'] "ts" has no table 'x'. It has 'low', 'mid' and 'high'`],
+    ['out[0] = ts[0].read(0);', `error 2:13 [0] The tables of "ts" have names, so its index has to be one of them, not a number. It has 'low', 'mid' and 'high'`],
+    ["const p = createParam({ choices: ['low', 'x'] }); out[0] = ts[p].read(0);", `error 2:63 [p] "ts" needs a table for every choice of "p", but has none for 'x'. It has 'low', 'mid' and 'high'`],
+    ['out[0] = ts;', `error 2:10 [ts] "ts" is a list of tables, which can only be used through its items, as in "ts['low'].read(0)"`],
+    ["fn f(name) { const own = createTables(['a'], 1); return own[name].read(0); } out[0] = f('b');", `error 2:87 [f('b')] This call does not fit "f". "own" has no table 'b'. It has 'a'`],
+    ["fn f(list) { return list['a'].read(0); } const own = createTables([[1]]); out[0] = f(own);", `error 2:84 [f(own)] This call does not fit "f". 'a' is a symbol, not a number. It can be compared, as in "mode == 'a'"`],
+    ["const a = createTables(['a', 'a'], 4);", `error 2:30 ['a'] There already is a table 'a'`],
+    ["const a = createTables(['a', 1], 4);", 'error 2:30 [1] The name of a table has to be a symbol, which is a name in quotes, not a number'],
+    ['const a = createTables([], 4);', 'error 2:24 [[]] "createTables" needs a list with at least one item'],
+    ["const a = createTables(['a', 'b']);", `error 2:25 ['a'] "createTables" takes a list with a list of items for each table, not a list with a symbol. After a list of names has to follow the number of items in each table`],
+    ["const a = createTables(['a', 'b'], 2, fn(name, i) => name == 'b' ? 1 / 0 : 1);", `error 2:39 [fn(name, i) => name == 'b' ? 1 / 0 : 1] The items of a table have to be finite, but the function gives Infinity at the position 0 of the table 'b'`],
+  ])('%j', (source, error) => {
+    expect(check(`${named}\n${source}`)).toEqual([error])
+  })
+})
+
 const inputs = 'inputs, params, zbufs, delays, timers, tables, matrices, curves'
 const creation = 'as in "const patterns = createTables([[57, 60, 64], [55, 59, 62]]);"'
-const usage = `"createTables" takes the number of tables, the number of their items and a function that gives each item, or only a list with a list of items for each table, ${creation}`
+const usage = `"createTables" takes the number of tables or a list of their names, the number of their items and a function that gives each item, or only a list with a list of items for each table, ${creation}`
 const fillExample = 'as in "const waves = createTables(8, 256, fn(w, i) => tanh(sin(2 * pi * i / 256) * (w + 1)));"'
 
 describe('errors', () => {
@@ -160,8 +212,8 @@ describe('errors', () => {
     ['const a = createTables(4, 0);', 'error 2:27 [0] The number of items has to be from 1 to 10000000, not 0'],
     ['const a = createTables(4, 4e6);', 'error 2:11 [createTables(4, 4e6)] The tables of a patch can have up to 10000000 items together, and with this one they have more'],
     ['const a = createTables(4, 4, 5);', `error 2:30 [5] After the number of items, "createTables" takes a function that gives each item, not a number, ${fillExample}`],
-    ['const a = createTables(4, 4, fn(i) => i);', `error 2:30 [fn(i) => i] The function for the items of a table takes two values, the number of the table and the position, ${fillExample}`],
-    ['const a = createTables(4, 4, sin);', `error 2:30 [sin] The function for the items of a table takes two values, the number of the table and the position, ${fillExample}`],
+    ['const a = createTables(4, 4, fn(i) => i);', `error 2:30 [fn(i) => i] The function for the items of a table takes two values, the number or the name of the table and the position, ${fillExample}`],
+    ['const a = createTables(4, 4, sin);', `error 2:30 [sin] The function for the items of a table takes two values, the number or the name of the table and the position, ${fillExample}`],
     ['const a = createTables(4, 4, fn(w, i) => 1 / (w * 4 + i - 6));', 'error 2:30 [fn(w, i) => 1 / (w * 4 + i - 6)] The items of a table have to be finite, but the function gives Infinity at the position 2 of the table 1'],
     // The index.
     ['out[0] = ts[2].read(0);', 'error 2:13 [2] "ts" has 2 items, so the index has to be a whole number from 0 to 1, not 2'],

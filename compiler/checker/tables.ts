@@ -23,12 +23,15 @@ const fills = {
   createTable: { count: 1, values: 'one value, the position', example: 'const wave = createTable(256, fn(i) => sin(2 * pi * i / 256));' },
   createTables: {
     count: 2,
-    values: 'two values, the number of the table and the position',
+    values: 'two values, the number or the name of the table and the position',
     example: 'const waves = createTables(8, 256, fn(w, i) => tanh(sin(2 * pi * i / 256) * (w + 1)));',
   },
 }
 
 type Creator = keyof typeof fills
+
+/** The number or the name of each table, in their order. `undecided` if they depend on the call of the function that the tables are in. */
+export type TableKeys = readonly (number | string)[] | typeof undecided
 
 /** What a table starts with, or several of the same length. The content is null for zeros, and otherwise has the items of one table after the other. */
 export interface TableStart {
@@ -142,13 +145,13 @@ export function createTableChecker(
 
   /**
    * The start of tables that are created with the number of their items, and maybe a function for these, each
-   * with its expression. `tables` is how many there are, or null for a single one. Null if there was an error.
+   * with its expression. `tables` is null for a single one. Null if there was an error.
    */
   function checkLengthAndFill(
     creator: Creator,
     name: string,
     call: Call,
-    tables: number | typeof undecided | null,
+    tables: TableKeys | null,
     [count, countExpression]: [Value, Expression],
     filling: [Value, Expression] | null,
   ): TableStart | null {
@@ -163,7 +166,7 @@ export function createTableChecker(
       return null
     }
     // Checks the function with one position at least.
-    const content = isFunction(fill) ? computeItems(creator, name, call, fill, tables === undecided ? 1 : tables, constant ?? 1, fillExpression) : undecided
+    const content = isFunction(fill) ? computeItems(creator, name, call, fill, tables, constant ?? 1, fillExpression) : undecided
     if (content === undecided || constant === null || tables === undecided) return content && undecidedStart
     return content && { length, content, isUndecided: false }
   }
@@ -188,7 +191,7 @@ export function createTableChecker(
   }
 
   /**
-   * Computes each item by calling a function with its position, after the number of its table if there are several.
+   * Computes each item by calling a function with its position, after the number or the name of its table if there are several.
    * Nothing of that gets into the patch. `undecided` if the items depend on the call of the function that the table is in. Null if there was an error.
    */
   function computeItems(
@@ -196,7 +199,7 @@ export function createTableChecker(
     name: string,
     call: Call,
     fill: FunctionValue,
-    tables: number | null,
+    tables: TableKeys | null,
     length: number,
     expression: Expression,
   ): number[] | typeof undecided | null {
@@ -205,12 +208,15 @@ export function createTableChecker(
       return null
     }
     if (fill.kind === 'function' && fill.checked.hasErrors) return null
+    if (tables === undecided) return undecided
     const { builder } = current
     // While a function is checked by itself, and in code that never runs, one item is enough to find the errors.
     const isAlone = (current.scope.declaration !== null && !current.callSpan) || current.isLeftOut
-    const count = (tables ?? 1) * length
+    const count = (tables?.length ?? 1) * length
     const items: number[] = []
     for (let i = 0; i < (isAlone ? 1 : count); i++) {
+      const position = i % length
+      const table = tables?.[Math.floor(i / length)]
       if (isFillTooLarge()) {
         reportFillGrowth(expression.span)
         return null
@@ -219,7 +225,7 @@ export function createTableChecker(
       const scratch = new PatchBuilder(true)
       scratch.locals.length = builder.locals.length
       current.builder = scratch
-      const item = countFill(() => computeItem(call, fill, tables === null ? [i] : [Math.floor(i / length), i % length], expression))
+      const item = countFill(() => computeItem(call, fill, table === undefined ? [position] : [table, position], expression))
       current.builder = builder
       if (item === null) return null
       const value = evaluateItem(scratch, item)
@@ -233,7 +239,7 @@ export function createTableChecker(
         return null
       }
       if (!Number.isFinite(value)) {
-        reportCreationValue(name, `The items of a table have to be finite, but the function gives ${value} at the position ${i % length}${tables === null ? '' : ` of the table ${Math.floor(i / length)}`}`, expression.span)
+        reportCreationValue(name, `The items of a table have to be finite, but the function gives ${value} at the position ${position}${table === undefined ? '' : ` of the table ${typeof table === 'string' ? `'${table}'` : table}`}`, expression.span)
         return null
       }
       items.push(value)
@@ -242,7 +248,7 @@ export function createTableChecker(
   }
 
   /** Null if there was an error. */
-  function computeItem({ span }: Call, fill: FunctionValue, positions: readonly number[], expression: Expression): IrExpression | null {
+  function computeItem({ span }: Call, fill: FunctionValue, positions: readonly (number | string)[], expression: Expression): IrExpression | null {
     const { value, givesValue } = callFill(fill, positions, expression, span)
     if (givesValue === false) reportMismatch('The function for the items of a table has to return the value of each, as in "return 1;"', expression.span)
     if (!value) return null
