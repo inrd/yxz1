@@ -1,0 +1,183 @@
+const { lpf4 } = useLib('std_filters');
+const { mixStereo, panMono } = useLib('std_utils');
+const windows = useLib('std_windows');
+
+// How many grains can play at once.
+const COUNT = 16;
+
+// The windows that end at 0, or so close to it that nothing clicks. Looking one up here makes any other an error.
+const WINDOWS = { hann: 0, sine: 1, triangle: 2, tukey: 3, blackman: 4, blackmanHarris: 5, gaussian: 6 };
+
+// 1 while new sound gets in, and 0 while it is frozen, with 20 ms from one to the other.
+fn followFreeze(freeze) {
+  const last = createZbuf(-1);
+  const goal = freeze ? 0 : 1;
+  const step = 1 / msToSamples(20);
+  const open = last.read() < 0 ? goal : last.read() + clamp(goal - last.read(), -step, step);
+  last.write(open);
+  return open;
+}
+
+// Takes away what would get above half the sample rate in a grain that is "ratio" times as fast, and come back mirrored.
+// The cutoff is a bit lower than that, as the filter is not steep, but this is hardly heard for small shifts.
+fn cutHighs(signal, ratio) {
+  const highest = smooth(ratio, msToSamples(20));
+  const cutoff = 0.49 * samplerate / (highest * sqrt(sqrt(highest)));
+  // Comes in little by little, as the filter also turns the phase a bit.
+  const amount = min(50 * (highest - 1), 1);
+  return makeList(2, fn(side) {
+    let y = signal[side];
+    if (amount > 0) y = lerp(y, lpf4(y, cutoff), amount);
+    return y;
+  });
+}
+
+// Whether a grain starts now, "rate" times per sample. There is one in each period: at its start with a jitter of 0, and
+// anywhere in it with 1.
+fn startGrain(rate, jitter) {
+  // It begins at the end of a period, so that a new one follows.
+  const lastPlace = createZbuf(1);
+  const lastDue = createZbuf();
+  const lastWaiting = createZbuf();
+  let place = lastPlace.read();
+  let due = lastDue.read();
+  let isWaiting = lastWaiting.read();
+  if (place >= 1) {
+    place = fract(place);
+    due = clamp(jitter, 0, 1) * (noise() * 0.5 + 0.5);
+    isWaiting = 1;
+  }
+  const next = place + clamp(rate, 0, 1);
+  const starts = isWaiting && next > due;
+  lastPlace.write(next);
+  lastDue.write(due);
+  lastWaiting.write(isWaiting && !starts);
+  return starts;
+}
+
+// Reads between two samples, on a curve through four of them, the first of which is at "at". A straight line would be
+// duller and rougher.
+fn readCurve(tape, at, f) {
+  const near = lerp(tape.read(at + 1), tape.read(at + 2), f);
+  const outer = ((2 - f) * tape.read(at) + (1 + f) * tape.read(at + 3)) / 3;
+  return near + f * (1 - f) / 2 * (near - outer);
+}
+
+// When something jumps, goes on from where the signal would have been, and fades from there, instead of a click.
+fn hideJump(y, isJump) {
+  const last = createZbuf();
+  const lastSlope = createZbuf();
+  const lastRest = createZbuf();
+  const rest = isJump ? last.read() + lastSlope.read() - y : lastRest.read() * exp(-1 / msToSamples(3));
+  const result = y + rest;
+  lastRest.write(rest);
+  lastSlope.write(result - last.read());
+  last.write(result);
+  return result;
+}
+
+// Many short pieces of the latest input, which overlap: a cloud, or a sound that stands still while it is frozen.
+export fn grains(signal, {
+  time = msToSamples(200),
+  scatter = msToSamples(100),
+  length = msToSamples(100),
+  hz = 20,
+  jitter = 1,
+  trig = 0,
+  semitones = 0,
+  detune = 0,
+  window = 'hann',
+  width = 1,
+  freeze = 0,
+  mix = 0.5,
+  maxTime = msToSamples(3000),
+}) {
+  // The window counts for all grains at once, so another one makes a jump.
+  const lastWindow = createZbuf(-1);
+  const isJump = WINDOWS[window] != lastWindow.read();
+  lastWindow.write(WINDOWS[window]);
+
+  // The first three samples stand at the end once more, so that a curve can always read four in a row.
+  const longest = floor(max(maxTime, msToSamples(50)));
+  const left = createTable(longest + 3, { ends: 'clamp' });
+  const right = createTable(longest + 3, { ends: 'clamp' });
+
+  const spread = abs(detune);
+  const x = cutHighs(signal, pow(2, clamp(semitones + spread, 0, 24) / 12));
+  // Fades before and after a freeze, so that the sound has no jump in it where it was interrupted.
+  const open = followFreeze(freeze);
+  // Where the latest sample is.
+  const lastHead = createZbuf();
+  let head = lastHead.read();
+  if (open > 0) {
+    head = head + 1 < longest ? head + 1 : 0;
+    left.write(head, open * x[0]);
+    right.write(head, open * x[1]);
+    if (head < 3) {
+      left.write(longest + head, open * x[0]);
+      right.write(longest + head, open * x[1]);
+    }
+  }
+  lastHead.write(head);
+
+  const duration = clamp(length, msToSamples(1), longest - 8);
+  // No faster than there are grains for, or they would all start at once and then have to pause.
+  const isDue = startGrain(min(hzToPhase(hz), (COUNT - 1) / duration), jitter);
+  let starts = isDue || trig;
+  let sumLeft = 0;
+  let sumRight = 0;
+  let power = 0;
+  for (let i = 0; i < COUNT; i++) {
+    // How far the grain is, from 0 to 1, and what it goes on by on each sample.
+    const lastProgress = createZbuf(1);
+    const lastStep = createZbuf();
+    // Where it reads, and how fast.
+    const lastPlace = createZbuf();
+    const lastRatio = createZbuf();
+    const lastGainLeft = createZbuf();
+    const lastGainRight = createZbuf();
+    let progress = lastProgress.read();
+    let step = lastStep.read();
+    let place = lastPlace.read();
+    let ratio = lastRatio.read();
+    let gainLeft = lastGainLeft.read();
+    let gainRight = lastGainRight.read();
+
+    // The first one that is free takes the start, and keeps the settings that it finds.
+    if (starts && progress >= 1) {
+      starts = 0;
+      progress = 0;
+      ratio = pow(2, clamp(semitones + spread * noise(), -24, 24) / 12);
+      const samples = min(duration, (longest - 8) / max(ratio, 1));
+      step = 1 / samples;
+      // Far enough from the latest sample not to get there, even if that stops now because of a freeze, and from the
+      // oldest one not to be overwritten.
+      const late = time + max(scatter, 0) * (noise() * 0.5 + 0.5);
+      const limited = clamp(late, ratio * samples + 4, longest - 4 - max(1 - ratio, 0) * samples);
+      place = wrap(head - floor(limited), 0, longest);
+      // The same power everywhere, and as it is in the middle.
+      const gains = panMono(sqrt(2), clamp(width, 0, 1) * noise());
+      gainLeft = gains[0];
+      gainRight = gains[1];
+      lastStep.write(step);
+      lastRatio.write(ratio);
+      lastGainLeft.write(gainLeft);
+      lastGainRight.write(gainRight);
+    }
+    if (progress < 1) {
+      const level = windows.window(progress, { type: window });
+      const whole = floor(place);
+      const at = whole > 0 ? whole - 1 : longest - 1;
+      sumLeft += level * gainLeft * readCurve(left, at, place - whole);
+      sumRight += level * gainRight * readCurve(right, at, place - whole);
+      power += level * level;
+      const next = place + ratio;
+      lastPlace.write(next < longest ? next : next - longest);
+      lastProgress.write(progress + step);
+    }
+  }
+
+  // Grains that have nothing in common add up by their power. Fewer than that makes one are left as they are.
+  const level = 1 / sqrt(max(power, 1));
+  return mixStereo(signal, [hideJump(sumLeft * level, isJump), hideJump(sumRight * level, isJump)], mix);
+}

@@ -4,6 +4,7 @@ import drums from './std_drums.yxz1?raw'
 import dynamics from './std_dynamics.yxz1?raw'
 import env from './std_env.yxz1?raw'
 import filters from './std_filters.yxz1?raw'
+import granular from './std_granular.yxz1?raw'
 import lists from './std_lists.yxz1?raw'
 import modulation from './std_modulation.yxz1?raw'
 import noise from './std_noise.yxz1?raw'
@@ -28,6 +29,7 @@ export const standardLibs: Libs = new Map([
   ['std_dynamics', dynamics],
   ['std_env', env],
   ['std_filters', filters],
+  ['std_granular', granular],
   ['std_lists', lists],
   ['std_modulation', modulation],
   ['std_noise', noise],

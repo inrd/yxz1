@@ -1133,6 +1133,56 @@ out[0] = filters.dcBlocker(tanh(in[0] * 4 + 0.5)) * 0.5;
 - It is a highpass at 10 Hz with 6 dB per octave, at any sample rate.
 - An offset that appears at once passes at first, and is down to 1% after about 75 ms.
 
+## `std_granular`
+
+<!-- search: standard library, granular, grain, grains, cloud, texture, freeze, particles, microsound, ambient -->
+
+[`grains`](#grains) plays many short pieces of the input that overlap, each from another moment. The result is anything from a blur or a cloud to a single moment that stands still.
+
+### `grains`
+
+<!-- search: granular, granulator, grain, cloud, clouds, texture, freeze, hold, stutter, glitch, scatter, spray, density, overlap, pitch, transpose, detune, shimmer, pad, drone, ambient, time, window, stereo, random, jitter, microsound -->
+
+`grains(signal, { time, scatter, length, hz, jitter, trig, semitones, detune, window, width, freeze, mix, maxTime })`
+
+A cloud of short pieces of the latest input.
+
+```c
+// Hold the button to freeze the cloud, and turn the time to move through what it holds.
+const { grains } = useLib('std_granular');
+const timeMs = createParam(0, 2500, 300, { mid: 500 });
+const semitones = createParam(-12, 12, 0, { step: 1 });
+const hold = createButton();
+const result = grains([in[0], in[1]], {
+  time: msToSamples(timeMs),
+  length: msToSamples(150),
+  hz: 40,
+  semitones,
+  freeze: hold,
+});
+out[0] = result[0];
+out[1] = result[1];
+```
+
+- It takes a stereo signal as a [list](language.md#lists), `[left, right]`, and gives one back, as the [effects of `std_delays`](#std_delays) and the [machines](app.md#machines) do. For a mono signal, there is [`toStereo`](#tostereo).
+- `time` is how long ago the sound of a grain was, and `scatter` is how much further back it can be, at random. Both are in samples, so [`msToSamples`](reference.md#mstosamples) and [`beatsToSamples`](reference.md#beatstosamples) both work. If they are left out, they are 200 and 100 ms.
+- `length` is that of a grain, in samples too, from 1 ms on. If it is left out, it is 100 ms. Below about 30 ms, the grains get a tone of their own, and long ones leave more of the sound as it was.
+- `hz` is how many grains start per second. If it is left out, it is 20. With `length`, it decides how dense the cloud is: these defaults play two grains at a time. Up to 16 can play at once, and `hz` is limited to what they are enough for.
+- `jitter` goes from 0, where the grains start evenly, to 1, where they are spread at random. If it is left out, it is 1. Evenly, 20 or more per second are heard as a tone.
+- `trig` starts a grain too, on each [trigger](language.md#triggers) that holds for one sample. With a `hz` of 0, it starts all of them, such as in time with [`stepTrig`](#steptrig). If all 16 are playing, it does nothing.
+- `semitones` changes the pitch, from -24 to 24, but not the tempo, and `detune` is how far that of each grain can be off at random, up or down. If they are left out, they are 0.
+- `window` is the shape in which a grain fades in and out, one of the types of [`window`](#window) that end at 0: `'hann'`, which is the default, `'sine'`, `'triangle'`, `'tukey'`, `'blackman'`, `'blackmanHarris'` or `'gaussian'`. It can be a param with some of these as its [choices](language.md#choices).
+- `width` goes from 0, where both sides stay as they are, to 1, where each grain can be anywhere between left and right. If it is left out, it is 1.
+- `freeze` stops recording while it is on, which is any value but 0. The grains go on with what is there, for as long as you like, and `time` moves through it. The dry part is still heard.
+- `mix` goes from the dry signal, as it is, at 0 to the grains alone at 1, in a straight line. If it is left out, it is 0.5.
+- `maxTime` is how much of the input is kept, in samples. If it is left out, it is 3 s. It has to be [fixed](language.md#fixed-values) once the patch starts, and each call takes twice as much from the [limit for all tables](reference.md#createtable) of a patch.
+- A grain keeps the settings that it starts with, so all of them can change on every sample without a click. Only `window` counts at once, with a short fade. For a knob that changes `mix`, use [`smooth`](reference.md#smooth), so that it does not crackle.
+- A grain never gets to the latest sample, or a freeze would cut it off. So it always starts at least its own length ago, twice that for a shift up by an octave, even if `time` is less.
+- The level stays about the same, however many grains there are, if they come from different moments. Without a `scatter`, they are all alike and add up to more, by about 7 dB for 8 at a time. In a feedback loop, this can grow without end, so keep the feedback low.
+- Without a `freeze`, the grains follow the input, so this cannot stretch it.
+- With the defaults, it takes about 13 times the computing time of a [`pingPong`](#pingpong), and with all 16 grains about five times as much as that.
+- To see how grains work, there is the recipe [Grains](recipes.md#grains).
+
 ## `std_lists`
 
 <!-- search: standard library, array, sequence, pattern, operators -->

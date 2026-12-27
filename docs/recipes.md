@@ -895,6 +895,54 @@ out[0] = (in[0] + played) * 0.5;
 - After a change of the tempo, the loop is longer or shorter, but the recording in it is as fast as before, and can click where the loop starts again. So choose the tempo first.
 - The loop is empty again after a change of the code, and is not saved with the patch.
 
+### Grains
+
+<!-- search: granular, granulator, grain, cloud, freeze, hold, texture, pitch, window, overlap, buffer, record, sampler, microsound -->
+
+Eight short pieces of what was just played, which overlap, each from another moment. Hold the button to stop recording, and the cloud stands still.
+
+```c
+const { window } = useLib('std_windows');
+const semitones = createParam(-12, 12, 0, { step: 1 });
+const scatterMs = createParam(0, 1500, 200, { mid: 300 });
+const hold = createButton();
+
+const COUNT = 8;
+const length = msToSamples(160);
+const ratio = pow(2, semitones / 12);
+
+// The last two seconds. While the button is held, neither the tape nor the place on it moves.
+const tape = createTable(secToSamples(2));
+const head = createZbuf();
+if (!hold) {
+  head.write(head.read() + 1);
+  tape.write(head.read(), in[0]);
+}
+
+let sum = 0;
+for (let i = 0; i < COUNT; i++) {
+  // How far this grain is, from 0 to 1. Each starts a bit later than the one before.
+  const progress = createZbuf(i / COUNT);
+  const place = createZbuf();
+  const x = progress.read();
+  sum += tape.read(place.read()) * window(x);
+
+  const isOver = x + 1 / length >= 1;
+  progress.write(isOver ? 0 : x + 1 / length);
+  // The next one starts far enough back not to get to where the tape is recorded.
+  const start = head.read() - 2.1 * length - msToSamples(scatterMs) * (noise() * 0.5 + 0.5);
+  place.write(isOver ? start : place.read() + ratio);
+}
+out[0] = sum * 0.5;
+```
+
+- Each grain fades in and out with a [`window`](libs.md#window), so it can start and end anywhere without a click. When one is over, it starts again at another place.
+- All grains are read from the same [table](language.md#tables), which is written round and round. A grain that reads faster gets higher, but not shorter, because `length` alone decides when it ends.
+- With a `scatterMs` of 0, all grains play the same moment, and the sound stays almost as it was. The more there is, the more it blurs.
+- `2.1 * length` is for a shift of up to an octave, with which a grain reads twice its length. For more, it has to be further back.
+- Eight sounds that have nothing in common add up to about twice the level under this window, so the sum is halved.
+- For grains with more settings, in stereo and with less noise from the shift, there is [`grains`](libs.md#grains).
+
 ### Step sequencer
 
 <!-- search: melody, notes, pattern, arpeggio, record, automation, 303, rhythm -->

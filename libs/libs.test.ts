@@ -3948,6 +3948,178 @@ describe('filters', () => {
   })
 })
 
+describe('granular', () => {
+  const second = 48000
+  const findPeak = (values: Float64Array) => values.reduce((peak, value) => Math.max(peak, Math.abs(value)), 0)
+  const findDifference = (a: Float64Array, b: Float64Array) => findPeak(a.map((value, i) => value - b[i]!))
+  const getLevel = (values: ArrayLike<number>) => 10 * Math.log10(Array.from(values).reduce((sum, value) => sum + value * value, 0) / values.length)
+  /** Fades in, so that it does not start with a corner. */
+  const createTone = (hz: number, length: number) => Float32Array.from({ length }, (_, i) => Math.min(i / 9600, 1) ** 3 * Math.sin((2 * Math.PI * hz * i) / second))
+  function createNoise(length: number): Float32Array<ArrayBuffer> {
+    let seed = 1
+    return Float32Array.from({ length }, () => (seed = (seed * 48271) % 2147483647) / 1073741823.5 - 1)
+  }
+  const noise = createNoise(2 * second)
+  const other = noise.toReversed()
+  /** A single grain at the start of the sample 24000, as it is. */
+  const single = 'hz: 0, trig: n == 24000, scatter: 0, width: 0, mix: 1'
+
+  /** Both sides of the grains, in a patch where "n" is the number of samples so far. */
+  function play(options: string, left: Float32Array<ArrayBuffer>, right = left, sampleRate = second): [Float64Array, Float64Array] {
+    const code = `const { grains } = useLib('std_granular'); const counter = createZbuf(); const n = counter.read(); counter.write(n + 1); const y = grains([in[0], in[1]], { ${options} }); out[0] = y[0] + 0 * n; out[1] = y[1];`
+    const { patch, diagnostics } = compile(code, standardLibs)
+    expect(describeDiagnostics(code, diagnostics)).toEqual([])
+    const { bytes, ...rest } = patch!
+    const instance = new WasmPatch({ module: new WebAssembly.Module(bytes), ...rest }, sampleRate, left.length)
+    return instance.process([left, right]) as [Float64Array, Float64Array]
+  }
+
+  /** How much a frequency is in a part of a signal. */
+  function measure(values: Float64Array, hz: number, from: number, length: number): number {
+    let [re, im] = [0, 0]
+    for (let i = 0; i < length; i++) {
+      const y = values[from + i]! * (1 - Math.cos((2 * Math.PI * i) / length))
+      re += y * Math.cos((2 * Math.PI * hz * i) / second)
+      im += y * Math.sin((2 * Math.PI * hz * i) / second)
+    }
+    return (2 * Math.hypot(re, im)) / length
+  }
+
+  /** A click or a corner would stand out in the fourth difference, in which a slow tone almost disappears. */
+  const findRoughness = (y: Float64Array) => findPeak(y.map((_, i) => (i < 4 ? 0 : y[i]! - 4 * y[i - 1]! + 6 * y[i - 2]! - 4 * y[i - 3]! + y[i - 4]!)))
+
+  test('works without any options, and gives the same each time', () => {
+    const code = "const { grains } = useLib('std_granular'); const y = grains([in[0], in[1]]); out[0] = y[0]; out[1] = y[1];"
+    const { patch, diagnostics } = compile(code, standardLibs)
+    expect(describeDiagnostics(code, diagnostics)).toEqual([])
+    const { bytes, ...rest } = patch!
+    const create = () => new WasmPatch({ module: new WebAssembly.Module(bytes), ...rest }, second, noise.length).process([noise, other])
+    const result = create()
+    expect(result).toEqual(create())
+    const all = 'time: msToSamples(200), scatter: msToSamples(100), length: msToSamples(100), hz: 20, jitter: 1, trig: 0, semitones: 0, detune: 0, window: \'hann\', width: 1, freeze: 0, mix: 0.5, maxTime: msToSamples(3000)'
+    expect(result).toEqual(play(all, noise, other))
+  })
+
+  test('a grain is a piece of the input as it was, under the window', () => {
+    for (const [window, shape] of [['hann', (x: number) => Math.sin(Math.PI * x) ** 2], ['triangle', (x: number) => 1 - Math.abs(2 * x - 1)]] as const) {
+      const [left, right] = play(`${single}, time: 9000, length: 4800, window: '${window}'`, noise, other)
+      for (const [side, input] of [[left, noise], [right, other]] as const) {
+        side.forEach((y, i) => {
+          const x = (i - 24000) / 4800
+          expect(y).toBeCloseTo(x < 0 || x >= 1 ? 0 : shape(x) * input[i - 9000]!, 9)
+        })
+      }
+    }
+  })
+
+  test('the pitch changes the tone, but not the length of a grain', () => {
+    for (const semitones of [-24, -7, 5, 12, 24]) {
+      const [y] = play(`hz: 0, trig: n == 72000, width: 0, mix: 1, scatter: 0, time: 0, length: 9600, semitones: ${semitones}`, createTone(400, 2 * second))
+      const hz = 400 * 2 ** (semitones / 12)
+      // Two windows on top of each other leave 3/4.
+      expect(measure(y, hz, 72000, 9600)).toBeCloseTo(0.75, 1)
+      for (const wrong of [hz / 1.5, hz * 1.5]) expect(measure(y, wrong, 72000, 9600)).toBeLessThan(0.05)
+      expect(findPeak(y.subarray(81600))).toBe(0)
+      expect(findPeak(y.subarray(81000, 81600))).toBeGreaterThan(0)
+    }
+  })
+
+  test('nothing comes back mirrored from a shift up', () => {
+    const wet = 'hz: 40, length: 4800, mix: 1, width: 0, semitones: 12'
+    expect(getLevel(play(wet, createTone(16000, second))[0]!.subarray(24000))).toBeLessThan(-25)
+    expect(getLevel(play(wet, createTone(3000, second))[0]!.subarray(24000))).toBeGreaterThan(-8)
+  })
+
+  test('without a jitter, the grains start evenly, and with one, there are as many', () => {
+    // Each grain is as short as possible, and never 0 in the middle.
+    const count = (options: string) => {
+      const [y] = play(`length: 48, time: 0, scatter: 0, width: 0, mix: 1, window: 'triangle', ${options}`, new Float32Array(2 * second).fill(1))
+      const starts: number[] = []
+      y.forEach((value, i) => i > second / 10 && value > 0 && y[i - 1] === 0 && starts.push(i))
+      return starts
+    }
+    const even = count('hz: 20, jitter: 0')
+    expect(new Set(even.slice(1).map((start, i) => start - even[i]!))).toEqual(new Set([2400]))
+    const random = count('hz: 20, jitter: 1')
+    expect(Math.abs(random.length - even.length)).toBeLessThanOrEqual(1)
+    expect(new Set(random.slice(1).map((start, i) => start - random[i]!)).size).toBeGreaterThan(20)
+    expect(count('hz: 0, trig: wrap(n, 0, 6000) == 0').length).toBe(15)
+    expect(count('hz: 0')).toEqual([])
+  })
+
+  test.each([20, 40, 80, 1000])('scattered grains keep the level, at %d per second', (hz) => {
+    const [left, right] = play(`hz: ${hz}, scatter: msToSamples(500), mix: 1`, noise)
+    for (const side of [left, right]) {
+      const change = getLevel(side.subarray(36000)) - getLevel(noise)
+      expect(change).toBeGreaterThan(-4)
+      expect(change).toBeLessThan(1)
+    }
+  })
+
+  test('with more than fit, the grains go on evenly instead of all at once', () => {
+    const [y] = play('hz: 24000, length: 12000, scatter: 24000, jitter: 0, width: 0, mix: 1', noise)
+    const levels = Array.from({ length: 20 }, (_, i) => getLevel(y.subarray(45000 + i * 2400, 47400 + i * 2400)))
+    expect(Math.max(...levels) - Math.min(...levels)).toBeLessThan(2)
+  })
+
+  test('width spreads the grains, and leaves the sides as they are at 0', () => {
+    const [left, right] = play('width: 0, mix: 1', noise)
+    expect(left).toEqual(right)
+    const [wideLeft, wideRight] = play('width: 1, mix: 1', noise)
+    expect(findDifference(wideLeft, wideRight)).toBeGreaterThan(0.2)
+  })
+
+  test('a freeze goes on with what is there, and lets nothing new in', () => {
+    // Two different tones, the second of which only comes once it is frozen.
+    const input = createTone(500, 2 * second).map((x, i) => (i < 40000 ? x : Math.sin((2 * Math.PI * 3000 * i) / second)))
+    const [y] = play('width: 0, scatter: 9600, mix: 1, freeze: n > 36000, hz: 40', input)
+    expect(measure(y, 500, 60000, 36000)).toBeGreaterThan(0.05)
+    expect(measure(y, 3000, 60000, 36000)).toBeLessThan(1e-4)
+    expect(getLevel(y.subarray(60000))).toBeGreaterThan(-9)
+    const [after] = play('width: 0, mix: 1, freeze: n > 36000 && n < 50000, hz: 40', input)
+    expect(getLevel(after.subarray(80000))).toBeGreaterThan(-9)
+    expect(measure(after, 500, 80000, 16000)).toBeLessThan(1e-3)
+  })
+
+  // None may get to where the input is written, or a piece of it would be cut off.
+  test.each([
+    ['close to the latest sample', 'time: 0, scatter: 0, semitones: 24, length: msToSamples(200), hz: 40'],
+    ['close to it when it freezes', 'time: 0, scatter: 0, semitones: 12, detune: 12, hz: 40, freeze: fract(n / 12000) > 0.5'],
+    ['far away', 'time: 1e9, semitones: -24, length: msToSamples(300), maxTime: msToSamples(400), hz: 40'],
+    ['far away when it freezes', 'time: 0, scatter: 1e9, detune: 24, maxTime: msToSamples(300), hz: 40, freeze: fract(n / 9000) > 0.5'],
+    ['while all settings move', "time: 9000 * (1 + noise()), scatter: 9000 * noise(), length: 9000 * (1 + noise()), semitones: 24 * noise(), detune: 5 * noise(), jitter: noise(), width: noise(), hz: 50 * (1 + noise())"],
+    ['when the window changes', "window: fract(n / 8000) > 0.5 ? 'triangle' : 'tukey'"],
+  ])('grains do not click %s', (_, options) => {
+    const [y] = play(`mix: 1, ${options}`, createTone(100, 2 * second))
+    expect(findPeak(y)).toBeGreaterThan(0.5)
+    // A step of a tenth would be 0.3 or more.
+    expect(findRoughness(y)).toBeLessThan(0.02)
+  })
+
+  test.each([44100, 96000, 192000])('works at a sample rate of %d Hz', (sampleRate) => {
+    const [y] = play('mix: 1', createNoise(sampleRate), undefined, sampleRate)
+    expect(getLevel(y.subarray(0.4 * sampleRate))).toBeGreaterThan(-12)
+    expect(findPeak(y)).toBeLessThan(4)
+  })
+
+  test.each(['time: -5', 'length: 0', 'length: 1e9', 'hz: -5', 'hz: 1e9', 'semitones: 1e9', 'jitter: 9', 'maxTime: 1', 'width: 9'])('stays finite with %s', (options) => {
+    expect(findPeak(play(`mix: 1, ${options}`, noise)[0])).toBeLessThan(6)
+  })
+
+  test('the mix goes from the dry signal to the grains in a straight line', () => {
+    const [dry, part, wet] = [0, 0.25, 1].map((mix) => play(`mix: ${mix}`, noise, other))
+    expect(dry).toEqual([Float64Array.from(noise), Float64Array.from(other)])
+    part!.forEach((side, c) => expect(findDifference(side, side.map((_, i) => 0.75 * dry![c]![i]! + 0.25 * wet![c]![i]!))).toBeLessThan(1e-12))
+  })
+
+  test.each(['hamming', 'rectangle', 'han'])('the window %s is an error that lists the others', (window) => {
+    const source = `const { grains } = useLib('std_granular'); out[0] = grains([in[0], in[1]], { window: '${window}' })[0];`
+    const { patch, diagnostics } = compile(source, standardLibs)
+    expect(patch).toBeNull()
+    expect(describeDiagnostics(source, diagnostics)).toEqual([expect.stringContaining('"blackmanHarris" and "gaussian"')])
+  })
+})
+
 describe('lists', () => {
   const lib = "const { reverse, rotate, join, slice, interleave } = useLib('std_lists');"
   /** Compiles without the warnings about the operators that are not used. */
