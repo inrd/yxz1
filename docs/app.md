@@ -228,7 +228,7 @@ If several tabs are open, the list is the same in all of them. If two show the s
 
 ### Machines
 
-<!-- search: instrument, voice, synth, effect, module, standard machines, built-in, arpeggio, beat, pad, FM, bell, electric piano, Complex, complex oscillator, drone, wavefolder, Clock, sequencer, Shift Register, Quantizer, Scope, oscilloscope, move to machines, move to patches, useMachine, Machines tab -->
+<!-- search: instrument, voice, synth, effect, module, standard machines, built-in, arpeggio, beat, pad, FM, bell, electric piano, Complex, complex oscillator, drone, wavefolder, Clock, sequencer, Shift Register, Quantizer, Envelope, Scope, oscilloscope, move to machines, move to patches, useMachine, Machines tab -->
 
 The list has a second tab for [machines](language.md#machines), which are patches that others can use as a part. Only what is in this tab can be used with [`useMachine`](reference.md#usemachine). A machine is written, played and saved like a patch, with the values of its params. A new one starts with a short example.
 
@@ -250,7 +250,7 @@ Below your own machines stand the standard ones:
 - `Room Reverb` puts a sound into a room or a hall, `Plate Reverb` gives it the smooth tail of a metal plate, `Spring Reverb` the chirps of metal springs, and `Shimmer Reverb` a tail that rises. These are the [machines for reverbs](#machines-for-reverbs).
 - `Phaser`, `Flanger` and `Chorus` move through a sound with a slow swing, and `Tremolo` lets its level swing, also from side to side. These are the [machines for modulation](#machines-for-modulation).
 - `Granular` turns a sound into a cloud of short pieces, or holds a moment of it. It is the [machine for grains](#machine-for-grains).
-- `Clock` gives the steps that sequences move on with, `Shift Register` a random loop that can change as it plays, and `Quantizer` turns such values into notes of a scale. These are the [machines for control](#machines-for-control).
+- `Clock` gives the steps that sequences move on with, `Shift Register` a random loop that can change as it plays, and `Quantizer` turns such values into notes of a scale. `Envelope` rises and falls, to shape a sound. These are the [machines for control](#machines-for-control).
 - `Scope` shows two signals, and passes them on.
 - `Compressor`, `Limiter`, `Noise Gate`, `Bus Compressor`, `Transient Shaper` and `Multiband Compressor` are effects that change the [dynamics](#machines-for-dynamics) of a sound.
 
@@ -277,9 +277,9 @@ A machine of your own cannot get the name of a standard one. If you had one with
 
 ### Machines for control
 
-<!-- search: control, voltage, cv, modular, generative, sequence, sequencer, Clock, metronome, gate, trigger, reset, step, tempo, sync, note length, swing, shuffle, pulse width, duty cycle, rate, Hz, play, stop, Shift Register, random, loop, bits, chance, probability, seed, melody, rhythm, lock, mutate, evolving, Quantizer, scale, key, root, note, pitch, sample and hold, LFO -->
+<!-- search: control, voltage, cv, modular, generative, sequence, sequencer, Clock, metronome, gate, trigger, reset, step, tempo, sync, note length, swing, shuffle, pulse width, duty cycle, rate, Hz, play, stop, Shift Register, random, loop, bits, chance, probability, seed, melody, rhythm, lock, mutate, evolving, Quantizer, scale, key, root, note, pitch, sample and hold, LFO, Envelope, attack, decay, bend, cycle, function generator, end of cycle, modulation -->
 
-These [standard machines](#machines) make no sound. They give the signals that decide what others play, and when:
+These [standard machines](#machines) make no sound. They give the signals that decide what others play, when, and how it moves:
 
 ```c
 // Four notes in a circle, which start over with Play.
@@ -294,6 +294,7 @@ out[0] = fm({ note: [45, 57, 60, 52][step], play: gate });
 - `Clock` opens a gate with each step. It follows [Play and the tempo](#tempo), so that what moves on with it need not do that by itself.
 - `Shift Register` is a random loop, for a melody and its rhythm. It repeats, drifts or never repeats, as its `chance` decides.
 - `Quantizer` turns a value into a note of a scale, and keeps it until the next gate.
+- `Envelope` rises and falls, once for each gate or in a loop.
 
 Their outputs are those of [`cv`](reference.md#cv), so they are silent when you open them by themselves. A [scope](#scopes) then shows what they do. A gate is 1 while it is open, and 0 otherwise.
 
@@ -349,6 +350,45 @@ It takes a new note on the sample in which its input `gate` opens, and keeps it 
 - `range` is how many notes of the scale there are for values from 0 to 1, from the root upwards. Each has an equal share, as with [`stepToNote`](libs.md#steptonote). The same number goes further up in a scale with few notes than in one with many.
 
 Values from 0 down to -1 are spread over as many notes below the root. So an LFO can be the `value` as it is, and the melody then moves around the root. Beyond -1 and 1, the note stays at the end of the range.
+
+`Envelope` gives a `level` that rises from 0 to 1 and falls back to 0 when its input `gate` opens. It opens and closes a sound, and can move any number of its params along:
+
+```c
+// Each note starts bright and gets darker, while a slow loop bends the timbre.
+const clock = useMachine('Clock');
+const hit = useMachine('Envelope');
+const drift = useMachine('Envelope');
+const complex = useMachine('Complex');
+const { gate } = clock({ noteLength: '1/8 dotted' });
+const { level } = hit({ gate, decayMs: 600 });
+const slow = drift({ loop: 1, attackMs: 7000, decayMs: 4000, decayBend: 0 });
+out[0] = complex({ note: 38, fold: 22 * level, bias: slow.level, foldMod: 8 * slow.level }) * level;
+```
+
+It is made of [`adWithEnd`](libs.md#adwithend). A gate counts once, when it opens, however long it stays open. If that is before the end, the level goes on from where it is, so it does not click. The second output, `end`, opens for a single sample when a round gets to its end. A round that is started again before that gives none. The scope shows the end on top of the level. When you open the machine by itself, set the [test source](#test-source) to "Off" and turn on `loop` to see its shape, because any sound opens the gate with every wave. These are its params:
+
+- `attackMs` and `decayMs` are the times of the rise and of the fall. Both can change while it runs, which goes on from the same place in its shape.
+- `attackBend` and `decayBend` are the shapes of the two: at 0, a straight line, above, quick at first, and below, slow at first. A negative `attackBend` with a positive `decayBend` makes a sharp peak, and the opposite a round hill.
+- `loop` starts it again after each end, and needs no gate to begin. It runs whether [Play](#tempo) is on or not. A gate starts the round again, which keeps the loop in time with a clock. When you switch it off, the last round still ends.
+
+With the shortest times, a loop is an oscillator of up to 5000 Hz with a shape to turn, and its pitch does not drift. For a note, both parts together take `1000 / noteToHz(note)` ms. It has no protection against [aliasing](language.md#oversampling), so high notes and shapes with a steep side get harsh. A slow one is no problem.
+
+The `end` of one envelope can be the `gate` of another. If the last one starts the first one again, they run in a circle without a clock. This takes a [zbuf](language.md#zbufs), whose start value of 1 starts the first round:
+
+```c
+// Two envelopes in a circle: a slow swell, and then a short note, an octave higher.
+const swell = useMachine('Envelope');
+const short = useMachine('Envelope');
+const complex = useMachine('Complex');
+const back = createZbuf(1);
+const a = swell({ gate: back.read(), attackMs: 900, decayMs: 300 });
+const b = short({ gate: a.end, decayMs: 700 });
+back.write(b.end);
+const level = max(a.level, b.level);
+out[0] = complex({ note: b.level > 0 ? 57 : 45, fold: 20 * level }) * level;
+```
+
+None of these machines has an input to move its params, because the call can set each of them to a signal. With [`modulate`](libs.md#modulate), a knob of the patch then stays the center of the movement.
 
 ### Machines for dynamics
 

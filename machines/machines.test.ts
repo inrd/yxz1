@@ -1522,3 +1522,222 @@ describe('the quantizer', () => {
     expect(sound).toEqual(run(settings, silence, undefined, { ...options, patch: 'withLibs' }))
   })
 })
+
+describe('the envelope', () => {
+  const { code } = standardMachines.get('Envelope')!
+  const sources = new Map(['Clock', 'Complex', 'Envelope', 'Scope'].map((name) => [name, standardMachines.get(name)!.code]))
+  const build = (source: string) => {
+    const { patch, diagnostics } = compile(source, standardLibs, { machines: sources, standardLibs, standardMachines: sources })
+    expect(describeDiagnostics(source, diagnostics)).toEqual([])
+    return patch!
+  }
+  const patches = {
+    single: build(`
+      const envelope = useMachine('Envelope');
+      const { level, end } = envelope({ gate: in[0] });
+      out[0] = level;
+      out[1] = end;`),
+    // The second input moves both times by a share of the travel of their knobs.
+    modulated: build(`
+      const { modulate } = useLib('std_utils');
+      const envelope = useMachine('Envelope');
+      const ms = modulate(100, in[1], { min: 0.1, max: 10000, mid: 100 });
+      const { level, end } = envelope({ gate: in[0], attackMs: ms, decayMs: ms });
+      out[0] = level;
+      out[1] = end;`),
+    // All of the params change with every sample, also to what is far outside of their ranges.
+    wild: build(`
+      const envelope = useMachine('Envelope');
+      const { level, end } = envelope({
+        gate: in[0], attackMs: 100 * noise(), decayMs: 100 * noise(), attackBend: 100 * noise(), decayBend: 100 * noise(), loop: noise() > 0,
+      });
+      out[0] = level;
+      out[1] = end;`),
+    circle: build(`
+      const first = useMachine('Envelope');
+      const second = useMachine('Envelope');
+      const back = createZbuf(1);
+      const a = first({ gate: back.read(), attackMs: 1.01, decayMs: 2 });
+      const b = second({ gate: a.end, attackMs: 0.5, decayMs: 3 });
+      back.write(b.end);
+      out[0] = a.level;
+      out[1] = b.level;`),
+  }
+
+  type Settings = Record<string, number>
+  interface Options {
+    sampleRate?: number
+    /** Which params to set while it plays, and from which block on. */
+    knobs?: Array<readonly [block: number, settings: Settings]>
+    patch?: keyof typeof patches
+    second?: Float32Array
+  }
+
+  /** The two outputs, without Play. */
+  const run = (settings: Settings, gate: Float32Array, { sampleRate = 48000, knobs = [], patch = 'single', second = gate }: Options = {}) => {
+    const { bytes, params, ...rest } = patches[patch]
+    const named = (values: Settings) => Object.fromEntries(Object.entries(values).map(([name, value]) => [`envelope.${name}`, value]))
+    const instance = new WasmPatch(
+      { module: new WebAssembly.Module(bytes), ...rest }, sampleRate, blockSize, applySettings(params, named(settings)), new Transport(sampleRate),
+    )
+    const outputs = [new Float64Array(gate.length), new Float64Array(gate.length)] as const
+    let current = settings
+    for (let i = 0; i < gate.length; i += blockSize) {
+      for (const [block, change] of knobs) {
+        if (block * blockSize !== i) continue
+        current = { ...current, ...change }
+        for (const [id, value] of applySettings(params, named(current))) instance.setParam(id, value)
+      }
+      const inputs = [gate, second].slice(0, rest.channels.inputs).map((input) => input.subarray(i, i + blockSize))
+      instance.process(inputs).forEach((output, channel) => outputs[channel]!.set(output, i))
+    }
+    return outputs
+  }
+
+  /** Open from each of the places on, for a number of samples. Otherwise it is below 0, which is closed too. */
+  const gates = (blocks: number, places: readonly number[], length = 1) => {
+    const gate = new Float32Array(blocks * blockSize).fill(-1)
+    for (const place of places) gate.fill(1e-6, place, place + length)
+    return gate
+  }
+  const findEnds = (end: Float64Array) => {
+    expect(end.every((value) => value === 0 || value === 1)).toBe(true)
+    return [...end.keys()].filter((i) => end[i])
+  }
+  const bend = (x: number, amount: number) => (amount === 0 ? x : (1 - Math.exp(-amount * x)) / (1 - Math.exp(-amount)))
+  /** The level at a time in samples since the gate, for lengths in samples. */
+  const getLevelAt = (time: number, attack: number, decay: number, { start = 0, attackBend = 0, decayBend = 4 } = {}) => {
+    if (time < attack) return start + (1 - start) * bend(time / attack, attackBend)
+    return time < attack + decay ? 1 - bend((time - attack) / decay, decayBend) : 0
+  }
+  /** The greatest distance from what is expected, from one sample up to another. */
+  const getError = (level: Float64Array, getExpected: (i: number) => number, from = 0, to = level.length) => {
+    let error = 0
+    for (let i = from; i < to; i++) error = Math.max(error, Math.abs(level[i]! - getExpected(i)))
+    return error
+  }
+
+  test('is silent by itself, and shows the end and the level', () => {
+    const { channels, inputNames, outputNames, params } = build(code)
+    expect(channels).toEqual({ inputs: 1, outputs: 0, cv: 2, scopes: 2 })
+    expect(inputNames).toEqual(['gate'])
+    expect(outputNames).toEqual(['level', 'end'])
+    expect(params.map(({ name }) => name)).toEqual(['attackMs', 'decayMs', 'attackBend', 'decayBend', 'loop', 'view'])
+  })
+
+  test.each([22050, 44100, 48000, 96000, 192000])('has its times and its shape at %d Hz, from the sample of the gate on', (sampleRate) => {
+    for (const [attackMs, decayMs, attackBend, decayBend] of [[5, 500, 0, 4], [80, 30, -5, 0], [20.7, 44.4, 10, -10]] as const) {
+      const [attack, decay] = [(attackMs * sampleRate) / 1000, (decayMs * sampleRate) / 1000]
+      const last = 100 + Math.ceil(attack + decay)
+      const [level, end] = run({ attackMs, decayMs, attackBend, decayBend }, gates(Math.ceil(last / blockSize) + 2, [100]), { sampleRate })
+      expect(getError(level, (i) => (i < 100 ? 0 : getLevelAt(i - 100, attack, decay, { attackBend, decayBend })))).toBeLessThan(1e-9)
+      expect(findEnds(end)).toEqual([last])
+      expect(level.subarray(last).every((value) => value === 0)).toBe(true)
+    }
+  })
+
+  test('takes both ends of its times', () => {
+    // 4.8 samples each, and 10 seconds each.
+    const [short, shortEnd] = run({ attackMs: 0.1, decayMs: 0.1 }, gates(2, [10]))
+    expect(getError(short, (i) => (i < 10 ? 0 : getLevelAt(i - 10, 4.8, 4.8)))).toBeLessThan(1e-9)
+    expect(findEnds(shortEnd)).toEqual([20])
+    const [long, longEnd] = run({ attackMs: 10000, decayMs: 10000 }, gates(7502, [10]))
+    expect(getError(long, (i) => (i < 10 ? 0 : getLevelAt(i - 10, 480000, 480000)))).toBeLessThan(1e-6)
+    const ends = findEnds(longEnd)
+    expect(ends).toHaveLength(1)
+    expect(Math.abs(ends[0]! - 960010)).toBeLessThanOrEqual(1)
+  })
+
+  test('starts again from the level reached so far, and only the last round has an end', () => {
+    const settings = { attackMs: 10, decayMs: 20 }
+    // During the rise, during the fall, and on the sample on which it would end.
+    for (const second of [240, 900, 1440]) {
+      const [level, end] = run(settings, gates(30, [0, second]))
+      const start = getLevelAt(second - 1, 480, 960)
+      expect(getError(level, (i) => (i < second ? getLevelAt(i, 480, 960) : getLevelAt(i - second, 480, 960, { start })))).toBeLessThan(1e-9)
+      expect(findEnds(end)).toEqual([second + 1440])
+    }
+  })
+
+  test('counts a gate once, however long it stays open', () => {
+    const settings = { attackMs: 10, decayMs: 20 }
+    const once = run(settings, gates(60, [100]))
+    expect(run(settings, gates(60, [100], 5000))).toEqual(once)
+    // Only what is above 0 is open.
+    const wave = Float32Array.from({ length: 60 * blockSize }, (_, i) => -Math.cos((2 * Math.PI * i) / 2000))
+    const [, end] = run(settings, wave)
+    expect(findEnds(end)).toEqual([501, 2501, 4501].map((i) => i + 1440))
+  })
+
+  test('loops without a gate, and finishes its round when the loop is switched off', () => {
+    const settings = { attackMs: 10, decayMs: 20 }
+    // On from sample 1280 on, and off in the middle of the third round.
+    const [level, end] = run(settings, gates(60, []), { knobs: [[10, { loop: 1 }], [37, { loop: 0 }]] })
+    expect(findEnds(end)).toEqual([1, 2, 3].map((i) => 1280 + i * 1440))
+    const getExpected = (i: number) => (i < 1280 || i >= 1280 + 3 * 1440 ? 0 : getLevelAt((i - 1280) % 1440, 480, 960))
+    expect(getError(level, getExpected)).toBeLessThan(1e-9)
+    // Switched on while a round of a gate runs, that round comes first.
+    const [, later] = run(settings, gates(40, [100]), { knobs: [[5, { loop: 1 }]] })
+    expect(findEnds(later)).toEqual([1540, 2980, 4420])
+    // Off and on again within a round changes nothing.
+    expect(run({ ...settings, loop: 1 }, gates(60, []), { knobs: [[5, { loop: 0 }], [8, { loop: 1 }]] })).toEqual(run({ ...settings, loop: 1 }, gates(60, [])))
+  })
+
+  test('a gate starts the round of a loop again', () => {
+    const [level, end] = run({ attackMs: 10, decayMs: 20, loop: 1 }, gates(40, [2000]))
+    expect(findEnds(end)).toEqual([1440, 3440, 4880])
+    const start = getLevelAt(1999 - 1440, 480, 960)
+    expect(getError(level, (i) => getLevelAt(i - 2000, 480, 960, { start }), 2000, 3440)).toBeLessThan(1e-9)
+    expect(getError(level, (i) => getLevelAt(i - 3440, 480, 960), 3440, 4880)).toBeLessThan(1e-9)
+  })
+
+  test.each([44100, 48000, 96000])('a loop at audio rate keeps its pitch for ten seconds at %d Hz', (sampleRate) => {
+    for (const [attackMs, decayMs] of [[0.1, 0.1], [0.1, 1.17], [500 / 440, 500 / 440]] as const) {
+      const [level, end] = run({ attackMs, decayMs, loop: 1 }, gates(Math.ceil((10 * sampleRate) / blockSize), []), { sampleRate })
+      const period = ((attackMs + decayMs) * sampleRate) / 1000
+      const ends = findEnds(end)
+      expect(Math.abs(ends.length - level.length / period)).toBeLessThan(2)
+      // Each on the first sample after its place, or right beside it because of rounding.
+      ends.forEach((place, i) => expect(Math.abs(place - (i + 1) * period - 0.5)).toBeLessThan(0.51))
+      expect(level.every((value) => value >= 0 && value <= 1)).toBe(true)
+    }
+  })
+
+  test('goes on from the same place when its times change while it runs', () => {
+    // Half of the rise is done after 1920 samples. The other half then takes 240, and the fall 480.
+    const [level, end] = run({ attackMs: 80, decayMs: 80 }, gates(30, [0]), { knobs: [[15, { attackMs: 10, decayMs: 10 }]] })
+    const place = 1919 / 3840
+    const left = (1 - place) * 480
+    const getExpected = (i: number) => (i < 1920 ? i / 3840 : i - 1919 < left ? place + (i - 1919) / 480 : getLevelAt(i - 1919 - left, 0, 480))
+    expect(getError(level, getExpected)).toBeLessThan(1e-9)
+    expect(findEnds(end)).toEqual([1919 + Math.ceil(left + 480)])
+  })
+
+  test('moves faster and slower with a signal on its times, without a jump', () => {
+    const second = Float32Array.from({ length: 48000 }, (_, i) => 0.2 * Math.sin((2 * Math.PI * i) / 12000))
+    const gate = gates(375, [0, 20000])
+    const still = run({}, gate, { patch: 'modulated', second: new Float32Array(48000) })
+    expect(findEnds(still[1])).toEqual([9600, 29600])
+    const [level, end] = run({}, gate, { patch: 'modulated', second })
+    expect(findEnds(end)).toHaveLength(2)
+    expect(findEnds(end)).not.toEqual([9600, 29600])
+    for (let i = 1; i < level.length; i++) expect(Math.abs(level[i]! - level[i - 1]!)).toBeLessThan(0.02)
+  })
+
+  test('stays between 0 and 1 whatever a patch sets with every sample', () => {
+    const [level, end] = run({}, gates(375, [100, 5000, 20000]), { patch: 'wild' })
+    expect(level.every((value) => value >= 0 && value <= 1 + 1e-9)).toBe(true)
+    expect(findEnds(end).length).toBeGreaterThan(10)
+  })
+
+  test('two of them start each other in a circle, from the first sample on', () => {
+    const [a, b] = run({}, gates(375, []), { patch: 'circle' })
+    // 144.48 and 168 samples, each up to the next whole one, and one more for the way back.
+    const getExpected = (i: number, from: number, attack: number, decay: number) => {
+      const time = (i % 314) - from
+      return time < 0 ? 0 : getLevelAt(time, attack, decay)
+    }
+    expect(getError(a, (i) => getExpected(i, 0, 48.48, 96))).toBeLessThan(1e-9)
+    expect(getError(b, (i) => getExpected(i, 145, 24, 144))).toBeLessThan(1e-9)
+  })
+})

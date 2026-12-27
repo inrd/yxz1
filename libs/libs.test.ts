@@ -2598,6 +2598,39 @@ describe('env', () => {
     expect(values.slice(3)).toEqual([0, 0, 0, 0])
   })
 
+  test('ad has a curve for the attack too, which is a straight line without one', () => {
+    const source = (name: string, amount: number) => `${use(name)} const timer = createTimer(); timer.restart(in[0]);
+      const last = createZbuf(); last.write(${name}(in[0], { attack: 4800, decay: 480, attackBend: ${amount} })${name === 'ad' ? '' : '.level'});
+      out[0] = last.read() - segments(timer.read(), 0, 4800, curve(1, ${amount}), 480, curve(0, 4));`
+    for (const name of ['ad', 'adWithEnd']) {
+      for (const amount of [4, 0, -3]) {
+        const difference = run(source(name, amount), new Float32Array(trigsAt(6000, 100)))
+        expect(difference.every((value) => Math.abs(value) < 1e-9), `${name} ${amount}`).toBe(true)
+      }
+    }
+  })
+
+  /** What the end gives, and a check that the level is that of ad. */
+  const findEnds = (options: string, input: number[]) => {
+    const values = (name: string, member = '') => [...run(`${use(name)} out[0] = ${name}(in[0] == 1, { ${options} })${member};`, new Float32Array(input))]
+    expect(values('adWithEnd', '.level')).toEqual(values('ad'))
+    return values('adWithEnd', '.end')
+  }
+
+  test('adWithEnd has the level of ad, and a trigger on the first sample at 0', () => {
+    expect(findEnds('attack: 2, decay: 2', trigsAt(12, 1))).toEqual(trigsAt(12, 5))
+    expect(findEnds('attack: 2.5, decay: 2', trigsAt(12, 1))).toEqual(trigsAt(12, 6))
+    // One that starts again before its end gives none, also on the very sample on which it would end.
+    expect(findEnds('attack: 2, decay: 2', trigsAt(12, 1, 4))).toEqual(trigsAt(12, 8))
+    expect(findEnds('attack: 2, decay: 2', trigsAt(12, 1, 5))).toEqual(trigsAt(12, 9))
+  })
+
+  test('adWithEnd gives a trigger after each round of a loop, and after the last one', () => {
+    expect(findEnds('attack: 2, decay: 2, loop: 1', trigsAt(13))).toEqual(trigsAt(13, 4, 8, 12))
+    // On from the third sample up to the fourth.
+    expect(findEnds('attack: 2, decay: 2, loop: in[0] == 2', [0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0])).toEqual(trigsAt(12, 6))
+  })
+
   /** A gate that is open from one sample up to another. */
   const gateAt = (length: number, from: number, to: number) => Array.from({ length }, (_, i) => Number(i >= from && i < to))
 

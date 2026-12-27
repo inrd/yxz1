@@ -562,13 +562,13 @@ out[0] = result[0];
 
 [Envelopes](recipes.md#envelopes) in a single call. They give a level from 0 to 1, to multiply a sound with or to move anything else. Lengths are in samples, so [`msToSamples`](reference.md#mstosamples) and [`beatsToSamples`](reference.md#beatstosamples) both work.
 
-[`ad`](#ad) is for triggers: it always runs to its end. [`adsr`](#adsr) and [`ar`](#ar) are for gates: they last until the gate closes. For a shape that you draw, [`curvePosition`](#curveposition) gives the place in it.
+[`ad`](#ad) is for triggers: it always runs to its end, and [`adWithEnd`](#adwithend) also tells when it gets there. [`adsr`](#adsr) and [`ar`](#ar) are for gates: they last until the gate closes. For a shape that you draw, [`curvePosition`](#curveposition) gives the place in it.
 
 ### `ad`
 
 <!-- search: envelope, attack, decay, percussive, percussion, pluck, drum, LFO, loop, cycle, retrigger, trigger, curve, bend, one-shot -->
 
-`ad(trig, { attack, decay, bend, loop })`
+`ad(trig, { attack, decay, attackBend, bend, loop })`
 
 An envelope that rises and falls on each trigger.
 
@@ -582,14 +582,38 @@ const swell = ad(0, { attack: secToSamples(3), decay: secToSamples(3), bend: 0, 
 out[0] = sine(330) * env * (0.2 + 0.8 * swell) * 0.3;
 ```
 
-- It rises from 0 to 1 in a straight line during `attack`, and falls back to 0 during `decay`. After that, it is exactly 0, as before the first trigger, so `if (env > 0)` can [skip](language.md#running-only-one-side) what would be silent.
+- It rises from 0 to 1 during `attack`, in a straight line unless there is an `attackBend`, and falls back to 0 during `decay`. After that, it is exactly 0, as before the first trigger, so `if (env > 0)` can [skip](language.md#running-only-one-side) what would be silent.
 - `trig` is any [condition](language.md#conditions). A gate counts as one trigger, when it opens. The envelope starts on that sample, like the value of [`hold`](#hold).
 - A trigger before the end starts the attack again from the level reached so far, so it does not click. The attack still takes its full length.
 - `bend` is the amount of [`curve`](reference.md#curve) for the decay. If it is left out, it is 4, which falls quickly at first. 0 is a straight line, and a negative amount falls slowly at first.
+- `attackBend` is the same for the attack: a positive amount rises quickly at first, and a negative one slowly. If it is left out, it is 0.
 - With `loop`, it starts again whenever it ends, and needs no trigger to begin, so it works as an LFO with a shape of its own. A trigger starts the round again from the current level. `loop` can change: once it is 0, the last round still ends. If it is left out, there is no loop.
 - A length of 0 or below is a jump. If both are, the level stays at 0.
 - The lengths can change at any time. The envelope then goes on from the same place in its shape, faster or slower.
 - For notes of different levels, multiply: `env * hold(level, trig)`. If a note can start before the last one has ended, the level jumps there.
+- The standard machine [`Envelope`](app.md#machines-for-control) has knobs for it.
+
+### `adWithEnd`
+
+<!-- search: envelope, attack, decay, loop, cycle, end of cycle, EOC, end of rise, chain, follow, circle, trigger, LFO -->
+
+`adWithEnd(trig, { attack, decay, attackBend, bend, loop })`
+
+An envelope like `ad` that also tells when it ends.
+
+```c
+// A tone rises and falls in a loop. A second one answers whenever it is silent again.
+const { adWithEnd, ad } = useLib('std_env');
+const { sine } = useLib('std_osc');
+const low = adWithEnd(0, { attack: msToSamples(300), decay: msToSamples(700), loop: 1 });
+const high = ad(low.end, { attack: msToSamples(2), decay: msToSamples(400) });
+out[0] = (sine(220) * low.level + sine(660) * high) * 0.2;
+```
+
+- It gives an [object](language.md#objects). `level` is what [`ad`](#ad) gives with the same options, and `end` is a [trigger](language.md#triggers) on the sample on which a round ends, which is the first one at 0.
+- With `loop`, there is a trigger after each round, on the sample on which the next one starts. Because that need not be exactly on the end of the round, the level can already be a little above 0.
+- A round that is started again before its end gives no trigger, also if that is on the very sample on which it would end.
+- If a loop is shorter than two samples, the triggers of its rounds merge into a single one that does not end.
 
 ### `adsr`
 
@@ -3131,6 +3155,7 @@ out[0] = svf(in[0], hz, { resonance: 0.6 }).low * 0.5;
 - The range stands for itself, and need not be that of a param. The result never leaves it. A `value` outside is moved to the nearest end first, also if `by` is 0.
 - All of them can change with every sample. With a fixed range, or one that only depends on params, a call takes a little longer than an [`exp`](reference.md#exp), and almost no time without `mid`. If the range itself changes with every sample, it takes several times as long.
 - In a machine, the modulation can come in through an [input](language.md#inputs-with-names). That needs another name than the param, because the two cannot share one, as in `modulate(cutoff, in.lfo, { min: 20, max: 15000, mid: 548 })` for a param `cutoff`. Nothing moves as long as the input is not set.
+- To move a param of a machine that is there already, it needs no such input. The call can [set the param](language.md#setting-params), as in `envelope({ gate, decayMs: modulate(500, amount * lfo, { min: 0.1, max: 10000, mid: 100 }) })`. The knob is then one of the patch.
 
 ## `std_windows`
 

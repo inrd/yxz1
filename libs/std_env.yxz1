@@ -15,12 +15,15 @@ fn moveOn(position, end, length, time) {
   return { position: next, time: rest };
 }
 
-// The level at a position: from the start to 1 at 1, and along a curve to 0 at 2.
-fn shape(position, start, amount) => segments(position, start, 1, 1, 1, curve(0, amount));
+// The level at a position: from the start to 1 at 1, and to 0 at 2.
+fn shape(position, start, attackBend, bend) {
+  // The same without the curve, which takes time.
+  if (attackBend == 0) return segments(position, start, 1, 1, 1, curve(0, bend));
+  return segments(position, start, 1, curve(1, attackBend), 1, curve(0, bend));
+}
 
-// Rises to 1 on each trigger and falls back to 0, with lengths in samples.
-// A trigger before the end starts from the level reached so far. With a loop, it starts again by itself.
-export fn ad(trig, { attack, decay, bend = 4, loop = 0 }) {
+// The envelope of ad and adWithEnd. Only looks for the end if "findEnd" is on, because that takes time too.
+fn riseAndFall(trig, { attack, decay, attackBend, bend, loop, findEnd }) {
   // From 0 to 1 is the attack, from 1 to 2 the decay, and 2 is the end.
   // Unlike a time, it stays where it is in the shape when the lengths change.
   const lastPosition = createZbuf(2);
@@ -35,6 +38,7 @@ export fn ad(trig, { attack, decay, bend = 4, loop = 0 }) {
     start = lastLevel.read();
     time = 0;
   }
+  let end = 0;
   // The second pass is for a round that ends here. The next one gets the rest of the time.
   for (let i = 0; i < 2; i++) {
     if (loop && position >= 2) {
@@ -46,16 +50,29 @@ export fn ad(trig, { attack, decay, bend = 4, loop = 0 }) {
     time = risen.time;
     if (position >= 1) {
       const fallen = moveOn(position, 2, decay, time);
+      if (findEnd) {
+        if (position < 2 && fallen.position >= 2) end = 1;
+      }
       position = fallen.position;
       time = fallen.time;
     }
   }
-  const level = shape(position, start, bend);
+  const level = shape(position, start, attackBend, bend);
   lastPosition.write(position);
   lastStart.write(start);
   lastLevel.write(level);
-  return level;
+  return { level, end };
 }
+
+// Rises to 1 on each trigger and falls back to 0, with lengths in samples.
+// A trigger before the end starts from the level reached so far. With a loop, it starts again by itself.
+export fn ad(trig, { attack, decay, attackBend = 0, bend = 4, loop = 0 }) =>
+  riseAndFall(trig, { attack, decay, attackBend, bend, loop, findEnd: 0 }).level;
+
+// The same with a trigger on the sample that ends a round, as { level, end }.
+// A round that is started again before its end gives none.
+export fn adWithEnd(trig, { attack, decay, attackBend = 0, bend = 4, loop = 0 }) =>
+  riseAndFall(trig, { attack, decay, attackBend, bend, loop, findEnd: 1 });
 
 // Rises to 1 while a gate is open, falls to the sustain level and stays there, and falls to 0 once it closes.
 // Whenever the gate changes, it goes on from the level reached so far. Lengths are in samples.

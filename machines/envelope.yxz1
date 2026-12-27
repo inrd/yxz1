@@ -1,0 +1,29 @@
+// Rises and falls when a gate opens, or again and again by itself, to shape a sound or to move a knob.
+// In a patch: const envelope = useMachine('Envelope'); const { level } = envelope({ gate });
+const { adWithEnd } = useLib('std_env');
+
+// Short ones make a loop so fast that it is a tone.
+const attackMs = createParam(0.1, 10000, 5, { mid: 100 });
+const decayMs = createParam(0.1, 10000, 500, { mid: 100 });
+
+// 0 is a straight line. Above, each part is quick at first, and below, it is slow at first.
+const attackBend = createParam(-10, 10, 0);
+const decayBend = createParam(-10, 10, 4);
+
+// Starts again after each end, also without a gate.
+const loop = createParam(0, 1, 0, { step: 1 });
+
+const { level, end } = adWithEnd(in.gate > 0, {
+  attack: msToSamples(attackMs),
+  decay: msToSamples(decayMs),
+  attackBend,
+  bend: decayBend,
+  loop,
+});
+
+// The end is on top, because it is short.
+const view = createScope({ seconds: 2, min: 0, max: 1 });
+view.write(end, level);
+
+cv.level = level;
+cv.end = end;
