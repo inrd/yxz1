@@ -734,7 +734,7 @@ out[1] = in[0] * 0.5 + tap(echo, 310);
 
 - As anywhere, only [one statement](reference.md#createzbuf) can write a zbuf or a delay in the same sample, or restart a timer. This counts across calls, so a second `feed(echo, ...)` would be an error. Tables have no such limit.
 - What a function does with an argument decides what can be passed in: `line.read(time)` works for a delay, a table and a curve, `z.read()` for a zbuf and a timer.
-- An item of a [list of zbufs or delays](#lists-of-zbufs-and-delays) can be passed too, as in `feed(lines[i], x, 0.5)`, and so can the whole list.
+- An item of a [list of zbufs or delays](#lists-of-zbufs-and-delays) or of [tables](#lists-of-tables) can be passed too, as in `feed(lines[i], x, 0.5)`, and so can the whole list.
 - The memory still belongs to where it was created. It only [stands still](#memory-and-branches) if that is in a branch that does not run, wherever the call stands.
 - It can only be passed as an argument of its own. It cannot be returned, be an [option](#options), be chosen with `?` and `:` or get another name with `const`. A [function within another one](#functions-without-a-name) has to be given it as well.
 
@@ -1239,7 +1239,7 @@ The first loop adds up what all of them give, and the second one uses that sum f
 
 [`createZbufs`](reference.md#createzbufs) creates zbufs in the same way. It takes their number, or a list of their initial values. In a [chain of springs](recipes.md#chain-of-springs), every pass reads the zbufs of its neighbors.
 
-Each item is a zbuf or delay like any other, with [one statement](reference.md#createzbuf) that writes it in a sample. In a loop, `lines[i]` is another one in each pass, so a single statement there can write them all. Unlike in a list of values, the index has to be a [constant expression](#constant-expressions), so a param or a signal [cannot pick](#picking-by-number) one of them.
+Each item is a zbuf or delay like any other, with [one statement](reference.md#createzbuf) that writes it in a sample. In a loop, `lines[i]` is another one in each pass, so a single statement there can write them all. Unlike in a list of values or of [tables](#lists-of-tables), the index has to be a [constant expression](#constant-expressions), so a param or a signal [cannot pick](#picking-by-number) one of them.
 
 ## Tables
 
@@ -1337,6 +1337,43 @@ out[0] = wave.read(phase.read() * wave.length) * 0.15;
 ```
 
 The number of items and all that the function uses have to be [constant](#constant-expressions). Its own `let` variables, as here, are fine. The [wavetable](recipes.md#wavetable) recipe mixes two such waves.
+
+### Lists of tables
+
+<!-- search: wavetable, morph, pattern, switch, bank, several, picking, index, createTables -->
+
+[`createTables`](reference.md#createtables) creates several tables of the same length at once. It takes their number, the number of items in each, and a function that gets the number of the table and the position:
+
+```c
+// Eight waves, from a sine to almost a square. The knob goes through them.
+const shape = createParam(0, 7, 2);
+const waves = createTables(8, 256, fn(w, i) => tanh(sin(2 * pi * i / 256) * (1 + w * w)));
+
+const phase = createZbuf();
+phase.write(fract(phase.read() + hzToPhase(110)));
+const position = phase.read() * 256;
+const next = min(floor(shape) + 1, 7);
+out[0] = lerp(waves[shape].read(position), waves[next].read(position), fract(shape)) * 0.2;
+```
+
+`waves[shape]` is one of the tables. Unlike in a [list of zbufs or delays](#lists-of-zbufs-and-delays), the index can change while the patch plays, by the same rules as when [picking by number](#picking-by-number): it rounds down and goes round past the ends. Only the table that is picked is read, however many there are. Nothing is blended between two tables, so the patch above does that itself.
+
+Written out by hand, a list with a list for each table is enough. This suits patterns to switch between:
+
+```c
+// Three patterns of four notes. The knob picks one of them.
+const which = createParam(0, 2, 0, { step: 1 });
+const patterns = createTables([[45, 48, 52, 57], [45, 50, 53, 57], [43, 47, 50, 55]]);
+const time = createZbuf();
+time.write(time.read() + hzToPhase(4));
+const note = patterns[which].read(floor(time.read()));
+
+const phase = createZbuf();
+phase.write(fract(phase.read() + hzToPhase(noteToHz(note))));
+out[0] = sin(2 * pi * phase.read()) * 0.2;
+```
+
+A picked table can also be written, as in `patterns[which].write(0, 60);`, or [passed to a function](#memory-as-an-argument).
 
 ### Sliders
 

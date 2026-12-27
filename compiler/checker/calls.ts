@@ -231,11 +231,11 @@ export function createCallChecker(
     return failedCall
   }
 
-  /** Calls a function with the position of an item alone, which has to fit. */
-  function callFill(fill: FunctionValue, position: number, expression: Expression, span: Span): CallResult {
-    if (fill.kind === 'function') return insertBody(fill, [createPassConstant(position)], span)
-    const argument: Expression = { kind: 'number', value: position, span }
-    return checkValueCall(fill, { kind: 'resultCall', callee: expression, args: [argument], span })
+  /** Calls a function with the position of an item, or with one for each of its values. They have to fit. */
+  function callFill(fill: FunctionValue, positions: readonly number[], expression: Expression, span: Span): CallResult {
+    if (fill.kind === 'function') return insertBody(fill, positions.map(createPassConstant), span)
+    const args = positions.map((value): Expression => ({ kind: 'number', value, span }))
+    return checkValueCall(fill, { kind: 'resultCall', callee: expression, args, span })
   }
 
   function checkPatchFunctionCall(callee: PatchFunction, call: AnyCall, use: CallUse): CallResult {

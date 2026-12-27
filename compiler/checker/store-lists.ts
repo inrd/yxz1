@@ -9,8 +9,10 @@ import type { StoreChecker } from './stores'
 import { undecided, type ValueTracker } from './value-tracker'
 import type { Delay, ListValue, StoreList, Zbuf } from './values'
 
-/** More than that takes a delay, which is also faster, because it does not move its values. */
-const maxZbufs = 1000
+/** More zbufs than that take a delay, which is also faster, because it does not move its values. */
+export const maxListedStores = 1000
+
+export type StoreListChecker = ReturnType<typeof createStoreListChecker>
 
 /**
  * Creates what checks `createZbufs` and `createDelays`. They create ordinary zbufs and delays, one
@@ -38,7 +40,7 @@ export function createStoreListChecker(
     const use = findUnknown(checked)?.use
     if (use === null || use === 'list') return createList(name, 'zbuf', null)
     const number = requireNumber(checked, argument)
-    const count = number && evaluateCount(name, number, argument)
+    const count = number && evaluateCount(name, 'zbuf', number, argument)
     if (count === null) return null
     if (count === undecided) return createList(name, 'zbuf', null)
     return createList(name, 'zbuf', Array.from({ length: count }, (_, i) => createZbuf(`${name}[${i}]`, 0)))
@@ -69,21 +71,21 @@ export function createStoreListChecker(
     return null
   }
 
-  /** The number of zbufs. Null if there was an error. */
-  function evaluateCount(name: string, checked: IrExpression, { span }: Expression): number | typeof undecided | null {
+  /** The number of zbufs or tables. Null if there was an error. */
+  function evaluateCount(name: string, kind: 'zbuf' | 'table', checked: IrExpression, { span }: Expression): number | typeof undecided | null {
     if (isUndecided(checked)) return undecided
     const count = evaluateConstant(checked)
     if (count === null) {
       reportCreation(
         name,
-        'The number of zbufs has to be known while compiling, so it cannot depend on inputs, params, zbufs, delays, timers, tables, matrices, curves, the sample rate, the tempo or "let" variables',
+        `The number of ${kind}s has to be known while compiling, so it cannot depend on inputs, params, zbufs, delays, timers, tables, matrices, curves, the sample rate, the tempo or "let" variables`,
         span,
       )
       return null
     }
-    if (Number.isInteger(count) && count >= 1 && count <= maxZbufs) return count
-    const hint = count > maxZbufs ? '. A delay can keep more values' : ''
-    reportCreationValue(name, `The number of zbufs has to be a whole number from 1 to ${maxZbufs}, not ${count}${hint}`, span)
+    if (Number.isInteger(count) && count >= 1 && count <= maxListedStores) return count
+    const hint = kind === 'zbuf' && count > maxListedStores ? '. A delay can keep more values' : ''
+    reportCreationValue(name, `The number of ${kind}s has to be a whole number from 1 to ${maxListedStores}, not ${count}${hint}`, span)
     return null
   }
 
@@ -123,5 +125,5 @@ export function createStoreListChecker(
     return { kind: 'storeList', name, itemKind, declaration: scope.declaration, items, standIns: [], isPassedOn: false, builder, block: builder.block, oversampling }
   }
 
-  return { checkZbufs, checkDelays }
+  return { checkZbufs, checkDelays, evaluateCount, createList }
 }

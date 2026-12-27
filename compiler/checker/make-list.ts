@@ -12,8 +12,8 @@ import { findFillProblem, translateTableRead } from './tables'
 import { undecided, type ValueTracker } from './value-tracker'
 import { canBeFunction, isComplete, isFunction, isMemory, type CallResult, type FunctionValue, type ListValue, type Matrix, type Table, type Value } from './values'
 
-/** Calls a function with the position of an item alone. */
-export type CallFill = (fill: FunctionValue, position: number, expression: Expression, span: Span) => CallResult
+/** Calls a function with the position of an item, or with one for each of its values. */
+export type CallFill = (fill: FunctionValue, positions: readonly number[], expression: Expression, span: Span) => CallResult
 
 const example = 'makeList(8, fn(i) => i * 100)'
 
@@ -44,7 +44,7 @@ export function createMakeListChecker(
     return createList(count, span, (position) => {
       const { scope, callSpan } = current
       current.passes.push({ kind: 'list', span, index: position, label: describePosition(fill, position), scope, callSpan })
-      const { value, givesValue } = callFill(fill, position, second, span)
+      const { value, givesValue } = callFill(fill, [position], second, span)
       if (givesValue === false) reportMismatch('The function for the items of a list has to return the value of each, as in "return 1;"', second.span)
       current.passes.pop()
       return isComplete(value) ? settleValue(value) : null

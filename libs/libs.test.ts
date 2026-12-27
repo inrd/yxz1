@@ -4519,6 +4519,11 @@ describe('osc', () => {
     expect([...play(`${wave} out[0] = osc.table(wave, 6000);`, 8)]).toEqual([0, 0.5, 1, 0.5, 0, -0.5, -1, -0.5])
   })
 
+  test('table takes one of a list, which can change', () => {
+    const waves = 'const waves = createTables([[1, 1, 1, 1], [0, 1, 0, -1]]); let w = 1;'
+    expect([...play(`${waves} out[0] = osc.table(waves[w], 6000);`, 8)]).toEqual([0, 0.5, 1, 0.5, 0, -0.5, -1, -0.5])
+  })
+
   test('saw rises from -1 to 1 with the phase of phasor, and only changes the samples next to a jump', () => {
     const values = play('out[0] = osc.saw(4800);', 20)
     values.forEach((value, i) => expect(value).toBeCloseTo(i === 10 ? 0 : (i % 10) / 5 - 1, 9))

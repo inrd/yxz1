@@ -1,13 +1,13 @@
 import { evaluateConstant } from '../constants'
 import { createConstant } from '../ir'
 import type { DelayLine, State } from '../patch-builder'
-import type { Expression } from '../syntax'
+import type { Expression, Reference } from '../syntax'
 import type { CodeChecker } from './context'
 import { describeItemCount } from './messages'
 import type { NameChecker } from './names'
 import type { Reporter } from './reporter'
 import type { ValueTracker } from './value-tracker'
-import { isMemory, isStoreList, type PassedValue, type Delay, type Store, type StoreList, type Zbuf } from './values'
+import { isMemory, isStoreList, type PassedValue, type Delay, type Store, type StoreList, type Table, type Zbuf } from './values'
 
 /** For what stands for a zbuf that is not known yet. */
 const unknownState: State = { read: createConstant(0), write: (value) => ({ kind: 'setState', state: NaN, value }) }
@@ -17,13 +17,13 @@ export type OwnerChecker = ReturnType<typeof createOwnerChecker>
 
 /**
  * Creates what looks up whose member, method or item is meant. Unlike a value, that can also be a
- * zbuf, a delay, a timer, a table, a matrix or a curve, or a list of zbufs or delays.
+ * zbuf, a delay, a timer, a table, a matrix or a curve, or a list of zbufs, delays or tables.
  */
 export function createOwnerChecker(
   { reportMismatch, reportValue }: Reporter,
   { createUnknown, findUnknown, isUndecided }: ValueTracker,
   { findVariable, checkVariable }: NameChecker,
-  { checkValue, checkExpression }: CodeChecker,
+  { checkValue, checkExpression, pickTable }: CodeChecker,
 ) {
   /** What an expression stands for in front of a dot, as the list of a loop or in a call. Null if there was an error. */
   function checkOwner(expression: Expression): PassedValue | null {
@@ -33,23 +33,24 @@ export function createOwnerChecker(
     const variable = checkVariable(expression)
     if (!variable) return null
     variable.isUsed = true
-    return isStoreList(content) && expression.index ? checkStoreItem(content, expression.name, expression.index) : content
+    return isStoreList(content) && expression.index ? checkStoreItem(content, { ...expression, index: null }, expression.index) : content
   }
 
   /** Null if there was an error. */
-  function checkStoreItem(list: StoreList, name: string, index: Expression): Store | null {
+  function checkStoreItem(list: StoreList, expression: Reference, index: Expression): Store | null {
     const checkedIndex = checkExpression(index)
     if (!checkedIndex) return null
     if (isUndecided(checkedIndex)) return createStandIn(list)
     const value = evaluateConstant(checkedIndex)
+    if (value === null && list.itemKind === 'table') return list.items ? pickTable(list, expression, index, checkedIndex) : createStandIn(list)
     if (value === null) {
       reportMismatch(
-        `Which ${list.itemKind} of a list is meant has to be known while compiling, so the index cannot depend on inputs, params, zbufs, delays, timers, tables, matrices, curves, the sample rate, the tempo or "let" variables. Only a list of values can have an index that changes`,
+        `Which ${list.itemKind} of a list is meant has to be known while compiling, so the index cannot depend on inputs, params, zbufs, delays, timers, tables, matrices, curves, the sample rate, the tempo or "let" variables. Only a list of values or of tables can have an index that changes`,
         index.span,
       )
       return null
     }
-    const position = checkPosition(list.items?.length ?? null, name, index, value)
+    const position = checkPosition(list.items?.length ?? null, expression.name, index, value)
     if (position === null) return null
     return list.items ? list.items[position]! : createStandIn(list)
   }
@@ -59,15 +60,16 @@ export function createOwnerChecker(
    * one, because it can be another one in a call or a pass. Nothing of this code gets into the patch,
    * so it has no index in the IR.
    */
-  function createStandIn({ itemKind, name, declaration, builder, block, oversampling, standIns }: StoreList): Zbuf | Delay {
+  function createStandIn({ itemKind, name, declaration, builder, block, oversampling, standIns }: StoreList): Zbuf | Delay | Table {
     const base = { name: `${name}[...]`, list: name, declaration, isRead: false, writes: [], isPassedOn: false, builder, block, oversampling, pending: null }
-    let item: Zbuf | Delay
+    let item: Zbuf | Delay | Table
     if (itemKind === 'zbuf') {
       item = { kind: 'zbuf', ...base, state: unknownState, initial: null }
     } else {
-      const maximum = createUnknown()
-      findUnknown(maximum)!.use = 'number'
-      item = { kind: 'delay', ...base, line: unknownLine, maximum }
+      const length = createUnknown()
+      findUnknown(length)!.use = 'number'
+      if (itemKind === 'delay') item = { kind: 'delay', ...base, line: unknownLine, maximum: length }
+      else item = { kind: 'table', ...base, table: NaN, offset: null, length, ends: 'wrap', hasContent: true, isParam: false }
     }
     standIns.push(item)
     return item

@@ -213,6 +213,7 @@ function suggestAfterDot(tokens: readonly Token[], scope: Scope, entries: readon
     const list = find(tokens[itemStart]!.text)
     if (list?.kind === 'argument') return suggestForArgument(tokens.slice(0, itemStart))
     const item = list && findItem(list)
+    if (list && findPlace(tokens.slice(0, itemStart)) === 'statement' && !canChange(scope, list)) return []
     return item ? suggestForStore(item.kind, item.value, tokens.slice(0, itemStart), entries) : []
   }
   const found = findPath(tokens)

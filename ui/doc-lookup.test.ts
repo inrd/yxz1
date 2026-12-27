@@ -65,6 +65,7 @@ test.each([
   ['for (const z of zs) { const z = createDelay(9); z.wr|ite(1); }', 'createDelay'],
   ['for (const z of z) a += z.re|ad();', 'createZbuf'],
   ['zs[0].re|ad();', 'createZbufs'],
+  ['const ts = createTables(2, 4); a = ts[i].re|ad(0);', 'createTables'],
   ['const l = [1]; a = l.len|gth;', null],
   ['const d = createDelay(9); d.pe|ek();', null],
   ['let re|ad = 1;', null],

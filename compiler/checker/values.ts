@@ -58,6 +58,8 @@ export interface Table extends StoreBase {
   kind: 'table'
   /** Its index in the IR. */
   table: number
+  /** Where its items start, for one of several that share a table of the IR. Null if it has that to itself. */
+  offset: IrExpression | null
   /** The number of items. */
   length: IrExpression
   /** What a position before the first item or after the last one stands for: another one from the other end, or that item. */
@@ -111,16 +113,16 @@ export type Store = Zbuf | Delay | Timer | Table | Matrix | Curve
 /** Those that a patch can change, apart from a table with params. */
 export type WritableStore = Exclude<Store, Matrix | Curve>
 
-/** Zbufs or delays that were created together. Each is used as if it had been created by itself. */
+/** Zbufs, delays or tables that were created together. Each is used as if it had been created by itself. */
 export interface StoreList {
   kind: 'storeList'
   name: string
-  itemKind: 'zbuf' | 'delay'
+  itemKind: 'zbuf' | 'delay' | 'table'
   declaration: FunctionNode | null
   /** Never empty. Null if their number depends on the call of the function that the list is in. */
-  items: readonly (Zbuf | Delay)[] | null
-  /** What was used in the place of items that are not known yet, to tell what is done with the list. */
-  standIns: (Zbuf | Delay)[]
+  items: readonly (Zbuf | Delay | Table)[] | null
+  /** What was used in the place of items that are not known yet, or that an index picks while the patch plays, to tell what is done with the list. */
+  standIns: (Zbuf | Delay | Table)[]
   /** As for a single one. */
   isPassedOn: boolean
   /** Where it was created, as for each of the items. */

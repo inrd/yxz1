@@ -78,5 +78,6 @@ function findMissingUseOfList({ itemKind, items, standIns, isPassedOn }: StoreLi
   const isWritten = used.some(({ writes }) => writes.length > 0)
   const { done } = writers[itemKind]
   if (!isRead) return isWritten ? 'never read' : `never read or ${done}`
+  if (used.some((item) => item.kind === 'table' && item.hasContent)) return null
   return isWritten ? null : `never ${done}, so reading its items always gives ${getInitialValues(items ?? standIns)}`
 }

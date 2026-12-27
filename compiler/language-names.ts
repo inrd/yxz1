@@ -20,6 +20,7 @@ export const creators = new Map([
   ['createDelays', 'const lines = createDelays([1031, 1327]);'],
   ['createTimer', 'const timer = createTimer();'],
   ['createTable', 'const notes = createTable([57, 60, 64]);'],
+  ['createTables', 'const patterns = createTables([[57, 60, 64], [55, 59, 62]]);'],
   ['useLib', libExample],
   ['useMachine', machineExample],
 ])

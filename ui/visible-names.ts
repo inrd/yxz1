@@ -6,8 +6,8 @@ import { binMembers, otherBinMembers, type BinMember } from './bin-members'
 /** A zbuf, a delay, a timer or a table. */
 export type StoreKind = keyof typeof writers
 
-/** A list of zbufs or of delays. */
-export type StoreListKind = 'zbufs' | 'delays'
+/** A list of zbufs, of delays or of tables. */
+export type StoreListKind = 'zbufs' | 'delays' | 'tables'
 
 /** What is set on the page and only read here, but has methods: a table of sliders, a matrix or a curve. */
 export type ParamStoreKind = 'param table' | 'matrix' | 'curve'
@@ -19,7 +19,7 @@ export type VisibleKind = 'let' | 'const' | 'param' | ParamStoreKind | StoreKind
 export interface VisibleName {
   name: string
   kind: VisibleKind
-  /** What its declaration gives it, or for an item of a list of zbufs or delays what created the list. Null if that is unknown, as for an argument. */
+  /** What its declaration gives it, or for an item of a list of zbufs, delays or tables what created the list. Null if that is unknown, as for an argument. */
   value: Expression | FunctionNode | null
   /** Where this value is computed. Null if that is not known, as for what a function returns. */
   scope: Scope | null
@@ -58,10 +58,11 @@ const createdKinds = new Map<string, VisibleKind>([
   ['createDelays', 'delays'],
   ['createTimer', 'timer'],
   ['createTable', 'table'],
+  ['createTables', 'tables'],
   ['useMachine', 'machine'],
 ])
 
-const itemKinds: Record<StoreListKind, StoreKind> = { zbufs: 'zbuf', delays: 'delay' }
+const itemKinds: Record<StoreListKind, StoreKind> = { zbufs: 'zbuf', delays: 'delay', tables: 'table' }
 
 /**
  * Finds the innermost scope around an offset, with what is declared before it. The program has to end there.
@@ -119,7 +120,7 @@ export function listVisibleNames(scope: Scope): VisibleName[] {
     // Neither a function nor a loop can call a machine.
     if (kind === 'machine') return !isOutside && !isRepeated
     // Of the memory from outside, an `oversample` can only read what does not move on.
-    if (isOversampled && kind !== 'table' && (isStore(kind) || isStoreList(kind))) return false
+    if (isOversampled && !isTable(kind) && (isStore(kind) || isStoreList(kind))) return false
     return !isOutside || (kind !== 'let' && !isMemory(kind))
   }
 }
@@ -132,7 +133,12 @@ export function canChange(scope: Scope, { name }: VisibleName): boolean {
     if (owner.body === 'oversample') isOversampled = true
     owner = owner.parent
   }
-  return owner?.names.get(name)?.kind !== 'table' || !isOversampled
+  const kind = owner?.names.get(name)?.kind
+  return !kind || !isTable(kind) || !isOversampled
+}
+
+function isTable(kind: VisibleKind): boolean {
+  return kind === 'table' || kind === 'tables'
 }
 
 export function isStore(kind: VisibleKind): kind is StoreKind {
@@ -152,7 +158,7 @@ export function isMemory(kind: VisibleKind): boolean {
   return isStore(kind) || isStoreList(kind) || isParamStore(kind)
 }
 
-/** What an item of a list of zbufs or delays is. Undefined if the name stands for anything else. */
+/** What an item of a list of zbufs, delays or tables is. Undefined if the name stands for anything else. */
 export function findItem({ kind, value }: VisibleName): { kind: StoreKind; value: VisibleName['value'] } | undefined {
   return isStoreList(kind) ? { kind: itemKinds[kind], value } : undefined
 }

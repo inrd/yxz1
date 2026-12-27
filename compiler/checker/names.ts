@@ -100,7 +100,8 @@ export function createNameChecker(current: Place, { report, reportUse }: Reporte
   }
 
   /** Whether memory from outside of an `oversample` can be read there, because its value does not depend on when that happens. */
-  function isReadable({ kind }: Store | StoreList): boolean {
+  function isReadable(memory: Store | StoreList): boolean {
+    const kind = isStoreList(memory) ? memory.itemKind : memory.kind
     return kind === 'table' || kind === 'matrix' || kind === 'curve'
   }
 
@@ -166,7 +167,8 @@ export function createNameChecker(current: Place, { report, reportUse }: Reporte
     const content = variable?.content
     if (isStoreList(content) && !target.index) {
       const { itemKind } = content
-      report(`"${target.name}" is a list of ${itemKind}s, so it cannot be assigned. Write to one of its items, as in "${target.name}[0].write(1);"`, target.span)
+      const { method, example } = writers[itemKind]
+      report(`"${target.name}" is a list of ${itemKind}s, so it cannot be assigned. Write to one of its items, as in "${target.name}[0].${method}(${example});"`, target.span)
       return null
     }
     if (content?.kind === 'table' && content.isParam) {

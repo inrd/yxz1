@@ -4,7 +4,7 @@ import { PatchBuilder } from '../patch-builder'
 import type { Expression, Statement } from '../syntax'
 import type { Returns } from './returns'
 import type { Settings } from './settings'
-import type { CallResult, Scope, Value } from './values'
+import type { CallResult, Scope, StoreList, Table, Value } from './values'
 
 /** One time that the body of a loop is written out, or the function of a `makeList` is called for an item. */
 export interface Pass {
@@ -113,4 +113,6 @@ export interface CodeChecker {
   checkStatement: (statement: Statement) => void
   /** Like `checkStatement`, for one that a patch or a machine itself consists of. */
   checkSourceStatement: (statement: Statement) => void
+  /** The table of a list that an index stands for which can change while the patch plays. Null if there was an error. */
+  pickTable: (list: StoreList, expression: Expression, index: Expression, number: IrExpression) => Table | null
 }

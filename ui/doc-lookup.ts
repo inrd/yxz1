@@ -9,7 +9,7 @@ const ownersWithoutLength: ReadonlySet<string | undefined> = new Set(['createZbu
 const methods: ReadonlySet<string> = new Set(['read', 'write', 'restart', 'mix'])
 
 /** The names whose entries describe the methods of what they create. */
-const methodOwners: ReadonlySet<string> = new Set(['createZbuf', 'createZbufs', 'createDelay', 'createDelays', 'createTimer', 'createTable', 'createParamTable', 'createParamMatrix', 'createParamCurve'])
+const methodOwners: ReadonlySet<string> = new Set(['createZbuf', 'createZbufs', 'createDelay', 'createDelays', 'createTimer', 'createTable', 'createTables', 'createParamTable', 'createParamMatrix', 'createParamCurve'])
 
 export interface DocumentedName {
   /** The name whose entry in the reference describes this one. */

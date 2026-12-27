@@ -36,6 +36,7 @@ import { createSignalTracker } from './checker/signals'
 import { createSpectralChecker } from './checker/spectral'
 import { createStoreListChecker } from './checker/store-lists'
 import { createStoreChecker } from './checker/stores'
+import { createTableListChecker } from './checker/table-lists'
 import { createTableChecker } from './checker/tables'
 import { findUnusedNames } from './checker/unused-names'
 import { createValueTracker } from './checker/value-tracker'
@@ -136,7 +137,7 @@ function createChecker(program: Program, diagnostics: Diagnostic[], { findLib = 
   const signals = createSignalTracker(current)
   const tracker = createValueTracker(current, reporter, signals)
   const names = createNameChecker(current, reporter)
-  const code: CodeChecker = { checkValue, checkExpression, checkResult, checkStatement, checkSourceStatement }
+  const code: CodeChecker = { checkValue, checkExpression, checkResult, checkStatement, checkSourceStatement, pickTable }
   const channels = createChannelChecker(current, reporter, tracker, signals, code)
   const owners = createOwnerChecker(reporter, tracker, names, code)
   const objects = createObjectChecker(reporter, tracker, names, owners, code)
@@ -165,6 +166,7 @@ function createChecker(program: Program, diagnostics: Diagnostic[], { findLib = 
   const machines = createMachineChecker(current, reporter, tracker, channels, growth, seeds, libs, findMachine, code)
   const calls = createCallChecker(current, reporter, tracker, names, owners, objects, stores, memoryArguments, signals, seeds, functions, crossfades, makeList, spectral, matrices, curves, machines, code)
   const tables = createTableChecker(current, reporter, tracker, objects, calls, growth, code)
+  const tableLists = createTableListChecker(current, reporter, tracker, storeLists, selectors, tables, code)
   const paramTables = createParamTableChecker(current, reporter, params, tables, code)
   const paramMatrices = createParamMatrixChecker(current, reporter, params, tables, code)
   const paramCurves = createParamCurveChecker(current, reporter, params, objects, tables, code)
@@ -180,6 +182,7 @@ function createChecker(program: Program, diagnostics: Diagnostic[], { findLib = 
   const { checkZbuf, checkDelay, checkTimer } = stores
   const { checkZbufs, checkDelays } = storeLists
   const { checkTable } = tables
+  const { checkTables } = tableLists
   const { checkParamTable } = paramTables
   const { checkParamMatrix } = paramMatrices
   const { checkParamCurve } = paramCurves
@@ -246,6 +249,7 @@ function createChecker(program: Program, diagnostics: Diagnostic[], { findLib = 
     if (value.kind === 'call' && value.name === 'createDelays') return checkDelays(name, value)
     if (value.kind === 'call' && value.name === 'createTimer') return checkTimer(name, value)
     if (value.kind === 'call' && value.name === 'createTable') return checkTable(name, value)
+    if (value.kind === 'call' && value.name === 'createTables') return checkTables(name, value)
     const content = createVariableContent(keyword, name, checkUse(name, value), value)
     // Only another way to declare a function.
     if (value.kind === 'functionExpression' && content?.kind === 'function' && !current.callSpan) content.checked.isPassed = false
@@ -412,6 +416,11 @@ function createChecker(program: Program, diagnostics: Diagnostic[], { findLib = 
       return null
     }
     return findLanguageValue(reference.name) ?? findLanguageFunction(reference.name) ?? checkVariableRead(reference)
+  }
+
+  /** What `CodeChecker` has for a list of tables. */
+  function pickTable(...args: Parameters<CodeChecker['pickTable']>): ReturnType<CodeChecker['pickTable']> {
+    return tableLists.pickTable(...args)
   }
 
   function checkStatement(statement: Statement): void {

@@ -239,6 +239,34 @@ out[1] = tape.read(-time.read());
 - What is said about [zbufs](#createzbuf) and tiny values, infinities and NaN goes for tables as well. So does what is said there about names.
 - It is not a [list](language.md#lists): an item is read with `tape.read(3)`, not with `tape[3]`. [`makeList`](#makelist) makes a list of its items. Like a zbuf, it can be [passed to a function](language.md#memory-as-an-argument).
 
+### `createTables`
+
+<!-- search: read, write, list, array, several, wavetable, bank, morph, pattern, switch, pick, index, length, ends, wrap, clamp -->
+
+`createTables(count, length, fill, { ends })` or `createTables(lists, { ends })`
+
+Creates a [list of tables](language.md#lists-of-tables). An index can pick another one while the patch plays.
+
+```c
+// Two patterns of four levels. The second one plays every other time.
+const patterns = createTables([[1, 0.2, 0.5, 0.2], [1, 0.6, 0, 0.8]]);
+const time = createZbuf();
+time.write(time.read() + hzToPhase(8));
+const step = floor(time.read());
+out[0] = in[0] * patterns[step / 4].read(step);
+```
+
+- `count` is the number of tables, a whole number from 1 to 1000 and a [constant expression](language.md#constant-expressions).
+- `length` is the number of items in each table, with the same rules as the `count` of [`createTable`](#createtable). The limit for all tables of a patch together counts the items of each.
+- `fill` is a function that [computes each item](language.md#computed-tables) from the number of the table and the position, both counted from 0. Without it, all items start at 0. How much the compiler can compute is limited for the whole patch, so eight waves can have fewer harmonics or items than a single one.
+- `lists` is a [list](language.md#lists) in the place of all three, with a list of items for each table. These all need the same number of items, at least one.
+- `ends` is the same [option](language.md#options) as for a [table](#createtable), and goes for all of them.
+- `patterns[0]` is the first table, and works like one from [`createTable`](#createtable), with `read`, `write` and `length`.
+- The index can change while the patch plays, with the same rules as for a [list of values](language.md#picking-by-number): it rounds down, goes round past the ends, and NaN or an infinity stands for the first table. A param as the index has to stay within the list.
+- It switches at once, which can click. To blend two tables, [read both](language.md#lists-of-tables).
+- `patterns.length` is the number of tables, and `for (const pattern of patterns)` goes through them in a [loop](#for).
+- The list and its tables can be [passed to a function](language.md#memory-as-an-argument). They are not values, so they cannot be returned by one, be a member of an object or get another name with `const`.
+
 ### `createParamTable`
 
 <!-- search: sliders, multislider, param, knobs, draw, sequencer, steps, curve, read, length, mid, step, ends, wrap, clamp, toggles, pattern -->

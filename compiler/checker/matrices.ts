@@ -1,7 +1,7 @@
 import { translateMix, translateSmoothAll, type Memory } from '../../runtime/memory'
 import { evaluateConstant } from '../constants'
 import type { Span } from '../diagnostics'
-import { choose, combine, createConstant, type IrExpression } from '../ir'
+import { combine, createConstant, type IrExpression } from '../ir'
 import type { Expression, MethodCall } from '../syntax'
 import type { CodeChecker, Place } from './context'
 import { describeChoices, describeItemCount, describePath, describeSymbols } from './messages'
@@ -9,7 +9,7 @@ import { findMemberExpression } from './objects'
 import type { Reporter } from './reporter'
 import { chooseByChoice, type SelectorChecker } from './selectors'
 import type { Candidate, Picker, ShapeChecker } from './shapes'
-import { translateTableIndex } from './tables'
+import { translateLimitedIndex } from './tables'
 import type { ValueTracker } from './value-tracker'
 import { isNumber, type Matrix, type MatrixSide, type Value } from './values'
 
@@ -95,10 +95,7 @@ export function createMatrixChecker(
       return null
     }
     if (!checkParamRange(start, kind, count, expression, number)) return null
-    const index = shareValue(translateTableIndex({ length: createConstant(count), ends: 'wrap' }, number, shareValue))
-    // NaN stands for the first one, and what is rounded beyond 2^53 stays within the row too.
-    const positive = choose(combine('greaterThan', index, createConstant(0)), index, createConstant(0))
-    return shareValue(combine('min', positive, createConstant(count - 1)))
+    return translateLimitedIndex({ length: createConstant(count), ends: 'wrap' }, number, shareValue)
   }
 
   /** Null if there was an error. */

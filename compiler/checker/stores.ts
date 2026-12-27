@@ -10,7 +10,7 @@ import type { CodeChecker, Place } from './context'
 import { describePassed, describePath, describePlace, getParamWriteProblem, getReadExample, writers } from './messages'
 import type { Reporter } from './reporter'
 import { undecided, type ValueTracker } from './value-tracker'
-import { translateTableIndex, translateTableRead } from './tables'
+import { translateTableRead, translateWriteIndex } from './tables'
 import type { Delay, Store, StoreWrite, Table, Timer, WritableStore, Zbuf } from './values'
 
 /** What only one statement can change in a sample. The `declaration` is missing for an argument, which can come from anywhere. */
@@ -176,7 +176,7 @@ export function createStoreChecker(
     }
     const number = requireNumber(value, valueExpression)
     if (!position || !number) return
-    const index = translateTableIndex(table, position, shareValue)
+    const index = translateWriteIndex(table, position, shareValue)
     current.builder.block.body.push({ kind: 'writeTable', table: table.table, index, value: flush(number) })
   }
 
