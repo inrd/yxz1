@@ -288,6 +288,7 @@ out[0] = lerp(dark.read(position), full.read(position), bright) * 0.15;
 - However many harmonics a wave has, it only takes one `read` to play, while computing 16 sines for each sample would take many times longer.
 - The highest harmonic has to stay below half the [sample rate](reference.md#samplerate), or it comes back as a wrong tone. With 16 of them, the frequency can go up to about 1300 Hz.
 - Any other shape works too. For its first item to follow smoothly after the last one, the wave has to repeat after 512 items.
+- To go through more than two waves, compute them as a [list of tables](language.md#lists-of-tables).
 
 ### Folded FM
 
@@ -1139,6 +1140,41 @@ out[0] = sin(2 * pi * phase.read()) * env * 0.3;
 - While the [button](language.md#buttons) `rec` is held, every step that comes by takes the note of the knob. Press it briefly to change a single step, or hold it and turn the knob slowly to record a line.
 - The [table](language.md#tables) can have any number of items, and starts again after the last one, however far `step` counts. The same works for everything else that a knob can set, such as a cutoff.
 - The melody in the code comes back when the code is changed, because what was recorded is not saved with the patch. To draw a melody instead, use [sliders](#sequencer-with-sliders).
+
+### Switching patterns
+
+<!-- search: pattern, sequence, chain, bank, song, live, queue, next bar, quantize, step sequencer, melody, bass, rests, createTables -->
+
+A bass with four patterns of eight steps. The knob picks one of them, which starts with the next bar:
+
+```c
+const { ad } = useLib('std_env');
+const { stepTrig } = useLib('std_seq');
+const which = createParam(0, 3, 0, { step: 1 });
+const patterns = createTables([
+  [33, 0, 45, 33, 0, 43, 45, 0],
+  [33, 33, 45, 33, 36, 33, 48, 45],
+  [29, 0, 41, 29, 0, 40, 41, 0],
+  [31, 0, 43, 31, 31, 43, 47, 50],
+]);
+
+// Takes the knob at once when the patch starts, and then at each bar.
+const current = createZbuf(-1);
+if (stepTrig(beats / 4) || current.read() < 0) current.write(which);
+
+const time = beats * 2;
+const note = patterns[current.read()].read(floor(time));
+
+const phase = createZbuf();
+phase.write(fract(phase.read() + hzToPhase(noteToHz(note))));
+const env = ad(stepTrig(time) * (note > 0), { attack: msToSamples(5), decay: beatsToSamples(0.4) });
+out[0] = tanh(3 * sin(2 * pi * phase.read())) * env * 0.3;
+```
+
+- Each line of the [list of tables](language.md#lists-of-tables) is a pattern, with a [note](reference.md#notetohz) for each step and 0 for a rest. Another line is another pattern, for which the maximum of the knob has to go up by 1.
+- `current` keeps the number of the pattern that plays. It only takes that of the knob at the start of a bar, when [`stepTrig(beats / 4)`](libs.md#steptrig) gives a trigger. For a change every two bars, write `beats / 8`. To switch at once, use `patterns[which]` instead.
+- The steps are eighth notes, and work as in the [step sequencer](#step-sequencer). All patterns need the same number of them. With 16, a pattern takes two bars, so the change should wait for `beats / 8`.
+- The patterns can also follow each other by themselves: `patterns[beats / 4]` plays the next one in each bar, and goes back to the first one after the last.
 
 ### Sequencer with sliders
 
