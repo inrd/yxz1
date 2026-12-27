@@ -3047,3 +3047,37 @@ out[1] = result[1];
 - `bands` can be the bands of [`splitStereo`](#splitstereo), or any other list of stereo signals, such as voices or layers. The levels add up, so turn the signals down if there are many.
 - It takes a single list with any number of signals, while [`addStereo`](#addstereo) takes two signals: `sumStereo([a, b])` is the same as `addStereo(a, b)`. An empty list gives silence, `[0, 0]`.
 - To change each band before the sum, make a new list with [`makeList`](reference.md#makelist), as above.
+
+## `std_windows`
+
+<!-- search: standard library, window, windowing, function, taper, shape, envelope, grain, granular, FFT, analysis -->
+
+[`window`](#window) fades a short piece of sound in and out again, so that it can start and end anywhere without a click. Pieces that overlap make up grains, for example, and an analysis of frequencies needs such pieces too.
+
+### `window`
+
+<!-- search: windowing, taper, fade, crossfade, overlap, Hann, Hanning, Hamming, Blackman, Harris, Tukey, Gauss, Gaussian, bell, triangle, triangular, Bartlett, sine, cosine, rectangle, rectangular, grain, granular, FFT, spectrum -->
+
+`window(x, { type })`
+
+The level of a classic window at a position.
+
+```c
+// Two short pieces of noise per beat, each as long as the pause after it.
+const { window } = useLib('std_windows');
+const type = createParam({ choices: ['hann', 'sine', 'triangle', 'tukey', 'blackman', 'gaussian'] });
+const x = fract(beats * 2) * 2;
+out[0] = noise() * window(x, { type }) * 0.2;
+```
+
+- `x` is 0 at the start of the window, 0.5 in the middle, where the level is 1, and 1 at the end. Outside of that, the result is 0, so a position that goes on past the end stays silent. Both halves are the same.
+- `type` is a [symbol](language.md#symbols), which can [change](language.md#symbols-that-change), or a param with some of the types as its [choices](language.md#choices). If it is left out, it is `'hann'`.
+- These end at 0, so they do not click:
+  - `'hann'` is round and smooth. Windows that start half a length apart add up to 1, as those of `'triangle'` do.
+  - `'sine'` is a bit wider. Half a length apart, the squares add up to 1, so sounds that have nothing in common keep their power.
+  - `'triangle'` goes up and down on straight lines.
+  - `'tukey'` stays at 1 in the middle half, and fades like `'hann'` in the quarters before and after it. It leaves the most of the sound as it is.
+  - `'blackman'` and `'gaussian'` are narrower, and the level stays low for longer at both ends. The second one is a bell curve with a standard deviation of 0.15, moved down a little so that it gets to 0.
+  - `'blackmanHarris'` is the narrowest. It ends at 0.00006, which is not heard.
+- `'hamming'` ends at 0.08, and `'rectangle'` is 1 everywhere. Both are for analysis, and click as a fade.
+- For a window in a [table](language.md#computed-tables), compute it from the position of the item: `createTable(1024, fn(i) => window(i / 1024))`. That leaves out the last 0, as frames that overlap need it. For one that has both ends, divide by 1023.

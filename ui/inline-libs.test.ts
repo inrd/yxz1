@@ -412,6 +412,7 @@ describe('gives the same patch', () => {
     ['std_shapers', 'const soft = lib.softClip(in[0], { drive: 6 }); out[0] = soft + lib.hardClip(in[1], { drive: 12 }) + lib.saturate(in[0], { drive: 9, bias: 0.4 }) + lib.bitcrush(in[1], { bits: 5, hz: 9000 }) + lib.bitcrush(soft, { hz: 700 }) + lib.wavefold(soft, { drive: 12, bias: 0.2 }) + lib.wavefold(in[1], { drive: 12, type: \'triangle\' });'],
     ['std_tables', 'const notes = createTable(8); const drawn = createParamTable(8, 0, 1, 0.5); lib.follow(notes, drawn, { reset: in[1] > 0 }); lib.shuffle(notes, in[0], in[0] > 0, { amount: 0.5 }); out[0] = notes.read(beats * 1000);'],
     ['std_utils', 'const wide = lib.widenStereo(lib.balanceStereo([in[0], in[1]], 0.3), 1.5); const sum = lib.addStereo(lib.panMono(in[0], in[1]), lib.gainStereo(lib.toStereo(in[1]), 0.5)); const mix = lib.mixStereo(wide, lib.fromMidSide(lib.toMidSide(sum)), 0.4); const bands = lib.splitStereo(wide, [300, 2000]); out[0] = mix[0] + lib.toMono(wide) + bands[1][0]; out[1] = mix[1] + lib.sumStereo(bands)[1];'],
+    ['std_windows', "out[0] = lib.window(in[0]) + lib.window(in[1], { type: in[0] > 0 ? 'tukey' : 'gaussian' });"],
   ])('with calls of %s', (name, calls) => {
     inlineSame(`const lib = useLib('Own'); ${calls}`, { Own: standardLibs.get(name)! })
   })

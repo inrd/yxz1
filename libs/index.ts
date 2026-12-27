@@ -16,6 +16,7 @@ import seq from './std_seq.yxz1?raw'
 import shapers from './std_shapers.yxz1?raw'
 import tables from './std_tables.yxz1?raw'
 import utils from './std_utils.yxz1?raw'
+import windows from './std_windows.yxz1?raw'
 
 /**
  * The standard libs, by name. Every patch can use them, and always gets their current version, so
@@ -39,4 +40,5 @@ export const standardLibs: Libs = new Map([
   ['std_shapers', shapers],
   ['std_tables', tables],
   ['std_utils', utils],
+  ['std_windows', windows],
 ])

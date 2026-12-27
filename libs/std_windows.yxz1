@@ -1,0 +1,31 @@
+// Looking a type up here makes a misspelled one an error.
+const TYPES = {
+  hann: 0, sine: 1, triangle: 2, tukey: 3, blackman: 4, blackmanHarris: 5, gaussian: 6, hamming: 7, rectangle: 8,
+};
+
+// How far the Gaussian has fallen at the ends, before it is moved down to 0 there.
+const GAUSSIAN_END = exp(-50 / 9);
+
+// The level of a window at x, which goes from 0 at its start to 1 at its end. Outside of that, it is 0.
+export fn window(x, { type = 'hann' }) {
+  const kind = TYPES[type];
+  // Both halves are computed from the nearest end, so that they are exactly the same.
+  const edge = min(x, 1 - x);
+  if (edge < 0) return 0;
+  if (kind == TYPES.rectangle) return 1;
+  if (kind == TYPES.triangle) return 2 * edge;
+  if (kind == TYPES.gaussian) {
+    const d = 1 - 2 * edge;
+    return (exp(-50 / 9 * d * d) - GAUSSIAN_END) / (1 - GAUSSIAN_END);
+  }
+  // The others are all made of the same sine, whose square is the Hann window. The Tukey window goes through that in
+  // the first and the last quarter.
+  const y = sin(pi * (kind == TYPES.tukey ? min(2 * edge, 0.5) : edge));
+  if (kind == TYPES.sine) return y;
+  const hann = y * y;
+  // These are sums of cosines, written as powers of the Hann window, which needs no further cosine.
+  if (kind == TYPES.hamming) return 0.08 + 0.92 * hann;
+  if (kind == TYPES.blackman) return hann * (0.36 + 0.64 * hann);
+  if (kind == TYPES.blackmanHarris) return 0.00006 + hann * (0.05658 + hann * (0.5696 + hann * 0.37376));
+  return hann;
+}

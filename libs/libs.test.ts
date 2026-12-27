@@ -6516,3 +6516,78 @@ describe('utils', () => {
     expect(describeDiagnostics(source, diagnostics)).toEqual([expect.stringContaining('[toMono(in[0])] This call does not fit "toMono"')])
   })
 })
+
+describe('windows', () => {
+  const cosines = (x: number, ...amounts: number[]) => amounts.reduce((sum, amount, i) => sum + (-1) ** i * amount * Math.cos(2 * Math.PI * i * x), 0)
+  const bell = (x: number) => Math.exp(-0.5 * ((x - 0.5) / 0.15) ** 2)
+
+  /** The usual formulas, from 0 to 1. */
+  const formulas = {
+    hann: (x: number) => cosines(x, 0.5, 0.5),
+    sine: (x: number) => Math.sin(Math.PI * x),
+    triangle: (x: number) => 1 - Math.abs(2 * x - 1),
+    tukey: (x: number) => (Math.abs(x - 0.5) < 0.25 ? 1 : cosines(2 * x, 0.5, 0.5)),
+    blackman: (x: number) => cosines(x, 0.42, 0.5, 0.08),
+    blackmanHarris: (x: number) => cosines(x, 0.35875, 0.48829, 0.14128, 0.01168),
+    gaussian: (x: number) => (bell(x) - bell(0)) / (1 - bell(0)),
+    hamming: (x: number) => cosines(x, 0.54, 0.46),
+    rectangle: () => 1,
+  }
+  const types = Object.keys(formulas) as (keyof typeof formulas)[]
+  // Exact as 32-bit floats, and so are their distances to 1.
+  const places = Float32Array.from({ length: 257 }, (_, i) => i / 256)
+
+  const play = (options: string, input: Float32Array<ArrayBuffer>) => run(`const { window } = useLib('std_windows'); out[0] = window(in[0]${options});`, input)
+
+  test.each(types)('%s follows its formula, and is 1 in the middle', (type) => {
+    const values = play(`, { type: '${type}' }`, places)
+    values.forEach((value, i) => expect(value).toBeCloseTo(formulas[type](places[i]!), 12))
+    expect(values[128]).toBeCloseTo(1, 14)
+  })
+
+  test.each(types)('%s is the same in both directions, never below 0, and 0 outside', (type) => {
+    const values = play(`, { type: '${type}' }`, places)
+    expect([...values].reverse()).toEqual([...values])
+    expect(Math.min(...values)).toBeGreaterThanOrEqual(0)
+    expect(play(`, { type: '${type}' }`, new Float32Array([-1e-6, 1 + 1e-6, -0.5, 1.5, -100, 100, -Infinity, Infinity])).every((value) => value === 0)).toBe(true)
+  })
+
+  test('all but three types end at exactly 0', () => {
+    const ends = types.map((type) => [type, play(`, { type: '${type}' }`, new Float32Array([0, 1]))[1]])
+    expect(Object.fromEntries(ends)).toEqual({
+      hann: 0, sine: 0, triangle: 0, tukey: 0, blackman: 0, blackmanHarris: 0.00006, gaussian: 0, hamming: 0.08, rectangle: 1,
+    })
+  })
+
+  test('it is a Hann window without a type', () => {
+    expect(play('', places)).toEqual(play(", { type: 'hann' }", places))
+  })
+
+  test('at half overlap, hann and triangle add up to 1, and so do the squares of sine', () => {
+    const half = places.subarray(0, 129)
+    const add = (type: string, power: number) => {
+      const values = play(`, { type: '${type}' }`, places)
+      return [...half].map((_, i) => values[i]! ** power + values[i + 128]! ** power)
+    }
+    for (const sum of [...add('hann', 1), ...add('triangle', 1), ...add('sine', 2)]) expect(sum).toBeCloseTo(1, 12)
+  })
+
+  test('the type can change while it plays', () => {
+    const names = types.map((type) => `'${type}'`).join(', ')
+    const input = new Float32Array(types.length).fill(0.125)
+    const source = `const { window } = useLib('std_windows'); const n = createZbuf(); n.write(n.read() + 1); out[0] = window(in[0], { type: [${names}][n.read()] });`
+    expect([...run(source, input)]).toEqual(types.map((type) => play(`, { type: '${type}' }`, input)[0]!))
+  })
+
+  test('it can fill a table while compiling', () => {
+    const source = "const { window } = useLib('std_windows'); const shape = createTable(257, fn(i) => window(i / 256, { type: 'blackman' })); out[0] = shape.read(in[0] * 256);"
+    run(source, places).forEach((value, i) => expect(value).toBeCloseTo(formulas.blackman(places[i]!), 12))
+  })
+
+  test('a misspelled type is an error', () => {
+    const source = "const { window } = useLib('std_windows'); out[0] = window(in[0], { type: 'han' });"
+    const { patch, diagnostics } = compile(source, standardLibs)
+    expect(patch).toBeNull()
+    expect(describeDiagnostics(source, diagnostics)).toHaveLength(1)
+  })
+})
