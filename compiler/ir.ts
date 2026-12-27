@@ -20,9 +20,15 @@ export interface IrPatch {
    * Consists of constants, the sample rate, fixed values before it and operations on them.
    */
   fixedValues: IrExpression[]
+  /**
+   * Runs once at the start of each call of `process`, in order, before the first sample. Only sets locals,
+   * which then keep their values for all samples of the call, and computes with nothing that can change
+   * during it: no inputs, beats, states or delays, and no tables that a statement writes.
+   */
+  blockBody: IrStatement[]
   /** Runs once per sample, in order. Sets every output channel at least once. */
   body: IrStatement[]
-  /** The type of each local. A local is set before it is read, in every sample, whichever branches run. */
+  /** The type of each local. A local is set before it is read, in every sample or in the `blockBody`, whichever branches run. */
   locals: IrType[]
   /** The values that are kept between samples. */
   states: IrState[]

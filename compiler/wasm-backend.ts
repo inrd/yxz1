@@ -353,15 +353,16 @@ function generateSetParam({ params, tables }: IrPatch, globals: Globals): number
 }
 
 /**
- * A loop over the samples. `in` and `out` advance with it and point to the
+ * The statements for the whole block, and then a loop over the samples. `in` and `out` advance with it and point to the
  * current sample of channel 0, while `n` counts down.
  */
-function generateProcess({ body }: IrPatch, globals: Layout): number[] {
+function generateProcess({ blockBody, body }: IrPatch, globals: Layout): number[] {
   const positionGlobal = encodeUnsigned(globals.position)
   const code: number[] = []
   code.push(opcode.localGet, local.n, opcode.i32Const, ...encodeSigned(sampleBytes), opcode.i32Mul)
   code.push(opcode.localSet, local.channelBytes)
   code.push(opcode.globalGet, ...positionGlobal, opcode.localSet, local.position)
+  for (const statement of blockBody) generateStatement(statement, globals, code)
   code.push(opcode.block, emptyBlock, opcode.loop, emptyBlock)
   code.push(opcode.localGet, local.n, opcode.i32Const, ...encodeSigned(0), opcode.i32LeS)
   code.push(opcode.brIf, 1)

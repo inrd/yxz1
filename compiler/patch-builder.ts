@@ -234,7 +234,7 @@ export class PatchBuilder {
 
   build(channels: IrPatch['channels'], params: IrPatch['params']): IrPatch {
     const { fixedValues, main, locals, states, delays, tables } = this
-    return { channels, params, fixedValues, body: finishBlock(main), locals, states, delays, tables }
+    return { channels, params, fixedValues, blockBody: [], body: finishBlock(main), locals, states, delays, tables }
   }
 }
 

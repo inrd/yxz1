@@ -4,6 +4,7 @@ import type { FindLib, ParsedLib, ParsedSource } from './checker/libs'
 import type { FindMachine, MachineInstance } from './checker/machines'
 import { hasErrors, type Diagnostic } from './diagnostics'
 import { tokenize } from './lexer'
+import { moveToBlockBody } from './once-per-block'
 import { parse } from './parser'
 import { generateWasm } from './wasm-backend'
 
@@ -75,7 +76,7 @@ export function compile(source: string, libs: Libs = new Map(), { hasEqualSeeds,
   const findMachine = createMachineFinder(machines, standardMachines)
   const { ir, params, instances, delayNames, tableNames } = check(program, diagnostics, { findLib: createLibFinder(libs, standardLibs), findMachine, hasEqualSeeds })
   if (hasErrors(diagnostics)) return { patch: null, diagnostics }
-  return { patch: { bytes: generateWasm(ir), channels: ir.channels, params, instances, delayNames, tableNames }, diagnostics }
+  return { patch: { bytes: generateWasm(moveToBlockBody(ir)), channels: ir.channels, params, instances, delayNames, tableNames }, diagnostics }
 }
 
 export interface DiagnoseOptions extends LibOptions {

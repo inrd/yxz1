@@ -230,6 +230,7 @@ test('no time that the IR can contain leads outside of the buffer', () => {
     channels: { inputs: 0, outputs: times.length },
     params: [],
     fixedValues: [],
+    blockBody: [],
     locals: [],
     states: [],
     // The ones around it are full of other values.

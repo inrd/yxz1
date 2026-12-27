@@ -1811,3 +1811,23 @@ Not constant are inputs, variables declared with `let`, [params](#params), what 
 The maximum of a [delay](#delays) and the number of items of a [table](#tables) do not have to be constant, only fixed once the patch starts. So they can also depend on [`samplerate`](reference.md#samplerate) and the [conversions](reference.md#time) with samples other than [`beatsToSamples`](#lengths-in-beats), directly or through a `const` that is computed from nothing else, such as `const time = msToSamples(300);`. Everything else that is not constant is not fixed either.
 
 The compiler does not know the sample rate, so it cannot tell whether such a delay or table is too long. That shows when the patch [starts](app.md#errors-and-warnings).
+
+## What takes time
+
+<!-- search: CPU, performance, speed, slow, fast, expensive, cheap, optimize, load, block -->
+
+A patch has to compute each sample before the next one is due. Most patches need only a small part of that time, so it is best to write down what is easy to read first. If a patch gets too slow, it helps to know what takes the time:
+
+- Adding, multiplying and comparing are cheap. [`sin`](reference.md#sin), [`exp`](reference.md#exp), [`log`](reference.md#log) and [`tanh`](reference.md#tanh) take many times as long, and [`pow`](reference.md#pow) about as long as three or four of these, or as one if its first value is constant.
+- A [loop](#loops) and an [`oversample`](#oversampling) multiply the time of what they repeat.
+- An [`if`](#running-only-one-side) skips the side that does not run, while `?` and `:` always compute both.
+- What only depends on [params](#params) and [`tempo`](reference.md#tempo) is computed once for a whole block of samples, not in every sample. So it takes almost no time, wherever it stands in the patch.
+
+Here, `pow` is computed once per block, and `tanh` in every sample:
+
+```c
+const drive = createParam(0, 1, 0.5);
+out[0] = tanh(in[0] * pow(30, drive)) * 0.3;
+```
+
+With `smooth(drive, msToSamples(20))` instead of `drive`, the value would change from sample to sample, and `pow` would be computed in each. It is faster to smooth the result, as in `smooth(pow(30, drive), msToSamples(20))`.
