@@ -85,6 +85,11 @@ export interface IrTable {
    * can have any values, NaN included. Such a table does not count towards the limits in `runtime/abi.ts`.
    */
   isConstant: boolean
+  /**
+   * Null for an ordinary table. Otherwise, it holds this many delays of the same length, whose values take turns.
+   * The length is then that of each, can be a fraction, which is rounded up, and counts as that of delays.
+   */
+  delays: number | null
 }
 
 /** What turns the items of a table into params. The first one has the id `firstId`, and each of the others the next one. */

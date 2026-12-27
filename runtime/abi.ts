@@ -186,6 +186,7 @@ export const startStatus = {
 /**
  * How long the delays of a patch can be together, in samples. Takes 80 MB, or up to twice that
  * if the lengths of the buffers are rounded up to powers of two. At 48000 Hz it is about 3.5 minutes.
+ * One in the function of a `spectral` counts once for each bin.
  */
 export const maxDelaySamples = 10_000_000
 

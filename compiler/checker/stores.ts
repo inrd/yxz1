@@ -82,17 +82,22 @@ export function createStoreChecker(
     const maximum = inherit(checked, fixed)
     // One that depends on the sample rate can only be checked when the patch starts.
     const constant = evaluateConstant(maximum) ?? 1
-    if (!(constant >= 1 && constant <= maxDelaySamples)) {
-      reportCreationValue(name, `The maximum of a delay has to be from 1 to ${maxDelaySamples} samples, not ${constant}${hint}`, span)
+    const { builder } = current
+    const count = builder.bins?.count ?? 1
+    const longest = Math.floor(maxDelaySamples / count)
+    if (!(constant >= 1 && constant <= longest)) {
+      const range = builder.bins ? `${longest} frames here, where each of the ${count} bins has one of its own` : `${longest} samples`
+      reportCreationValue(name, `The maximum of a delay has to be from 1 to ${range}, not ${constant}${hint}`, span)
       return null
     }
-    current.builder.delaySamples += Math.ceil(constant)
-    if (current.builder.delaySamples > maxDelaySamples) {
-      reportCreationValue(name, `The delays of a patch can be up to ${maxDelaySamples} samples long together, and with this one they are longer${hint}`, span)
+    builder.delaySamples += Math.ceil(constant) * count
+    if (builder.delaySamples > maxDelaySamples) {
+      const reason = builder.bins ? `. This one counts ${count} times, once for each bin` : ''
+      reportCreationValue(name, `The delays of a patch can be up to ${maxDelaySamples} samples long together, and with this one they are longer${reason}${hint}`, span)
       return null
     }
-    const delay = current.builder.addDelay(describePlace(current, name), maximum)
-    return { kind: 'delay', ...createStore(name), delay, maximum }
+    const line = builder.createDelay(describePlace(current, name), maximum)
+    return { kind: 'delay', ...createStore(name), line, maximum }
   }
 
   /** Null if there was an error. */
@@ -233,7 +238,7 @@ export function createStoreChecker(
         stateUpdates.push(store.state.write(written))
         break
       case 'delay':
-        stateUpdates.push({ kind: 'writeDelay', delay: store.delay, value: written })
+        stateUpdates.push(...store.line.write(written))
         break
       case 'timer':
         stateUpdates.push(store.time.write(translateTimerUpdate(store, written)), store.previous.write(written))
@@ -281,8 +286,8 @@ function translateTimerUpdate({ time, previous }: Timer, condition: IrExpression
  * the result is the value itself, whatever the next one is. NaN as the time has a NaN as its
  * fraction, and so gives NaN.
  */
-function translateDelayRead({ delay, maximum }: Delay, time: IrExpression, share: Share): IrExpression {
-  const readAt = (time: IrExpression): IrExpression => ({ kind: 'readDelay', type: 'sample', delay, time })
+function translateDelayRead({ line, maximum }: Delay, time: IrExpression, share: Share): IrExpression {
+  const readAt = (time: IrExpression) => line.readAt(time, share)
   const limited = share(combine('min', combine('max', time, createConstant(1)), maximum))
   const whole = share(createUnary('floor', limited))
   const fraction = share(combine('subtract', limited, whole))

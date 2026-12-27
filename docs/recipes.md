@@ -766,6 +766,40 @@ out[0] = spectral(in[0], freeze, { size: 4096 });
 - It works best with chords and other steady sounds. Voices and noise can get a metallic ring, and the start of a drum becomes a drone.
 - A `size` of 4096 tells low notes apart. The result comes that many samples later, so press the button a little after the moment that you want.
 
+### Spectral delay
+
+<!-- search: spectral, FFT, echo, feedback, smear, blur, dispersion, chirp, frequency dependent -->
+
+An echo with another time for the lows than for the highs, so that each sound comes back as a sweep:
+
+```c
+const lowMs = createParam(10, 1000, 80);
+const highMs = createParam(10, 1000, 500);
+const feedback = createParam(0, 0.8, 0.5);
+const mix = createParam(0, 1, 0.6);
+
+fn echo(bin) {
+  // From 0 at 100 Hz to 1 at 10 kHz, with equal steps for each octave.
+  const position = clamp(log(max(bin.frequency, 1) / 100) / log(100), 0, 1);
+  const time = floor(msToSamples(lerp(lowMs, highMs, position)));
+
+  const re = createDelay(secToSamples(1));
+  const im = createDelay(secToSamples(1));
+  const late = { re: re.read(time), im: im.read(time) };
+  re.write(bin.re + late.re * feedback);
+  im.write(bin.im + late.im * feedback);
+  return late;
+}
+
+out[0] = in[0] + spectral(in[0], echo) * mix;
+```
+
+- [`spectral`](language.md#spectrum) calls `echo` for each narrow range of frequencies, a bin, and each bin has [delays of its own](language.md#memory-of-a-bin). It takes two, because a bin consists of two numbers, `re` and `im`.
+- `position` can be anything that differs between bins. With `fract(bin.index / 4)`, four bins next to each other get different times, which tears the sound apart into a cloud.
+- The times count frames, which [`msToSamples`](reference.md#mstosamples) takes into account in the function. [`floor`](reference.md#floor) makes them whole, since a blend of two frames can cancel the sound.
+- With `lowMs` and `highMs` alike, it is a usual echo. If the highs come first, the sweep goes down.
+- Each echo comes 1024 samples later than its time says, which is 21 ms at 48 kHz, because the frame has to be complete first.
+
 ### Spectral shift
 
 <!-- search: spectral, FFT, frequency shifter, shift, inharmonic, metallic, bell, detune, ring modulation -->

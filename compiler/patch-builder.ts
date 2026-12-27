@@ -1,6 +1,6 @@
 import { evaluateConstant, isFixed } from './constants'
 import { findConstantTraits, findTraits, Trait } from './held-values'
-import { createConstant, type IrDelay, type IrExpression, type IrPatch, type IrState, type IrStatement, type IrTable, type IrTableParams, type IrType } from './ir'
+import { choose, combine, createConstant, createUnary, type IrDelay, type IrExpression, type IrPatch, type IrState, type IrStatement, type IrTable, type IrTableParams, type IrType, type Share } from './ir'
 
 /** What gives a value without computing anything. */
 export type SimpleExpression = Extract<IrExpression, { kind: 'constant' | 'sampleRate' | 'fixed' | 'param' | 'local' }>
@@ -56,16 +56,22 @@ export interface State {
   write: (value: IrExpression) => IrStatement
 }
 
-/** The loop over the bins of a `spectral` while the body of its function is added. Each bin has states of its own. */
+/** What a delay keeps of the values that it was given. */
+export interface DelayLine {
+  /** The value from a time ago, which is a whole number of at least 1. */
+  readAt: (time: IrExpression, share: Share) => IrExpression
+  /** Gives the statements that add a value, which take effect at once. */
+  write: (value: IrExpression) => IrStatement[]
+}
+
+/** The loop over the bins of a `spectral` while the body of its function is added. Each bin has states and delays of its own. */
 export interface Bins {
   /** How the tables with the states are named. */
   readonly name: string
   readonly count: number
   readonly index: IrExpression
-  /** The tables that hold a state for each bin. */
-  readonly states: Set<number>
-  /** Whether something in the body needs a seed, of which there is only one for all bins. */
-  usesNoise: boolean
+  /** The tables that hold a state or a delay for each bin. */
+  readonly tables: Set<number>
 }
 
 /** Collects what the statements of a patch translate to. */
@@ -88,7 +94,7 @@ export class PatchBuilder {
   readonly delays: IrDelay[] = []
   /** In the order of the delays. */
   readonly delayNames: string[] = []
-  /** How long the delays are together at least, each rounded up to whole samples. */
+  /** How long the delays are together at least, each rounded up to whole samples. One in a `spectral` counts for each bin. */
   delaySamples = 0
   readonly tables: IrTable[] = []
   /** In the order of the tables. */
@@ -172,18 +178,56 @@ export class PatchBuilder {
     return state
   }
 
-  /** Creates a state that belongs to where the code is at the moment. For the bins of a `spectral`, that is one for each. */
-  createState(initial: number): State {
+  /**
+   * Creates a state that belongs to where the code is at the moment. For the bins of a `spectral`, that is one
+   * for each, which can start with a value of its own.
+   */
+  createState(initial: number, getInitialOfBin = (_bin: number) => initial): State {
     const { bins } = this
     if (!bins) {
       const state = this.addState(initial)
       return { read: { kind: 'state', type: 'sample', state }, write: (value) => ({ kind: 'setState', state, value }) }
     }
-    const { name, count, index, states } = bins
+    const { name, count, index, tables } = bins
     this.tableItems += count
-    const table = this.addTable(name, createConstant(count), initial === 0 ? null : Array.from({ length: count }, () => initial))
-    states.add(table)
+    const table = this.addTable(name, createConstant(count), initial === 0 ? null : Array.from({ length: count }, (_, bin) => getInitialOfBin(bin)))
+    tables.add(table)
     return { read: { kind: 'readTable', type: 'sample', table, index }, write: (value) => ({ kind: 'writeTable', table, index, value }) }
+  }
+
+  /**
+   * Creates a delay that belongs to where the code is at the moment. For the bins of a `spectral`, that is one for
+   * each, all in one table, in which the values of all bins for the same frame stand next to each other. Each has its
+   * own position, because one in a branch stands still for the bins for which that does not run.
+   */
+  createDelay(name: string, maximum: IrExpression): DelayLine {
+    const { bins } = this
+    if (!bins) {
+      const delay = this.addDelay(name, maximum)
+      return { readAt: (time) => ({ kind: 'readDelay', type: 'sample', delay, time }), write: (value) => [{ kind: 'writeDelay', delay, value }] }
+    }
+    const { count, index } = bins
+    const table = this.addTable(name, maximum, null, null, count)
+    bins.tables.add(table)
+    // Rounded up. It is not fixed while the function around it is checked by itself.
+    const roundedUp = combine('subtract', createConstant(0), createUnary('floor', combine('subtract', createConstant(0), maximum)))
+    const length = this.createFixed(roundedUp) ?? roundedUp
+    const position = this.createState(0)
+    const getItem = (position: IrExpression) => combine('add', combine('multiply', position, createConstant(count)), index)
+    return {
+      readAt: (time, share) => {
+        const start = share(combine('subtract', position.read, time))
+        const wrapped = choose(combine('lessThan', start, createConstant(0)), combine('add', start, length), start)
+        return { kind: 'readTable', type: 'sample', table, index: getItem(wrapped) }
+      },
+      write: (value) => {
+        const next = combine('add', position.read, createConstant(1))
+        return [
+          { kind: 'writeTable', table, index: getItem(position.read), value },
+          position.write(choose(combine('lessThan', next, length), next, createConstant(0))),
+        ]
+      },
+    }
   }
 
   /** Returns its index. */
@@ -193,9 +237,9 @@ export class PatchBuilder {
   }
 
   /** Returns its index. */
-  addTable(name: string, length: IrExpression, content: IrTable['content'], params: IrTableParams | null = null): number {
+  addTable(name: string, length: IrExpression, content: IrTable['content'], params: IrTableParams | null = null, delays: IrTable['delays'] = null): number {
     this.tableNames.push(name)
-    return this.tables.push({ type: 'sample', length, content, params, isConstant: false }) - 1
+    return this.tables.push({ type: 'sample', length, content, params, isConstant: false, delays }) - 1
   }
 
   /** Returns the index of a table that always has these items, the same one for equal items. */
@@ -205,7 +249,7 @@ export class PatchBuilder {
     const known = this.constantTables.get(key)
     if (known !== undefined) return known
     this.tableNames.push(name)
-    const table = this.tables.push({ type: 'sample', length: createConstant(items.length), content: items, params: null, isConstant: true }) - 1
+    const table = this.tables.push({ type: 'sample', length: createConstant(items.length), content: items, params: null, isConstant: true, delays: null }) - 1
     this.constantTables.set(key, table)
     this.constantTraits.set(table, items.reduce((traits, item) => traits & findConstantTraits(item), Trait.all as Trait))
     return table

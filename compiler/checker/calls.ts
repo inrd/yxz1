@@ -4,6 +4,7 @@ import type { Span } from '../diagnostics'
 import type { IrExpression } from '../ir'
 import { curveExample, curveName, describeCount, findCountProblem, findCurveProblem } from '../language-functions'
 import { creators, languageNames, paramCreators } from '../language-names'
+import type { State } from '../patch-builder'
 import type { AnyCall, Call, Expression, MethodCall } from '../syntax'
 import type { CodeChecker, Place } from './context'
 import type { CrossfadeChecker } from './crossfades'
@@ -31,7 +32,7 @@ import type { OwnerChecker } from './owners'
 import type { MakeListChecker } from './make-list'
 import type { MatrixChecker } from './matrices'
 import type { Reporter } from './reporter'
-import type { SeedTracker } from './seeds'
+import { getBinSeed, type SeedTracker } from './seeds'
 import type { SignalTracker } from './signals'
 import type { SpectralChecker } from './spectral'
 import type { StoreChecker } from './stores'
@@ -318,17 +319,17 @@ export function createCallChecker(
     return false
   }
 
+  function addWrites({ read, write }: State): ReturnType<Memory['createState']> {
+    const { builder } = current
+    return { read, write: (value) => void builder.block.body.push(write(value)) }
+  }
+
   /** What a call of a function with memory keeps, in the block where it stands, so that it stands still while that does not run. */
   const memory: Memory = {
-    createState(initial) {
-      const { builder } = current
-      const { read, write } = builder.createState(initial)
-      return { read, write: (value) => void builder.block.body.push(write(value)) }
-    },
-    getSeed() {
-      const { bins } = current.builder
-      if (bins) bins.usesNoise = true
-      return getSeed()
+    createState: (initial) => addWrites(current.builder.createState(initial)),
+    createSeed() {
+      const seed = getSeed()
+      return addWrites(current.builder.createState(seed, (bin) => getBinSeed(seed, bin)))
     },
   }
 

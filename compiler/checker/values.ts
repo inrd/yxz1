@@ -1,6 +1,6 @@
 import type { IrExpression } from '../ir'
 import { languageFunctions, type LanguageFunction } from '../language-functions'
-import type { Block, PatchBuilder, State } from '../patch-builder'
+import type { Block, DelayLine, PatchBuilder, State } from '../patch-builder'
 import type { Span } from '../diagnostics'
 import type { Branch, Oversampling, Pass } from './context'
 import type { ParsedMachine } from './machines'
@@ -39,8 +39,7 @@ export interface Zbuf extends StoreBase {
 /** Keeps more than one value, so it can be read at different times. */
 export interface Delay extends StoreBase {
   kind: 'delay'
-  /** Its index in the IR. */
-  delay: number
+  line: DelayLine
   /** The longest time, in samples, which is also its `length`. */
   maximum: IrExpression
 }

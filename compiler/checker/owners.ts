@@ -1,6 +1,6 @@
 import { evaluateConstant } from '../constants'
 import { createConstant } from '../ir'
-import type { State } from '../patch-builder'
+import type { DelayLine, State } from '../patch-builder'
 import type { Expression } from '../syntax'
 import type { CodeChecker } from './context'
 import { describeItemCount } from './messages'
@@ -11,6 +11,7 @@ import { isMemory, isStoreList, type PassedValue, type Delay, type Store, type S
 
 /** For what stands for a zbuf that is not known yet. */
 const unknownState: State = { read: createConstant(0), write: (value) => ({ kind: 'setState', state: NaN, value }) }
+const unknownLine: DelayLine = { readAt: () => createConstant(0), write: () => [] }
 
 export type OwnerChecker = ReturnType<typeof createOwnerChecker>
 
@@ -66,7 +67,7 @@ export function createOwnerChecker(
     } else {
       const maximum = createUnknown()
       findUnknown(maximum)!.use = 'number'
-      item = { kind: 'delay', ...base, delay: NaN, maximum }
+      item = { kind: 'delay', ...base, line: unknownLine, maximum }
     }
     standIns.push(item)
     return item

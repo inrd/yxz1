@@ -192,7 +192,7 @@ export function createSpectralChecker(
     code.repeat(size / 2 + 1, (index) => {
       const frequency = shareValue(combine('multiply', index, binWidth))
       const ownBins = spectra.map((spectrum) => createBin(index, frequency, spectrum, size / 2 + 1))
-      const values = applyChange(change, ownBins, expression, hop, span, { name, count: size / 2 + 1, index, states: new Set(), usesNoise: false })
+      const values = applyChange(change, ownBins, expression, hop, span, { name, count: size / 2 + 1, index, tables: new Set() })
       isValid = values !== null
       if (!values) return
       write(changed.re, index, flush(values.re))
@@ -256,9 +256,9 @@ export function createSpectralChecker(
       return null
     }
     if (!value) return null
-    if (bins.usesNoise || [...block.body, ...block.stateUpdates].some((statement) => sharesMemory(statement, bins))) {
+    if ([...block.body, ...block.stateUpdates].some((statement) => sharesMemory(statement, bins))) {
       reportMismatch(
-        'The function of "spectral" cannot write to a delay or a table, or use "noise", "oversample" or another "spectral", because all bins would share what these keep. If it needs a value from one, compute that above, in a const variable',
+        'The function of "spectral" cannot write to a table, or use "oversample" or another "spectral", because all bins would share what these keep. If it needs a value from one, compute that above, in a const variable',
         expression.span,
       )
       return null
@@ -306,7 +306,7 @@ function sharesMemory(statement: IrStatement, bins: Bins): boolean {
     case 'repeat':
       return statement.body.some(shares)
     case 'writeTable':
-      return !bins.states.has(statement.table)
+      return !bins.tables.has(statement.table)
     default:
       return true
   }

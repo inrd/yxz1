@@ -1,5 +1,5 @@
 import { defaultTempo, maxDelaySamples, maxTableItems, startStatus } from '../runtime/abi'
-import { flushThreshold, type IrExpression, type IrPatch, type IrStatement, type IrType } from './ir'
+import { flushThreshold, type IrExpression, type IrPatch, type IrStatement, type IrTable, type IrType } from './ir'
 import {
   emptyBlock,
   encodeBody,
@@ -211,18 +211,23 @@ function generateInit(patch: IrPatch, globals: Layout): number[] {
  * is 0 already. Every sample reads a delay before it writes, so that needs no room beyond the longest time.
  */
 function generateAllocation({ delays, tables }: IrPatch, globals: Layout, code: number[]): void {
-  const { add, lessOrEqual, greaterThan, greaterOrEqual, toInteger, encodeConstant } = types.sample
+  const { add, multiply, lessOrEqual, greaterThan, greaterOrEqual, toInteger, encodeConstant } = types.sample
   const { maximum, total, length, end } = initLocal
   const returnIf = (status: number) =>
     code.push(opcode.if, emptyBlock, opcode.i32Const, ...encodeSigned(status), opcode.return, opcode.end)
-  /** Leaves the size, rounded up, in the local `maximum`. `number` counts the delays and tables from 1. */
-  const checkSize = (size: IrExpression, number: number, limit: number, isOverLimit: number) => {
+  /**
+   * Leaves the size, rounded up, in the local `maximum`. `number` counts the delays and tables from 1. With a
+   * `count`, there are as many of this size, and it leaves that of all of them.
+   */
+  const checkSize = (size: IrExpression, number: number, limit: number, isOverLimit: number, count = 1) => {
     generateExpression(size, globals, code)
     // Neither comparison holds for NaN.
     code.push(opcode.localTee, maximum, ...encodeConstant(1), greaterOrEqual)
-    code.push(opcode.localGet, maximum, ...encodeConstant(limit), lessOrEqual, opcode.i32And, opcode.i32Eqz)
+    code.push(opcode.localGet, maximum, ...encodeConstant(Math.floor(limit / count)), lessOrEqual, opcode.i32And, opcode.i32Eqz)
     returnIf(number)
-    code.push(opcode.localGet, maximum, opcode.f64Ceil, opcode.localTee, maximum)
+    code.push(opcode.localGet, maximum, opcode.f64Ceil)
+    if (count > 1) code.push(...encodeConstant(count), multiply)
+    code.push(opcode.localTee, maximum)
     code.push(opcode.localGet, total, add, opcode.localTee, total, ...encodeConstant(limit), greaterThan)
     returnIf(isOverLimit)
   }
@@ -244,9 +249,10 @@ function generateAllocation({ delays, tables }: IrPatch, globals: Layout, code: 
     code.push(opcode.localGet, length, opcode.i32Const, 1, opcode.i32Sub, opcode.globalSet, ...mask)
     reserve()
   }
-  if (tables.length > 0 && delays.length > 0) code.push(...encodeConstant(0), opcode.localSet, total)
-  for (const [index, table] of tables.entries()) {
-    if (!table.isConstant) checkSize(table.length, delays.length + index + 1, maxTableItems, startStatus.tablesTooLong)
+  const allocateTable = (index: number, table: IrTable) => {
+    const number = delays.length + index + 1
+    if (table.delays !== null) checkSize(table.length, number, maxDelaySamples, startStatus.delaysTooLong, table.delays)
+    else if (!table.isConstant) checkSize(table.length, number, maxTableItems, startStatus.tablesTooLong)
     const { start, last } = getTable(index, globals)
     code.push(opcode.localGet, end, opcode.globalSet, ...start)
     if (table.isConstant) code.push(opcode.i32Const, ...encodeSigned(table.content!.length), opcode.localTee, length)
@@ -254,6 +260,10 @@ function generateAllocation({ delays, tables }: IrPatch, globals: Layout, code: 
     code.push(opcode.i32Const, 1, opcode.i32Sub, opcode.globalSet, ...last)
     reserve()
   }
+  // First what counts as delays.
+  for (const [index, table] of tables.entries()) if (table.delays !== null) allocateTable(index, table)
+  if (tables.length > 0 && (delays.length > 0 || tables.some((table) => table.delays !== null))) code.push(...encodeConstant(0), opcode.localSet, total)
+  for (const [index, table] of tables.entries()) if (table.delays === null) allocateTable(index, table)
   code.push(opcode.localGet, end, opcode.i32Const, ...encodeSigned(pageBytes - 1), opcode.i32Add, ...pageShift, opcode.i32ShrU)
   code.push(...longOpcode.memorySize, opcode.i32Sub, ...longOpcode.memoryGrow)
   code.push(opcode.i32Const, ...encodeSigned(-1), opcode.i32Eq)

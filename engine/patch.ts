@@ -12,6 +12,8 @@ export interface PatchModule {
   /** In the order of the patch, for messages about one that cannot be created. */
   delayNames?: readonly string[]
   tableNames?: readonly string[]
+  /** For each table that holds the delays of the bins of a `spectral`, how many. Null for the others. */
+  tableDelays?: readonly (number | null)[]
 }
 
 /** A signal source the crossfader can run. Signals are arrays of channels. */
@@ -34,18 +36,25 @@ const noOutputs: readonly Float64Array[] = []
 
 const pageSize = 65536
 
-function checkStart(status: number, sampleRate: number, delayNames: readonly string[] = [], tableNames: readonly string[] = []): void {
+function checkStart(status: number, sampleRate: number, { delayNames = [], tableNames = [], tableDelays = [] }: PatchModule): void {
   switch (status) {
     case startStatus.ok:
       return
     case startStatus.delaysTooLong:
-      throw new Error(`At ${sampleRate} Hz, the delays are longer together than the ${maxDelaySamples} samples that a patch can have`)
+      throw new Error(`At ${sampleRate} Hz, the delays are longer together than the ${maxDelaySamples} samples that a patch can have${tableDelays.some((count) => count !== null) ? '. One in the function of a "spectral" counts once for each bin' : ''}`)
     case startStatus.tablesTooLong:
       throw new Error(`At ${sampleRate} Hz, the tables have more items together than the ${maxTableItems} that a patch can have`)
     case startStatus.outOfMemory:
       throw new Error('There is not enough memory for the delays and tables')
     default: {
-      const table = tableNames[status - 1 - delayNames.length]
+      const index = status - 1 - delayNames.length
+      const table = tableNames[index]
+      const count = tableDelays[index]
+      if (count) {
+        throw new Error(
+          `At ${sampleRate} Hz, the maximum of the delay "${table}" is not from 1 to ${Math.floor(maxDelaySamples / count)} frames, the most for a delay that each of ${count} bins has. In the function of a "spectral", times count frames, so convert them there`,
+        )
+      }
       if (table !== undefined) throw new Error(`At ${sampleRate} Hz, the number of items of the table "${table}" is not from 1 to ${maxTableItems}`)
       const name = delayNames[status - 1] ?? status
       throw new Error(`At ${sampleRate} Hz, the maximum of the delay "${name}" is not from 1 to ${maxDelaySamples} samples`)
@@ -64,15 +73,16 @@ export class WasmPatch implements Patch {
 
   /** Throws if the patch cannot start, with a message for the user. */
   constructor(
-    { module, channels, delayNames, tableNames }: PatchModule,
+    patch: PatchModule,
     sampleRate: number,
     private readonly blockSize: number,
     params: ParamValues = [],
     /** Read before each block. Without one, the patch counts the beats by itself. */
     private readonly transport: TransportState | null = null,
   ) {
+    const { module, channels } = patch
     this.exports = checkPatchExports(new WebAssembly.Instance(module).exports)
-    checkStart(this.exports.init(sampleRate), sampleRate, delayNames, tableNames)
+    checkStart(this.exports.init(sampleRate), sampleRate, patch)
     for (const [id, value] of params) this.exports.setParam(id, value)
 
     // Growing detaches existing views, so this comes after init.

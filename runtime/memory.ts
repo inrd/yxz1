@@ -8,8 +8,8 @@ import { translateExp } from './exponential'
 export interface Memory {
   /** A value that `init` and `reset` set to `initial`. */
   createState: (initial: number) => State
-  /** A number of its own for the call, from 1 to `noiseModulus - 1`, which stays the same when the patch changes elsewhere. */
-  getSeed: () => number
+  /** One that starts with a number of its own for the call, from 1 to `noiseModulus - 1`, which stays the same when the patch changes elsewhere. */
+  createSeed: () => State
 }
 
 export interface State {
@@ -30,8 +30,8 @@ export const noiseFactor = 48271
  * White noise from -1 to 1. Gives `(2 x - m) / m` for the next number x of the generator, so that
  * the values are spread evenly and symmetrically, and never reach -1 or 1.
  */
-export function translateNoise(share: Share, { createState, getSeed }: Memory): IrExpression {
-  const state = createState(getSeed())
+export function translateNoise(share: Share, { createSeed }: Memory): IrExpression {
+  const state = createSeed()
   const product = share(combine('multiply', state.read, createConstant(noiseFactor)))
   // The quotient is close enough to the exact one to round down to the same whole number, because
   // it is below 2^16, and never closer to a whole number than 1 / m.

@@ -1658,7 +1658,7 @@ out[0] = lerp(dry.read(SIZE), wet, mix);
 
 ### Memory of a bin
 
-<!-- search: zbuf, timer, smooth, crossfade, samplerate, msToSamples, time, frame, noise -->
+<!-- search: zbuf, timer, delay, smooth, crossfade, samplerate, msToSamples, time, frame, noise, random, phase, whisper -->
 
 A [zbuf](#zbufs) or a [timer](#timers) that is created in the function belongs to the bin, so each bin has its own. It moves on with each frame instead of each sample. Here, each bin gets quieter slowly, whatever the others do:
 
@@ -1675,7 +1675,31 @@ out[0] = spectral(in[0], fn(bin) {
 
 The same goes for [`smooth`](reference.md#smooth) and for the functions of [libs](#libs). As in an [`oversample`](#memory-and-times-inside), [times](#times) follow what they count, which are frames here. So convert them in the function, as in `smooth(gain, msToSamples(50))`. A length in samples from outside is far too long.
 
-[Delays](#delays) and [`noise`](reference.md#noise) cannot be used in the function. What it reads from outside is the value of the moment at which the frame is complete.
+Each bin also has its own [delays](#delays), so it can come back after a time of its own. Here, the highs come later than the lows:
+
+```c
+out[0] = spectral(in[0], fn(bin) {
+  const re = createDelay(secToSamples(1));
+  const im = createDelay(secToSamples(1));
+  re.write(bin.re);
+  im.write(bin.im);
+  const time = floor(secToSamples(bin.frequency / 24000));
+  return { re: re.read(time), im: im.read(time) };
+});
+```
+
+The [`floor`](reference.md#floor) makes the time a whole number of frames. Between two of them, `read` blends their values. That is fine for levels, but the phase turns from frame to frame, so a blend of `re` and `im` can be much quieter, or even silent. The time therefore moves in steps of a frame, which is 5.3 ms with the default size at 48 kHz.
+
+[`noise`](reference.md#noise) gives each bin other numbers, a new one with each frame. With a random phase for each, a voice whispers:
+
+```c
+out[0] = spectral(in[0], fn(bin) {
+  const angle = noise() * pi;
+  return { re: bin.level * cos(angle), im: bin.level * sin(angle) };
+});
+```
+
+What the function reads from outside is the value of the moment at which the frame is complete.
 
 ### Other bins
 

@@ -20,6 +20,8 @@ export interface CompiledPatch {
   /** For messages about a delay or a table that cannot be created when the patch starts. */
   delayNames: string[]
   tableNames: string[]
+  /** For each table that holds the delays of the bins of a `spectral`, how many. Null for the others. */
+  tableDelays: (number | null)[]
 }
 
 export interface CompileResult {
@@ -74,9 +76,9 @@ export function compile(source: string, libs: Libs = new Map(), { hasEqualSeeds,
   const { program, diagnostics } = parseSource(source)
   if (!program) return { patch: null, diagnostics }
   const findMachine = createMachineFinder(machines, standardMachines)
-  const { ir, params, instances, delayNames, tableNames } = check(program, diagnostics, { findLib: createLibFinder(libs, standardLibs), findMachine, hasEqualSeeds })
+  const { ir, params, instances, delayNames, tableNames, tableDelays } = check(program, diagnostics, { findLib: createLibFinder(libs, standardLibs), findMachine, hasEqualSeeds })
   if (hasErrors(diagnostics)) return { patch: null, diagnostics }
-  return { patch: { bytes: generateWasm(moveToBlockBody(ir)), channels: ir.channels, params, instances, delayNames, tableNames }, diagnostics }
+  return { patch: { bytes: generateWasm(moveToBlockBody(ir)), channels: ir.channels, params, instances, delayNames, tableNames, tableDelays }, diagnostics }
 }
 
 export interface DiagnoseOptions extends LibOptions {

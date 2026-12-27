@@ -78,6 +78,8 @@ interface CheckedPatch {
   delayNames: string[]
   /** In the order of the tables in the IR. */
   tableNames: string[]
+  /** For each table that holds the delays of the bins of a `spectral`, how many. Null for the others. */
+  tableDelays: (number | null)[]
 }
 
 interface CheckOptions {
@@ -454,7 +456,8 @@ function createChecker(program: Program, diagnostics: Diagnostic[], { findLib = 
     channels.finishOutputs()
     const { builder } = current
     const { delayNames, tableNames } = builder
-    return { ir: builder.build(channels.counts, params.irParams), params: params.infos, instances: machines.instances, delayNames, tableNames }
+    const tableDelays = builder.tables.map(({ delays }) => delays)
+    return { ir: builder.build(channels.counts, params.irParams), params: params.infos, instances: machines.instances, delayNames, tableNames, tableDelays }
   }
 
   function checkLibAlone(lib: ParsedLib): void {

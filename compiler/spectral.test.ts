@@ -1,6 +1,9 @@
 import { describe, expect, test } from 'bun:test'
 import { standardLibs } from '../libs'
 import { compile, type CompileOptions } from './compile'
+import { getBinSeed } from './checker/seeds'
+import { WasmPatch } from '../engine/patch'
+import { noiseModulus } from '../runtime/memory'
 import { blockSize, check, describeDiagnostics, startPatch } from './test-utils'
 
 const sizes = [256, 512, 1024, 2048, 4096]
@@ -234,6 +237,140 @@ describe('memory in the function', () => {
   })
 })
 
+describe('delays in the function', () => {
+  const both = (time: string, maximum = '8') =>
+    `const re = createDelay(${maximum}); const im = createDelay(${maximum}); re.write(bin.re); im.write(bin.im); return { re: re.read(${time}), im: im.read(${time}) };`
+  /** The same with a chain of zbufs, for whole times from 1 to 8. */
+  const chain = (time: string) => `const re = createZbufs(8); const im = createZbufs(8);
+    re[0].write(bin.re); im[0].write(bin.im);
+    for (let i = 1; i < 8; i++) { re[i].write(re[i - 1].read()); im[i].write(im[i - 1].read()); }
+    const time = ${time};
+    let a = 0; let b = 0;
+    for (let i = 0; i < 8; i++) { a += re[i].read() * (time == i + 1); b += im[i].read() * (time == i + 1); }
+    return { re: a, im: b };`
+
+  for (const size of sizes) {
+    test(`play the frames later as a whole, with a size of ${size}`, () => {
+      for (const [time, maximum] of [[1, 1], [3, 3], [3, 8], [3, 3.5]] as const) {
+        const output = run(spectral(`fn(bin) { ${both(`${time}`, `${maximum}`)} }`, size), size * 6, mixture)
+        expect(getLargestDifference(output, (i) => mixture(i - size - (time * size) / 4))).toBeLessThan(1e-14)
+      }
+    })
+  }
+
+  test('have a time for each bin, which can change', () => {
+    for (const time of ['1 + floor(bin.index / 7 - 8 * floor(bin.index / 56))', '1 + floor(bin.level * 1000 - 8 * floor(bin.level * 125))']) {
+      expect(run(spectral(`fn(bin) { ${both(time)} }`), 8192, mixture)).toEqual(run(spectral(`fn(bin) { ${chain(time)} }`), 8192, mixture))
+    }
+  })
+
+  test('blend two frames for a time between them, and limit it', () => {
+    const at = (time: string, maximum?: string) => run(spectral(`fn(bin) { ${both(time, maximum)} }`), 6144, mixture)
+    const [second, third] = [at('2'), at('3')]
+    const between: Signal = (i) => second[i]! * 0.75 + third[i]! * 0.25
+    expect(getLargestDifference(at('2.25'), between)).toBeLessThan(1e-14)
+    expect(getLargestDifference(at('9', '2.25'), between)).toBeLessThan(1e-14)
+    expect(at('-5')).toEqual(at('1'))
+    expect(at('100')).toEqual(at('8'))
+    expect(at('0 / 0').some(Number.isNaN)).toBe(true)
+  })
+
+  test('stand still for the bins for which a branch does not run', () => {
+    const patch = (body: string) => spectral(`fn(bin) { let p = 0; let q = 0; if (bin.level > 0.002) { ${body.replace('return', 'const late =')} p = late.re; q = late.im; } return { re: p, im: q }; }`)
+    const output = run(patch(both('3')), 16384, mixture)
+    expect(output.some((value) => Math.abs(value) > 0.01)).toBe(true)
+    expect(output).toEqual(run(patch(chain('3')), 16384, mixture))
+    // Written in a branch, it goes on for all bins, with silence.
+    const written = 'const d = createDelay(4); if (bin.index > 100) d.write(1); return d.read(2);'
+    const zbufs = 'const a = createZbuf(); const b = createZbuf(); a.write(bin.index > 100); b.write(a.read()); return b.read();'
+    expect(run(spectral(`fn(bin) { ${written} }`), 4096, mixture)).toEqual(run(spectral(`fn(bin) { ${zbufs} }`), 4096, mixture))
+  })
+
+  test('work with feedback, as lists, as arguments and in libs', () => {
+    const expected: Signal = (i) => mixture(i - 1024 - 512) + 0.5 * mixture(i - 1024 - 1024) + 0.25 * mixture(i - 1024 - 1536)
+    const lib = 'fn feed(line, x) { const y = line.read(line.length); line.write(x + y * 0.5); return y; } export fn echo(x) { const line = createDelay(2); return feed(line, x); }'
+    const inLib = `const lib = useLib('Lib'); ${spectral('fn(bin) => ({ re: lib.echo(bin.re), im: lib.echo(bin.im) })')}`
+    const list = 'const lines = createDelays([2, 2]); const parts = [bin.re, bin.im]; for (let i = 0; i < 2; i++) lines[i].write(parts[i] + lines[i].read(2) * 0.5); return { re: lines[0].read(2), im: lines[1].read(2) };'
+    for (const source of [inLib, spectral(`fn(bin) { ${list} }`)]) {
+      expect(getLargestDifference(startSource(source, new Map([['Lib', lib]])).run(3072, mixture), expected)).toBeLessThan(1e-14)
+    }
+  })
+
+  test('have times in frames, and go with several signals and other delays', () => {
+    const change = `fn(a, b) { const line = createDelay(msToSamples(20)); line.write(b.level); return line.read(line.length) - line.read(3.75); }`
+    const source = `const before = createDelay(100); before.write(in[0]); const t = createTable(4); t.write(1, 1); out[0] = spectral([before.read(100), in[1]], ${change}) + t.read(1) - 1;`
+    // 20 ms are 3.75 frames.
+    expect(getLargestDifference(run(source, 8192, mixture, mixture), () => 0)).toBe(0)
+  })
+
+  test('are emptied by a reset', () => {
+    const { instance, run: go } = startSource(spectral(`fn(bin) { ${both('7')} }`))
+    const input: Signal = (i) => mixture(i % 4096)
+    const first = go(4096, input)
+    instance.reset()
+    expect(go(4096, input)).toEqual(first)
+  })
+
+  test('have a limit when the patch starts', () => {
+    const create = (source: string) => {
+      const { bytes, ...patch } = compile(source).patch!
+      return () => new WasmPatch({ ...patch, module: new WebAssembly.Module(bytes) }, 48000, blockSize)
+    }
+    const line = (maximum: string) => `const a = createDelay(${maximum}); a.write(1);`
+    // As many samples as a second has, instead of frames.
+    expect(create(`const second = secToSamples(1); ${spectral(`fn(bin) { ${line('second')} return a.read(1); }`)}`)).toThrow(
+      'At 48000 Hz, the maximum of the delay "a" is not from 1 to 19493 frames, the most for a delay that each of 513 bins has',
+    )
+    expect(create(spectral(`fn(bin) { ${line('msToSamples(1)')} return a.read(1); }`))).toThrow('is not from 1 to 19493 frames')
+    // 103 seconds are 19312.5 frames, and leave room for less than 2 seconds.
+    const long = (seconds: number) => `const b = createDelay(secToSamples(${seconds})); b.write(1); ${spectral(`fn(bin) { ${line('secToSamples(103)')} return a.read(1); }`)}`
+    expect(create(long(1))).not.toThrow()
+    expect(create(long(3))).toThrow('than the 10000000 samples that a patch can have. One in the function of a "spectral" counts once for each bin')
+    // The limit of the tables is another one.
+    expect(create(`const t = createTable(9e6); t.write(0, 1); ${long(1)}`)).not.toThrow()
+  })
+})
+
+describe('noise in the function', () => {
+  // All frequencies of an impulse are equally loud and in step, and stay so if all bins get the same gain.
+  const impulse: Signal = (i) => (i === 512 ? 1 : 0)
+
+  test('is another one for each bin', () => {
+    const output = run(spectral('fn(bin) => noise()'), 3072, impulse)
+    const energy = output.reduce((sum, value) => sum + value * value, 0)
+    expect(energy).toBeGreaterThan(0.05)
+    expect(output[1536]! ** 2).toBeLessThan(energy * 0.1)
+  })
+
+  test('starts with a seed for each bin', () => {
+    const seeds = [1, 2, 12345].flatMap((seed) => Array.from({ length: 2049 }, (_, bin) => getBinSeed(seed, bin)))
+    expect(new Set(seeds).size).toBe(seeds.length)
+    expect(seeds.every((seed) => Number.isInteger(seed) && seed >= 1 && seed < noiseModulus)).toBe(true)
+  })
+
+  test('changes with each frame, and is the same after a reset', () => {
+    const { instance, run: go } = startSource(spectral('fn(bin) => noise()'))
+    const input: Signal = (i) => mixture(i % 256)
+    const first = go(8192, input)
+    expect(first.slice(4096, 4352)).not.toEqual(first.slice(4352, 4608))
+    instance.reset()
+    expect(go(8192, input)).toEqual(first)
+  })
+
+  test('is another one for each call, also in functions', () => {
+    const [left, right] = ['0', '1'].map((channel) => {
+      const source = `fn hiss() => noise(); out[0] = spectral(in[0], fn(bin) => hiss()) * ${channel} + spectral(in[0], fn(bin) => hiss()) * (1 - ${channel});`
+      return run(source, 4096, mixture)
+    })
+    expect(left).not.toEqual(right)
+    expect(run(spectral('fn(bin) => noise() - noise()'), 4096, mixture).some((value) => Math.abs(value) > 0.01)).toBe(true)
+  })
+
+  test('works with the other functions that keep something', () => {
+    expect(run(spectral('fn(bin) { const line = createDelay(3); line.write(smooth(noise(), 5)); return line.read(2); }'), 4096, mixture).some((value) => Math.abs(value) > 0.001)).toBe(true)
+  })
+})
+
 describe('reading other bins', () => {
   const size = 1024
   const same = (change: string, other: string, before = '') => expect(run(`${before} ${spectral(change)}`, 4096, mixture)).toEqual(run(spectral(other), 4096, mixture))
@@ -438,13 +575,16 @@ describe('the moments at which frames are complete', () => {
 })
 
 describe('errors', () => {
-  const memory = 'The function of "spectral" cannot write to a delay or a table, or use "noise", "oversample" or another "spectral"'
+  const memory = 'The function of "spectral" cannot write to a table, or use "oversample" or another "spectral"'
   const cases: [change: string, message: string][] = [
-    ['fn(bin) => noise()', memory],
-    ['fn(bin) => smooth(noise(), 5)', memory],
     ['fn(bin) { let y = 0; oversample (2) y = bin.level; return y; }', memory],
     ['fn(bin) { const z = createZbuf(bin.index); return z.read(); }', 'A value for "createZbuf" has to be constant'],
-    ['fn(bin) { const d = createDelay(4); d.write(bin.level); return d.read(2); }', memory],
+    ['fn(bin) { const d = createDelay(4); d.write(1); d.write(2); return d.read(2); }', 'a delay can only be written once'],
+    ['fn(bin) { const d = createDelay(bin.index); return d.read(1); }', 'The maximum of a delay has to be fixed once the patch starts'],
+    ['fn(bin) { const d = createDelay(0); return d.read(1); }', 'has to be from 1 to 10000000 samples, not 0'],
+    ['fn(bin) { const d = createDelay(19494); return d.read(1); }', 'has to be from 1 to 19493 frames here, where each of the 513 bins has one of its own, not 19494'],
+    ['fn(bin) { const d = createDelay(4881); return d.read(1); }, { size: 4096 }', 'has to be from 1 to 4880 frames here, where each of the 2049 bins has one of its own, not 4881'],
+    ['fn(bin) { const a = createDelay(1e4); const b = createDelay(1e4); return a.read(1) + b.read(1); }', 'with this one they are longer. This one counts 513 times, once for each bin'],
     ['fn(bin) { const t = createTable(4); t.write(0, bin.level); return t.read(1); }', memory],
     ['fn(bin) => spectral(1, fn(other) => 1)', memory],
     ['fn(bin) => bin.phase', '"bin" has no member "phase". It has "index", "frequency", "re", "im", "level" and "read"'],
@@ -488,7 +628,7 @@ describe('errors', () => {
     ['[in[0], [1, 2]], fn(a, b) => 1', 'is a list, not a number'],
     ['[in[0], unknown], fn(a, b) => 1', 'Unknown name "unknown"'],
     ['{ a: 1 }, fn(a, b) => 1', 'is an object, not a number'],
-    ['[in[0], in[1]], fn(a, b) => noise()', memory],
+    ['[in[0], in[1]], fn(a, b) => spectral(1, fn(c) => 1)', memory],
   ]
   for (const [args, message] of wrongInputs) {
     test(args, () => {
@@ -510,9 +650,9 @@ describe('errors', () => {
   })
 
   test('are reported at the call of a function that passes something on', () => {
-    const [problem, ...others] = check('fn f(x, change) => spectral(x, change); out[0] = f(in[0], fn(bin) => noise());')
+    const [problem, ...others] = check('fn f(x, change) => spectral(x, change); out[0] = f(in[0], fn(bin) => spectral(1, fn(b) => 1));')
     expect(others).toEqual([])
-    expect(problem).toContain('error 1:50 [f(in[0], fn(bin) => noise())] This call does not fit "f"')
+    expect(problem).toContain('error 1:50 [f(in[0], fn(bin) => spectral(1, fn(b) => 1))] This call does not fit "f"')
   })
 
   test('for a call without a function', () => {

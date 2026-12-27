@@ -82,6 +82,11 @@ function findStatementName(statement: Statement): string {
   }
 }
 
+/** The seed of a bin, for a call of `noise` in the function of a `spectral`. */
+export function getBinSeed(seed: number, bin: number): number {
+  return toSeed(`${seed}/${bin}`)
+}
+
 /** A number from 1 to `noiseModulus - 1` for a key: FNV-1a over the UTF-16 code units, and the final mix of MurmurHash3. */
 export function toSeed(key: string): number {
   let hash = 0x811c9dc5

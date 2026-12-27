@@ -43,8 +43,8 @@ export function start(source: string, transport: TransportState | null = null) {
   return startPatch(patch!, transport)
 }
 
-export function startPatch({ bytes, channels, delayNames, tableNames }: CompiledPatch, transport: TransportState | null = null) {
-  const instance = new WasmPatch({ module: new WebAssembly.Module(bytes), channels, delayNames, tableNames }, 48000, blockSize, [], transport)
+export function startPatch({ bytes, channels, delayNames, tableNames, tableDelays }: CompiledPatch, transport: TransportState | null = null) {
+  const instance = new WasmPatch({ module: new WebAssembly.Module(bytes), channels, delayNames, tableNames, tableDelays }, 48000, blockSize, [], transport)
   /** The outputs of several blocks, one array per channel. */
   const play = (blocks = 4) => {
     const outputs = Array.from({ length: channels.outputs }, () => [] as number[])
