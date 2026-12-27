@@ -1393,7 +1393,7 @@ out[0] = sine(noteToHz(note)) * env * 0.3;
 - The rhythm has a seed of its own, because it would follow the melody otherwise. About half of the steps have a note.
 - [`hold`](libs.md#hold) keeps the pitch while a note rings out over a rest.
 - With two lengths, such as 16 for the melody and 12 for the rhythm, the loops shift against each other. A chance for each lets you keep the rhythm while the notes change.
-- The standard machine [`Shift Register`](app.md#machines-for-control) gives notes and a rhythm from a single loop, for a clock of your choice.
+- The standard machine [`Shift Register`](app.md#machines-for-control) gives a melody and its rhythm from a single loop, for a clock of your choice, and [`Quantizer`](app.md#machines-for-control) turns it into notes of a scale.
 
 ### Melody that drifts away
 

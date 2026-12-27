@@ -1352,3 +1352,173 @@ describe('the shift register', () => {
     count(8, (i) => i).forEach((i) => expect(at(value, 6 + i * 0.125 + 0.03)).toBe(steps[40 + i]!))
   })
 })
+
+describe('the quantizer', () => {
+  const { code } = standardMachines.get('Quantizer')!
+  const sources = new Map(['Clock', 'FM', 'Quantizer', 'Shift Register'].map((name) => [name, standardMachines.get(name)!.code]))
+  const build = (source: string) => {
+    const { patch, diagnostics } = compile(source, standardLibs, { machines: sources, standardLibs, standardMachines: sources })
+    expect(describeDiagnostics(source, diagnostics)).toEqual([])
+    return patch!
+  }
+  const melody = `
+    const clock = useMachine('Clock');
+    const shiftRegister = useMachine('Shift Register');
+    const fm = useMachine('FM');
+    const { gate, reset } = clock();
+    const loop = shiftRegister({ clock: gate, reset });`
+  const patches = {
+    single: build(`
+      const quantizer = useMachine('Quantizer');
+      out[0] = quantizer({ value: in[0], gate: in[1] }).note;`),
+    withoutGate: build(`
+      const quantizer = useMachine('Quantizer');
+      out[0] = quantizer({ value: in[0] }).note;`),
+    // All of the params change with every sample, also to what is far outside of their ranges.
+    wild: build(`
+      const quantizer = useMachine('Quantizer');
+      const scale = noise() > 0 ? 'chromatic' : 'ragaBilwadala';
+      out[0] = quantizer({ value: in[0], root: 48 + 1000 * noise(), range: 1000 * noise(), scale }).note;`),
+    withMachines: build(`${melody}
+      const quantizer = useMachine('Quantizer');
+      const { note } = quantizer({ value: loop.value, gate: loop.gate });
+      out[0] = fm({ note, play: loop.gate });`),
+    withLibs: build(`
+      const { SCALES, stepToNote } = useLib('std_scales');
+      const { gateTrig, hold } = useLib('std_seq');${melody}
+      const note = stepToNote(loop.value * 14, { root: 45, scale: SCALES.minorPentatonic });
+      out[0] = fm({ note: hold(note, gateTrig(loop.gate)), play: loop.gate });`),
+  }
+
+  type Settings = Record<string, string | number>
+  interface Options {
+    changes?: Change[]
+    /** Which params to set while it plays, and from which block on. */
+    knobs?: Array<readonly [block: number, settings: Settings]>
+    patch?: keyof typeof patches
+  }
+
+  const run = (settings: Settings, value: Float32Array, gate = new Float32Array(value.length), { changes = [], knobs = [], patch = 'single' }: Options = {}) => {
+    const { bytes, params, ...rest } = patches[patch]
+    const transport = new Transport(48000)
+    const instance = new WasmPatch({ module: new WebAssembly.Module(bytes), ...rest }, 48000, blockSize, applySettings(params, settings), transport)
+    const output = new Float64Array(value.length)
+    let current = settings
+    for (let i = 0; i < value.length; i += blockSize) {
+      for (const [seconds, change] of changes) if (Math.ceil((seconds * 48000) / blockSize) * blockSize === i) transport.set(change, i)
+      for (const [block, change] of knobs) {
+        if (block * blockSize !== i) continue
+        current = { ...current, ...change }
+        for (const [id, x] of applySettings(params, current)) instance.setParam(id, x)
+      }
+      transport.moveTo(i)
+      const inputs = [value, gate].slice(0, rest.channels.inputs).map((input) => input.subarray(i, i + blockSize))
+      output.set(instance.process(inputs)[0]!, i)
+    }
+    return output
+  }
+
+  /** The scales of the lib, read from its code, without the items that only fill them up. */
+  const scales = new Map(
+    [...standardLibs.get('std_scales')!.matchAll(/^ {2}(\w+): \[([\d, ]+)\],$/gm)].map(([, name, items]) => [
+      name!,
+      items!.split(',').map(Number).filter((item) => item < 12),
+    ]),
+  )
+  const getNote = (step: number, root: number, scale: readonly number[]) => {
+    const octave = Math.floor(step / scale.length)
+    return root + 12 * octave + scale[step - octave * scale.length]!
+  }
+  const minorPentatonic = scales.get('minorPentatonic')!
+  /** From -1 to 1, in whole blocks, with both ends included. */
+  const sweep = Float32Array.from({ length: 32 * blockSize }, (_, i) => (2 * i) / (32 * blockSize - 1) - 1)
+  const fill = (values: readonly number[], length = blockSize) => Float32Array.from({ length: values.length * length }, (_, i) => values[Math.floor(i / length)]!)
+
+  test('is silent by itself, and has all scales of the lib', () => {
+    const { channels, inputNames, outputNames, params } = build(code)
+    expect(channels).toEqual({ inputs: 2, outputs: 0, cv: 1, scopes: 1 })
+    expect(inputNames).toEqual(['value', 'gate'])
+    expect(outputNames).toEqual(['note'])
+    expect(params.map(({ name }) => name)).toEqual(['scale', 'root', 'range', 'view'])
+    expect(scales.size).toBe(22)
+    expect(params[0]!.choices).toEqual([...scales.keys()])
+  })
+
+  test.each([...scales])('only gives notes of the scale %s, each with an equal share', (name, scale) => {
+    for (const root of [24, 45, 61, 72]) {
+      for (const range of [1, 5, 14, 21]) {
+        const context = `root ${root}, range ${range}`
+        const notes = run({ 'quantizer.scale': name, 'quantizer.root': root, 'quantizer.range': range }, sweep)
+        const steps = Array.from({ length: 2 * range }, (_, i) => i - range)
+        expect([...new Set(notes)], context).toEqual(steps.map((step) => getNote(step, root, scale)))
+        const share = sweep.length / steps.length
+        for (const note of new Set(notes)) {
+          expect(Math.abs(notes.filter((other) => other === note).length - share), context).toBeLessThanOrEqual(2)
+        }
+      }
+    }
+  })
+
+  test('gives the root at 0, and stays in the range at both ends and beyond them', () => {
+    const top = getNote(13, 45, minorPentatonic)
+    const bottom = getNote(-14, 45, minorPentatonic)
+    const values = [0, 1, -1, 0.9999, 1.5, 1e30, Infinity, -1.5, -1e30, -Infinity]
+    const notes = run({}, fill(values))
+    expect(values.map((_, i) => notes[i * blockSize]!)).toEqual([45, top, bottom, top, top, top, top, bottom, bottom, bottom])
+  })
+
+  test('passes NaN on, and is right again with the next note', () => {
+    const notes = run({}, fill([0, NaN, NaN, 1, 1]), fill([1, 0, 1, 0, 1]))
+    expect([0, 1, 2, 3, 4].map((i) => notes[i * blockSize]!)).toEqual([45, 45, NaN, NaN, getNote(13, 45, minorPentatonic)])
+    // As a gate, it is closed.
+    const held = run({}, fill([0, 1, 1]), fill([1, NaN, 0]))
+    expect(new Set(held)).toEqual(new Set([45]))
+  })
+
+  test('follows the value until the first gate, and then only takes a note when one opens', () => {
+    const free = run({}, sweep)
+    expect(run({}, sweep, undefined, { patch: 'withoutGate' })).toEqual(free)
+    // Open for 50 samples out of 100, from sample 1030 on.
+    const gate = Float32Array.from({ length: sweep.length }, (_, i) => (i >= 1030 && (i - 1030) % 100 < 50 ? 1 : -1))
+    const notes = run({}, sweep, gate)
+    expect(notes.subarray(0, 1030)).toEqual(free.subarray(0, 1030))
+    for (let i = 1030; i < notes.length; i++) expect(notes[i]).toBe(free[i - ((i - 1030) % 100)]!)
+  })
+
+  test('takes each note on the sample of a gate at audio rate', () => {
+    const value = Float32Array.from({ length: 4096 }, (_, i) => ((i * 37) % 101) / 101)
+    const free = run({}, value)
+    const notes = run({}, value, Float32Array.from({ length: 4096 }, (_, i) => (i % 2 ? 0 : 1e-6)))
+    for (let i = 0; i < 4096; i++) expect(notes[i]).toBe(free[i - (i % 2)]!)
+  })
+
+  test('takes a new scale, root and range with the next gate, or at once without one', () => {
+    const settings = { 'quantizer.scale': 'major', 'quantizer.root': 50, 'quantizer.range': 7 }
+    const value = fill([0.9, 0.9, 0.9, 0.9])
+    const before = getNote(12, 45, minorPentatonic)
+    const after = getNote(6, 50, scales.get('major')!)
+    const knobs = [[1, settings]] as const
+    const getBlocks = (notes: Float64Array) => {
+      for (let i = 0; i < notes.length; i++) expect(notes[i]).toBe(notes[i - (i % blockSize)]!)
+      return [0, 1, 2, 3].map((i) => notes[i * blockSize]!)
+    }
+    expect(getBlocks(run({}, value, fill([1, 1, 0, 1]), { knobs: [...knobs] }))).toEqual([before, before, before, after])
+    expect(getBlocks(run({}, value, undefined, { knobs: [...knobs] }))).toEqual([before, after, after, after])
+  })
+
+  test('stays in its range whatever a patch sets with every sample', () => {
+    const notes = run({}, sweep, undefined, { patch: 'wild' })
+    // The lowest and the highest root, with the widest range of the scale with the fewest notes.
+    expect(notes.every((note) => Number.isInteger(note) && note >= 24 - 84 && note <= 72 + 84)).toBe(true)
+    expect(new Set(notes).size).toBeGreaterThan(50)
+  })
+
+  test('plays the same melody from machines alone as with functions of the libs', () => {
+    const silence = new Float32Array(375 * 4 * blockSize)
+    const options = { changes: [playAt(120, 0.2), stopAt(2.5), playAt(90, 3)] }
+    const settings = { 'shiftRegister.chance': 0.3 }
+    const sound = run(settings, silence, undefined, { ...options, patch: 'withMachines' })
+    expect(getPeak(sound)).toBeGreaterThan(0.1)
+    expect(sound).toEqual(run(settings, silence, undefined, { ...options, patch: 'withLibs' }))
+  })
+})

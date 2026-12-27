@@ -1,0 +1,32 @@
+// Turns a value into a note of a scale, and keeps the note until a gate opens again.
+// In a patch: const quantizer = useMachine('Quantizer'); const { note } = quantizer({ value: loop.value, gate: loop.gate });
+const { SCALES, stepToNote } = useLib('std_scales');
+const { gateTrig, hold } = useLib('std_seq');
+
+const scale = createParam({
+  choices: [
+    'chromatic', 'major', 'minor', 'harmonicMajor', 'harmonicMinor',
+    'dorian', 'phrygian', 'lydian', 'mixolydian', 'locrian',
+    'majorPentatonic', 'minorPentatonic', 'blues', 'wholeTone',
+    'pyramidHexatonic', 'kung', 'hiraJoshi', 'ritsu', 'melaCitrambari', 'ragaBilwadala', 'maqamHijaz', 'gnossiennes',
+  ],
+  default: 'minorPentatonic',
+});
+// The note of the value 0.
+const root = createParam(24, 72, 45, { step: 1 });
+// Over how many notes of the scale the values from 0 to 1 are spread. Those below 0 go as far down from the root.
+const range = createParam(1, 21, 14, { step: 1 });
+
+// Each note gets an equal share. At 1, it would be one step too far.
+const step = min(floor(clamp(in.value, -1, 1) * range), range - 1);
+
+// Until a gate opens for the first time, there may be none connected, so the note follows the value.
+const isOpen = in.gate > 0;
+const hadGate = createZbuf();
+hadGate.write(isOpen || hadGate.read());
+const note = hold(stepToNote(step, { root, scale: SCALES[scale] }), gateTrig(isOpen) || !hadGate.read());
+
+const view = createScope({ seconds: 4, min: 24, max: 96 });
+view.write(note);
+
+cv.note = note;

@@ -2283,6 +2283,7 @@ out[0] = osc.sine(noteToHz(note)) * 0.2;
 - `scale` is one of [`SCALES`](#scales), or a list of your own.
 - Fractions round down, so each step gets an equal share of a random or a sweeping `step`. With [`quantize`](#quantize), notes next to a wide gap get more.
 - Steps 0, 2 and 4 of a scale with seven notes are a chord. Added to another step, they give the chord on that one.
+- The standard machine [`Quantizer`](app.md#machines-for-control) has knobs for it, and keeps each note until the next gate.
 
 ### `SCALES`
 

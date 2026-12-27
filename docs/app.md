@@ -228,7 +228,7 @@ If several tabs are open, the list is the same in all of them. If two show the s
 
 ### Machines
 
-<!-- search: instrument, voice, synth, effect, module, standard machines, built-in, arpeggio, beat, pad, FM, bell, electric piano, Complex, complex oscillator, drone, wavefolder, Clock, sequencer, Shift Register, Scope, oscilloscope, move to machines, move to patches, useMachine, Machines tab -->
+<!-- search: instrument, voice, synth, effect, module, standard machines, built-in, arpeggio, beat, pad, FM, bell, electric piano, Complex, complex oscillator, drone, wavefolder, Clock, sequencer, Shift Register, Quantizer, Scope, oscilloscope, move to machines, move to patches, useMachine, Machines tab -->
 
 The list has a second tab for [machines](language.md#machines), which are patches that others can use as a part. Only what is in this tab can be used with [`useMachine`](reference.md#usemachine). A machine is written, played and saved like a patch, with the values of its params. A new one starts with a short example.
 
@@ -250,7 +250,7 @@ Below your own machines stand the standard ones:
 - `Room Reverb` puts a sound into a room or a hall, `Plate Reverb` gives it the smooth tail of a metal plate, `Spring Reverb` the chirps of metal springs, and `Shimmer Reverb` a tail that rises. These are the [machines for reverbs](#machines-for-reverbs).
 - `Phaser`, `Flanger` and `Chorus` move through a sound with a slow swing, and `Tremolo` lets its level swing, also from side to side. These are the [machines for modulation](#machines-for-modulation).
 - `Granular` turns a sound into a cloud of short pieces, or holds a moment of it. It is the [machine for grains](#machine-for-grains).
-- `Clock` gives the steps that sequences move on with, and `Shift Register` a random loop that can change as it plays. These are the [machines for control](#machines-for-control).
+- `Clock` gives the steps that sequences move on with, `Shift Register` a random loop that can change as it plays, and `Quantizer` turns such values into notes of a scale. These are the [machines for control](#machines-for-control).
 - `Scope` shows two signals, and passes them on.
 - `Compressor`, `Limiter`, `Noise Gate`, `Bus Compressor`, `Transient Shaper` and `Multiband Compressor` are effects that change the [dynamics](#machines-for-dynamics) of a sound.
 
@@ -277,7 +277,7 @@ A machine of your own cannot get the name of a standard one. If you had one with
 
 ### Machines for control
 
-<!-- search: control, voltage, cv, modular, generative, sequence, sequencer, Clock, metronome, gate, trigger, reset, step, tempo, sync, note length, swing, shuffle, pulse width, duty cycle, rate, Hz, play, stop, Shift Register, random, loop, bits, chance, probability, seed, melody, rhythm, lock, mutate, evolving -->
+<!-- search: control, voltage, cv, modular, generative, sequence, sequencer, Clock, metronome, gate, trigger, reset, step, tempo, sync, note length, swing, shuffle, pulse width, duty cycle, rate, Hz, play, stop, Shift Register, random, loop, bits, chance, probability, seed, melody, rhythm, lock, mutate, evolving, Quantizer, scale, key, root, note, pitch, sample and hold, LFO -->
 
 These [standard machines](#machines) make no sound. They give the signals that decide what others play, and when:
 
@@ -293,6 +293,7 @@ out[0] = fm({ note: [45, 57, 60, 52][step], play: gate });
 
 - `Clock` opens a gate with each step. It follows [Play and the tempo](#tempo), so that what moves on with it need not do that by itself.
 - `Shift Register` is a random loop, for a melody and its rhythm. It repeats, drifts or never repeats, as its `chance` decides.
+- `Quantizer` turns a value into a note of a scale, and keeps it until the next gate.
 
 Their outputs are those of [`cv`](reference.md#cv), so they are silent when you open them by themselves. A [scope](#scopes) then shows what they do. A gate is 1 while it is open, and 0 otherwise.
 
@@ -319,13 +320,35 @@ const note = stepToNote(loop.value * 14, { root: 45, scale: SCALES.minorPentaton
 out[0] = fm({ note: hold(note, gateTrig(loop.gate)), play: loop.gate });
 ```
 
-It is made of [`shiftReg`](libs.md#shiftreg), a row of bits of which the oldest one always comes back as the newest. `value` goes from 0 to 1 and stays the same until the next step. `gate` is open in about half of the steps, for as long as the clock is, so that two of them in a row are two notes. It is the oldest bit of the loop, which hardly counts in `value`, so the notes can be low or high. `value` also moves on in the steps without a gate. If a note still rings there, keep its pitch with [`hold`](libs.md#hold), as above. Its scope shows the value on top of the gate. These are its params:
+It is made of [`shiftReg`](libs.md#shiftreg), a row of bits of which the oldest one always comes back as the newest. `value` goes from 0 to 1 and stays the same until the next step. `gate` is open in about half of the steps, for as long as the clock is, so that two of them in a row are two notes. It is the oldest bit of the loop, which hardly counts in `value`, so the notes can be low or high. `value` also moves on in the steps without a gate. If a note still rings there, keep its pitch with [`hold`](libs.md#hold), as above, or with the `Quantizer`. Its scope shows the value on top of the gate. These are its params:
 
 - `length` is the number of steps in the loop.
 - `chance` is how often a bit is flipped when it comes back. At 0, the loop repeats exactly, and small values change a note now and then. At 0.5, everything is random. At 1, every bit is flipped, so the loop takes twice as long to repeat.
 - `seed` picks the loop that it starts with. A new seed counts from the next step on. What chance has changed is lost when you change the code, but the loop of a seed comes back.
 
 When its input `reset` opens, the next step is the first one of the loop again, or the current one if both open at once. The loop stays as chance has made it, so a melody that you found is still there after you switch Play off and on. For something else to move along, such as a filter, use a second one with another `seed`.
+
+`Quantizer` turns its input `value` into a `note`, for machines such as `FM`. With it, a melody only takes machines and what connects them:
+
+```c
+// A melody that changes slowly, in a scale of your choice.
+const clock = useMachine('Clock');
+const shiftRegister = useMachine('Shift Register');
+const quantizer = useMachine('Quantizer');
+const fm = useMachine('FM');
+const { gate, reset } = clock();
+const loop = shiftRegister({ clock: gate, reset });
+const { note } = quantizer({ value: loop.value, gate: loop.gate });
+out[0] = fm({ note, play: loop.gate });
+```
+
+It takes a new note on the sample in which its input `gate` opens, and keeps it until the next time, so the pitch does not move while a note rings out. Changes of the params wait for that too. Until a gate opens for the first time, the note follows the value, so without a gate, it does so all the time. Its scope shows the note number. These are its params:
+
+- `scale` is one of [`SCALES`](libs.md#scales), under the same name.
+- `root` is the note number that a `value` of 0 gives, and on which the scale starts.
+- `range` is how many notes of the scale there are for values from 0 to 1, from the root upwards. Each has an equal share, as with [`stepToNote`](libs.md#steptonote). The same number goes further up in a scale with few notes than in one with many.
+
+Values from 0 down to -1 are spread over as many notes below the root. So an LFO can be the `value` as it is, and the melody then moves around the root. Beyond -1 and 1, the note stays at the end of the range.
 
 ### Machines for dynamics
 
