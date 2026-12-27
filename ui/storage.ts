@@ -26,6 +26,19 @@ export function getTabStorage(): Storage | null {
   }
 }
 
+let hasAskedToKeep = false
+
+/**
+ * Asks the browser not to delete what is saved here when space runs low. Some browsers ask the user, so this
+ * is for when there is something to lose, and only asks once per visit.
+ */
+export function keepStorage(): void {
+  if (hasAskedToKeep) return
+  hasAskedToKeep = true
+  // Browsers only have it on secure pages. If they refuse, everything is still saved as before.
+  navigator.storage?.persist?.().catch(() => {})
+}
+
 /** Null if nothing was saved, or if the browser does not allow storage. */
 export function load(key: Key): string | null {
   try {
