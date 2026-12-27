@@ -1088,7 +1088,7 @@ out[0] = (waves[0] + waves[1] + waves[2] + waves[3]) * 0.2;
 
 `spectral(x, change, { size })`
 
-Changes each frequency of a signal by itself. It takes the signal apart, lets a function change each part, and puts them together again.
+Changes each frequency of a signal by itself. It takes the signal apart, lets a function change each part, and puts them together again. The page about the language [explains how](language.md#spectrum).
 
 ```c
 // A spectral gate: only the frequencies above a level get through. Each fades in and out.

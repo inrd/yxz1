@@ -1620,6 +1620,75 @@ A length in samples only fits where it was computed. `msToSamples(10)` from outs
 
 [Params](#params) and [conditions](#conditions) from outside keep their value while the statements run for one sample. A [trigger](#triggers) therefore holds several times in a row. [`gateTrig`](libs.md#gatetrig) makes a single one of it again.
 
+## Spectrum
+
+<!-- search: spectral, FFT, fourier, STFT, frequency domain, bin, bins, frame, gate, filter -->
+
+A filter changes a signal by what it does to one sample after the other. [`spectral`](reference.md#spectral) takes the signal apart into its frequencies instead, lets a function change each of them, and puts it together again:
+
+```c
+const top = createParam(100, 10000, 1000, { mid: 1000 });
+out[0] = spectral(in[0], fn(bin) => bin.frequency < top ? 1 : 0);
+```
+
+The signal is cut into short, overlapping pieces, the frames. Each of them consists of many narrow ranges of frequencies, the bins. The [function](#functions-as-values) runs for every bin, and gives its gain: 1 leaves it as it is, and 0 removes it. Above, everything from `top` on is gone almost at once, without the slope of a usual filter.
+
+The function can also decide by how loud each frequency is, which is `bin.level`, and that is something no filter does. This only keeps what is loud, whatever its pitch:
+
+```c
+const threshold = createParam(0, 0.1, 0.01);
+out[0] = spectral(in[0], fn(bin) => bin.level > threshold ? 1 : 0);
+```
+
+### The size and the delay
+
+<!-- search: latency, resolution, dry, wet, mix, delay, smear, transient, comb filter -->
+
+A frame has to be complete before it can be taken apart, so the result comes later, by 1024 samples. The [option](#options) `size` changes that. With more, close pitches are told apart better, but the delay is longer, and short sounds such as drums get blurred. To mix the result with the dry signal, delay that by as much:
+
+```c
+const SIZE = 2048;
+const mix = createParam(0, 1, 0.5);
+
+const dry = createDelay(SIZE);
+dry.write(in[0]);
+const wet = spectral(in[0], fn(bin) => bin.level > 0.01 ? 1 : 0, { size: SIZE });
+out[0] = lerp(dry.read(SIZE), wet, mix);
+```
+
+### Memory of a bin
+
+<!-- search: zbuf, timer, smooth, crossfade, samplerate, msToSamples, time, frame, noise -->
+
+A [zbuf](#zbufs) or a [timer](#timers) that is created in the function belongs to the bin, so each bin has its own. It moves on with each frame instead of each sample. Here, each bin gets quieter slowly, whatever the others do:
+
+```c
+const keep = createParam(0, 0.99, 0.9);
+
+out[0] = spectral(in[0], fn(bin) {
+  const last = createZbuf();
+  const level = max(bin.level, last.read() * keep);
+  last.write(level);
+  return bin.level > 0 ? min(level / bin.level, 20) : 0;
+});
+```
+
+The same goes for [`smooth`](reference.md#smooth) and for the functions of [libs](#libs). As in an [`oversample`](#memory-and-times-inside), [times](#times) follow what they count, which are frames here. So convert them in the function, as in `smooth(gain, msToSamples(50))`. A length in samples from outside is far too long.
+
+[Delays](#delays) and [`noise`](reference.md#noise) cannot be used in the function. What it reads from outside is the value of the moment at which the frame is complete.
+
+### Changing the phase
+
+<!-- search: re, im, real, imaginary, complex, phase, angle, rotate -->
+
+Besides its level, each bin has a phase. The two are in `bin.re` and `bin.im`, the real and the imaginary part of a complex number. Instead of a gain, the function can give an object with both of them. This turns every frequency by a quarter of its period:
+
+```c
+out[0] = spectral(in[0], fn(bin) => ({ re: bin.im, im: -bin.re }));
+```
+
+The recipe for a [freeze](recipes.md#freeze) uses this to let a sound go on.
+
 ## Libs
 
 <!-- search: library, module, package, import, include, export, useLib, share, reuse, private, public -->
@@ -1820,6 +1889,7 @@ A patch has to compute each sample before the next one is due. Most patches need
 
 - Adding, multiplying and comparing are cheap. [`sin`](reference.md#sin), [`exp`](reference.md#exp), [`log`](reference.md#log) and [`tanh`](reference.md#tanh) take many times as long, and [`pow`](reference.md#pow) about as long as three or four of these, or as one if its first value is constant.
 - A [loop](#loops) and an [`oversample`](#oversampling) multiply the time of what they repeat.
+- [`spectral`](#spectrum) takes about as long as a few hundred additions per sample, hardly more with a larger `size`. Its function runs about twice per sample, so what it computes counts twice.
 - An [`if`](#running-only-one-side) skips the side that does not run, while `?` and `:` always compute both.
 - What only depends on [params](#params) and [`tempo`](reference.md#tempo) is computed once for a whole block of samples, not in every sample. So it takes almost no time, wherever it stands in the patch.
 

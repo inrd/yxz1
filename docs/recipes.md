@@ -694,6 +694,78 @@ for (let i = 0; i < lines.length; i++) {
 - Half of the delays play on the left, and the others on the right. For a larger room, use longer delays. Their lengths should have no common factor, so that their echoes do not coincide.
 - For a finished reverb in one line, with a size, a predelay and a freeze, there is [`room`](libs.md#room).
 
+## Spectrum
+
+### Spectral gate
+
+<!-- search: spectral, FFT, denoise, noise reduction, noise removal, hiss, gate, expander, threshold -->
+
+Turns down every frequency that is quieter than a threshold. This removes a steady hiss, also below a sound that goes on:
+
+```c
+const thresholdDb = createParam(-100, -20, -60);
+const restDb = createParam(-60, 0, -40);
+
+const threshold = dbToGain(thresholdDb);
+const rest = dbToGain(restDb);
+
+out[0] = spectral(in[0], fn(bin) {
+  const gain = bin.level > threshold ? 1 : rest;
+  return smooth(gain, msToSamples(80));
+}, { size: 2048 });
+```
+
+- [`spectral`](language.md#spectrum) calls the function for each narrow range of frequencies, a bin. A usual gate opens and closes for the whole sound, while here each bin has its own.
+- To set it, play only the hiss, and raise `thresholdDb` until it is gone. It has to be well below the level of the hiss, because that is spread over all bins.
+- `restDb` is how loud the rest stays. With a little of it left, the result sounds less artificial.
+- Without [`smooth`](reference.md#smooth), single bins would open for a moment again and again, which sounds like chirping. A longer time makes this rarer, but softens the start of each sound.
+- The result comes 2048 samples later, which is 43 ms at 48 kHz.
+
+### Freeze
+
+<!-- search: spectral, FFT, hold, sustain, infinite, drone, pad, phase vocoder, time stretch -->
+
+Hold the button, and the sound of that moment goes on, for as long as you like:
+
+```c
+const hold = createButton();
+
+// The product of two complex numbers, which adds their angles.
+fn multiply(a, b) => ({ re: a.re * b.re - a.im * b.im, im: a.re * b.im + a.im * b.re });
+
+fn freeze(bin) {
+  const lastRe = createZbuf();
+  const lastIm = createZbuf();
+  const turnRe = createZbuf(1);
+  const turnIm = createZbuf();
+  const last = { re: lastRe.read(), im: lastIm.read() };
+
+  // How far the bin has turned since the last frame, as a number of length 1.
+  const turn = multiply(bin, { re: last.re, im: -last.im });
+  const length = sqrt(turn.re * turn.re + turn.im * turn.im);
+  if (!hold && length > 0) {
+    turnRe.write(turn.re / length);
+    turnIm.write(turn.im / length);
+  }
+
+  // While the button is held, the last frame goes on turning like that.
+  const next = multiply(last, { re: turnRe.read(), im: turnIm.read() });
+  const re = hold ? next.re : bin.re;
+  const im = hold ? next.im : bin.im;
+  lastRe.write(re);
+  lastIm.write(im);
+  return { re, im };
+}
+
+out[0] = spectral(in[0], freeze, { size: 4096 });
+```
+
+- [`spectral`](language.md#spectrum) calls `freeze` for each narrow range of frequencies, a bin, and the [zbufs](language.md#memory-of-a-bin) keep what the same bin was in the frame before.
+- A bin is a complex number, whose angle is the phase. From one frame to the next, a steady tone turns it by the same angle each time, which tells its exact pitch.
+- Only repeating the last frame would not do: its phases would start again with every frame, so all pitches would move to multiples of 47 Hz (at 48 kHz), and the sound would buzz.
+- It works best with chords and other steady sounds. Voices and noise can get a metallic ring, and the start of a drum becomes a drone.
+- A `size` of 4096 tells low notes apart. The result comes that many samples later, so press the button a little after the moment that you want.
+
 ## Routing
 
 ### Router
