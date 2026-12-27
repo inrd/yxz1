@@ -452,7 +452,7 @@ Below your own libs stand the [standard ones](libs.md). They can be opened like 
 
 <!-- search: import, export, backup, download -->
 
-The patches, [machines](#machines) and [libs](#libs) are only in this browser, on this device, and are lost if its data for this page is deleted. They also stay behind if the app moves to another domain. Export them to keep them elsewhere:
+The patches, [machines](#machines) and [libs](#libs) are only in this browser, on this device, and are lost if its data for this page is deleted. After your first change, the app asks the browser not to do that by itself when space runs low, which some browsers ask you about. They also stay behind if the app moves to another domain. Export them to keep them elsewhere:
 
 - Export in the menu of a patch saves it as a text file. The values of its params follow the code as comments, those of sliders in brackets and those of a [matrix](#matrices) in braces with their names, so the file is a valid patch as it is:
 
@@ -581,6 +581,16 @@ Point at a name of the language in the code, or tap it, to see how it is written
 For a [machine](language.md#machines), point at its name in quotes, or at its variable where that is used. This shows how to call it, how many inputs and outputs it has, and the first sentence of the comment at the top of its code. A param in the braces of the call shows its range or choices, and the comment right above it in the machine.
 
 To open the entry of a name in the docs from the editor, press F1 with the cursor on it, or click it with Ctrl held (Cmd on a Mac). Shift+F1 leads to the index of all names, and to the field that filters them.
+
+## Offline and as an app
+
+<!-- search: install, installed, PWA, connection, internet, update, new version, home screen -->
+
+After the first visit, the app also opens without a connection, with everything that is in it: the docs, the standard libs and the machines. It needs HTTPS for that, and a browser that keeps data for the page, which private windows often do not.
+
+Browsers that can install web apps offer that in their address bar or menu. The app then has an icon and a window of its own. It is still the same one, with the same [saved patches](#saved-patches) as in the browser where you installed it.
+
+A new version is loaded in the background while you work, and never interrupts what plays. It takes over the next time you open the app, after all of its tabs and windows were closed. Reloading the page is not enough. The [version](#version) next to the logo tells which one you have.
 
 ## Version
 

@@ -17,10 +17,11 @@ Chromium is the primary target.
 
 - `bun install`: install the dependencies
 - `bun run dev`: dev server
-- `bun run build`: production build in `dist/`, which `bun run preview` serves
+- `bun run build`: production build in `dist/`, which `bun run preview` serves. The browser keeps the build that it has opened there, so close all of its tabs to see a new one.
 - `bun run typecheck`
 - `bun run test`
 - `bun run screenshot`: takes the screenshot in the readme, `screenshot.png`, with an installed Chrome or Chromium. Run it after a visible change to the UI, look at the result, and commit it with the change. Skip it if the change is not visible in it: the audio is on, so no two images are identical.
+- `bun run icons`: draws the icons of the installed app from `ui/favicon.svg` into `public/`, with an installed Chrome or Chromium. Run it after a change to the favicon.
 - `bun run release minor`: raises the version, commits it, tags the commit and pushes both. Instead of `minor`, it takes `patch`, `major`, `prerelease` or an exact version, and without any it only lists them. The `preversion` script runs the checks and the build first, and stops it if one fails. The `version` script then takes the screenshot again, so that the tagged commit has one with the new version, and stages it, because the commit takes what is staged. A release therefore needs Chrome or Chromium too. If the screenshot fails, nothing is committed, but `package.json` already has the new version: restore it before trying again. The `postversion` script builds again, so that `dist/` has the new version and commit, and does the push.
 
 ## Layout
@@ -31,7 +32,7 @@ Chromium is the primary target.
 - `machines/`: the standard machines of the app. `fm.yxz1` is an instrument that a patch plays, and `complex.yxz1` an oscillator that sounds all the time, as a drone, whose level the patch shapes. The machines for dynamics, such as `compressor.yxz1`, are effects with two inputs and two outputs. Each is made of a function of `std_dynamics` with knobs, so nothing is computed in two places. All of these start with the defaults in their code, and are not for the test source. The others are patches that the test source can play. As standard machines they have all of their params, and values from a fixed number for Randomize. Randomize picks the values of all of their params from a single number, which is saved, so the ranges in the code are what decides how the results can sound. They count their steps from `beats`, and start no notes while that stands still. They have no inputs and one output, which never goes beyond full scale, and no echo or reverb, so that nothing in them is mistaken for an effect of the patch. That only goes for those that the test source plays.
 - `engine/`: AudioWorklet processor, module host, routing, ring buffers. The hand-written patches in `engine/patches/` are for tests only.
 - `ui/`: editor, scopes, sample library, patch manager.
-- `public/`: files that the build copies as they are.
+- `public/`: files that the build copies as they are, such as the manifest and the icons of the installed app.
 - `docs/`: the documentation, which the app shows in a panel. See [Docs](#docs) for what belongs to which page. The plugin in `scripts/markdown.ts` renders it at build time. The same plugin collects the data of the index of names, which the editor uses too, for its suggestions and on hover: the first sentence of an entry is its description there, so it has to be short, and further search words stand below a heading in a comment, `<!-- search: ... -->`.
 
 `compiler/`, `engine/`, `libs/` and `machines/` must not depend on `ui/`. The compiler only knows the libs that are passed to it, so apart from its tests, it does not depend on `libs/` either.
@@ -102,6 +103,14 @@ Each patch has its own number of input and output channels, either of which can 
 - `spectral` is the other one that uses `repeat`. `runtime/spectrum.ts` has the transforms, as loops over tables, and `checker/spectral.ts` puts the body of the function in a loop over the bins. Each of the signals it takes has a transform of its own, all for the same frame, and there is a single one back. All of the work for a frame is done in the sample that completes it, which costs far less than spreading it, and gives a delay of exactly the size. Calls with different code do this at different samples of the hop, but those with the same code together, so that a mono sound stays mono. What the function gives goes into tables of its own, so that the spectrum it reads stays the same for all bins, also where `bin.read` gives another one. That is a function of the language that only exists as a member of the bin, so its value brings along how a call is translated, as `apply`. While the body is added, `createState` of the builder gives a table with an item per bin instead of a state, so zbufs, timers, `smooth`, `crossfade` and `noise` belong to the bin without knowing about it. The items for `noise` start with a seed for each bin. In the same way, `createDelay` gives a table with the delays of all bins, whose values take turns, so those of a frame stand next to each other. Each bin has a position of its own in it, because a delay in a branch stands still only for the bins for which that does not run. Such a table has `delays` in the IR, and counts towards the limit for delays. Anything else that keeps something would be shared by all bins, so the checker looks for such statements and reports them.
 - The editor shows the compiler's own diagnostics. Do not add a second parser for linting. The suggestions use the lexer and the parser too: `ui/cursor-place.ts` closes what is open at the cursor, so that the parser can read it.
 - A change to the language updates `docs/` in the same commit.
+
+## Offline
+
+`ui/service-worker.ts` keeps all files of the build in the browser, and answers from there. `scripts/service-worker.ts` makes `sw.js` of it at the end of the build, with the list of the files and their hashes. The dev server has no worker.
+
+- A new version must not interrupt what plays. It is loaded in the background and waits until all tabs with the old one are closed, so never call `skipWaiting`.
+- The files are only accepted if their hashes match, so that a half-finished upload cannot leave a mix of two versions.
+- `sw.js` and the manifest keep their names and stay next to `index.html`, since the browser knows the app by them.
 
 ## Cross-origin isolation
 

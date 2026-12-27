@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { defineConfig } from 'vite'
 import { markdown } from './scripts/markdown.ts'
+import { serviceWorker } from './scripts/service-worker.ts'
 
 // SharedArrayBuffer is only available on cross-origin isolated pages. public/.htaccess has the same headers.
 const headers = {
@@ -23,7 +24,7 @@ export default defineConfig(({ command, isPreview }) => {
   return {
     // Relative, so that the build works in any folder of a server.
     base: './',
-    plugins: [markdown()],
+    plugins: [markdown(), serviceWorker()],
     server: { headers },
     preview: { headers },
   }

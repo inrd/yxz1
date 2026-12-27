@@ -28,6 +28,7 @@ import { MachinePlayer } from './machine-player'
 import { describeLib, describePatch, type CheckedCode } from './messages'
 import { createOscilloscope } from './oscilloscope'
 import { setUpNotice } from './notice'
+import { setUpOffline } from './offline'
 import { createOpenGroups } from './open-groups'
 import { showParamControls } from './param-controls'
 import { groupParams } from './param-groups'
@@ -40,7 +41,7 @@ import { PatchPlayer } from './patch-player'
 import { setUpSection } from './section'
 import { createSpectrum } from './spectrum'
 import { listStandardLibs, listStandardMachines } from './standard-patches'
-import { getStorage, getTabStorage, load, loadForTab, save, saveForTab } from './storage'
+import { getStorage, getTabStorage, keepStorage, load, loadForTab, save, saveForTab } from './storage'
 import { setUpTabs, type Page } from './tabs'
 import { describeVersion, version } from './version'
 import { createVisualizer } from './visualizer'
@@ -207,6 +208,7 @@ async function main(): Promise<void> {
     onOpen: open,
     onMove: followMove,
     onChange(library) {
+      keepStorage()
       if (library !== patches) followSources()
       if (library !== libs) followPatch()
       showPatches()
@@ -455,6 +457,7 @@ async function main(): Promise<void> {
   }
 
   function handleCodeChange(): void {
+    keepStorage()
     if (currentLibrary === libs) libs.update(currentId, { code: editor.code, params: new Map() })
     else player.saveCode(editor.code)
     showStorageStatus()
@@ -756,3 +759,4 @@ async function main(): Promise<void> {
 }
 
 main().catch(showError)
+setUpOffline()

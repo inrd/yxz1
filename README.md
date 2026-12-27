@@ -32,7 +32,9 @@ Without them, the browser does not provide the `SharedArrayBuffer` that the app 
 
 For Apache, the build contains a `.htaccess` with these headers, which needs `mod_headers` and an `AllowOverride` that includes `FileInfo`. Hidden files are easily missed when copying, so check that it is on the server. It also sets how long browsers keep the files, which is worth doing on other servers too:
 
-- `index.html`: `Cache-Control: no-cache`, so that a new version shows at once.
+- `index.html`, `sw.js` and the other files next to them: `Cache-Control: no-cache`, so that browsers find a new version.
 - `assets/`: `Cache-Control: public, max-age=31536000, immutable`, because the names of these files change with their content.
+
+After the first visit, a service worker, `sw.js`, opens the app from the files that the browser keeps, also without a connection. It loads a new version in the background, which takes over once all tabs with the old one are closed. It only accepts the exact files of the build, so a server must not change them, for example by adding something to the page. Otherwise the app still works, but only with a connection.
 
 Browsers keep the saved patches for each domain. Before the app moves to another one, export them there with "Export all", and import them at the new address.
