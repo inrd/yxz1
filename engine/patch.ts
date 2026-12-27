@@ -9,6 +9,8 @@ export type ParamValues = ReadonlyArray<readonly [id: number, value: number]>
 export interface PatchModule {
   module: WebAssembly.Module
   channels: ChannelCounts
+  /** Whether its inputs have names. Only the first one is fed then, because the others are rarely the other side of a stereo signal. */
+  hasNamedInputs?: boolean
   /** In the order of the patch, for messages about one that cannot be created. */
   delayNames?: readonly string[]
   tableNames?: readonly string[]
@@ -67,6 +69,7 @@ export class WasmPatch implements Patch {
   private readonly exports: PatchExports
   private readonly inPtr: number
   private readonly outPtr: number
+  /** Those that are fed. The others stay silent, as their memory starts. */
   private readonly inputs: readonly Float64Array[]
   private readonly outputs: readonly Float64Array[]
   private readonly buttons = new ButtonQueue((id, value) => this.setParam(id, value))
@@ -80,7 +83,7 @@ export class WasmPatch implements Patch {
     /** Read before each block. Without one, the patch counts the beats by itself. */
     private readonly transport: TransportState | null = null,
   ) {
-    const { module, channels } = patch
+    const { module, channels, hasNamedInputs = false } = patch
     this.exports = checkPatchExports(new WebAssembly.Instance(module).exports)
     checkStart(this.exports.init(sampleRate), sampleRate, patch)
     for (const [id, value] of params) this.exports.setParam(id, value)
@@ -96,7 +99,7 @@ export class WasmPatch implements Patch {
         { length: count },
         (_, channel) => new Float64Array(memory.buffer, ptr + channel * channelBytes, blockSize),
       )
-    this.inputs = createViews(this.inPtr, channels.inputs)
+    this.inputs = createViews(this.inPtr, hasNamedInputs ? Math.min(channels.inputs, 1) : channels.inputs)
     this.outputs = createViews(this.outPtr, channels.outputs)
   }
 

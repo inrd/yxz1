@@ -41,6 +41,8 @@ export interface CompileResult {
 export function isSamePatch(a: CompiledPatch, b: CompiledPatch): boolean {
   return (
     a.channels.inputs === b.channels.inputs &&
+    // Decides which of them are fed when the patch plays by itself.
+    (a.inputNames === null) === (b.inputNames === null) &&
     a.channels.outputs === b.channels.outputs &&
     a.channels.cv === b.channels.cv &&
     a.bytes.length === b.bytes.length &&

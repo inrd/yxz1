@@ -122,8 +122,8 @@ export class PatchPlayer {
     const module = await WebAssembly.compile(compiled.bytes)
     // A later one may have finished first.
     if (compilation !== this.compilations) return
-    const { channels, delayNames, tableNames, tableDelays } = compiled
-    this.module = { module, channels, delayNames, tableNames, tableDelays }
+    const { channels, inputNames, delayNames, tableNames, tableDelays } = compiled
+    this.module = { module, channels, hasNamedInputs: inputNames !== null, delayNames, tableNames, tableDelays }
     this.params = compiled.params
     this.instances = compiled.instances
     const isNew = ({ name }: ParamInfo) => this.instances.some(({ path }) => name.startsWith(`${path}.`)) && !this.values.has(name)

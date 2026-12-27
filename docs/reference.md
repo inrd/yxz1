@@ -22,7 +22,7 @@ out[0] = (in[0] + in[1]) * 0.5;
 - The channel is a [constant expression](language.md#constant-expressions) that gives a whole number from 0 to 31.
 - It can only be read, not assigned.
 - With a name instead of a number, as in `in.signal`, the call of a machine [sets it in braces](language.md#inputs-with-names). A patch or a machine uses either names or numbers for all of its inputs. The names are channels in the order in which they first appear in the code, also in a branch that does not run, and there can be up to 32. A [param](#createparam) cannot have the same name.
-- Channels from `in[2]` on, or from the third name on, are silent where a patch or a machine plays by itself, because the input is stereo. The built-in [test source](app.md#test-source) plays the same signal on `in[0]` and `in[1]`, unless it is a stereo [audio file](app.md#audio-files).
+- Where a patch or a machine plays by itself, the input is stereo, so channels from `in[2]` on are silent. With names, only the first one in the code gets the input, from its left channel, and the others are silent. The built-in [test source](app.md#test-source) plays the same signal on `in[0]` and `in[1]`, unless it is a stereo [audio file](app.md#audio-files).
 
 ### `out`
 

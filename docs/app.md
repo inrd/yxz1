@@ -219,7 +219,7 @@ If several tabs are open, the list is the same in all of them. If two show the s
 
 The list has a second tab for [machines](language.md#machines), which are patches that others can use as a part. Only what is in this tab can be used with [`useMachine`](reference.md#usemachine). A machine is written, played and saved like a patch, with the values of its params. A new one starts with a short example.
 
-While a machine is open, its name has "Machine" in front of it, and it plays by itself. It gets the [test source](#test-source) as its input, so an effect can be heard too. To hear a machine as a part of a patch while you change it, open the patch in another tab of the browser and turn the audio on there. It follows each change, also to machines that other machines use.
+While a machine is open, its name has "Machine" in front of it, and it plays by itself. It gets the [test source](#test-source) as its input, so an effect can be heard too. If its inputs have [names](language.md#inputs-with-names), only the first one in the code gets it. To hear a machine as a part of a patch while you change it, open the patch in another tab of the browser and turn the audio on there. It follows each change, also to machines that other machines use.
 
 "Move to machines" in the menu of a patch turns it into a machine, and "Move to patches" does the opposite. The code, the values of the params and the undo history go along. What is open stays open and plays on. If the name is taken there, it gets a number after it, and a message says so.
 

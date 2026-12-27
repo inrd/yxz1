@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from 'bun:test'
-import type { PatchModule } from '../engine/patch'
+import { WasmPatch, type PatchModule } from '../engine/patch'
 import type { ButtonParam } from '../runtime/abi'
 import type { ParamValue, ValueParam } from './param-values'
 import { libKind, machineKind, PatchLibrary } from './patch-library'
@@ -8,8 +8,11 @@ import { PatchPlayer } from './patch-player'
 /** Notes what it is told to do. */
 class FakeEngine {
   calls: string[] = []
+  /** The latest one. */
+  patch: PatchModule | null = null
 
-  swap(_: PatchModule, params: Array<[number, number]>, otherwise: string): void {
+  swap(patch: PatchModule, params: Array<[number, number]>, otherwise: string): void {
+    this.patch = patch
     this.calls.push(`swap ${JSON.stringify(params)} or ${otherwise}`)
   }
 
@@ -71,6 +74,20 @@ async function play(code: string, params?: Array<[string, ParamValue]>): Promise
 function writeLib(id: string, code: string): void {
   libs.update(id, { code, params: new Map() })
 }
+
+test('a patch gets the input on all channels with numbers, but only on the first one with names', async () => {
+  const [left, right] = [new Float32Array(128).fill(0.25), new Float32Array(128).fill(0.5)]
+  const hear = () => new WasmPatch(engine.patch!, 48000, 128).process([left, right]).map(([first]) => first)
+  await play('out[0] = in[0]; out[1] = in[1];')
+  expect(hear()).toEqual([0.25, 0.5])
+  // Its module is the same.
+  player.saveCode('out[0] = in.signal; out[1] = in.fm;')
+  await player.compile()
+  expect(hear()).toEqual([0.25, 0])
+  player.saveCode('out[1] = in.fm; out[0] = in.signal;')
+  await player.compile()
+  expect(hear()).toEqual([0, 0.25])
+})
 
 describe('a patch', () => {
   test('starts with the saved values', async () => {
