@@ -28,7 +28,7 @@ export function findName(code: string, offset: number, entries: readonly DocName
   const machine = findMachine(code, offset, sources)
   if (machine) return machine
   // First, because an export or a member of a bin can be called like a method.
-  const known = findKnownName(code, offset, libs)
+  const known = findKnownName(code, offset, sources)
   if (known) {
     const { name, span } = known
     if (name.binMember) {
@@ -60,7 +60,7 @@ function findMachine(code: string, offset: number, sources: CodeSources): FoundN
     }
     const place = findPlace(before)
     if (place === 'nothing' || place === 'declared member') return null
-    const scope = findScopeAt(before, tokens.slice(index + 1), span.start, sources.libs)
+    const scope = findScopeAt(before, tokens.slice(index + 1), span.start, sources)
     const braces = place === 'member' ? findCallBraces(before) : null
     const called = braces && findCalledMachine(before, braces.callee, scope)
     if (called !== null) {
@@ -82,7 +82,7 @@ function describeExport(exported: VisibleName, libs: Libs): Description {
 }
 
 /** The name at an offset if it stands for what a lib exports or for a member of a bin. */
-function findKnownName(code: string, offset: number, libs: Libs): { name: VisibleName; span: Span } | null {
+function findKnownName(code: string, offset: number, sources: CodeSources): { name: VisibleName; span: Span } | null {
   const tokens = tokenize(code, [])
   // Also right after the name, where the cursor is once it is typed.
   const index = tokens.findIndex(({ kind, span }) => kind === 'name' && span.start <= offset && offset <= span.end)
@@ -97,7 +97,7 @@ function findKnownName(code: string, offset: number, libs: Libs): { name: Visibl
     const before = tokens.slice(0, index)
     const place = findPlace(before)
     if (place === 'nothing') return []
-    const scope = findScopeAt(before, tokens.slice(index + 1), span.start, libs)
+    const scope = findScopeAt(before, tokens.slice(index + 1), span.start, sources)
     if (place === 'after dot') return listMembersAfterDot(before, scope)
     if (place === 'declared member') return findDeclarableMembers(before, tokens.slice(index), scope)?.members ?? []
     return isMemberName(before.at(-1)?.text, code.slice(span.end)) ? [] : listVisibleNames(scope)

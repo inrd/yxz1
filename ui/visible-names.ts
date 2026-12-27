@@ -29,8 +29,13 @@ export interface VisibleName {
   binMember?: BinMember
 }
 
-/** Finds what a lib exports by the name of the lib. Empty if there is none. */
-export type FindExports = (lib: string) => readonly VisibleName[]
+/** Finds what the code can use of others by their names. */
+export interface Finders {
+  /** What a lib exports. Empty if there is no such lib. */
+  findExports: (lib: string) => readonly VisibleName[]
+  /** The names of the outputs of a machine. Empty if they have numbers, or if there is no such machine. */
+  findOutputs: (machine: string) => readonly string[]
+}
 
 /** What contains a point of the code. */
 export interface Scope {
@@ -41,7 +46,7 @@ export interface Scope {
   /** The statement right before the point, if there is one in this scope. */
   previous: Statement | null
   /** The same in all scopes of a patch. */
-  findExports: FindExports
+  finders: Finders
   /** What the calls of `spectral` are given for the bins. Also the same in all scopes. */
   binFunctions: readonly Expression[]
 }
@@ -68,9 +73,9 @@ const itemKinds: Record<StoreListKind, StoreKind> = { zbufs: 'zbuf', delays: 'de
  * Finds the innermost scope around an offset, with what is declared before it. The program has to end there.
  * `following` is what comes after it, which only matters for how the functions are used.
  */
-export function findScope({ statements }: Program, offset: number, findExports: FindExports = () => [], following: Program = { statements: [] }): Scope {
+export function findScope({ statements }: Program, offset: number, finders: Finders = { findExports: () => [], findOutputs: () => [] }, following: Program = { statements: [] }): Scope {
   const binFunctions = [...statements, ...following.statements].flatMap(listBinFunctions)
-  return enter(statements, { parent: null, body: null, names: new Map(), previous: null, findExports, binFunctions }, offset)
+  return enter(statements, { parent: null, body: null, names: new Map(), previous: null, finders, binFunctions }, offset)
 }
 
 /** What the calls of `spectral` in a part of the syntax tree are given for the bins. */
@@ -170,8 +175,10 @@ export function listMembers(scope: Scope, path: readonly string[]): VisibleName[
   return members ? Array.from(members.values()) : []
 }
 
-/** The members of what a method gives, as in `bin.read(index)`. Empty if that is no object, or if it cannot be told. */
+/** The members of what a call gives, as in `bin.read(index)` or `machine()`. Empty if that is no object, or if it cannot be told. */
 export function listResultMembers(scope: Scope, path: readonly string[], method: string): VisibleName[] {
+  const outputs = findOutputMembers(scope, [...path, method])
+  if (outputs) return Array.from(outputs.values())
   const isOtherBin = method === 'read' && findByPath(scope, path)?.kind === 'bin'
   return isOtherBin ? Array.from(createBinMembers(otherBinMembers).values()) : []
 }
@@ -180,6 +187,13 @@ export function listResultMembers(scope: Scope, path: readonly string[], method:
 export function findMachineName(scope: Scope, path: readonly string[]): string | null {
   const found = findByPath(scope, path)
   return found?.value && found.scope ? findUsed('useMachine', found.value, found.scope) : null
+}
+
+/** The outputs with names that the call of a machine gives, by the path to the machine. Null if it is none, or if it has no such outputs. */
+function findOutputMembers(scope: Scope, path: readonly string[]): Map<string, VisibleName> | null {
+  const machine = findMachineName(scope, path)
+  const names = machine === null ? [] : scope.finders.findOutputs(machine)
+  return names.length === 0 ? null : new Map(names.map((name) => [name, { name, kind: 'const', value: null, scope: null, lib: null }]))
 }
 
 function findByPath(scope: Scope, [first, ...path]: readonly string[]): VisibleName | undefined {
@@ -204,7 +218,7 @@ function isBin(value: Expression | FunctionNode, scope: Scope): boolean {
 
 /**
  * Only for what is an object as it is written, for calls of functions that return one like that, for
- * libs, also under another name, and for bins and what their `read` gives. The scope is where the value is computed.
+ * libs, also under another name, for machines whose outputs have names, and for bins and what their `read` gives. The scope is where the value is computed.
  */
 export function findMembers(value: Expression | FunctionNode, scope: Scope | null): ReadonlyMap<string, VisibleName> | null {
   if (value.kind === 'object') {
@@ -212,10 +226,12 @@ export function findMembers(value: Expression | FunctionNode, scope: Scope | nul
   }
   if (!scope) return null
   const lib = findUsed('useLib', value, scope)
-  if (lib !== null) return new Map(scope.findExports(lib).map((name) => [name.name, name]))
+  if (lib !== null) return new Map(scope.finders.findExports(lib).map((name) => [name.name, name]))
   if (isBin(value, scope)) return createBinMembers(binMembers)
   if (value.kind === 'methodCall' && value.method === 'read' && isBin(value.receiver, scope)) return createBinMembers(otherBinMembers)
   if (value.kind !== 'call') return null
+  const outputs = findOutputMembers(scope, [value.name])
+  if (outputs) return outputs
   const callee = listVisibleNames(scope).find(({ name }) => name === value.name)?.value
   if (callee?.kind !== 'function' && callee?.kind !== 'functionExpression') return null
   const last = callee.body.statements.at(-1)
@@ -250,7 +266,7 @@ function describeArgument(argument: Argument): string {
 }
 
 function createScope(parent: Scope, body: Scope['body']): Scope {
-  return { parent, body, names: new Map(), previous: null, findExports: parent.findExports, binFunctions: parent.binFunctions }
+  return { parent, body, names: new Map(), previous: null, finders: parent.finders, binFunctions: parent.binFunctions }
 }
 
 function enter(statements: readonly Statement[], scope: Scope, offset: number): Scope {

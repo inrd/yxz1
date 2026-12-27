@@ -208,7 +208,7 @@ export fn read(x) => x;`
 describe('a machine', () => {
   const kick = '// A deep kick. Best below 60 Hz.\n\n// Starts a hit.\nconst play = createButton();\nconst hz = createParam(30, 90, 50, { step: 5 });\nout[0] = play * hz;'
   const echo = '// Repeats what comes in,\n// darker each time\nout[0] = in[0]; out[1] = in[1];'
-  const machines: Machines = new Map([...standardSources.machines, ['Kick', kick], ['Echo', echo], ['Plain', 'out[0] = in[0] * createParam;'], ['Pad', 'out[0] = 1;']])
+  const machines: Machines = new Map([...standardSources.machines, ['Kick', kick], ['Echo', echo], ['Plain', 'out[0] = in[0] * createParam;'], ['Pad', 'out[0] = 1;'], ['Seq', '// Steps.\nout.note = 60; out.gate = 1;']])
   const use = "const k = useMachine('Kick'); const e = useMachine('Echo');"
   const describeAt = (marked: string) => {
     const { entry } = find(marked, standardLibs, machines) ?? {}
@@ -228,6 +228,10 @@ describe('a machine', () => {
       'drums({ ... })',
       'Beat, a machine with no inputs and 1 output. Plays a loop of four bars on four FM drums: a kick, a snare, a metal and a blip.',
     ])
+  })
+
+  test('is described with the names of its outputs', () => {
+    expect(describeAt("const s = useMachine('S|eq');")).toEqual(['s()', 'Seq, a machine with no inputs and 2 outputs (note, gate). Steps.'])
   })
 
   test('of the user counts before a standard one', () => {

@@ -20,6 +20,8 @@ export interface MachineParam {
 export interface MachineInfo {
   /** Null if the machine has errors. Its params are not known then either. */
   channels: ChannelCounts | null
+  /** Null if the outputs have numbers, or if they are not known. */
+  outputNames: readonly string[] | null
   /** Without those that can only be set on the page: tables, matrices, curves, and what belongs to the machines that it uses. */
   params: readonly MachineParam[]
   /** The first sentence of the comment at the top of its code. Empty if there is none. */
@@ -50,9 +52,9 @@ export function isStandardMachine(name: string, code: string): boolean {
 export function describeMachine(name: string, variable: string, sources: CodeSources): Description | null {
   const info = readMachine(name, sources)
   if (!info) return null
-  const { channels, params, summary } = info
+  const { channels, outputNames, params, summary } = info
   const usage = channels ? describeCall(variable, channels, params.length > 0) : variable
-  const about = channels ? `${describeCount(channels.inputs, 'input')} and ${describeCount(channels.outputs, 'output')}` : 'errors'
+  const about = channels ? `${describeCount(channels.inputs, 'input')} and ${describeCount(channels.outputs, 'output')}${outputNames ? ` (${outputNames.join(', ')})` : ''}` : 'errors'
   return { id: null, name: variable, usages: [usage], description: `${name}, a machine with ${about}. ${summary}`.trim() }
 }
 
@@ -69,7 +71,7 @@ function createInfo(code: string, sources: CodeSources): MachineInfo {
     const values = describeValues(param)
     return values === null || name.includes('.') ? [] : [{ name, values, comment: findParamComment(name, code, program) }]
   })
-  return { channels: patch?.channels ?? null, params, summary: findSummary(code) }
+  return { channels: patch?.channels ?? null, outputNames: patch?.outputNames ?? null, params, summary: findSummary(code) }
 }
 
 /** What a param can be set to. Null for those that a call cannot set. */

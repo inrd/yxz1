@@ -148,7 +148,7 @@ export function createLibChecker(
         return checkExport(statement)
       }
       case 'assignment':
-        if (statement.target.name === 'out') return report('A lib has no outputs. Return the value from a function instead', statement.target.span)
+        if (statement.target.kind === 'namedOutput' || statement.target.name === 'out') return report('A lib has no outputs. Return the value from a function instead', statement.target.span)
     }
     report('A lib only consists of "fn" and "const". Put this into a function instead', getStart(statement))
   }

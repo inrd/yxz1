@@ -2,8 +2,9 @@ import type { ChannelCounts } from '../../runtime/abi'
 import { evaluateConstant } from '../constants'
 import { combine, type IrExpression, type IrStatement } from '../ir'
 import type { Block, LocalExpression, PatchBuilder, Steps } from '../patch-builder'
-import type { Assignment, Reference } from '../syntax'
+import type { Assignment, NamedOutput, Reference, Statement } from '../syntax'
 import type { Branch, CodeChecker, Place } from './context'
+import { findOutputs } from './declarations'
 import { describeScope } from './messages'
 import { operations } from './operations'
 import type { Reporter } from './reporter'
@@ -19,6 +20,8 @@ const silence: IrExpression = { kind: 'constant', type: 'sample', value: 0 }
 interface Channels {
   /** As many as it uses. */
   counts: ChannelCounts
+  /** In the order of the channels, which is that of the code. Null if the first output has a number, or if there is none. */
+  outputNames: readonly string[] | null
   /** What a machine is given. Null for the patch. */
   inputs: readonly IrExpression[] | null
   /** Only what goes into this one counts. The others are for code that is checked, but left out of the patch. */
@@ -41,44 +44,53 @@ interface Channels {
   outputLocals: Map<number, number>
 }
 
+/** What is known about the channels of a machine at its end. */
+export interface MachineChannels {
+  inputCount: number
+  outputs: IrExpression[]
+  outputNames: Channels['outputNames']
+}
+
 export type ChannelChecker = ReturnType<typeof createChannelChecker>
 
 /** Creates what checks the uses of `in` and `out`, in the patch and in its machines, which each have channels of their own. */
 export function createChannelChecker(current: Place, { report, reportValue }: Reporter, { isUndecided }: ValueTracker, { getTarget }: SignalTracker, { checkExpression }: CodeChecker) {
-  const counts: ChannelCounts = { inputs: 0, outputs: 0 }
   const patchBody = current.builder.block.body
   /** Those of the patch, or of the machine whose code is being checked. */
-  let channels = createChannels(counts, null)
+  let channels = createChannels(current.source.statements, null)
+  const { counts, outputNames } = channels
 
-  /** For the code from here on, which is that of a machine if there are inputs. */
-  function createChannels(counts: ChannelCounts, inputs: readonly IrExpression[] | null): Channels {
+  /** For these statements, which are those of a machine if there are inputs. */
+  function createChannels(statements: readonly Statement[], inputs: readonly IrExpression[] | null): Channels {
     const { builder, branch } = current
     const { block } = builder
     const { steps, body } = block
-    return { counts, inputs, builder, branch, steps, block, body, start: body.length, assignedOutputs: new Set(), branchOutputs: new Set(), outputLocals: new Map() }
+    const outputNames = listOutputNames(statements)
+    const counts = { inputs: 0, outputs: outputNames?.length ?? 0 }
+    return { counts, outputNames, inputs, builder, branch, steps, block, body, start: body.length, assignedOutputs: new Set(), branchOutputs: new Set(), outputLocals: new Map() }
   }
 
   /**
-   * Goes on with the channels of a machine, which is given these inputs. They have to keep their values until
+   * Goes on with the channels of a machine with these statements, which is given these inputs. They have to keep their values until
    * its end. Returns what goes back to those from before, and gives the values of its outputs. The number of
    * inputs is how many it reads, whatever it is given.
    */
-  function enterMachine(inputs: readonly IrExpression[]): () => { inputCount: number; outputs: IrExpression[] } {
+  function enterMachine(statements: readonly Statement[], inputs: readonly IrExpression[]): () => MachineChannels {
     const outer = channels
-    const own = createChannels({ inputs: 0, outputs: 0 }, inputs)
+    const own = createChannels(statements, inputs)
     channels = own
     return () => {
       channels = outer
       own.body.splice(own.start, 0, ...silenceBranchOutputs(own))
       const outputs = Array.from({ length: own.counts.outputs }, (_, channel) => readOutput(own, channel))
-      return { inputCount: own.counts.inputs, outputs }
+      return { inputCount: own.counts.inputs, outputs, outputNames: own.outputNames }
     }
   }
 
   /** The channel that a reference to `in` or `out` selects. Null if there was an error. */
   function checkChannel({ name, index, span }: Reference): number | null {
     if (!index) {
-      report(`"${name}" needs a channel, as in "${name}[0]"`, span)
+      report(`"${name}" needs a channel, as in "${name}[0]"${name === 'out' ? ', or a name, as in "out.level"' : ''}`, span)
       return null
     }
     const checkedIndex = checkExpression(index)
@@ -96,6 +108,24 @@ export function createChannelChecker(current: Place, { report, reportValue }: Re
     }
     // Turns -0 into 0.
     return Math.abs(channel)
+  }
+
+  /** The channel that an assignment to `out` selects. Null if there was an error. */
+  function checkOutput(target: Reference | NamedOutput): number | null {
+    const { outputNames } = channels
+    if (target.kind === 'reference') {
+      if (!outputNames || !target.index) return checkChannel(target)
+      report('The outputs above have names, so this one cannot have a number. Use either names or numbers for all of them', target.span)
+      return null
+    }
+    if (!outputNames) {
+      report('The outputs above have numbers, so this one cannot have a name. Use either names or numbers for all of them', target.span)
+      return null
+    }
+    const channel = outputNames.indexOf(target.name)
+    if (channel < maxChannels) return channel
+    report(`There can be at most ${maxChannels} outputs, and "${target.name}" is one more`, target.span)
+    return null
   }
 
   /** Null if there was an error. */
@@ -119,12 +149,12 @@ export function createChannelChecker(current: Place, { report, reportValue }: Re
   function checkOutputAssignment({ target, operator, value }: Assignment): void {
     const { scope } = current
     if (scope.declaration) {
-      const example = scope.name === null ? '' : `, as in "out[0] = ${scope.name}(...);"`
+      const example = scope.name === null ? '' : `, as in "${target.kind === 'namedOutput' ? `out.${target.name}` : 'out[0]'} = ${scope.name}(...);"`
       report(`A function cannot use "out". Return the value instead, and assign it where ${describeScope(scope)} is called${example}`, target.span)
       checkExpression(value)
       return
     }
-    const channel = checkChannel(target)
+    const channel = checkOutput(target)
     const checkedValue = checkExpression(value)
     if (channel === null || !checkedValue || current.builder !== channels.builder) return
     channels.counts.outputs = Math.max(channels.counts.outputs, channel + 1)
@@ -185,7 +215,14 @@ export function createChannelChecker(current: Place, { report, reportValue }: Re
     patchBody.unshift(...silenceBranchOutputs(channels))
   }
 
-  return { counts, checkInputRead, checkOutputAssignment, enterMachine, finishOutputs }
+  return { counts, outputNames, checkInputRead, checkOutputAssignment, enterMachine, finishOutputs }
+}
+
+/** Each name once. Null if the first output has a number, or if there is none. */
+function listOutputNames(statements: readonly Statement[]): string[] | null {
+  const outputs = findOutputs(statements)
+  if (outputs[0]?.kind !== 'namedOutput') return null
+  return [...new Set(outputs.flatMap((output) => (output.kind === 'namedOutput' ? output.name : [])))]
 }
 
 /** What an output that is kept in a local was assigned so far, or 0. */

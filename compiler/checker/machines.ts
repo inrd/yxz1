@@ -1,7 +1,7 @@
 import type { IrExpression } from '../ir'
 import { machineExample } from '../language-names'
 import type { AnyCall, Call, Expression, Program } from '../syntax'
-import type { ChannelChecker } from './channels'
+import type { ChannelChecker, MachineChannels } from './channels'
 import type { CodeChecker, Place } from './context'
 import { findDeclaredNames } from './declarations'
 import { createFailureTracker } from './failures'
@@ -87,7 +87,7 @@ export function createMachineChecker(
     return { kind: 'machine', name, title: title.name, parsed, span, isCalled: false }
   }
 
-  /** What a machine gives: a number for a single output, or a list. `path` is how messages name it. Null if there was an error. */
+  /** What a machine gives: an object if its outputs have names, otherwise a number for a single one, or a list. `path` is how messages name it. Null if there was an error. */
   function checkMachineCall(machine: Machine, call: AnyCall, path: string, isStatement: boolean): Value | null {
     const { args, span } = call
     const values = args.map(checkValue)
@@ -107,8 +107,10 @@ export function createMachineChecker(
       return null
     }
     const settings = createSettings(path, (options?.members ?? new Map()) as ReadonlyMap<string, Value>)
-    const outputs = insertMachine(machine, inputs, settings, call)
-    if (!outputs) return null
+    const channels = insertMachine(machine, inputs, settings, call)
+    if (!channels) return null
+    const { outputs, outputNames } = channels
+    if (outputNames) return { kind: 'object', members: new Map(outputNames.map((name, i) => [name, outputs[i]!])), isComplete: true }
     return outputs.length === 1 ? outputs[0]! : { kind: 'list', items: outputs, isComplete: true }
   }
 
@@ -148,8 +150,8 @@ export function createMachineChecker(
     return problems.size === 0 && [...values.keys()].every((name) => names.includes(name))
   }
 
-  /** The values of the outputs. Null if there was an error. */
-  function insertMachine({ name, title, parsed, span: useSpan }: Machine, inputs: IrExpression[], settings: Settings, { args, span }: AnyCall): IrExpression[] | null {
+  /** The values and the names of the outputs. Null if there was an error. */
+  function insertMachine({ name, title, parsed, span: useSpan }: Machine, inputs: IrExpression[], settings: Settings, { args, span }: AnyCall): Pick<MachineChannels, 'outputs' | 'outputNames'> | null {
     const { path } = settings
     const { source, program, diagnostics } = parsed
     openMachines.push({ title, isStandard: parsed.isStandard })
@@ -162,7 +164,7 @@ export function createMachineChecker(
     if (error) reportFailure(createFailure(title, source, error), useSpan)
     // An output that depends on a wrong setting is missing, so that comes first.
     if (error || !channels || !checkSettings(settings, args.at(-1)!)) return null
-    const { inputCount, outputs } = channels
+    const { inputCount, outputs, outputNames } = channels
     if (inputCount !== inputs.length) {
       report(`"${path}" ${describeInputs(inputCount, path, inputs.length)}`, span)
       return null
@@ -171,7 +173,7 @@ export function createMachineChecker(
       report(`"${path}" has no outputs, so it gives nothing`, span)
       return null
     }
-    return outputs
+    return { outputs, outputNames }
   }
 
   /** Checks the statements of a machine, in the place of its call. */
@@ -179,7 +181,7 @@ export function createMachineChecker(
     const { source, scope, namePrefix, settings: outerSettings, isLeftOut } = current
     const outer = { source, scope, namePrefix, settings: outerSettings, isLeftOut }
     const ownScope: Scope = { parent: null, block: null, declaration: null, name: null, variables: new Map(), declaredNames: findDeclaredNames(statements) }
-    const leaveChannels = enterChannels(inputs.map((input) => current.builder.createLocal(input)))
+    const leaveChannels = enterChannels(statements, inputs.map((input) => current.builder.createLocal(input)))
     const leaveOthers = [enterSeeds(name), enterLibs({ isStandard })]
     Object.assign(current, {
       source: { kind: 'machine', statements, diagnostics },

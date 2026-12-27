@@ -71,6 +71,8 @@ import type {
 
 interface CheckedPatch {
   ir: IrPatch
+  /** In the order of the channels. Null if the outputs have numbers instead, or if there are none. */
+  outputNames: readonly string[] | null
   /** In the order of the source, with those of a machine where it is called. */
   params: ParamInfo[]
   /** In the order of their calls, each before those that it uses. */
@@ -280,6 +282,7 @@ function createChecker(program: Program, diagnostics: Diagnostic[], { findLib = 
 
   function checkAssignment(assignment: Assignment): void {
     const { target, operator, value } = assignment
+    if (target.kind === 'namedOutput') return checkOutputAssignment(assignment)
     switch (target.name) {
       case 'in':
         report('Inputs cannot be assigned', target.span)
@@ -289,7 +292,7 @@ function createChecker(program: Program, diagnostics: Diagnostic[], { findLib = 
         checkOutputAssignment(assignment)
         break
       default: {
-        const variable = checkAssignedVariable(assignment)
+        const variable = checkAssignedVariable(target, operator)
         if (!variable) {
           checkValue(value)
           break
@@ -466,7 +469,7 @@ function createChecker(program: Program, diagnostics: Diagnostic[], { findLib = 
     const { builder } = current
     const { delayNames, tableNames } = builder
     const tableDelays = builder.tables.map(({ delays }) => delays)
-    return { ir: builder.build(channels.counts, params.irParams), params: params.infos, instances: machines.instances, delayNames, tableNames, tableDelays }
+    return { ir: builder.build(channels.counts, params.irParams), outputNames: channels.outputNames, params: params.infos, instances: machines.instances, delayNames, tableNames, tableDelays }
   }
 
   function checkLibAlone(lib: ParsedLib): void {

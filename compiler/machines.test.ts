@@ -134,6 +134,76 @@ describe('a machine', () => {
   })
 })
 
+describe('outputs with names', () => {
+  const seq = { Seq: 'out.note = 60 + in[0]; out.gate = in[0] > 0;' }
+  const numbered = playAlone('out[0] = 60 + in[0]; out[1] = in[0] > 0;')
+
+  test('are the members of what the call gives', () => {
+    expect(play("const seq = useMachine('Seq'); const s = seq(in[0]); out[0] = s.note; out[1] = s.gate;", seq)).toEqual(numbered)
+    expect(play("const seq = useMachine('Seq'); const { gate, note } = seq(in[0]); out[1] = gate; out[0] = note;", seq)).toEqual(numbered)
+    expect(play("const seq = useMachine('Seq'); out[0] = seq(in[0]).note;", seq)).toEqual([numbered[0]!])
+  })
+
+  test('are members also if there is only one', () => {
+    expect(play("const m = useMachine('One'); out[0] = m().mix;", { One: 'out.mix = 3;' })[0]![0]).toBe(3)
+    expect(check("const m = useMachine('One'); out[0] = m();", { One: 'out.mix = 3;' })).toEqual([
+      'error 1:39 [m()] "m(...)" is an object, not a number. Use one of its members, as in "m(...).mix"',
+    ])
+  })
+
+  test('are channels in the order of the code, with the names next to them', () => {
+    const { channels, outputNames } = getPatch('for (let i = 0; i < 2; i++) { if (i == 1) out.b = 1; else out.a = 2; } if (in[0] > 0) { oversample (2) out.c = 3; } out.a += 1;')
+    expect([channels, outputNames]).toEqual([{ inputs: 1, outputs: 3 }, ['b', 'a', 'c']])
+    expect(getPatch('out[1] = 1;').outputNames).toBeNull()
+  })
+
+  test('are there also if the code that assigns them never runs', () => {
+    const outputs = play("const m = useMachine('M'); const { a, b } = m(); out[0] = a; out[1] = b;", { M: 'const isOn = 0; if (isOn) out.a = 1; out.b = 2;' })
+    expect(outputs.map(([first]) => first)).toEqual([0, 2])
+  })
+
+  test.each([
+    'out.a = in[0]; out.b = in[1];',
+    'out.a += in[1]; out.a -= in[0]; out.b = 1; out.b++;',
+    'if (in[0] > 0) out.a = 1; else out.b = in[1];',
+    'out.a = 1; if (in[0] > 0) out.a += in[1]; out.b = in[0];',
+    'let sum = 0; out.a = 1; oversample (4) { sum += in[0]; out.b = sum; out.a += in[1]; }',
+    'for (let i = 0; i < 2; i++) { out.a += in[i]; if (in[i] > 0) out.b = i; }',
+  ])('play the same as with numbers, also in a machine in a machine: %s', (code) => {
+    const alone = playAlone(code.replaceAll('out.a', 'out[0]').replaceAll('out.b', 'out[1]'))
+    expect(playAlone(code)).toEqual(alone)
+    const outer = "const inner = useMachine('Inner'); const { a, b } = inner([in[0], in[1]]); out.a = a; out.b = b;"
+    expect(play("const m = useMachine('Outer'); const y = m([in[0], in[1]]); out[0] = y.a; out[1] = y.b;", { Inner: code, Outer: outer })).toEqual(alone)
+  })
+
+  test('can be called like names of the language', () => {
+    expect(play("const m = useMachine('M'); const y = m(); out[0] = y.in + y.out + y.noise;", { M: 'out.in = 1; out.out = 2; out.noise = 4;' })[0]![0]).toBe(7)
+  })
+
+  test('can be one more without changing the noise of the others', () => {
+    expect(playAlone('out.b = 1; out.a = noise();')[1]).toEqual(playAlone('out.a = noise();')[0]!)
+  })
+
+  const names = (count: number) => Array.from({ length: count }, (_, i) => `out.n${i} = ${i};`).join(' ')
+  test('can be as many as there are channels', () => {
+    expect(getPatch(names(32)).channels.outputs).toBe(32)
+    expect(check(names(33))).toEqual([expect.stringMatching(/\[out\.n32\] There can be at most 32 outputs, and "n32" is one more$/)])
+  })
+
+  const useNamesOrNumbers = 'Use either names or numbers for all of them'
+  test.each([
+    ['out[0] = 1; out.a = 2;', `error 1:13 [out.a] The outputs above have numbers, so this one cannot have a name. ${useNamesOrNumbers}`],
+    ['if (0) out.a = 1; out[0] += 2;', `error 1:19 [out[0]] The outputs above have names, so this one cannot have a number. ${useNamesOrNumbers}`],
+    ['out.a = 1; out.b = out.a;', 'error 1:20 [out] Outputs cannot be read'],
+    ['out.a', 'error 1:6 [] Expected "=", found the end of the code'],
+    ['fn f(x) { out.a = x; return x; } out.b = f(1);', 'error 1:11 [out.a] A function cannot use "out". Return the value instead, and assign it where "f" is called, as in "out.a = f(...);"'],
+    ["const m = useMachine('Seq'); out.a = m(1).pitch;", 'error 1:43 [pitch] "m(...)" has no member "pitch". It has "note" and "gate"'],
+    ["const m = useMachine('Mixed'); out.a = m();", `error 1:11 [useMachine('Mixed')] The machine "Mixed" has an error in line 2: The outputs above have names, so this one cannot have a number. ${useNamesOrNumbers}`],
+  ])('reports the right error for %j', (source, expected) => {
+    expect(check(source, { ...seq, Mixed: 'out.a = 1;\nout[1] = 2;' })).toEqual([expected])
+  })
+})
+
 test('tells which machine each instance is, the outer ones first', () => {
   const outer = "const kick = useMachine('Count'); out[0] = kick();"
   const options = { machines: new Map([['Drums', outer], ['Count', machines.Count]]), standardMachines: new Map([['Count', machines.Count]]) }

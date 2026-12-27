@@ -711,6 +711,17 @@ out[0] = play * hz * steps * levels.read(0) * routes.mix({ a: 1 }).b * beat() + 
     for (const name of ['Unknown', 'Broken']) expect(list(`const a = 1; const m = useMachine('${name}'); out[0] = m({ | });`)).toEqual([])
   })
 
+  test('suggests its outputs that have names', () => {
+    const all = new Map([['Seq', "const n = useMachine('Pad'); out.note = 60; if (n() > 0) out.gate = 1;"], ['Pad', 'out[0] = 1;']])
+    const start = "const seq = useMachine('Seq'); const pad = useMachine('Pad');"
+    for (const code of ['out[0] = seq().|', 'const s = seq(); out[0] = s.|', 'const o = { seq }; out[0] = o.seq({}).|;', 'const { | } = seq();']) {
+      expect([code, list(`${start} ${code}`, all)]).toEqual([code, ['note: ', 'gate: ']])
+    }
+    expect(list(`${start} const { note, | } = seq();`, all)).toEqual(['gate: '])
+    expect(list(`${start} out[0] = pad().|`, all)).toEqual([])
+    expect(list(`${start} out[0] = seq.|`, all)).toEqual([])
+  })
+
   test('follows the changes of its code', () => {
     const listOf = (code: string) => list("const m = useMachine('M'); out[0] = m({ | });", new Map([['M', code]]))
     expect(listOf('const a = createParam(0, 1, 0); out[0] = a;')).toEqual(['a: 0 to 1'])

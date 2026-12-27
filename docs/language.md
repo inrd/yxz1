@@ -57,7 +57,7 @@ A patch has as many channels as the highest one it uses requires. With `out[0]` 
 out[1] = in[0];
 ```
 
-Instead of a number, a [constant expression](#constant-expressions) can select the channel, for example to give the channels names.
+Instead of a number, a [constant expression](#constant-expressions) can select the channel, for example to give the channels names. In a [machine](#outputs-with-names), outputs can have names of their own.
 
 ## Values
 
@@ -1928,7 +1928,7 @@ out[0] = wet[0] * 0.5;
 out[1] = wet[1] * 0.5;
 ```
 
-A single input or output is a number, and several are a [list](#lists), so what one machine gives fits into the next. The number of inputs has to match. For a machine with two inputs, two signals go into brackets, as in `reverb([left, right])`.
+A single input or output is a number, and several are a [list](#lists), so what one machine gives fits into the next. Only outputs with [names](#outputs-with-names) are different. The number of inputs has to match. For a machine with two inputs, two signals go into brackets, as in `reverb([left, right])`.
 
 The params of a machine become params of the patch, with the name of the variable in front: `bass.pitch`, `bass.decay` and `wide.ms`. The page shows them in a [group for each machine](app.md#params-of-machines).
 
@@ -1948,6 +1948,29 @@ out[1] = wet[1] * 0.5;
 ```
 
 The value is limited to what the knob could have: to the range of the param, and to its steps. If it is constant and does not fit, that is an error. A [button](#buttons) is held as long as its value is not 0, so a condition can press it, as in `kick({ play: isHit })`. A param with [choices](#choices) takes one of their names in quotes, as in `lead({ wave: 'saw' })`. The name [can change](#symbols-that-change) too, as in `lead({ wave: in[0] > 0 ? 'saw' : 'sine' })`, and come from a param of the patch. All names that it can be have to be among the choices, but there can be fewer of them, in any order. A number is an error, also if it changes.
+
+### Outputs with names
+
+The outputs of a machine can have names instead of numbers, which tell what each is for. This one is called `Riff`. It makes no sound itself, but gives a note number and a gate, which is 1 while the note is held and 0 otherwise:
+
+```c machine Riff
+const NOTES = [45, 45, 57, 48];
+
+out.note = NOTES[floor(beats * 2)];
+out.gate = fract(beats * 2) < 0.5;
+```
+
+Its call gives an [object](#objects), with a member for each name:
+
+```c
+const riff = useMachine('Riff');
+const bass = useMachine('Pulse');
+
+const { note, gate } = riff();
+out[0] = bass({ pitch: note }) * smooth(gate, msToSamples(5));
+```
+
+It is an object also if there is only one name, so a machine can get another output later without a change to the patches that use it. The outputs of a machine have either names or numbers, not both. Names are the better choice for what is not the sound itself.
 
 ### Several instances
 

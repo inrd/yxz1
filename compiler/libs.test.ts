@@ -191,6 +191,7 @@ describe('a lib by itself', () => {
   test.each([
     ['export const a = in[0];', `error 1:18 [in[0]] A lib has no inputs. Pass the value to a function as an argument instead`],
     ['out[0] = 1;', 'error 1:1 [out[0]] A lib has no outputs. Return the value from a function instead'],
+    ['out.a = 1;', 'error 1:1 [out.a] A lib has no outputs. Return the value from a function instead'],
     ['const p = createParam(0, 1, 0); export fn f() { return p; }', `error 1:11 [createParam(0, 1, 0)] ${noParams}`],
     ['const p = createParamTable(8, 0, 1, 0);', `error 1:11 [createParamTable(8, 0, 1, 0)] ${noParams}`],
     ['const p = createButton();', `error 1:11 [createButton()] ${noParams}`],

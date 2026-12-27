@@ -27,7 +27,7 @@ out[0] = (in[0] + in[1]) * 0.5;
 
 <!-- search: output, channel, left, right, stereo -->
 
-`out[channel] = value;`
+`out[channel] = value;` or `out.name = value;`
 
 Sets the current sample of an output channel.
 
@@ -42,6 +42,7 @@ out[1] = in[0] * 0.5;
 - It cannot be read, only [changed](language.md#changing-a-value) with `+=` and the like.
 - If `out[0]` is the only output, it plays on both sides. Otherwise `out[0]` plays on the left and `out[1]` on the right, and the others are not heard.
 - An output that is never assigned is silent if the patch uses a higher one.
+- With a name instead of a number, as in `out.gate`, it becomes a [member](language.md#outputs-with-names) of what the call of a machine gives. A patch or a machine uses either names or numbers for all of its outputs. The names are channels in the order in which they first appear in the code, also in a branch that does not run, and there can be up to 32.
 - Full scale is the range from `-1` to `1`. Beyond it, the output is [protected](app.md#loud-output).
 
 ## Creators
@@ -620,7 +621,7 @@ out[0] = vibrato(in[0]);
 - The name is that of a machine in the [Machines tab](app.md#machines). It stands in quotes, and cannot be a variable.
 - It can only be the whole value of a `const`, outside of functions, loops and branches, and not in a lib.
 - `vibrato(inputs, { name: value })` takes the inputs: nothing if the machine has none, a number for one, and a [list](language.md#lists) for several. As many as the machine reads have to be there. After them, or alone if there are none, the braces can [set params](language.md#setting-params).
-- The call gives the outputs: a number for one, and a list for several.
+- The call gives the outputs: a number for one, and a list for several. If they have [names](language.md#outputs-with-names), it gives an [object](language.md#objects) with a member for each, also for a single one.
 - Each instance can only be called once, and neither in a function nor in a loop. In a [branch](language.md#memory-and-branches), it stands still while that does not run.
 - A value for a param is limited to its range and its steps, and one for a [button](#createbutton) holds it as long as it is not 0. A constant that does not fit is an error. One with `choices` takes a [symbol](language.md#symbols), which [can change](language.md#symbols-that-change). [Param tables](#createparamtable), [matrices](#createparammatrix) and [curves](#createparamcurve) cannot be set.
 - The other [params](#createparam) of the machine are params of the patch, with the name of the variable in front, as in `vibrato.rate`.

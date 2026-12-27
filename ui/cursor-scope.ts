@@ -1,23 +1,25 @@
-import type { Libs } from '../compiler/compile'
 import type { Token } from '../compiler/lexer'
 import { parse } from '../compiler/parser'
+import type { CodeSources } from './code-sources'
 import { completeTokens, findOpening, splitMemberDeclaration } from './cursor-place'
 import { readExports } from './lib-exports'
+import { readMachine } from './machine-info'
 import { findMachineName, findMembers, findScope, listMembers, listResultMembers, type Scope, type VisibleName } from './visible-names'
 
 /**
  * Finds the scope at an offset from the tokens before it, whatever is still open there. Those after it, up to the
- * end of the code, only tell which functions `spectral` gets. The libs are those that the code can use.
+ * end of the code, only tell which functions `spectral` gets. The sources are those that the code can use.
  */
-export function findScopeAt(before: readonly Token[], after: readonly Token[], offset: number, libs: Libs): Scope {
+export function findScopeAt(before: readonly Token[], after: readonly Token[], offset: number, sources: CodeSources): Scope {
   const findExports = (lib: string) => {
-    const code = libs.get(lib)
+    const code = sources.libs.get(lib)
     return code === undefined ? [] : readExports(lib, code)
   }
-  return findScope(parse(completeTokens(before, offset), []), offset, findExports, parse(after, []))
+  const findOutputs = (machine: string) => readMachine(machine, sources)?.outputNames ?? []
+  return findScope(parse(completeTokens(before, offset), []), offset, { findExports, findOutputs }, parse(after, []))
 }
 
-/** The members of what is before the dot that ends the tokens, if it is a path or the call of a method, as in "bin.read(1).". */
+/** The members of what is before the dot that ends the tokens, if it is a path or a call, as in "bin.read(1)." or "machine().". */
 export function listMembersAfterDot(tokens: readonly Token[], scope: Scope): VisibleName[] {
   const found = findPath(tokens)
   if (found) return listMembers(scope, found.path)

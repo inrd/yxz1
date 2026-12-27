@@ -1,4 +1,4 @@
-import type { Call, DeclaredName, FunctionNode, Statement } from '../syntax'
+import type { Assignment, Call, DeclaredName, FunctionNode, Statement } from '../syntax'
 
 export function findDeclaredNames(statements: Statement[]): Set<string> {
   return new Set(statements.flatMap(getDeclarations).map(({ name }) => name))
@@ -15,6 +15,24 @@ export function getDeclarations(statement: Statement): DeclaredName[] {
     default:
       return []
   }
+}
+
+/** What statements assign that belongs to `out`, in the order of the code. Also in branches that never run, but not in functions, where it is an error. */
+export function findOutputs(statements: readonly Statement[]): Assignment['target'][] {
+  return statements.flatMap((statement) => {
+    switch (statement.kind) {
+      case 'assignment':
+        return statement.target.kind === 'namedOutput' || statement.target.name === 'out' ? [statement.target] : []
+      case 'if':
+        return findOutputs([...statement.whenTrue.statements, ...(statement.whenFalse?.statements ?? [])])
+      case 'loop':
+        return findOutputs(statement.body)
+      case 'oversample':
+        return findOutputs(statement.body.statements)
+      default:
+        return []
+    }
+  })
 }
 
 /** The names of the arguments and the options of a function. */

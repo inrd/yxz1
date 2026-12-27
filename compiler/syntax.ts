@@ -167,9 +167,17 @@ export interface ListHeader {
  */
 export interface Assignment {
   kind: 'assignment'
-  target: Reference
+  target: Reference | NamedOutput
   operator: ArithmeticOperator | null
   value: Expression
+  span: Span
+}
+
+/** `out.name`, which only an assignment can have as its target. */
+export interface NamedOutput {
+  kind: 'namedOutput'
+  /** What stands after the dot. */
+  name: string
   span: Span
 }
 

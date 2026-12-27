@@ -146,7 +146,7 @@ export function createNameChecker(current: Place, { report, reportUse }: Reporte
   }
 
   /** The variable that an assignment changes. Null if there was an error. */
-  function checkAssignedVariable({ target, operator }: Assignment): Variable | null {
+  function checkAssignedVariable(target: Reference, operator: Assignment['operator']): Variable | null {
     if (languageNames.has(target.name)) {
       report(`"${target.name}" is part of the language, so it cannot be assigned`, target.span)
       return null

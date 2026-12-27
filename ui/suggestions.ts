@@ -77,7 +77,7 @@ export function findSuggestions(code: string, offset: number, entries: readonly 
   if (place === 'nothing') return { ...suggestions, items: [] }
   // The end can lie before the cursor, if only spaces are between.
   const following = tokenize(code, []).filter(({ kind, span }) => kind === 'end' || span.start >= offset)
-  const scope = findScopeAt(tokens, following, start, libs)
+  const scope = findScopeAt(tokens, following, start, sources)
   const params = place === 'member' ? suggestMachineParams(tokens, following, scope, sources) : null
   if (params) return { ...suggestions, isShort: true, items: params }
   const validEntries = listValidEntries(entries, libs)

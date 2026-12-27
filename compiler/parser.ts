@@ -25,6 +25,7 @@ import type {
   MemberDeclaration,
   MemberExpression,
   MethodCall,
+  NamedOutput,
   NumberLiteral,
   ObjectExpression,
   Option,
@@ -597,15 +598,16 @@ class Parser {
 
   private parseAssignmentOrCall(): Assignment | CallStatement {
     const start = this.current.span
-    const target = this.parseDots(this.parseReferenceOrCall(), start)
+    const target = toOutput(this.parseDots(this.parseReferenceOrCall(), start))
     const step = steps.get(this.current.text)
     const operator = step ?? compoundAssignments.get(this.current.text) ?? null
-    if (target.kind === 'reference' && step) {
+    const isAssignable = target.kind === 'reference' || target.kind === 'namedOutput'
+    if (isAssignable && step) {
       const { span } = this.advance()
       this.expectStatementEnd()
       return { kind: 'assignment', target, operator: step, value: { kind: 'number', value: 1, span }, span: this.spanFrom(start) }
     }
-    if (target.kind === 'reference') {
+    if (isAssignable) {
       this.rejectMisspelling(misspelledAssignments)
       if (operator) this.advanceOperator()
       else this.expectPunctuator('=')
@@ -1121,6 +1123,12 @@ function isItem(expression: Expression): boolean {
 /** Whether an index can follow. After anything else, a semicolon or an operator is missing instead. */
 function canHaveItems(expression: Expression): boolean {
   return expression.kind === 'list' || expression.kind === 'object' || expression.kind === 'member' || expression.kind === 'conditional' || isCall(expression) || isItem(expression)
+}
+
+/** Turns what is written like the member of an object into an output, if it is one of `out`. */
+function toOutput<Target extends Expression>(target: Target): Target | NamedOutput {
+  const isOutput = target.kind === 'member' && target.receiver.kind === 'reference' && target.receiver.name === 'out' && !target.receiver.index
+  return isOutput ? { kind: 'namedOutput', name: target.name, span: target.span } : target
 }
 
 function getAssignmentProblem(target: Dotted | Call): string {
