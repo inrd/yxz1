@@ -138,6 +138,15 @@ describe('use', () => {
   })
 })
 
+test.each([
+  [512, 16],
+  [1024, 8],
+])('eight waves of %d items with %d harmonics can be computed', (length, harmonics) => {
+  const source = `const ts = createTables(8, ${length}, fn(w, i) { let sum = 0; for (let k = 1; k <= ${harmonics}; k++) sum += sin(2 * pi * i * k / ${length}) / k; return sum; });
+    out[0] = ts[7].read(0);`
+  expect(check(source)).toEqual([])
+})
+
 describe('names', () => {
   const named = "const ts = createTables(['low', 'mid', 'high'], 2, fn(name, i) => (name == 'low' ? 10 : name == 'mid' ? 20 : 30) + i);"
 

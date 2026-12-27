@@ -123,7 +123,7 @@ export function createValueTracker(current: Place, { reportCreation, reportCreat
 
   /** Whether a value depends on the arguments of a function that is checked by itself, and could be fixed in a call. */
   function isUndecided(value: IrExpression): boolean {
-    return !isFixed(value) && isFixed(value, assumedFixed)
+    return value.kind !== 'constant' && !isFixed(value) && isFixed(value, assumedFixed)
   }
 
   /** The number that a creator is called with, which has to be constant. Null if there was an error. The hint is for the end of messages about it. */

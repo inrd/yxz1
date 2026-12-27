@@ -15,7 +15,7 @@ const maxInsertedLocals = 40_000
  * How many expressions can be translated for the functions that give the items of tables. None of that
  * gets into the patch, so there can be more of them.
  */
-const maxFillExpressions = 500_000
+const maxFillExpressions = 1_000_000
 
 const callReason = 'Each call inserts the whole body of the function, and of all functions that it calls in turn'
 const repetitionReasons: Record<Pass['kind'], string> = {

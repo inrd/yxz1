@@ -270,16 +270,25 @@ test.each([
   ['*', 'multiply'],
   ['/', 'divide'],
 ])('translates %s to the IR', (operator, kind) => {
-  const { ir, diagnostics } = checkSource(`out[0] = 1 ${operator} 2;`)
+  const { ir, diagnostics } = checkSource(`out[0] = in[0] ${operator} 2;`)
   expect(diagnostics).toEqual([])
-  expect(getFirstValue(ir)).toMatchObject({ kind, left: { value: 1 }, right: { value: 2 } })
+  expect(getFirstValue(ir)).toMatchObject({ kind, left: { kind: 'input', channel: 0 }, right: { value: 2 } })
+})
+
+test.each([
+  ['1 + 2 * 3', 7],
+  ['-1', -1],
+  ['1 / 0', Infinity],
+  ['floor(2.5) == 2', 1],
+])('computes %s right away', (source, value) => {
+  expect(getFirstValue(checkSource(`out[0] = ${source};`).ir)).toEqual({ kind: 'constant', type: 'sample', value })
 })
 
 test('translates a minus sign to the IR', () => {
-  expect(getFirstValue(checkSource('out[0] = -1;').ir)).toEqual({
+  expect(getFirstValue(checkSource('out[0] = -in[0];').ir)).toEqual({
     kind: 'negate',
     type: 'sample',
-    operand: { kind: 'constant', type: 'sample', value: 1 },
+    operand: { kind: 'input', type: 'sample', channel: 0 },
   })
 })
 
@@ -426,7 +435,7 @@ test('keeps an output that is changed in a local, and sets it at the end', () =>
     { kind: 'setLocal', local: 0, value: value(3) },
     { kind: 'setOutput', channel: 2, value: value(6) },
     // Nothing is assigned to it before, so it starts from 0.
-    { kind: 'setLocal', local: 1, value: { kind: 'subtract', type: 'sample', left: value(0), right: value(4) } },
+    { kind: 'setLocal', local: 1, value: value(-4) },
     { kind: 'setOutput', channel: 0, value: local(0) },
     { kind: 'setOutput', channel: 1, value: local(1) },
   ])

@@ -1,3 +1,4 @@
+import { binaryOperations, unaryOperations } from './arithmetic'
 import type { ChannelCounts } from '../runtime/abi'
 
 /**
@@ -243,11 +244,14 @@ export function createConstant(value: number): IrExpression {
   return { kind: 'constant', type: 'sample', value }
 }
 
+/** Computes the result right away if the operand is constant, which gives the bits that the patch would compute. */
 export function createUnary(kind: IrUnaryOperation, operand: IrExpression): IrExpression {
-  return { kind, type: 'sample', operand }
+  return operand.kind === 'constant' ? createConstant(unaryOperations[kind](operand.value)) : { kind, type: 'sample', operand }
 }
 
+/** Like `createUnary`, for two operands. */
 export function combine(kind: IrBinaryOperation, left: IrExpression, right: IrExpression): IrExpression {
+  if (left.kind === 'constant' && right.kind === 'constant') return createConstant(binaryOperations[kind](left.value, right.value))
   return { kind, type: 'sample', left, right }
 }
 
