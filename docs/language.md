@@ -1523,7 +1523,7 @@ It covers two seconds here, and a range from 0 to 1. Without these, it covers a 
 
 `write` also takes two signals, as in `view.write(in[0], envelope)`, to see one next to the other. A scope only shows what it is given: the patch cannot read it, and sounds the same without it.
 
-A [function](#memory-as-an-argument) can write to a scope that is passed to it, but not create one. A [machine](#machines) can have scopes of its own, and each instance shows them in its [group](app.md#params-of-machines).
+A [function](#memory-as-an-argument) can write to a scope that is passed to it, but not create one. A [machine](#machines) can have scopes of its own, and each instance shows them in its [group](app.md#params-of-machines). To look at something for a moment, there is the standard machine [`Scope`](app.md#machines).
 
 ## Functions as values
 

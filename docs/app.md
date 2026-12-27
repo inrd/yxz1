@@ -228,7 +228,7 @@ If several tabs are open, the list is the same in all of them. If two show the s
 
 ### Machines
 
-<!-- search: instrument, voice, synth, effect, module, standard machines, built-in, arpeggio, beat, pad, FM, bell, electric piano, Complex, complex oscillator, drone, wavefolder, move to machines, move to patches, useMachine, Machines tab -->
+<!-- search: instrument, voice, synth, effect, module, standard machines, built-in, arpeggio, beat, pad, FM, bell, electric piano, Complex, complex oscillator, drone, wavefolder, Scope, oscilloscope, move to machines, move to patches, useMachine, Machines tab -->
 
 The list has a second tab for [machines](language.md#machines), which are patches that others can use as a part. Only what is in this tab can be used with [`useMachine`](reference.md#usemachine). A machine is written, played and saved like a patch, with the values of its params. A new one starts with a short example.
 
@@ -250,6 +250,7 @@ Below your own machines stand the standard ones:
 - `Room Reverb` puts a sound into a room or a hall, `Plate Reverb` gives it the smooth tail of a metal plate, `Spring Reverb` the chirps of metal springs, and `Shimmer Reverb` a tail that rises. These are the [machines for reverbs](#machines-for-reverbs).
 - `Phaser`, `Flanger` and `Chorus` move through a sound with a slow swing, and `Tremolo` lets its level swing, also from side to side. These are the [machines for modulation](#machines-for-modulation).
 - `Granular` turns a sound into a cloud of short pieces, or holds a moment of it. It is the [machine for grains](#machine-for-grains).
+- `Scope` shows two signals, and passes them on.
 - `Compressor`, `Limiter`, `Noise Gate`, `Bus Compressor`, `Transient Shaper` and `Multiband Compressor` are effects that change the [dynamics](#machines-for-dynamics) of a sound.
 
 They can be opened like the others, but they are read-only. Their params can be changed, but that is not saved, and Reset brings back the values that they started with. To keep a change, choose Duplicate in the menu, which makes a machine of your own with the same code and the current values.
@@ -260,6 +261,16 @@ They can be opened like the others, but they are read-only. Their params can be 
 - `pitchMod` moves the frequency up and down, by up to that many times the frequency of the note, `levelMod` lowers the level down to silence, and `foldMod` moves `fold` up and down, in dB. All of them can be used together, and at 0 they do nothing.
 - `sync` restarts the sine with each period of the second oscillator. The pitch is then that of the second one. So with `hz`, `modHz` sets the pitch, and `note` only changes the timbre. With `ratio`, the pitch follows the note, `ratio` times higher.
 - It stays within full scale as long as `level` is not above its default. With a high `bias`, the peaks get to more than twice the `level`.
+
+`Scope` has two inputs, `a` and `b`, and shows them in a [scope](#scopes) with its menus for the time and the range. It gives both unchanged under the same names, so it can stand between two parts of a patch, and works with sound as well as with envelopes, gates and note numbers:
+
+```c
+const scope = useMachine('Scope');
+const { a, b } = scope({ a: in[0], b: exp(-3 * fract(beats)) });
+out[0] = a * b;
+```
+
+A second one shows two more, in a group of its own. Its outputs are those of [`cv`](reference.md#cv), so when you open it by itself, it shows the test source but is silent.
 
 A machine of your own cannot get the name of a standard one. If you had one with exactly this name before, your patches still use yours. The standard ones themselves only use standard libs and machines.
 

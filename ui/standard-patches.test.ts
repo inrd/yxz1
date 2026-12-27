@@ -8,16 +8,18 @@ import { listStandardMachines } from './standard-patches'
 const machines = listStandardMachines()
 
 describe.each(machines)('the standard machine $name', (machine) => {
-  test('has a value for each param, which is not changed when it is opened', () => {
+  test('has a value for each param but scopes, which is not changed when it is opened', () => {
     const { params } = compileCode(machine.code).patch!
-    expect([...machine.params.keys()]).toEqual(params.filter(({ isButton }) => !isButton).map(({ name }) => name))
+    expect([...machine.params.keys()]).toEqual(params.filter(({ isButton, isScope }) => !isButton && !isScope).map(({ name }) => name))
     expect(carryOver(params, machine.params)).toEqual(new Map(machine.params))
   })
 
   test('can be used by a patch, with all of its params', () => {
-    const { params, channels } = compileCode(machine.code).patch!
+    const { params, channels, inputNames, outputNames } = compileCode(machine.code).patch!
     const inputs = Array(channels.inputs).fill('0').join(', ')
-    const { patch, diagnostics } = compileCode(`const m = useMachine('${machine.name}'); const y = m(${channels.inputs > 1 ? `[${inputs}]` : inputs}); out[0] = y${channels.outputs > 1 ? '[0]' : ''};`, standardSources)
+    const input = inputNames ? `{ ${inputNames.map((name) => `${name}: 0`).join(', ')} }` : channels.inputs > 1 ? `[${inputs}]` : inputs
+    const output = outputNames ? `.${outputNames[0]}` : channels.outputs > 1 ? '[0]' : ''
+    const { patch, diagnostics } = compileCode(`const m = useMachine('${machine.name}'); const y = m(${input}); out[0] = y${output};`, standardSources)
     expect(diagnostics).toEqual([])
     expect(patch!.params.map(({ name }) => name)).toEqual(params.map(({ name }) => `m.${name}`))
   })

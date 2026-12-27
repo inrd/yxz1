@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { compile } from '../compiler/compile'
 import { describeDiagnostics } from '../compiler/test-utils'
 import { WasmPatch, type ParamValues } from '../engine/patch'
+import { createScopeBuffer, ScopeReader } from '../engine/scope-buffer'
 import { Transport, type TransportSettings } from '../engine/transport'
 import { standardLibs } from '../libs'
 import type { ParamInfo } from '../runtime/abi'
@@ -843,3 +844,48 @@ function findNote(samples: Float64Array): number {
   }
   return best.note
 }
+
+describe('the scope', () => {
+  const { code } = standardMachines.get('Scope')!
+  const start = (source: string) => {
+    const sources = new Map([['Scope', code]])
+    const { patch, diagnostics } = compile(source, standardLibs, { machines: sources, standardLibs, standardMachines: sources })
+    expect(describeDiagnostics(source, diagnostics)).toEqual([])
+    const { bytes, ...rest } = patch!
+    const buffer = createScopeBuffer(rest.channels.scopes!)
+    const instance = new WasmPatch({ module: new WebAssembly.Module(bytes), hasNamedInputs: rest.inputNames !== null, ...rest }, 48000, blockSize, [], null, buffer)
+    const reader = new ScopeReader(buffer)
+    /** What a signal of the scopes was in the last block. */
+    const readScope = (signal: number) => {
+      const samples = new Float32Array(blockSize)
+      reader.readSamples(signal, reader.position, samples)
+      return Array.from(samples)
+    }
+    return { patch: patch!, instance, readScope }
+  }
+  // Beyond full scale, and with what is not finite.
+  const input = Float32Array.from({ length: blockSize }, (_, i) => (i === 7 ? NaN : i === 8 ? -Infinity : Math.sin(i) * 440))
+  const samples = Array.from(input)
+
+  test('shows two signals and passes both on to the bit', () => {
+    const { instance, readScope } = start("const scope = useMachine('Scope'); const { a, b } = scope({ a: in[0], b: in[0] / 3 }); out[0] = a; out[1] = b;")
+    expect(instance.process([input]).map((output) => Array.from(output))).toEqual([samples, samples.map((sample) => sample / 3)])
+    expect(readScope(0)).toEqual(samples)
+    expect(readScope(1)).toEqual(samples.map((sample) => Math.fround(sample / 3)))
+  })
+
+  test('has a display for each instance', () => {
+    const { patch, instance, readScope } = start("const first = useMachine('Scope'); const second = useMachine('Scope'); out[0] = first({ a: 1 }).a + second({ a: 2, b: 3 }).b;")
+    expect(patch.params.map(({ name }) => name)).toEqual(['first.view', 'second.view'])
+    expect(instance.process([])[0]![0]).toBe(4)
+    expect([0, 1, 2, 3].map((signal) => readScope(signal)[0])).toEqual([1, 0, 2, 3])
+  })
+
+  test('shows its first input and plays nothing by itself', () => {
+    const { patch, instance, readScope } = start(code)
+    expect(patch.channels).toEqual({ inputs: 2, outputs: 0, cv: 2, scopes: 2 })
+    expect(instance.process([input, input])).toEqual([])
+    expect(readScope(0)).toEqual(samples)
+    expect(readScope(1)).toEqual(samples.map(() => 0))
+  })
+})
