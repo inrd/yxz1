@@ -177,7 +177,7 @@ export function createTableChecker(
         return null
       }
       // The variables from outside keep their own indices.
-      const scratch = new PatchBuilder()
+      const scratch = new PatchBuilder(true)
       scratch.locals.length = builder.locals.length
       current.builder = scratch
       const item = countFill(() => computeItem(call, fill, i, expression))

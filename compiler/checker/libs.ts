@@ -188,7 +188,7 @@ export function createLibChecker(
 
   function countMemory(): number {
     const { states, delays, tables } = current.builder
-    return states.length + delays.length + tables.length
+    return states.length + delays.length + tables.filter(({ isConstant }) => !isConstant).length
   }
 
   return { checkLib, checkLibUse, enterMachine }

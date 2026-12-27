@@ -65,8 +65,8 @@ export interface IrTable {
    */
   length: IrExpression
   /**
-   * What `init` and `reset` set the items to. All finite, and as many as the length, which is constant
-   * then. Null for zeros.
+   * What `init` and `reset` set the items to. As many as the length, which is constant then, and all
+   * finite, except in a constant table. Null for zeros.
    */
   content: readonly number[] | null
   /**
@@ -74,6 +74,11 @@ export interface IrTable {
    * them. `init` sets them to the content, which is there then, and `reset` leaves them as they are.
    */
   params: IrTableParams | null
+  /**
+   * Whether nothing ever changes the items, so `reset` can leave them as they are. The content is there then, and
+   * can have any values, NaN included. Such a table does not count towards the limits in `runtime/abi.ts`.
+   */
+  isConstant: boolean
 }
 
 /** What turns the items of a table into params. The first one has the id `firstId`, and each of the others the next one. */

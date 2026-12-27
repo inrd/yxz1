@@ -404,7 +404,7 @@ describe('a branch', () => {
 describe('a table', () => {
   const read = (table: number, index: IrExpression): IrExpression => ({ kind: 'readTable', type: 'sample', table, index })
   const write = (table: number, index: IrExpression, value: IrExpression): IrStatement => ({ kind: 'writeTable', table, index, value })
-  const table = (length: number, content: number[] | null = null) => ({ type: 'sample', length: constant(length), content, params: null }) as const
+  const table = (length: number, content: number[] | null = null) => ({ type: 'sample', length: constant(length), content, params: null, isConstant: false }) as const
   const startPatch = (patch: IrPatch) => new WasmPatch({ module: new WebAssembly.Module(generateWasm(patch)), channels: patch.channels }, 48000, 1)
   const play = (instance: WasmPatch) => instance.process([]).map((samples) => samples[0]!)
 
@@ -472,9 +472,18 @@ describe('a table', () => {
     expect(play(instance)).toEqual(expected)
   })
 
+  test('that is constant can have any values, and does not count towards the limit', () => {
+    const content = [NaN, -0, Infinity, 1e-40]
+    const patch: IrPatch = { ...createPatch(0, content.map((_, i) => read(1, constant(i)))), tables: [table(maxTableItems), { ...table(4, content), isConstant: true }] }
+    const instance = startPatch(patch)
+    expect(play(instance)).toEqual(content)
+    instance.reset()
+    expect(play(instance)).toEqual(content)
+  })
+
   test('has as many items as the sample rate asks for', () => {
     const length = operation('multiply', { kind: 'sampleRate', type: 'sample' }, constant(2))
-    const patch: IrPatch = { ...createPatch(0, [read(1, constant(1e9))]), tables: [table(1), { type: 'sample', length, content: null, params: null }] }
+    const patch: IrPatch = { ...createPatch(0, [read(1, constant(1e9))]), tables: [table(1), { type: 'sample', length, content: null, params: null, isConstant: false }] }
     patch.body.push(write(1, constant(95999), constant(7)))
     const instance = startPatch(patch)
     expect([play(instance), play(instance)]).toEqual([[0], [7]])

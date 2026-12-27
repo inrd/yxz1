@@ -1,6 +1,6 @@
 import { evaluateConstant, isFixed } from './constants'
-import { findTraits, Trait } from './held-values'
-import { type IrDelay, type IrExpression, type IrPatch, type IrState, type IrStatement, type IrTable, type IrTableParams, type IrType } from './ir'
+import { findConstantTraits, findTraits, Trait } from './held-values'
+import { createConstant, type IrDelay, type IrExpression, type IrPatch, type IrState, type IrStatement, type IrTable, type IrTableParams, type IrType } from './ir'
 
 /** What gives a value without computing anything. */
 export type SimpleExpression = Extract<IrExpression, { kind: 'constant' | 'sampleRate' | 'fixed' | 'param' | 'local' }>
@@ -72,6 +72,13 @@ export class PatchBuilder {
   readonly tableNames: string[] = []
   /** How many items the tables have together at least. */
   tableItems = 0
+  /** The constant tables, by their items. */
+  private readonly constantTables = new Map<string, number>()
+  /** What all items of each constant table have in common. */
+  private readonly constantTraits = new Map<number, Trait>()
+
+  /** With `isEvaluated`, what is added is only computed while compiling, which cannot read tables. */
+  constructor(readonly isEvaluated = false) {}
 
   /** The value without the work of computing it on every sample. Null if it is not fixed once the patch has started. */
   createFixed(value: IrExpression): SimpleExpression | null {
@@ -121,7 +128,7 @@ export class PatchBuilder {
   }
 
   private findTraits(value: IrExpression): Trait {
-    return findTraits(value, (local) => this.localTraits.get(local) ?? Trait.none, (table) => !!this.tables[table]?.params)
+    return findTraits(value, (local) => this.localTraits.get(local) ?? Trait.none, (table) => (this.tables[table]?.params ? Trait.steady : (this.constantTraits.get(table) ?? Trait.none)))
   }
 
   /** Whether the steps of an `oversample` take a value as it is, instead of as a signal. */
@@ -151,7 +158,20 @@ export class PatchBuilder {
   /** Returns its index. */
   addTable(name: string, length: IrExpression, content: IrTable['content'], params: IrTableParams | null = null): number {
     this.tableNames.push(name)
-    return this.tables.push({ type: 'sample', length, content, params }) - 1
+    return this.tables.push({ type: 'sample', length, content, params, isConstant: false }) - 1
+  }
+
+  /** Returns the index of a table that always has these items, the same one for equal items. */
+  addConstantTable(name: string, items: readonly number[]): number {
+    // Tells -0 from 0, unlike the text of a number.
+    const key = items.map((item) => (Object.is(item, -0) ? '-0' : item)).join()
+    const known = this.constantTables.get(key)
+    if (known !== undefined) return known
+    this.tableNames.push(name)
+    const table = this.tables.push({ type: 'sample', length: createConstant(items.length), content: items, params: null, isConstant: true }) - 1
+    this.constantTables.set(key, table)
+    this.constantTraits.set(table, items.reduce((traits, item) => traits & findConstantTraits(item), Trait.all as Trait))
+    return table
   }
 
   /**

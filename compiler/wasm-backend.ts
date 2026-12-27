@@ -246,10 +246,11 @@ function generateAllocation({ delays, tables }: IrPatch, globals: Layout, code: 
   }
   if (tables.length > 0 && delays.length > 0) code.push(...encodeConstant(0), opcode.localSet, total)
   for (const [index, table] of tables.entries()) {
-    checkSize(table.length, delays.length + index + 1, maxTableItems, startStatus.tablesTooLong)
+    if (!table.isConstant) checkSize(table.length, delays.length + index + 1, maxTableItems, startStatus.tablesTooLong)
     const { start, last } = getTable(index, globals)
     code.push(opcode.localGet, end, opcode.globalSet, ...start)
-    code.push(opcode.localGet, maximum, ...toInteger, opcode.localTee, length)
+    if (table.isConstant) code.push(opcode.i32Const, ...encodeSigned(table.content!.length), opcode.localTee, length)
+    else code.push(opcode.localGet, maximum, ...toInteger, opcode.localTee, length)
     code.push(opcode.i32Const, 1, opcode.i32Sub, opcode.globalSet, ...last)
     reserve()
   }
@@ -271,11 +272,11 @@ function getTable(table: number, { firstOfTables }: Globals): { start: number[];
   return { start: encodeUnsigned(first), last: encodeUnsigned(first + 1) }
 }
 
-/** Copies what the tables start with to their memory. A reset leaves out those with params. */
+/** Copies what the tables start with to their memory. A reset leaves out those with params, and those that never change. */
 function generateContents(patch: IrPatch, globals: Globals, code: number[], isReset = false): void {
   const [init, memory] = longOpcode.memoryInit
   for (const [data, { table, content }] of findContents(patch).entries()) {
-    if (isReset && patch.tables[table]!.params) continue
+    if (isReset && (patch.tables[table]!.params || patch.tables[table]!.isConstant)) continue
     code.push(opcode.globalGet, ...getTable(table, globals).start, opcode.i32Const, 0)
     code.push(opcode.i32Const, ...encodeSigned(content.length * sampleBytes), ...init, ...encodeUnsigned(data), ...memory)
   }

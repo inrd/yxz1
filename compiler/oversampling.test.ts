@@ -313,6 +313,16 @@ describe('oversample', () => {
     expect(translate(`${declaration} let y = 0; oversample (2) { y = v * 2; } out[0] = y;`).tables).toBe(tables + 1)
   })
 
+  test('treats an item of a constant list like one of any other list', () => {
+    // The variable keeps the second list from being read from memory.
+    for (const [first, items] of [['0', '1, 0, 1'], ['0.5', '1, 2, 3']]) {
+      for (const index of ['p', 'p + 1', 'in[0] * 9']) {
+        const get = (item: string) => run(`const p = createParam(0, 3, 1); let first = ${first}; const v = [${item}, ${items}][${index}]; let y = 0; oversample (2) { y = v * v; } out[0] = y + first + p;`, 300, sine(500))
+        expect(get(first!)).toEqual(get('first'))
+      }
+    }
+  })
+
   test('starts each step with the value from outside, also if a branch assigns it', () => {
     const slope: Signal = (i) => i / 1024
     const get = (inside: string) => run(`let y = in[0]; oversample (4) { ${inside} } out[0] = y;`, 400, slope).slice(100)

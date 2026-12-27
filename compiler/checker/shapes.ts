@@ -75,14 +75,15 @@ export function createShapeChecker(
   }
 
   function pickNumber({ pickNumber }: Picker, candidates: readonly Candidate[], numbers: IrExpression[], isPart: boolean): Value | null {
-    countPicked(numbers)
-    if (!isPart) return pickNumber(numbers)
+    const picked = pickNumber(numbers)
+    countPicked(picked, numbers)
+    if (!isPart) return picked
     if (isTooLarge()) {
       reportPickGrowth(candidates[0]!.span)
       return null
     }
     // An object or a list keeps its values, also if what picked them changes, and can be read many times.
-    return settleValue(pickNumber(numbers))
+    return settleValue(picked)
   }
 
   /** Has the different names that can be picked as its choices. If there is only one, it is a symbol that never changes. */
@@ -95,14 +96,15 @@ export function createShapeChecker(
       const positions = names[i]!.map((name) => createConstant(choices.indexOf(name)))
       return value.kind === 'choice' ? chooseByChoice(value.number, positions) : positions[0]!
     })
-    countPicked(numbers)
+    const picked = picker.pickNumber(numbers)
+    countPicked(picked, numbers)
     // Computed here, so that it stays the same if what picked it changes.
-    return { kind: 'choice', name: null, choices, number: shareValue(picker.pickNumber(numbers)) }
+    return { kind: 'choice', name: null, choices, number: shareValue(picked) }
   }
 
-  function countPicked({ length }: readonly IrExpression[]): void {
-    // As many as a chain of `?:` would insert.
-    if (current.callSpan || current.passes.length > 0) current.insertedExpressions += length
+  function countPicked(picked: IrExpression, { length }: readonly IrExpression[]): void {
+    // As many as a chain of `?:` would insert, or a single one that reads them from memory.
+    if (current.callSpan || current.passes.length > 0) current.insertedExpressions += picked.kind === 'readTable' ? 1 : length
   }
 
   /** Null if there was an error. */

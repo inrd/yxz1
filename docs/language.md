@@ -1004,7 +1004,7 @@ out[0] = waves[time.read()] * 0.2;
 - Fractions round down, so the index 1.9 reads the same item as 1. Nothing is blended.
 - Past the ends, it goes round: after the last item comes the first one again, and the index -1 reads the last one. This is why the waves above repeat, although `time` goes on counting. An index that is not a number, such as `0 / 0`, or that is infinite, reads the first item.
 - The items have to be numbers, [symbols](#symbols-that-change), or [objects or lists of the same shape](#picking-objects-and-lists).
-- As when [picking by name](#picking-by-name), it switches at once, which can click, and all items are computed in every sample. [`crossfade(waves, time.read(), msToSamples(5))`](reference.md#crossfade) picks the same items, but fades.
+- As when [picking by name](#picking-by-name), it switches at once, which can click, and all items are computed in every sample, whichever is picked. Of constant numbers, only the one that is picked is read, however many there are. [`crossfade(waves, time.read(), msToSamples(5))`](reference.md#crossfade) picks the same items, but fades.
 
 To stop at the ends instead of going round, limit the index with [`clamp`](reference.md#clamp):
 
@@ -1030,7 +1030,7 @@ out[0] = low;
 
 What is computed from a param goes round like any other index, as in `cutoffs[which + 1]`.
 
-A [table](#tables) can be read at a changing position as well. It is the better choice for many constant values, because it only reads one of them, for a blend between them, and for values that the patch writes.
+A [table](#tables) can be read at a changing position as well. It is the better choice for a blend between its values, for those that a function [computes](#computed-tables), and for those that the patch writes. For constant numbers that are picked as they are, a list is as fast, however long it is. Only a list of lists with two changing indexes, as in `SHAPES[shape][i]`, takes longer the more items it has, because the first index picks a whole list.
 
 ### Picking objects and lists
 

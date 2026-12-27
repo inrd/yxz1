@@ -1,5 +1,8 @@
 import { describe, expect, test } from 'bun:test'
+import { check as checkProgram } from './checker'
 import { compile } from './compile'
+import { tokenize } from './lexer'
+import { parse } from './parser'
 import { check, play, start } from './test-utils'
 
 const source = "const source = createParam({ choices: ['main', 'low', 'high'], default: 'low' });\n"
@@ -167,10 +170,62 @@ describe('a list with an index that is not constant', () => {
   test('can be long', () => {
     const items = Array.from({ length: 5000 }, (_, i) => i).join(', ')
     expect(computeAt(`const list = [${items}]; out[0] = list[i];`, [0, 2499, 2500, 4999, 5001])).toEqual([0, 2499, 2500, 4999, 1])
-    // Each of the passes inserts a selection from the whole list.
-    expect(check(`const list = [${items}]; let y = 0; for (let i = 0; i < 1000; i++) y += list[in[0] + i]; out[0] = y;`)).toEqual([
+    // Each of the passes inserts a selection from the whole list, unless that is constant.
+    expect(check(`const list = [${items}, in[0]]; let y = 0; for (let i = 0; i < 1000; i++) y += list[in[0] + i]; out[0] = y;`)).toEqual([
       expect.stringContaining('The patch gets too large with this loop'),
     ])
+    expect(check(`const list = [${items}]; let y = 0; for (let i = 0; i < 1000; i++) y += list[in[0] + i]; out[0] = y;`)).toEqual([])
+  })
+})
+
+describe('a list of constants with an index that is not constant', () => {
+  const getTables = (code: string) => {
+    const { ir } = checkProgram(parse(tokenize(code, []), []), [])
+    return ir.tables.map(({ content }) => content)
+  }
+
+  test('is read from memory from four items on, once for equal lists', () => {
+    expect(getTables('out[0] = [1, 2, 3][in[0]];')).toEqual([])
+    expect(getTables('out[0] = [1, 2, 3, in[0]][in[0]];')).toEqual([])
+    expect(getTables('fn f(i) => [1, 2, 3, 2 * 2][i]; out[0] = f(in[0]) + f(in[1]) + [1, 2, 3, 4][in[2]];')).toEqual([[1, 2, 3, 4]])
+    expect(getTables('out[0] = [0, 1, 2, 3][in[0]] + [-0, 1, 2, 3][in[0]];')).toEqual([[0, 1, 2, 3], [-0, 1, 2, 3]])
+  })
+
+  test('gives the same bits as one that is not constant', () => {
+    const items = ['-0', '1e-40', '0 / 0', '1 / 0', '-1 / 0', '0.1', '5e-324']
+    const run = (first: string, index: string) => play(`let first = -0; const list = [${[first, ...items.slice(1)].join(', ')}]; const y = list[${index}]; out[0] = y; out[1] = 1 / y; out[2] = first;`)
+    for (const index of ['in[0] * 300', 'in[0] / 0', 'in[0] * 1e300', 'floor(in[0] * 9) + 0.9999999999999999', 'in[0] * 0 / 0']) {
+      const [fromMemory, chosen] = [run(items[0]!, index), run('first', index)]
+      expect(fromMemory.every((output, channel) => output.every((value, i) => Object.is(value, chosen[channel]![i])))).toBe(true)
+    }
+  })
+
+  test('works with symbols, objects and a param', () => {
+    const p = 'const p = createParam(0, 3, 0);'
+    expect(computeFor(`${p} const s = ['a', 'b', 'a', 'c'][p]; out[0] = s == 'a' ? 1 : s == 'b' ? 2 : 3;`, [0, 1.9, 2, 3])).toEqual([1, 2, 1, 3])
+    expect(computeFor(`${p} const o = [{ x: 1, y: [2, 3] }, { x: 4, y: [5, 6] }, { x: 7, y: [8, 9] }, { x: 10, y: [11, 12] }][p]; out[0] = o.x * 10000 + o.y[0] * 100 + o.y[1];`, [0, 1, 2, 3])).toEqual([10203, 40506, 70809, 101112])
+  })
+
+  test('keeps its values through a reset, and next to a table and a delay', () => {
+    const { instance } = start('const t = createTable(3); t.write(0, 5); const d = createDelay(9); d.write(1); let i = t.read(0) + d.read(1); out[0] = [1, 2, 3, 4, 5, 6, 7][i];')
+    const first = Array.from(instance.process([])[0]!)
+    expect(first.slice(0, 3)).toEqual([6, 7, 7])
+    instance.reset()
+    expect(Array.from(instance.process([])[0]!)).toEqual(first)
+  })
+
+  test('can still be used where nothing but a constant or a fixed value can be', () => {
+    expect(play('const t = createTable(4, fn(n) { let i = n; i += 1; return [1, 2, 3, 4, 5][i]; }); out[0] = t.read(0) * 1000 + t.read(1) * 100 + t.read(2) * 10 + t.read(3);')[0]![0]).toBe(2345)
+    expect(play('const d = createDelay([10, 20, 30, 40, 50][samplerate / 24000]); d.write(1); out[0] = d.length + d.read(1) * 0;')[0]![0]).toBe(30)
+  })
+
+  test('does not count towards the limit of the tables', () => {
+    expect(compute('const t = createTable(10000000); t.write(0, 1); out[0] = [1, 2, 3, 4][t.read(0)];')).toBe(2)
+  })
+
+  test('is no memory of a lib', () => {
+    const libs = new Map([['l', 'const step = [1, 2, 3, 4][tempo]; export fn f() => step;']])
+    expect(compile("const { f } = useLib('l'); out[0] = f();", libs).diagnostics).toEqual([])
   })
 })
 

@@ -16,15 +16,21 @@ export const Trait = {
 /** Any of them combined, as bits. */
 export type Trait = number
 
+export function findConstantTraits(value: number): Trait {
+  return value === 0 || value === 1 ? Trait.all : Trait.steady
+}
+
 /**
  * Finds what is known about a value from how it is computed. The other two tell what is known about a
- * local, and whether the items of a table are params.
+ * local, and what all items of a table have in common.
  */
-export function findTraits(expression: IrExpression, findLocal: (local: number) => Trait, isParamTable: (table: number) => boolean): Trait {
+export function findTraits(expression: IrExpression, findLocal: (local: number) => Trait, findItems: (table: number) => Trait): Trait {
+  /** For one of several values, by what they have in common and what picks one. */
+  const pick = (values: Trait, picker: IrExpression): Trait => (find(picker) & Trait.steady ? values : values & Trait.condition)
   const find = (expression: IrExpression): Trait => {
     switch (expression.kind) {
       case 'constant':
-        return expression.value === 0 || expression.value === 1 ? Trait.all : Trait.steady
+        return findConstantTraits(expression.value)
       case 'sampleRate':
       case 'fixed':
       case 'tempo':
@@ -39,11 +45,9 @@ export function findTraits(expression: IrExpression, findLocal: (local: number) 
       case 'local':
         return findLocal(expression.local)
       case 'readTable':
-        return isParamTable(expression.table) ? find(expression.index) & Trait.steady : Trait.none
-      case 'select': {
-        const either = find(expression.whenTrue) & find(expression.whenFalse)
-        return find(expression.condition) & Trait.steady ? either : either & Trait.condition
-      }
+        return pick(findItems(expression.table), expression.index)
+      case 'select':
+        return pick(find(expression.whenTrue) & find(expression.whenFalse), expression.condition)
       case 'equal':
       case 'notEqual':
       case 'lessThan':

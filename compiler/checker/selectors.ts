@@ -1,6 +1,8 @@
+import { evaluateConstant, isFixed } from '../constants'
 import { choose, combine, createConstant, type IrExpression } from '../ir'
 import type { Expression } from '../syntax'
-import { describeItemCount, describeMembers, describePath, describeSubject, describeSymbols } from './messages'
+import type { Place } from './context'
+import { describeItemCount, describeMembers, describePath, describePlace, describeSubject, describeSymbols } from './messages'
 import { findMemberExpression, type ObjectChecker } from './objects'
 import type { ParamChecker } from './params'
 import type { Reporter } from './reporter'
@@ -8,6 +10,9 @@ import type { Candidate, Picker } from './shapes'
 import { translateTableIndex } from './tables'
 import type { ValueTracker } from './value-tracker'
 import type { ChoiceValue, ListValue, ObjectValue, Value } from './values'
+
+/** From how many constant items on a list is read from memory. With fewer, choosing between them takes no longer. */
+const minTableItems = 4
 
 /** Several values, and what tells which one of them is picked while the patch plays. */
 export interface Selection {
@@ -30,6 +35,7 @@ export type SelectorChecker = ReturnType<typeof createSelectorChecker>
 
 /** Creates what checks an index that picks a member of an object by its name, or an item of a list by a number that is not constant. */
 export function createSelectorChecker(
+  current: Place,
   { reportMismatch, reportValue }: Reporter,
   { createUnknown, findUnknown, findKind, useMember, shareValue, describeActual }: ValueTracker,
   { findMember }: ObjectChecker,
@@ -102,11 +108,27 @@ export function createSelectorChecker(
       start: 'An index that is not constant can only pick',
       getResultExample: (call, i) => getIndexExample(getResultParts(call, i)),
       canPickSymbols: true,
-      pickNumber: (numbers) => chooseItem(numbers, position),
+      pickNumber: (numbers) => readItem(numbers, position) ?? chooseItem(numbers, position),
     }
     // Chosen like an item, so that it is always the number of the same one, also for NaN and beyond 2^53.
     const getNumber = () => shareValue(chooseItem(items.map((_, i) => createConstant(i)), position))
     return pick({ picker, candidates, position, getNumber, getResultParts })
+  }
+
+  /**
+   * The same as `chooseItem`, bit for bit, but read from memory, where equal lists are the same one. Null if that is
+   * not possible or not worth it: a fixed position is only looked up once, and that has to stay a fixed value.
+   */
+  function readItem(items: readonly IrExpression[], position: IrExpression): IrExpression | null {
+    const { builder } = current
+    if (items.length < minTableItems || builder.isEvaluated || isFixed(position)) return null
+    const values: number[] = []
+    for (const item of items) {
+      const value = evaluateConstant(item)
+      if (value === null) return null
+      values.push(value)
+    }
+    return { kind: 'readTable', type: 'sample', table: builder.addConstantTable(describePlace(current, 'list'), values), index: position }
   }
 
   /** Whether a list has items to pick from, as many as the range of a param needs that is used as the index. */
