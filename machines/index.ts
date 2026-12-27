@@ -8,6 +8,7 @@ import complex from './complex.yxz1?raw'
 import compressor from './compressor.yxz1?raw'
 import flanger from './flanger.yxz1?raw'
 import fm from './fm.yxz1?raw'
+import granular from './granular.yxz1?raw'
 import limiter from './limiter.yxz1?raw'
 import multibandCompressor from './multiband-compressor.yxz1?raw'
 import noiseGate from './noise-gate.yxz1?raw'
@@ -54,6 +55,7 @@ export const standardMachines: ReadonlyMap<string, StandardMachine> = new Map([
   ['Compressor', { code: compressor }],
   ['Flanger', { code: flanger }],
   ['FM', { code: fm }],
+  ['Granular', { code: granular }],
   ['Limiter', { code: limiter }],
   ['Multiband Compressor', { code: multibandCompressor }],
   ['Noise Gate', { code: noiseGate }],

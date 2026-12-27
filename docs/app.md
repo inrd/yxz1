@@ -236,6 +236,7 @@ Below your own machines stand the standard ones:
 - `Ping-Pong Delay`, `Tape Delay` and `Bucket Brigade` are echoes, and `Pitch Shifter` makes a sound higher or lower. `Beat Repeat` catches short pieces of a sound and repeats them in time. These are the [machines for delays](#machines-for-delays).
 - `Room Reverb` puts a sound into a room or a hall, `Plate Reverb` gives it the smooth tail of a metal plate, `Spring Reverb` the chirps of metal springs, and `Shimmer Reverb` a tail that rises. These are the [machines for reverbs](#machines-for-reverbs).
 - `Phaser`, `Flanger` and `Chorus` move through a sound with a slow swing, and `Tremolo` lets its level swing, also from side to side. These are the [machines for modulation](#machines-for-modulation).
+- `Granular` turns a sound into a cloud of short pieces, or holds a moment of it. It is the [machine for grains](#machine-for-grains).
 - `Compressor`, `Limiter`, `Noise Gate`, `Bus Compressor`, `Transient Shaper` and `Multiband Compressor` are effects that change the [dynamics](#machines-for-dynamics) of a sound.
 
 They can be opened like the others, but they are read-only. Their params can be changed, but that is not saved, and Reset brings back the values that they started with. To keep a change, choose Duplicate in the menu, which makes a machine of your own with the same code and the current values.
@@ -404,6 +405,31 @@ They have two inputs and two outputs. For a sound with a single channel, use it 
 - `spread` is how far the right side is ahead of the left one. At 0, both move together, and at 0.5 in opposite directions.
 - `feedback`, in the `Phaser` and the `Flanger`, sharpens the sound above 0, and makes the gaps narrower below.
 - `mix` goes from the sound as it is at 0 to the effect alone at 1. The effect is strongest in the middle. The `Tremolo` has none, as its `depth` does the same.
+
+### Machine for grains
+
+<!-- search: effect, granular, granulator, grain, cloud, texture, freeze, hold, stutter, glitch, scatter, spray, density, overlap, pitch, transpose, semitones, detune, window, jitter, random, sync, tempo, note length, feedback, width, stereo, pad, drone, ambient, mix, dry, wet -->
+
+The [standard machine](#machines) `Granular` plays many short pieces of its input, which overlap. It is made of [`grains`](libs.md#grains), whose entry explains the settings, and has knobs for them:
+
+```c
+// Holds the input for every other bar, as a cloud an octave up.
+const cloud = useMachine('Granular');
+const isHeld = fract(beats / 8) >= 0.5;
+const y = cloud([in[0], in[1]], { freeze: isHeld, semitones: isHeld ? 12 : 0, rateHz: 40, lengthMs: 200 });
+out[0] = y[0];
+out[1] = y[1];
+```
+
+It has two inputs and two outputs. For a sound with a single channel, use it for both, as in `cloud([x, x])`.
+
+- `sync` decides when grains start. While it is off, there are `rateHz` per second, and `jitter` goes from even starts to random ones. While it is on, one starts with each `noteLength`, so none do while Play is off.
+- `timeMs` is how long ago the sound of a grain was, and `scatterMs` how much further back it can be at random. `lengthMs` is how long it plays, and `window` how it fades in and out.
+- `semitones` and `cents` are the pitch, both together, and `detune` is how many semitones each grain can be off that at random.
+- `freeze` holds the last 6 seconds while it is on. The grains go on, and `timeMs` moves through what is held. The input is still heard, as far as the `mix` lets it through.
+- `feedback` is how much of the grains is recorded again, for clouds that take long to fade, and that rise or fall if the pitch is shifted. It is limited, so it does not grow without end. With `freeze`, it does nothing.
+- `width` goes from both sides as they are at 0 to grains anywhere between them at 1.
+- `mix` goes from the sound as it is at 0 to the grains alone at 1.
 
 ### Libs
 

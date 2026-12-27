@@ -1182,6 +1182,7 @@ out[1] = result[1];
 - In a feedback loop, some moments can still get louder on each round, so limit what goes back, such as with [`tanh`](reference.md#tanh).
 - Without a `freeze`, the grains follow the input, so this cannot stretch it.
 - With the defaults, it takes about 13 times the computing time of a [`pingPong`](#pingpong), and with all 16 grains about five times as much as that.
+- With knobs for all of this, there is the machine [`Granular`](app.md#machine-for-grains).
 - To see how grains work, there is the recipe [Grains](recipes.md#grains).
 
 ## `std_lists`

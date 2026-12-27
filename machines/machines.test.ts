@@ -447,7 +447,7 @@ const toGain = (db: number) => 10 ** (db / 20)
 const createHits = (gain: number, blocks = 100) => Float32Array.from({ length: blocks * blockSize }, (_, i) => gain * Math.exp(-(i % 12000) / 2000) * Math.sin(i * i * 1.7))
 
 // The tests of the libs cover the functions that these are made of.
-test.each(['Beat Repeat', 'Bucket Brigade', 'Bus Compressor', 'Chorus', 'Compressor', 'Flanger', 'Limiter', 'Multiband Compressor', 'Noise Gate', 'Phaser', 'Ping-Pong Delay', 'Pitch Shifter', 'Plate Reverb', 'Room Reverb', 'Shimmer Reverb', 'Spring Reverb', 'Tape Delay', 'Transient Shaper', 'Tremolo'])(
+test.each(['Beat Repeat', 'Bucket Brigade', 'Bus Compressor', 'Chorus', 'Compressor', 'Flanger', 'Granular', 'Limiter', 'Multiband Compressor', 'Noise Gate', 'Phaser', 'Ping-Pong Delay', 'Pitch Shifter', 'Plate Reverb', 'Room Reverb', 'Shimmer Reverb', 'Spring Reverb', 'Tape Delay', 'Transient Shaper', 'Tremolo'])(
   'the machine %s is a stereo effect that keeps silence silent and stays finite at the ends of its knobs',
   (name) => {
     const source = readEffect(name)
@@ -650,6 +650,47 @@ test('the phaser fades to the dry sound and back when the number of stages chang
   // A click has steep steps, which a low tone does not have.
   const steps = output.subarray(1).map((y, i) => y - output[i]!)
   expect(getPeak(steps.subarray(1).map((step, i) => step - steps[i]!).subarray(change - 1000))).toBeLessThan(0.002)
+})
+
+describe('the granular machine', () => {
+  const source = readEffect('Granular')
+  const inputs = [createHits(0.5, 400), createHits(0.3, 400).toReversed()]
+  /** The function by itself, with a "step" of so many beats. */
+  const playPlain = (options: string, isPlaying = false, beats = '1') => {
+    const plain = `const { grains } = useLib('std_granular'); const { stepTrig } = useLib('std_seq'); const step = stepTrig(beats / (${beats})); const wet = grains([in[0], in[1]], { ${options} }); out[0] = wet[0] + 0 * step; out[1] = wet[1];`
+    return playEffect(plain, inputs, {}, undefined, isPlaying)
+  }
+
+  test('has the defaults of its function', () => {
+    expect(playEffect(source, inputs)).toEqual(playPlain('maxTime: secToSamples(6)'))
+  })
+
+  test('passes its knobs on', () => {
+    const settings = { rateHz: 50, jitter: 0.3, timeMs: 100, scatterMs: 50, lengthMs: 60, window: 'tukey', semitones: 7, cents: -50, detune: 0.5, width: 0.4, mix: 0.8 }
+    const options = "hz: 50, jitter: 0.3, time: 4800, scatter: 2400, length: 2880, window: 'tukey', semitones: 6.5, detune: 0.5, width: 0.4, mix: 0.8, maxTime: secToSamples(6)"
+    expect(playEffect(source, inputs, settings)).toEqual(playPlain(options))
+  })
+
+  test('starts a grain with each note length while it is synced, and none while the beats stand still', () => {
+    for (const [noteLength, beats] of [['1/64', '1 / 16'], ['1/16 triplet', '1 / 6'], ['1/8', '1 / 2'], ['1 bar', '4']] as const) {
+      const synced = playEffect(source, inputs, { sync: 1, noteLength, mix: 1 }, undefined, true)
+      expect(synced).toEqual(playPlain('hz: 0, trig: step, mix: 1, maxTime: secToSamples(6)', true, beats))
+    }
+    for (const side of playEffect(source, inputs, { sync: 1, mix: 1 })) expect(getPeak(side)).toBe(0)
+  })
+
+  test('the feedback makes a cloud last longer, but never gets too loud', () => {
+    // A second of a loud tone, and then silence.
+    const tone = Float32Array.from({ length: 1600 * blockSize }, (_, i) => (i < 48000 ? Math.sin((2 * Math.PI * 110 * i) / 48000) : 0))
+    const last = (settings: Settings) => getPeak(playEffect(source, [tone, tone], { mix: 1, rateHz: 40, ...settings })[0].subarray(-48000))
+    expect(last({ feedback: 0 })).toBe(0)
+    expect(last({ feedback: 0.8 })).toBeGreaterThan(0.01)
+    const dense: Settings[] = [{ scatterMs: 0 }, { scatterMs: 0, lengthMs: 1000, rateHz: 200 }, { semitones: 12 }, { width: 0, jitter: 0, scatterMs: 10 }]
+    for (const settings of dense) {
+      // From +12 dB on, the output would be muted.
+      for (const side of playEffect(source, [tone, tone], { mix: 1, feedback: 0.95, ...settings })) expect(getPeak(side)).toBeLessThan(toGain(12))
+    }
+  })
 })
 
 describe('the tape delay', () => {
