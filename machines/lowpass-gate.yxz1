@@ -1,0 +1,36 @@
+// Plucks a sound: its level and its brightness open fast and close slowly, together.
+// In a patch: const lpg = useMachine('Lowpass Gate'); const { signal } = lpg({ signal: complex(), level: gate });
+const { lowpassGate } = useLib('std_filters');
+
+// Opens it by hand, for as long as it is held.
+const pluck = createButton();
+
+// How long it takes to close by 60 dB. Most of the sound is gone after a tenth of this.
+const decayMs = createParam(10, 10000, 1000, { mid: 600 });
+// Lets the lowpass ring at the frequency that it is at, so that a sweep is heard while it closes.
+const resonance = createParam(0, 0.9, 0.2);
+// What opens and closes: the lowpass and the level, or only one of them.
+const mode = createParam({ choices: ['both', 'lowpass', 'level'] });
+
+// The sound comes first in the code, so that it gets the test source.
+const sound = in.signal;
+// What is below 0 is closed, and so is NaN, which would stay in the filter.
+const level = pluck ? 1 : in.level > 0 ? in.level : 0;
+const decay = msToSamples(decayMs);
+// So that the knob does not click.
+const ring = smooth(resonance, msToSamples(20));
+
+// Without a filter, a constant 1 shows how far it is open.
+const open = lowpassGate(1, level, { decay, mode: 'level' });
+// All of them go on all the time, so that a change of the mode does not click.
+const modes = {
+  both: lowpassGate(sound, level, { decay, resonance: ring, mode: 'both' }),
+  lowpass: lowpassGate(sound, level, { decay, resonance: ring, mode: 'lowpass' }),
+  level: sound * open,
+};
+
+const view = createScope({ seconds: 2, min: 0, max: 1 });
+view.write(open);
+
+out.signal = crossfade(modes, mode, msToSamples(20));
+cv.open = open;

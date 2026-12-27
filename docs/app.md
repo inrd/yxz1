@@ -228,7 +228,7 @@ If several tabs are open, the list is the same in all of them. If two show the s
 
 ### Machines
 
-<!-- search: instrument, voice, synth, effect, module, standard machines, built-in, arpeggio, beat, pad, FM, bell, electric piano, Complex, complex oscillator, drone, wavefolder, Clock, sequencer, Shift Register, Quantizer, Envelope, Scope, oscilloscope, move to machines, move to patches, useMachine, Machines tab -->
+<!-- search: instrument, voice, synth, effect, module, standard machines, built-in, arpeggio, beat, pad, FM, bell, electric piano, Complex, complex oscillator, drone, wavefolder, Clock, sequencer, Shift Register, Quantizer, Envelope, Lowpass Gate, LPG, pluck, Scope, oscilloscope, move to machines, move to patches, useMachine, Machines tab -->
 
 The list has a second tab for [machines](language.md#machines), which are patches that others can use as a part. Only what is in this tab can be used with [`useMachine`](reference.md#usemachine). A machine is written, played and saved like a patch, with the values of its params. A new one starts with a short example.
 
@@ -251,12 +251,13 @@ Below your own machines stand the standard ones:
 - `Phaser`, `Flanger` and `Chorus` move through a sound with a slow swing, and `Tremolo` lets its level swing, also from side to side. These are the [machines for modulation](#machines-for-modulation).
 - `Granular` turns a sound into a cloud of short pieces, or holds a moment of it. It is the [machine for grains](#machine-for-grains).
 - `Clock` gives the steps that sequences move on with, `Shift Register` a random loop that can change as it plays, and `Quantizer` turns such values into notes of a scale. `Envelope` rises and falls, to shape a sound. These are the [machines for control](#machines-for-control).
+- `Lowpass Gate` plucks a sound that goes on all the time, such as that of `Complex`. It is the [machine for shaping](#machines-for-shaping).
 - `Scope` shows two signals, and passes them on.
 - `Compressor`, `Limiter`, `Noise Gate`, `Bus Compressor`, `Transient Shaper` and `Multiband Compressor` are effects that change the [dynamics](#machines-for-dynamics) of a sound.
 
 They can be opened like the others, but they are read-only. Their params can be changed, but that is not saved, and Reset brings back the values that they started with. To keep a change, choose Duplicate in the menu, which makes a machine of your own with the same code and the current values.
 
-`FM` plays notes that fade out, and its sound comes from the modulation alone. `Complex` has no `play` and no envelope, and is mostly shaped by its `fold`, so it is bright even without any modulation. To get notes in a patch, multiply it with an [envelope](libs.md#std_env). If that opens `fold` too, each note starts bright, as in `complex({ note: 45, fold: 18 * env }) * env`. These are its params:
+`FM` plays notes that fade out, and its sound comes from the modulation alone. `Complex` has no `play` and no envelope, and is mostly shaped by its `fold`, so it is bright even without any modulation. To get notes in a patch, send it through a [`Lowpass Gate`](#machines-for-shaping), or multiply it with an [envelope](libs.md#std_env). If that opens `fold` too, each note starts bright, as in `complex({ note: 45, fold: 18 * env }) * env`. These are its params:
 
 - `tuning` decides what the second oscillator follows. With `ratio` it runs at that many times the frequency of the note, so the timbre stays the same for all notes. With `hz` it stays at `modHz`, which can also be slow, for a vibrato or a sound that opens and closes.
 - `pitchMod` moves the frequency up and down, by up to that many times the frequency of the note, `levelMod` lowers the level down to silence, and `foldMod` moves `fold` up and down, in dB. All of them can be used together, and at 0 they do nothing.
@@ -389,6 +390,55 @@ out[0] = complex({ note: b.level > 0 ? 57 : 45, fold: 20 * level }) * level;
 ```
 
 None of these machines has an input to move its params, because the call can set each of them to a signal. With [`modulate`](libs.md#modulate), a knob of the patch then stays the center of the movement.
+
+### Machines for shaping
+
+<!-- search: effect, sound design, timbre, brightness, filter, lowpass, Lowpass Gate, low-pass gate, LPG, vactrol, VCA, VCF, pluck, plucked, strike, struck, percussion, wood, drum, string, note, gate, trigger, accent, decay, resonance, mode, envelope, generative, modular -->
+
+These [standard machines](#machines) change the sound of what goes through them, for example right after an oscillator. So far, there is one, `Lowpass Gate`. It opens fast and closes slowly, so a sound that goes on all the time turns into notes that start bright and fade dark:
+
+```c
+// A plucked melody that slowly changes. High values of the loop are high notes, and louder and brighter ones.
+const clock = useMachine('Clock');
+const shiftRegister = useMachine('Shift Register');
+const quantizer = useMachine('Quantizer');
+const complex = useMachine('Complex');
+const lpg = useMachine('Lowpass Gate');
+const { gate, reset } = clock({ noteLength: '1/8', width: 0.1 });
+const loop = shiftRegister({ clock: gate, reset, chance: 0.1 });
+const { note } = quantizer({ value: loop.value, gate: loop.gate });
+const { signal } = lpg({ signal: complex({ note }), level: loop.gate * (0.3 + 0.7 * loop.value) });
+out[0] = signal;
+```
+
+It is made of [`lowpassGate`](libs.md#lowpassgate), whose entry explains how it moves. It has two inputs and two outputs:
+
+- `signal` is the sound, as an input and as an output, with a single channel. For stereo, use two machines with the same `level`.
+- `level` opens it, from 0 for closed to 1 for open. A gate holds it open for as long as it lasts, with the full sound, and only then does it fade. So for a pluck, the gate has to be short: turn down the `width` of the `Clock`, which also makes the gates of a `Shift Register` shorter. A [trigger](language.md#triggers) works too, and so does an envelope or an LFO, which is closed below 0. A lower level is a softer and darker note.
+- `open` is how far it is open, from 0 to 1. It is one of [`cv`](reference.md#cv), to move something else along with the sound.
+
+These are its params:
+
+- `pluck` is a button that opens it by hand, for as long as it is held. When you open the machine by itself, nothing else does, so press it to hear the [test source](#test-source).
+- `decayMs` is the time in which it closes by 60 dB. It is quick at first, so most of the sound is gone after a tenth of that.
+- `resonance` lets the lowpass ring, so the closing is heard as a sweep.
+- `mode` is what opens and closes: the lowpass and the level with `both`, or only one of them. With `lowpass`, the bass stays for longest, and a high `resonance` can make the sound louder by more than 10 dB. Turn down what goes in then, such as the `level` of `Complex`.
+
+To let `open` move the sound that goes in, take its last value from a [zbuf](language.md#zbufs):
+
+```c
+// The fold closes along with the gate, for a harder pluck.
+const clock = useMachine('Clock');
+const complex = useMachine('Complex');
+const lpg = useMachine('Lowpass Gate');
+const last = createZbuf();
+const { gate } = clock({ noteLength: '1/8 dotted', width: 0.05 });
+const { signal, open } = lpg({ signal: complex({ note: 38, fold: 24 * last.read() }), level: gate });
+last.write(open);
+out[0] = signal;
+```
+
+Its params can be moved by signals in the same way as those of the [machines for control](#machines-for-control).
 
 ### Machines for dynamics
 

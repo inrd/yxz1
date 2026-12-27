@@ -1088,6 +1088,7 @@ out[0] = lowpassGate(tone, stepTrig(time) * accent, { decay: msToSamples(decayMs
 - The lowpass falls by 12 dB per octave. It is at 20000 Hz times how far the gate is open, so at 2000 Hz when the level is down by 20 dB. Fully open, it takes away at most 0.4 dB at 10000 Hz with a sample rate of 48000, and 1.6 dB at 96000.
 - Once closed, it is silent in all modes. `'lowpass'` alone lets the bass through for longest, and fades it out when it gets below 20 Hz.
 - The recipe [Plucked folded FM](recipes.md#plucked-folded-fm) shows it with a sound that has many overtones.
+- The standard machine [`Lowpass Gate`](app.md#machines-for-shaping) has knobs for it.
 
 ### `biquad`
 

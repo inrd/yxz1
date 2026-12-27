@@ -1741,3 +1741,262 @@ describe('the envelope', () => {
     expect(getError(b, (i) => getExpected(i, 145, 24, 144))).toBeLessThan(1e-9)
   })
 })
+
+describe('the lowpass gate', () => {
+  const { code } = standardMachines.get('Lowpass Gate')!
+  const sources = new Map(['Clock', 'Complex', 'Envelope', 'Lowpass Gate'].map((name) => [name, standardMachines.get(name)!.code]))
+  const build = (source: string) => {
+    const { patch, diagnostics } = compile(source, standardLibs, { machines: sources, standardLibs, standardMachines: sources })
+    expect(describeDiagnostics(source, diagnostics)).toEqual([])
+    return patch!
+  }
+  const modes = ['both', 'lowpass', 'level'] as const
+  const compare = (mode: string) => `
+    const { lowpassGate } = useLib('std_filters');
+    const lpg = useMachine('Lowpass Gate');
+    const { signal, open } = lpg({ signal: in[0], level: in[1] });
+    out[0] = signal;
+    out[1] = open;
+    const decayMs = createParam(10, 10000, 1000);
+    const resonance = createParam(0, 0.9, 0.2);
+    out[2] = lowpassGate(in[0], in[1], { decay: msToSamples(decayMs), resonance, mode: '${mode}' });
+    out[3] = lowpassGate(1, in[1], { decay: msToSamples(decayMs), mode: 'level' });`
+  const patches = {
+    // Next to the machine, the lib function with the same settings.
+    both: build(compare('both')),
+    lowpass: build(compare('lowpass')),
+    level: build(compare('level')),
+    // All of the params change with every sample, also to what is far outside of their ranges.
+    wild: build(`
+      const lpg = useMachine('Lowpass Gate');
+      const { signal, open } = lpg({
+        signal: in[0], level: in[1], decayMs: 20000 * noise(), resonance: 5 * noise(), mode: noise() > 0 ? 'both' : 'lowpass',
+      });
+      out[0] = signal;
+      out[1] = open;`),
+    withEnvelope: build(`
+      const envelope = useMachine('Envelope');
+      const lpg = useMachine('Lowpass Gate');
+      const { level } = envelope({ gate: in[1], attackMs: 50, decayMs: 400, decayBend: 0 });
+      const { signal, open } = lpg({ signal: in[0], level, decayMs: 10 });
+      out[0] = signal;
+      out[1] = open;
+      out[2] = level;`),
+    withClock: build(`
+      const clock = useMachine('Clock');
+      const complex = useMachine('Complex');
+      const lpg = useMachine('Lowpass Gate');
+      const { gate } = clock({ noteLength: '1/4', width: 0.05 });
+      const { signal, open } = lpg({ signal: complex(), level: gate });
+      out[0] = signal;
+      out[1] = open;
+      out[2] = gate;`),
+  }
+
+  type Settings = Record<string, string | number>
+  interface Options {
+    sampleRate?: number
+    /** Which params to set while it plays, and from which block on. */
+    knobs?: Array<readonly [block: number, settings: Settings]>
+    patch?: keyof typeof patches
+    /** From which block to which the button is held. */
+    pluck?: readonly [from: number, to: number]
+    isPlaying?: boolean
+  }
+
+  /** All outputs. The settings go to the machine, and to the params of the patch with the same names. */
+  const run = (settings: Settings, signal: Float32Array, level: Float32Array, { sampleRate = 48000, knobs = [], patch = 'both', pluck, isPlaying = false }: Options = {}) => {
+    const { bytes, params, ...rest } = patches[patch]
+    const toValues = (values: Settings) =>
+      applySettings(params, { ...values, ...Object.fromEntries(Object.entries(values).map(([name, value]) => [`lpg.${name}`, value])) })
+    const transport = new Transport(sampleRate)
+    transport.set({ tempo: 120, isPlaying }, 0)
+    const instance = new WasmPatch({ module: new WebAssembly.Module(bytes), ...rest }, sampleRate, blockSize, toValues(settings), transport)
+    const outputs = Array.from({ length: rest.channels.outputs }, () => new Float64Array(signal.length))
+    const button = params.flatMap((param) => (param.name === 'lpg.pluck' && param.isButton ? [param.id] : []))[0]
+    let current = settings
+    for (let i = 0; i < signal.length; i += blockSize) {
+      transport.moveTo(i)
+      for (const [block, change] of knobs) {
+        if (block * blockSize !== i) continue
+        current = { ...current, ...change }
+        for (const [id, value] of toValues(current)) instance.setParam(id, value)
+      }
+      if (pluck) instance.setParam(button!, i >= pluck[0] * blockSize && i < pluck[1] * blockSize ? 1 : 0)
+      const inputs = [signal, level].slice(0, rest.channels.inputs).map((input) => input.subarray(i, i + blockSize))
+      instance.process(inputs).slice(0, outputs.length).forEach((output, channel) => outputs[channel]!.set(output, i))
+    }
+    return outputs
+  }
+
+  const fill = (blocks: number, getValue: (i: number) => number) => Float32Array.from({ length: blocks * blockSize }, (_, i) => getValue(i))
+  const sine = (blocks: number, hz: number) => fill(blocks, (i) => Math.sin((2 * Math.PI * hz * i) / 48000))
+  /** A tone with all overtones, at half of full scale. */
+  const saw = (blocks: number) => fill(blocks, (i) => ((i * 110) / 48000) % 1 - 0.5)
+  /** Open from a sample on, for a number of samples. */
+  const gate = (blocks: number, from: number, length = 1, level = 1) => fill(blocks, (i) => (i >= from && i < from + length ? level : 0))
+  const getStep = (samples: Float64Array, from: number, to: number) => {
+    let step = 0
+    for (let i = from; i < to; i++) step = Math.max(step, Math.abs(samples[i]! - samples[i - 1]!))
+    return step
+  }
+  const toDb = (value: number) => 20 * Math.log10(value)
+
+  test('has a sound and how far it is open as its outputs, and shows the latter', () => {
+    const { channels, inputNames, outputNames, params } = build(code)
+    expect(channels).toEqual({ inputs: 2, outputs: 1, cv: 1, scopes: 1 })
+    expect(inputNames).toEqual(['signal', 'level'])
+    expect(outputNames).toEqual(['signal', 'open'])
+    expect(params.map(({ name }) => name)).toEqual(['pluck', 'decayMs', 'resonance', 'mode', 'view'])
+    expect(params.find(({ name }) => name === 'mode')!.choices).toEqual([...modes])
+  })
+
+  const levels: Array<[string, Float32Array]> = [
+    ['a trigger', gate(400, 1000)],
+    ['a soft trigger', gate(400, 1000, 1, 0.3)],
+    ['a gate', gate(400, 1000, 12000)],
+    ['an LFO', sine(400, 3)],
+    ['too much', fill(400, (i) => (i % 9000 < 100 ? 1e30 : -1e30))],
+  ]
+  test.each(levels)('sounds exactly like the lib function with %s as the level, in all modes', (_, level) => {
+    for (const mode of modes) {
+      for (const settings of [{}, { decayMs: 10, resonance: 0 }, { decayMs: 10000, resonance: 0.9 }] as Settings[]) {
+        for (const sampleRate of [44100, 96000]) {
+          const [signal, open, expected, expectedOpen] = run({ ...settings, mode }, saw(400), level, { patch: mode, sampleRate })
+          const context = `${mode} ${JSON.stringify(settings)} ${sampleRate}`
+          expect(getPeak(signal!), context).toBeGreaterThan(0.05)
+          expect(signal, context).toEqual(expected!)
+          expect(open, context).toEqual(expectedOpen!)
+        }
+      }
+    }
+  })
+
+  test('is silent while it is closed, before a gate and after it', () => {
+    for (const mode of modes) {
+      const [signal, open] = run({ mode, decayMs: 100 }, saw(750), gate(750, 48000), { patch: mode })
+      expect(getPeak(signal!.subarray(0, 48000)), mode).toBe(0)
+      expect(getPeak(open!.subarray(0, 48000)), mode).toBe(0)
+      expect(getPeak(signal!.subarray(48000, 50000)), mode).toBeGreaterThan(0.2)
+      expect(getPeak(signal!.subarray(-4800)), mode).toBeLessThan(1e-6)
+    }
+    // Below 0, it is closed too.
+    const [closed] = run({}, saw(50), fill(50, () => -1))
+    expect(getPeak(closed!)).toBe(0)
+  })
+
+  test('a gate holds it open for as long as it lasts, and then it fades like a trigger', () => {
+    const [, long] = run({}, saw(400), gate(400, 0, 24000))
+    const [, short] = run({}, saw(400), gate(400, 0))
+    expect(long!.subarray(480, 24000).every((value) => value === 1)).toBe(true)
+    const top = short!.indexOf(getPeak(short!))
+    expect(short![top]).toBe(1)
+    expect(Math.abs(top - 479)).toBeLessThanOrEqual(1)
+    expect(long!.subarray(23999, 23999 + 9600)).toEqual(short!.subarray(top, top + 9600))
+    // Down by 20 dB after a tenth of the decay.
+    expect(Math.abs(toDb(short![top + 4800]!) + 20)).toBeLessThan(2)
+  })
+
+  test('follows an envelope that is slower than its decay', () => {
+    const [signal, open, level] = run({}, saw(400), gate(400, 0), { patch: 'withEnvelope' })
+    expect(getPeak(signal!)).toBeGreaterThan(0.2)
+    let error = 0
+    for (let i = 0; i < open!.length; i++) error = Math.max(error, Math.abs(open![i]! - level![i]!))
+    expect(error).toBeLessThan(0.1)
+  })
+
+  test('the button opens it by hand, also over a lower level', () => {
+    for (const level of [0, 0.3]) {
+      const [signal, open] = run({}, saw(100), fill(100, () => level), { pluck: [20, 40] })
+      expect(getPeak(open!.subarray(0, 20 * blockSize))).toBeCloseTo(level, 6)
+      expect(open!.subarray(24 * blockSize, 40 * blockSize).every((value) => value === 1)).toBe(true)
+      expect(open![45 * blockSize]).toBeLessThan(1)
+      expect(getPeak(signal!.subarray(20 * blockSize, 40 * blockSize))).toBeGreaterThan(0.4)
+    }
+  })
+
+  test('changes its mode without a click', () => {
+    const signal = sine(400, 55)
+    const level = fill(400, () => 0.3)
+    for (const from of modes) {
+      for (const to of modes) {
+        const [y] = run({ mode: from }, signal, level, { patch: to, knobs: [[200, { mode: to }]] })
+        const [, , expected] = run({}, signal, level, { patch: to })
+        const before = getStep(y!, 100 * blockSize, 200 * blockSize)
+        const after = getStep(y!, 300 * blockSize, y!.length)
+        expect(getStep(y!, 200 * blockSize, 300 * blockSize), `${from} to ${to}`).toBeLessThan(1.2 * Math.max(before, after))
+        // Then it is as if it had always been in this mode.
+        let error = 0
+        for (let i = 300 * blockSize; i < y!.length; i++) error = Math.max(error, Math.abs(y![i]! - expected![i]!))
+        expect(error).toBeLessThan(1e-12)
+      }
+    }
+  })
+
+  test('goes on from where it is when the decay changes while it closes', () => {
+    const [signal, open] = run({ decayMs: 4000 }, sine(400, 55), gate(400, 0), { knobs: [[100, { decayMs: 100 }]] })
+    const change = 100 * blockSize
+    const [, slow] = run({ decayMs: 4000 }, sine(400, 55), gate(400, 0))
+    expect(open!.subarray(0, change)).toEqual(slow!.subarray(0, change))
+    for (let i = 600; i < open!.length; i++) {
+      if (open![i]! > open![i - 1]!) throw new Error(`rises at ${i}`)
+    }
+    expect(getStep(open!, change, change + 100)).toBeLessThan(0.01)
+    expect(open![change]!).toBeGreaterThan(0.1)
+    expect(open![change + 4800]!).toBeLessThan(0.001)
+    expect(getStep(signal!, change, change + 1000)).toBeLessThanOrEqual(getStep(signal!, 1000, change))
+  })
+
+  test('gets louder with the resonance only as far as the docs say, and its knob does not click', () => {
+    const signal = saw(1500)
+    const trigger = gate(1500, 0)
+    const getGain = (mode: string, resonance: number) => toDb(getPeak(run({ mode, resonance }, signal, trigger)[0]!) / 0.5)
+    // Even without any, a lowpass goes a little beyond the edges of a saw.
+    expect(getGain('both', 0)).toBeLessThan(2.5)
+    expect(getGain('both', 0.9)).toBeLessThan(4)
+    expect(getGain('lowpass', 0)).toBeLessThan(2.5)
+    expect(getGain('lowpass', 0.9)).toBeGreaterThan(5)
+    expect(getGain('lowpass', 0.9)).toBeLessThan(15)
+    for (const [from, to] of [[0, 0.9], [0.9, 0]] as const) {
+      for (const level of [0.1, 0.4]) {
+        const [y] = run({ mode: 'lowpass', resonance: from }, sine(400, 100), fill(400, () => level), { knobs: [[200, { resonance: to }]] })
+        // The change of the steps shows a click more clearly than the steps do.
+        const changes = y!.map((value, i) => (i === 0 ? 0 : value - y![i - 1]!))
+        const steady = Math.max(getStep(changes, 100 * blockSize, 200 * blockSize), getStep(changes, 300 * blockSize, y!.length))
+        expect(getStep(changes, 200 * blockSize, 300 * blockSize)).toBeLessThan(1.3 * steady)
+      }
+    }
+  })
+
+  test('counts NaN as closed, and plays on with the next gate', () => {
+    for (const mode of modes) {
+      const level = gate(200, 12800)
+      const broken = level.map((value, i) => (i >= 5000 && i < 6000 ? NaN : value))
+      const expected = run({ mode }, saw(200), level)
+      expect(getPeak(expected[0]!)).toBeGreaterThan(0.2)
+      expect(run({ mode }, saw(200), broken).slice(0, 2)).toEqual(expected.slice(0, 2))
+    }
+  })
+
+  test('stays bounded whatever a patch sets with every sample', () => {
+    const [signal, open] = run({}, saw(750), sine(750, 7), { patch: 'wild' })
+    expect(getPeak(signal!)).toBeLessThan(2)
+    expect(open!.every((value) => value >= 0 && value <= 1)).toBe(true)
+  })
+
+  test('plucks an oscillator with each gate of the clock', () => {
+    const seconds = 3
+    const silence = new Float32Array((seconds * 48000) / blockSize * blockSize)
+    const [signal, open, clock] = run({}, silence, silence, { patch: 'withClock', isPlaying: true })
+    expect(getPeak(signal!)).toBeLessThan(1)
+    const starts = [...clock!.keys()].filter((i) => clock![i]! > 0 && !(clock![i - 1]! > 0))
+    expect(starts).toHaveLength(6)
+    for (const start of starts.slice(0, 5)) {
+      expect(getPeak(open!.subarray(start, start + 1200))).toBe(1)
+      expect(getPeak(signal!.subarray(start, start + 1200))).toBeGreaterThan(0.2)
+      expect(getPeak(signal!.subarray(start + 20000, start + 23000))).toBeLessThan(0.02)
+    }
+    const [stopped] = run({}, silence, silence, { patch: 'withClock' })
+    expect(getPeak(stopped!)).toBe(0)
+  })
+})
