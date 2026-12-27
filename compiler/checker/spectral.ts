@@ -115,7 +115,7 @@ export function createSpectralChecker(
 
     const hop = size / overlap
     const binWidth = shareValue(combine('divide', getSampleRate(), createConstant(size)))
-    const hops = combine('divide', next, createConstant(hop))
+    const hops = combine('divide', combine('subtract', next, createConstant(findOffset(change, size, hop))), createConstant(hop))
     const isComplete = combine('equal', hops, createUnary('floor', hops))
     const outer = builder.openBlock(isComplete)
     const code: FrameCode = {
@@ -147,6 +147,20 @@ export function createSpectralChecker(
     const whenTrue = builder.closeBlock(outer)
     builder.block.body.push({ kind: 'if', condition: isComplete, whenTrue, whenFalse: [] })
     return isValid ? result : null
+  }
+
+  /**
+   * After how many samples of each hop a frame is complete. Calls that do something else get another offset, so that
+   * not all of the work falls into the same block. Those with the same code and size share one, so that an
+   * effect does the same to both channels. The delay does not depend on it.
+   */
+  function findOffset({ declaration }: PatchFunction, size: number, hop: number): number {
+    const { spectralKinds } = current.builder
+    // Each instance of a machine has a syntax tree of its own, so this goes by what is in it.
+    const key = `${size} ${JSON.stringify(declaration, (name, value) => (/span$/i.test(name) ? undefined : value))}`
+    const kind = spectralKinds.get(key) ?? spectralKinds.size
+    spectralKinds.set(key, kind)
+    return Math.floor(spread(kind) * hop)
   }
 
   /** What the function gets. */
@@ -205,6 +219,13 @@ export function createSpectralChecker(
   }
 
   return { checkSpectral }
+}
+
+/** Gives 0, 1/2, 1/4, 3/4, 1/8 and so on, so that however many there are, they are far apart. */
+function spread(index: number): number {
+  let result = 0
+  for (let rest = index, step = 0.5; rest > 0; rest = Math.floor(rest / 2), step /= 2) result += (rest % 2) * step
+  return result
 }
 
 /** Whether a statement keeps something for later that does not belong to the current bin alone. */

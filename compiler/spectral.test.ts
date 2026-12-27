@@ -234,6 +234,40 @@ describe('memory in the function', () => {
   })
 })
 
+describe('the moments at which frames are complete', () => {
+  /** The samples of the first hop at which the function of the last call runs, whose gain is 1 only during a pulse. */
+  const findMoments = (before: string, last: string) =>
+    [31, 63, 95, 127, 159, 191, 223, 255].filter((moment) => {
+      const output = run(`const pulse = in[1]; ${before} out[0] = ${last};`, 4096, () => 0.5, (i) => Number(i === moment))
+      return output.some((value) => Math.abs(value) > 1e-6)
+    })
+  const pulsed = (gain = 1, size = 1024) => `spectral(in[0], fn(bin) => pulse * ${gain}, { size: ${size} })`
+
+  test('are different for different functions', () => {
+    expect(findMoments('', pulsed())).toEqual([255])
+    expect(findMoments(`out[1] = ${pulsed(2)};`, pulsed())).toEqual([127])
+    expect(findMoments(`out[1] = ${pulsed(2)}; out[2] = ${pulsed(3)};`, pulsed())).toEqual([63])
+    expect(findMoments(`out[1] = ${pulsed(2)}; out[2] = ${pulsed(3)}; out[3] = ${pulsed(4)};`, pulsed())).toEqual([191])
+  })
+
+  test('are the same for the same code, so that both channels stay alike', () => {
+    expect(findMoments(`out[1] = ${pulsed()};`, pulsed())).toEqual([255])
+    const gate = (x: string) => `spectral(${x}, fn(bin) => bin.level > 0.02 ? 1 : 0)`
+    const other = 'spectral(in[0], fn(bin) => 1)'
+    for (const source of [
+      `const a = ${other}; const left = ${gate('in[0]')}; const right = ${gate('in[0]')}; out[0] = left - right + a * 0;`,
+      `fn effect(x) => spectral(${gate('x')}, fn(bin) => bin.level > 0.03); out[0] = effect(in[0]) - effect(in[0]);`,
+    ]) {
+      expect(run(source, 4096, mixture).every((value) => value === 0)).toBe(true)
+    }
+  })
+
+  test('do not change the delay', () => {
+    const calls = Array.from({ length: 6 }, (_, i) => `sum += spectral(in[0], fn(bin) => ${i + 1});`)
+    expect(getLargestDifference(run(`let sum = 0; ${calls.join(' ')} out[0] = sum;`, 6144, mixture), (i) => 21 * mixture(i - 1024))).toBeLessThan(1e-13)
+  })
+})
+
 describe('errors', () => {
   const memory = 'The function of "spectral" cannot write to a delay or a table, or use "noise", "oversample" or another "spectral"'
   const cases: [change: string, message: string][] = [

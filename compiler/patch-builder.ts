@@ -83,6 +83,8 @@ export class PatchBuilder {
   private readonly stateBlocks = new Map<number, Block>()
   /** Null outside of a `spectral`. */
   bins: Bins | null = null
+  /** Which number each kind of `spectral` has, by what it does. Those of the same kind work on their frames at the same time. */
+  readonly spectralKinds = new Map<string, number>()
   readonly delays: IrDelay[] = []
   /** In the order of the delays. */
   readonly delayNames: string[] = []
