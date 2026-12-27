@@ -70,7 +70,7 @@ export interface NamedArgument {
   span: Span
 }
 
-/** `{ option, option = fallback, ... }` */
+/** `{ option, option = fallback, option: name, option: name = fallback, ... }` */
 export interface OptionsArgument {
   kind: 'options'
   options: Option[]
@@ -78,8 +78,12 @@ export interface OptionsArgument {
 }
 
 export interface Option {
+  /** What it is called in the function, which is the same as in a call unless the braces give it another name. */
   name: string
   nameSpan: Span
+  /** What it is called in a call. */
+  key: string
+  keySpan: Span
   /** The value for calls that leave the option out. Null if they have to give it. */
   fallback: Expression | null
 }

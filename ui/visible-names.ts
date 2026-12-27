@@ -262,7 +262,7 @@ export function listArguments({ value }: VisibleName): string | null {
 
 function describeArgument(argument: Argument): string {
   if (argument.kind === 'name') return argument.name
-  return `{ ${argument.options.map(({ name }) => name).join(', ')} }`
+  return `{ ${argument.options.map(({ key }) => key).join(', ')} }`
 }
 
 function createScope(parent: Scope, body: Scope['body']): Scope {

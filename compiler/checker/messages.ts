@@ -116,7 +116,7 @@ export function getCallExample(callee: FunctionValue, path: string | null): stri
   const { declaration } = callee
   const args = declaration.args.slice(0, countRequired(declaration)).map((argument) => {
     if (argument.kind === 'name') return argument.name
-    const names = argument.options.flatMap(({ name, fallback }) => (fallback ? [] : name))
+    const names = argument.options.flatMap(({ key, fallback }) => (fallback ? [] : key))
     return names.length > 0 ? `{ ${names.join(', ')} }` : '{}'
   })
   return `${name}(${args.join(', ')})`

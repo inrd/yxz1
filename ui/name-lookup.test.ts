@@ -146,7 +146,7 @@ fn getFactor(hz) { return hz; }
 //   hz: the cutoff
 //
 // Sounds best below 1000.
-export fn lowpass(x, { hz = 100, q }) => getFactor(hz) * x; // Not this.
+export fn lowpass(x, { hz = 100, q: width }) => getFactor(hz) * x; // Not this.
 export const BRIGHT = 4000;
 
 // Further up.

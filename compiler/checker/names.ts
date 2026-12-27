@@ -42,9 +42,10 @@ export function createNameChecker(current: Place, { report, reportUse }: Reporte
     return findFunctionsAround().includes(name)
   }
 
-  function checkNewName(name: string, nameSpan: Span): void {
+  /** With a hint for what to do about a name of the language. */
+  function checkNewName(name: string, nameSpan: Span, hint = ''): void {
     if (languageNames.has(name)) {
-      report(`"${name}" is part of the language, so it cannot be declared`, nameSpan)
+      report(`"${name}" is part of the language, so it cannot be declared${hint}`, nameSpan)
     } else if (current.scope.variables.has(name)) {
       report(`"${name}" is already declared`, nameSpan)
     } else if (current.scope.variables.size === maxVariables) {

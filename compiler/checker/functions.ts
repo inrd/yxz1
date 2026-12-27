@@ -38,7 +38,7 @@ export type FunctionChecker = ReturnType<typeof createFunctionChecker>
 /** Creates what checks the functions of the patch by themselves, and inserts their bodies where they are called. */
 export function createFunctionChecker(
   current: Place,
-  { reportMismatch }: Reporter,
+  { report, reportMismatch }: Reporter,
   { createUnknown, findUnknown, useMember, findKind, shareValue, settleValue }: ValueTracker,
   { checkNewName, findFunctionsAround }: NameChecker,
   { findMisfit }: MemoryArgumentChecker,
@@ -84,7 +84,7 @@ export function createFunctionChecker(
     // The depth goes on from that of the code around, because the stack does too.
     current.deepest = outer.depth
     for (const argument of args) {
-      if (argument.kind === 'options') argument.options.forEach(checkOption)
+      if (argument.kind === 'options') argument.options.forEach((option, i) => checkOption(option, argument.options.slice(0, i)))
       else declareArgument(argument.name, argument.span)
     }
     const result = checkBody(declaration)
@@ -104,17 +104,19 @@ export function createFunctionChecker(
   }
 
   /** Declares what stands for an argument while the function is checked by itself. */
-  function declareArgument(name: string, span: Span): UnknownValue {
-    checkNewName(name, span)
+  function declareArgument(name: string, span: Span, hint = ''): UnknownValue {
+    checkNewName(name, span, hint)
     const content = createUnknown()
     current.scope.variables.set(name, { role: 'argument', content, isUsed: false })
     return findUnknown(content)!
   }
 
-  function checkOption({ name, nameSpan, fallback }: Option): void {
+  function checkOption({ name, nameSpan, key, keySpan, fallback }: Option, before: Option[]): void {
+    // If the names are equal too, that is reported for them.
+    if (before.some((option) => option.key === key && option.name !== name)) report(`"${key}" is already an option`, keySpan)
     // Before the variable exists, because the default cannot use it.
     const value = fallback && checkValue(fallback)
-    const option = declareArgument(name, nameSpan)
+    const option = declareArgument(name, nameSpan, name === key ? `. Give it another name inside of the function, as in "{ ${key}: value }"` : '')
     // What the function does with it has to work for the default too.
     if (value) option.use = findKind(value)
   }
@@ -198,9 +200,9 @@ export function createFunctionChecker(
   }
 
   /** The value of an option in a call. Null if there was an error. The options can be left out if all of them have a default. */
-  function findOption({ name, fallback }: Option, options: Value | undefined): Value | null {
-    if (options && options.kind !== 'object') return useMember(findUnknown(options)!, name)
-    return options?.members.get(name) ?? (fallback && checkValue(fallback))
+  function findOption({ key, fallback }: Option, options: Value | undefined): Value | null {
+    if (options && options.kind !== 'object') return useMember(findUnknown(options)!, key)
+    return options?.members.get(key) ?? (fallback && checkValue(fallback))
   }
 
   /** Nothing in the body of a function can change a variable outside, so what is shared stays valid until its end. */

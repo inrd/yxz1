@@ -822,7 +822,7 @@ How the function uses an argument decides whether a call has to pass in a number
 
 ### Options
 
-<!-- search: named arguments, optional, default -->
+<!-- search: named arguments, optional, default, rename, colon -->
 
 In a call like `echo(in[0], 300, 0.5)`, nothing tells what the numbers are for. With braces around some of the arguments, a call gives their names along with the values, and those with a default can be left out:
 
@@ -842,6 +842,20 @@ out[1] = in[1] * 0.5 + echo(in[1], { feedback: 0.8, ms: 200 }) * 0.4;
 - `ms` has no default, so every call has to give it. If all options have one, the whole object can be left out at the end of a call.
 - An option that the function does not have is an error, so a misspelled name cannot go unnoticed.
 - A default can be anything that could stand at the start of the function: a number, an object, a [symbol](#symbols), a [function](#functions-as-values), a [list](#lists), or an expression with the arguments before it, as in `{ ms, maxMs = ms * 2 }`. It is only computed for the calls that leave the option out.
+
+A colon gives an option another name inside of the function. That way, a call can use a name that the function cannot declare, because it is part of the language, such as `min`:
+
+```c
+// Keeps a signal in a range, and turns it down first.
+fn limit(x, { min: low, max: high = 1, gain = 1 }) {
+  return min(max(x * gain, low), high);
+}
+
+out[0] = limit(in[0], { min: -0.2, gain: 0.8 });
+out[1] = limit(in[1], { min: -0.2, max: 0.5 });
+```
+
+The call uses the name in front of the colon, and the function and the defaults the one behind it. Here, `min` in the function is still the built-in [`min`](reference.md#min).
 
 ## Symbols
 

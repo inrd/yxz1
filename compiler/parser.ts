@@ -282,7 +282,7 @@ class Parser {
   private parseOptions(): OptionsArgument {
     const start = this.current.span
     const options = this.parseBraces((isClosed) => this.parseOption(isClosed), {
-      ':': '":" cannot give an option its default. Write "=" instead',
+      ':': '":" gives an option another name inside of the function, as in "{ min: low }". For a default, write "=" instead',
     })
     const span = this.spanFrom(start)
     if (options.length === 0) this.fail('The braces have to name the options, as in "{ gain = 1 }"', span)
@@ -290,10 +290,22 @@ class Parser {
   }
 
   private parseOption(isClosed: boolean): Option {
-    const { text: name, span: nameSpan } = this.advance()
-    if (!this.isPunctuator('=')) return { name, nameSpan, fallback: null }
+    const { text: key, span: keySpan } = this.advance()
+    if (this.isBeforeOptionName()) {
+      this.advance()
+      this.advance()
+    }
+    const { text: name, span: nameSpan } = this.tokens[this.position - 1]!
+    const names = { name, nameSpan, key, keySpan }
+    if (!this.isPunctuator('=')) return { ...names, fallback: null }
     this.advance()
-    return { name, nameSpan, fallback: nameFunction(this.parseValueInBraces(isClosed), name) }
+    return { ...names, fallback: nameFunction(this.parseValueInBraces(isClosed), name) }
+  }
+
+  /** Whether another name for an option follows, and not a value, which is rather meant as its default. */
+  private isBeforeOptionName(): boolean {
+    const [next, afterNext] = [this.tokens[this.position + 1], this.tokens[this.position + 2]]
+    return this.isPunctuator(':') && next?.kind === 'name' && ['=', ',', '}'].includes(afterNext?.text ?? '')
   }
 
   private parseBody(name: string | null): Block {

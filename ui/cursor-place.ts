@@ -104,6 +104,10 @@ export function findPlace(tokens: readonly Token[]): Place {
       if (isDeclaration(tokens)) return 'declared value'
       if (isMemberDeclaration(tokens)) return 'object value'
       break
+    case ':':
+      // Another name for an option, unlike what follows a "?" in its default.
+      if (enclosure === 'names' && ['{', ','].includes(tokens.at(-3)!.text)) return 'nothing'
+      break
     case 'of':
       return enclosure === 'header' && tokens.length - opened.at(-1)!.position === 4 ? 'value' : 'nothing'
   }

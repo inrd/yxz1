@@ -130,8 +130,8 @@ export function createObjectChecker(
   return { checkObject, checkMember, findMember, checkOptions }
 }
 
-export function getOptionInfo({ name, fallback }: Option): OptionInfo {
-  return { name, isRequired: !fallback, example: getOptionExample(fallback) }
+export function getOptionInfo({ key, fallback }: Option): OptionInfo {
+  return { name: key, isRequired: !fallback, example: getOptionExample(fallback) }
 }
 
 /** A value that fits an option, going by its default. */

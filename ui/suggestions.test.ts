@@ -81,6 +81,8 @@ test.each([
   ['fn f(|'],
   ['fn f(x, cu|'],
   ['fn f({ ga|'],
+  ['fn f({ ga: g|'],
+  ['fn f({ a, ga: g|'],
   ['const f = fn(x|'],
   ['for (let i|'],
   ['for (let i = 0; i|'],
@@ -118,6 +120,8 @@ test('a statement starts with a keyword, an output, or what it can change', () =
     'c: fn(o)',
   ])
   expect(listOwn('fn f(t, x) { |')).toEqual(['t: argument', 'x: argument'])
+  expect(listOwn('fn f(x, { min: low, max: high = |')).toEqual(['x: argument', 'low: argument'])
+  expect(listOwn('fn f(x, { a: b = x ? 1 : |')).toEqual(['x: argument'])
 })
 
 test('only a function has "return", and only the patch itself declares functions', () => {

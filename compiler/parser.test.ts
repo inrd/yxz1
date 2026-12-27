@@ -524,7 +524,7 @@ describe('errors in functions', () => {
     ['fn f(x, { a, ) {\n  return a;\n}', ['error 1:9 [{] This "{" has no "}"']],
     ['fn f(x, { a = }) {\n  return a;\n}', ['error 1:15 [}] Expected a value, found "}"']],
     ['fn f(x, { a b }) {\n  const c = a;\n  return c;\n}', ['error 1:13 [b] Expected "," or "}", found "b"']],
-    ['fn f(x, { a: 1 }) {\n  return a;\n}', ['error 1:12 [:] ":" cannot give an option its default. Write "=" instead']],
+    ['fn f(x, { a: 1 }) {\n  return a;\n}', ['error 1:12 [:] ":" gives an option another name inside of the function, as in "{ min: low }". For a default, write "=" instead']],
     ['fn f(x, {}) {\n  return x;\n}', ['error 1:9 [{}] The braces have to name the options, as in "{ gain = 1 }"']],
     ['fn f(x, { a }', ['error 3:1 [fn] Expected ")", found "fn"']],
     ['fn f(2) { return 2; }', ['error 1:6 [2] Expected a name, found "2"']],

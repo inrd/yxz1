@@ -67,6 +67,22 @@ describe('options', () => {
     )
   })
 
+  test('can have another name inside of the function', () => {
+    expect(
+      compute(`fn f(x, { min: low, max: high = low * 2, x: y = min(low, high) }) { return max(x, low) * 100 + high * 10 + y; }
+        fn g(x, options) { return f(x, options); }
+        const h = fn({ a: b }) => b;
+        out[0] = f(0, { min: 1 }); out[1] = f(5, { min: 1, max: 3, x: 4 }); out[2] = g(0, { max: 7, min: 2 }); out[3] = h({ a: 6 });`),
+    ).toEqual([121, 534, 272, 6])
+  })
+
+  test('compile to the same with another name', () => {
+    const call = ' out[0] = f(in[0], { a: in[1] * 3 });'
+    expect(compile(`fn f(x, { a: first, b: second = 2 }) { return x * first + second; }${call}`).patch!.bytes).toEqual(
+      compile(`fn f(x, { a, b = 2 }) { return x * a + b; }${call}`).patch!.bytes,
+    )
+  })
+
   test('can be objects, also as a default', () => {
     expect(
       compute(`fn f({ levels = { low: 1, high: 2 }, filter }) { return levels.low * 100 + levels.high * 10 + filter.cutoff; }
@@ -118,6 +134,17 @@ describe('errors', () => {
       'error 8:16 [f(1, {}, 3)] "f" takes one value, or two values with options, as in "f(x)"',
     ]],
     ['fn f({ a = 1 }, x) { return x + a; }\nout[0] = f(2);', ['error 8:10 [f(2)] "f" takes two values, as in "f({}, x)"']],
+    // With other names inside of the function, a call only knows those outside.
+    ['fn f(x, { min: low, max: high = 1 }) { return x * low * high; }\nout[0] = f(1, { low: 1 }) + f(1, { max: 1 }) + f(1);', [
+      'error 8:17 [low] "f" has no option "low". It has "min" and "max"',
+      'error 8:34 [{ max: 1 }] "f" needs the option "min"',
+      'error 8:48 [f(1)] "f" takes two values, as in "f(x, { min })"',
+    ]],
+    ['fn f(x, { min: low }) { return x * low; }\nout[0] = f(1, 2) + f(1, { min: {} });', [
+      'error 8:15 [2] The options of "f" have to be in braces, as in "{ min: 1 }"',
+      'error 8:20 [f(1, { min: {} })] This call does not fit "f". "low" is an object, not a number',
+    ]],
+    ['fn f({ gain: a }) { return a * gain; }', ['error 7:32 [gain] Unknown name "gain"']],
     // Passed on from another function.
     ['fn far(x, o) { return echo(x, o); }\nout[0] = far(1, { ms: 1 }) + far(1, { ms: 1, size: 2 }) + far(1, {}) + far(1, 2);', [
       'error 8:30 [far(1, { ms: 1, size: 2 })] This call does not fit "far". "echo" has no option "size". It has "ms" and "feedback"',
@@ -126,12 +153,15 @@ describe('errors', () => {
     ]],
     ['fn far(x, o) { return echo(x, o) * o; }\nout[0] = far(1, 2);', ['error 7:36 [o] "o" is also used as an object, so it cannot be a number']],
     ['fn far(x, o) { return o * echo(x, o); }\nout[0] = far(1, 2);', ['error 7:35 [o] The options of "echo" have to be in braces, as in "{ ms: 1 }"']],
-    ['fn late({ max = 10 * 2 }) { return 1; }', ['error 7:11 [max] "max" is part of the language, so it cannot be declared']],
+    ['fn late({ max = 10 * 2 }) { return 1; }', ['error 7:11 [max] "max" is part of the language, so it cannot be declared. Give it another name inside of the function, as in "{ max: value }"']],
+    ['fn f({ a: min }) { return 1; }', ['error 7:11 [min] "min" is part of the language, so it cannot be declared']],
     ['fn late({ size = 10 }) { const d = createDelay(size); d.write(1); return d.read(1); }\nout[0] = late() + late({ size: in[0] });', [
       `error 8:19 [late({ size: in[0] })] This call cannot create "d" in "late". The maximum of a delay ${longHint}`,
     ]],
     // Declaring.
     ['fn f({ a, a }) { return a; }', ['error 7:11 [a] "a" is already declared']],
+    ['fn f({ a: x, b: x }) { return x; }', ['error 7:17 [x] "x" is already declared']],
+    ['fn f({ a: x, a: y }) { return x + y; }', ['error 7:14 [a] "a" is already an option']],
     ['fn f(a, { a }) { return a; }', ['error 7:11 [a] "a" is already declared']],
     ['fn f({ a }) { const a = 1; return a; }', ['error 7:21 [a] "a" is already declared']],
     ['fn f({ a = 1 }) { a = 2; return a; }', ['error 7:19 [a] "a" is an argument, so it cannot be assigned. Declare a variable for the new value, as in "let next = a;"']],
