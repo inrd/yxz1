@@ -48,10 +48,10 @@ export function createStoreChecker(
   }
 
   function createZbuf(name: string, value: number | typeof undecided): Zbuf {
-    if (value === undecided) return { kind: 'zbuf', ...createStore(name), state: current.builder.addState(0), initial: null }
+    if (value === undecided) return { kind: 'zbuf', ...createStore(name), state: current.builder.createState(0), initial: null }
     // Flushed like what is written, so that a zbuf never holds a tiny value.
     const initial = evaluateConstant(flush({ kind: 'constant', type: 'sample', value }))!
-    const state = current.builder.addState(initial)
+    const state = current.builder.createState(initial)
     return { kind: 'zbuf', ...createStore(name), state, initial }
   }
 
@@ -103,8 +103,8 @@ export function createStoreChecker(
       return null
     }
     // Infinity stands for "never", and stays the same when samples are added.
-    const time = current.builder.addState(Infinity)
-    const previous = current.builder.addState(0)
+    const time = current.builder.createState(Infinity)
+    const previous = current.builder.createState(0)
     return { kind: 'timer', ...createStore(name), time, previous }
   }
 
@@ -121,8 +121,8 @@ export function createStoreChecker(
       reportUse(`"${path}.read" takes ${expected}, as in "${getReadExample(store.kind, path)}"`, span)
     } else {
       store.isRead = true
-      if (store.kind === 'zbuf') return createStateRead(store.state)
-      if (store.kind === 'timer') return createStateRead(store.time)
+      if (store.kind === 'zbuf') return store.state.read
+      if (store.kind === 'timer') return store.time.read
       const time = checkExpression(args[0]!)
       if (!time) return null
       if (store.kind === 'delay') return translateDelayRead(store, time, shareValue)
@@ -230,16 +230,13 @@ export function createStoreChecker(
     const { stateUpdates } = store.block
     switch (store.kind) {
       case 'zbuf':
-        stateUpdates.push({ kind: 'setState', state: store.state, value: written })
+        stateUpdates.push(store.state.write(written))
         break
       case 'delay':
         stateUpdates.push({ kind: 'writeDelay', delay: store.delay, value: written })
         break
       case 'timer':
-        stateUpdates.push(
-          { kind: 'setState', state: store.time, value: translateTimerUpdate(store, written) },
-          { kind: 'setState', state: store.previous, value: written },
-        )
+        stateUpdates.push(store.time.write(translateTimerUpdate(store, written)), store.previous.write(written))
     }
   }
 
@@ -266,20 +263,16 @@ function isSameStatement(write: StoreWrite, next: StoreWrite): boolean {
 
 /** What a store is given if no branch writes it: a zbuf keeps its value, a delay gets silence, and the condition of a timer does not hold. */
 function getValueWithoutWrite(store: MovingStore): IrExpression {
-  return store.kind === 'zbuf' ? createStateRead(store.state) : createConstant(0)
-}
-
-function createStateRead(state: number): IrExpression {
-  return { kind: 'state', type: 'sample', state }
+  return store.kind === 'zbuf' ? store.state.read : createConstant(0)
 }
 
 /** The time on the next sample: 0 if the condition holds now and did not on the previous sample, otherwise one more. */
 function translateTimerUpdate({ time, previous }: Timer, condition: IrExpression): IrExpression {
-  const didNotHold = combine('equal', createStateRead(previous), createConstant(0))
+  const didNotHold = combine('equal', previous.read, createConstant(0))
   return choose(
     combine('and', condition, didNotHold),
     createConstant(0),
-    combine('add', createStateRead(time), createConstant(1)),
+    combine('add', time.read, createConstant(1)),
   )
 }
 

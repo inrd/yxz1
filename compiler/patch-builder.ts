@@ -49,6 +49,25 @@ export interface Steps {
   sampleRate: IrExpression | null
 }
 
+/** What a zbuf, a timer or a call of a function keeps for the next time that its code runs. */
+export interface State {
+  readonly read: IrExpression
+  /** Gives the statement that changes it, which takes effect at once. */
+  write: (value: IrExpression) => IrStatement
+}
+
+/** The loop over the bins of a `spectral` while the body of its function is added. Each bin has states of its own. */
+export interface Bins {
+  /** How the tables with the states are named. */
+  readonly name: string
+  readonly count: number
+  readonly index: IrExpression
+  /** The tables that hold a state for each bin. */
+  readonly states: Set<number>
+  /** Whether something in the body needs a seed, of which there is only one for all bins. */
+  usesNoise: boolean
+}
+
 /** Collects what the statements of a patch translate to. */
 export class PatchBuilder {
   readonly fixedValues: IrExpression[] = []
@@ -62,6 +81,8 @@ export class PatchBuilder {
   private readonly localTraits = new Map<number, Trait>()
   readonly states: IrState[] = []
   private readonly stateBlocks = new Map<number, Block>()
+  /** Null outside of a `spectral`. */
+  bins: Bins | null = null
   readonly delays: IrDelay[] = []
   /** In the order of the delays. */
   readonly delayNames: string[] = []
@@ -147,6 +168,20 @@ export class PatchBuilder {
     const state = this.states.push({ type: 'sample', initial }) - 1
     this.stateBlocks.set(state, this.block)
     return state
+  }
+
+  /** Creates a state that belongs to where the code is at the moment. For the bins of a `spectral`, that is one for each. */
+  createState(initial: number): State {
+    const { bins } = this
+    if (!bins) {
+      const state = this.addState(initial)
+      return { read: { kind: 'state', type: 'sample', state }, write: (value) => ({ kind: 'setState', state, value }) }
+    }
+    const { name, count, index, states } = bins
+    this.tableItems += count
+    const table = this.addTable(name, createConstant(count), initial === 0 ? null : Array.from({ length: count }, () => initial))
+    states.add(table)
+    return { read: { kind: 'readTable', type: 'sample', table, index }, write: (value) => ({ kind: 'writeTable', table, index, value }) }
   }
 
   /** Returns its index. */

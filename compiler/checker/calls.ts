@@ -318,13 +318,14 @@ export function createCallChecker(
   const memory: Memory = {
     createState(initial) {
       const { builder } = current
-      const state = builder.addState(initial)
-      return {
-        read: { kind: 'state', type: 'sample', state },
-        write: (value) => void builder.block.body.push({ kind: 'setState', state, value }),
-      }
+      const { read, write } = builder.createState(initial)
+      return { read, write: (value) => void builder.block.body.push(write(value)) }
     },
-    getSeed,
+    getSeed() {
+      const { bins } = current.builder
+      if (bins) bins.usesNoise = true
+      return getSeed()
+    },
   }
 
   /** Null if there was an error. */

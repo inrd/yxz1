@@ -71,8 +71,8 @@ export interface IrTable {
    */
   length: IrExpression
   /**
-   * What `init` and `reset` set the items to. As many as the length, which is constant then, and all
-   * finite, except in a constant table. Null for zeros.
+   * What `init` and `reset` set the items to. As many as the length, which is constant then. Can be
+   * infinite, but NaN only in a constant table. Null for zeros.
    */
   content: readonly number[] | null
   /**

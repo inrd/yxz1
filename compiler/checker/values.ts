@@ -1,6 +1,6 @@
 import type { IrExpression } from '../ir'
 import { languageFunctions, type LanguageFunction } from '../language-functions'
-import type { Block, PatchBuilder } from '../patch-builder'
+import type { Block, PatchBuilder, State } from '../patch-builder'
 import type { Span } from '../diagnostics'
 import type { Branch, Oversampling, Pass } from './context'
 import type { ParsedMachine } from './machines'
@@ -31,7 +31,7 @@ interface StoreBase {
 export interface Zbuf extends StoreBase {
   kind: 'zbuf'
   /** Holds the value written on the previous sample. */
-  state: number
+  state: State
   /** What it holds until then. Null if that depends on the call of the function that it is in. */
   initial: number | null
 }
@@ -49,9 +49,9 @@ export interface Delay extends StoreBase {
 export interface Timer extends StoreBase {
   kind: 'timer'
   /** Holds the time that `read` gives. */
-  time: number
+  time: State
   /** Holds the condition of the previous sample. */
-  previous: number
+  previous: State
 }
 
 /** Memory that can be read and written at any position. A write takes effect at once, and there can be any number of them. */

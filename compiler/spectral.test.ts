@@ -1,14 +1,17 @@
 import { describe, expect, test } from 'bun:test'
-import { compile } from './compile'
-import { blockSize, check, start } from './test-utils'
+import { standardLibs } from '../libs'
+import { compile, type CompileOptions } from './compile'
+import { blockSize, check, describeDiagnostics, startPatch } from './test-utils'
 
 const sizes = [256, 512, 1024, 2048, 4096]
 
 type Signal = (i: number) => number
 
 /** Plays a patch that compiles without any warning, and gives its first output for the next samples of the inputs. */
-function startSource(source: string) {
-  const { instance } = start(source)
+function startSource(source: string, libs?: Map<string, string>, options?: CompileOptions) {
+  const { patch, diagnostics } = compile(source, libs, options)
+  expect(describeDiagnostics(source, diagnostics)).toEqual([])
+  const { instance } = startPatch(patch!)
   let position = 0
   const run = (length: number, ...inputs: Signal[]) => {
     const output: number[] = []
@@ -150,12 +153,94 @@ test('does not repeat the tables of the same size', () => {
   expect(two - one).toBeLessThan(one / 4)
 })
 
+describe('memory in the function', () => {
+  const size = 1024
+  const hop = size / 4
+  /** Starts at a sample, and lies on a bin. */
+  const lateSine = (bin: number, from: number): Signal => (i) => (i < from ? 0 : sineAt(bin, size, 0.4)(i))
+  const getPeak = (output: readonly number[], from: number, to: number) => Math.max(...output.slice(from, to).map(Math.abs))
+
+  // The spectrum of the frame before is that of the signal one hop earlier, but only if each bin gets back its own.
+  test('keeps a zbuf for each bin from one frame to the next', () => {
+    const change = 'fn(bin) { const re = createZbuf(); const im = createZbuf(); re.write(bin.re); im.write(bin.im); return { re: re.read(), im: im.read() }; }'
+    expect(getLargestDifference(run(spectral(change), 6144, mixture), (i) => mixture(i - size - hop))).toBeLessThan(1e-14)
+  })
+
+  test('works with lists of zbufs, and in functions that are called more than once', () => {
+    const list = `fn(bin) {
+      const re = createZbufs(3);
+      const im = createZbufs(3);
+      re[0].write(bin.re);
+      im[0].write(bin.im);
+      for (let i = 1; i < 3; i++) { re[i].write(re[i - 1].read()); im[i].write(im[i - 1].read()); }
+      return { re: re[2].read(), im: im[2].read() };
+    }`
+    const calls = 'fn last(x) { const z = createZbuf(); z.write(x); return z.read(); } fn third(x) => last(last(last(x)));'
+    const expected: Signal = (i) => mixture(i - size - 3 * hop)
+    expect(getLargestDifference(run(spectral(list), 6144, mixture), expected)).toBeLessThan(1e-14)
+    expect(getLargestDifference(run(`${calls} ${spectral('fn(bin) => ({ re: third(bin.re), im: third(bin.im) })')}`, 6144, mixture), expected)).toBeLessThan(1e-14)
+  })
+
+  test('starts with the initial value, also after a reset', () => {
+    // Only the first frame gets through, which has the samples from 0 to 255 at its end.
+    const { instance, run: go } = startSource(spectral('fn(bin) { const isFirst = createZbuf(1); isFirst.write(0); return isFirst.read(); }'))
+    const first = go(4096, (i) => mixture(i % 4096))
+    expect(getPeak(first, size, size + hop)).toBeGreaterThan(0.01)
+    // Nothing of any other frame, apart from rounding.
+    expect(getPeak(first, size + hop, 4096)).toBeLessThan(1e-14)
+    instance.reset()
+    expect(go(4096, (i) => mixture(i % 4096))).toEqual(first)
+  })
+
+  test('leaves a zbuf of the bins as it is that a branch does not write', () => {
+    const change = 'fn(bin) { const gain = createZbuf(1); if (bin.index > 100) gain.write(0); return gain.read(); }'
+    const output = run(spectral(change), 8192, (i) => sineAt(20, size, 0.4)(i) + sineAt(200, size, 0.4)(i))
+    expect(getLargestDifference(output, sineAt(20, size, 0.4), size * 2)).toBeLessThan(1e-6)
+  })
+
+  test('counts the frames of each bin with a timer', () => {
+    const change = 'fn(bin) { const timer = createTimer(); timer.restart(bin.level > 0.1); return timer.read() < 12 ? 1 : 0; }'
+    const output = run(spectral(change), 16384, (i) => lateSine(20, 0)(i) + lateSine(200, 8192)(i))
+    // Each of the sines is cut 12 frames after it has started, whatever the other one does.
+    expect(getPeak(output, 2048, 3072)).toBeGreaterThan(0.35)
+    expect(getPeak(output, 6144, 8192)).toBeLessThan(0.001)
+    expect(getPeak(output, 8192 + 2048, 8192 + 3072)).toBeGreaterThan(0.35)
+    expect(getPeak(output, 8192 + 6144, 16384)).toBeLessThan(0.001)
+  })
+
+  test('smooths and crossfades for each bin, with times in frames', () => {
+    // The same by hand, for a time of 20 frames.
+    const byHand = 'const isStarted = createZbuf(); const last = createZbuf(); const y = isStarted.read() ? target - (target - last.read()) * exp(log(0.01) / 20) : target; isStarted.write(1); last.write(y); return y;'
+    const input: Signal = (i) => lateSine(20, 0)(i) + lateSine(200, 4096)(i)
+    const expected = run(spectral(`fn(bin) { const target = bin.level > 0.1 ? 1 : 0; ${byHand} }`), 16384, input)
+    // 20 frames are 20 * 256 samples, which at 48 kHz are 106.66 ms.
+    for (const change of ['fn(bin) => smooth(bin.level > 0.1 ? 1 : 0, 20)', 'fn(bin) => smooth(bin.level > 0.1 ? 1 : 0, msToSamples(5120 / 48))', 'fn(bin) => crossfade([0, 1], bin.level > 0.1 ? 1 : 0, 20)']) {
+      expect(getLargestDifference(run(spectral(change), 16384, input), (i) => expected[i]!)).toBeLessThan(1e-9)
+    }
+  })
+
+  test('counts frames in the functions of libs too', () => {
+    const lib = 'export fn hold(x, ms) { const timer = createTimer(); timer.restart(x); return timer.read() < msToSamples(ms); }'
+    const patch = (change: string) => `const lib = useLib('Lib'); ${spectral(change)}`
+    const libs = new Map([['Lib', lib]])
+    const input = lateSine(20, 0)
+    const output = startSource(patch('fn(bin) => lib.hold(bin.level > 0.1, 64)'), libs).run(16384, input)
+    expect(output).toEqual(run(spectral('fn(bin) { const timer = createTimer(); timer.restart(bin.level > 0.1); return timer.read() < 12; }'), 16384, input))
+  })
+
+  test('works with the standard libs', () => {
+    const source = `const env = useLib('std_env'); ${spectral("fn(bin) => env.adsr(bin.level > 0.1, { attack: 1, decay: 1, sustain: 1, release: 4 })")}`
+    expect(startSource(source, new Map(standardLibs), { standardLibs }).run(4096, mixture)).toHaveLength(4096)
+  })
+})
+
 describe('errors', () => {
-  const memory = 'The function of "spectral" cannot keep anything for the next bin or frame'
+  const memory = 'The function of "spectral" cannot write to a delay or a table, or use "noise", "oversample" or another "spectral"'
   const cases: [change: string, message: string][] = [
     ['fn(bin) => noise()', memory],
-    ['fn(bin) => smooth(bin.level, 5)', memory],
-    ['fn(bin) { const z = createZbuf(); z.write(bin.level); return z.read(); }', memory],
+    ['fn(bin) => smooth(noise(), 5)', memory],
+    ['fn(bin) { let y = 0; oversample (2) y = bin.level; return y; }', memory],
+    ['fn(bin) { const z = createZbuf(bin.index); return z.read(); }', 'A value for "createZbuf" has to be constant'],
     ['fn(bin) { const d = createDelay(4); d.write(bin.level); return d.read(2); }', memory],
     ['fn(bin) { const t = createTable(4); t.write(0, bin.level); return t.read(1); }', memory],
     ['fn(bin) => spectral(1, fn(other) => 1)', memory],

@@ -1091,9 +1091,9 @@ out[0] = (waves[0] + waves[1] + waves[2] + waves[3]) * 0.2;
 Changes each frequency of a signal by itself. It takes the signal apart, lets a function change each part, and puts them together again.
 
 ```c
-// A spectral gate: only the frequencies above a level get through.
+// A spectral gate: only the frequencies above a level get through. Each fades in and out.
 const threshold = createParam(0, 0.05, 0.005);
-out[0] = spectral(in[0], fn(bin) => bin.level > threshold ? 1 : 0, { size: 2048 });
+out[0] = spectral(in[0], fn(bin) => smooth(bin.level > threshold, msToSamples(100)), { size: 2048 });
 ```
 
 - The result comes exactly `size` samples later. To mix it with the dry signal, send that through a [delay](#createdelay) of the same length.
@@ -1105,8 +1105,9 @@ out[0] = spectral(in[0], fn(bin) => bin.level > threshold ? 1 : 0, { size: 2048 
 - The function gives the gain of the bin, where 1 leaves it as it is, or an object with a new `re` and `im`, and nothing else: `{ re: bin.re * 0.5, im: bin.im * 0.5 }`. The first and the last bin have no imaginary part, so there `im` is ignored.
 - `size` is an [option](language.md#options): how many samples are taken apart at once. It is a power of two from 256 to 4096, 1024 by default, and has to be a [constant expression](language.md#constant-expressions). With more, the bins are narrower and lows are told apart better, but the result comes later, and short sounds such as drums smear.
 - The signal is cut into frames of this size, which overlap: a new one starts every `size / 4` samples. They fade in and out with a Hann window, before the function and once more after it.
-- The function runs once per frame for each bin, not in every sample. In it, [`samplerate`](#samplerate) is therefore the number of frames per second. Variables from outside have the value that they have when the frame is complete.
-- The function cannot keep anything for the next bin or frame. So it cannot write to zbufs, delays, timers or tables, or use [`noise`](#noise), [`smooth`](#smooth), [`crossfade`](#crossfade), [`oversample`](#oversample) or another `spectral`.
+- The function runs once per frame for each bin, not in every sample. In it, [`samplerate`](#samplerate) is therefore the number of frames per second. Variables from outside, and [`beats`](#beats), have the value of the sample that completes the frame.
+- [Zbufs](#createzbuf) and [timers](#createtimer) that are created in the function belong to the bin, so each bin has its own. They move on once per frame: `read` gives what was written for the same bin in the frame before. The same goes for [`smooth`](#smooth) and [`crossfade`](#crossfade), and for the functions of libs. Their times count frames, so convert them inside, as in `smooth(gain, msToSamples(50))`.
+- The function cannot write to delays or tables, or use [`noise`](#noise), [`oversample`](#oversample) or another `spectral`. It can read a table that it creates.
 
 ## Limits
 

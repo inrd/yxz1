@@ -2,6 +2,7 @@ import { overlap, translateAnalysis, translateSynthesis, wrapIndex, type FrameCo
 import { evaluateConstant } from '../constants'
 import type { Span } from '../diagnostics'
 import { combine, createConstant, createUnary, type IrExpression, type IrStatement } from '../ir'
+import type { Bins } from '../patch-builder'
 import type { Expression } from '../syntax'
 import type { CodeChecker, Place } from './context'
 import type { FunctionChecker } from './functions'
@@ -136,7 +137,7 @@ export function createSpectralChecker(
       const read = (table: number) => builder.createLocal({ kind: 'readTable', type: 'sample', table, index })
       const [re, im] = [read(spectrum.re), read(spectrum.im)]
       const bin = createBin(index, re, im, binWidth)
-      const values = applyChange(change, bin, expression, hop, span)
+      const values = applyChange(change, bin, expression, hop, span, { name, count: size / 2 + 1, index, states: new Set(), usesNoise: false })
       isValid = values !== null
       if (!values) return
       write(changed.re, index, flush(values.re))
@@ -162,20 +163,22 @@ export function createSpectralChecker(
   }
 
   /** The new values of a bin. Null if there was an error. */
-  function applyChange(change: PatchFunction, bin: ObjectValue, expression: Expression, hop: number, span: Span): { re: IrExpression; im: IrExpression } | null {
+  function applyChange(change: PatchFunction, bin: ObjectValue, expression: Expression, hop: number, span: Span, bins: Bins): { re: IrExpression; im: IrExpression } | null {
     const { builder, hop: outerHop } = current
-    const { block } = builder
+    const { block, bins: outerBins } = builder
     current.hop = hop
+    builder.bins = bins
     const { value, givesValue } = insertBody(change, [bin], span)
     current.hop = outerHop
+    builder.bins = outerBins
     if (givesValue === false) {
       reportMismatch(`The function of "spectral" has to return a gain for the bin, as in "return 1;", or its new "re" and "im"`, expression.span)
       return null
     }
     if (!value) return null
-    if (block.body.some(keepsSomething) || block.stateUpdates.some(keepsSomething)) {
+    if (bins.usesNoise || [...block.body, ...block.stateUpdates].some((statement) => sharesMemory(statement, bins))) {
       reportMismatch(
-        'The function of "spectral" cannot keep anything for the next bin or frame, so it cannot change a zbuf, a delay, a timer or a table, or use "noise", "smooth", "crossfade", "oversample" or another "spectral". Compute what it needs of these above, in a const variable',
+        'The function of "spectral" cannot write to a delay or a table, or use "noise", "oversample" or another "spectral", because all bins would share what these keep. If it needs a value from one, compute that above, in a const variable',
         expression.span,
       )
       return null
@@ -204,16 +207,19 @@ export function createSpectralChecker(
   return { checkSpectral }
 }
 
-/** Whether a statement changes more than what the current bin computes with. */
-function keepsSomething(statement: IrStatement): boolean {
+/** Whether a statement keeps something for later that does not belong to the current bin alone. */
+function sharesMemory(statement: IrStatement, bins: Bins): boolean {
+  const shares = (statement: IrStatement) => sharesMemory(statement, bins)
   switch (statement.kind) {
     case 'setLocal':
     case 'setOutput':
       return false
     case 'if':
-      return statement.whenTrue.some(keepsSomething) || statement.whenFalse.some(keepsSomething)
+      return statement.whenTrue.some(shares) || statement.whenFalse.some(shares)
     case 'repeat':
-      return statement.body.some(keepsSomething)
+      return statement.body.some(shares)
+    case 'writeTable':
+      return !bins.states.has(statement.table)
     default:
       return true
   }

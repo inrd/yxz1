@@ -1,4 +1,6 @@
 import { evaluateConstant } from '../constants'
+import { createConstant } from '../ir'
+import type { State } from '../patch-builder'
 import type { Expression } from '../syntax'
 import type { CodeChecker } from './context'
 import { describeItemCount } from './messages'
@@ -6,6 +8,9 @@ import type { NameChecker } from './names'
 import type { Reporter } from './reporter'
 import type { ValueTracker } from './value-tracker'
 import { isMemory, isStoreList, type PassedValue, type Delay, type Store, type StoreList, type Zbuf } from './values'
+
+/** For what stands for a zbuf that is not known yet. */
+const unknownState: State = { read: createConstant(0), write: (value) => ({ kind: 'setState', state: NaN, value }) }
 
 export type OwnerChecker = ReturnType<typeof createOwnerChecker>
 
@@ -57,7 +62,7 @@ export function createOwnerChecker(
     const base = { name: `${name}[...]`, list: name, declaration, isRead: false, writes: [], isPassedOn: false, builder, block, oversampling, pending: null }
     let item: Zbuf | Delay
     if (itemKind === 'zbuf') {
-      item = { kind: 'zbuf', ...base, state: NaN, initial: null }
+      item = { kind: 'zbuf', ...base, state: unknownState, initial: null }
     } else {
       const maximum = createUnknown()
       findUnknown(maximum)!.use = 'number'
