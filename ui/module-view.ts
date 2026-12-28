@@ -9,6 +9,7 @@ import { openNameField, type NameFieldOptions } from './name-field'
 import { showParamControls } from './param-controls'
 import { getShortName } from './param-groups'
 import { isScopeValue, type ParamValue, type ParamValuesByName } from './param-values'
+import { setUpPush } from './push'
 import { createScopeView } from './scope-view'
 
 export interface ModuleOptions {
@@ -226,17 +227,8 @@ function createCellControl(param: ParamInfo, kind: LayoutControl['kind'], { valu
     })
     return button
   }
-  const hold = (isHeld: boolean) => {
-    button.classList.toggle('held', isHeld)
-    onButton(name, isHeld)
-  }
   button.className = 'light'
-  button.addEventListener('pointerdown', (event) => {
-    if (event.button !== 0) return
-    button.setPointerCapture(event.pointerId)
-    hold(true)
-  })
-  button.addEventListener('lostpointercapture', () => hold(false))
+  setUpPush(button, (isHeld) => onButton(name, isHeld))
   return button
 }
 

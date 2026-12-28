@@ -7,6 +7,7 @@ import { getShortName, type ParamGroup, type ParamList } from './param-groups'
 import { isScopeValue, listAmounts, moveByKey, parseEntry, setAmounts, turnTo, type CurveValue, type ParamValue, type ParamValuesByName, type ValueParam } from './param-values'
 import type { ScopeReader } from '../engine/scope-buffer'
 import type { Display } from './display'
+import { setUpPush } from './push'
 import { createScopeView } from './scope-view'
 import { createSliderRow } from './slider-row'
 import { createSwitch, createToggleRow } from './toggles'
@@ -155,45 +156,8 @@ function createButton(param: ButtonParam, onChange: (isHeld: boolean) => void): 
   // For a name that is cut off, or without that of its instance.
   button.title = param.name
 
-  function hold(isHeld: boolean): void {
-    button.classList.toggle('held', isHeld)
-    onChange(isHeld)
-  }
-
-  button.addEventListener('pointerdown', (event) => {
-    if (event.button !== 0) return
-    // So that the release arrives wherever the pointer is then.
-    button.setPointerCapture(event.pointerId)
-    hold(true)
-  })
-  // Also comes after a release, and when the pointer is taken away.
-  button.addEventListener('lostpointercapture', () => hold(false))
-  // A long touch would open one, and take the pointer away.
-  button.addEventListener('contextmenu', (event) => event.preventDefault())
-  button.addEventListener('keydown', (event) => {
-    if (!isPushKey(event) || event.altKey || event.ctrlKey || event.metaKey) return
-    // Otherwise there is a click too.
-    event.preventDefault()
-    if (!event.repeat) hold(true)
-  })
-  button.addEventListener('keyup', (event) => {
-    if (!isPushKey(event)) return
-    event.preventDefault()
-    hold(false)
-  })
-  // The key may be released elsewhere.
-  button.addEventListener('blur', () => hold(false))
-  // One without a pointer or a key, as from a screen reader, has no length.
-  button.addEventListener('click', ({ detail }) => {
-    if (detail !== 0) return
-    hold(true)
-    hold(false)
-  })
+  setUpPush(button, onChange)
   return createControl(button)
-}
-
-function isPushKey({ key }: KeyboardEvent): boolean {
-  return key === ' ' || key === 'Enter'
 }
 
 function createMenu(param: ChoiceParam, initial: string, onChange: (value: string) => void): HTMLElement {
