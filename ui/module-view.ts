@@ -4,7 +4,7 @@ import type { ScopeReader } from '../engine/scope-buffer'
 import type { ParamInfo, RangeParam } from '../runtime/abi'
 import type { Display } from './display'
 import { createModuleKnob } from './module-knob'
-import { breakName, moduleWidth, type LayoutControl, type LayoutPort, type ModuleLayout } from './module-layout'
+import { fitName, moduleWidth, type LayoutControl, type LayoutPort, type ModuleLayout } from './module-layout'
 import { openNameField, type NameFieldOptions } from './name-field'
 import { showParamControls } from './param-controls'
 import { getShortName } from './param-groups'
@@ -138,11 +138,12 @@ function createCell(control: LayoutControl, options: ModuleOptions, displays: Di
   const label = document.createElement('span')
   label.className = 'name'
   label.title = param.name
-  const lines = breakName(shortName, width)
+  const fitted = fitName(shortName, width)
   /** What is pointed at, in the place of the name. */
   function showValue(value: number | null): void {
-    label.textContent = value === null ? lines : String(value)
-    label.classList.toggle('broken', value === null && lines !== shortName)
+    label.textContent = value === null ? fitted.text : String(value)
+    label.classList.toggle('broken', value === null && fitted.text !== shortName)
+    label.classList.toggle('small', value === null && fitted.isSmall)
   }
   showValue(null)
   element.append(createCellControl(param, kind, options, showValue), label)
@@ -186,7 +187,12 @@ function createCellControl(param: ParamInfo, kind: LayoutControl['kind'], { valu
     menu.append(...param.choices.map((choice) => new Option(choice, choice)))
     menu.value = String(values.get(name))
     menu.ariaLabel = name
-    menu.addEventListener('input', () => onValue(name, menu.value))
+    const showTitle = () => (menu.title = menu.value)
+    showTitle()
+    menu.addEventListener('input', () => {
+      showTitle()
+      onValue(name, menu.value)
+    })
     return menu
   }
   const button = document.createElement('button')

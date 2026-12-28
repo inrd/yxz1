@@ -1,7 +1,8 @@
 import { expect, test } from 'bun:test'
 import { standardMachines } from '../machines'
 import { createFinder } from '../graph/test-utils'
-import { breakName, cellSize, findGrid, gridUnit, layOutModule, moduleWidth, titleHeight, type ModuleLayout } from './module-layout'
+import { cellSize, findGrid, fitName, gridUnit, layOutModule, moduleWidth, titleHeight, type ModuleLayout } from './module-layout'
+import { getShortName } from './param-groups'
 
 const layOut = (machine: string, own: Record<string, string> = {}): ModuleLayout => layOutModule(createFinder(own)(machine)!.patch!)
 
@@ -81,15 +82,25 @@ test('the areas of ports, with their names, overlap neither each other nor the c
   }
 })
 
-test('a long name is broken at a capital letter, if both lines fit', () => {
+test('a long name is broken at a capital letter or smaller, so that it fits', () => {
   const { width } = cellSize
-  expect(breakName('level', width)).toBe('level')
-  expect(breakName('attackMs', width)).toBe('attackMs')
-  expect(breakName('stepsPerBeat', width)).toBe('steps\nPerBeat')
-  expect(breakName('kickDecayMs', width)).toBe('kick\nDecayMs')
-  // Nothing helps, so they are cropped.
-  expect(breakName('brightness', width)).toBe('brightness')
-  expect(breakName('extraordinarilyLong', width)).toBe('extraordinarilyLong')
+  expect(fitName('level', width)).toEqual({ text: 'level', isSmall: false })
+  expect(fitName('attackMs', width)).toEqual({ text: 'attackMs', isSmall: false })
+  expect(fitName('stepsPerBeat', width)).toEqual({ text: 'steps\nPerBeat', isSmall: false })
+  expect(fitName('kickDecayMs', width)).toEqual({ text: 'kick\nDecayMs', isSmall: false })
+  expect(fitName('brightness', width)).toEqual({ text: 'brightness', isSmall: true })
+  expect(fitName('modulationDepth', width)).toEqual({ text: 'modulation\nDepth', isSmall: true })
+  // Nothing helps, so it is cropped.
+  expect(fitName('extraordinarilyLong', width)).toEqual({ text: 'extraordinarilyLong', isSmall: true })
   // A menu has twice the room.
-  expect(breakName('stepsPerBeat', 2 * width)).toBe('stepsPerBeat')
+  expect(fitName('stepsPerBeat', 2 * width)).toEqual({ text: 'stepsPerBeat', isSmall: false })
+})
+
+test.each([...standardMachines.keys()])('no name is cropped in %s', (name) => {
+  for (const { param, kind, width } of layOut(name).controls) {
+    if (kind === 'block') continue
+    const { text, isSmall } = fitName(getShortName(param.name), width)
+    // As wide as the font is.
+    for (const line of text.split('\n')) expect(line.length * (isSmall ? 5.6 : 6.2)).toBeLessThanOrEqual(width)
+  }
 })

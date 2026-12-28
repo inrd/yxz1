@@ -25,6 +25,8 @@ const portLeft = 12
 const portSize = 8
 /** Of the names, in the font that `style.css` has for modules. */
 const characterWidth = 6.2
+/** The same for the names that are smaller to fit into their cells. */
+const smallCharacterWidth = 5.6
 const padding = 4
 
 /** How a param is shown. What needs more than a cell or two is a block, which is as wide as the module. */
@@ -190,14 +192,30 @@ function findBlockHeight(param: ParamInfo): number {
   return param.items?.every(isToggle) ? 44 : 100
 }
 
-/** A name that does not fit into the width of its cell, in two lines, if there is a capital letter to break it at so that both fit. */
-export function breakName(name: string, width: number): string {
-  const room = Math.floor(width / characterWidth)
+/** How a name is shown in the width of its cell. */
+export interface FittedName {
+  /** With a line break, if it takes two lines. */
+  text: string
+  isSmall: boolean
+}
+
+/**
+ * Fits a name into the width of its cell: in two lines, if there is a capital letter to break it at so that both fit, or in smaller text,
+ * or both. One that is still too long is cropped.
+ */
+export function fitName(name: string, width: number): FittedName {
+  const text = breakName(name, Math.floor(width / characterWidth))
+  if (text !== null) return { text, isSmall: false }
+  return { text: breakName(name, Math.floor(width / smallCharacterWidth)) ?? name, isSmall: true }
+}
+
+/** Null if it does not even fit in two lines, which have room for so many characters. */
+function breakName(name: string, room: number): string | null {
   if (name.length <= room) return name
   const breaks = Array.from(name.matchAll(/[A-Z]/g), ({ index }) => index).filter((i) => i > 0 && i <= room && name.length - i <= room)
   // With lines that are as equal as they can be.
   const [middle] = breaks.sort((a, b) => Math.abs(a - name.length / 2) - Math.abs(b - name.length / 2))
-  return middle === undefined ? name : `${name.slice(0, middle)}\n${name.slice(middle)}`
+  return middle === undefined ? null : `${name.slice(0, middle)}\n${name.slice(middle)}`
 }
 
 export interface ParamGrid {

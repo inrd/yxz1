@@ -867,6 +867,11 @@ input[type='checkbox'] {
   white-space: pre;
 }
 
+/* One that would not fit otherwise. The widths of the characters are in `module-layout.ts`. */
+.cell > .name.small {
+  font-size: 9px;
+}
+
 .cell > .knob {
   position: absolute;
   top: 2px;
@@ -937,15 +942,20 @@ input[type='checkbox'] {
   background: var(--ok);
 }
 
+/* With a small arrow and a narrow font, so that long choices fit. */
 .cell > select {
   position: absolute;
   top: 6px;
-  left: 14px;
-  width: 100px;
+  left: 4px;
+  width: 110px;
   height: 20px;
-  padding: 0 2px;
-  font-size: 10px;
-  line-height: 18px;
+  padding: 0 14px 0 6px;
+  appearance: none;
+  background:
+    linear-gradient(45deg, transparent 50%, var(--text-dim) 50%) right 8px center / 4px 4px no-repeat,
+    linear-gradient(-45deg, transparent 50%, var(--text-dim) 50%) right 4px center / 4px 4px no-repeat,
+    var(--screen);
+  font: 11px/18px var(--ui-font);
 }
 
 .cell > .scope {
