@@ -34,6 +34,7 @@ import { isSameGraph, parseGraphLink, type GraphLink } from './graph-link'
 import { GraphPlayer } from './graph-player'
 import { MachineCache } from './machine-cache'
 import { MachineEditing } from './machine-editing'
+import { readMachine } from './machine-info'
 import { MachinePlayer } from './machine-player'
 import { listStartValues } from './machine-values'
 import { describeGraph, describeGraphMachine, describeLib, describePatch, type CheckedCode } from './messages'
@@ -211,7 +212,7 @@ async function main(): Promise<void> {
     // In a narrow window, the docs are far below the code.
     patchModule.scrollIntoView({ block: 'nearest' })
   }
-  const docs = setUpDocPanel(docsSection, openRecipe, openTools)
+  const docs = setUpDocPanel(docsSection, openRecipe, openTools, (name) => readMachine(name, getUserSources()))
   for (const section of [outputSection, paramsSection]) setUpSection(section)
   setUpTabs(outputTabs, [
     { tab: spectrumTab, content: spectrumPlot },

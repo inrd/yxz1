@@ -7,6 +7,7 @@ import { findCalledMachine, findDeclarableMembers, findScopeAt, listMembersAfter
 import type { DocName } from './doc-index'
 import { findDocumentedName } from './doc-lookup'
 import { findExportComment, findExportEntry, listValidEntries } from './lib-exports'
+import { findMachineEntry } from './machine-help'
 import { describeMachine, describeMachineInput, describeMachineParam, readMachine } from './machine-info'
 import { isMemberName } from './member-names'
 import type { Description } from './name-description'
@@ -19,13 +20,13 @@ export interface FoundName {
 
 /**
  * Finds what describes the name at an offset of the code of a patch, a machine or a lib: a name of the language,
- * what a lib exports, a member of a bin, a machine, or an input or a param that its call sets. The entries are all names in the docs, which has
- * none for machines and the libs of the user.
+ * what a lib exports, a member of a bin, a machine, or an input or a param that its call sets. The entries are all names in the docs, which have
+ * none for the libs of the user.
  * Null if there is nothing.
  */
 export function findName(code: string, offset: number, entries: readonly DocName[], sources: CodeSources): FoundName | null {
   const { libs } = sources
-  const machine = findMachine(code, offset, sources)
+  const machine = findMachine(code, offset, entries, sources)
   if (machine) return machine
   // First, because an export or a member of a bin can be called like a method.
   const known = findKnownName(code, offset, sources)
@@ -39,12 +40,12 @@ export function findName(code: string, offset: number, entries: readonly DocName
     return { entry: findExportEntry(name, listValidEntries(entries, libs)) ?? describeExport(name, libs), span }
   }
   const found = findDocumentedName(code, offset)
-  const entry = found && entries.find(({ kind, name }) => kind !== 'export' && name === found.entry)
+  const entry = found && entries.find(({ kind, name }) => kind !== 'export' && kind !== 'machine' && name === found.entry)
   return entry ? { entry, span: found.span } : null
 }
 
 /** Describes a machine where its name stands in quotes or its variable is used, or one of its inputs or params in the braces of its call. */
-function findMachine(code: string, offset: number, sources: CodeSources): FoundName | null {
+function findMachine(code: string, offset: number, entries: readonly DocName[], sources: CodeSources): FoundName | null {
   const tokens = tokenize(code, [])
   const index = tokens.findIndex(({ kind, span }) => (kind === 'name' || kind === 'symbol') && span.start <= offset && offset <= span.end)
   const token = tokens[index]
@@ -56,7 +57,7 @@ function findMachine(code: string, offset: number, sources: CodeSources): FoundN
     if (kind === 'symbol') {
       const [variable, equals, creator, opening] = before.slice(-4)
       const isUse = variable?.kind === 'name' && equals?.text === '=' && creator?.text === 'useMachine' && opening?.text === '('
-      return isUse ? describeMachine(text.slice(1, -1), variable.text, sources) : null
+      return isUse ? describeByName(text.slice(1, -1), variable.text) : null
     }
     const place = findPlace(before)
     if (place === 'nothing' || place === 'declared member') return null
@@ -66,13 +67,19 @@ function findMachine(code: string, offset: number, sources: CodeSources): FoundN
     if (called !== null) {
       const { inputPorts, inputs, params } = readMachine(called, sources) ?? {}
       const input = inputPorts && inputs?.find(({ name }) => name === text)
-      if (input) return describeMachineInput(input)
+      const id = findMachineEntry(called, sources, entries)
+      if (input) return { ...describeMachineInput(input), id }
       const param = params?.find(({ name }) => name === text)
-      return param ? describeMachineParam(param) : null
+      return param ? { ...describeMachineParam(param), id } : null
     }
     if (place !== 'after dot' && isMemberName(before.at(-1)?.text, code.slice(span.end))) return null
     const machine = findCalledMachine(tokens, index, scope)
-    return machine === null ? null : describeMachine(machine, text, sources)
+    return machine === null ? null : describeByName(machine, text)
+  }
+
+  function describeByName(name: string, variable: string): Description | null {
+    const description = describeMachine(name, variable, sources)
+    return description && { ...description, id: findMachineEntry(name, sources, entries) }
   }
 }
 

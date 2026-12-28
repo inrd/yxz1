@@ -2,6 +2,7 @@ import { highlightCode } from '@lezer/highlight'
 import app, { headings as appHeadings } from '../docs/app.md'
 import language, { headings as languageHeadings } from '../docs/language.md'
 import libs, { headings as libHeadings } from '../docs/libs.md'
+import machines, { headings as machineHeadings } from '../docs/machines.md'
 import recipes, { headings as recipeHeadings } from '../docs/recipes.md'
 import reference, { headings as referenceHeadings } from '../docs/reference.md'
 import { setUpDocContents, type DocContents } from './doc-contents'
@@ -9,12 +10,14 @@ import { docIndex } from './doc-data'
 import type { DocHeading } from './doc-heading'
 import { setUpIndexPage } from './doc-index-page'
 import { addOpenButtons } from './doc-recipes'
+import { createMachineEntry, getOwnMachine } from './machine-help'
+import type { MachineInfo } from './machine-info'
 import { highlightStyle, language as codeLanguage } from './language'
 import { setUpSection } from './section'
 import { setUpTabs, type Page } from './tabs'
 
 export interface DocPanel {
-  /** Opens the section, at the entry with an id if there is one. */
+  /** Opens the section, at the entry with an id if there is one, which `findMachineEntry` gives for a machine. */
   open: (entryId: string | null) => void
 }
 
@@ -35,17 +38,19 @@ interface Place {
 
 /**
  * Fills the section with the pages of the docs and a tab for each, and makes it open and close.
- * `onOpenRecipe` is called to open a recipe as a new patch.
+ * `onOpenRecipe` is called to open a recipe as a new patch, and `readOwnMachine` tells what the code of a machine of the user says.
  */
-export function setUpDocPanel(element: HTMLElement, onOpenRecipe: (name: string, code: string) => void, onOpen: () => void): DocPanel {
+export function setUpDocPanel(element: HTMLElement, onOpenRecipe: (name: string, code: string) => void, onOpen: () => void, readOwnMachine: (name: string) => MachineInfo | null): DocPanel {
   const indexPage = createPage('Index')
   const index = setUpIndexPage(indexPage.content, docIndex)
   const recipePage = createTextPage('Recipes', recipes, recipeHeadings)
   addOpenButtons(recipePage.scroller, onOpenRecipe)
+  const machinePage = createTextPage('Machines', machines, machineHeadings)
   const pages: DocPage[] = [
     { ...indexPage, scroller: indexPage.content.querySelector<HTMLElement>('.doc-index')! },
     createTextPage('Language', language, languageHeadings),
     recipePage,
+    machinePage,
     createTextPage('Libs', libs, libHeadings),
     createTextPage('Reference', reference, referenceHeadings),
     createTextPage('App', app, appHeadings),
@@ -138,10 +143,25 @@ export function setUpDocPanel(element: HTMLElement, onOpenRecipe: (name: string,
     search()
   })
 
+  /** Shows the entry of a machine of the user above the others, in place of the one from before. */
+  function openOwnMachine(name: string): void {
+    const info = readOwnMachine(name)
+    if (!info) return
+    const { scroller } = machinePage
+    scroller.querySelector('.own-machine')?.remove()
+    const entry = createMachineEntry(name, info)
+    scroller.prepend(entry)
+    select(machinePage)
+    machinePage.contents?.close()
+    scroller.scrollTop = 0
+  }
+
   return {
     open(entryId) {
       openSection()
-      if (entryId !== null) {
+      const ownMachine = entryId === null ? null : getOwnMachine(entryId)
+      if (ownMachine !== null) openOwnMachine(ownMachine)
+      else if (entryId !== null) {
         const entry = document.getElementById(entryId)
         selectPageOf(entry)
         entry?.scrollIntoView()

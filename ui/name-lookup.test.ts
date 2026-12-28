@@ -10,7 +10,7 @@ import { findName } from './name-lookup'
 
 const readHeadings = async (page: string) =>
   renderMarkdown(await Bun.file(join(import.meta.dir, `../docs/${page}.md`)).text(), page).headings
-const { names: entries } = createDocIndex(await readHeadings('reference'), await readHeadings('libs'), [])
+const { names: entries } = createDocIndex(await readHeadings('reference'), await readHeadings('libs'), await readHeadings('machines'), [])
 
 /** Finds what describes the name at the `|`. */
 function find(marked: string, libs: Libs = standardLibs, machines: Machines = standardSources.machines) {
@@ -223,7 +223,7 @@ describe('a machine', () => {
     expect(describeAt("const k = useMachine('Ki|ck');")).toEqual(aboutKick)
     expect(describeAt("const k = useMachine(|'Kick'")).toEqual(aboutKick)
     expect(describeAt(`${use} const o = { m: k }; out[0] = o.|m();`)).toEqual(['m({ ... })', aboutKick[1]!])
-    expect(find(`${use} out[0] = |k();`, standardLibs, machines)).toMatchObject({ entry: { id: null }, span: { start: 69, end: 70 } })
+    expect(find(`${use} out[0] = |k();`, standardLibs, machines)).toMatchObject({ entry: { id: 'own machine Kick' }, span: { start: 69, end: 70 } })
     expect(describeAt("const drums = useMachine('|Beat');")).toEqual([
       'drums({ ... })',
       'Beat, a machine with no inputs and 1 output (signal). Plays a loop of four bars on four FM drums: a kick, a snare, a metal and a blip.',

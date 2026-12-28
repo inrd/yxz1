@@ -176,6 +176,7 @@ function isEntryFor(place: Place, scope: Scope, { name, kind }: DocName): boolea
       if (name === 'useLib') return (place === 'declared value' || place === 'object value') && scope.body === null
       return place === 'declared value' && (!paramCreators.has(name) || scope.body === null)
     case 'export':
+    case 'machine':
       return false
     default:
       return name === curveName ? place === 'level' : isValue(place)

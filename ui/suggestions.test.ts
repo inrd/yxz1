@@ -9,7 +9,7 @@ import { findSuggestions } from './suggestions'
 
 const readDocs = (page: string) => Bun.file(join(import.meta.dir, `../docs/${page}.md`)).text()
 const readHeadings = async (page: string) => renderMarkdown(await readDocs(page), page).headings
-const { names: entries } = createDocIndex(await readHeadings('reference'), await readHeadings('libs'), [])
+const { names: entries } = createDocIndex(await readHeadings('reference'), await readHeadings('libs'), await readHeadings('machines'), [])
 
 /** Finds what can stand at the `|`. */
 function find(marked: string, isLib = false, libs: Libs = standardLibs, machines: Machines = standardSources.machines, machineName: string | null = null) {

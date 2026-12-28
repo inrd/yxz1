@@ -2656,6 +2656,20 @@ input[type='checkbox'] {
   line-height: 28px;
 }
 
+/* The entry of a machine of the user, above those of the standard ones. */
+.own-machine {
+  margin-bottom: 28px;
+  border-bottom: 1px solid var(--edge);
+}
+
+.doc-text .own-machine h3 {
+  margin-top: 0;
+}
+
+.own-machine h3 > code {
+  color: var(--own);
+}
+
 .doc-text h2 {
   margin-top: 28px;
   padding-bottom: 4px;

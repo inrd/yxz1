@@ -294,6 +294,33 @@ The [standard machines](machines.md) stand there too, with an entry for each in 
 
 A machine of your own cannot get the name of a standard one. If you had one with exactly this name before, your patches still use yours. The standard ones themselves only use standard libs and machines.
 
+### Help for a machine of your own
+
+<!-- search: describe a machine, comments, document, port comments, param comments, help -->
+
+A machine of your own gets the same help as a standard one, wherever you [look it up](#looking-up-a-name). It comes from the comments in its code:
+
+```c machine Crumbs
+// An echo that crumbles.
+// Group: Delays
+// in.signal: The sound to repeat.
+// out.signal: The sound together with its echoes.
+
+// How much of each echo comes back. High for long tails.
+const feedback = createParam(0, 0.9, 0.5);
+const line = createDelay(msToSamples(300));
+const echo = line.read(msToSamples(300));
+line.write(in.signal + feedback * echo);
+out.signal = in.signal + echo;
+```
+
+- The comment at the top describes the machine. Its first sentence is what the lists show, so make that a short one.
+- A line there that starts with an input or an output and a colon describes that. It has to fit in this one line. An output of `cv` works in the same way, as in `// cv.level: ...`.
+- The comment right above a param describes that.
+- Names in backticks look like code. All else is shown as it is.
+
+What has no comment is still there, with its range or its choices. The help always shows the version that is saved, so open it again after a change.
+
 ### Libs
 
 <!-- search: library, module, share, reuse, functions, useLib, Libs tab -->
@@ -513,9 +540,9 @@ They count for everything that you open, and the browser remembers them when you
 
 Point at a name of the language in the code, or tap it, to see how it is written and what it is. This also works for the members of a bin of [`spectral`](reference.md#spectral), and for what a [lib](language.md#libs) exports. For libs of your own, it shows the comment right above the function or constant.
 
-For a [machine](language.md#machines), point at its name in quotes, or at its variable where that is used. This shows how to call it, how many inputs and outputs it has, and the first sentence of the comment at the top of its code. A param in the braces of the call shows its range or choices, and the comment right above it in the machine.
+For a [machine](language.md#machines), point at its name in quotes, or at its variable where that is used. This shows how to call it, how many inputs and outputs it has, and the first sentence of the comment at the top of its code. A param in the braces of the call shows its range or choices, and the comment right above it in the machine. An input there shows its comment too.
 
-To open the entry of a name in the docs from the editor, press F1 with the cursor on it, or click it with Ctrl held (Cmd on a Mac). Shift+F1 leads to the index of all names, and to the field that filters them.
+To open the entry of a name in the docs from the editor, press F1 with the cursor on it, or click it with Ctrl held (Cmd on a Mac). On a machine, or on an input or a param in its call, this opens the entry of the machine. For one of your own, that is [made from its comments](#help-for-a-machine-of-your-own). Shift+F1 leads to the index of all names, with the standard machines among them, and to the field that filters them.
 
 ## Offline and as an app
 

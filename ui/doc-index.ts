@@ -2,9 +2,9 @@ import { creators, languageNames, languageValues } from '../compiler/language-na
 import { keywords } from '../compiler/lexer'
 import type { DocHeading } from './doc-heading'
 
-export type NameKind = 'keyword' | 'channel' | 'value' | 'function' | 'creator' | 'export'
+export type NameKind = 'keyword' | 'channel' | 'value' | 'function' | 'creator' | 'export' | 'machine'
 
-/** A name of the language, as its entry in the reference describes it, or a function that a standard lib exports. */
+/** A name of the language, as its entry in the reference describes it, a function that a standard lib exports, or a standard machine. */
 export interface DocName {
   /** The id of the entry in the app. */
   id: string
@@ -35,18 +35,19 @@ export interface DocIndex {
   topics: readonly DocTopic[]
 }
 
-/** Creates the index from the headings of the reference, of the page about the standard libs and of the others, in the order that they have there. */
+/** Creates the index from the headings of the reference, of the pages about the standard libs and machines and of the others, in the order that they have there. */
 export function createDocIndex(
   reference: readonly DocHeading[],
   libs: readonly DocHeading[],
+  machines: readonly DocHeading[],
   pages: readonly (readonly DocHeading[])[],
 ): DocIndex {
-  const names = [...listNames(reference, findKind), ...listNames(libs, () => 'export')]
+  const names = [...listNames(reference, findKind), ...listNames(libs, () => 'export'), ...listNames(machines, () => 'machine')]
   const topics: DocTopic[] = []
   let page = ''
   let section = ''
-  // The parts of the libs are names already.
-  for (const { id, depth, title, searchWords } of [...pages.flat(), ...libs.filter(({ depth }) => depth < 3)]) {
+  // The parts of the libs and the machines are names already.
+  for (const { id, depth, title, searchWords } of [...pages.flat(), ...[...libs, ...machines].filter(({ depth }) => depth < 3)]) {
     if (depth === 1) page = title
     if (depth === 2) section = title
     if (depth > 1) topics.push({ id, title, page, section: depth === 2 ? null : section, searchWords })

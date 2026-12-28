@@ -3,6 +3,9 @@ import { join } from 'node:path'
 import { languageNames } from '../compiler/language-names'
 import { keywords } from '../compiler/lexer'
 import { renderMarkdown } from '../scripts/markdown'
+import { standardMachines } from '../machines'
+import { toVariableName } from '../graph/graph'
+import { addSearchWords } from './doc-machines'
 import { createDocIndex, searchDocs } from './doc-index'
 
 async function readPage(page: string) {
@@ -14,6 +17,7 @@ const readHeadings = async (page: string) => (await readPage(page)).headings
 const index = createDocIndex(
   await readHeadings('reference'),
   await readHeadings('libs'),
+  addSearchWords(await readHeadings('machines'), standardMachines),
   await Promise.all(['language', 'recipes', 'app'].map(readHeadings)),
 )
 
@@ -23,7 +27,7 @@ function search(text: string) {
 }
 
 test('every name of the language has one entry', () => {
-  const names = index.names.filter(({ kind }) => kind !== 'export')
+  const names = index.names.filter(({ kind }) => kind !== 'export' && kind !== 'machine')
   expect(names.map(({ name }) => name).sort()).toEqual([...keywords, ...languageNames].sort())
 })
 
@@ -35,25 +39,35 @@ test('what the standard libs export is in groups of its own', () => {
   expect(search('std_osc').topics).toEqual(['std_osc'])
 })
 
+test('the standard machines are in their groups, and found by the search words in their code', () => {
+  const machines = index.names.filter(({ kind }) => kind === 'machine')
+  expect(machines.map(({ name }) => name).sort()).toEqual(Array.from(standardMachines.keys()).sort())
+  expect(machines.find(({ name }) => name === 'Quantizer')).toMatchObject({ id: 'doc-machines-quantizer', group: 'Sequencing', usages: ['quantizer({ value, gate, ... })'] })
+  expect(search('dub').names).toContain('Tape Delay')
+  expect(search('quantizer').names[0]).toBe('Quantizer')
+})
+
 test('each name has an entry, a group and a few words', () => {
-  for (const { group, description } of index.names) {
+  for (const { group, description, kind } of index.names) {
     expect(group).not.toBe('')
     expect(description).not.toBe('')
     // For one line of the side pane. Longer ones are better split into two sentences in the reference.
-    expect(description.length).toBeLessThanOrEqual(50)
+    // A machine has the first sentence of its code, for which there are two lines.
+    expect(description.length).toBeLessThanOrEqual(kind === 'machine' ? 120 : 50)
   }
 })
 
 test('the id of a name leads to its entry', async () => {
   const { html: reference } = await readPage('reference')
   const { html: libs } = await readPage('libs')
+  const { html: machines } = await readPage('machines')
   for (const { id, kind, name } of index.names) {
-    expect(kind === 'export' ? libs : reference).toContain(`<h3 id="${id}"><code>${name}</code></h3>`)
+    expect(kind === 'export' ? libs : kind === 'machine' ? machines : reference).toContain(`<h3 id="${id}"><code>${name}</code></h3>`)
   }
 })
 
 test('the usages of a name contain it', () => {
-  for (const { name, usages } of index.names) for (const usage of usages) expect(usage).toStartWith(name)
+  for (const { name, usages, kind } of index.names) for (const usage of usages) expect(usage).toStartWith(kind === 'machine' ? toVariableName(name) : name)
   expect(index.names.filter(({ usages }) => usages.length === 0).map(({ name }) => name)).toEqual(['samplerate', 'tempo', 'beats', 'pi'])
 })
 
@@ -92,7 +106,7 @@ test('what starts with the text comes before what contains it, and before other 
   const { names } = search('min')
   expect(names[0]).toBe('min')
   const { names: samples } = search('sample')
-  expect(samples.slice(0, 4)).toEqual(['samplerate', 'samplesToMs', 'samplesToSec', 'oversample'])
+  expect(samples.slice(0, 4)).toEqual(['samplerate', 'samplesToMs', 'samplesToSec', 'Sample and Smooth'])
   expect(samples.indexOf('hzToSamples')).toBeLessThan(samples.indexOf('in'))
 })
 
