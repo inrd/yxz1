@@ -2,13 +2,20 @@
 // In a patch: const math = useMachine('Math'); const { product } = math({ a: sound, b: envelope });
 // Group: Tools
 // Search: scale, attenuverter, invert, offset, add, sum, mix, multiply, VCA, ring modulation, rectifier, logic, transpose
+// in.a: The first signal: a sound, a note or anything else that moves.
+// in.b: The second signal, such as an envelope for the level of the first one.
+// cv.sum: Both signals added up, with the offset.
+// cv.product: The first signal times the second one, whose offset is added before. Put an envelope into `b` for a level, or two sounds for ring modulation.
+// cv.lower: Whichever of the two is lower at the moment. With two gates, it is open while both are.
+// cv.higher: Whichever of the two is higher at the moment. With two gates, it is open while at least one is.
 
-// Factors for the two signals: 1 leaves one as it is, 0 silences it, and below 0 it is upside down.
+// How much of `a` there is. At 1, it stays as it is, and below 0, it is upside down.
 const amountA = createParam(-1, 1, 1);
+// How much of `b` there is. At 1, it stays as it is, and below 0, it is upside down.
 const amountB = createParam(-1, 1, 1);
-// Is added to the sum, and to b in the product.
+// Moves the result up or down. In the `product`, it keeps `a` from going all the way to silence.
 const offset = createParam(-1, 1, 0);
-// How far the offset goes in both directions, for example an octave of note numbers with 12.
+// How far the `offset` goes. Choose `12` to move a note by up to an octave.
 const offsetRange = createParam({ choices: ['1', '12', '100'] });
 
 // So that the knobs do not crackle. NaN would stay forever.

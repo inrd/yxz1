@@ -2,29 +2,34 @@
 // In a patch: const phase = useMachine('Phaser'); out = phase({ signal: [left, right] }).signal;
 // Group: Modulation
 // Search: phasing, notch, allpass, stages, sweep
+// in.signal: The sound that goes in, in mono or stereo.
+// out.signal: The sound with the effect.
 const { phaser } = useLib('std_modulation');
 const { phasor } = useLib('std_osc');
 
-// How long a swing takes. On, it is the note length, and stands still with the beats. Off, it is a rate of its own.
+// On, a swing takes the `noteLength`, in time with the beats, and stands still while Play is off. Off, it has a
+// `rateHz` of its own.
 const sync = createParam(0, 1, 0, { step: 1 });
-// From short to long. A bar has four beats.
+// How long a swing takes while `sync` is on. A bar has four beats.
 const noteLength = createParam({
   choices: ['1/16', '1/8 triplet', '1/16 dotted', '1/8', '1/4 triplet', '1/8 dotted', '1/4', '1/2 triplet', '1/4 dotted', '1/2', '1 bar', '2 bars', '4 bars', '8 bars'],
   default: '1 bar',
 });
-// Swings per second.
+// How many swings there are per second while `sync` is off. Low for a slow drift, high for a wobble.
 const rateHz = createParam(0.01, 10, 0.3, { mid: 0.5 });
-// How far the right side is ahead of the left one, as a part of a swing. At 0.5, they go in opposite directions.
+// How far the right side is ahead of the left one. At 0 both move together, and at 0.5 in opposite directions,
+// which is widest.
 const spread = createParam(0, 0.5, 0.25);
 
-// The ends of the sweep, in Hz.
+// The lower end of the sweep, in Hz.
 const lowHz = createParam(20, 2000, 200, { mid: 300 });
+// The upper end of the sweep, in Hz.
 const highHz = createParam(200, 15000, 2000, { mid: 2000 });
-// Every two stages make a notch.
+// How many notches there are: one for every two stages. More of them sound thicker.
 const stages = createParam({ choices: ['2', '4', '6', '8', '12'], default: '4' });
-// Above 0, it sharpens the sound, and below, it makes the notches narrower.
+// How sharp the sweep is. Turn it up for a voice-like, ringing one. Below 0, the notches get narrower.
 const feedback = createParam(-0.95, 0.95, 0.4);
-// From the input at 0 to the effect alone at 1.
+// How much of the effect is heard. It is strongest in the middle, at 0.5.
 const mix = createParam(0, 1, 0.5);
 
 // So that a knob does not crackle. The others are smooth by themselves.

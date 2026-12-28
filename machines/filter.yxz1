@@ -2,15 +2,20 @@
 // In a patch: const filter = useMachine('Filter'); out = filter({ signal: [left, right] }).low;
 // Group: Shaping
 // Search: VCF, lowpass, highpass, bandpass, low-pass, high-pass, LPF, HPF, BPF, SVF, ladder, cutoff, resonance, acid, wah
+// in.signal: The sound to filter, in mono or stereo.
+// out.low: What is below the cutoff: the lowpass.
+// out.band: What is around the cutoff: the bandpass.
+// out.high: What is above the cutoff: the highpass.
 const { diodeLadder, hpf1, ladder, sallenKeyHigh, sallenKeyLow, svf } = useLib('std_filters');
 
-// From clean to dirty. The ladders are steeper than the others.
+// The character: `state variable` is clean, `transistor ladder` warm and round, `diode ladder` squelches, and
+// `Sallen-Key` is dirty and screams.
 const circuit = createParam({ choices: ['state variable', 'transistor ladder', 'diode ladder', 'Sallen-Key'] });
-// Where it splits the sound and rings. The middle of the knob is the same number of octaves from both ends.
+// Where it splits the sound, in Hz. This is the knob to sweep, and to move with an envelope or an LFO.
 const cutoffHz = createParam(20, 20000, 800, { mid: 632 });
-// At 1, all but the state variable one go on ringing by themselves.
+// How much it rings at the cutoff. Turn it up for a sweep that is easy to hear, and close to 1 for a whistle.
 const resonance = createParam(0, 1, 0.4);
-// How far the sound goes into the saturation, in dB. Even at 0, that keeps the resonance from getting too loud.
+// How hard the sound is pushed into the filter, in dB. More of it is rougher, and holds the resonance back.
 const drive = createParam(0, 24, 6);
 
 // NaN would stay in the filter forever, and in the one that "oversample" has for what changes.

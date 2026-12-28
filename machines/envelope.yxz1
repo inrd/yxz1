@@ -2,17 +2,24 @@
 // In a patch: const envelope = useMachine('Envelope'); const { level } = envelope({ gate });
 // Group: Movement
 // Search: attack, decay, AD, function generator, contour, loop, cycle, VCA, trigger
+// in.gate: Starts the rise each time it opens. How long it stays open makes no difference.
+// cv.level: Rises from 0 to 1 and falls back to 0, for a level or any knob.
+// cv.end: Opens for a moment when the fall is over. Connect it to the gate of another one to start that.
 const { adWithEnd } = useLib('std_env');
 
-// Short ones make a loop so fast that it is a tone.
+// How long the rise takes, in ms. Short for a hit, long for a swell.
 const attackMs = createParam(0.1, 10000, 5, { mid: 100 });
+// How long the fall takes, in ms.
 const decayMs = createParam(0.1, 10000, 500, { mid: 100 });
 
-// 0 is a straight line. Above, each part is quick at first, and below, it is slow at first.
+// The shape of the rise. At 0, it is a straight line, above, it is quick at first, and below, slow at first.
 const attackBend = createParam(-10, 10, 0);
+// The shape of the fall. Above 0, it drops quickly and rings on, as most sounds do, and below, it holds and then
+// drops.
 const decayBend = createParam(-10, 10, 4);
 
-// Starts again after each end, also without a gate.
+// On, it starts again after each end, also without a gate, as a slow movement or a rhythm. Very short times become
+// a tone.
 const loop = createParam(0, 1, 0, { step: 1 });
 
 const { level, end } = adWithEnd(in.gate > 0, {

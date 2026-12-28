@@ -2,14 +2,16 @@
 // In a patch: const shaper = useMachine('Transient Shaper'); out = shaper({ signal: [left, right] }).signal;
 // Group: Dynamics
 // Search: transients, attack, sustain, punch, snap, drums
+// in.signal: The sound that goes in, in mono or stereo.
+// out.signal: The sound with the effect.
 const { transients } = useLib('std_dynamics');
 
-// By how many dB the start of each sound gets louder or softer.
+// How much louder the start of each sound gets, in dB. Below 0, it gets softer.
 const attack = createParam(-24, 24, 6);
-// The same for what comes after it, while the sound fades out.
+// How much louder what comes after the start gets, in dB. Turn it down for dry, short drums.
 const sustain = createParam(-24, 24, -6);
 
-// The level of the result, in dB. A lot of attack makes high peaks.
+// The level of the result, in dB. Turn it down if much `attack` makes high peaks.
 const output = createParam(-24, 24, 0);
 
 // So that a knob does not crackle.

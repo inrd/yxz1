@@ -4,17 +4,29 @@ import { tokenize } from '../compiler/lexer'
 import { parse } from '../compiler/parser'
 import { splitByPort, type Port } from '../compiler/ports'
 import type { Program } from '../compiler/syntax'
-import { isLabel } from '../machines/groups'
+import { isLabel, readPortComments } from '../machines/groups'
 import type { ChannelCounts, ParamInfo } from '../runtime/abi'
+import { isToggle } from '../runtime/params'
 import { compileCode, standardSources, type CodeSources } from './code-sources'
 import type { Description } from './name-description'
 import { findCommentText } from './statement-comments'
 
-/** A param or a button that the call of a machine can set. */
+/** An input or an output. */
+export interface MachinePort {
+  /** The number of the channel for one without a name, as in "0". */
+  name: string
+  isPair: boolean
+  /** What the comments at the top of the code say about it. Empty if they do not. */
+  comment: string
+}
+
+/** A param or a button. */
 export interface MachineParam {
   name: string
-  /** Its range or its choices, or that it is a button. */
+  /** Its range or its choices, or what it is if it has neither. */
   values: string
+  /** The same for a reader who sees the control and not the code, with the default, and with backticks around choices. */
+  details: string
   /** The comment right above it. Empty if there is none. */
   comment: string
 }
@@ -28,8 +40,15 @@ export interface MachineInfo {
   outputPorts: readonly Port[] | null
   /** Without those that can only be set on the page: tables, matrices, curves, and what belongs to the machines that it uses. */
   params: readonly MachineParam[]
+  /** The same with the tables, matrices and curves, in the order of the code. */
+  allParams: readonly MachineParam[]
+  inputs: readonly MachinePort[]
+  /** Those of `cv` come last. */
+  outputs: readonly MachinePort[]
   /** The first sentence of the comment at the top of its code, apart from its group and its search words. Empty if there is none. */
   summary: string
+  /** The paragraphs of that comment, without its group, its search words and what it says about the ports. */
+  about: readonly string[]
 }
 
 /** What was read of each machine, so that typing in a patch does not compile it again until its code changes. */
@@ -62,9 +81,9 @@ export function describeMachine(name: string, variable: string, sources: CodeSou
   return { id: null, name: variable, usages: [usage], description: `${name}, a machine with ${about}. ${summary}`.trim() }
 }
 
-export function describeMachineInput({ name, isPair }: Port): Description {
-  const about = isPair ? 'An input for a stereo sound, as in "[left, right]". A single number goes to both sides, and it is silent if it is not set.' : 'An input, which takes any number and is silent if it is not set.'
-  return { id: null, name, usages: [name], description: about }
+export function describeMachineInput({ name, isPair, comment }: MachinePort): Description {
+  const usage = isPair ? 'An input for a stereo sound, as in "[left, right]". A single number goes to both sides, and it is silent if it is not set.' : 'An input, which takes any number and is silent if it is not set.'
+  return { id: null, name, usages: [name], description: comment === '' ? usage : `${comment} ${usage}` }
 }
 
 export function describeMachineParam({ name, values, comment }: MachineParam): Description {
@@ -75,22 +94,51 @@ export function describeMachineParam({ name, values, comment }: MachineParam): D
 function createInfo(code: string, sources: CodeSources): MachineInfo {
   const { patch } = compileCode(code, sources)
   const program = parse(tokenize(code, []), [])
-  const params = (patch?.params ?? []).flatMap((param) => {
-    const { name } = param
-    const values = describeValues(param)
-    return values === null || name.includes('.') ? [] : [{ name, values, comment: findParamComment(name, code, program) }]
-  })
-  return { channels: patch?.channels ?? null, inputPorts: patch?.inputPorts ?? null, outputPorts: patch?.outputPorts ?? null, params, summary: findSummary(code) }
+  /** Those of the machine itself, with whether its call can set them. */
+  const params = (patch?.params ?? [])
+    .filter(({ name, isScope }) => !isScope && !name.includes('.'))
+    .map((param) => ({ canBeSet: !param.items && !param.points, param: { name: param.name, values: describeValues(param), details: describeDetails(param), comment: findParamComment(param.name, code, program) } }))
+  const { channels = null, inputPorts = null, outputPorts = null } = patch ?? {}
+  const comments = readPortComments(code)
+  const about = findAbout(code)
+  return {
+    channels,
+    inputPorts,
+    outputPorts,
+    params: params.filter(({ canBeSet }) => canBeSet).map(({ param }) => param),
+    allParams: params.map(({ param }) => param),
+    inputs: listPorts(inputPorts, channels?.inputs ?? 0, comments.inputs),
+    outputs: listPorts(outputPorts, channels?.outputs ?? 0, comments.outputs),
+    summary: findFirstSentence(about),
+    about,
+  }
 }
 
-/** What a param can be set to. Null for those that a call cannot set. */
-function describeValues(param: ParamInfo): string | null {
-  if (param.items || param.points || param.isScope) return null
+function listPorts(ports: readonly Port[] | null, count: number, comments: ReadonlyMap<string, string>): MachinePort[] {
+  const listed = ports ?? Array.from({ length: count }, (_, channel) => ({ name: String(channel), isPair: false }))
+  return listed.map(({ name, isPair }) => ({ name, isPair, comment: comments.get(name) ?? '' }))
+}
+
+/** What a param can be set to. */
+function describeValues(param: ParamInfo): string {
+  if (param.rows) return `matrix of ${param.rows.length} by ${param.columns.length}`
+  if (param.items) return `${describeCount(param.items.length, 'value')}, ${describeValues(param.items[0]!)}`
+  if (param.points) return 'curve'
+  if (param.isScope) return 'scope'
   if (param.isButton) return 'button'
   if (param.choices) return param.choices.map((choice) => `'${choice}'`).join(', ')
   const { min, max, step } = param
   const range = `${formatValue(min)} to ${formatValue(max)}`
   return step === undefined ? range : `${range}, step ${formatValue(step)}`
+}
+
+export function describeDetails(param: ParamInfo): string {
+  if (param.items || param.points || param.isScope || param.isButton) return describeValues(param)
+  if (param.choices) return `${param.choices.map((choice) => `\`${choice}\``).join(', ')}, default \`${param.choices[param.default]}\``
+  if (isToggle(param)) return `off or on, default ${param.default === 1 ? 'on' : 'off'}`
+  const { min, max, step } = param
+  const range = `${formatValue(min)} to ${formatValue(max)}, default ${formatValue(param.default)}`
+  return step === undefined ? range : `${range}, in steps of ${formatValue(step)}`
 }
 
 /** Without the rounding errors of what was computed. */
@@ -103,9 +151,14 @@ function findParamComment(name: string, code: string, { statements }: Program): 
   return index < 0 ? '' : findCommentText(code, statements, index)
 }
 
-function findSummary(code: string): string {
+/** The paragraphs of the comment at the top. */
+function findAbout(code: string): string[] {
   const [comment] = code.match(/^\s*\/\/.*(\n[ \t]*\/\/.*)*/) ?? ['']
-  const text = comment.trim().split('\n').filter((line) => !isLabel(line)).map((line) => line.trim().replace(/^\/\/+ ?/, '')).join(' ').trim()
+  const lines = comment.trim().split('\n').filter((line) => !isLabel(line)).map((line) => line.trim().replace(/^\/\/+ ?/, '').trim())
+  return lines.join('\n').split(/\n{2,}/).map((paragraph) => paragraph.replaceAll('\n', ' ').trim()).filter((paragraph) => paragraph !== '')
+}
+
+function findFirstSentence([text = '']: readonly string[]): string {
   return text.match(/^.*?[.!?](?=\s|$)/)?.[0] ?? text
 }
 

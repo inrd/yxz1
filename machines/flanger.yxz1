@@ -2,27 +2,32 @@
 // In a patch: const flange = useMachine('Flanger'); out = flange({ signal: [left, right] }).signal;
 // Group: Modulation
 // Search: flanging, jet, comb, tape, sweep
+// in.signal: The sound that goes in, in mono or stereo.
+// out.signal: The sound with the effect.
 const { flanger } = useLib('std_modulation');
 const { phasor } = useLib('std_osc');
 
-// How long a swing takes. On, it is the note length, and stands still with the beats. Off, it is a rate of its own.
+// On, a swing takes the `noteLength`, in time with the beats, and stands still while Play is off. Off, it has a
+// `rateHz` of its own.
 const sync = createParam(0, 1, 0, { step: 1 });
-// From short to long. A bar has four beats.
+// How long a swing takes while `sync` is on. A bar has four beats.
 const noteLength = createParam({
   choices: ['1/16', '1/8 triplet', '1/16 dotted', '1/8', '1/4 triplet', '1/8 dotted', '1/4', '1/2 triplet', '1/4 dotted', '1/2', '1 bar', '2 bars', '4 bars', '8 bars'],
   default: '2 bars',
 });
-// Swings per second.
+// How many swings there are per second while `sync` is off. Low for a slow drift, high for a wobble.
 const rateHz = createParam(0.01, 10, 0.2, { mid: 0.5 });
-// How far the right side is ahead of the left one, as a part of a swing. At 0.5, they go in opposite directions.
+// How far the right side is ahead of the left one. At 0 both move together, and at 0.5 in opposite directions,
+// which is widest.
 const spread = createParam(0, 0.5, 0.25);
 
-// The ends of the sweep, in Hz. The copy is late by one period of this.
+// The lower end of the sweep, in Hz. Lower ones sound more like a comb in the bass.
 const lowHz = createParam(20, 1000, 150, { mid: 150 });
+// The upper end of the sweep, in Hz, where it is thinnest.
 const highHz = createParam(200, 10000, 2500, { mid: 2000 });
-// Above 0, it rings more like a note, and below, it makes the gaps narrower.
+// How much it rings. Turn it up for a metallic, jet-like sweep. Below 0, the gaps get narrower.
 const feedback = createParam(-0.95, 0.95, 0.4);
-// From the input at 0 to the effect alone at 1.
+// How much of the effect is heard. It is strongest in the middle, at 0.5.
 const mix = createParam(0, 1, 0.5);
 
 // So that a knob does not crackle. The others are smooth by themselves.

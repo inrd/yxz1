@@ -2,14 +2,24 @@
 // In a patch: const divider = useMachine('Divider'); const { gateA, gateB } = divider({ clock: gate, reset, a: 3, b: 5 });
 // Group: Sequencing
 // Search: clock divider, multiplier, division, ratchet, polyrhythm, polymeter, gate, trigger
+// in.clock: The gates to count. Anything above 0 is open, so an LFO or a sound works too.
+// in.reset: Starts the count over, so that all four open together with the next gate.
+// cv.gateA: Opens with every `a` gates of the clock.
+// cv.gateB: Opens with every `b` gates of the clock.
+// cv.gateC: Opens with every `c` gates of the clock.
+// cv.gateD: Opens with every `d` gates of the clock.
+// cv.gateFast: Opens `multiply` times per gate of the clock, at even distances.
 const { gateTrig, hold } = useLib('std_seq');
 
-// With every how many gates of the clock each of the four opens.
+// After how many gates of the clock `gateA` opens again. Numbers such as 3, 5 and 7 shift against each other.
 const a = createParam(1, 32, 2, { step: 1 });
+// After how many gates `gateB` opens again.
 const b = createParam(1, 32, 3, { step: 1 });
+// After how many gates `gateC` opens again.
 const c = createParam(1, 32, 4, { step: 1 });
+// After how many gates `gateD` opens again.
 const d = createParam(1, 32, 8, { step: 1 });
-// How often the fast one opens per gate.
+// How many times `gateFast` opens per gate of the clock, for rolls.
 const multiply = createParam(2, 8, 2, { step: 1 });
 
 const isOpen = in.clock > 0;

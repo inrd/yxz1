@@ -2,19 +2,22 @@
 // In a patch: const shift = useMachine('Pitch Shifter'); out = shift({ signal: [left, right] }).signal;
 // Group: Glitch
 // Search: transpose, octave, harmonizer, harmony, detune, semitones, shimmer, spiral
+// in.signal: The sound that goes in, in mono or stereo.
+// out.signal: The sound with the effect.
 const { pitchShift } = useLib('std_delays');
 const { hpf1 } = useLib('std_filters');
 const { mixStereo } = useLib('std_utils');
 
-// How far the sound is shifted: both together, in semitones and in hundredths of one.
+// How far the sound is shifted up or down, in semitones. 12 is an octave.
 const semitones = createParam(-24, 24, 12, { step: 1 });
+// Fine tuning of the shift, in hundredths of a semitone. A few of them thicken the sound.
 const cents = createParam(-100, 100, 0);
-// In ms. Short ones sound rough, and long ones blur attacks. The shifted sound is late by half of it.
+// How long the pieces are that it works with, in ms. Short ones sound rough, and long ones blur attacks.
 const window = createParam(10, 200, 50, { mid: 50 });
 
-// How much of the shifted sound goes back into the shifter, which shifts it once more.
+// How much of the shifted sound is shifted again, for a shimmer that climbs or falls.
 const feedback = createParam(0, 0.95, 0);
-// From the input at 0 to the shifted sound at 1.
+// How much of the shifted sound is heard: only the sound as it is at 0, and only the shifted one at 1.
 const mix = createParam(0, 1, 0.5);
 
 // So that a knob does not crackle. The pitch and the window are smooth by themselves.

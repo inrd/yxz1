@@ -2,19 +2,23 @@
 // In a patch: const gate = useMachine('Noise Gate'); out = gate({ signal: [left, right] }).signal;
 // Group: Dynamics
 // Search: silence, threshold, hysteresis, tails
+// in.signal: The sound that goes in, in mono or stereo.
+// out.signal: The sound with the effect.
 const { noiseGate } = useLib('std_dynamics');
 
-// In dB. It opens at this level, and closes once the level is lower by the hysteresis.
+// The level in dB at which it opens. Turn it up until only what you want gets through.
 const threshold = createParam(-80, 0, -30);
+// How far below the threshold it closes again, in dB. Turn it up if it flutters.
 const hysteresis = createParam(0, 24, 6);
 
-// The attack is the time in which it opens.
+// How long it takes to open, in ms. Longer ones take the click off a sound.
 const attackMs = createParam(0.1, 100, 1, { mid: 5 });
-// How long it stays open after the last loud peak. A shorter one would distort a bass.
+// How long it stays open after the last loud peak, in ms.
 const holdMs = createParam(10, 500, 20, { mid: 80 });
+// How long it takes to close, in ms. Short ones cut the tails off.
 const releaseMs = createParam(5, 1000, 40, { mid: 100 });
 
-// By how many dB it turns down while it is closed.
+// By how many dB it turns down what is too quiet. Low ones only push it back.
 const range = createParam(0, 80, 40);
 
 // The closed gate follows the range at once, so without this, the knob would crackle.

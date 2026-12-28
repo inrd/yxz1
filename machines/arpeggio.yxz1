@@ -3,32 +3,55 @@
 // Without an echo or a reverb, which could be mistaken for what the patch behind it does.
 // Group: Sources
 // Search: arp, chords, notes, melody, synth, player
+// out.signal: The melody, in mono.
 const { phasor, pulse, saw } = useLib('std_osc');
 const { SCALES, stepToNote } = useLib('std_scales');
 const { stepTrig } = useLib('std_seq');
 
 // The pattern
+
+// How many notes there are per beat.
 const stepsPerBeat = createParam(2, 4, 4, { step: 1 });
+// The note number on which the scale starts. Turn it to move everything up or down.
 const root = createParam(43, 54, 48, { step: 1 });
+// The notes that the chords are made of.
 const scale = createParam({ choices: ['major', 'minor', 'dorian', 'lydian', 'mixolydian', 'harmonicMinor', 'majorPentatonic', 'minorPentatonic', 'hiraJoshi'] });
+// The four chords, each by the step of the scale on which it starts.
 const chords = createParamTable(4, 0, 5, [0, 5, 3, 4], { step: 1 });
+// How many beats a chord lasts.
 const beatsPerChord = createParam(2, 4, 4, { step: 2 });
+// The way through the notes of a chord: up, down, up and down again, or mixed up.
 const direction = createParam({ choices: ['up', 'down', 'upDown', 'mixed'] });
+// How many notes of a chord it goes through. More of them reach higher.
 const size = createParam(3, 6, 4, { step: 1 });
+// Which note each step plays while the `direction` is `mixed`.
 const mixed = createParamTable(16, 0, 1, 0.5);
+// How many of the steps have a note. Turn it down for more rests.
 const density = createParam(0.6, 1, 0.8);
+// Decides for each step how soon it becomes a rest as the `density` goes down.
 const rests = createParamTable(16, 0, 1, 0.5);
+// How loud each step is.
 const accents = createParamTable(16, 0.5, 1, 0.8);
 
 // The sound
+
+// The sound: a bright saw, a hollow pulse, or FM, which can sound like a bell.
 const wave = createParam({ choices: ['saw', 'pulse', 'fm'] });
+// How far the two waves of a note are apart. Turn it up for a thicker sound.
 const detune = createParam(0, 0.12, 0.05);
+// How narrow the pulse is: hollow at 0.5, and thin and nasal below. Only for `pulse`.
 const width = createParam(0.2, 0.5, 0.3);
+// The character of the FM. Each number is another set of overtones. Only for `fm`.
 const ratio = createParam(1, 4, 2, { step: 1 });
+// How bright and metallic the FM is. Only for `fm`.
 const depth = createParam(0.5, 3, 1.5);
+// How bright the notes are once they have settled.
 const brightness = createParam(1.5, 6, 3);
+// How much brighter each note starts, for a sharper pluck.
 const sweep = createParam(0, 10, 4);
+// How much the filter rings as each note gets darker.
 const resonance = createParam(0.7, 3, 1.5);
+// How long a note rings, in ms.
 const decayMs = createParam(150, 700, 300, { mid: 300 });
 
 fn oscillator(hz, env) {

@@ -2,9 +2,13 @@
 // In a patch: const quantizer = useMachine('Quantizer'); const { note } = quantizer({ value: loop.value, gate: loop.gate });
 // Group: Sequencing
 // Search: scale, key, root, note, pitch, melody, tuning
+// in.value: Picks the note: 0 is the root, 1 the top of the range, and below 0 it goes down from the root.
+// in.gate: Takes a new note each time it opens. Without a cable, the note follows the value.
+// cv.note: The note number, for the `note` of an oscillator or an instrument.
 const { SCALES, stepToNote } = useLib('std_scales');
 const { gateTrig, hold } = useLib('std_seq');
 
+// The notes that it can pick. Those with five notes, such as the pentatonic ones, hardly ever sound wrong.
 const scale = createParam({
   choices: [
     'chromatic', 'major', 'minor', 'harmonicMajor', 'harmonicMinor',
@@ -14,9 +18,10 @@ const scale = createParam({
   ],
   default: 'minorPentatonic',
 });
-// The note of the value 0.
+// The note number on which the scale starts. Turn it to move the whole melody.
 const root = createParam(24, 72, 45, { step: 1 });
-// Over how many notes of the scale the values from 0 to 1 are spread. Those below 0 go as far down from the root.
+// How many notes of the scale a value from 0 to 1 is spread over. Low for a melody that stays close to the root,
+// high for wide jumps.
 const range = createParam(1, 21, 14, { step: 1 });
 
 // Each note gets an equal share. At 1, it would be one step too far.

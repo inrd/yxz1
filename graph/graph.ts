@@ -211,7 +211,7 @@ function findFreeName({ instances }: Pick<Graph, 'instances'>, text: string): st
 }
 
 /** The words of a text as the name of a variable, as in "pingPongDelay" and "fm". */
-function toVariableName(text: string): string {
+export function toVariableName(text: string): string {
   // Splits off the accents, which are then left out.
   const words = text.normalize('NFD').replace(/\p{M}/gu, '').split(/[^A-Za-z0-9_]+/).filter((word) => word !== '')
   const [first = '', ...others] = words

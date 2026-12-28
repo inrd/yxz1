@@ -3,30 +3,48 @@
 // Without an echo or a reverb, which could be mistaken for what the patch behind it does.
 // Group: Sources
 // Search: chords, strings, synth, ambient, player
+// out.signal: The chords, in mono.
 const { phasor, pulse, saw } = useLib('std_osc');
 const { SCALES, stepToNote } = useLib('std_scales');
 
 // The notes
+
+// How many bars a chord lasts.
 const barsPerChord = createParam(2, 4, 2, { step: 2 });
+// The note number on which the scale starts. Turn it to move everything up or down.
 const root = createParam(36, 47, 41, { step: 1 });
+// The notes that the chords are made of.
 const scale = createParam({ choices: ['major', 'minor', 'dorian', 'lydian', 'mixolydian', 'majorPentatonic', 'minorPentatonic'] });
+// The four chords, each by the step of the scale on which it starts.
 const chords = createParamTable(4, 0, 5, [0, 3, 5, 4], { step: 1 });
+// How the notes of a chord are spread: close together, open, in fourths, or wide.
 const voicing = createParam({ choices: ['open', 'close', 'fourths', 'wide'] });
 // Moves the highest note of each chord, for a slow melody.
 const tops = createParamTable(4, 0, 2, [0, 1, 2, 1], { step: 1 });
-// How far apart the notes of a chord come in, and which part of the time they swell and fade.
+// How far apart the notes of a chord come in. Turn it up for chords that build up note by note.
 const spread = createParam(0.3, 0.8, 0.5);
+// Which part of its time a note takes to swell.
 const attack = createParam(0.15, 0.4, 0.3);
+// Which part of its time a note takes to fade.
 const release = createParam(0.2, 0.5, 0.4);
 
 // The sound
+
+// The sound: a rich saw, a hollow pulse, or the soft bells of FM.
 const wave = createParam({ choices: ['saw', 'pulse', 'fm'] });
+// How far the waves of a note are apart. More of it is thicker and moves more.
 const detune = createParam(0.04, 0.18, 0.1);
+// The character of the FM. Each number is another set of overtones. Only for `fm`.
 const ratio = createParam(1, 4, 2, { step: 1 });
+// How bright the FM is. Only for `fm`.
 const depth = createParam(0.3, 1.8, 0.9);
+// How much of the highs gets through. Turn it down for a pad in the background.
 const brightness = createParam(1.5, 7, 3, { mid: 3 });
+// How much the filter rings, which makes its movement easier to hear.
 const resonance = createParam(0.6, 1.8, 0.9);
+// How fast the sound opens and closes, in swings per second.
 const motionHz = createParam(0.04, 0.3, 0.1, { mid: 0.12 });
+// How far it opens and closes.
 const motion = createParam(0.1, 0.6, 0.3);
 
 // Steps of the scale above the note of the chord, from the lowest voice to the highest.

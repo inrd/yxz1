@@ -2,32 +2,40 @@
 // In a patch: const complex = useMachine('Complex'); out = complex({ note: 45 }).signal * env;
 // Group: Sources
 // Search: oscillator, VCO, complex oscillator, wavefolder, fold, drone, synth, sync, AM
+// out.signal: The sound, in mono. It goes on all the time, so send it through a Lowpass Gate for notes.
 const { dcBlocker, svf } = useLib('std_filters');
 const { pulse, sine, triangle } = useLib('std_osc');
 const { wavefold } = useLib('std_shapers');
 
-// Without steps, so that a patch can bend it.
+// The note number of the pitch, which glides without steps. 45 is a low A, and 12 more is an octave up.
 const note = createParam(24, 96, 45);
 
-// The second oscillator, which is not heard itself. It follows the note, or stays at "modHz".
+// What the second oscillator follows, which is only heard through what it does. With `ratio`, it follows the note,
+// and the timbre stays the same. With `hz`, it stays at `modHz`.
 const tuning = createParam({ choices: ['ratio', 'hz'] });
-// Whole numbers are in tune. A little beside one, the sound keeps moving.
+// How many times faster than the note the second oscillator runs. Whole numbers are in tune, a little beside one
+// keeps the sound moving, and others sound like metal.
 const ratio = createParam(0.25, 12, 2.005, { mid: 3 });
+// The frequency of the second oscillator while the `tuning` is `hz`. Below 20, it is a vibrato or a slow swing.
 const modHz = createParam(0.05, 5000, 3, { mid: 50 });
+// The shape of the second oscillator. `sine` is the softest, and `pulse` jumps between two sounds.
 const wave = createParam({ choices: ['sine', 'triangle', 'pulse'] });
-// Restarts the sine with each period of the second oscillator, whose pitch is then heard.
+// On, the second oscillator restarts the first one and sets the pitch. `note` then only changes the timbre.
 const sync = createParam(0, 1, 0, { step: 1 });
 
-// How much it moves the pitch, as a part of the frequency, the level, and the fold, in dB.
+// How far the second oscillator bends the pitch. A little is a vibrato or a growl, and a lot is noisy and metallic.
 const pitchMod = createParam(0, 8, 0.5, { mid: 1 });
+// How far it lowers the level, for a tremolo or a rough edge. At 1, down to silence.
 const levelMod = createParam(0, 1, 0);
+// How far it moves the `fold`, in dB, for a timbre that never stands still.
 const foldMod = createParam(0, 12, 4);
 
-// The folding in dB, which makes it brighter, and how uneven it is, which adds even harmonics.
+// How often the wave is folded back, in dB. This is the main knob for the brightness: at 0, it is nearly a sine.
 const fold = createParam(0, 24, 10);
+// How uneven the folding is. Turn it up for a fuller sound with even overtones.
 const bias = createParam(0, 1, 0.2);
 
-// Much bias makes peaks of up to about 2, so there is room for them.
+// The level. Above the default, much `bias` can go beyond full scale.
 const level = createParam(0, 1, 0.3);
 
 // So that a knob does not crackle. The pitches do not need it.

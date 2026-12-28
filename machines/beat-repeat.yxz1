@@ -2,28 +2,32 @@
 // In a patch: const stutter = useMachine('Beat Repeat'); out = stutter({ signal: [left, right] }).signal;
 // Group: Glitch
 // Search: stutter, roll, fill, loop, buffer, slice, reverse
+// in.signal: The sound that goes in, in mono or stereo.
+// out.signal: The sound with the repeats.
+// in.gate: Repeats for as long as it is open.
 const { randomAt } = useLib('std_random');
 const { stepTrig } = useLib('std_seq');
 
 // Repeats by hand, for as long as it is held.
 const repeat = createButton();
 
-// Repeats by itself, while Play is on: every so many beats, with a chance from never at 0 to always at 1, and for so
-// many beats. That includes the first time that the piece is heard, which is the input as it is.
+// After how many beats it can start to repeat by itself, while Play is on.
 const every = createParam(1, 16, 2, { step: 1 });
+// How likely that is each time. At 0, only the gate and the button count, and at 1, it always happens.
 const chance = createParam(0, 1, 0.5);
+// For how many beats it then repeats. The first time, the piece is heard as it is.
 const duration = createParam(0.25, 8, 1, { step: 0.25 });
 
-// The length of the piece, from short to long. It can change during the repeats.
+// How long the piece is that repeats. Turn it during the repeats for rolls.
 const noteLength = createParam({
   choices: ['1/32', '1/16 triplet', '1/16', '1/8 triplet', '1/8', '1/4 triplet', '1/4'],
   default: '1/16',
 });
-// In dB, by which each repeat is quieter than the one before.
+// By how many dB each repeat is quieter than the one before.
 const decay = createParam(0, 12, 0);
-// Plays the repeats backwards.
+// On, the repeats play backwards.
 const reverse = createParam(0, 1, 0, { step: 1 });
-// On, the repeats take the place of the input, and off, they play on top of it.
+// On, the repeats take the place of the sound. Off, they play on top of it.
 const replace = createParam(0, 1, 1, { step: 1 });
 
 const lengthInBeats =

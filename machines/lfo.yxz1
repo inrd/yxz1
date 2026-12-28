@@ -2,34 +2,40 @@
 // In a patch: const lfo = useMachine('LFO'); const { value } = lfo({ shape: 'triangle', rateHz: 0.2 });
 // Group: Movement
 // Search: low frequency oscillator, modulator, wave, sine, triangle, saw, ramp, square, pulse, random, wander, vibrato
+// in.clock: The gates to follow while `sync` is `clock`.
+// in.reset: Starts the wave over at once.
+// cv.value: The wave, from -1 to 1.
 const { triangle } = useLib('std_osc');
 const { randomAt } = useLib('std_random');
 const { gateTrig } = useLib('std_seq');
 
-// The last two go to a new random value with each cycle, at once or smoothly.
+// The way up and down. The last two go to a new random value with each cycle, at once with `random`, or gradually
+// with `smooth random`.
 const shape = createParam({
   choices: ['sine', 'triangle', 'saw up', 'saw down', 'pulse', 'random', 'smooth random'],
   default: 'sine',
 });
-// For which part of a cycle the pulse is high, or how much of it the triangle takes to rise.
+// For which part of a cycle the pulse is high, or how much of it the triangle takes to rise. The other shapes
+// ignore it.
 const width = createParam(0, 1, 0.5);
-// How far the wave is ahead, as a part of a cycle.
+// How far ahead the wave is, as a part of a cycle. Use it to set two of them apart.
 const phase = createParam(0, 1, 0);
 
-// What decides how long a cycle takes: a rate of its own, a note length or the gates of a clock.
+// What sets the speed: `rateHz` with `free`, the `noteLength` with `beats`, or the gates at the input with `clock`.
 const sync = createParam({ choices: ['free', 'beats', 'clock'], default: 'free' });
-// Cycles per second.
+// How many cycles there are per second while `sync` is `free`. Low for a slow drift, high for a buzz.
 const rateHz = createParam(0.005, 200, 1, { mid: 1 });
-// From short to long. A bar has four beats.
+// How long a cycle takes while `sync` is `beats`. A bar has four beats.
 const noteLength = createParam({
   choices: ['1/16', '1/8 triplet', '1/16 dotted', '1/8', '1/4 triplet', '1/8 dotted', '1/4', '1/2 triplet', '1/4 dotted', '1/2', '1 bar', '2 bars', '4 bars', '8 bars'],
   default: '1 bar',
 });
-// With a clock, this many cycles take this many steps.
+// With `clock`, this many cycles take the time of `steps`.
 const cycles = createParam(1, 16, 1, { step: 1 });
+// With `clock`, this many gates pass in the time of `cycles`. 3 cycles in 4 steps go across the rhythm.
 const steps = createParam(1, 64, 16, { step: 1, mid: 16 });
 
-// Which random values there are. Each seed gives the same ones every time.
+// Another number gives other random values. Two with the same one move alike.
 const seed = createParam(0, 100, 0, { step: 1 });
 
 const lengthInBeats =

@@ -2,21 +2,25 @@
 // In a patch: const swing = useMachine('Tremolo'); out = swing({ signal: [left, right] }).signal;
 // Group: Modulation
 // Search: auto-pan, autopan, panning, level, volume, VCA
+// in.signal: The sound that goes in, in mono or stereo.
+// out.signal: The sound with the effect.
 const { tremolo } = useLib('std_modulation');
 const { phasor } = useLib('std_osc');
 
-// How long a swing takes. On, it is the note length, and stands still with the beats. Off, it is a rate of its own.
+// On, a swing takes the `noteLength`, in time with the beats, and stands still while Play is off. Off, it has a
+// `rateHz` of its own.
 const sync = createParam(0, 1, 0, { step: 1 });
-// From short to long. A bar has four beats.
+// How long a swing takes while `sync` is on. A bar has four beats.
 const noteLength = createParam({
   choices: ['1/16', '1/8 triplet', '1/16 dotted', '1/8', '1/4 triplet', '1/8 dotted', '1/4', '1/2 triplet', '1/4 dotted', '1/2', '1 bar', '2 bars', '4 bars', '8 bars'],
   default: '1/8',
 });
-// Swings per second.
+// How many swings there are per second while `sync` is off. Low for a slow pulse, high for a flutter.
 const rateHz = createParam(0.01, 20, 5, { mid: 4 });
-// How far the right side is ahead of the left one, as a part of a swing. At 0.5, they go in opposite directions.
+// How far the right side is ahead of the left one. At 0 both get quieter together, and at 0.5 the sound moves from
+// side to side.
 const spread = createParam(0, 0.5, 0);
-// How much is taken away at the lowest point. At 1, that is silent.
+// How far the level goes down. At 1, down to silence.
 const depth = createParam(0, 1, 0.5);
 
 const lengthInBeats =

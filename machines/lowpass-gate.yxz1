@@ -2,16 +2,21 @@
 // In a patch: const lpg = useMachine('Lowpass Gate'); const { signal } = lpg({ signal: complex(), level: gate });
 // Group: Shaping
 // Search: LPG, low-pass gate, vactrol, VCA, VCF, pluck, strike, percussion, filter
+// in.signal: The sound to pluck, in mono, such as a tone that goes on all the time.
+// in.level: Opens it, from closed at 0 to open at 1. A short gate plucks, and a lower value is a softer and darker note.
+// out.signal: The plucked sound, in mono.
+// cv.open: How far it is open, from 0 to 1, to move something else along with the sound.
 const { lowpassGate } = useLib('std_filters');
 
 // Opens it by hand, for as long as it is held.
 const pluck = createButton();
 
-// How long it takes to close by 60 dB. Most of the sound is gone after a tenth of this.
+// How long it takes to close, in ms. Most of the sound is gone after a tenth of this.
 const decayMs = createParam(10, 10000, 1000, { mid: 600 });
-// Lets the lowpass ring at the frequency that it is at, so that a sweep is heard while it closes.
+// How much it rings while it closes. Turn it up to hear a sweep in each note.
 const resonance = createParam(0, 0.9, 0.2);
-// What opens and closes: the lowpass and the level, or only one of them.
+// What closes: the brightness and the level with `both`, or only one of them. With `lowpass`, the bass stays for
+// longest.
 const mode = createParam({ choices: ['both', 'lowpass', 'level'] });
 
 // The sound comes first in the code, so that it gets the test source.

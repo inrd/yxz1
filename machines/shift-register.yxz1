@@ -2,14 +2,19 @@
 // In a patch: const shiftRegister = useMachine('Shift Register'); const loop = shiftRegister({ clock: gate, reset });
 // Group: Sequencing
 // Search: random, loop, sequencer, melody, rhythm, bits, seed, mutate, evolving, generative
+// in.clock: Moves on by a step each time it opens. Anything above 0 is open.
+// in.reset: Starts the loop over with the next step.
+// cv.value: A new value from 0 to 1 with each step, for a melody or a knob. Connect it to a Quantizer for notes.
+// cv.gate: Opens in about half of the steps, as the rhythm of the melody.
 const { randomTrig, shiftReg } = useLib('std_random');
 const { gateTrig, hold } = useLib('std_seq');
 
 // How many steps the loop has.
 const length = createParam(1, 32, 16, { step: 1 });
-// How often a bit is flipped when it comes back. At 0 the loop repeats, at 0.5 it is random.
+// How much the loop changes. At 0, it repeats exactly, a little changes a note now and then, and at 0.5, all is
+// random.
 const chance = createParam(0, 1, 0.1, { mid: 0.2 });
-// What the loop starts with.
+// Another number starts with another loop, and the same one always with the same.
 const seed = createParam(0, 100, 0, { step: 1 });
 
 const isOpen = in.clock > 0;

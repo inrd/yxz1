@@ -2,6 +2,10 @@
 // In a patch: const scope = useMachine('Scope'); const { a, b } = scope({ a: envelope, b: gate });
 // Group: Tools
 // Search: oscilloscope, display, meter, monitor, view
+// in.a: The first signal to show.
+// in.b: The second signal to show, in another color.
+// cv.a: The first signal, unchanged.
+// cv.b: The second signal, unchanged.
 
 const view = createScope();
 view.write(in.a, in.b);

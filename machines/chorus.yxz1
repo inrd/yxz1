@@ -2,26 +2,30 @@
 // In a patch: const ensemble = useMachine('Chorus'); out = ensemble({ signal: [left, right] }).signal;
 // Group: Modulation
 // Search: ensemble, detune, vibrato, widen, stereo
+// in.signal: The sound that goes in, in mono or stereo.
+// out.signal: The sound with the effect.
 const { chorus } = useLib('std_modulation');
 const { phasor } = useLib('std_osc');
 
-// How long a swing takes. On, it is the note length, and stands still with the beats. Off, it is a rate of its own.
+// On, a swing takes the `noteLength`, in time with the beats, and stands still while Play is off. Off, it has a
+// `rateHz` of its own.
 const sync = createParam(0, 1, 0, { step: 1 });
-// From short to long. A bar has four beats.
+// How long a swing takes while `sync` is on. A bar has four beats.
 const noteLength = createParam({
   choices: ['1/16', '1/8 triplet', '1/16 dotted', '1/8', '1/4 triplet', '1/8 dotted', '1/4', '1/2 triplet', '1/4 dotted', '1/2', '1 bar', '2 bars', '4 bars', '8 bars'],
   default: '1/2',
 });
-// Swings per second.
+// How many swings there are per second while `sync` is off. Low for a slow drift, high for a wobble.
 const rateHz = createParam(0.01, 10, 0.5, { mid: 0.5 });
-// How far the right side is ahead of the left one, as a part of a swing. At 0.5, they go in opposite directions.
+// How far the right side is ahead of the left one. At 0 both move together, and at 0.5 in opposite directions,
+// which is widest.
 const spread = createParam(0, 0.5, 0.5);
 
-// How late the copy is on average, in ms.
+// How late the copy is on average, in ms. Short is subtle, and long sounds like a second player.
 const timeMs = createParam(1, 50, 7, { mid: 10 });
-// How far that swings, as a part of it. More is further out of tune.
+// How far out of tune the copy goes. Turn it up for a seasick one.
 const depth = createParam(0, 1, 0.3);
-// From the input at 0 to the effect alone at 1.
+// How much of the copy is heard. At 1, with a `spread` of 0, it is a vibrato.
 const mix = createParam(0, 1, 0.5);
 
 // So that a knob does not crackle. The others are smooth by themselves.

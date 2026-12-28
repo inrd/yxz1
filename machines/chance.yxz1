@@ -2,19 +2,24 @@
 // In a patch: const chance = useMachine('Chance'); const { gateA, gateB } = chance({ clock: gate, reset, burst: 0.3 });
 // Group: Sequencing
 // Search: probability, random, Bernoulli, coin toss, skip, burst, roll, ratchet, fill, gate
+// in.clock: The gates to decide about. Anything above 0 is open.
+// in.reset: Starts the loop over with the next gate. Without a `loop`, it does nothing.
+// cv.gateA: The gates that chance sends to this side.
+// cv.gateB: All other gates. Leave it without a cable to skip them.
 const { randomAt } = useLib('std_random');
 const { gateTrig, hold } = useLib('std_seq');
 
-// How often a gate goes to a. All others go to b.
+// How often a gate goes to `gateA`. At 0.5, both sides get about as many.
 const chance = createParam(0, 1, 0.7);
-// How often a gate becomes a burst.
+// How often a gate turns into a burst of quick ones.
 const burst = createParam(0, 1, 0.15);
-// The most gates of a burst. Each has a random number of them, from 2 on.
+// The most gates that a burst has. Each has a random number of them, from 2 on.
 const maxTimes = createParam(2, 8, 4, { step: 1 });
-// Whether a burst gets faster, above 0, or slower.
+// Whether a burst speeds up, above 0, or slows down, below. At 0, it is even.
 const bend = createParam(-1, 1, 0);
-// How many of the latest steps repeat. At 0, all are new.
+// How many of the latest steps repeat. At 0, all are new. Turn it up when you hear something that you want to keep.
 const loop = createParam(0, 32, 0, { step: 1 });
+// Another number gives other decisions, and the same one always gives the same ones.
 const seed = createParam(0, 100, 0, { step: 1 });
 
 const isOpen = in.clock > 0;

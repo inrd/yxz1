@@ -2,17 +2,23 @@
 // In a patch: const smoother = useMachine('Sample and Smooth'); const { value } = smoother({ gate, source: 'signal', signal: lfo });
 // Group: Movement
 // Search: sample and hold, S&H, track and hold, T&H, random, noise, glide, portamento, slew, lag, envelope follower
+// in.signal: What it takes its values from while the `source` is `signal`: a wave, a note, or a sound.
+// in.gate: Takes a value when it opens, or for as long as it is open, as the `mode` says.
+// in.reset: Starts the random numbers over. A slow gate here makes a loop of them.
+// cv.value: The value that it has taken, or is gliding to.
 const { randomAt } = useLib('std_random');
 const { gateTrig, hold } = useLib('std_seq');
 
-// What it takes its values from: random numbers from 0 to 1, or its input.
+// What it takes its values from: random numbers from 0 to 1 with `noise`, or its input with `signal`.
 const source = createParam({ choices: ['noise', 'signal'] });
-// When it takes them: once as a gate opens, all the time while it is open, or always.
+// When it takes a value: once as the gate opens with `sample`, all the time while it is open with `track`, or
+// always with `follow`.
 const mode = createParam({ choices: ['sample', 'track', 'follow'] });
-// How long a glide takes, whatever the distance.
+// How long a glide to a higher value takes, in ms. At 0, it jumps.
 const upMs = createParam(0, 5000, 0, { mid: 200 });
+// How long a glide to a lower value takes, in ms. At 0, it jumps.
 const downMs = createParam(0, 5000, 0, { mid: 200 });
-// Which random numbers there are. Each seed gives the same ones every time.
+// Another number gives other random values, and the same one always gives the same ones.
 const seed = createParam(0, 100, 0, { step: 1 });
 
 let x = in.signal;

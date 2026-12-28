@@ -2,30 +2,38 @@
 // In a patch: const echo = useMachine('Tape Delay'); out = echo({ signal: [left, right] }).signal;
 // Group: Delays
 // Search: echo, dub, wow, flutter, saturation, warble, analog
+// in.signal: The sound that goes in, in mono or stereo.
+// out.signal: The sound with the effect.
 const { drift } = useLib('std_random');
 const { mixStereo } = useLib('std_utils');
 
-// The time from one repeat to the next. On, it is the note length, and off, it is the one in ms.
+// On, the time between the repeats is the `noteLength`, which follows the tempo. Off, it is `timeMs`.
 const sync = createParam(0, 1, 1, { step: 1 });
-// From short to long.
+// The time between the repeats while `sync` is on. A `1/4` is one beat.
 const noteLength = createParam({
   choices: ['1/16', '1/8 triplet', '1/16 dotted', '1/8', '1/4 triplet', '1/8 dotted', '1/4', '1/2 triplet', '1/4 dotted', '1/2'],
   default: '1/8',
 });
+// The time between the repeats in ms while `sync` is off. Short ones melt together into a tone or a small space.
 const timeMs = createParam(1, 3000, 250, { mid: 300 });
 
-// How much of each repeat is left in the next one. Above 1, the echo goes on by itself, until it is turned down.
+// How much of each repeat is left in the next one. Above about 1, the echo swells and goes on by itself, until you
+// turn it down.
 const feedback = createParam(0, 1.2, 0.6);
-// The saturation of the tape, in dB. It changes the sound more than the level.
+// How hard the tape is pushed, in dB. More of it is dirtier and denser, but hardly louder.
 const drive = createParam(0, 24, 15);
-// In Hz. Each repeat loses a bit more of what is below and above them. At 0, the low cut is off.
+// Takes away what is below this many Hz, a bit more with each repeat. Turn it up if the echo gets muddy. At 0, it
+// is off.
 const lowCut = createParam(0, 2000, 150, { mid: 300 });
+// Takes away what is above this many Hz, a bit more with each repeat. Turn it down for an echo that sinks into the
+// background.
 const highCut = createParam(500, 20000, 4000, { mid: 4000 });
 
-// How unevenly the tape runs, slowly and fast. At 0, they are off.
+// How unevenly the tape runs, slowly, so that the pitch drifts. At 0, it is off.
 const wow = createParam(0, 1, 0.3);
+// How unevenly the tape runs, fast, so that the pitch trembles. At 0, it is off.
 const flutter = createParam(0, 1, 0.3);
-// From the input at 0 to the repeats at 1.
+// How much of the echo is heard: only the sound as it is at 0, and only the repeats at 1.
 const mix = createParam(0, 1, 0.5);
 
 // So that a knob does not crackle. The time and the cuts are smooth by themselves.

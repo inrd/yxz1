@@ -2,24 +2,31 @@
 // In a patch: const fm = useMachine('FM'); out = fm({ note: 57, gate: stepTrig(beats) }).signal;
 // Group: Sources
 // Search: instrument, voice, synth, frequency modulation, operator, bell, electric piano, bass, note
+// in.gate: Plays a note each time it opens. How long it stays open makes no difference.
+// out.signal: The notes, in mono.
 const { ad } = useLib('std_env');
 const osc = useLib('std_osc');
 
 // Plays the note by hand.
 const play = createButton();
-// Without steps, so that a patch can bend it.
+// The note number of the pitch. 48 is a low C, and 12 more is an octave up.
 const note = createParam(24, 96, 48);
 
-// The sound. Whole numbers as the ratio are in tune, and others sound like metal.
+// The character of the sound. Whole numbers are in tune, and others sound like bells and metal.
 const ratio = createParam(0.25, 12, 2, { mid: 3 });
+// How bright a note starts. At 0, it is a plain sine.
 const depth = createParam(0, 12, 3, { mid: 3 });
+// Makes the sound rougher, up to noise.
 const feedback = createParam(0, 2, 0);
 
-// The course of the level, and how fast the sound gets darker.
+// How long a note takes to rise, in ms. Turn it up for a soft start.
 const attackMs = createParam(1, 500, 2, { mid: 50 });
+// How long a note rings, in ms.
 const decayMs = createParam(50, 8000, 1500, { mid: 1000 });
+// How fast a note gets darker, in ms. Short is a pluck, long stays bright.
 const depthMs = createParam(10, 8000, 600, { mid: 500 });
 
+// The level.
 const level = createParam(0, 1, 0.4);
 
 const isOpen = play || in.gate > 0;

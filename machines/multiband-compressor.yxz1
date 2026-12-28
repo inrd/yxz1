@@ -2,32 +2,45 @@
 // In a patch: const multi = useMachine('Multiband Compressor'); out = multi({ signal: [left, right] }).signal;
 // Group: Dynamics
 // Search: compression, bands, crossover, master, mastering
+// in.signal: The sound that goes in, in mono or stereo.
+// out.signal: The sound with the effect.
 const { compressBands } = useLib('std_dynamics');
 
-// Where the lows end, and where the highs start, in Hz.
+// Where the lows end, in Hz.
 const lowHz = createParam(40, 500, 200, { mid: 160 });
+// Where the highs start, in Hz.
 const highHz = createParam(600, 12000, 2000, { mid: 2700 });
 
-// For each band the threshold in dB, the ratio, where 1 leaves the band as it is, and the level in dB.
+// The level in dB above which the lows are turned down.
 const lowThreshold = createParam(-60, 0, -32);
+// How strongly the lows are turned down. At 1, they stay as they are.
 const lowRatio = createParam(1, 20, 3, { mid: 4 });
+// The level of the lows after that, in dB.
 const lowMakeup = createParam(-12, 12, 0);
 
+// The level in dB above which the mids are turned down.
 const midThreshold = createParam(-60, 0, -35);
+// How strongly the mids are turned down. At 1, they stay as they are.
 const midRatio = createParam(1, 20, 3, { mid: 4 });
+// The level of the mids after that, in dB.
 const midMakeup = createParam(-12, 12, 0);
 
+// The level in dB above which the highs are turned down.
 const highThreshold = createParam(-60, 0, -38);
+// How strongly the highs are turned down. At 1, they stay as they are.
 const highRatio = createParam(1, 20, 3, { mid: 4 });
+// The level of the highs after that, in dB.
 const highMakeup = createParam(-12, 12, 0);
 
-// The times of the mids. Those of the lows are twice as long, and those of the highs half as long.
+// How long it takes to turn the mids down, in ms. The lows take twice as long, and the highs half as long.
 const attackMs = createParam(0.1, 100, 10, { mid: 10 });
+// How long it takes to let go of the mids, in ms, with the same factors for the lows and the highs.
 const releaseMs = createParam(10, 1000, 100, { mid: 150 });
 
-// In dB, for all bands, but only for the compressed signal.
+// The level of all bands together after the compression, in dB.
 const makeup = createParam(0, 24, 4);
-// From the bands as they are at 0 to the compressed ones at 1.
+// How much of the compression is heard. Below 1, some of the sound as it is comes back, which keeps more of its
+// attacks.
 const mix = createParam(0, 1, 1);
 
 // So that a knob does not crackle.

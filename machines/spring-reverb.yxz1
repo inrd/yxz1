@@ -2,31 +2,34 @@
 // In a patch: const reverb = useMachine('Spring Reverb'); out = reverb({ signal: [left, right] }).signal;
 // Group: Reverbs
 // Search: space, tail, tank, dub, guitar, amp, boing, chirp, freeze
+// in.signal: The sound that goes in, in mono or stereo.
+// out.signal: The sound with the effect.
 const { spring } = useLib('std_reverbs');
 
-// The springs: "dub" has long, clear chirps, and "amp" is the darker one of a guitar amplifier, which drips.
+// Which springs there are: `dub` has long, clear chirps, and `amp` is the darker one of a guitar amplifier, which
+// drips.
 const tank = createParam({ choices: ['dub', 'amp'] });
-// The time in seconds in which the tail fades by 60 dB, whatever the tension is.
+// How long the tail takes to fade, in seconds.
 const decay = createParam(0.1, 20, 2.5, { mid: 2 });
 // From loose springs with slow echoes to tight ones that flutter. Turning it bends the pitch of the tail.
 const tension = createParam(0, 1, 0.5);
-// How much faster the highs fade.
+// How much faster the highs fade than the rest. Turn it up for a darker, softer tail.
 const damping = createParam(0, 1, 0.3);
-// In Hz. What is below it does not get into the reverb.
+// Keeps what is below this many Hz out of the reverb. Turn it up if the bass gets muddy. At 0, it is off.
 const lowCut = createParam(0, 2000, 150, { mid: 300 });
 // From plain echoes to a long boing.
 const chirp = createParam(0, 1, 0.8);
-// How hard the springs are hit, in dB. It changes the sound more than the level.
+// How hard the springs are hit, in dB. More of it is dirtier, but hardly louder.
 const drive = createParam(0, 30, 18);
 
-// The time in ms before the reverb starts.
+// The time in ms before the reverb starts. Some of it keeps the attack of a sound clear.
 const predelayMs = createParam(0, 250, 0, { mid: 50 });
-// On, it holds the tail and lets nothing new in.
+// On, it holds the tail forever and lets nothing new in, as a pad to play on top of.
 const freeze = createParam(0, 1, 0, { step: 1 });
 
-// From the middle at 0 to both sides at 1.
+// From a reverb in the middle at 0 to one on both sides at 1.
 const width = createParam(0, 1, 1);
-// From the input at 0 to the reverb at 1.
+// How much of the reverb is heard: only the sound as it is at 0, and only the reverb at 1.
 const mix = createParam(0, 1, 0.3);
 
 // So that a knob does not crackle. The others are smooth by themselves.

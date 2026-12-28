@@ -2,25 +2,30 @@
 // In a patch: const echo = useMachine('Bucket Brigade'); out = echo({ signal: [left, right] }).signal;
 // Group: Delays
 // Search: BBD, echo, analog, chip, hiss, lo-fi, dark
+// in.signal: The sound that goes in, in mono or stereo.
+// out.signal: The sound with the effect.
 const { svf, hpf1 } = useLib('std_filters');
 const { mixStereo } = useLib('std_utils');
 
-// The time from one repeat to the next. On, it is the note length, and off, it is the one in ms.
+// On, the time between the repeats is the `noteLength`, which follows the tempo. Off, it is `timeMs`.
 const sync = createParam(0, 1, 1, { step: 1 });
-// From short to long.
+// The time between the repeats while `sync` is on. A `1/4` is one beat.
 const noteLength = createParam({
   choices: ['1/16', '1/8 triplet', '1/16 dotted', '1/8', '1/4 triplet', '1/8 dotted', '1/4', '1/2 triplet', '1/4 dotted', '1/2'],
   default: '1/8',
 });
+// The time between the repeats in ms while `sync` is off. The longer it is, the darker and grainier they get.
 const timeMs = createParam(1, 3000, 250, { mid: 300 });
 
-// How much of each repeat is left in the next one. Above 1, the echo goes on by itself, until it is turned down.
+// How much of each repeat is left in the next one. Above about 1, the echo swells and goes on by itself, until you
+// turn it down.
 const feedback = createParam(0, 1.2, 0.5);
-// In Hz. Each repeat loses a bit more of what is below. At 0, it is off. What is lost above follows from the time.
+// Takes away what is below this many Hz, a bit more with each repeat. Turn it up if the echo gets muddy. At 0, it
+// is off.
 const lowCut = createParam(0, 2000, 150, { mid: 300 });
-// The noise of the chips. It is only heard with a sound, and at 0 it is off.
+// The noise of the chips. It comes and goes with the sound, and at 0, it is off.
 const hiss = createParam(0, 1, 0.5);
-// From the input at 0 to the repeats at 1.
+// How much of the echo is heard: only the sound as it is at 0, and only the repeats at 1.
 const mix = createParam(0, 1, 0.5);
 
 // So that a knob does not crackle. The time is smooth by itself.
