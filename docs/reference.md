@@ -29,7 +29,7 @@ out[0] = (in[0] + in[1]) * 0.5;
 
 <!-- search: output, channel, left, right, stereo -->
 
-`out[channel] = value;` or `out.name = value;`
+`out[channel] = value;`, `out = value;` or `out.name = value;`
 
 Sets the current sample of an output channel.
 
@@ -40,6 +40,7 @@ out[1] = in[0] * 0.5;
 ```
 
 - The channel is a [constant expression](language.md#constant-expressions) that gives a whole number from 0 to 31.
+- Without a channel, `out` takes a [list](language.md#lists) with an item for each channel, from the first one on, or a number for all of them. If nothing else in the code needs more, a number alone gives a single channel. After a number, no more channels can be added, so start with a list if one follows, as in `out = [0, 0];`.
 - It can be assigned more than once, and the last value is the one you hear.
 - It cannot be read, only [changed](language.md#changing-a-value) with `+=` and the like.
 - If `out[0]` is the only output, it plays on both sides. Otherwise `out[0]` plays on the left and `out[1]` on the right, and the others are not heard. With names, these are the first two channels in the code, so a [pair](language.md#pairs) that comes first plays on both sides as it should.

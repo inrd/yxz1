@@ -57,6 +57,14 @@ A patch has as many channels as the highest one it uses requires. With `out[0]` 
 out[1] = in[0];
 ```
 
+`out` without a number takes a whole sound at once: a list in brackets with a value for each channel, or a single value for all of them. This is the same as the first patch:
+
+```c
+out = [in[1], in[0]];
+```
+
+With a single value alone, as in `out = in[0];`, the patch is mono. A value can also be a [list](#lists) that something else gives, such as the two sides of a [stereo effect](#machines).
+
 Instead of a number, a [constant expression](#constant-expressions) can select the channel, for example to give the channels names. In a [machine](#machines), [outputs](#outputs-with-names) and [inputs](#inputs-with-names) can have names of their own.
 
 ## Values
@@ -1965,7 +1973,7 @@ out[0] = wet[0] * 0.5;
 out[1] = wet[1] * 0.5;
 ```
 
-A single input or output is a number, and several are a [list](#lists), so what one machine gives fits into the next. Only [outputs](#outputs-with-names) and [inputs](#inputs-with-names) with names are different. The number of inputs has to match. For a machine with two inputs, two signals go into brackets, as in `reverb([left, right])`.
+A single input or output is a number, and several are a [list](#lists), so what one machine gives fits into the next, and into [`out`](#channels) as a whole. Only [outputs](#outputs-with-names) and [inputs](#inputs-with-names) with names are different. The number of inputs has to match. For a machine with two inputs, two signals go into brackets, as in `reverb([left, right])`.
 
 The params of a machine become params of the patch, with the name of the variable in front: `bass.pitch`, `bass.decay` and `wide.ms`. The page shows them in a [group for each machine](app.md#params-of-machines).
 
@@ -2054,9 +2062,7 @@ Its call gives an object as with any name, whose `signal` is a list of two. So o
 const spread = useMachine('Spread');
 const wider = useMachine('Spread');
 
-const { signal } = wider({ signal: spread({ signal: [in[0], in[1]] }).signal, width: 2 });
-out[0] = signal[0];
-out[1] = signal[1];
+out = wider({ signal: spread({ signal: [in[0], in[1]] }).signal, width: 2 }).signal;
 ```
 
 A single number given to a pair goes to both sides, as in `spread({ signal: in[0] })`. The other way around, a list given to an input for a single number is an error, because there is no telling which side is meant. Give it one of them, as in `signal[0]`, or the sum of both.

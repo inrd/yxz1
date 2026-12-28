@@ -40,6 +40,10 @@ interface Channels {
    * outputs have numbers, or if there are none.
    */
   outputPorts: readonly NamedOutputPort[] | null
+  /** How many channels without names `out` has at least, going by how the code is written. */
+  writtenOutputs: number
+  /** How many it had when it was given a number as a whole, which went to all of them, so that there can be no more. Null if it was not. */
+  filledOutputs: number | null
   /** What a machine is given. Null for the patch. */
   inputs: readonly IrExpression[] | null
   /** Only what goes into this one counts. The others are for code that is checked, but left out of the patch. */
@@ -90,7 +94,7 @@ export function createChannelChecker(current: Place, { report, reportValue, repo
     const { steps, body } = block
     const inputPorts = findInputPorts(statements)
     const counts = { inputs: countChannels(inputPorts ?? []), outputs: 0 }
-    return { counts, inputPorts, outputPorts: findOutputPorts(statements), inputs, builder, branch, steps, block, body, start: body.length, assignedOutputs: new Set(), branchOutputs: new Set(), outputLocals: new Map() }
+    return { counts, inputPorts, outputPorts: findOutputPorts(statements), writtenOutputs: countWrittenOutputs(statements), filledOutputs: null, inputs, builder, branch, steps, block, body, start: body.length, assignedOutputs: new Set(), branchOutputs: new Set(), outputLocals: new Map() }
   }
 
   /**
@@ -115,7 +119,7 @@ export function createChannelChecker(current: Place, { report, reportValue, repo
   /** The channel that a reference to `in` or `out` selects. Null if there was an error. */
   function checkChannel({ name, index, span }: Reference): number | null {
     if (!index) {
-      report(`"${name}" needs a channel, as in "${name}[0]", or a name, as in "${name}.${name === 'in' ? 'signal' : 'level'}"`, span)
+      report(`"${name}" needs a channel, as in "${name}[0]", or a name, as in "${name}.signal"`, span)
       return null
     }
     const checkedIndex = checkExpression(index)
@@ -139,6 +143,7 @@ export function createChannelChecker(current: Place, { report, reportValue, repo
   function findNamedOutput(ports: readonly NamedOutputPort[], target: Reference | NamedOutput): number | null {
     if (target.kind === 'reference') {
       if (ports.some((port) => port.target.owner === 'cv')) report('Next to "cv", the outputs of "out" need names too, as in "out.level"', target.span)
+      else if (!target.index) report('The outputs above have names, so "out" cannot be assigned as a whole. Give this one a name too, as in "out.signal"', target.span)
       else report(`The outputs above have names, so this one cannot have a number. ${useNamesOrNumbers}`, target.span)
       return null
     }
@@ -147,13 +152,6 @@ export function createChannelChecker(current: Place, { report, reportValue, repo
     const other = ports[position]!.target.owner
     if (other === owner) return position
     report(`"${name}" is an output of "${other}" already, so "${owner}" needs another name for this one`, target.span)
-    return null
-  }
-
-  /** The channel that an assignment to `out` selects by its number. Null if there was an error. */
-  function checkNumberedOutput(target: Reference | NamedOutput): number | null {
-    if (target.kind === 'reference') return checkChannel(target)
-    report(`The outputs above have numbers, so this one cannot have a name. ${useNamesOrNumbers}`, target.span)
     return null
   }
 
@@ -211,18 +209,50 @@ export function createChannelChecker(current: Place, { report, reportValue, repo
   function checkOutputAssignment({ target, operator, value }: Assignment): void {
     const { scope } = current
     if (scope.declaration) {
-      const example = scope.name === null ? '' : `, as in "${target.kind === 'namedOutput' ? `${target.owner}.${target.name}` : 'out[0]'} = ${scope.name}(...);"`
+      const example = scope.name === null ? '' : `, as in "${target.kind === 'namedOutput' ? `${target.owner}.${target.name}` : target.index ? 'out[0]' : 'out'} = ${scope.name}(...);"`
       report(`A function cannot use "${target.kind === 'namedOutput' ? target.owner : 'out'}". Return the value instead, and assign it where ${describeScope(scope)} is called${example}`, target.span)
       checkExpression(value)
       return
     }
     const { outputPorts } = channels
     if (outputPorts) return assignNamedOutput(outputPorts, target, operator, value)
-    const channel = checkNumberedOutput(target)
+    if (target.kind === 'namedOutput') {
+      report(`The outputs above have no names, so this one cannot have one. ${useNamesOrNumbers}`, target.span)
+      checkExpression(value)
+      return
+    }
+    if (!target.index) return assignAllOutputs(operator, value)
+    const channel = checkChannel(target)
     const checkedValue = checkExpression(value)
-    if (channel === null || !checkedValue || current.builder !== channels.builder) return
-    channels.counts.outputs = Math.max(channels.counts.outputs, channel + 1)
-    changeOutput(channel, operator, checkedValue)
+    if (channel !== null && checkedValue) assignNumberedOutput(channel, operator, checkedValue, target.span)
+  }
+
+  /** An assignment to `out` as a whole: of a list with an item for each channel, or of a number for all that there are. */
+  function assignAllOutputs(operator: Assignment['operator'], expression: Expression): void {
+    const sound = checkSound(checkValue(expression), expression)
+    if (!sound) return
+    if (Array.isArray(sound)) {
+      if (sound.length > 0 && sound.length <= maxChannels) for (const [channel, value] of sound.entries()) assignNumberedOutput(channel, operator, value, expression.span)
+      else reportMismatch(`"out" takes a number, or a list with an item for each channel, from 1 to ${maxChannels}, not a list of ${sound.length}`, expression.span)
+      return
+    }
+    if (current.builder !== channels.builder) return
+    const count = channels.filledOutputs ?? Math.max(channels.counts.outputs, channels.writtenOutputs, 1)
+    channels.filledOutputs = count
+    // Computed only once, however many there are.
+    const shared = count > 1 ? shareValue(sound) : sound
+    for (let channel = 0; channel < count; channel++) assignNumberedOutput(channel, operator, shared, expression.span)
+  }
+
+  function assignNumberedOutput(channel: number, operator: Assignment['operator'], value: IrExpression, span: Span): void {
+    const { builder, counts, filledOutputs } = channels
+    if (current.builder !== builder) return
+    if (filledOutputs !== null && channel >= filledOutputs) {
+      reportMismatch(`A number above went to all channels of "out", which ${filledOutputs === 1 ? 'was only one' : `were only ${filledOutputs}`} there, so there cannot be another one here. Give "out" a list there, as in "out = [0, 0];"`, span)
+      return
+    }
+    counts.outputs = Math.max(counts.outputs, channel + 1)
+    changeOutput(channel, operator, value)
   }
 
   function assignNamedOutput(ports: readonly NamedOutputPort[], target: Reference | NamedOutput, operator: Assignment['operator'], expression: Expression): void {
@@ -351,6 +381,16 @@ function findOutputPorts(statements: readonly Statement[]): NamedOutputPort[] | 
   const [out, cv] = ['out', 'cv'].map((owner) => [...ports.values()].filter(({ target }) => target.owner === owner))
   const hasCv = assignments.some(({ target }) => target.kind === 'namedOutput' && target.owner === 'cv')
   return assignments[0]?.target.kind === 'namedOutput' || hasCv ? [...out!, ...cv!] : null
+}
+
+/** Finds the `writtenOutputs`: as many as a list in brackets has items, or as a number in brackets after `out` needs. */
+function countWrittenOutputs(statements: readonly Statement[]): number {
+  const written = findOutputs(statements).map(({ target, value }) => {
+    if (target.kind === 'namedOutput') return 0
+    if (!target.index) return value.kind === 'list' ? value.items.length : 0
+    return target.index.kind === 'number' ? target.index.value + 1 : 0
+  })
+  return Math.min(Math.max(0, ...written), maxChannels)
 }
 
 function listPorts({ outputPorts }: Channels): Port[] | null {

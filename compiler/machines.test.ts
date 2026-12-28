@@ -195,7 +195,7 @@ describe('outputs with names', () => {
 
   const useNamesOrNumbers = 'Use either names or numbers for all of them'
   test.each([
-    ['out[0] = 1; out.a = 2;', `error 1:13 [out.a] The outputs above have numbers, so this one cannot have a name. ${useNamesOrNumbers}`],
+    ['out[0] = 1; out.a = 2;', `error 1:13 [out.a] The outputs above have no names, so this one cannot have one. ${useNamesOrNumbers}`],
     ['if (0) out.a = 1; out[0] += 2;', `error 1:19 [out[0]] The outputs above have names, so this one cannot have a number. ${useNamesOrNumbers}`],
     ['out.a = 1; out.b = out.a;', 'error 1:20 [out] Outputs cannot be read'],
     ['out.a', 'error 1:6 [] Expected "=", found the end of the code'],
@@ -443,6 +443,55 @@ describe('pairs', () => {
   ])('report the right error for the call %s', (call, expected) => {
     const errors = check(`${uses} const pair = [1, 2]; const y = ${call};`, stereo).filter((message) => message.startsWith('error'))
     expect(errors.map((message) => message.replace(/^error \d+:\d+ /, ''))).toEqual([expected])
+  })
+})
+
+describe('out as a whole', () => {
+  test.each([
+    ['out = [in[1], in[0]];', 'out[0] = in[1]; out[1] = in[0];'],
+    ['out = in[0] * 0.5;', 'out[0] = in[0] * 0.5;'],
+    ['out = [in[0]];', 'out[0] = in[0];'],
+    ['out = [1, in[0], 3];', 'out[0] = 1; out[1] = in[0]; out[2] = 3;'],
+    ['const x = [in[0], in[1]]; out = x; out += x; out *= 0.5; out++;', 'out[0] = in[0] * 2 * 0.5 + 1; out[1] = in[1] * 2 * 0.5 + 1;'],
+    ['out = in[0]; out[1] += in[1];', 'out[0] = in[0]; out[1] = in[0] + in[1];'],
+    ['out[1] = in[1]; out += in[0];', 'out[0] = in[0]; out[1] = in[1] + in[0];'],
+    ['for (let i = 0; i < 2; i++) out[i] = in[i]; if (in[0] > 0) out = 0;', 'const isOn = !(in[0] > 0); out[0] = isOn ? in[0] : 0; out[1] = isOn ? in[1] : 0;'],
+    ['if (in[0] > 0) out = in[1]; else out = [1, 2];', 'if (in[0] > 0) { out[0] = in[1]; out[1] = in[1]; } else { out[0] = 1; out[1] = 2; }'],
+    ['out = [1, 2, 3]; if (in[0] > 0) out = [4, 5];', 'out[2] = 3; if (in[0] > 0) { out[0] = 4; out[1] = 5; } else { out[0] = 1; out[1] = 2; }'],
+    ['let sum = 0; oversample (4) { sum += in[0]; out = [tanh(sum), in[1]]; }', 'let sum = 0; oversample (4) { sum += in[0]; out[0] = tanh(sum); out[1] = in[1]; }'],
+  ])('plays the same as its channels: %s', (code, numbered) => {
+    const expected = playAlone(numbered)
+    expect(playAlone(code)).toEqual(expected)
+    const input = getPatch(code).channels.inputs === 2 ? '[in[0], in[1]]' : 'in[0]'
+    expect(play(`const m = useMachine('M'); out = m(${input});`, { M: code })).toEqual(expected)
+  })
+
+  test('takes what a machine gives, whatever that is', () => {
+    expect(play("const a = useMachine('Swap'); const b = useMachine('Pair'); out = b({ signal: a([in[0], in[1]]) }).signal;", { Pair: 'out.signal = [in.signal[0] * 2, in.signal[1]];' })).toEqual(
+      playAlone('out[0] = in[1] * 2; out[1] = in[0];'),
+    )
+    expect(play("const half = useMachine('Half'); out = half(in[0]);")).toEqual(playAlone('out[0] = in[0] * 0.5;'))
+  })
+
+  test('computes a number for all channels only once', () => {
+    const [left, right] = playAlone('out = [0, 0]; out += noise();')
+    expect(left).toEqual(right!)
+  })
+
+  const tooLate = 'A number above went to all channels of "out", which was only one there, so there cannot be another one here. Give "out" a list there, as in "out = [0, 0];"'
+  test.each([
+    ['const x = [1, 2]; out = 0; if (in[0] > 0) out = x;', `error 1:49 [x] ${tooLate}`],
+    ['out = in[0]; for (let i = 0; i < 2; i++) out[i] += 1;', `error 1:42 [out[i]] ${tooLate}. This happens at i = 1`],
+    ['out = [];', 'error 1:7 [[]] "out" takes a number, or a list with an item for each channel, from 1 to 32, not a list of 0'],
+    ["out = { a: 1 };", 'error 1:7 [{ a: 1 }] This is an object, not a number'],
+    ['out.a = 1; out = 2;', 'error 1:12 [out] The outputs above have names, so "out" cannot be assigned as a whole. Give this one a name too, as in "out.signal"'],
+    ['out = 1; out.a = 2;', 'error 1:10 [out.a] The outputs above have no names, so this one cannot have one. Use either names or numbers for all of them'],
+    ['cv.a = 1; out = 2;', 'error 1:11 [out] Next to "cv", the outputs of "out" need names too, as in "out.level"'],
+    ['fn f(x) { out = x; return x; } out = f(1);', 'error 1:11 [out] A function cannot use "out". Return the value instead, and assign it where "f" is called, as in "out = f(...);"'],
+    ['out[0] = [1, 2];', 'error 1:10 [[1, 2]] This is a list, not a number'],
+    ['out = 1; const y = out;', 'error 1:20 [out] Outputs cannot be read'],
+  ])('reports the right error for %j', (source, expected) => {
+    expect(check(source)).toEqual([expected])
   })
 })
 
