@@ -975,7 +975,7 @@ Other pages can make such links too, as the address of the app with a `#` and th
 
 <!-- search: graph, graphs, modular, modules, cables, patch cords, wires, connect, canvas, nodes, visual, rename a module, undo, Copy as patch, Graphs tab, missing machine -->
 
-The Patcher button above the code puts a canvas in its place, on which [machines](#machines) are connected by cables instead of code. What is on it is a graph. It plays in the same way as a patch, with the knobs of its machines on the canvas, and the same button leads back to the code.
+Above the code, you can switch between Code and Patcher. The patcher is a canvas on which [machines](#machines) are connected by cables instead of code. What is on it is a graph. It plays in the same way as a patch, with the knobs of its machines on the canvas. Patcher opens the last graph again, and Code what was in the editor before.
 
 - Double-click the canvas and type a part of a name to add a machine, a standard one or one of your own. It starts with the values that are saved with it. "Input" is the [test source](#test-source), and only what leads to "Output" is heard. The other machines run too, so that their scopes show something.
 - Drag from an output to an input or a knob to connect them, or the other way round. Or click the one and then the other. An output can have any number of cables, but an input or a knob only takes one, and a new cable replaces it.
@@ -989,7 +989,7 @@ The machines play on while you change the modules and the cables, with a short c
 
 If a machine is missing, or has errors, its module says so. The module and its cables stay, but neither is in the sound until the machine is back under the same name. If a cable does not fit any more, for example because the machine has lost that input, it is dotted, and the mark in its middle has the reason. The reasons are listed below the canvas too.
 
-Code shows the patch that the graph stands for, which cannot be changed there. "Copy as patch" makes a [patch](#saved-patches) of it with the values of all knobs, to go on with in the editor. From then on, the two have nothing to do with each other. Code never turns back into a graph.
+"Show code" shows the patch that the graph stands for, which cannot be changed there, and "Show canvas" leads back. "Copy as patch" makes a [patch](#saved-patches) of it with the values of all knobs, to go on with in the editor. From then on, the two have nothing to do with each other. Code never turns back into a graph.
 
 Graphs are saved like patches, in the fourth tab of the list, with their names, the places of the modules and the values of the knobs. They are renamed, duplicated and deleted there, and [Export all](#files) includes them. A graph uses the current version of a machine, like a patch, and finds it by its name.
 

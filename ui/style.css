@@ -463,13 +463,15 @@ input[type='checkbox'] {
   }
 }
 
-.module-header > [role='tablist'] {
+.module-header > [role='tablist'],
+#views {
   display: flex;
   gap: 4px;
 }
 
 /* ":enabled" so that it wins over the hovered and the pressed button. */
-[role='tab'][aria-selected='true']:enabled {
+[role='tab'][aria-selected='true']:enabled,
+#views > [aria-pressed='true']:enabled {
   background: linear-gradient(#ffd070, #dc9a1c);
   color: #241a05;
   text-shadow: none;

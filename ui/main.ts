@@ -109,7 +109,8 @@ const levelValue = document.querySelector<HTMLOutputElement>('#level-value')!
 const patchModule = document.querySelector<HTMLElement>('#patch')!
 const patchName = document.querySelector<HTMLElement>('#patch-name')!
 const codeContainer = document.querySelector<HTMLElement>('#code')!
-const patcherToggle = document.querySelector<HTMLButtonElement>('#patcher-toggle')!
+const codeViewButton = document.querySelector<HTMLButtonElement>('#code-view')!
+const patcherViewButton = document.querySelector<HTMLButtonElement>('#patcher-view')!
 const graphCodeButton = document.querySelector<HTMLButtonElement>('#graph-code')!
 const copyGraphButton = document.querySelector<HTMLButtonElement>('#copy-graph')!
 const patcherContainer = document.querySelector<HTMLElement>('#patcher')!
@@ -329,7 +330,8 @@ async function main(): Promise<void> {
 
   function showPatcher(): void {
     const isOpen = graphId !== null
-    patcherToggle.ariaPressed = String(isOpen)
+    codeViewButton.ariaPressed = String(!isOpen)
+    patcherViewButton.ariaPressed = String(isOpen)
     patchModule.classList.toggle('patching', isOpen)
     paramsSection.hidden = isOpen
   }
@@ -337,15 +339,17 @@ async function main(): Promise<void> {
   /** Shows the code of the graph, or its machines. */
   function showGraphCode(isShown: boolean): void {
     isGraphCodeShown = isShown
-    graphCodeButton.ariaPressed = String(isShown)
+    graphCodeButton.textContent = isShown ? 'Show canvas' : 'Show code'
+    graphCodeButton.title = isShown ? 'Go back to the machines and cables' : 'Show the code of the patch that the machines and cables make'
     codeContainer.hidden = graphId !== null && !isShown
     patcherContainer.hidden = graphId === null || isShown
     if (isShown) editor.open('graph', generateCode(graphPlayer.graph, machineCache.find).code, { isReadOnly: true })
     showMessages()
   }
 
-  function togglePatcher(): Promise<void> {
-    if (graphId !== null) return openLastCode()
+  /** Opens the graph that was open last, or a first one. */
+  async function openPatcher(): Promise<void> {
+    if (graphId !== null) return
     const last = graphs.get(loadForTab('currentGraph')) ?? graphs.list()[0]
     return openGraph((last ?? graphs.create(graphs.kind.defaultName, { graph: initialGraph })).id)
   }
@@ -882,7 +886,10 @@ async function main(): Promise<void> {
   setUpFileDrop({ target: testSourceSection, editor: codeContainer, onDrop: loadFile })
   unmuteButton.addEventListener('click', () => engine?.unmute())
   resetParamsButton.addEventListener('click', resetParams)
-  patcherToggle.addEventListener('click', () => togglePatcher().catch(showError))
+  codeViewButton.addEventListener('click', () => {
+    if (graphId !== null) openLastCode().catch(showError)
+  })
+  patcherViewButton.addEventListener('click', () => openPatcher().catch(showError))
   graphCodeButton.addEventListener('click', () => showGraphCode(!isGraphCodeShown))
   copyGraphButton.addEventListener('click', () => copyGraph().catch(showError))
   compileButton.addEventListener('click', () => compileCode().catch(showError))

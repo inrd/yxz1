@@ -48,10 +48,13 @@
       <section id="patch" class="module" aria-label="Patch">
         <div class="module-header">
           <button id="patches-toggle" aria-expanded="false" aria-controls="patches">Patches</button>
-          <button id="patcher-toggle" aria-pressed="false" title="Connect machines with cables, in place of the code">Patcher</button>
+          <div id="views" role="group" aria-label="Ways to work">
+            <button id="code-view" aria-pressed="true" title="Write a patch, a machine or a lib">Code</button>
+            <button id="patcher-view" aria-pressed="false" title="Connect machines with cables">Patcher</button>
+          </div>
           <h2 id="patch-name"></h2>
           <!-- Only for a graph. -->
-          <button id="graph-code" aria-pressed="false" title="Show the code of the patch that the machines and cables make">Code</button>
+          <button id="graph-code"></button>
           <button id="copy-graph" title="Make a patch of the code, with the knobs as they are now">Copy as patch</button>
           <label>
             <!-- Otherwise the browser may restore an older state over the saved one. -->
