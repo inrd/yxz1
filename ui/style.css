@@ -649,7 +649,7 @@ input[type='checkbox'] {
 .patcher-module > .dsp {
   position: absolute;
   top: 24px;
-  right: 8px;
+  left: 80px;
   height: 20px;
   padding: 0 8px;
   color: var(--text);
