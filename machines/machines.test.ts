@@ -1327,6 +1327,41 @@ describe('the divider', () => {
     for (let i = 3; i < 60; i++) expect(opened.filter((place) => place >= places[i]! && place < places[i + 1]!)).toEqual([places[i]!, (places[i]! + places[i + 1]!) / 2])
   })
 
+  test.each([0.25, 0.5])('has the right steps after Play is switched off and soon on again, with a swing of %d', (swing) => {
+    const settings = { multiply: 4, 'clock.swing': swing }
+    const play = (stop: number, pause: number) => {
+      const start = roundUp((stop + pause) * 48000)
+      const outputs = run(settings, start + blocks(300), { patch: 'clocked', changes: [playAt(120), stopAt(stop), playAt(120, stop + pause)] })
+      const starts = findOpened(outputs[5]!).filter((place) => place > start)
+      return starts.slice(0, 6).map((place, i) => findOpened(outputs[4]!).filter((at) => at >= place && at < starts[i + 1]!).map((at) => at - place))
+    }
+    // Within an even and an odd step. After two seconds, it is a pause by its length alone.
+    for (const stop of [0.95, 1.075]) {
+      const expected = play(stop, 2)
+      for (const pause of [0.02, 0.05, 0.1, 0.2, 0.3, 0.4, 0.5, 1]) {
+        const steps = play(stop, pause)
+        expect(steps.map((places) => places.length), `${stop}, ${pause}`).toEqual(expected.map((places) => places.length))
+        // The lengths that it knows can differ by a sample.
+        steps.forEach((places, i) => places.forEach((place, k) => expect(Math.abs(place - expected[i]![k]!), `${stop}, ${pause}, step ${i}`).toBeLessThanOrEqual(2)))
+      }
+    }
+  })
+
+  test('is not disturbed by Play if its clock does not follow it', () => {
+    const length = blocks(700)
+    // The steps of a rate that is no whole number of samples differ by one.
+    const places = count(29, (i) => Math.ceil(Math.floor(i / 2) * 6000.7 + (i % 2) * 4500.3))
+    const clock = gates(length, places)
+    for (const start of count(20, (i) => blocks(300 + 7 * i))) {
+      const changes = [playAt(120), stopAt((start - blocks(5)) / 48000), playAt(120, start / 48000)]
+      // The reset comes with every fifth gate, or from what does follow Play.
+      for (const resets of [places.filter((_, i) => i % 5 === 0), [start + 1]]) {
+        const options = { clock, reset: gates(length, resets) }
+        expect(run({ multiply: 4 }, length, { ...options, changes }), `${start}`).toEqual(run({ multiply: 4 }, length, options))
+      }
+    }
+  })
+
   test('a turned knob counts from the next gate on, as if it had always been there', () => {
     const length = blocks(400)
     const places = count(50, (i) => 100 + i * 1000)
@@ -1730,6 +1765,42 @@ describe('the chance machine', () => {
     }
     // The burst ends with its step when the clock stops.
     expect(steps[again - 1]!.at.at(-1)!).toBeLessThan(9000)
+  })
+
+  test.each([0.25, 0.5])('has the right steps after Play is switched off and soon on again, with a swing of %d', (swing) => {
+    const settings = { burst: 1, maxTimes: 8, 'clock.swing': swing }
+    const play = (stop: number, pause: number) => {
+      const start = roundUp((stop + pause) * 48000)
+      const outputs = run(settings, start + blocks(300), { patch: 'clocked', changes: [playAt(120), stopAt(stop), playAt(120, stop + pause)] })
+      const starts = findOpened(outputs[2]!).filter((place) => place > start)
+      const opened = [...findOpened(outputs[0]!), ...findOpened(outputs[1]!)].sort((a, b) => a - b)
+      return starts.slice(0, 6).map((place, i) => opened.filter((at) => at >= place && at < starts[i + 1]!).map((at) => at - place))
+    }
+    // Within an even and an odd step. After two seconds, it is a pause by its length alone.
+    for (const stop of [0.95, 1.075]) {
+      const expected = play(stop, 2)
+      for (const pause of [0.02, 0.05, 0.1, 0.2, 0.3, 0.4, 0.5, 1]) {
+        const steps = play(stop, pause)
+        expect(steps.map((places) => places.length), `${stop}, ${pause}`).toEqual(expected.map((places) => places.length))
+        // The lengths that it knows can differ by a sample.
+        steps.forEach((places, i) => places.forEach((place, k) => expect(Math.abs(place - expected[i]![k]!), `${stop}, ${pause}, step ${i}`).toBeLessThanOrEqual(2)))
+      }
+    }
+  })
+
+  test('is not disturbed by Play if its clock does not follow it', () => {
+    const length = blocks(700)
+    // The steps of a rate that is no whole number of samples differ by one.
+    const places = count(29, (i) => Math.ceil(Math.floor(i / 2) * 6000.7 + (i % 2) * 4500.3))
+    const clock = gates(length, places)
+    for (const start of count(20, (i) => blocks(300 + 7 * i))) {
+      const changes = [playAt(120), stopAt((start - blocks(5)) / 48000), playAt(120, start / 48000)]
+      // The reset comes with every fifth gate, or from what does follow Play.
+      for (const resets of [places.filter((_, i) => i % 5 === 0), [start + 1]]) {
+        const options = { clock, reset: gates(length, resets) }
+        expect(run({ burst: 1, maxTimes: 8 }, length, { ...options, changes }), `${start}`).toEqual(run({ burst: 1, maxTimes: 8 }, length, options))
+      }
+    }
   })
 
   // It stops, goes on, gets slower and faster, and ends with gates of any distance.

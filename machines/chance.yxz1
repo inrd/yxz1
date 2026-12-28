@@ -68,6 +68,13 @@ lastPassed.write(passed);
 // The strongest swing makes one step three times as long as the other. What is longer was a pause.
 fn isPause(length, other) => length > 3.1 * other;
 
+// Whether Play has started over since the last gate, and most clocks with it, as the beats went back.
+const lastBeats = createZbuf();
+lastBeats.write(beats);
+const lastIsRestarted = createZbuf();
+const isRestarted = beats < lastBeats.read() || lastIsRestarted.read();
+lastIsRestarted.write(isRestarted && !trig);
+
 // How long the current step will take, in samples, going by those before. It is 0 while nobody knows.
 fn expectLength() {
   // With swing, every other step is longer, so the even and the odd ones are measured apart.
@@ -79,8 +86,11 @@ fn expectLength() {
   let odd = lastOdd.read();
   let isOdd = lastIsOdd.read();
   if (trig) {
-    // Nothing ends with the first gate, nor with one that starts over after a pause, as with Play.
-    if (isFirst && (lastExpected.read() == 0 || isPause(ended, lastExpected.read()))) {
+    // Nothing ends with the first gate, nor with one that starts over after a pause or with Play. A gate that comes
+    // when it should, give or take a sample, is from a clock that Play does not start over.
+    const wanted = lastExpected.read();
+    const isOnTime = abs(ended - wanted) < 2;
+    if (isFirst && (wanted == 0 || isPause(ended, wanted) || (isRestarted && !isOnTime))) {
       isOdd = 0;
     } else {
       if (isOdd) odd = ended;
