@@ -258,7 +258,7 @@ While a machine is open, its name has "Machine" in front of it, and it plays by 
 Below your own machines stand the standard ones:
 
 - `Arpeggio`, `Beat` and `Pad` are those of the [test source](#test-source) with all of their params. They play by themselves, and start with values that were picked for them.
-- `FM` is an instrument for bells, electric pianos and basses, with the sound of [`fm`](libs.md#fm) and an envelope. It plays a note when its button `play` is pressed, or when a patch does that, as in `fm({ note: 57, play: stepTrig(beats) })`.
+- `FM` is an instrument for bells, electric pianos and basses, with the sound of [`fm`](libs.md#fm) and an envelope. It plays a note each time its input `gate` opens, as in `fm({ note: 57, gate: stepTrig(beats) })`, or when you press its button `play`.
 - `Complex` is an oscillator that sounds all the time, for drones and for tones that a patch shapes. A second oscillator moves the pitch, the level and the timbre of a sine, which is then [folded](libs.md#wavefold).
 - `Ping-Pong Delay`, `Tape Delay` and `Bucket Brigade` are echoes, and `Pitch Shifter` makes a sound higher or lower. `Beat Repeat` catches short pieces of a sound and repeats them in time. These are the [machines for delays](#machines-for-delays).
 - `Room Reverb` puts a sound into a room or a hall, `Plate Reverb` gives it the smooth tail of a metal plate, `Spring Reverb` the chirps of metal springs, and `Shimmer Reverb` a tail that rises. These are the [machines for reverbs](#machines-for-reverbs).
@@ -270,11 +270,11 @@ Below your own machines stand the standard ones:
 - `Scope` shows two signals, and passes them on.
 - `Compressor`, `Limiter`, `Noise Gate`, `Bus Compressor`, `Transient Shaper` and `Multiband Compressor` are effects that change the [dynamics](#machines-for-dynamics) of a sound.
 
-Sound goes into a machine as `signal` and comes out of it under the same name, so they all fit together, as in `echo({ signal: fm({ play }).signal }).signal`. The effects are in stereo, except for the `Lowpass Gate`, so theirs is a [pair](language.md#pairs) of the left side and the right one. It also takes a sound with a single channel, which goes to both sides. Only the `Mixer` has other names for its inputs, as it takes several sounds, the `Filter` for its outputs, as it gives three, and `Math` for both, as it is not only for sound.
+Sound goes into a machine as `signal` and comes out of it under the same name, so they all fit together, as in `echo({ signal: fm({ gate }).signal }).signal`. The effects are in stereo, except for the `Lowpass Gate`, so theirs is a [pair](language.md#pairs) of the left side and the right one. It also takes a sound with a single channel, which goes to both sides. Only the `Mixer` has other names for its inputs, as it takes several sounds, the `Filter` for its outputs, as it gives three, and `Math` for both, as it is not only for sound.
 
 They can be opened like the others, but they are read-only. Their params can be changed, but that is not saved, and Reset brings back the values that they started with. To keep a change, choose Duplicate in the menu, which makes a machine of your own with the same code and the current values.
 
-`FM` plays notes that fade out, and its sound comes from the modulation alone. `Complex` has no `play` and no envelope, and is mostly shaped by its `fold`, so it is bright even without any modulation. To get notes in a patch, send it through a [`Lowpass Gate`](#machines-for-shaping), or multiply it with an [envelope](libs.md#std_env). If that opens `fold` too, each note starts bright, as in `complex({ note: 45, fold: 18 * env }).signal * env`. These are its params:
+`FM` plays notes that fade out, and its sound comes from the modulation alone. `Complex` has no `gate` and no envelope, and is mostly shaped by its `fold`, so it is bright even without any modulation. To get notes in a patch, send it through a [`Lowpass Gate`](#machines-for-shaping), or multiply it with an [envelope](libs.md#std_env). If that opens `fold` too, each note starts bright, as in `complex({ note: 45, fold: 18 * env }).signal * env`. These are its params:
 
 - `tuning` decides what the second oscillator follows. With `ratio` it runs at that many times the frequency of the note, so the timbre stays the same for all notes. With `hz` it stays at `modHz`, which can also be slow, for a vibrato or a sound that opens and closes.
 - `pitchMod` moves the frequency up and down, by up to that many times the frequency of the note, `levelMod` lowers the level down to silence, and `foldMod` moves `fold` up and down, in dB. All of them can be used together, and at 0 they do nothing.
@@ -306,7 +306,7 @@ const clock = useMachine('Clock');
 const fm = useMachine('FM');
 const { gate, reset } = clock({ noteLength: '1/8', swing: 0.2 });
 const step = advance(4, gateTrig(gate), { reset });
-out = fm({ note: [45, 57, 60, 52][step], play: gate }).signal;
+out = fm({ note: [45, 57, 60, 52][step], gate }).signal;
 ```
 
 - `Clock` opens a gate with each step. It follows [Play and the tempo](#tempo), so that what moves on with it need not do that by itself.
@@ -341,10 +341,10 @@ const high = useMachine('FM');
 const tick = useMachine('FM');
 const { gate, reset } = clock({ swing: 0.2 });
 const { gateA, gateB, gateC, gateFast } = divider({ clock: gate, reset, a: 7, b: 5, c: 3, multiply: 3 });
-out = 0.7 * low({ note: 33, play: gateA }).signal
-  + 0.7 * middle({ note: 57, play: gateB }).signal
-  + 0.7 * high({ note: 64, play: gateC }).signal
-  + 0.07 * tick({ note: 93, play: gateFast }).signal;
+out = 0.7 * low({ note: 33, gate: gateA }).signal
+  + 0.7 * middle({ note: 57, gate: gateB }).signal
+  + 0.7 * high({ note: 64, gate: gateC }).signal
+  + 0.07 * tick({ note: 93, gate: gateFast }).signal;
 ```
 
 Everything above 0 counts as open at the input, so an LFO or a sound can be the clock too. With a sound, the outputs are square waves at a fraction of its frequency. These are the params:
@@ -369,7 +369,7 @@ const low = useMachine('FM');
 const high = useMachine('FM');
 const { gate, reset } = clock();
 const { gateA, gateB } = chance({ clock: gate, reset, burst: 0.25, maxTimes: 6, bend: 0.4, loop });
-out = 0.7 * low({ note: 45, play: gateA }).signal + 0.4 * high({ note: 69, play: gateB }).signal;
+out = 0.7 * low({ note: 45, gate: gateA }).signal + 0.4 * high({ note: 69, gate: gateB }).signal;
 ```
 
 Each gate goes to exactly one side. If only one of the two is connected, the gates of the other are skipped, so `chance` is then how often there is one at all. Everything above 0 counts as open at the input. These are the params:
@@ -401,7 +401,7 @@ const fm = useMachine('FM');
 const { gate, reset } = clock();
 const loop = shiftRegister({ clock: gate, reset });
 const note = stepToNote(loop.value * 14, { root: 45, scale: SCALES.minorPentatonic });
-out = fm({ note: hold(note, gateTrig(loop.gate)), play: loop.gate }).signal;
+out = fm({ note: hold(note, gateTrig(loop.gate)), gate: loop.gate }).signal;
 ```
 
 It is made of [`shiftReg`](libs.md#shiftreg), a row of bits of which the oldest one always comes back as the newest. `value` goes from 0 to 1 and stays the same until the next step. `gate` is open in about half of the steps, for as long as the clock is, so that two of them in a row are two notes. It is the oldest bit of the loop, which hardly counts in `value`, so the notes can be low or high. `value` also moves on in the steps without a gate. If a note still rings there, keep its pitch with [`hold`](libs.md#hold), as above, or with the `Quantizer`. Its scope shows the value on top of the gate. These are its params:
@@ -423,7 +423,7 @@ const fm = useMachine('FM');
 const { gate, reset } = clock();
 const loop = shiftRegister({ clock: gate, reset });
 const { note } = quantizer({ value: loop.value, gate: loop.gate });
-out = fm({ note, play: loop.gate }).signal;
+out = fm({ note, gate: loop.gate }).signal;
 ```
 
 It takes a new note on the sample in which its input `gate` opens, and keeps it until the next time, so the pitch does not move while a note rings out. Changes of the params wait for that too. Until a gate opens for the first time, the note follows the value, so without a gate, it does so all the time. Its scope shows the note number. These are its params:
@@ -526,7 +526,7 @@ const { gate, reset } = clock({ noteLength: '1/8' });
 const wave = lfo({ shape: 'triangle', sync: 'clock', cycles: 2, steps: 7, clock: gate, reset });
 const slow = drift({ shape: 'smooth random', rateHz: 0.3 });
 const { note } = quantizer({ value: wave.value, gate });
-out = fm({ note, play: gate, depth: modulate(3, amount * slow.value, { min: 0, max: 12, mid: 3 }) }).signal;
+out = fm({ note, gate, depth: modulate(3, amount * slow.value, { min: 0, max: 12, mid: 3 }) }).signal;
 ```
 
 These are its params:
@@ -746,20 +746,20 @@ out = echo({ signal: [in[0], in[1]], noteLength: '1/8 dotted' }).signal;
   - Both sides move together, so a stereo sound keeps its image.
   - For echoes that climb or fall, use `pitchShift` in the loop of a delay, as in the [climbing echo](recipes.md#climbing-echo).
 - `Beat Repeat` catches a piece of the sound and repeats it in time, for stutters, rolls and fills:
-  - It repeats while the button `repeat` is held, and by itself every so many beats. `every` is how many, `chance` how likely it is each time, and `duration` for how many beats. With a `chance` of 0, only the button counts, and with 1 it happens every time. The random choices are the same each time that you start Play.
-  - The piece is heard as it comes the first time, so nothing is late, and then repeats. So a press or a `duration` that is not longer than the piece changes nothing. A `duration` longer than `every` ends when the next one may start.
-  - While Play is on, the pieces are on the grid of `noteLength`. A press counts for the line of the grid that is closest to it, so it can be a bit early or late. While Play is off, the piece begins with the press, and there are no repeats without the button.
+  - It repeats while its input `gate` is open or you hold the button `repeat`, and by itself every so many beats. `every` is how many, `chance` how likely it is each time, and `duration` for how many beats. With a `chance` of 0, only the gate and the button count, and with 1 it happens every time. The random choices are the same each time that you start Play.
+  - The piece is heard as it comes the first time, so nothing is late, and then repeats. So a gate or a `duration` that is not longer than the piece changes nothing. A `duration` longer than `every` ends when the next one may start.
+  - While Play is on, the pieces are on the grid of `noteLength`. A gate counts for the line of the grid that is closest to where it opens, so it can be a bit early or late. While Play is off, the piece begins with the gate, and there are no repeats without one. The button does the same.
   - `noteLength` is the length of the piece, and can change during the repeats, for rolls. All lengths begin at the same place in the sound.
   - `decay` is by how many dB each repeat is quieter than the one before. With `reverse`, the repeats play backwards.
   - `replace` decides whether the repeats take the place of the input, or play on top of it while it is off. On top of it, the sum can be louder than the input.
-  - When the button is let go, the input is back at once, also in the middle of a piece. While nothing repeats, it comes through unchanged.
+  - When the gate closes, the input is back at once, also in the middle of a piece. While nothing repeats, it comes through unchanged.
 
-A patch can press the button with any condition, such as for the last beat of each bar:
+Any condition can be the gate, such as for the last beat of each bar:
 
 ```c
 const beat = useMachine('Beat');
 const stutter = useMachine('Beat Repeat');
-out = stutter({ signal: beat().signal, repeat: fract(beats / 4) >= 0.75, chance: 0 }).signal;
+out = stutter({ signal: beat().signal, gate: fract(beats / 4) >= 0.75, chance: 0 }).signal;
 ```
 
 These params mean the same in each of the echoes. The `Beat Repeat` only has `noteLength`, and the `Pitch Shifter` only `mix` and a `feedback` of its own:
@@ -868,8 +868,8 @@ const plate = useMachine('Plate Reverb');
 const all = useMachine('Mixer');
 
 const { signal, send } = voices({
-  a: high({ note: [69, 72, 76][floor(beats * 1.5)], play: stepTrig(beats * 1.5) }).signal,
-  b: low({ note: 45, play: stepTrig(beats / 2) }).signal,
+  a: high({ note: [69, 72, 76][floor(beats * 1.5)], gate: stepTrig(beats * 1.5) }).signal,
+  b: low({ note: 45, gate: stepTrig(beats / 2) }).signal,
   panA: 0.5, sendA: 0.6,
   panB: -0.3, sendB: 0.1,
 });

@@ -1,9 +1,9 @@
-// Plays a note on each press of a button, with a sine that a second one modulates: bells, electric pianos, basses.
-// In a patch: const fm = useMachine('FM'); out = fm({ note: 57, play: stepTrig(beats) }).signal;
+// Plays a note each time its gate opens, with a sine that a second one modulates: bells, electric pianos, basses.
+// In a patch: const fm = useMachine('FM'); out = fm({ note: 57, gate: stepTrig(beats) }).signal;
 const { ad } = useLib('std_env');
 const osc = useLib('std_osc');
 
-// The note
+// Plays the note by hand.
 const play = createButton();
 // Without steps, so that a patch can bend it.
 const note = createParam(24, 96, 48);
@@ -20,11 +20,12 @@ const depthMs = createParam(10, 8000, 600, { mid: 500 });
 
 const level = createParam(0, 1, 0.4);
 
+const isOpen = play || in.gate > 0;
 const attack = msToSamples(attackMs);
-const env = ad(play, { attack, decay: msToSamples(decayMs) });
-const depthEnv = ad(play, { attack, decay: msToSamples(depthMs) });
+const env = ad(isOpen, { attack, decay: msToSamples(decayMs) });
+const depthEnv = ad(isOpen, { attack, decay: msToSamples(depthMs) });
 
 // Both waves start again with a note, so that its attack does not depend on when it comes. If the last
 // one still sounds, they go on instead, because it would click.
-const reset = play && env == 0;
+const reset = isOpen && env == 0;
 out.signal = osc.fm(noteToHz(note), { ratio, depth: depth * depthEnv, feedback, reset }) * env * level;

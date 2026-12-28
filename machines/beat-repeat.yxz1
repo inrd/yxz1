@@ -1,9 +1,9 @@
-// Catches a piece of the input and repeats it in time with the tempo, while the button is held or by itself.
+// Catches a piece of the input and repeats it in time with the tempo, while a gate is open or by itself.
 // In a patch: const stutter = useMachine('Beat Repeat'); out = stutter({ signal: [left, right] }).signal;
 const { randomAt } = useLib('std_random');
 const { stepTrig } = useLib('std_seq');
 
-// Repeats for as long as it is held.
+// Repeats by hand, for as long as it is held.
 const repeat = createButton();
 
 // Repeats by itself, while Play is on: every so many beats, with a chance from never at 0 to always at 1, and for so
@@ -32,6 +32,11 @@ const lengthInBeats =
   : noteLength == '1/8' ? 1 / 2
   : noteLength == '1/4 triplet' ? 2 / 3
   : 1;
+
+// The sound comes first in the code, so that it gets the test source.
+const sound = [in.signal[0], in.signal[1]];
+// From outside, a gate does the same as the button.
+const isOpen = repeat || in.gate > 0;
 
 const beat = beatsToSamples(1);
 const fade = floor(msToSamples(3));
@@ -66,8 +71,8 @@ let since = lastSince.read() + 1;
 // in beats. What came since then is on the tape already, unless a repeat has only just ended.
 let late = -1;
 if (!isRepeating) {
-  if (repeat) {
-    // On the grid of the length, at the line that is closest to the press, or at once if Play is off.
+  if (isOpen) {
+    // On the grid of the length, at the line that is closest to the gate, or at once if Play is off.
     late = beats == lastBeats.read() ? 0 : beats - floor(beats / lengthInBeats + 0.5) * lengthInBeats;
     isAuto = 0;
   }
@@ -85,14 +90,14 @@ if (!isRepeating) {
   }
 }
 // The end by itself is known before, so the input is already back when it comes.
-if (!repeat && !(isAuto && time + fade / beat + tiny < min(duration, every))) isRepeating = 0;
+if (!isOpen && !(isAuto && time + fade / beat + tiny < min(duration, every))) isRepeating = 0;
 
 // Records for long enough for the longest piece, whatever the length is now, and then keeps it.
 if (!isRepeating || since < longest + fade) {
   head += 1;
   recorded += 1;
-  left.write(head, in.signal[0]);
-  right.write(head, in.signal[1]);
+  left.write(head, sound[0]);
+  right.write(head, sound[1]);
 } else {
   recorded = 0;
 }
@@ -184,4 +189,4 @@ fn play(input, tape) {
   }
   return y;
 }
-out.signal = [play(in.signal[0], left), play(in.signal[1], right)];
+out.signal = [play(sound[0], left), play(sound[1], right)];

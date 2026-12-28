@@ -292,6 +292,15 @@ describe('the FM machine', () => {
     expect(getPeak(samples.subarray(12000))).toBe(0)
   })
 
+  test('a gate plays it like the button, and both together are one', () => {
+    const settings = 'note: 50, decayMs: 300'
+    const expected = playFm(`play: fract(beats) < 0.1, ${settings}`, 1)
+    expect(getPeak(expected)).toBeGreaterThan(0.2)
+    expect(playFm(`gate: fract(beats) < 0.1 ? 0.3 : -1, ${settings}`, 1)).toEqual(expected)
+    expect(playFm(`gate: fract(beats) < 0.1, play: fract(beats) < 0.05, ${settings}`, 1)).toEqual(expected)
+    expect(getPeak(playFm(`gate: 0 / 0, ${settings}`, 0.5))).toBe(0)
+  })
+
   test('plays the note', () => {
     for (const note of [45, 57, 60]) expect(findNote(playFm(`play: 1, note: ${note}`, 0.5).subarray(2400))).toBe(note)
   })
@@ -450,7 +459,8 @@ function playEffect(source: string, inputs: readonly Float32Array[], settings: S
     for (const param of params) if ('id' in param && param.name in moved) instance.setParam(param.id, moved[param.name]!)
     transport.moveTo(i)
     const results = instance.process(inputs.map((input) => input.subarray(i, i + blockSize)))
-    outputs.forEach((output, channel) => output.set(results[channel]!, i))
+    // There can be more inputs than outputs.
+    results.forEach((result, channel) => outputs[channel]!.set(result, i))
   }
   return outputs as [Float64Array, Float64Array]
 }
@@ -466,8 +476,12 @@ test.each(['Beat Repeat', 'Bucket Brigade', 'Bus Compressor', 'Chorus', 'Compres
   (name) => {
     const source = readEffect(name)
     const { params, channels, inputPorts, outputPorts } = compile(source, standardLibs).patch!
-    expect(channels).toEqual({ inputs: 2, outputs: 2 })
-    for (const ports of [inputPorts, outputPorts]) expect(ports).toEqual([{ name: 'signal', isPair: true }])
+    const signal = [{ name: 'signal', isPair: true }]
+    // Only this one has something else to go in, after the sound.
+    const gates = name === 'Beat Repeat' ? single('gate') : []
+    expect(channels).toEqual({ inputs: 2 + gates.length, outputs: 2 })
+    expect(inputPorts).toEqual([...signal, ...gates])
+    expect(outputPorts).toEqual(signal)
     const silence = new Float32Array(20 * blockSize)
     const loud = createHits(1, 40)
     loud[2000] = 1e6
@@ -520,6 +534,15 @@ describe('the beat repeat', () => {
       const place = start + round * 6000
       expect(isInput(outputs, place, place + 6000 - fade, round * 6000), `round ${round}`).toBe(true)
     }
+  })
+
+  test('repeats while its gate is open, as with the button', () => {
+    const gate = new Float32Array(inputs[0]!.length).fill(-1).fill(0.2, 97 * blockSize, 300 * blockSize)
+    const settings = { chance: 0, noteLength: '1/16' }
+    const [left, right] = playEffect(source, inputs, settings, (block) => ({ repeat: block >= 97 && block < 300 ? 1 : 0 }), true)
+    const outputs = playEffect(source, [...inputs, gate], settings, undefined, true)
+    expect([left, right]).toEqual([outputs[0], outputs[1]])
+    expect(isInput([left, right], 0, 76800)).toBe(false)
   })
 
   test.each([0, 1])('does not click when the length changes, with reverse at %d', (reverse) => {
@@ -2150,12 +2173,12 @@ describe('the quantizer', () => {
     withMachines: build(`${melody}
       const quantizer = useMachine('Quantizer');
       const { note } = quantizer({ value: loop.value, gate: loop.gate });
-      out = fm({ note, play: loop.gate }).signal;`),
+      out = fm({ note, gate: loop.gate }).signal;`),
     withLibs: build(`
       const { SCALES, stepToNote } = useLib('std_scales');
       const { gateTrig, hold } = useLib('std_seq');${melody}
       const note = stepToNote(loop.value * 14, { root: 45, scale: SCALES.minorPentatonic });
-      out = fm({ note: hold(note, gateTrig(loop.gate)), play: loop.gate }).signal;`),
+      out = fm({ note: hold(note, gateTrig(loop.gate)), gate: loop.gate }).signal;`),
   }
 
   type Settings = Record<string, string | number>

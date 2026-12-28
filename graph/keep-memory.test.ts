@@ -62,8 +62,6 @@ function createSetup(name: string) {
     ...outputs.map((port, i) => `machine.${port.name} > hear.x${i}`),
     'hear.signal > out',
   ]
-  // It has no other way to start a note.
-  if (name === 'FM') cables.push('wave.gate > machine.play')
   const ownMachines = { Wave: wave, Hear: hear }
   const create = (more: readonly string[] = []) => {
     const { patch, problems } = generate(createGraph({ machine: name, wave: 'Wave', hear: 'Hear' }, [...cables, ...more]), ownMachines)
@@ -95,7 +93,6 @@ describe.each([...standardMachines.keys()])('%s', (name) => {
     const module = create()
     const expected = run([module])
     for (const param of params) {
-      if (name === 'FM' && param.name === 'play') continue
       const actual = run([module, create([`wave.wave > machine.${param.name}`])])
       // NaN fails this too.
       expect(getPeak(actual), param.name).toBeLessThan(Math.max(4, getPeak(expected) * 1.5))
