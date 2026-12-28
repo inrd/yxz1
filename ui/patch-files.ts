@@ -1,4 +1,5 @@
 import { isCurveValue, isMatrixValue, isScopeValue, type CurveValue, type MatrixValue, type ParamValue, type ParamValuesByName, type ScopeValue } from './param-values'
+import { parseGraphData, type SavedGraph } from './graph-library'
 import { parsePatchData, type PatchContent, type SavedPatch } from './patch-library'
 import { version } from './version'
 
@@ -16,6 +17,8 @@ export interface ImportedLib {
   code: string
 }
 
+export type ImportedGraph = Omit<SavedGraph, 'id'>
+
 /** The user's own machines and libs that go along with patches. */
 export interface FileSources {
   machines: readonly ImportedPatch[]
@@ -26,10 +29,12 @@ export const noSources: FileSources = { machines: [], libs: [] }
 
 export interface Import extends FileSources {
   patches: ImportedPatch[]
+  graphs: ImportedGraph[]
   /** How many more of each the file has that make no sense. */
   skippedPatches: number
   skippedMachines: number
   skippedLibs: number
+  skippedGraphs: number
 }
 
 /** The entries of a file with everything, before they are checked. */
@@ -37,6 +42,15 @@ interface Backup {
   patches: unknown[]
   machines: unknown[]
   libs: unknown[]
+  graphs: unknown[]
+}
+
+/** All that is saved in the browser. */
+export interface SavedContents {
+  patches: readonly SavedPatch[]
+  machines: readonly SavedPatch[]
+  libs: readonly SavedPatch[]
+  graphs: readonly SavedGraph[]
 }
 
 const header = '// Param values:'
@@ -47,7 +61,7 @@ const valuePattern = /^\s*\/\/\s*([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)\s*[=:]\s*(?:'
 /** The line above each machine and lib that follows a patch. Exact, so that no other comment is taken for one. */
 const sectionPattern = /^\/\/ ={5} (Machine|Lib): (.*) ={5}$/
 
-/** Marks the file with everything. It is older than the libs and the machines, which such a file need not have. */
+/** Marks the file with everything. It is older than the libs, the machines and the graphs, which such a file need not have. */
 const backupFormat = 'yxz1 patches'
 
 /**
@@ -172,8 +186,8 @@ function parseAmounts(text: string): MatrixValue | null {
   return amounts.every((amount) => amount !== null) ? Object.fromEntries(amounts) : null
 }
 
-/** All patches, machines and libs in one file, which keeps them exactly. */
-function formatBackup(patches: readonly SavedPatch[], machines: readonly SavedPatch[], libs: readonly SavedPatch[]): string {
+/** All patches, machines, libs and graphs in one file, which keeps them exactly. */
+function formatBackup({ patches, machines, libs, graphs }: SavedContents): string {
   const listContents = (patches: readonly SavedPatch[]) => patches.map(({ name, code, params }) => ({ name, code, params: Object.fromEntries(params) }))
   const data = {
     format: backupFormat,
@@ -182,6 +196,7 @@ function formatBackup(patches: readonly SavedPatch[], machines: readonly SavedPa
     patches: listContents(patches),
     machines: listContents(machines),
     libs: libs.map(({ name, code }) => ({ name, code })),
+    graphs: graphs.map(({ name, graph }) => ({ name, graph })),
   }
   return `${JSON.stringify(data, null, 2)}\n`
 }
@@ -197,10 +212,10 @@ export function exportPatch(patch: SavedPatch, sources = noSources): PatchFile {
   return { name: `${replaceChars(patch.name, replacements)}.txt`, text: formatPatchFile(patch, sources) }
 }
 
-/** A file for all patches and the user's own machines and libs, named after the day. */
-export function exportAll(patches: readonly SavedPatch[], machines: readonly SavedPatch[], libs: readonly SavedPatch[], date: Date): PatchFile {
+/** A file for all patches and graphs and the user's own machines and libs, named after the day. */
+export function exportAll(contents: SavedContents, date: Date): PatchFile {
   const day = [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((part) => String(part).padStart(2, '0'))
-  return { name: `yxz1 backup ${day.join('-')}.json`, text: formatBackup(patches, machines, libs) }
+  return { name: `yxz1 backup ${day.join('-')}.json`, text: formatBackup(contents) }
 }
 
 /** Reads either kind of file. Throws with a message for the user if it is neither. */
@@ -210,13 +225,16 @@ export function importFile({ name, text }: PatchFile): Import {
     const [patches, machines, libs] = [backup.patches, backup.machines, backup.libs].map((entries) =>
       entries.map(parsePatchData).filter((entry) => entry !== null),
     ) as [ImportedPatch[], ImportedPatch[], ImportedPatch[]]
+    const graphs = backup.graphs.map(parseGraphData).filter((graph) => graph !== null)
     return {
       patches,
+      graphs,
       machines,
       libs: libs.map(({ name, code }) => ({ name, code })),
       skippedPatches: backup.patches.length - patches.length,
       skippedMachines: backup.machines.length - machines.length,
       skippedLibs: backup.libs.length - libs.length,
+      skippedGraphs: backup.graphs.length - graphs.length,
     }
   }
   if (/\.json$/i.test(name)) throw new Error(`"${name}" is not a file with patches, or it is damaged`)
@@ -224,16 +242,17 @@ export function importFile({ name, text }: PatchFile): Import {
   if (/[\0\ufffd]/.test(text)) throw new Error(`"${name}" is not a text file`)
   const patchName = replaceChars(name.normalize('NFC').replace(/\.txt$/i, ''), originals)
   const { content, sources } = parsePatchFile(text)
-  return { patches: [{ name: patchName, ...content }], ...sources, skippedPatches: 0, skippedMachines: 0, skippedLibs: 0 }
+  return { patches: [{ name: patchName, ...content }], ...sources, graphs: [], skippedPatches: 0, skippedMachines: 0, skippedLibs: 0, skippedGraphs: 0 }
 }
 
 /** Null if it is another kind of file. */
 function parseBackup(text: string): Backup | null {
   try {
     const data: unknown = JSON.parse(text)
-    const { format, patches, machines, libs } = data as Record<string, unknown>
+    const { format, patches, ...others } = data as Record<string, unknown>
     if (format !== backupFormat || !Array.isArray(patches)) return null
-    return { patches, machines: Array.isArray(machines) ? machines : [], libs: Array.isArray(libs) ? libs : [] }
+    const [machines, libs, graphs] = [others.machines, others.libs, others.graphs].map((entries): unknown[] => (Array.isArray(entries) ? entries : []))
+    return { patches, machines: machines!, libs: libs!, graphs: graphs! }
   } catch {
     return null
   }

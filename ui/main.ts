@@ -24,6 +24,7 @@ import { createFileView } from './file-view'
 import { getFrequency, getFrequencyPosition } from './frequency-scale'
 import { setUpKnob } from './knob'
 import { createLevelStrip } from './level-strip'
+import { GraphLibrary } from './graph-library'
 import { MachinePlayer } from './machine-player'
 import { describeLib, describePatch, type CheckedCode } from './messages'
 import { createOscilloscope } from './oscilloscope'
@@ -184,6 +185,8 @@ async function main(): Promise<void> {
   const patches = new PatchLibrary(getStorage())
   const machines = new PatchLibrary(getStorage(), machineKind, listStandardMachines())
   const libs = new PatchLibrary(getStorage(), libKind, listStandardLibs())
+  const graphs = new GraphLibrary(getStorage())
+  /** Those with code. */
   const libraries = [patches, machines, libs]
   /** Has what is in the editor. While that is a lib, the patch or the machine from before goes on in the player. */
   let currentLibrary = patches
@@ -208,6 +211,7 @@ async function main(): Promise<void> {
     patches,
     machines,
     libs,
+    graphs,
     getCurrentId: () => currentId,
     getSource,
     getTempo: () => tempoSlider.valueAsNumber,
@@ -216,8 +220,8 @@ async function main(): Promise<void> {
     onMove: followMove,
     onChange(library) {
       keepStorage()
-      if (library !== patches) followSources()
-      if (library !== libs) followPatch()
+      if (library === machines || library === libs) followSources()
+      if (library === patches || library === machines) followPatch()
       showPatches()
     },
     onLastDeleted: openLastPlayed,
@@ -271,7 +275,7 @@ async function main(): Promise<void> {
   }
 
   function showStorageStatus(): void {
-    const problems = libraries.flatMap((library) => {
+    const problems = [...libraries, graphs].flatMap((library) => {
       // Deleting from one can make room for the others.
       library.save()
       return library.problem?.split('\n') ?? []
@@ -366,6 +370,7 @@ async function main(): Promise<void> {
   /** Takes over what another tab saved. If both have the same open, both show the last change. */
   function followStorage(key: string | null): void {
     const before = currentLibrary.get(currentId)!
+    graphs.refresh(key)
     patches.refresh(key)
     const haveSourcesChanged = [machines, libs].map((library) => library.refresh(key)).includes(true)
     const current = currentLibrary.get(currentId)
@@ -750,7 +755,7 @@ async function main(): Promise<void> {
     if (persisted) followStorage(null)
   })
   window.addEventListener('beforeunload', (event) => {
-    if (libraries.some(({ hasUnsaved }) => hasUnsaved)) event.preventDefault()
+    if ([...libraries, graphs].some(({ hasUnsaved }) => hasUnsaved)) event.preventDefault()
   })
   // For a link that is followed while the page is open. The docs take care of theirs.
   window.addEventListener('hashchange', () => openLink().catch(showError))

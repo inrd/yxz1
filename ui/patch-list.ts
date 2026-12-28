@@ -4,7 +4,7 @@ import { matchesName } from './patch-names'
 import type { Saved, SavedLibrary } from './saved-library'
 
 export interface PatchListOptions<Content extends object> {
-  /** Has the patches, the machines or the libs. All that follows is the same for each. */
+  /** Has the patches, the machines, the libs or the graphs. All that follows is the same for each. */
   library: SavedLibrary<Content>
   /** What a new one starts with. */
   initialContent: Content

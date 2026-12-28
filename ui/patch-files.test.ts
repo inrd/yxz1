@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'bun:test'
 import { compile } from '../compiler/compile'
 import { initialCode } from './initial-code'
+import { emptyGraph } from '../graph/graph'
+import { createGraph } from '../graph/test-utils'
 import { exportAll, exportPatch, formatPatchFile, formatPatchText, importFile, parsePatchFile, parsePatchText } from './patch-files'
 import type { ParamValue } from './param-values'
 import type { SavedPatch } from './patch-library'
@@ -130,7 +132,7 @@ describe('the file of a patch with machines and libs', () => {
     for (const params of [[], knobs]) {
       const patch = create('a', code, params)
       const file = exportPatch(patch, sources)
-      const imported = { patches: [{ name: 'a', code, params: patch.params }], ...sources, skippedPatches: 0, skippedMachines: 0, skippedLibs: 0 }
+      const imported = { patches: [{ name: 'a', code, params: patch.params }], ...sources, skippedPatches: 0, skippedMachines: 0, skippedLibs: 0, graphs: [], skippedGraphs: 0 }
       expect(importFile(file)).toEqual(imported)
       expect(importFile({ ...file, text: file.text.replaceAll('\n', '\r\n') })).toEqual(imported)
     }
@@ -145,22 +147,25 @@ describe('the file of a patch with machines and libs', () => {
   })
 })
 
-describe('the file of all patches, machines and libs', () => {
+describe('the file of all patches, machines, libs and graphs', () => {
   const patches = [create('A', `a\n\n// Param values:\n// x = 1\n`, knobs), create('drums/kick', '"\\ü\u2028', [['__proto__', 1]]), create('C', '')]
   const machines = [create('Drum', 'out[0] = 1;', knobs), create('Pad', '')]
   const libs = [create('Filters', 'export const A = 1;\n'), create('empty', '')]
+  const graphs = [{ id: 'g', name: 'Song', graph: createGraph({ clock: 'Clock', tone: 'Complex' }, ['clock.gate > tone.fold', 'tone > out']) }]
 
-  test('gives back every patch, machine and lib', () => {
-    const file = exportAll(patches, machines, libs, new Date(2026, 0, 5))
+  test('gives back every patch, machine, lib and graph', () => {
+    const file = exportAll({ patches, machines, libs, graphs }, new Date(2026, 0, 5))
     expect(file.name).toBe('yxz1 backup 2026-01-05.json')
     expect(JSON.parse(file.text).version).toBe(version)
     expect(importFile(file)).toEqual({
       patches: patches.map(({ name, code, params }) => ({ name, code, params })),
       machines: machines.map(({ name, code, params }) => ({ name, code, params })),
       libs: libs.map(({ name, code }) => ({ name, code })),
+      graphs: graphs.map(({ name, graph }) => ({ name, graph })),
       skippedPatches: 0,
       skippedMachines: 0,
       skippedLibs: 0,
+      skippedGraphs: 0,
     })
   })
 
@@ -170,6 +175,7 @@ describe('the file of all patches, machines and libs', () => {
       patches: [null, { name: 'A', code: 'a' }, { name: 'B' }],
       machines: [{ name: 'M', code: 'm', params: { x: 1, y: null } }, 'M', { name: 1, code: 'm' }],
       libs: [{ name: 'L', code: 'l' }, { code: 'l' }],
+      graphs: [{ name: 'G', graph: { instances: [] } }, { name: 'G' }, { graph: { instances: [] } }],
     })
     expect(importFile({ name: 'backup.txt', text })).toEqual({
       patches: [{ name: 'A', code: 'a', params: new Map() }],
@@ -178,18 +184,22 @@ describe('the file of all patches, machines and libs', () => {
       skippedPatches: 2,
       skippedMachines: 2,
       skippedLibs: 1,
+      graphs: [{ name: 'G', graph: emptyGraph }],
+      skippedGraphs: 2,
     })
   })
 
-  test('need not have machines or libs, as before there were any', () => {
+  test('need not have machines, libs or graphs, as before there were any', () => {
     const text = JSON.stringify({ format: 'yxz1 patches', patches: [{ name: 'A', code: 'a', params: { x: 1 } }] })
     expect(importFile({ name: 'yxz1 patches 2026-01-05.json', text })).toEqual({
       patches: [{ name: 'A', code: 'a', params: new Map([['x', 1]]) }],
       machines: [],
       libs: [],
+      graphs: [],
       skippedPatches: 0,
       skippedMachines: 0,
       skippedLibs: 0,
+      skippedGraphs: 0,
     })
   })
 })

@@ -1,3 +1,4 @@
+import type { GraphLibrary } from './graph-library'
 import { initialLibCode, initialMachineCode, newPatchCode } from './initial-code'
 import { bundlePatch } from './patch-bundle'
 import { exportAll, exportPatch, importFile, type PatchFile } from './patch-files'
@@ -13,6 +14,7 @@ export interface PatchPanelOptions {
   patches: PatchLibrary
   machines: PatchLibrary
   libs: PatchLibrary
+  graphs: GraphLibrary
   /** The id of what is in the editor. */
   getCurrentId: () => string
   /** The test source, for a link to a patch. */
@@ -26,7 +28,7 @@ export interface PatchPanelOptions {
   /** Called after something was moved to another library, with its id, which stays the same. */
   onMove: (library: PatchLibrary, id: string) => void
   /** Called after every other change to a library. */
-  onChange: (library: PatchLibrary) => void
+  onChange: (library: PatchLibrary | GraphLibrary) => void
   /** Called after the machine or the lib in the editor was deleted, if no other is left. */
   onLastDeleted: () => void
 }
@@ -49,7 +51,7 @@ export interface PatchPanel {
 /** Makes the panel with the lists of patches, machines and libs work. */
 export function setUpPatchPanel(
   module: HTMLElement,
-  { patches, machines, libs, getCurrentId, getSource, getTempo, getStandardValues, onOpen, onMove, onChange, onLastDeleted }: PatchPanelOptions,
+  { patches, machines, libs, graphs, getCurrentId, getSource, getTempo, getStandardValues, onOpen, onMove, onChange, onLastDeleted }: PatchPanelOptions,
 ): PatchPanel {
   const toggle = module.querySelector<HTMLButtonElement>('#patches-toggle')!
   const panel = module.querySelector<HTMLElement>('#patches')!
@@ -167,15 +169,16 @@ export function setUpPatchPanel(
   }
 
   async function importFiles(files: readonly File[]): Promise<void> {
-    const added: Added = { patches: [], machines: [], libs: [] }
+    const added: Added = { patches: [], machines: [], libs: [], graphs: [] }
     const problems: string[] = []
     for (const file of files) {
       try {
         const content = importFile({ name: file.name, text: await file.text() })
-        const addedByFile = addImport(content, { patches, machines, libs })
+        const addedByFile = addImport(content, { patches, machines, libs, graphs })
         added.patches.push(...addedByFile.patches)
         added.machines.push(...addedByFile.machines)
         added.libs.push(...addedByFile.libs)
+        added.graphs.push(...addedByFile.graphs)
         const skipped = describeSkipped(content, file.name)
         if (skipped) problems.push(skipped)
       } catch (error) {
@@ -184,6 +187,7 @@ export function setUpPatchPanel(
     }
     if (added.libs.length > 0) onChange(libs)
     if (added.machines.length > 0) onChange(machines)
+    if (added.graphs.length > 0) onChange(graphs)
     // Only a single one is surely meant to be played.
     const [first] = added.patches
     if (first && added.patches.length === 1) onOpen(patches, first.id)
@@ -201,7 +205,7 @@ export function setUpPatchPanel(
     if (files.length > 0) importFiles(files).catch((error) => patchPage.list.showMessage(String(error)))
   })
   exportAllButton.addEventListener('click', () => {
-    downloadFile(exportAll(patches.list(), machines.list(), libs.list(), new Date()), 'application/json')
+    downloadFile(exportAll({ patches: patches.list(), machines: machines.list(), libs: libs.list(), graphs: graphs.list() }, new Date()), 'application/json')
   })
 
   panel.addEventListener('keydown', ({ key }) => {

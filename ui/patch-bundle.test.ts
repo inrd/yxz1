@@ -5,6 +5,7 @@ import { carryOver, type ParamValue } from './param-values'
 import { bundlePatch } from './patch-bundle'
 import { exportAll, exportPatch, importFile } from './patch-files'
 import { addImport, type Libraries } from './patch-import'
+import { GraphLibrary } from './graph-library'
 import { libKind, machineKind, PatchLibrary, type SavedPatch } from './patch-library'
 import { formatPatchLink, parsePatchLink } from './patch-link'
 import { listStandardLibs, listStandardMachines } from './standard-patches'
@@ -15,6 +16,7 @@ const createLibraries = (): Libraries => ({
   patches: new PatchLibrary(null),
   machines: new PatchLibrary(null, machineKind, listStandardMachines()),
   libs: new PatchLibrary(null, libKind, listStandardLibs()),
+  graphs: new GraphLibrary(null),
 })
 
 const add = (library: PatchLibrary, name: string, code: string, params: Values = {}) => library.create(name, { code, params: new Map(Object.entries(params)) })
@@ -81,14 +83,14 @@ describe('a piece with machines', () => {
     const { content, sources } = bundlePatch(original.song, original.machines, original.libs)
     const link = parsePatchLink(new URL(formatPatchLink('https://example.com/', 'Song', content, { name: 'off' }, 120, sources)).hash)!
     const target = createLibraries()
-    const { patches } = addImport({ patches: [{ name: link.name, ...link.content }], ...link.sources, skippedPatches: 0, skippedMachines: 0, skippedLibs: 0 }, target)
+    const { patches } = addImport({ patches: [{ name: link.name, ...link.content }], ...link.sources, skippedPatches: 0, skippedMachines: 0, skippedLibs: 0, graphs: [], skippedGraphs: 0 }, target)
     expect(getSound(target, patches[0]!)).toEqual(sound)
   })
 
   test('sounds the same from a file with everything', () => {
-    const { patches, machines, libs } = original
+    const { patches, machines, libs, graphs } = original
     const target = createLibraries()
-    addImport(importFile(exportAll(patches.list(), machines.list(), libs.list(), new Date())), target)
+    addImport(importFile(exportAll({ patches: patches.list(), machines: machines.list(), libs: libs.list(), graphs: graphs.list() }, new Date())), target)
     expect(getNames(target.machines)).toEqual(['Drum', 'Kit', 'Unused'])
     expect(getNames(target.libs)).toEqual(['Other', 'Shapes'])
     expect(getSound(target, target.patches.list()[0]!)).toEqual(sound)
@@ -132,7 +134,7 @@ describe('a piece with machines', () => {
     const target = createLibraries()
     const machine = { name: 'Beat', code: 'const a = createParam(0, 1, 0.5); out[0] = a;', params: new Map([['a', 0.1]]) }
     const patches = [{ name: 'P', code: "const beat = useMachine('Beat'); out[0] = beat();", params: new Map() }]
-    const added = addImport({ patches, machines: [machine], libs: [], skippedPatches: 0, skippedMachines: 0, skippedLibs: 0 }, target)
+    const added = addImport({ patches, machines: [machine], libs: [], skippedPatches: 0, skippedMachines: 0, skippedLibs: 0, graphs: [], skippedGraphs: 0 }, target)
     expect(added.patches[0]!.code).toContain("useMachine('Beat 2')")
     expect(getValues(target.machines, 'Beat 2')).toEqual({ a: 0.1 })
   })

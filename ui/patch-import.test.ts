@@ -1,8 +1,11 @@
 import { describe, expect, test } from 'bun:test'
 import { compile } from '../compiler/compile'
+import { emptyGraph } from '../graph/graph'
+import { createGraph } from '../graph/test-utils'
 import { standardLibs } from '../libs'
 import { exportAll, importFile, type Import } from './patch-files'
 import { addImport, describeImport, describeSkipped } from './patch-import'
+import { GraphLibrary } from './graph-library'
 import { libKind, machineKind, PatchLibrary, patchKind, type KeyValueStorage } from './patch-library'
 import { listStandardMachines } from './standard-patches'
 
@@ -28,6 +31,7 @@ const createLibraries = (libs: Contents = {}) => ({
   patches: new PatchLibrary(null, patchKind),
   machines: new PatchLibrary(null, machineKind, listStandardMachines()),
   libs: new PatchLibrary(createStorage(libs), libKind, standard),
+  graphs: new GraphLibrary(null),
 })
 
 const createFile = (libs: Array<[name: string, code: string]>, patches: Contents = {}): Import => ({
@@ -37,6 +41,8 @@ const createFile = (libs: Array<[name: string, code: string]>, patches: Contents
   skippedPatches: 0,
   skippedMachines: 0,
   skippedLibs: 0,
+  graphs: [],
+  skippedGraphs: 0,
 })
 
 const getContents = (library: PatchLibrary) => Object.fromEntries(library.list().map(({ name, code }) => [name, code]))
@@ -225,7 +231,7 @@ test('everything comes back in an empty library', () => {
   for (const code of codes) patches.create('Test', { code, params: new Map([['hz', 700]]) })
 
   const target = createLibraries()
-  addImport(importFile(exportAll(patches.list(), [], libs.list(), new Date())), target)
+  addImport(importFile(exportAll({ patches: patches.list(), machines: [], libs: libs.list(), graphs: [] }, new Date())), target)
   expect(target.libs.list().map(({ name }) => name)).toEqual(['Mine', 'mine too', 'Nested', 'std_osc 2'])
   expect(target.patches.list().map(({ name, params }) => ({ name, params }))).toEqual(patches.list().map(({ name, params }) => ({ name, params })))
   target.patches.list().forEach(({ code }, i) => {
@@ -235,15 +241,28 @@ test('everything comes back in an empty library', () => {
   })
 })
 
+test('a graph of a file uses its machines by their new names', () => {
+  const libraries = createLibraries()
+  libraries.machines.create('Own', { code: 'out.signal = 0;', params: new Map() })
+  libraries.graphs.create('Song', { graph: emptyGraph })
+  const machine = { name: 'Own', code: 'out.signal = 1;', params: new Map() }
+  const graph = createGraph({ own: 'Own', clock: 'Clock' }, ['own > out'])
+  const { graphs, machines } = addImport({ ...createFile([]), machines: [machine], graphs: [{ name: 'Song', graph }] }, libraries)
+  expect(machines).toEqual([{ name: 'Own 2', originalName: 'Own' }])
+  expect(graphs.map(({ name }) => name)).toEqual(['Song 2'])
+  expect(graphs[0]!.graph).toEqual({ ...graph, instances: graph.instances.map((instance) => (instance.name === 'own' ? { ...instance, machine: 'Own 2' } : instance)) })
+})
+
 describe('the message', () => {
   type Names = Array<[originalName: string, name: string]>
-  const create = (patchCount: number, libs: Names, machines: Names = []) => {
-    const { patches } = createLibraries()
+  const create = (patchCount: number, libs: Names, machines: Names = [], graphCount = 0) => {
+    const { patches, graphs } = createLibraries()
     const code = { code: '', params: new Map() }
     return {
       patches: Array.from({ length: patchCount }, () => patches.create('Bass', code)),
       machines: machines.map(([originalName, name]) => ({ originalName, name })),
       libs: libs.map(([originalName, name]) => ({ originalName, name })),
+      graphs: Array.from({ length: graphCount }, () => graphs.create('Song', { graph: emptyGraph })),
     }
   }
 
@@ -254,6 +273,7 @@ describe('the message', () => {
     [create(0, [['A', 'A'], ['B', 'B']]), 'Imported 2 libs'],
     [create(0, []), 'Nothing new to import'],
     [create(1, [], [['M', 'M']]), 'Imported "Bass" and 1 machine'],
+    [create(0, [], [['M', 'M']], 2), 'Imported 1 machine and 2 graphs'],
     [
       create(1, [['A', 'A 2']], [['M', 'M 2'], ['N', 'N']]),
       'Imported "Bass", 2 machines and 1 lib. Machines with a new name: "M" as "M 2". Libs with a new name: "A" as "A 2"',
@@ -272,6 +292,7 @@ describe('the message', () => {
     expect(describeSkipped(file, 'a.json')).toBe('1 patch and 2 libs in "a.json" could not be read')
     expect(describeSkipped({ ...file, skippedMachines: 3 }, 'a.json')).toBe('1 patch, 3 machines and 2 libs in "a.json" could not be read')
     expect(describeSkipped({ ...file, skippedLibs: 0 }, 'a.json')).toBe('1 patch in "a.json" could not be read')
+    expect(describeSkipped({ ...createFile([]), skippedGraphs: 1 }, 'a.json')).toBe('1 graph in "a.json" could not be read')
     expect(describeSkipped(createFile([]), 'a.json')).toBeNull()
     expect(describeImport(create(0, []), ['This is wrong'])).toBe('This is wrong')
     expect(describeImport(create(1, []), ['This is wrong', 'That too'])).toBe('Imported "Bass". This is wrong. That too')

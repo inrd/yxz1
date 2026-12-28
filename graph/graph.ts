@@ -18,7 +18,10 @@ export interface Graph {
   readonly output: Place
 }
 
-/** A place on the canvas, in whatever unit that has. */
+/**
+ * A place on the canvas: how far the top left corner is from that of the canvas, to the right and down. Saved graphs have it in whole
+ * steps of 8 pixels, and never below 0.
+ */
 export interface Place {
   readonly x: number
   readonly y: number

@@ -11,7 +11,7 @@ export type Saved<Content> = Content & {
 /** The part of `localStorage` that is needed. */
 export type KeyValueStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem' | 'key' | 'length'>
 
-/** What sets patches, machines and libs apart, which are saved alike. */
+/** What sets patches, machines, libs and graphs apart, which are saved alike. */
 export interface SavedKind {
   noun: string
   plural: string
@@ -34,7 +34,7 @@ export interface ContentType<Content> {
 }
 
 /**
- * All patches by name, or all machines or libs, which are called patches here too. Each has its own key in the
+ * All patches by name, or all machines, libs or graphs, which are called patches here too. Each has its own key in the
  * storage, and only changes to that patch write it, so that tabs do not overwrite each other's
  * patches. `localStorage` is written at once, so nothing is lost if the page closes right after a
  * change.
