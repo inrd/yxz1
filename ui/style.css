@@ -187,7 +187,7 @@ kbd {
 }
 
 /* The light is off or on, and that of the audio is red if it is on but muted. */
-#dsp,
+.dsp,
 #play,
 #sync,
 .switch {
@@ -202,7 +202,7 @@ kbd {
   height: 32px;
 }
 
-#dsp::before,
+.dsp::before,
 #play::before,
 #sync::before,
 .switch::before {
@@ -214,7 +214,7 @@ kbd {
   background: color-mix(in srgb, currentcolor 35%, transparent);
 }
 
-#dsp[aria-pressed='true'],
+.dsp[aria-pressed='true'],
 #play[aria-pressed='true'],
 #sync[aria-pressed='true'],
 .switch[aria-pressed='true'] {
@@ -223,11 +223,11 @@ kbd {
   color: var(--light);
 }
 
-#dsp[aria-pressed='true'].muted {
+.dsp[aria-pressed='true'].muted {
   --light: var(--error);
 }
 
-#dsp[aria-pressed='true']::before,
+.dsp[aria-pressed='true']::before,
 #play[aria-pressed='true']::before,
 #sync[aria-pressed='true']::before,
 .switch[aria-pressed='true']::before {
@@ -643,6 +643,21 @@ input[type='checkbox'] {
     color: var(--text-dim-on-plate);
     font: inherit;
   }
+}
+
+/* Next to the port of the output. */
+.patcher-module > .dsp {
+  position: absolute;
+  top: 24px;
+  right: 8px;
+  height: 20px;
+  padding: 0 8px;
+  color: var(--text);
+  font: 11px/18px var(--ui-font);
+}
+
+.patcher-module > .dsp[aria-pressed='true'] {
+  color: var(--light);
 }
 
 /* By what it gives first. */

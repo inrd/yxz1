@@ -67,6 +67,10 @@ const dropoutInterval = 500
 
 const versionLabel = document.querySelector<HTMLElement>('#version')!
 const dspButton = document.querySelector<HTMLButtonElement>('#dsp')!
+/** The same on the module of the output, where one looks for it while patching. */
+const outputDspButton = dspButton.cloneNode(true) as HTMLButtonElement
+outputDspButton.removeAttribute('id')
+const dspButtons = [dspButton, outputDspButton]
 const playButton = document.querySelector<HTMLButtonElement>('#play')!
 const restartButton = document.querySelector<HTMLButtonElement>('#restart')!
 const tempoSlider = document.querySelector<HTMLInputElement>('#tempo')!
@@ -161,7 +165,7 @@ function showOutputStatus(status: OutputStatus): void {
   lastOutputStatus = status
   const isMuted = status.state === 'muted'
   unmuteButton.hidden = !isMuted
-  dspButton.classList.toggle('muted', isMuted)
+  for (const button of dspButtons) button.classList.toggle('muted', isMuted)
   outputStatus.classList.toggle('error', status.state !== 'clear')
   switch (status.state) {
     case 'clear':
@@ -232,6 +236,7 @@ async function main(): Promise<void> {
     listMachines: () => machines.listUsable().map(({ name }) => name),
     getStartValues,
     getScopes: () => engine?.scopes ?? null,
+    outputButton: outputDspButton,
     onError: showError,
   })
   /** The id of the patch or the machine that played before the patcher was opened. */
@@ -864,16 +869,26 @@ async function main(): Promise<void> {
     }
     playing = !playing
     showLinkStatus('')
-    dspButton.ariaPressed = String(playing)
+    for (const button of dspButtons) button.ariaPressed = String(playing)
   }
 
-  dspButton.addEventListener('click', () => {
-    // Disabled meanwhile so that a second click cannot create a second engine.
-    dspButton.disabled = true
-    toggle()
-      .catch(showError)
-      .finally(() => (dspButton.disabled = false))
-  })
+  function enableDsp(isEnabled: boolean): void {
+    for (const button of dspButtons) button.disabled = !isEnabled
+  }
+
+  for (const button of dspButtons) {
+    button.addEventListener('click', () => {
+      // Disabled meanwhile so that a second click cannot create a second engine.
+      enableDsp(false)
+      toggle()
+        .catch(showError)
+        .finally(() => {
+          enableDsp(true)
+          // The browser takes the focus from a disabled button.
+          if (document.activeElement === document.body) button.focus()
+        })
+    })
+  }
 
   playButton.addEventListener('click', togglePlay)
   restartButton.addEventListener('click', restart)
@@ -955,7 +970,7 @@ async function main(): Promise<void> {
   // Everything else works without audio.
   const audioProblem = findAudioProblem()
   if (audioProblem) errorMessage.textContent = audioProblem
-  else dspButton.disabled = false
+  else enableDsp(true)
   compileButton.disabled = false
 }
 

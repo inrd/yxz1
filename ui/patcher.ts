@@ -34,6 +34,8 @@ export interface PatcherOptions {
   /** What the params of a new machine are set to, where that is not the default. */
   getStartValues: (machine: string) => ParamValuesByName
   getScopes: () => ScopeReader | null
+  /** Stands on the module of the output. */
+  outputButton: HTMLElement
   onError: (error: unknown) => void
 }
 
@@ -172,6 +174,9 @@ export function createPatcher(container: HTMLElement, options: PatcherOptions): 
     }
     showNode(inputNode, 'Input', graph.input, inputLayout)
     showNode(outputNode, 'Output', graph.output, outputLayout)
+    const output = shown.get(outputNode)!.view.element
+    // Moving it again would take its focus away.
+    if (options.outputButton.parentElement !== output) output.append(options.outputButton)
     for (const instance of graph.instances) {
       showInstance(instance, problems.find((problem) => problem.instance === instance.name)?.message ?? null)
     }

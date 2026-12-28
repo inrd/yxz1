@@ -6,7 +6,7 @@ How the page around the code works. What the code itself means is explained on t
 
 <!-- search: DSP, sound, silent, silence, no sound, start, stop, play, power -->
 
-The DSP button at the top turns the audio on and off. It is off whenever the page is opened, because a browser only lets a page play sound after a click. Until then, a patch is compiled, but nothing computes or plays it. While the audio is on, the light on the button is green, or red if the output is [muted](#loud-output).
+The DSP button at the top turns the audio on and off. In the [patcher](#patcher), the "Output" module has the same button. It is off whenever the page is opened, because a browser only lets a page play sound after a click. Until then, a patch is compiled, but nothing computes or plays it. While the audio is on, the light on the button is green, or red if the output is [muted](#loud-output).
 
 If you still hear nothing with DSP on:
 
@@ -977,7 +977,7 @@ Other pages can make such links too, as the address of the app with a `#` and th
 
 Above the code, you can switch between Code and Patcher. The patcher is a canvas on which [machines](#machines) are connected by cables instead of code. What is on it is a graph. It plays in the same way as a patch, with the knobs of its machines on the canvas. Patcher opens the last graph again, and Code what was in the editor before.
 
-- Double-click the canvas and type a part of a name to add a machine, a standard one or one of your own. It starts with the values that are saved with it. "Input" is the [test source](#test-source), and only what leads to "Output" is heard. The other machines run too, so that their scopes show something.
+- Double-click the canvas and type a part of a name to add a machine, a standard one or one of your own. It starts with the values that are saved with it. "Input" is the [test source](#test-source), and only what leads to "Output" is heard, once the DSP button there or at the top is on. The other machines run too, so that their scopes show something.
 - Drag from an output to an input or a knob to connect them, or the other way round. Or click the one and then the other. An output can have any number of cables, but an input or a knob only takes one, and a new cable replaces it.
 - A cable to a knob adds a small second one for its amount, from -1 to 1. It starts at 0, where the cable does nothing. A cable to a `note` has none, because it sets the note itself. A button or a toggle takes a cable too, and is on while the signal is above 0.
 - Drag the end of a cable to another place to move it there, or to an empty place to delete it. Or click the cable and press Delete.
