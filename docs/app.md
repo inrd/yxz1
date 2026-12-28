@@ -242,7 +242,7 @@ If several tabs are open, the list is the same in all of them. If two show the s
 
 ### Machines
 
-<!-- search: instrument, voice, synth, effect, module, standard machines, built-in, arpeggio, beat, pad, FM, bell, electric piano, Complex, complex oscillator, drone, wavefolder, Clock, sequencer, Shift Register, Quantizer, Envelope, Lowpass Gate, LPG, pluck, Mixer, Scope, oscilloscope, move to machines, move to patches, useMachine, Machines tab -->
+<!-- search: instrument, voice, synth, effect, module, standard machines, built-in, arpeggio, beat, pad, FM, bell, electric piano, Complex, complex oscillator, drone, wavefolder, Clock, sequencer, Shift Register, Quantizer, Envelope, LFO, Lowpass Gate, LPG, pluck, Mixer, Scope, oscilloscope, move to machines, move to patches, useMachine, Machines tab -->
 
 The list has a second tab for [machines](language.md#machines), which are patches that others can use as a part. Only what is in this tab can be used with [`useMachine`](reference.md#usemachine). A machine is written, played and saved like a patch, with the values of its params. A new one starts with a short example.
 
@@ -264,7 +264,7 @@ Below your own machines stand the standard ones:
 - `Room Reverb` puts a sound into a room or a hall, `Plate Reverb` gives it the smooth tail of a metal plate, `Spring Reverb` the chirps of metal springs, and `Shimmer Reverb` a tail that rises. These are the [machines for reverbs](#machines-for-reverbs).
 - `Phaser`, `Flanger` and `Chorus` move through a sound with a slow swing, and `Tremolo` lets its level swing, also from side to side. These are the [machines for modulation](#machines-for-modulation).
 - `Granular` turns a sound into a cloud of short pieces, or holds a moment of it. It is the [machine for grains](#machine-for-grains).
-- `Clock` gives the steps that sequences move on with, `Shift Register` a random loop that can change as it plays, and `Quantizer` turns such values into notes of a scale. `Envelope` rises and falls, to shape a sound. These are the [machines for control](#machines-for-control).
+- `Clock` gives the steps that sequences move on with, `Shift Register` a random loop that can change as it plays, and `Quantizer` turns such values into notes of a scale. `Envelope` rises and falls, to shape a sound, and `LFO` swings up and down, to move knobs. These are the [machines for control](#machines-for-control).
 - `Lowpass Gate` plucks a sound that goes on all the time, such as that of `Complex`. It is the [machine for shaping](#machines-for-shaping).
 - `Mixer` puts up to four sounds together, each with a level and a place between left and right. It is the [machine for mixing](#machine-for-mixing).
 - `Scope` shows two signals, and passes them on.
@@ -295,7 +295,7 @@ A machine of your own cannot get the name of a standard one. If you had one with
 
 ### Machines for control
 
-<!-- search: control, voltage, cv, modular, generative, sequence, sequencer, Clock, metronome, gate, trigger, reset, step, tempo, sync, note length, swing, shuffle, pulse width, duty cycle, rate, Hz, play, stop, Shift Register, random, loop, bits, chance, probability, seed, melody, rhythm, lock, mutate, evolving, Quantizer, scale, key, root, note, pitch, sample and hold, LFO, Envelope, attack, decay, bend, cycle, function generator, end of cycle, modulation -->
+<!-- search: control, voltage, cv, modular, generative, sequence, sequencer, Clock, metronome, gate, trigger, reset, step, tempo, sync, note length, swing, shuffle, pulse width, duty cycle, rate, Hz, play, stop, Shift Register, random, loop, bits, chance, probability, seed, melody, rhythm, lock, mutate, evolving, Quantizer, scale, key, root, note, pitch, sample and hold, LFO, low frequency oscillator, sine, triangle, saw, ramp, square, pulse, random, smooth random, wander, phase, clock sync, note division, polyrhythm, Envelope, attack, decay, bend, cycle, function generator, end of cycle, modulation -->
 
 These [standard machines](#machines) make no sound. They give the signals that decide what others play, when, and how it moves:
 
@@ -313,6 +313,7 @@ out = fm({ note: [45, 57, 60, 52][step], play: gate }).signal;
 - `Shift Register` is a random loop, for a melody and its rhythm. It repeats, drifts or never repeats, as its `chance` decides.
 - `Quantizer` turns a value into a note of a scale, and keeps it until the next gate.
 - `Envelope` rises and falls, once for each gate or in a loop.
+- `LFO` swings up and down all the time, at a rate of its own or in time with the beats or a clock.
 
 Their outputs are those of [`cv`](reference.md#cv), so they are silent when you open them by themselves. A [scope](#scopes) then shows what they do. A gate is 1 while it is open, and 0 otherwise.
 
@@ -405,6 +406,41 @@ back.write(b.end);
 const level = max(a.level, b.level);
 out = complex({ note: b.level > 0 ? 57 : 45, fold: 20 * level }).signal * level;
 ```
+
+`LFO` gives a `value` that goes from -1 to 1 and back, again and again. A knob that it moves stays the center of the movement:
+
+```c
+// A melody that goes up and down twice in seven steps, while a slow random wave moves the timbre.
+const { modulate } = useLib('std_utils');
+const clock = useMachine('Clock');
+const lfo = useMachine('LFO');
+const drift = useMachine('LFO');
+const quantizer = useMachine('Quantizer');
+const fm = useMachine('FM');
+const amount = createParam(-1, 1, 0.3);
+const { gate, reset } = clock({ noteLength: '1/8' });
+const wave = lfo({ shape: 'triangle', sync: 'clock', cycles: 2, steps: 7, clock: gate, reset });
+const slow = drift({ shape: 'smooth random', rateHz: 0.3 });
+const { note } = quantizer({ value: wave.value, gate });
+out = fm({ note, play: gate, depth: modulate(3, amount * slow.value, { min: 0, max: 12, mid: 3 }) }).signal;
+```
+
+These are its params:
+
+- `shape` is one of `sine`, `triangle`, `saw up`, `saw down`, `pulse`, `random`, which jumps to a new value with each cycle and stays there, and `smooth random`, which moves from one such value to the next.
+- `width` is the part of a cycle for which the pulse is high. For the triangle, it is the part in which it rises, so it bends from a falling saw at 0 to a rising one at 1. The other shapes ignore it.
+- `phase` moves the wave ahead by a part of a cycle, at once, so that two of them on the same clock can be apart. A signal there bends the wave.
+- `sync` decides what the wave follows:
+  - With `free`, there are `rateHz` cycles per second, whether [Play](#tempo) is on or not. The slowest one takes more than three minutes, and the fastest ones are a rough tone.
+  - With `beats`, a cycle takes the `noteLength`. It starts over with Play, and stands still without.
+  - With `clock`, it moves on with the gates at its input `clock`: `cycles` in the time of `steps`. 1 in 16 is slow, 4 in 1 is fast, and 3 in 4 goes across the rhythm. Without a cable there, it stands still.
+- `seed` picks the random values. They are the same each time, so two of them with the same settings move alike.
+
+When its input `reset` opens, the wave starts over in the same moment, and so do the random values. With the `reset` of the `Clock`, it starts together with a sequence. A slower gate there makes a loop of the random values. If it follows a clock and the reset comes between two gates, it waits at the start for the next one.
+
+The LFO cannot know when the next gate of a clock will come, so it goes by the length of the steps before. Swing is no problem, because it measures every other step apart. It stands still in the first step, whose length it does not know yet, and whenever a gate comes later than expected, so also when the clock stops. If one comes earlier, the wave does not jump, but runs up to half as fast again until it is back in step. This is also how it gets to its place after a change of the `noteLength`, the `cycles` or the `steps`, within a cycle. Only the saws, the pulse and `random` start each cycle exactly in time, because they jump there anyway.
+
+These jumps are sharp, so that the pulse can be a gate, for example as the `clock` of a `Shift Register`. On a level they click. Use one of the smooth shapes there, or send the value through [`smooth`](reference.md#smooth), as in `smooth(value, msToSamples(5))`.
 
 None of these machines has an input to move its params, because the call can set each of them to a signal. With [`modulate`](libs.md#modulate), a knob of the patch then stays the center of the movement.
 

@@ -11,6 +11,7 @@ import envelope from './envelope.yxz1?raw'
 import flanger from './flanger.yxz1?raw'
 import fm from './fm.yxz1?raw'
 import granular from './granular.yxz1?raw'
+import lfo from './lfo.yxz1?raw'
 import limiter from './limiter.yxz1?raw'
 import lowpassGate from './lowpass-gate.yxz1?raw'
 import mixer from './mixer.yxz1?raw'
@@ -48,8 +49,8 @@ export interface StandardMachine {
 
 /**
  * The machines that every patch can use, by name: the same patches, with all of their params, and those that are
- * made for a patch, a clock, a shift register, a quantizer, an envelope, a lowpass gate, an oscillator, an instrument,
- * effects, a mixer and a scope. With the defaults in their code, the first ones would sound plain.
+ * made for a patch, a clock, a shift register, a quantizer, an envelope, an LFO, a lowpass gate, an oscillator, an
+ * instrument, effects, a mixer and a scope. With the defaults in their code, the first ones would sound plain.
  */
 export const standardMachines: ReadonlyMap<string, StandardMachine> = new Map([
   ['Arpeggio', { code: arpeggio, seed: 4 }],
@@ -65,6 +66,7 @@ export const standardMachines: ReadonlyMap<string, StandardMachine> = new Map([
   ['Flanger', { code: flanger }],
   ['FM', { code: fm }],
   ['Granular', { code: granular }],
+  ['LFO', { code: lfo }],
   ['Limiter', { code: limiter }],
   ['Lowpass Gate', { code: lowpassGate }],
   ['Mixer', { code: mixer }],

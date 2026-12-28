@@ -1,0 +1,158 @@
+// Swings up and down to move the knobs of others, by itself or in time with the beats or a clock.
+// In a patch: const lfo = useMachine('LFO'); const { value } = lfo({ shape: 'triangle', rateHz: 0.2 });
+const { triangle } = useLib('std_osc');
+const { randomAt } = useLib('std_random');
+const { gateTrig } = useLib('std_seq');
+
+// The last two go to a new random value with each cycle, at once or smoothly.
+const shape = createParam({
+  choices: ['sine', 'triangle', 'saw up', 'saw down', 'pulse', 'random', 'smooth random'],
+  default: 'sine',
+});
+// For which part of a cycle the pulse is high, or how much of it the triangle takes to rise.
+const width = createParam(0, 1, 0.5);
+// How far the wave is ahead, as a part of a cycle.
+const phase = createParam(0, 1, 0);
+
+// What decides how long a cycle takes: a rate of its own, a note length or the gates of a clock.
+const sync = createParam({ choices: ['free', 'beats', 'clock'], default: 'free' });
+// Cycles per second.
+const rateHz = createParam(0.005, 200, 1, { mid: 1 });
+// From short to long. A bar has four beats.
+const noteLength = createParam({
+  choices: ['1/16', '1/8 triplet', '1/16 dotted', '1/8', '1/4 triplet', '1/8 dotted', '1/4', '1/2 triplet', '1/4 dotted', '1/2', '1 bar', '2 bars', '4 bars', '8 bars'],
+  default: '1 bar',
+});
+// With a clock, this many cycles take this many steps.
+const cycles = createParam(1, 16, 1, { step: 1 });
+const steps = createParam(1, 64, 16, { step: 1, mid: 16 });
+
+// Which random values there are. Each seed gives the same ones every time.
+const seed = createParam(0, 100, 0, { step: 1 });
+
+const lengthInBeats =
+  noteLength == '1/16' ? 1 / 4
+  : noteLength == '1/8 triplet' ? 1 / 3
+  : noteLength == '1/16 dotted' ? 3 / 8
+  : noteLength == '1/8' ? 1 / 2
+  : noteLength == '1/4 triplet' ? 2 / 3
+  : noteLength == '1/8 dotted' ? 3 / 4
+  : noteLength == '1/4' ? 1
+  : noteLength == '1/2 triplet' ? 4 / 3
+  : noteLength == '1/4 dotted' ? 3 / 2
+  : noteLength == '1/2' ? 2
+  : noteLength == '1 bar' ? 4
+  : noteLength == '2 bars' ? 8
+  : noteLength == '4 bars' ? 16
+  : 32;
+
+const trig = gateTrig(in.clock > 0);
+const reset = gateTrig(in.reset > 0);
+const isRunning = createZbuf();
+isRunning.write(1);
+const isFirst = !isRunning.read();
+
+// Just before the end of a step or a cycle, so that waiting there never starts the next one.
+const END = 1 - 1e-6;
+
+// The time in beats since the last reset, or since the start of Play.
+fn countBeats() {
+  const lastBeats = createZbuf();
+  lastBeats.write(beats);
+  const last = isFirst ? beats : lastBeats.read();
+  const isBack = beats < last;
+  const lastOrigin = createZbuf();
+  const origin = isBack ? 0 : reset ? last : lastOrigin.read();
+  lastOrigin.write(origin);
+  return { time: beats - origin, pace: max(beats - last, 0), isBack };
+}
+
+// The time in steps of the clock. It waits at the end of a step that takes longer than expected.
+fn countSteps() {
+  // Below 0, it waits for the first gate.
+  const lastCount = createZbuf(-1);
+  const count = (reset ? -1 : lastCount.read()) + trig;
+  lastCount.write(count);
+
+  const lastPassed = createZbuf();
+  const passed = lastPassed.read() + 1;
+  lastPassed.write(trig ? 0 : passed);
+
+  // In samples. With swing, every other step is longer, so the even and the odd ones are measured apart.
+  const lastEven = createZbuf();
+  const lastOdd = createZbuf();
+  const isOdd = wrap(count, 0, 2) == 1;
+  // The first gate ends no step.
+  const isMeasured = trig && count > 0;
+  const even = isMeasured && isOdd ? passed : lastEven.read();
+  const odd = isMeasured && !isOdd ? passed : lastOdd.read();
+  lastEven.write(even);
+  lastOdd.write(odd);
+
+  // At most three times the other, which is the strongest swing. What is longer was a pause.
+  const same = isOdd ? odd : even;
+  const other = isOdd ? even : odd;
+  const expected = same == 0 ? other : other == 0 ? same : min(same, 3 * other);
+  // Before the first gate and in the first step, whose length nobody knows yet, there is nothing to follow.
+  const isKnown = count >= 0 && expected > 0;
+  const part = isKnown && !trig ? passed / expected : 0;
+  return { time: max(count, 0) + min(part, END), pace: isKnown ? 1 / expected : 0, isWaiting: part >= END };
+}
+
+const beatTime = countBeats();
+const stepTime = countSteps();
+
+// What the wave follows, with the time now and one sample ago. Both count with the current knobs, so turning
+// one starts no cycle.
+const isSynced = sync != 'free';
+const time = sync == 'beats' ? beatTime.time : stepTime.time;
+const lastTime = createZbuf();
+lastTime.write(time);
+const isWaiting = sync == 'clock' && stepTime.isWaiting;
+const toCycles = fn(x) => sync == 'beats' ? x / lengthInBeats : x * cycles / steps;
+const pace = isSynced ? toCycles(sync == 'beats' ? beatTime.pace : stepTime.pace) : hzToPhase(rateHz);
+
+// Where the wave should be, in cycles.
+const goal = isSynced ? toCycles(time) : 0;
+const startsCycle = floor(goal + phase) > floor(toCycles(lastTime.read()) + phase);
+
+// Where it is, in cycles too.
+const lastPlace = createZbuf();
+const last = lastPlace.read();
+let place = last + (isWaiting ? 0 : pace);
+if (isFirst || reset || (sync == 'beats' && beatTime.isBack)) {
+  place = goal;
+} else if (isSynced) {
+  // After an early gate or with another length, it gets there without a jump, up to half as fast again or
+  // half as fast.
+  const ahead = wrap(place - goal + 0.5, 0, 1) - 0.5;
+  place -= clamp(ahead, -pace / 2, pace / 2);
+  // These jump at the start of a cycle anyway, so they do it exactly in time.
+  if (shape == 'saw up' || shape == 'saw down' || shape == 'pulse' || shape == 'random') {
+    const cycle = floor(last + phase);
+    const wave = startsCycle ? cycle + 1 + max(fract(goal + phase), 1 - END) : min(place + phase, cycle + END);
+    place = wave - phase;
+  }
+}
+// Not so for NaN, which would stay forever.
+place = place >= 0 ? place : 0;
+lastPlace.write(place);
+
+fn getValue(x) {
+  const t = fract(x);
+  const readRandom = fn(cycle) => randomAt(cycle, { seed }) * 2 - 1;
+  if (shape == 'sine') return sin(2 * pi * t);
+  if (shape == 'triangle') return triangle(0, { rise: width, phase: t });
+  if (shape == 'saw up') return 2 * t - 1;
+  if (shape == 'saw down') return 1 - 2 * t;
+  if (shape == 'pulse') return t < width ? 1 : -1;
+  if (shape == 'random') return readRandom(floor(x));
+  return lerp(readRandom(floor(x)), readRandom(floor(x) + 1), t * t * (3 - 2 * t));
+}
+
+const value = getValue(place + phase);
+
+const view = createScope({ seconds: 4, min: -1, max: 1 });
+view.write(value);
+
+cv.value = value;

@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { compile } from '../compiler/compile'
 import { getSize } from '../compiler/ports'
 import { describeDiagnostics } from '../compiler/test-utils'
+import { MemoryCopy } from '../engine/memory-copy'
 import { WasmPatch, type ParamValues } from '../engine/patch'
 import { createScopeBuffer, ScopeReader } from '../engine/scope-buffer'
 import { Transport, type TransportSettings } from '../engine/transport'
@@ -1751,6 +1752,371 @@ describe('the envelope', () => {
     }
     expect(getError(a, (i) => getExpected(i, 0, 48.48, 96))).toBeLessThan(1e-9)
     expect(getError(b, (i) => getExpected(i, 145, 24, 144))).toBeLessThan(1e-9)
+  })
+})
+
+describe('the LFO', () => {
+  const { code } = standardMachines.get('LFO')!
+  const sources = new Map(['Clock', 'LFO', 'Shift Register'].map((name) => [name, standardMachines.get(name)!.code]))
+  const build = (source: string) => {
+    const { patch, diagnostics } = compile(source, standardLibs, { machines: sources, standardLibs, standardMachines: sources })
+    expect(describeDiagnostics(source, diagnostics)).toEqual([])
+    const { bytes, ...rest } = patch!
+    return { module: new WebAssembly.Module(bytes), ...rest }
+  }
+  const patches = {
+    single: build("const lfo = useMachine('LFO'); out[0] = lfo({ clock: in[0], reset: in[1] }).value;"),
+    pair: build(`
+      const lfo = useMachine('LFO');
+      const other = useMachine('LFO');
+      out[0] = lfo({ clock: in[0], reset: in[1] }).value;
+      out[1] = other({ clock: in[0], reset: in[1] }).value;`),
+    clocked: build(`
+      const clock = useMachine('Clock');
+      const lfo = useMachine('LFO');
+      const { gate, reset } = clock();
+      out[0] = lfo({ clock: gate, reset }).value;
+      out[1] = gate;`),
+    loop: build(`
+      const clock = useMachine('Clock');
+      const loop = useMachine('Shift Register');
+      const lfo = useMachine('LFO');
+      const { gate, reset } = clock();
+      const hit = loop({ clock: gate, reset }).gate;
+      out[0] = lfo({ clock: hit }).value;
+      out[1] = hit;`),
+    // All of the params change with every sample, also to what is far outside of their ranges.
+    wild: build(`
+      const lfo = useMachine('LFO');
+      out[0] = lfo({
+        clock: in[0], reset: in[1], width: 3 * noise(), phase: 3 * noise(), rateHz: 500 * noise(),
+        cycles: 40 * noise(), steps: 100 * noise(), seed: 200 * noise(),
+      }).value;`),
+    // The rate is NaN for a moment.
+    broken: build("const lfo = useMachine('LFO'); out[0] = lfo({ rateHz: in[0] > 0 ? 0 / in[1] : 5 }).value;"),
+  }
+
+  type Settings = Record<string, string | number>
+  interface Options {
+    sampleRate?: number
+    changes?: Change[]
+    /** Which params to set while it plays, and from which block on. */
+    knobs?: Array<readonly [block: number, settings: Settings]>
+    patch?: keyof typeof patches
+    clock?: Float32Array
+    reset?: Float32Array
+    /** The block before which the patch is swapped for itself. */
+    swapAt?: number
+  }
+
+  const shapes = ['sine', 'triangle', 'saw up', 'saw down', 'pulse', 'random', 'smooth random']
+
+  /** What the outputs give, without Play. Settings without a dot are those of the LFO. */
+  const run = (settings: Settings, length: number, { sampleRate = 48000, changes = [], knobs = [], patch = 'single', clock, reset, swapAt }: Options = {}) => {
+    const { params, ...module } = patches[patch]
+    const toValues = (values: Settings) =>
+      applySettings(params, Object.fromEntries(Object.entries(values).map(([name, value]) => [name.includes('.') ? name : `lfo.${name}`, value])))
+    const transport = new Transport(sampleRate)
+    const silence = new Float32Array(length)
+    let current = settings
+    let changed = 0
+    let instance = new WasmPatch(module, sampleRate, blockSize, toValues(current), transport)
+    const outputs = Array.from({ length: module.channels.outputs }, () => new Float64Array(length))
+    for (let i = 0; i < length; i += blockSize) {
+      for (; changed < changes.length && changes[changed]![0] * sampleRate <= i; changed++) transport.set(changes[changed]![1], i)
+      for (const [block, change] of knobs) {
+        if (block * blockSize !== i) continue
+        current = { ...current, ...change }
+        for (const [id, value] of toValues(current)) instance.setParam(id, value)
+      }
+      if (swapAt !== undefined && swapAt * blockSize === i) {
+        const next = new WasmPatch(module, sampleRate, blockSize, toValues(current), transport)
+        new MemoryCopy(instance.memory!, next.memory!).run()
+        instance = next
+      }
+      transport.moveTo(i)
+      const inputs = [clock ?? silence, reset ?? silence].slice(0, module.channels.inputs).map((input) => input.subarray(i, i + blockSize))
+      instance.process(inputs).forEach((output, channel) => outputs[channel]!.set(output, i))
+    }
+    return outputs
+  }
+
+  /** Open for a few samples from each of the places on. Otherwise it is below 0, which is closed too. */
+  const gates = (length: number, places: readonly number[], open = 5) => {
+    const gate = new Float32Array(length).fill(-1)
+    for (const place of places) gate.fill(0.5, place, place + open)
+    return gate
+  }
+  const count = (length: number, create: (i: number) => number) => Array.from({ length }, (_, i) => create(i))
+  const blocks = (n: number) => n * blockSize
+
+  /** The shapes that need no random values, at a place in cycles. */
+  const getWave = (shape: string, x: number, width = 0.5) => {
+    const t = x - Math.floor(x)
+    if (shape === 'sine') return Math.sin(2 * Math.PI * t)
+    if (shape === 'saw up') return 2 * t - 1
+    if (shape === 'saw down') return 1 - 2 * t
+    if (shape === 'pulse') return t < width ? 1 : -1
+    const position = (t + width / 2) % 1
+    return position < width ? (2 * position) / width - 1 : 1 - (2 * (position - width)) / (1 - width)
+  }
+  const plainShapes = shapes.slice(0, 5)
+  /**
+   * How many samples are off, from one up to another. Next to a jump, a sample can be on the other side of it because of
+   * rounding.
+   */
+  const countErrors = (samples: Float64Array, getExpected: (i: number) => number, from = 0, to = samples.length) => {
+    let errors = 0
+    for (let i = from; i < to; i++) {
+      if (![i, i - 1e-3, i + 1e-3].some((place) => Math.abs(samples[i]! - getExpected(place)) < 1e-4)) errors++
+    }
+    return errors
+  }
+  const getStep = (samples: Float64Array) => samples.reduce((most, value, i) => Math.max(most, i > 0 ? Math.abs(value - samples[i - 1]!) : 0), 0)
+  const findJumps = (samples: Float64Array, size = 1e-3) => [...samples.keys()].filter((i) => i > 0 && Math.abs(samples[i]! - samples[i - 1]!) > size)
+
+  test('is silent by itself, and has a single output that its scope shows', () => {
+    const { channels, inputPorts, outputPorts, params } = build(code)
+    expect(channels).toEqual({ inputs: 2, outputs: 0, cv: 1, scopes: 1 })
+    expect([...inputPorts!].map(({ name }) => name).sort()).toEqual(['clock', 'reset'])
+    expect(outputPorts).toEqual(single('value'))
+    expect(params.map(({ name }) => name)).toEqual(['shape', 'width', 'phase', 'sync', 'rateHz', 'noteLength', 'cycles', 'steps', 'seed', 'view'])
+    expect(params[0]!.choices).toEqual(shapes)
+  })
+
+  describe.each([44100, 48000])('at %d Hz', (sampleRate) => {
+    test.each(plainShapes)('%s has its shape from the first sample on, at its own rate', (shape) => {
+      for (const [rateHz, width, phase] of [[1, 0.5, 0], [0.3, 0.2, 0.3], [30, 0.8, 0.75]] as const) {
+        const [samples] = run({ shape, rateHz, width, phase }, blocks(800), { sampleRate })
+        expect(countErrors(samples!, (i) => getWave(shape, (i * rateHz) / sampleRate + phase, width)), `${rateHz} Hz`).toBe(0)
+      }
+    })
+
+    test.each(plainShapes)('%s follows the beats, for every note length', (shape) => {
+      const lengths = { '1/16': 1 / 4, '1/8 triplet': 1 / 3, '1/8 dotted': 3 / 4, '1/4': 1, '1 bar': 4, '8 bars': 32 }
+      for (const [noteLength, beats] of Object.entries(lengths)) {
+        const [samples] = run({ shape, sync: 'beats', noteLength }, blocks(600), { sampleRate, changes: [playAt(97)] })
+        expect(countErrors(samples!, (i) => getWave(shape, (i * 97) / 60 / sampleRate / beats)), noteLength).toBe(0)
+      }
+    })
+
+    test.each(plainShapes)('%s follows a clock, for any number of cycles and steps', (shape) => {
+      // An uneven number of samples per step, as most clocks have.
+      const step = sampleRate / 97.3
+      const length = blocks(700)
+      const clock = gates(length, count(Math.ceil(length / step), (i) => Math.ceil(i * step)))
+      for (const [cycles, steps] of [[1, 1], [1, 4], [4, 1], [3, 4], [1, 16], [16, 7]] as const) {
+        const [samples] = run({ shape, sync: 'clock', cycles, steps }, length, { sampleRate, clock })
+        // The steps differ by a sample, so it is up to two samples off.
+        const isRight = (i: number) => [-2, -1.5, -1, -0.5, 0, 0.5, 1, 1.5, 2].some((shift) => Math.abs(samples![i]! - getWave(shape, ((i + shift) / step / steps) * cycles)) < 0.02 * cycles)
+        const wrong = [...samples!.keys()].filter((i) => i > step * 40 && !isRight(i))
+        expect(wrong, `${cycles} in ${steps}`).toEqual([])
+      }
+    })
+  })
+
+  test('random stays the same for a cycle, and smooth random moves to the same values', () => {
+    const [steps] = run({ shape: 'random', rateHz: 10 }, 48000 * 40)
+    const values = count(400, (i) => steps![i * 4800 + 2400]!)
+    expect(countErrors(steps!, (i) => values[Math.floor(Math.max(i, 0) / 4800)] ?? 0)).toBe(0)
+    expect(new Set(values).size).toBe(400)
+    expect(Math.min(...values)).toBeWithin(-1, -0.95)
+    expect(Math.max(...values)).toBeWithin(0.95, 1)
+    expect(Math.abs(values.reduce((sum, value) => sum + value, 0) / 400)).toBeLessThan(0.1)
+
+    const [smooth] = run({ shape: 'smooth random', rateHz: 10 }, 48000 * 40)
+    values.forEach((value, i) => expect(smooth![i * 4800]!).toBeCloseTo(value, 5))
+    expect(getPeak(smooth!)).toBeLessThanOrEqual(1)
+    // The steepest place is in the middle, one and a half times as steep as a line, over up to 2.
+    expect(getStep(smooth!)).toBeLessThan((2 * 1.5) / 4800)
+  })
+
+  test('two of them move alike with the same settings, and not with another seed', () => {
+    for (const shape of ['random', 'smooth random']) {
+      const settings = { shape, rateHz: 50, 'other.shape': shape, 'other.rateHz': 50 }
+      const [first, second] = run(settings, blocks(400), { patch: 'pair' })
+      expect(first).toEqual(second!)
+      const [same, other] = run({ ...settings, 'other.seed': 1 }, blocks(400), { patch: 'pair' })
+      expect(same).toEqual(first!)
+      expect(other!.filter((value, i) => value === same![i]).length).toBeLessThan(10)
+    }
+  })
+
+  test('two of them on the same clock stay apart by the phase', () => {
+    const length = blocks(600)
+    const clock = gates(length, count(77, (i) => i * 1000))
+    const settings = { sync: 'clock', steps: 4, 'other.sync': 'clock', 'other.steps': 4, 'other.phase': 0.25 }
+    const [first, second] = run(settings, length, { patch: 'pair', clock })
+    for (let i = 10000; i < length - 1000; i++) expect(second![i]!).toBeCloseTo(first![i + 1000]!, 4)
+  })
+
+  test('starts over with Play when it follows the beats, and stands still without', () => {
+    for (const shape of shapes) {
+      const [samples] = run({ shape, sync: 'beats', noteLength: '1/4' }, 48000 * 4, { changes: [playAt(120, 0.5), stopAt(1.7), playAt(120, 2.5)] })
+      const start = Math.ceil(24000 / blockSize) * blockSize
+      const stop = Math.ceil(81600 / blockSize) * blockSize
+      const again = Math.ceil(120000 / blockSize) * blockSize
+      expect(new Set(samples!.subarray(0, start + 1)).size, shape).toBe(1)
+      expect(new Set(samples!.subarray(stop, again)).size, shape).toBe(1)
+      expect(samples!.slice(again, again + 40000), shape).toEqual(samples!.slice(start, start + 40000))
+    }
+  })
+
+  test('a reset starts over on its sample, whatever it follows', () => {
+    const length = blocks(500)
+    const place = 30011
+    const clock = gates(length, count(64, (i) => i * 1000))
+    for (const shape of shapes) {
+      for (const sync of ['free', 'beats', 'clock']) {
+        const settings = { shape, sync, rateHz: 7, noteLength: '1/8', steps: 8, phase: 0.1 }
+        const options = { changes: [playAt(120)], clock }
+        const [plain] = run(settings, length, options)
+        const [samples] = run(settings, length, { ...options, reset: gates(length, [place], 2000) })
+        const context = `${shape}, ${sync}`
+        expect(samples!.slice(0, place), context).toEqual(plain!.slice(0, place))
+        // The beats have moved on by a sample, and a jump can be one more off because of rounding.
+        expect(samples![place]!, context).toBeCloseTo(plain![0]!, 3)
+        if (sync === 'clock') {
+          // It waits for the next gate, which is the first step.
+          expect(new Set(samples!.subarray(place, 31000)).size, context).toBe(1)
+          const errors = countErrors(samples!.subarray(31000), (i) => getWave(shape, i / 8000 + 0.1), 0, 8000)
+          // On the gate itself, it has already moved, by half of what it does in a sample.
+          if (plainShapes.includes(shape)) expect(errors, context).toBeLessThanOrEqual(1)
+        } else {
+          const wrong = count(20000, (i) => i).filter((i) => ![i - 1, i, i + 1, i + 2].some((at) => Math.abs(samples![place + i]! - (plain![at] ?? NaN)) < 1e-3))
+          expect(wrong, context).toEqual([])
+        }
+      }
+    }
+  })
+
+  test('is in step with the clock from its first gate on, each time Play starts', () => {
+    const settings = { shape: 'random', sync: 'clock', cycles: 1, steps: 4 }
+    const [samples, gate] = run(settings, 48000 * 6, { patch: 'clocked', changes: [playAt(120), stopAt(1.55), playAt(120, 3)] })
+    const opened = [...gate!.keys()].filter((i) => gate![i]! > (gate![i - 1] ?? 0))
+    const again = opened.findIndex((i) => i >= 144000)
+    const starts = [...opened.slice(0, again).filter((_, i) => i % 4 === 0), ...opened.slice(again).filter((_, i) => i % 4 === 0)]
+    // The first value is there from the start.
+    expect(findJumps(samples!)).toEqual(starts.slice(1))
+    // The same series again.
+    const values = starts.map((i) => samples![i]!)
+    const second = starts.findIndex((i) => i >= 144000)
+    expect(values.slice(second, second + 3)).toEqual(values.slice(0, 3))
+  })
+
+  test('follows swing exactly, so that each step takes its part of the wave', () => {
+    const [samples, gate] = run({ sync: 'clock', shape: 'saw up', steps: 4, 'clock.swing': 0.5 }, 48000 * 4, { patch: 'clocked', changes: [playAt(120)] })
+    const opened = [...gate!.keys()].filter((i) => gate![i]! > (gate![i - 1] ?? 0))
+    opened.forEach((start, i) => {
+      if (i < 8 || i + 1 >= opened.length) return
+      const end = opened[i + 1]!
+      for (const part of [0, 0.25, 0.5, 0.99]) {
+        const at = start + Math.round((end - start) * part)
+        expect(samples![at]!, `step ${i}, ${part}`).toBeCloseTo((2 * ((i % 4) + (at - start) / (end - start))) / 4 - 1, 3)
+      }
+    })
+  })
+
+  // It stops, goes on, gets slower and faster, and ends with gates of any distance.
+  const uneven = (() => {
+    const steps = [...count(8, () => 1000), 20000, ...count(8, () => 1000), ...count(8, () => 2500), ...count(12, () => 600), ...count(30, (i) => 300 + ((i * 7919) % 1700))]
+    const places = [0]
+    for (const step of steps) places.push(places.at(-1)! + step)
+    const length = Math.ceil((places.at(-1)! + 3000) / blockSize) * blockSize
+    return { places, length, clock: gates(length, places) }
+  })()
+
+  test('does not jump with an uneven clock, except where the shape does', () => {
+    const { places, length, clock } = uneven
+    for (const [shape, slope] of [['sine', 2 * Math.PI], ['triangle', 4], ['smooth random', 3]] as const) {
+      for (const [cycles, steps] of [[1, 4], [1, 1], [2, 3]] as const) {
+        const [samples] = run({ shape, sync: 'clock', cycles, steps }, length, { clock })
+        // Up to one and a half times as fast as the shortest step says.
+        expect(getStep(samples!), `${shape}, ${cycles} in ${steps}`).toBeLessThan((slope * 1.5 * cycles) / steps / 300)
+      }
+    }
+    for (const shape of ['random', 'saw up', 'pulse']) {
+      const [samples] = run({ shape, sync: 'clock', steps: 3, width: 1 / 3 }, length, { clock })
+      const starts = places.filter((_, i) => i > 0 && i % 3 === 0)
+      const jumps = findJumps(samples!, shape === 'random' ? 1e-6 : 0.05).filter((i) => shape !== 'pulse' || samples![i]! > 0)
+      if (shape === 'saw up') expect(jumps.filter((i) => samples![i]! < samples![i - 1]!)).toEqual(starts)
+      else expect(jumps).toEqual(starts)
+    }
+  })
+
+  test('waits at the end of a step for a clock that stops', () => {
+    const { places, length, clock } = uneven
+    for (const shape of shapes) {
+      const [samples] = run({ shape, sync: 'clock', steps: 3 }, length, { clock })
+      const [start, end] = [places[8]!, places[9]!]
+      expect(new Set(samples!.subarray(start + 1100, end)).size, shape).toBe(1)
+    }
+  })
+
+  test('is back in step soon after the clock got faster or slower', () => {
+    for (const second of [500, 1900, 7000]) {
+      const places = [...count(16, (i) => i * 1000), ...count(16, (i) => 16000 + i * second)]
+      const length = Math.ceil((16000 + 15 * second) / blockSize) * blockSize
+      const [samples] = run({ sync: 'clock', steps: 4 }, length, { clock: gates(length, places) })
+      expect(countErrors(samples!, (i) => getWave('sine', (i - 16000) / second / 4), 16000 + 8 * second), `${second}`).toBe(0)
+    }
+  })
+
+  test('takes the gates of a shift register', () => {
+    const [samples, hit] = run({ shape: 'random', sync: 'clock', steps: 1, 'loop.chance': 0.3 }, 48000 * 8, { patch: 'loop', changes: [playAt(120)] })
+    const opened = [...hit!.keys()].filter((i) => hit![i]! > (hit![i - 1] ?? 0))
+    expect(opened.length).toBeGreaterThan(10)
+    expect(findJumps(samples!)).toEqual(opened.slice(1))
+  })
+
+  test('does not jump when its knobs are turned, and is in step again after a cycle', () => {
+    const length = blocks(1500)
+    const clock = gates(length, count(length / 1000, (i) => i * 1000))
+    const changes = [playAt(120)]
+    for (const [shape, slope] of [['sine', 2 * Math.PI], ['triangle', 4], ['smooth random', 3]] as const) {
+      for (const rates of [[1, 13], [40, 0.1]] as const) {
+        const [samples] = run({ shape, rateHz: rates[0] }, length, { knobs: [[333, { rateHz: rates[1] }]] })
+        expect(getStep(samples!), shape).toBeLessThan((slope * 1.0001 * Math.max(...rates)) / 48000)
+      }
+      const [beats] = run({ shape, sync: 'beats', noteLength: '1/4' }, length, { changes, knobs: [[333, { noteLength: '1/8 dotted' }], [777, { noteLength: '1/2' }]] })
+      expect(getStep(beats!), shape).toBeLessThan((slope * 1.5) / 18000)
+      const [steps] = run({ shape, sync: 'clock', steps: 8 }, length, { clock, knobs: [[333, { steps: 5 }], [777, { cycles: 2, steps: 7 }]] })
+      expect(getStep(steps!), shape).toBeLessThan((slope * 1.5 * 2) / 7000)
+      if (shape !== 'sine') continue
+      expect(countErrors(beats!, (i) => getWave(shape, i / 48000), blocks(777) + 48000)).toBe(0)
+      expect(countErrors(steps!, (i) => getWave(shape, (i * 2) / 7000), blocks(777) + 7000, length - 1000)).toBe(0)
+    }
+  })
+
+  test('the other shapes start no cycle out of time when the length changes', () => {
+    const [samples] = run({ shape: 'random', sync: 'beats', noteLength: '1/4' }, 48000 * 4, { changes: [playAt(120)], knobs: [[333, { noteLength: '1/8' }], [777, { noteLength: '1/2' }]] })
+    // After 0.89 seconds, there is an eighth note every 0.25 seconds, and after 2.07 seconds, a half note every second.
+    const places = [24000, 48000, 60000, 72000, 84000, 96000, 144000]
+    const jumps = findJumps(samples!)
+    expect(jumps).toHaveLength(places.length)
+    jumps.forEach((jump, i) => expect(Math.abs(jump - places[i]!)).toBeLessThanOrEqual(1))
+  })
+
+  test.each(shapes)('%s plays on bit for bit when its patch is swapped for itself', (shape) => {
+    const { clock, length } = uneven
+    for (const sync of ['free', 'beats', 'clock']) {
+      const settings = { shape, sync, rateHz: 7, noteLength: '1/8', cycles: 2, steps: 3 }
+      const options = { clock, reset: gates(length, [5000, 41000]), changes: [playAt(120)] }
+      const [plain] = run(settings, length, options)
+      for (const swapAt of [1, 100, 330]) expect(run(settings, length, { ...options, swapAt })[0], `${sync}, block ${swapAt}`).toEqual(plain!)
+    }
+  })
+
+  test('stays between -1 and 1 whatever a patch sets with every sample, and gets over NaN', () => {
+    const { clock, length } = uneven
+    for (const shape of shapes) {
+      for (const sync of ['free', 'beats', 'clock']) {
+        const [samples] = run({ shape, sync }, length, { patch: 'wild', clock, reset: gates(length, [9000, 30000]), changes: [playAt(240)] })
+        expect(samples!.every((value) => Math.abs(value) <= 1 + 1e-9), `${shape}, ${sync}`).toBe(true)
+      }
+      const [samples] = run({ shape }, blocks(500), { patch: 'broken', clock: gates(blocks(500), [20000]) })
+      expect(getPeak(samples!.subarray(30000)), shape).toBeWithin(0.1, 1.0001)
+    }
   })
 })
 
