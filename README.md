@@ -1,12 +1,18 @@
 <h1><img src="ui/logo.svg" alt="yxz1" width="306" height="60"></h1>
 
-A language and development environment for audio DSP, in the browser. Code in the small C-like language is compiled to WebAssembly and runs in realtime in an AudioWorklet.
+An environment for making sound, in the browser. Write instruments, effects and sequencers in a language made for audio, or patch finished ones together with cables.
 
 Try it at [nobodys.club/yxz1/app](https://nobodys.club/yxz1/app/), without installing anything.
 
-![The app, with a bassline in the editor, and next to it the index of the docs, the spectrum of the output, four knobs, and rows of sliders for the pitches and accents of the steps](screenshot.png)
+![The patcher, with twelve machines that are connected by cables: a clock and a random loop play two voices, which go through a filter and an echo into a mixer and a reverb](screenshot-graph.png)
 
-The docs explain [the language](docs/language.md) as far as the compiler supports it, collect [recipes](docs/recipes.md) to start from, describe [each name](docs/reference.md) of the language and of the [standard libs](docs/libs.md), and tell how [the app](docs/app.md) works.
+In the patcher, machines such as oscillators, filters, sequencers and reverbs are connected by cables, and play on while you change them.
+
+![The editor, with the code of a bassline, and next to it the index of the docs, the spectrum of the output, three knobs, and rows of sliders for the pitches and accents of the steps](screenshot-code.png)
+
+Each machine is a patch in the yxz1 language, down to the single sample. The standard ones can be read and copied, and your own appear in the patcher next to them. Code is compiled to WebAssembly on each edit and runs in realtime in an AudioWorklet, and a graph turns into code of the same kind, to go on with by hand.
+
+The docs tell how [the app](docs/app.md) works, with the [patcher](docs/app.md#patcher) and the [standard machines](docs/app.md#machines), explain [the language](docs/language.md) as far as the compiler supports it, collect [recipes](docs/recipes.md) to start from, and describe [each name](docs/reference.md) of the language and of the [standard libs](docs/libs.md).
 
 ## Development
 

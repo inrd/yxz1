@@ -1,6 +1,6 @@
 # yxz1
 
-A language and development environment for audio DSP, in the browser. The small C-like language is compiled to WebAssembly on each edit and runs in realtime in an AudioWorklet. The same source is meant to be compiled to C/C++ for use in native plugins.
+An environment for making sound, in the browser: from a language for audio DSP, in which instruments, effects and sequencers are written, up to a patcher, in which these machines are connected by cables. The language is compiled to WebAssembly on each edit and runs in realtime in an AudioWorklet. The same source is meant to be compiled to C/C++ for use in native plugins.
 
 This file describes the intended design. Check the code for what exists.
 
@@ -20,9 +20,9 @@ Chromium is the primary target.
 - `bun run build`: production build in `dist/`, which `bun run preview` serves. The browser keeps the build that it has opened there, so close all of its tabs to see a new one.
 - `bun run typecheck`
 - `bun run test`
-- `bun run screenshot`: takes the screenshot in the readme, `screenshot.png`, with an installed Chrome or Chromium. Run it after a visible change to the UI, look at the result, and commit it with the change. Skip it if the change is not visible in it: the audio is on, so no two images are identical.
+- `bun run screenshot`: takes the two screenshots in the readme, `screenshot-graph.png` and `screenshot-code.png`, with an installed Chrome or Chromium. The first one shows the graph in `scripts/screenshot-graph.ts`. Run it after a visible change to the UI, look at the results, and commit them with the change. Skip it if the change is not visible in them: the audio is on, so no two images are identical.
 - `bun run icons`: draws the icons of the installed app from `ui/favicon.svg` into `public/`, with an installed Chrome or Chromium. Run it after a change to the favicon.
-- `bun run release minor`: raises the version, commits it, tags the commit and pushes both. Instead of `minor`, it takes `patch`, `major`, `prerelease` or an exact version, and without any it only lists them. The `preversion` script runs the checks and the build first, and stops it if one fails. The `version` script then takes the screenshot again, so that the tagged commit has one with the new version, and stages it, because the commit takes what is staged. A release therefore needs Chrome or Chromium too. If the screenshot fails, nothing is committed, but `package.json` already has the new version: restore it before trying again. The `postversion` script builds again, so that `dist/` has the new version and commit, and does the push.
+- `bun run release minor`: raises the version, commits it, tags the commit and pushes both. Instead of `minor`, it takes `patch`, `major`, `prerelease` or an exact version, and without any it only lists them. The `preversion` script runs the checks and the build first, and stops it if one fails. The `version` script then takes the screenshots again, so that the tagged commit has them with the new version, and stages them, because the commit takes what is staged. A release therefore needs Chrome or Chromium too. If that fails, nothing is committed, but `package.json` already has the new version: restore it before trying again. The `postversion` script builds again, so that `dist/` has the new version and commit, and does the push.
 
 ## Layout
 

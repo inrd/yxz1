@@ -1,7 +1,7 @@
 {
   "name": "yxz1",
   "short_name": "yxz1",
-  "description": "A language and development environment for audio DSP",
+  "description": "An environment for making sound: write instruments, effects and sequencers, or patch them together",
   "lang": "en",
   "start_url": "./",
   "scope": "./",

@@ -1,0 +1,41 @@
+import type { Graph } from '../graph/graph'
+
+/** What the readme shows of the patcher: a melody that slowly changes, whose notes go to one of two voices by chance. */
+export const screenshotGraph: Graph = {
+  instances: [
+    { name: 'clock', machine: 'Clock', x: 0, y: 0, values: { noteLength: '1/8', swing: 0.15 } },
+    { name: 'lfo', machine: 'LFO', x: 0, y: 33, values: { rateHz: 0.4 } },
+    { name: 'loop', machine: 'Shift Register', x: 34, y: 0, values: { length: 8, seed: 7 } },
+    { name: 'chance', machine: 'Chance', x: 34, y: 30, values: { chance: 0.65, burst: 0.2, bend: 0.4 } },
+    { name: 'quantizer', machine: 'Quantizer', x: 68, y: 0, values: { scale: 'hiraJoshi', range: 12 } },
+    { name: 'oscillator', machine: 'Complex', x: 68, y: 30, values: { fold: 8, foldMod: 6 } },
+    { name: 'filter', machine: 'Filter', x: 68, y: 62, values: { circuit: 'Sallen-Key', cutoffHz: 1500, resonance: 0.5 } },
+    { name: 'pluck', machine: 'Lowpass Gate', x: 102, y: 0, values: { decayMs: 1600 } },
+    { name: 'bell', machine: 'FM', x: 102, y: 36, values: { ratio: 3.5, depth: 2, decayMs: 1200 } },
+    { name: 'echo', machine: 'Ping-Pong Delay', x: 102, y: 64, values: { noteLength: '1/8 dotted', feedback: 0.6 } },
+    { name: 'mixer', machine: 'Mixer', x: 136, y: 0, values: { levelB: 0.7, panA: -0.2, panB: 0.2 } },
+    { name: 'plate', machine: 'Plate Reverb', x: 136, y: 38, values: { decay: 4 } },
+  ],
+  cables: [
+    { from: { instance: 'clock', port: 'gate' }, to: { instance: 'loop', port: 'clock' } },
+    { from: { instance: 'clock', port: 'reset' }, to: { instance: 'loop', port: 'reset' } },
+    { from: { instance: 'loop', port: 'value' }, to: { instance: 'quantizer', port: 'value' } },
+    { from: { instance: 'loop', port: 'gate' }, to: { instance: 'quantizer', port: 'gate' } },
+    { from: { instance: 'loop', port: 'gate' }, to: { instance: 'chance', port: 'clock' } },
+    { from: { instance: 'quantizer', port: 'note' }, to: { instance: 'oscillator', port: 'note' } },
+    { from: { instance: 'quantizer', port: 'note' }, to: { instance: 'bell', port: 'note' } },
+    { from: { instance: 'chance', port: 'gateA' }, to: { instance: 'pluck', port: 'level' } },
+    { from: { instance: 'chance', port: 'gateB' }, to: { instance: 'bell', port: 'gate' } },
+    { from: { instance: 'lfo', port: 'value' }, to: { instance: 'oscillator', port: 'fold' }, amount: 0.3 },
+    { from: { instance: 'lfo', port: 'value' }, to: { instance: 'filter', port: 'cutoffHz' }, amount: 0.25 },
+    { from: { instance: 'oscillator', port: 'signal' }, to: { instance: 'pluck', port: 'signal' } },
+    { from: { instance: 'pluck', port: 'signal' }, to: { instance: 'filter', port: 'signal' } },
+    { from: { instance: 'filter', port: 'low' }, to: { instance: 'mixer', port: 'a' } },
+    { from: { instance: 'bell', port: 'signal' }, to: { instance: 'echo', port: 'signal' } },
+    { from: { instance: 'echo', port: 'signal' }, to: { instance: 'mixer', port: 'b' } },
+    { from: { instance: 'mixer', port: 'signal' }, to: { instance: 'plate', port: 'signal' } },
+    { from: { instance: 'plate', port: 'signal' }, to: { instance: 'out', port: 'signal' } },
+  ],
+  input: { x: 34, y: 66 },
+  output: { x: 136, y: 66 },
+}

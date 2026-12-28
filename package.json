@@ -14,7 +14,7 @@
     "icons": "bun scripts/icons.ts",
     "release": "bun pm version -m \"Release %s\"",
     "preversion": "bun run typecheck && bun run test && bun run build",
-    "version": "bun run screenshot && git add screenshot.png",
+    "version": "bun run screenshot && git add screenshot-graph.png screenshot-code.png",
     "postversion": "bun run build && git push --follow-tags"
   },
   "dependencies": {

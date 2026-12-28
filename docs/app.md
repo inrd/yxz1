@@ -1,6 +1,11 @@
 # App
 
-How the page around the code works. What the code itself means is explained on the page about the [language](language.md).
+There are two ways to make sound here, and they go together:
+
+- In the [patcher](#patcher), you connect finished [machines](#machines) with cables: oscillators, filters, sequencers, effects. This takes no code, so it is a good place to start.
+- In the editor, you write a patch in the yxz1 language. It can use the same machines, or compute every sample itself. The [recipes](recipes.md) are patches to start from, and the page about the [language](language.md) explains it from the first line on.
+
+A patch can become a [machine](#machines) of your own, which then appears in the patcher too. This page describes everything around the code.
 
 ## Turning the audio on
 

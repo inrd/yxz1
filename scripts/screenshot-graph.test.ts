@@ -1,0 +1,66 @@
+import { describe, expect, test } from 'bun:test'
+import { WasmPatch } from '../engine/patch'
+import { Transport } from '../engine/transport'
+import { listPatchValues } from '../graph/generate-code'
+import { createFinder, generate } from '../graph/test-utils'
+import { emptyLayout, gridUnit, layOutModule, moduleWidth } from '../ui/module-layout'
+import { screenshotGraph } from './screenshot-graph'
+
+const findMachine = createFinder()
+const { instances, input, output } = screenshotGraph
+
+describe('the graph of the screenshot', () => {
+  const { patch, knobs, problems, delayedCables } = generate(screenshotGraph)
+
+  test('has only cables that fit, and values that its machines know', () => {
+    expect(problems).toEqual([])
+    expect(delayedCables).toEqual([])
+    for (const { machine, values } of instances) {
+      const { params } = findMachine(machine)!.patch!
+      for (const [name, value] of Object.entries(values)) {
+        const param = params.find((param) => param.name === name)!
+        expect(param, `${machine}: ${name}`).toBeDefined()
+        if (param.choices) expect(param.choices, name).toContain(value as string)
+        else if ('min' in param) expect(value).toBeWithin(param.min, param.max + 1e-9)
+      }
+    }
+  })
+
+  test('has modules that do not overlap', () => {
+    const boxes = [
+      ...instances.map(({ name, machine, x, y }) => ({ name, x, y, height: layOutModule(findMachine(machine)!.patch!).height / gridUnit })),
+      ...[input, output].map((place, i) => ({ name: `node ${i}`, ...place, height: emptyLayout.height / gridUnit })),
+    ]
+    const width = moduleWidth / gridUnit
+    const overlaps = boxes.flatMap((a, i) => boxes.slice(i + 1).filter((b) => Math.abs(a.x - b.x) < width && a.y < b.y + b.height && b.y < a.y + a.height).map((b) => `${a.name} and ${b.name}`))
+    expect(overlaps).toEqual([])
+  })
+
+  test('is heard, and stays within full scale', () => {
+    const { bytes, ...rest } = patch
+    const transport = new Transport(48000)
+    transport.set({ tempo: 120, isPlaying: true }, 0)
+    const values = listPatchValues(screenshotGraph, knobs)
+    const settings = patch.params.flatMap((param) => {
+      const value = values.get(param.name)
+      return 'id' in param && value !== undefined ? [{ id: param.id, value: param.choices ? param.choices.indexOf(value as string) : (value as number) }] : []
+    })
+    const instance = new WasmPatch({ module: new WebAssembly.Module(bytes), ...rest }, 48000, 128, [], transport)
+    for (const { id, value } of settings) instance.setParam(id, value)
+    let peak = 0
+    let sum = 0
+    const blocks = 375 * 8
+    for (let block = 0; block < blocks; block++) {
+      transport.moveTo(block * 128)
+      for (const channel of instance.process([])) {
+        for (const sample of channel) {
+          peak = Math.max(peak, Math.abs(sample))
+          sum += sample * sample
+        }
+      }
+    }
+    const level = 10 * Math.log10(sum / (blocks * 256))
+    expect(peak).toBeLessThan(1)
+    expect(level).toBeGreaterThan(-30)
+  })
+})
