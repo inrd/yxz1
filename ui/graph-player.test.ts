@@ -1,0 +1,224 @@
+import { beforeEach, expect, test } from 'bun:test'
+import { WasmPatch, type PatchModule } from '../engine/patch'
+import { addInstance, connect, disconnect, emptyGraph, renameInstance, type Graph } from '../graph/graph'
+import { createGraph, parseSocket } from '../graph/test-utils'
+import { standardSources } from './code-sources'
+import { GraphPlayer } from './graph-player'
+import { MachineCache } from './machine-cache'
+
+/** Notes what it is told to do. */
+class FakeEngine {
+  calls: string[] = []
+  patch: PatchModule | null = null
+  settings = new Map<number, number>()
+
+  swap(patch: PatchModule, params: ReadonlyArray<readonly [number, number]>, otherwise: string): void {
+    this.patch = patch
+    this.settings = new Map(params)
+    this.calls.push(`swap or ${otherwise}`)
+  }
+
+  silence(): void {
+    this.calls.push('silence')
+  }
+
+  setParams(params: ReadonlyArray<readonly [number, number]>): void {
+    for (const [id, value] of params) this.settings.set(id, value)
+    this.calls.push(`set ${params.map(([, value]) => value).join(' and ')}`)
+  }
+
+  setButton(_: number, isHeld: boolean): void {
+    this.calls.push(isHeld ? 'press' : 'release')
+  }
+
+  take(): string[] {
+    return this.calls.splice(0)
+  }
+
+  /** What the patch gives for silence, with everything that it was set to. */
+  play(): number {
+    const { patch } = this
+    const input = Array.from({ length: patch!.channels.inputs }, () => new Float32Array(128))
+    return new WasmPatch(patch!, 48000, 128, [...this.settings]).process(input)[0]![0]!
+  }
+}
+
+const machines = new Map([
+  ...standardSources.machines,
+  ['Level', 'const level = createParam(0, 1, 0.5); const hit = createButton(); out.signal = level + hit;'],
+  ['Pass', 'const gain = createParam(0, 1, 1); out.signal = in.signal * gain;'],
+])
+let sources = { libs: standardSources.libs, machines }
+let engine: FakeEngine
+let player: GraphPlayer
+/** The graph after each change. */
+let saved: Graph[]
+
+beforeEach(() => {
+  saved = []
+  sources = { libs: standardSources.libs, machines }
+  const cache = new MachineCache(() => sources)
+  player = new GraphPlayer({ findMachine: cache.find, getSources: () => sources, onChange: (graph) => saved.push(graph), onMessages: () => {} })
+  engine = new FakeEngine()
+  player.start(engine)
+})
+
+const change = (graph: Graph) => {
+  player.change(graph)
+  return player.compile()
+}
+
+test('plays the graph once it is open, and nothing after it was closed', async () => {
+  expect(engine.take()).toEqual([])
+  await player.open(createGraph({ level: 'Level' }, ['level > out']))
+  expect(engine.take()).toEqual(['swap or silence'])
+  expect(engine.play()).toBe(0.5)
+  player.close()
+  await change(createGraph({ other: 'Level' }, ['other > out']))
+  player.setValue('other', 'level', 1)
+  expect(engine.take()).toEqual([])
+})
+
+test('an engine that comes later gets what plays', async () => {
+  await player.open(createGraph({ level: 'Level' }, ['level > out']))
+  const later = new FakeEngine()
+  player.start(later)
+  expect(later.play()).toBe(0.5)
+})
+
+test('only compiles when the code is another one', async () => {
+  await player.open(createGraph({ level: 'Level' }, ['level > out']))
+  engine.take()
+  await change({ ...player.graph, instances: player.graph.instances.map((instance) => ({ ...instance, x: 5 })), output: { x: 1, y: 2 } })
+  expect(engine.take()).toEqual([])
+  await change(addInstance(player.graph, 'Level', { x: 0, y: 0 }).graph)
+  expect(engine.take()).toEqual(['swap or previous'])
+})
+
+test('a value is set in the patch that plays, and kept for the next one', async () => {
+  await player.open(createGraph({ level: 'Level', pass: 'Pass' }, ['level > out']))
+  engine.take()
+  player.setValue('level', 'level', 0.25)
+  expect(engine.take()).toEqual(['set 0.25'])
+  expect(engine.play()).toBe(0.25)
+  await change(connect(disconnect(player.graph, parseSocket('out')), parseSocket('pass'), parseSocket('out')))
+  await change(connect(player.graph, parseSocket('level'), parseSocket('pass')))
+  expect(engine.play()).toBe(0.25)
+})
+
+test('the knob of a param that has a cable, and its amount, have other names in the patch', async () => {
+  await player.open(createGraph({ source: 'Level', level: 'Level' }, ['level > out', 'source > level.level']))
+  engine.take()
+  player.setValue('level', 'level', 0.25)
+  expect(engine.play()).toBe(0.25)
+  player.setAmount(parseSocket('level.level'), 0.5)
+  expect(engine.take()).toEqual(['set 0.25', 'set 0.5'])
+  expect(engine.play()).toBe(0.5)
+  expect(player.graph.cables.at(-1)!.amount).toBe(0.5)
+})
+
+test('a new name keeps the values', async () => {
+  await player.open(createGraph({ level: 'Level' }, ['level > out']))
+  player.setValue('level', 'level', 0.25)
+  await change(renameInstance(player.graph, 'level', 'other'))
+  expect(engine.play()).toBe(0.25)
+  player.setValue('other', 'level', 0.75)
+  expect(engine.play()).toBe(0.75)
+})
+
+test('a button that is held is let go before another patch comes', async () => {
+  await player.open(createGraph({ level: 'Level' }, ['level > out']))
+  engine.take()
+  player.setButton('level', 'hit', true)
+  player.setButton('level', 'hit', true)
+  await change(addInstance(player.graph, 'Level', { x: 0, y: 0 }).graph)
+  expect(engine.take()).toEqual(['press', 'release', 'swap or previous'])
+})
+
+test('what is missing is reported, and the rest plays', async () => {
+  await player.open(createGraph({ level: 'Level', gone: 'Gone' }, ['level > out', 'gone > level.level']))
+  expect(player.problems.length).toBe(2)
+  expect(engine.play()).toBe(0.5)
+})
+
+test('an empty graph is silent', async () => {
+  await player.open(emptyGraph)
+  expect(engine.take()).toEqual(['silence'])
+  await change(createGraph({ level: 'Level' }, ['level > out']))
+  await change(emptyGraph)
+  expect(engine.take()).toEqual(['swap or previous', 'silence'])
+  expect(player.diagnostics).toEqual([])
+})
+
+test('a patch that cannot start is compiled again with the next change', async () => {
+  await player.open(createGraph({ level: 'Level' }, ['level > out']))
+  player.handleStartError('Too long')
+  expect(player.startError).toBe('Too long')
+  engine.take()
+  await player.compile()
+  expect(player.startError).toBeNull()
+  expect(engine.take()).toEqual(['swap or previous'])
+})
+
+test('the scopes are found in the patch, wherever their channels are', async () => {
+  await player.open(createGraph({ clock: 'Clock', envelope: 'Envelope' }, ['clock.gate > envelope.gate']))
+  expect([player.getScopeChannel('clock', 'view'), player.getScopeChannel('envelope', 'view')].sort()).toEqual([0, 2])
+  expect(player.getScopeChannel('clock', 'other')).toBeNull()
+})
+
+test('a machine that changed is compiled again when the cache forgets it', async () => {
+  const cache = new MachineCache(() => sources)
+  expect(cache.find('Pass')).toBe(cache.find('Pass'))
+  expect(cache.find('Gone')).toBeNull()
+  const clock = cache.find('Clock')
+  sources = { ...sources, machines: new Map([...machines, ['Pass', 'out.other = in.other;']]) }
+  cache.forget()
+  expect(cache.find('Pass')!.patch!.outputPorts![0]!.name).toBe('other')
+  expect(cache.find('Clock')).toBe(clock)
+})
+
+test('undo takes back what was changed, also in the patch that plays', async () => {
+  const graph = createGraph({ level: 'Level' }, ['level > out'])
+  await player.open(graph)
+  expect(player.undo()).toBe(false)
+  // All that one knob does in a row is one step.
+  for (const value of [0.6, 0.7, 0.8]) player.setValue('level', 'level', value)
+  await change(disconnect(player.graph, parseSocket('out')))
+  expect(player.undo()).toBe(true)
+  await player.compile()
+  expect(engine.play()).toBe(0.8)
+  engine.take()
+  expect(player.undo()).toBe(true)
+  await player.compile()
+  // Without starting over.
+  expect(engine.take()).toEqual(['set 0.5'])
+  expect(player.graph).toBe(graph)
+  expect(player.undo()).toBe(false)
+  expect(player.redo()).toBe(true)
+  await player.compile()
+  expect(engine.play()).toBe(0.8)
+  // Each of them is saved, and a new change ends what can be redone.
+  expect(saved.at(-1)).toBe(player.graph)
+  player.setValue('level', 'level', 0.1)
+  expect(player.redo()).toBe(false)
+})
+
+test('another graph has nothing to undo from the one before, and takes its place even if it is silent', async () => {
+  await player.open(createGraph({ level: 'Level' }, ['level > out']))
+  player.setValue('level', 'level', 0.1)
+  engine.take()
+  await player.open(emptyGraph)
+  expect(engine.take()).toEqual(['silence'])
+  expect(player.undo()).toBe(false)
+  expect(saved.length).toBe(1)
+})
+
+test('what somebody else made of the graph is heard, and not saved again', async () => {
+  await player.open(createGraph({ level: 'Level' }, ['level > out']))
+  engine.take()
+  const { graph } = player
+  player.follow({ ...graph, instances: graph.instances.map((instance) => ({ ...instance, values: { level: 0.3 } })) })
+  await player.compile()
+  expect(engine.take()).toEqual(['set 0.3'])
+  expect(saved).toEqual([])
+})

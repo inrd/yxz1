@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { compile, diagnoseLib } from '../compiler/compile'
-import { describeLib, describePatch, type CheckedCode, type CheckedPatch } from './messages'
+import { describeGraph, describeLib, describePatch, type CheckedCode, type CheckedPatch } from './messages'
 
 const checkLib = (source: string): CheckedCode => ({ source, diagnostics: diagnoseLib(source) })
 const checkPatch = (source: string, lib = ''): CheckedPatch => ({
@@ -50,4 +50,13 @@ test('the errors of the patch name it', () => {
   expect(errors[0]).toStartWith('Error in "Bass", line 1, column 9: ')
   const patch = { ...checkPatch(user, goodLib), startError: 'Too long' }
   expect(describeLib(checkLib(goodLib), patch)).toEqual({ text: `${summary}\nError in "Bass": Too long`, severity: 'error' })
+})
+
+test('a graph lists each problem once, below what is wrong with the code', () => {
+  const problems = [{ message: 'Gone', instance: 'a' }, { message: 'Gone', instance: 'b' }]
+  expect(describeGraph({ diagnostics: [], problems, startError: null })).toEqual({ text: 'Gone', severity: 'warning' })
+  const diagnostics = [{ severity: 'error' as const, message: 'Too large', span: { start: 0, end: 0 } }]
+  expect(describeGraph({ diagnostics, problems, startError: null })).toEqual({ text: 'Error: Too large\nGone', severity: 'error' })
+  expect(describeGraph({ diagnostics, problems, startError: 'Too long' })).toEqual({ text: 'Error: Too long', severity: 'error' })
+  expect(describeGraph({ diagnostics: [], problems: [], startError: null }).severity).toBeNull()
 })

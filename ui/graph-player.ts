@@ -1,0 +1,230 @@
+import { isSamePatch, type CompiledPatch } from '../compiler/compile'
+import type { Diagnostic } from '../compiler/diagnostics'
+import { getSize } from '../compiler/ports'
+import type { Engine } from '../engine/engine'
+import type { PatchModule } from '../engine/patch'
+import type { FindMachine, GraphProblem } from '../graph/connections'
+import { generateCode, listPatchValues, type GeneratedPatch } from '../graph/generate-code'
+import { emptyGraph, isSameSocket, type Graph, type Socket } from '../graph/graph'
+import type { ParamInfo } from '../runtime/abi'
+import { compileCode, type CodeSources } from './code-sources'
+import { GraphHistory } from './graph-history'
+import { carryOver, hasValue, listSettings, type ParamValue, type ParamValuesByName } from './param-values'
+
+export interface GraphPlayerOptions {
+  findMachine: FindMachine
+  /** What the machines and libs are that the code can use. */
+  getSources: () => CodeSources
+  /** Called after every change that is made here, to save it. Not when a graph is opened or followed. */
+  onChange: (graph: Graph) => void
+  /** Called when there is something else to say about the graph. */
+  onMessages: () => void
+}
+
+type PlayingEngine = Pick<Engine, 'swap' | 'silence' | 'setParams' | 'setButton'>
+
+/** The patch that was compiled last, with the names that its params have. */
+interface PlayingPatch extends Pick<GeneratedPatch, 'knobs'> {
+  compiled: CompiledPatch
+  module: PatchModule
+  params: ReadonlyMap<string, ParamInfo>
+}
+
+/** Plays a graph. Its code is only compiled if it differs, and then the patch starts over. Values are set in the patch that plays. */
+export class GraphPlayer {
+  /** What the last code was, which is empty if there is nothing to play. */
+  code = ''
+  diagnostics: readonly Diagnostic[] = []
+  problems: readonly GraphProblem[] = []
+  /** Why the engine could not start the patch, or null. */
+  startError: string | null = null
+
+  private current: Graph = emptyGraph
+  private readonly history = new GraphHistory()
+  private engine: PlayingEngine | undefined
+  private isOpen = false
+  /** Whether what plays is still from before this graph, for the moment that it takes to compile. */
+  private isOpening = false
+  /** Whether the values can differ from those in the patch that plays. */
+  private hasOtherValues = false
+  private playing: PlayingPatch | null = null
+  private compilations = 0
+  private readonly heldButtons = new Set<number>()
+
+  constructor(private readonly options: GraphPlayerOptions) {}
+
+  /** From now on, graphs play on this engine. */
+  start(engine: PlayingEngine): void {
+    this.engine = engine
+    this.play('silence')
+  }
+
+  /** With all that was changed here. */
+  get graph(): Graph {
+    return this.current
+  }
+
+  /** Plays a graph in place of any other. */
+  open(graph: Graph): Promise<void> {
+    this.close()
+    this.history.clear()
+    this.current = graph
+    this.isOpen = true
+    this.isOpening = true
+    return this.compile(true)
+  }
+
+  /** Changes the graph. `compile` lets it be heard, unless only places differ. */
+  change(graph: Graph): void {
+    this.replace(graph, null)
+  }
+
+  /** Takes over what somebody else made of the graph. As with an undo, `compile` lets it be heard. */
+  follow(graph: Graph): void {
+    this.history.clear()
+    this.current = graph
+    this.hasOtherValues = true
+  }
+
+  /** Goes back to what the graph was before the last change. Returns whether there was one. */
+  undo(): boolean {
+    return this.recall(this.history.undo(this.current))
+  }
+
+  redo(): boolean {
+    return this.recall(this.history.redo(this.current))
+  }
+
+  /** Leaves the engine to another player. */
+  close(): void {
+    this.isOpen = false
+    this.isOpening = false
+    this.hasOtherValues = false
+    this.compilations++
+    this.releaseButtons()
+    this.playing = null
+    this.code = ''
+  }
+
+  /**
+   * Compiles the graph if its code is another one, or in any case, as when a machine has changed. What is wrong with
+   * it is there at once, the rest when this resolves.
+   */
+  async compile(isForced = false): Promise<void> {
+    if (!this.isOpen) return
+    const { code, knobs, problems } = generateCode(this.graph, this.options.findMachine)
+    this.problems = problems
+    if (this.hasOtherValues) this.sendAll()
+    this.hasOtherValues = false
+    if (code === this.code && !isForced) return this.options.onMessages()
+    this.code = code
+    this.startError = null
+    const compilation = ++this.compilations
+    const { patch: compiled, diagnostics } = code === '' ? { patch: null, diagnostics: [] } : compileCode(code, this.options.getSources())
+    this.diagnostics = diagnostics
+    this.options.onMessages()
+    if (code === '' || (!compiled && this.isOpening)) return this.silence()
+    // As with a patch, the last version without errors goes on.
+    if (!compiled || (this.playing && isSamePatch(compiled, this.playing.compiled))) return
+    const module = await WebAssembly.compile(compiled.bytes)
+    if (compilation !== this.compilations) return
+    const { channels, inputPorts, delayNames, tableNames, tableDelays } = compiled
+    this.releaseButtons()
+    const params = new Map(compiled.params.map((param) => [param.name, param]))
+    this.playing = { compiled, module: { module, channels, firstInputSize: inputPorts?.[0] && getSize(inputPorts[0]), delayNames, tableNames, tableDelays }, params, knobs }
+    this.play(this.isOpening ? 'silence' : 'previous')
+    this.isOpening = false
+  }
+
+  /** The engine could not start the patch that it got last. The next change tries again. */
+  handleStartError(message: string): void {
+    this.startError = message
+    this.playing = null
+    this.code = ''
+    this.options.onMessages()
+  }
+
+  /** Sets a param of a machine, by its name there, without compiling anything. */
+  setValue(instance: string, param: string, value: ParamValue): void {
+    const { instances } = this.graph
+    const previous = instances.find(({ name }) => name === instance)?.values[param]
+    const changed = instances.map((other) => (other.name === instance ? { ...other, values: { ...other.values, [param]: value } } : other))
+    this.replace({ ...this.graph, instances: changed }, `value ${instance}.${param}`)
+    this.send(this.findParam(instance, param, false), value, previous as ParamValue | undefined)
+  }
+
+  /** Sets how far the cable that ends there moves the knob. */
+  setAmount(to: Socket, amount: number): void {
+    const cables = this.graph.cables.map((cable) => (isSameSocket(cable.to, to) ? { ...cable, amount } : cable))
+    this.replace({ ...this.graph, cables }, `amount ${to.instance}.${to.port}`)
+    this.send(this.findParam(to.instance, to.port, true), amount)
+  }
+
+  setButton(instance: string, param: string, isHeld: boolean): void {
+    const button = this.findParam(instance, param, false)
+    if (!button?.isButton || this.heldButtons.has(button.id) === isHeld) return
+    if (isHeld) this.heldButtons.add(button.id)
+    else this.heldButtons.delete(button.id)
+    this.engine?.setButton(button.id, isHeld)
+  }
+
+  /** The first channel that a scope of a machine has in the patch that plays. Null if it is not in there. */
+  getScopeChannel(instance: string, scope: string): number | null {
+    const param = this.playing?.params.get(`${instance}.${scope}`)
+    return param?.isScope ? param.channel : null
+  }
+
+  private replace(graph: Graph, control: string | null): void {
+    this.history.add(this.current, control)
+    this.current = graph
+    this.options.onChange(graph)
+  }
+
+  private recall(graph: Graph | undefined): boolean {
+    if (!graph) return false
+    this.current = graph
+    this.hasOtherValues = true
+    this.options.onChange(graph)
+    return true
+  }
+
+  private send(param: ParamInfo | undefined, value: ParamValue, previous?: ParamValue): void {
+    if (!param || !hasValue(param)) return
+    const settings = listSettings(param, value, previous)
+    if (settings.length > 0) this.engine?.setParams(settings)
+  }
+
+  /** What a param of a machine, or the amount of its cable, is in the patch that plays. */
+  private findParam(instance: string, param: string, isAmount: boolean): ParamInfo | undefined {
+    if (!this.playing) return undefined
+    const knob = this.playing.knobs.find((knob) => knob.instance === instance && knob.param === param && knob.isAmount === isAmount)
+    if (!knob && isAmount) return undefined
+    return this.playing.params.get(knob?.name ?? `${instance}.${param}`)
+  }
+
+  private play(otherwise: 'previous' | 'silence'): void {
+    if (!this.playing) return
+    this.engine?.swap(this.playing.module, this.listAll(this.playing), otherwise)
+  }
+
+  private listAll({ compiled, knobs }: PlayingPatch): Array<[id: number, value: number]> {
+    const values = carryOver(compiled.params, listPatchValues(this.graph, knobs) as ParamValuesByName)
+    return compiled.params.filter(hasValue).flatMap((param) => (param.isScope ? [] : listSettings(param, values.get(param.name)!)))
+  }
+
+  private sendAll(): void {
+    if (this.playing) this.engine?.setParams(this.listAll(this.playing))
+  }
+
+  private silence(): void {
+    this.releaseButtons()
+    this.playing = null
+    this.isOpening = false
+    this.engine?.silence()
+  }
+
+  private releaseButtons(): void {
+    for (const id of this.heldButtons) this.engine?.setButton(id, false)
+    this.heldButtons.clear()
+  }
+}

@@ -1,4 +1,4 @@
-import type { GraphLibrary } from './graph-library'
+import { initialGraph, type GraphLibrary } from './graph-library'
 import { initialLibCode, initialMachineCode, newPatchCode } from './initial-code'
 import { bundlePatch } from './patch-bundle'
 import { exportAll, exportPatch, importFile, type PatchFile } from './patch-files'
@@ -7,6 +7,7 @@ import type { ParamValuesByName } from './param-values'
 import type { PatchContent, PatchLibrary, SavedPatch } from './patch-library'
 import { checkLinkLength, fileSource, formatPatchLink, type LinkSource } from './patch-link'
 import { setUpPatchList, type PatchList, type PatchListOptions } from './patch-list'
+import type { SavedLibrary } from './saved-library'
 import { load, save } from './storage'
 import { setUpTabs, type Page } from './tabs'
 
@@ -15,7 +16,7 @@ export interface PatchPanelOptions {
   machines: PatchLibrary
   libs: PatchLibrary
   graphs: GraphLibrary
-  /** The id of what is in the editor. */
+  /** The id of what is in the editor, or of the graph in its place. */
   getCurrentId: () => string
   /** The test source, for a link to a patch. */
   getSource: () => LinkSource
@@ -23,21 +24,23 @@ export interface PatchPanelOptions {
   getTempo: () => number
   /** The values that the params of the standard machine with this id have now, which are not saved. Undefined if it does not play. */
   getStandardValues: (id: string) => ParamValuesByName | undefined
-  /** Called to put a patch, a machine or a lib into the editor. */
-  onOpen: (library: PatchLibrary, id: string) => void
+  /** Called to put a patch, a machine or a lib into the editor, or a graph in its place. */
+  onOpen: (library: PatchLibrary | GraphLibrary, id: string) => void
   /** Called after something was moved to another library, with its id, which stays the same. */
   onMove: (library: PatchLibrary, id: string) => void
   /** Called after every other change to a library. */
   onChange: (library: PatchLibrary | GraphLibrary) => void
-  /** Called after the machine or the lib in the editor was deleted, if no other is left. */
+  /** Called after the machine, the lib or the graph that is open was deleted, if no other is left. */
   onLastDeleted: () => void
 }
 
 /** A tab of the panel. */
-interface PatchPage extends Page {
-  library: PatchLibrary
-  list: PatchList<PatchContent>
+interface PatchPage<Library, Content extends object> extends Page {
+  library: Library
+  list: PatchList<Content>
 }
+
+type CodePage = PatchPage<PatchLibrary, PatchContent>
 
 export interface PatchPanel {
   /** Shows the current state of all libraries. */
@@ -48,7 +51,7 @@ export interface PatchPanel {
   openNew: (name: string, code: string) => void
 }
 
-/** Makes the panel with the lists of patches, machines and libs work. */
+/** Makes the panel with the lists of patches, machines, libs and graphs work. */
 export function setUpPatchPanel(
   module: HTMLElement,
   { patches, machines, libs, graphs, getCurrentId, getSource, getTempo, getStandardValues, onOpen, onMove, onChange, onLastDeleted }: PatchPanelOptions,
@@ -59,13 +62,13 @@ export function setUpPatchPanel(
   const importInput = panel.querySelector<HTMLInputElement>('#import-files')!
   const exportAllButton = panel.querySelector<HTMLButtonElement>('#export-all')!
   const standardMenu = module.querySelector<HTMLElement>('#standard-menu')!
-  const patchPage = createPage(patches, 'patch', {
+  const patchPage: CodePage = createPage(patches, 'patch', {
     initialContent: createContent(newPatchCode),
     onExport: exportSingle,
     onCopyLink: (patch) => void copyLink(patch),
     onMove: (id) => move(id, patchPage, machinePage),
   })
-  const machinePage = createPage(machines, 'machine', {
+  const machinePage: CodePage = createPage(machines, 'machine', {
     initialContent: createContent(initialMachineCode),
     standardMenu,
     getContent(id) {
@@ -80,16 +83,20 @@ export function setUpPatchPanel(
     standardMenu,
     onEmpty: onLastDeleted,
   })
-  const pages = [patchPage, machinePage, libPage]
+  const graphPage = createPage(graphs, 'graph', {
+    initialContent: { graph: initialGraph },
+    onEmpty: onLastDeleted,
+  })
+  const pages = [patchPage, machinePage, libPage, graphPage]
   const select = setUpTabs(panel.querySelector<HTMLElement>('#patches-tabs')!, pages)
 
-  function createPage(
-    library: PatchLibrary,
+  function createPage<Library extends (PatchLibrary | GraphLibrary) & SavedLibrary<Content>, Content extends object>(
+    library: Library,
     name: string,
-    options: Pick<PatchListOptions<PatchContent>, 'initialContent' | 'standardMenu' | 'getContent' | 'onExport' | 'onCopyLink' | 'onMove' | 'onEmpty'>,
-  ): PatchPage {
+    options: Pick<PatchListOptions<Content>, 'initialContent' | 'standardMenu' | 'getContent' | 'onExport' | 'onCopyLink' | 'onMove' | 'onEmpty'>,
+  ): PatchPage<Library, Content> {
     const content = panel.querySelector<HTMLElement>(`#${name}-page`)!
-    const list = setUpPatchList(content, {
+    const list = setUpPatchList<Content>(content, {
       library,
       menu: module.querySelector<HTMLElement>(`#${name}-menu`)!,
       getCurrentId,
@@ -102,7 +109,7 @@ export function setUpPatchPanel(
   }
 
   /** Shows the other list only if what is in the editor went there, so that several can be moved in a row. */
-  function move(id: string, from: PatchPage, to: PatchPage): void {
+  function move(id: string, from: CodePage, to: CodePage): void {
     const { name } = from.library.get(id)!
     const moved = from.library.moveTo(to.library, id)
     onMove(to.library, id)
@@ -211,7 +218,7 @@ export function setUpPatchPanel(
   panel.addEventListener('keydown', ({ key }) => {
     if (key === 'Escape') closeOverlay()
   })
-  module.querySelector('#code')!.addEventListener('focusin', closeOverlay)
+  for (const id of ['#code', '#patcher']) module.querySelector(id)!.addEventListener('focusin', closeOverlay)
 
   // Over the code, it would be in the way at the start.
   show(load('open.patches') === 'true')

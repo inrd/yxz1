@@ -2,8 +2,10 @@ import { diagnoseLib } from '../compiler/compile'
 import { Engine } from '../engine/engine'
 import type { OutputStatus } from '../engine/guard'
 import type { TestSourceSettings } from '../engine/test-source'
+import type { Graph } from '../graph/graph'
+import { generateCode, listPatchValues } from '../graph/generate-code'
 import { isMachine, pickMachine } from '../machines'
-import { standardSources, type CodeSources } from './code-sources'
+import { compileCode as compileSource, standardSources, type CodeSources } from './code-sources'
 import { setUpDocPanel } from './doc-panel'
 import { DropoutDetector } from './dropouts'
 import { createEditor } from './editor'
@@ -24,9 +26,12 @@ import { createFileView } from './file-view'
 import { getFrequency, getFrequencyPosition } from './frequency-scale'
 import { setUpKnob } from './knob'
 import { createLevelStrip } from './level-strip'
-import { GraphLibrary } from './graph-library'
+import { GraphLibrary, initialGraph } from './graph-library'
+import { GraphPlayer } from './graph-player'
+import { MachineCache } from './machine-cache'
 import { MachinePlayer } from './machine-player'
-import { describeLib, describePatch, type CheckedCode } from './messages'
+import { listStartValues } from './machine-values'
+import { describeGraph, describeLib, describePatch, type CheckedCode } from './messages'
 import { createOscilloscope } from './oscilloscope'
 import { setUpNotice } from './notice'
 import { setUpOffline } from './offline'
@@ -34,12 +39,13 @@ import { createOpenGroups } from './open-groups'
 import type { Display } from './display'
 import { showParamControls } from './param-controls'
 import { groupParams } from './param-groups'
-import { hasValue } from './param-values'
+import { carryOver, hasValue, type ParamValuesByName } from './param-values'
 import { addSources, describeSources } from './patch-import'
 import { libKind, machineKind, PatchLibrary } from './patch-library'
 import { fileSource, isSameContent, parsePatchLink, type LinkSource } from './patch-link'
 import { setUpPatchPanel } from './patch-panel'
 import { PatchPlayer } from './patch-player'
+import { createPatcher } from './patcher'
 import { setUpSection } from './section'
 import { createSpectrum } from './spectrum'
 import { listStandardLibs, listStandardMachines } from './standard-patches'
@@ -102,6 +108,10 @@ const levelValue = document.querySelector<HTMLOutputElement>('#level-value')!
 const patchModule = document.querySelector<HTMLElement>('#patch')!
 const patchName = document.querySelector<HTMLElement>('#patch-name')!
 const codeContainer = document.querySelector<HTMLElement>('#code')!
+const patcherToggle = document.querySelector<HTMLButtonElement>('#patcher-toggle')!
+const graphCodeButton = document.querySelector<HTMLButtonElement>('#graph-code')!
+const copyGraphButton = document.querySelector<HTMLButtonElement>('#copy-graph')!
+const patcherContainer = document.querySelector<HTMLElement>('#patcher')!
 const compileButton = document.querySelector<HTMLButtonElement>('#compile')!
 const compileWhileTypingBox = document.querySelector<HTMLInputElement>('#compile-while-typing')!
 const editorSettings = document.querySelector<HTMLElement>('#editor-settings')!
@@ -191,6 +201,10 @@ async function main(): Promise<void> {
   /** Has what is in the editor. While that is a lib, the patch or the machine from before goes on in the player. */
   let currentLibrary = patches
   let currentId = ''
+  /** The graph that is open in place of the editor, or null. */
+  let graphId: string | null = null
+  /** Whether the code of that graph is shown and not its machines. */
+  let isGraphCodeShown = false
   /** What the code of this patch, machine or lib can use. */
   const getSources = (id: string): CodeSources =>
     libraries.some((library) => library.isStandard(id)) ? standardSources : { libs: libs.getCode(), machines: machines.getCode() }
@@ -200,6 +214,19 @@ async function main(): Promise<void> {
   /** The points of its curves that are selected, for the patch with this id. */
   let selection = { id: '', points: new Map<string, number>() }
   const player = new PatchPlayer({ libraries: [patches, machines], getSources, getMachineValues: (name, isStandard) => machines.find(name, isStandard)?.params, onParams: showParams })
+  const getUserSources = (): CodeSources => ({ libs: libs.getCode(), machines: machines.getCode() })
+  const machineCache = new MachineCache(getUserSources)
+  const graphPlayer = new GraphPlayer({ findMachine: machineCache.find, getSources: getUserSources, onChange: saveGraph, onMessages: showMessages })
+  const patcher = createPatcher(patcherContainer, {
+    player: graphPlayer,
+    findMachine: machineCache.find,
+    listMachines: () => machines.listUsable().map(({ name }) => name),
+    getStartValues,
+    getScopes: () => engine?.scopes ?? null,
+    onError: showError,
+  })
+  /** The id of the patch or the machine that played before the patcher was opened. */
+  let playedBefore = ''
   const machinePlayer = new MachinePlayer({
     loadSeed: (name) => loadForTab(`machine.${name}`),
     saveSeed: (name, seed) => saveForTab(`machine.${name}`, seed),
@@ -212,7 +239,7 @@ async function main(): Promise<void> {
     machines,
     libs,
     graphs,
-    getCurrentId: () => currentId,
+    getCurrentId: () => graphId ?? currentId,
     getSource,
     getTempo: () => tempoSlider.valueAsNumber,
     getStandardValues: (id) => (id === player.id ? player.paramValues : undefined),
@@ -224,14 +251,14 @@ async function main(): Promise<void> {
       if (library === patches || library === machines) followPatch()
       showPatches()
     },
-    onLastDeleted: openLastPlayed,
+    onLastDeleted: openLastCode,
   })
   const editor = createEditor(codeContainer, {
     labelId: 'patch-name',
-    getSources: () => getSources(currentId),
+    getSources: () => (graphId === null ? getSources(currentId) : getUserSources()),
     getOwner: () => ({
-      libName: currentLibrary === libs ? (libs.get(currentId)?.name ?? '') : null,
-      machineName: currentLibrary === machines ? (machines.get(currentId)?.name ?? null) : null,
+      libName: graphId === null && currentLibrary === libs ? (libs.get(currentId)?.name ?? '') : null,
+      machineName: graphId === null && currentLibrary === machines ? (machines.get(currentId)?.name ?? null) : null,
     }),
     onChange: handleCodeChange,
     onCompile: () => compileCode().catch(showError),
@@ -246,6 +273,7 @@ async function main(): Promise<void> {
     createOscilloscope(oscilloscopePlot.querySelector('canvas')!),
     { show: movePlayhead },
     { show: (frame) => scopeDisplays.forEach((display) => display.show(frame)) },
+    patcher,
   ])
   let engine: Engine | undefined
   let playing = false
@@ -259,14 +287,111 @@ async function main(): Promise<void> {
   let stretchTimer: ReturnType<typeof setTimeout> | undefined
   let dropoutTimer: ReturnType<typeof setInterval> | undefined
 
+  /** What a machine starts with when it is added to a graph. Its own values count more than those of the machines in it. */
+  function getStartValues(name: string): ParamValuesByName {
+    const saved = machines.listUsable().find((machine) => machine.name === name)
+    const instances = machineCache.find(name)?.patch?.instances ?? []
+    return new Map([...listStartValues(instances, (inner, isStandard) => machines.find(inner, isStandard)?.params), ...(saved?.params ?? [])])
+  }
+
+  /** Puts the patcher in the place of the editor, and plays a graph there. */
+  async function openGraph(id: string): Promise<void> {
+    clearTimeout(compileTimer)
+    if (graphId === null) {
+      playedBefore = player.id
+      // Stops what plays, and shows no params.
+      player.open('')
+    }
+    graphId = id
+    saveForTab('currentGraph', id)
+    saveForTab('open.patcher', 'true')
+    showLinkStatus('')
+    const opened = graphPlayer.open(graphs.get(id)!.graph)
+    patcher.rebuild()
+    patcherContainer.scrollTo(0, 0)
+    showPatcher()
+    showGraphCode(false)
+    showPatches()
+    await opened
+  }
+
+  /** The other way round. What played before only goes on once it is compiled. */
+  function leaveGraph(): void {
+    saveForTab('open.patcher', 'false')
+    if (graphId === null) return
+    graphId = null
+    showPatcher()
+    showGraphCode(false)
+    graphPlayer.close()
+    player.open(playedBefore)
+  }
+
+  function showPatcher(): void {
+    const isOpen = graphId !== null
+    patcherToggle.ariaPressed = String(isOpen)
+    patchModule.classList.toggle('patching', isOpen)
+    paramsSection.hidden = isOpen
+  }
+
+  /** Shows the code of the graph, or its machines. */
+  function showGraphCode(isShown: boolean): void {
+    isGraphCodeShown = isShown
+    graphCodeButton.ariaPressed = String(isShown)
+    codeContainer.hidden = graphId !== null && !isShown
+    patcherContainer.hidden = graphId === null || isShown
+    if (isShown) editor.open('graph', generateCode(graphPlayer.graph, machineCache.find).code, { isReadOnly: true })
+    showMessages()
+  }
+
+  function togglePatcher(): Promise<void> {
+    if (graphId !== null) return openLastCode()
+    const last = graphs.get(loadForTab('currentGraph')) ?? graphs.list()[0]
+    return openGraph((last ?? graphs.create(graphs.kind.defaultName, { graph: initialGraph })).id)
+  }
+
+  /** Back to what is in the editor, unless it was deleted meanwhile. */
+  function openLastCode(): Promise<void> {
+    return currentLibrary.get(currentId) ? open(currentLibrary, currentId) : openLastPlayed()
+  }
+
+  function saveGraph(graph: Graph): void {
+    keepStorage()
+    graphs.update(graphId!, { graph })
+    showStorageStatus()
+  }
+
+  /** Another tab changed the graph that is open. */
+  function followGraph(): void {
+    const saved = graphs.get(graphId)
+    // Also here, a new name leaves the graph the same.
+    if (!saved || saved.graph === graphPlayer.graph) return
+    graphPlayer.follow(saved.graph)
+    patcher.rebuild()
+    graphPlayer.compile().catch(showError)
+    if (isGraphCodeShown) showGraphCode(true)
+  }
+
+  /** Makes a patch of the graph that is open, with the values that it has now. The two do not know each other from then on. */
+  function copyGraph(): Promise<void> {
+    const { graph } = graphPlayer
+    const { code, knobs } = generateCode(graph, machineCache.find)
+    const values = listPatchValues(graph, knobs) as ParamValuesByName
+    const compiled = compileSource(code, getUserSources()).patch
+    const patch = patches.create(graphs.get(graphId)!.name, { code, params: compiled ? carryOver(compiled.params, values) : values })
+    const opened = open(patches, patch.id)
+    patchPanel.showCurrent()
+    return opened
+  }
+
   function showPatches(): void {
-    const name = currentLibrary.get(currentId)?.name ?? ''
+    const isGraph = graphId !== null
+    const name = (isGraph ? graphs.get(graphId) : currentLibrary.get(currentId))?.name ?? ''
     patchName.textContent = name
     patchName.title = name
     // A patch can have the same name as a machine or a lib.
-    patchName.classList.toggle('machine', currentLibrary === machines)
-    patchName.classList.toggle('lib', currentLibrary === libs)
-    patchName.classList.toggle('read-only', currentLibrary.isStandard(currentId))
+    patchName.classList.toggle('machine', !isGraph && currentLibrary === machines)
+    patchName.classList.toggle('lib', !isGraph && currentLibrary === libs)
+    patchName.classList.toggle('read-only', !isGraph && currentLibrary.isStandard(currentId))
     // Otherwise the patch that plays is not in sight.
     paramsOwner.textContent = currentLibrary === libs && player.name !== undefined ? `of ${player.name}` : ''
     paramsOwner.title = player.name ?? ''
@@ -286,9 +411,13 @@ async function main(): Promise<void> {
 
   /**
    * Puts a patch or a machine into the editor and plays it, with the values that its params had. Resolves
-   * when it has compiled. A lib only goes into the editor, and what played before plays on.
+   * when it has compiled. A lib only goes into the editor, and what played before plays on. A graph takes the
+   * place of the editor.
    */
-  async function open(library: PatchLibrary, id: string): Promise<void> {
+  async function open(library: PatchLibrary | GraphLibrary, id: string): Promise<void> {
+    if (library instanceof GraphLibrary) return openGraph(id)
+    const wasPatching = graphId !== null
+    leaveGraph()
     const { code } = library.get(id)!
     const isLib = library === libs
     currentLibrary = library
@@ -300,7 +429,7 @@ async function main(): Promise<void> {
     if (!isLib) player.open(id)
     editor.open(id, code, { isReadOnly: library.isStandard(id) })
     showPatches()
-    if (!isLib) return compileCode().catch(showError)
+    if (!isLib || wasPatching) return compileCode().catch(showError)
     checkLib()
     showMessages()
     // For what was just typed in the patch, or if the lib is new and has a name that the patch uses.
@@ -370,9 +499,18 @@ async function main(): Promise<void> {
   /** Takes over what another tab saved. If both have the same open, both show the last change. */
   function followStorage(key: string | null): void {
     const before = currentLibrary.get(currentId)!
+    const graphBefore = graphs.get(graphId)
     graphs.refresh(key)
     patches.refresh(key)
     const haveSourcesChanged = [machines, libs].map((library) => library.refresh(key)).includes(true)
+    if (graphBefore) {
+      if (haveSourcesChanged) followSources()
+      const neighbor = graphs.get(graphId) ? undefined : graphs.findNeighbor(graphBefore)
+      if (neighbor) openGraph(neighbor.id).catch(showError)
+      else if (!graphs.get(graphId)) openLastCode()
+      else followGraph()
+      return showPatches()
+    }
     const current = currentLibrary.get(currentId)
     if (current && current !== before && current.code !== editor.code) editor.follow(current.code)
     // If it was in the editor and is gone, another one takes its place.
@@ -389,7 +527,9 @@ async function main(): Promise<void> {
 
   /** Something is in this library now, under the same id as before. If it plays, it goes on. */
   function followMove(library: PatchLibrary, id: string): void {
-    if (id === currentId) open(library, id)
+    // While a graph is open, it is only noted for the way back.
+    if (id === currentId && graphId !== null) currentLibrary = library
+    else if (id === currentId) open(library, id)
     followSources()
     followPatch()
     showPatches()
@@ -407,12 +547,20 @@ async function main(): Promise<void> {
 
   /** Machines or libs changed, and what plays may use them. */
   function followSources(): void {
+    machineCache.forget()
     editor.checkAgain()
+    if (graphId !== null) {
+      patcher.update()
+      if (isGraphCodeShown) showGraphCode(true)
+      graphPlayer.compile(true).catch(showError)
+      return
+    }
     compileLater()
   }
 
   /** The patch compiled, but it cannot start at this sample rate, so the previous version keeps playing if there is one. */
   function showPatchError(message: string): void {
+    if (graphId !== null) return graphPlayer.handleStartError(message)
     player.handleStartError(message)
     showMessages()
   }
@@ -453,7 +601,7 @@ async function main(): Promise<void> {
 
   /** Lists what was found in the code that was compiled last, below the code. */
   function showMessages(): void {
-    const { text, severity } = currentLibrary === libs ? describeLib(libCheck, player, libs.isStandard(currentId)) : describePatch(player, machines.isStandard(currentId))
+    const { text, severity } = graphId !== null ? describeGraph(graphPlayer, isGraphCodeShown) : currentLibrary === libs ? describeLib(libCheck, player, libs.isStandard(currentId)) : describePatch(player, machines.isStandard(currentId))
     // Screen readers may announce even the same text again.
     if (messages.textContent !== text) messages.textContent = text
     messages.className = severity ?? ''
@@ -466,6 +614,7 @@ async function main(): Promise<void> {
   /** Compiles and plays what is in the editor, or checks the lib there and plays what played before with it. */
   async function compileCode(): Promise<void> {
     clearTimeout(compileTimer)
+    if (graphId !== null) return graphPlayer.compile(true)
     if (currentLibrary === libs) checkLib()
     const compiled = player.compile()
     showMessages()
@@ -684,6 +833,7 @@ async function main(): Promise<void> {
       if (!engine) {
         engine = await Engine.create(showError, showPatchError, showOutputStatus)
         player.start(engine)
+        graphPlayer.start(engine)
         machinePlayer.start(engine).catch(showError)
         filePlayer.start(engine)
         updateTransport()
@@ -719,6 +869,9 @@ async function main(): Promise<void> {
   setUpFileDrop({ target: testSourceSection, editor: codeContainer, onDrop: loadFile })
   unmuteButton.addEventListener('click', () => engine?.unmute())
   resetParamsButton.addEventListener('click', resetParams)
+  patcherToggle.addEventListener('click', () => togglePatcher().catch(showError))
+  graphCodeButton.addEventListener('click', () => showGraphCode(!isGraphCodeShown))
+  copyGraphButton.addEventListener('click', () => copyGraph().catch(showError))
   compileButton.addEventListener('click', () => compileCode().catch(showError))
   compileWhileTypingBox.addEventListener('change', updateCompileWhileTyping)
   volumeSlider.addEventListener('input', updateVolume)
@@ -764,7 +917,10 @@ async function main(): Promise<void> {
   if (!(await openLink())) {
     const status = linkStatus.textContent
     const lib = libs.get(loadForTab('currentLib'))
+    // What is opened first is what the patcher goes back to.
+    const graph = loadForTab('open.patcher') === 'true' ? graphs.get(loadForTab('currentGraph')) : undefined
     await (lib ? startWithLib(lib.id) : openLastPlayed())
+    if (graph) await openGraph(graph.id)
     // Opening another patch hides why the link does not work.
     if (status) showLinkStatus(status, true)
   }

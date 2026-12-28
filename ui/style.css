@@ -27,6 +27,10 @@
   --signal-left: var(--accent);
   --signal-right: #7fa6d6;
   --graticule: #323844;
+  /* Of the cables, and of the ports that they come from. */
+  --cable-sound: #e0533f;
+  --cable-control: #5a8ff0;
+  --cable-gate: #f2cb3c;
 
   --gap: 8px;
   --inset: 12px;
@@ -512,7 +516,7 @@ input[type='checkbox'] {
   }
 }
 
-/* The panel with the patches, machines and libs, and the code next to it. */
+/* The panel with the patches, machines, libs and graphs, and the code next to it. */
 
 #patch {
   container-type: inline-size;
@@ -531,6 +535,439 @@ input[type='checkbox'] {
   /* Keeps the search bar below the panel, where that slides over the code. */
   isolation: isolate;
   min-width: 0;
+}
+
+/* The patcher, in the place of the code. */
+
+#patch.patching > .module-header > :is(label, #compile, #editor-settings-toggle),
+#patch.patching #patch-name::before,
+#patch:not(.patching) :is(#graph-code, #copy-graph) {
+  display: none;
+}
+
+#patcher {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  background: var(--screen);
+}
+
+.rack {
+  position: relative;
+  overflow: hidden;
+  outline: none;
+  user-select: none;
+}
+
+.cables {
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.cable {
+  opacity: 0.85;
+
+  > path {
+    fill: none;
+    stroke: #0009;
+    stroke-width: 6;
+    stroke-linecap: round;
+  }
+
+  > path + path {
+    stroke: var(--signal);
+    stroke-width: 3.5;
+  }
+}
+
+.cable.hidden {
+  display: none;
+}
+
+.cable.selected {
+  opacity: 1;
+
+  > path {
+    stroke: #fff;
+    stroke-width: 7;
+  }
+
+  > path + path {
+    stroke: var(--signal);
+    stroke-width: 3.5;
+  }
+}
+
+/* In the middle of a cable that is not in the code. */
+.cable-problem {
+  position: absolute;
+  z-index: 3;
+  width: 16px;
+  height: 16px;
+  margin: -8px;
+  background: var(--error);
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px var(--edge);
+  color: #000;
+  font: bold 12px/16px var(--ui-font);
+  text-align: center;
+  cursor: help;
+}
+
+.cable.broken {
+  stroke-dasharray: 2 8;
+}
+
+.patcher-module {
+  --focus: #2a4f9e;
+  --ring: #e08e00;
+
+  position: absolute;
+  overflow: hidden;
+  background: linear-gradient(var(--plate-light), var(--plate-dark));
+  border-radius: 3px;
+  box-shadow: 0 0 0 1px var(--edge), 0 2px 6px #000a;
+  color: var(--text-on-plate);
+  font-family: var(--code-font);
+  font-size: 10px;
+  line-height: 12px;
+
+  > h3 {
+    display: flex;
+    gap: 6px;
+    height: 20px;
+    margin: 0;
+    padding: 0 0 0 8px;
+    background: linear-gradient(var(--strip-light), var(--strip-dark));
+    color: var(--text);
+    font: 11px/20px var(--ui-font);
+    white-space: nowrap;
+    cursor: grab;
+  }
+
+  > h3 > b,
+  > h3 > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  > h3 > span {
+    flex: 1;
+    color: var(--text-dim);
+  }
+
+  > h4 {
+    position: absolute;
+    margin: 0;
+    color: #5d5546;
+    font: inherit;
+  }
+}
+
+.patcher-module .name-field {
+  width: 120px;
+  height: 18px;
+  margin: 1px 0 1px -5px;
+  padding: 0 4px;
+  font: 11px/16px var(--ui-font);
+}
+
+.patcher-module.selected {
+  box-shadow: 0 0 0 2px var(--accent), 0 2px 6px #000a;
+}
+
+.patcher-module.dragged {
+  z-index: 1;
+  opacity: 0.85;
+
+  > h3 {
+    cursor: grabbing;
+  }
+}
+
+.patcher-module .delete-module {
+  height: 20px;
+  padding: 0 7px;
+  background: none;
+  border: none;
+  box-shadow: none;
+  opacity: 0;
+}
+
+.patcher-module:is(:hover, .selected) .delete-module,
+.delete-module:focus-visible {
+  opacity: 0.8;
+}
+
+.patcher-module .delete-module:hover {
+  background: none;
+  opacity: 1;
+}
+
+.module-problem {
+  padding: 4px 8px;
+  color: #9c2f12;
+  font: 12px/16px var(--ui-font);
+}
+
+/* Its middle is its place, and the name stands next to it. */
+.port {
+  position: absolute;
+  width: 0;
+  height: 0;
+  line-height: 0;
+  white-space: nowrap;
+}
+
+.port::before {
+  content: '';
+  position: absolute;
+  top: -5px;
+  left: -5px;
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--signal, #6d675c);
+  background: #1c1a18;
+}
+
+.port.input {
+  text-indent: 8px;
+}
+
+.port.input::before {
+  border-radius: 50%;
+}
+
+/* On the left of the port. */
+.port.output {
+  display: flex;
+  justify-content: flex-end;
+
+  &::after {
+    content: '';
+    flex: 0 0 8px;
+  }
+}
+
+.carries-sound {
+  --signal: var(--cable-sound);
+}
+
+.carries-control {
+  --signal: var(--cable-control);
+}
+
+.carries-gate {
+  --signal: var(--cable-gate);
+}
+
+/* The places are those of `cellPlaces`. */
+.cell {
+  position: absolute;
+}
+
+.cell > .name {
+  position: absolute;
+  top: 32px;
+  /* As wide as the cell, with its middle below the knob. */
+  left: 14px;
+  width: 100%;
+  height: 16px;
+  overflow: hidden;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cell > .knob {
+  position: absolute;
+  top: 2px;
+  left: 29px;
+  width: 28px;
+  height: 28px;
+}
+
+.cell > .knob::after {
+  inset: 4px;
+  background:
+    radial-gradient(circle at calc(50% + 6px * sin(var(--turn))) calc(50% - 6px * cos(var(--turn))), #1c1a18 1.5px, transparent 2px),
+    linear-gradient(#fbfaf7, #a39e95);
+}
+
+.cell > .port {
+  top: 16px;
+  left: 6px;
+}
+
+/* Between the port and the knob, without a ring, because it starts in the middle. */
+.cell > .amount {
+  top: 8px;
+  left: 12px;
+  width: 16px;
+  height: 16px;
+}
+
+.cell > .amount::before {
+  content: none;
+}
+
+.cell > .amount::after {
+  inset: 0;
+  background:
+    radial-gradient(circle at calc(50% + 5px * sin(var(--turn))) calc(50% - 5px * cos(var(--turn))), #fff 1.5px, transparent 2px),
+    linear-gradient(#5f7cb0, #34476e);
+}
+
+/* The note comes from the cable alone, so its port takes the place of the knob. */
+.cell.connected:has(> [title='note']) > .knob {
+  display: none;
+}
+
+.cell.connected:has(> [title='note']) > .port {
+  left: 43px;
+}
+
+.cell > .light {
+  position: absolute;
+  top: 6px;
+  left: 33px;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+}
+
+.with-switch > .light[aria-pressed='true']:enabled {
+  background: var(--ring);
+  box-shadow: 0 0 6px var(--ring);
+}
+
+.with-button > .light {
+  border-radius: 50%;
+}
+
+.with-button > .light.held:enabled {
+  background: var(--ok);
+}
+
+.cell > select {
+  position: absolute;
+  top: 6px;
+  left: 14px;
+  width: 100px;
+  height: 20px;
+  padding: 0 2px;
+  font-size: 10px;
+  line-height: 18px;
+}
+
+.cell > .scope {
+  grid-template: 18px minmax(0, 1fr) / minmax(0, 1fr) auto auto;
+  height: 100%;
+  max-width: none;
+
+  > select {
+    height: 18px;
+    padding: 0 2px;
+    font-size: 10px;
+    line-height: 16px;
+  }
+}
+
+.param-block {
+  container-type: inline-size;
+  height: 100%;
+  overflow: auto;
+}
+
+.param-block > .control {
+  width: 100%;
+  max-width: none;
+}
+
+/* Where a module lands that is held. */
+.landing {
+  position: absolute;
+  border: 2px dashed var(--accent);
+  border-radius: 3px;
+}
+
+/* A cable hangs on the pointer without a button, so the next click is for that. */
+.rack.carrying {
+  cursor: crosshair;
+
+  > * {
+    pointer-events: none;
+  }
+}
+
+/* A press here takes hold of a cable. */
+.rack.starts-cable,
+.rack.starts-cable * {
+  cursor: crosshair;
+}
+
+:is(.port.ready, .ready > .port)::before {
+  box-shadow: 0 0 0 3px var(--accent);
+}
+
+/* While a cable is held, what can take it. */
+.rack.seeks-input :is(.port.input:not(.cell > *))::before,
+.rack.seeks-output .port.output::before {
+  background: var(--accent);
+}
+
+/* The port with the control, and the name, which stands further to the right. */
+.rack.seeks-input .cell.connectable {
+  --light: #f4b63a40;
+
+  background: linear-gradient(var(--light)) 0 0 / 100% 32px no-repeat;
+
+  > .name {
+    background: var(--light);
+  }
+}
+
+.rack.seeks-input .aimed.cell.connectable {
+  --light: #f4b63ab0;
+}
+
+.rack .port.aimed::before {
+  box-shadow: 0 0 0 4px var(--accent);
+}
+
+.machine-field {
+  position: absolute;
+  z-index: 3;
+  width: 200px;
+  background: var(--chassis-dark);
+  border: 1px solid var(--edge);
+  border-radius: 3px;
+  box-shadow: 0 4px 12px #000a;
+
+  > ul {
+    max-height: 220px;
+    margin: 0;
+    padding: 4px 0;
+    overflow: auto;
+    list-style: none;
+  }
+
+  li {
+    padding: 2px 8px;
+    line-height: 18px;
+  }
+
+  li[aria-selected='true'] {
+    background: #50648f;
+  }
+
+  li:hover {
+    background: #ffffff14;
+  }
 }
 
 #editor-settings-toggle {
@@ -573,11 +1010,12 @@ input[type='checkbox'] {
 
 #patches-tabs {
   display: flex;
-  gap: 4px;
+  gap: 2px;
   padding: 4px 4px 0;
 
   > button {
-    flex: 1;
+    flex: auto;
+    padding: 0 4px;
   }
 }
 

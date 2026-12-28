@@ -16,12 +16,15 @@ export interface ScopeViewOptions {
   /** What the patch that plays writes. Null if there is nothing. */
   getReader: () => ScopeReader | null
   onChange: (value: ScopeValue) => void
+  /** The first of its channels, if that can be another one than in the param. Null if the patch that plays does not have it. */
+  getChannel?: () => number | null
 }
 
 /** Creates a display for the signals of a scope, with menus for its time and its range. */
-export function createScopeView(param: ScopeParam, { value, getReader, onChange }: ScopeViewOptions): { control: HTMLElement; display: Display } {
+export function createScopeView(param: ScopeParam, { value, getReader, onChange, getChannel = () => param.channel }: ScopeViewOptions): { control: HTMLElement; display: Display } {
   const { name } = param
-  const signals = Array.from({ length: param.signals }, (_, i) => param.channel + i)
+  const listSignals = (channel: number) => Array.from({ length: param.signals }, (_, i) => channel + i)
+  let signals = listSignals(param.channel)
   let seconds = value.seconds ?? param.seconds
   const ranges = listRanges(param)
   const codeRange = ranges.find(({ isDefault }) => isDefault)!
@@ -38,7 +41,9 @@ export function createScopeView(param: ScopeParam, { value, getReader, onChange 
 
   const display = createDisplay(canvas, (surface, frame) => {
     const area = plotArea(surface)
-    const reader = frame && signals.length > 0 ? getReader() : null
+    const channel = getChannel()
+    if (channel !== null && channel !== signals[0]) signals = listSignals(channel)
+    const reader = frame && signals.length > 0 && channel !== null ? getReader() : null
     const traces = reader ? readTraces(reader, signals, seconds, frame!.sampleRate) : []
     const { min, max } = range.edges ?? autoRange.update(traces, frame?.seconds ?? 0)
     drawGrid(surface, area, seconds, { min, max })

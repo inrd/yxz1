@@ -1,0 +1,632 @@
+import type { ScopeReader } from '../engine/scope-buffer'
+import { findConnections, listOutputs, type FindMachine, type SignalKind } from '../graph/connections'
+import {
+  addInstance,
+  connect,
+  disconnect,
+  findNameProblem,
+  inputNode,
+  isSameSocket,
+  outputNode,
+  removeInstance,
+  renameInstance,
+  type Cable,
+  type Graph,
+  type Instance,
+  type Place,
+  type Socket,
+} from '../graph/graph'
+import { formatCable, getCableDistance, getCableMiddle } from './cable-shape'
+import type { Display, Frame } from './display'
+import { getEdgeSpeed, type Travel } from './edge-scroll'
+import type { GraphPlayer } from './graph-player'
+import { openMachineField } from './machine-field'
+import { emptyLayout, inputLayout, layOutModule, moduleWidth, outputLayout, type ModuleLayout } from './module-layout'
+import { findDropTarget, findLanding, findPort, findModule, findPortPlace, toPixels, toPlace, type PlacedModule } from './module-places'
+import { createModule, type ModuleView } from './module-view'
+import { carryOver, type ParamValue, type ParamValuesByName } from './param-values'
+
+export interface PatcherOptions {
+  player: GraphPlayer
+  findMachine: FindMachine
+  listMachines: () => string[]
+  /** What the params of a new machine are set to, where that is not the default. */
+  getStartValues: (machine: string) => ParamValuesByName
+  getScopes: () => ScopeReader | null
+  onError: (error: unknown) => void
+}
+
+export interface Patcher extends Display {
+  /** Shows the graph of the player, also after a machine has changed. The controls of a module keep what they show. */
+  update(): void
+  /** The same with controls for the values that the graph has now, as after another one was opened. */
+  rebuild(): void
+}
+
+/** How close to a cable the pointer has to be to select it, in pixels. */
+const cableReach = 6
+
+/** So that a change is on the screen before the page is busy with compiling it, in milliseconds. */
+const compileDelay = 20
+
+/** How far the pointer can move between the press and the release of a click, in pixels. */
+const clickReach = 4
+
+/** Those that have an undo of their own. */
+const textFields = 'input:is([type=text], [type=number])'
+
+/** Where a press is not for the canvas. */
+const controls = 'button, input, select, .with-block'
+
+/** The room below and next to the modules, in pixels. */
+const freeSpace = 240
+
+interface ShownModule {
+  placed: PlacedModule
+  view: ModuleView
+  /** What it was made for. With anything else, it has to be made again. */
+  source: unknown
+}
+
+/** A module that is held. It is wherever the pointer takes it, and only lands when it is dropped. */
+interface HeldModule {
+  kind: 'module'
+  module: ShownModule
+  grip: Place
+  /** Where it was. */
+  start: Place
+  others: readonly PlacedModule[]
+  landing: Place
+}
+
+/** A cable with one end that stays, and one that is where the pointer is. */
+interface HeldCable {
+  kind: 'cable'
+  fixed: Socket
+  isFromOutput: boolean
+  /** The one that was picked up. */
+  old: Cable | null
+  place: Place
+  line: CableLine
+  target: Socket | null
+  lit: HTMLElement | undefined
+}
+
+type Held = (HeldModule | HeldCable) & {
+  /** Where the pointer is on the page, for when the canvas scrolls below it. */
+  pointer: { x: number; y: number }
+  /** Where that was on the canvas at first. */
+  origin: Place
+  /** Where it has been on the page. */
+  travel: { x: Travel; y: Travel }
+  /** Whether a click has taken hold of it, so that it follows the pointer without a button until the next click. */
+  isCarried: boolean
+  /** Ends what the page does for it. */
+  end: AbortController
+}
+
+type Selection = { module: string } | { cable: Socket } | null
+
+/** Shows a graph as modules and cables in a container, which scrolls, and lets the user change it. */
+export function createPatcher(container: HTMLElement, options: PatcherOptions): Patcher {
+  const { player, findMachine, onError } = options
+  const rack = document.createElement('div')
+  rack.className = 'rack'
+  rack.tabIndex = 0
+  rack.role = 'group'
+  rack.ariaLabel = 'Machines and cables'
+  const lines = createSvg('svg')
+  lines.classList.add('cables')
+  const outline = document.createElement('div')
+  outline.className = 'landing'
+  outline.style.width = `${moduleWidth}px`
+  outline.hidden = true
+  rack.append(outline, lines)
+  container.replaceChildren(rack)
+
+  const shown = new Map<string, ShownModule>()
+  /** Those of `shown`, for finding what is at a point. */
+  let modules: PlacedModule[] = []
+  let cableLines: Array<{ cable: Cable; line: CableLine }> = []
+  let held: Held | null = null
+  let rackSize: Place = { x: 0, y: 0 }
+  let selection: Selection = null
+  /** Where a press would start a cable. */
+  let ready: HTMLElement | undefined
+  let compileTimer: ReturnType<typeof setTimeout> | undefined
+
+  /** Another graph, whose code may differ. */
+  function change(graph: Graph): void {
+    player.change(graph)
+    update()
+    compileSoon()
+  }
+
+  function compileSoon(): void {
+    clearTimeout(compileTimer)
+    compileTimer = setTimeout(() => player.compile().catch(onError), compileDelay)
+  }
+
+  function update(): void {
+    release(false)
+    const { graph } = player
+    const problems = findConnections(graph, findMachine).problems
+    const nodes = new Set([inputNode, outputNode, ...graph.instances.map(({ name }) => name)])
+    for (const [name, { view }] of shown) {
+      if (nodes.has(name)) continue
+      view.element.remove()
+      shown.delete(name)
+    }
+    showNode(inputNode, 'Input', graph.input, inputLayout)
+    showNode(outputNode, 'Output', graph.output, outputLayout)
+    for (const instance of graph.instances) {
+      showInstance(instance, problems.find((problem) => problem.instance === instance.name)?.message ?? null)
+    }
+    modules = Array.from(shown.values(), ({ placed }) => placed)
+    for (const [name, { view }] of shown) {
+      view.showCables(graph.cables.filter(({ to }) => to.instance === name).map(({ from, to, amount = 0 }) => ({ param: to.port, kind: findKind(from), amount })))
+    }
+    for (const { line } of cableLines) line.remove()
+    cableLines = graph.cables.map((cable) => {
+      const message = problems.find((problem) => problem.cable === cable)?.message ?? null
+      // If a machine is missing, its module tells that already.
+      const isTold = problems.some(({ instance }) => instance === cable.from.instance || instance === cable.to.instance)
+      return { cable, line: createCableLine(lines, findKind(cable.from), message, isTold ? null : rack) }
+    })
+    drawCables()
+    showSelection()
+    fitRack()
+  }
+
+  function rebuild(): void {
+    release(false)
+    select(null)
+    for (const { view } of shown.values()) view.element.remove()
+    shown.clear()
+    update()
+  }
+
+  /** Goes back by a step, or forward again. */
+  function recall(isUndo: boolean): void {
+    if (held || !(isUndo ? player.undo() : player.redo())) return
+    rebuild()
+    compileSoon()
+    rack.focus({ preventScroll: true })
+  }
+
+  function startRenaming(name: string): void {
+    if (name === inputNode || name === outputNode) return
+    shown.get(name)?.view.startRenaming({
+      findProblem: (newName) => findNameProblem(player.graph, newName, name),
+      rename(newName) {
+        change(renameInstance(player.graph, name, newName))
+        select({ module: newName })
+      },
+    })
+  }
+
+  function showNode(name: string, title: string, place: Place, layout: ModuleLayout): void {
+    show(name, place, layout, layout, () => ({ name: title, machine: '', problem: null, values: new Map(), onDelete: null }))
+  }
+
+  function showInstance({ name, machine, values, ...place }: Instance, problem: string | null): void {
+    const found = problem === null ? findMachine(machine)!.patch : null
+    show(name, place, found ?? problem, () => (found ? layOutModule(found) : emptyLayout), () => ({
+      name,
+      machine,
+      problem,
+      values: carryOver(found?.params ?? [], new Map(Object.entries(values as Record<string, ParamValue>))),
+      onDelete: () => remove({ module: name }),
+    }))
+  }
+
+  function show(
+    name: string,
+    { x, y }: Place,
+    source: unknown,
+    layout: ModuleLayout | (() => ModuleLayout),
+    describe: () => Pick<Parameters<typeof createModule>[0], 'name' | 'machine' | 'problem' | 'values' | 'onDelete'>,
+  ): void {
+    let module = shown.get(name)
+    if (module?.source !== source) {
+      module?.view.element.remove()
+      const newLayout = typeof layout === 'function' ? layout() : layout
+      const view = createModule({
+        ...describe(),
+        layout: newLayout,
+        onValue: (param, value) => player.setValue(name, param, value),
+        onAmount: (port, amount) => player.setAmount({ instance: name, port }, amount),
+        onButton: (param, isHeld) => player.setButton(name, param, isHeld),
+        getScopes: options.getScopes,
+        getScopeChannel: (scope) => player.getScopeChannel(name, scope),
+      })
+      view.element.dataset.name = name
+      module = { view, source, placed: { name, place: { x, y }, layout: newLayout } }
+      shown.set(name, module)
+      lines.before(view.element)
+    }
+    module!.placed.place = { x, y }
+    module!.view.moveTo(toPixels({ x, y }))
+  }
+
+  /** Decides on the color of a cable. */
+  function findKind({ instance, port }: Socket): SignalKind {
+    if (instance === inputNode) return 'sound'
+    const machine = findMachine(player.graph.instances.find(({ name }) => name === instance)?.machine ?? '')?.patch
+    return (machine && listOutputs(machine).find(({ name }) => name === port)?.kind) ?? 'control'
+  }
+
+  function findPlace({ instance, port }: Socket, isOutput: boolean): Place {
+    return findPortPlace(shown.get(instance)!.placed, port, isOutput)
+  }
+
+  /** By its end, because a cable is another object once its amount has changed. */
+  function findLine({ to }: Cable): CableLine | undefined {
+    return cableLines.find(({ cable }) => isSameSocket(cable.to, to))?.line
+  }
+
+  function drawCables(): void {
+    for (const { cable, line } of cableLines) line.draw(findPlace(cable.from, true), findPlace(cable.to, false))
+  }
+
+  /** Leaves room to go on. While something is held, the canvas only grows, or it could scroll away below the pointer. */
+  function fitRack(): void {
+    let { x: right, y: bottom } = held ? rackSize : { x: 0, y: 0 }
+    for (const { place, layout } of modules) {
+      const { x, y } = toPixels(place)
+      right = Math.max(right, x + moduleWidth + freeSpace)
+      bottom = Math.max(bottom, y + layout.height + freeSpace)
+    }
+    if (right === rackSize.x && bottom === rackSize.y) return
+    rackSize = { x: right, y: bottom }
+    rack.style.width = `max(100%, ${right}px)`
+    rack.style.height = `max(100%, ${bottom}px)`
+  }
+
+  function select(next: Selection): void {
+    selection = next
+    showSelection()
+  }
+
+  function showSelection(): void {
+    for (const [name, { view }] of shown) view.element.classList.toggle('selected', selection !== null && 'module' in selection && selection.module === name)
+    for (const { cable, line } of cableLines) line.select(selection !== null && 'cable' in selection && isSameSocket(selection.cable, cable.to))
+  }
+
+  function remove(target: Selection): void {
+    if (!target) return
+    select(null)
+    if ('cable' in target) change(disconnect(player.graph, target.cable))
+    else if (target.module !== inputNode && target.module !== outputNode) change(removeInstance(player.graph, target.module))
+  }
+
+  /** Moves a module to another place, which never changes the code. */
+  function place(module: ShownModule, place: Place): void {
+    const { name } = module.placed
+    const { graph } = player
+    const { x, y } = name === inputNode ? graph.input : name === outputNode ? graph.output : graph.instances.find((instance) => instance.name === name)!
+    if (x !== place.x || y !== place.y) {
+      player.change({
+        ...graph,
+        instances: graph.instances.map((instance) => (instance.name === name ? { ...instance, ...place } : instance)),
+        input: name === inputNode ? place : graph.input,
+        output: name === outputNode ? place : graph.output,
+      })
+    }
+    showAt(module, place)
+    fitRack()
+  }
+
+  /** Only shows it there, also between two steps of the grid. */
+  function showAt({ placed, view }: ShownModule, place: Place): void {
+    placed.place = place
+    view.moveTo(toPixels(place))
+    for (const { cable, line } of cableLines) {
+      if (cable.from.instance === placed.name || cable.to.instance === placed.name) line.draw(findPlace(cable.from, true), findPlace(cable.to, false))
+    }
+  }
+
+  function addMachine(machine: string, point: Place): void {
+    const found = findMachine(machine)?.patch
+    const landing = findLanding(modules, found ? layOutModule(found) : emptyLayout, toPlace(point))
+    const { graph, name } = addInstance(player.graph, machine, landing, Object.fromEntries(options.getStartValues(machine)))
+    change(graph)
+    select({ module: name })
+  }
+
+  /** The point on the canvas for one on the page. */
+  function locate({ x, y }: Place): Place {
+    const { left, top } = rack.getBoundingClientRect()
+    return { x: x - left, y: y - top }
+  }
+
+  function holdModule(name: string, point: Place): HeldModule {
+    select({ module: name })
+    const module = shown.get(name)!
+    const { place, layout } = module.placed
+    const corner = toPixels(place)
+    module.view.element.classList.add('dragged')
+    outline.style.height = `${layout.height}px`
+    return { kind: 'module', module, grip: { x: point.x - corner.x, y: point.y - corner.y }, start: place, others: modules.filter((other) => other !== module.placed), landing: place }
+  }
+
+  function holdCable(socket: Socket, isOutput: boolean): HeldCable {
+    select(null)
+    const old = isOutput ? null : (player.graph.cables.find(({ to }) => isSameSocket(to, socket)) ?? null)
+    const fixed = old?.from ?? socket
+    const isFromOutput = isOutput || old !== null
+    if (old) findLine(old)?.hide(true)
+    rack.classList.add(isFromOutput ? 'seeks-input' : 'seeks-output')
+    const line = createCableLine(lines, isFromOutput ? findKind(fixed) : 'control', null)
+    return { kind: 'cable', fixed, isFromOutput, old, place: findPlace(fixed, isFromOutput), line, target: null, lit: undefined }
+  }
+
+  /** Takes hold of something. From then on, the whole page is watched, because the pointer can leave the canvas. */
+  function hold(thing: HeldModule | HeldCable, { clientX: x, clientY: y, pointerId }: PointerEvent): void {
+    const end = new AbortController()
+    const { signal } = end
+    held = { ...thing, pointer: { x, y }, origin: locate({ x, y }), travel: { x: { min: x, max: x }, y: { min: y, max: y } }, isCarried: false, end }
+    rack.setPointerCapture(pointerId)
+    window.addEventListener('pointermove', ({ clientX, clientY }) => followPointer(clientX, clientY), { signal })
+    window.addEventListener(
+      'keydown',
+      (event) => {
+        if (event.key === 'Escape') release(false)
+      },
+      { signal },
+    )
+    // The scrollbars belong to the container, so they can be used on the way.
+    window.addEventListener(
+      'pointerdown',
+      ({ target }) => {
+        if (held?.isCarried && !container.contains(target as Node)) release(false)
+      },
+      { signal, capture: true },
+    )
+    scrollAtEdges(signal)
+    followCanvas()
+  }
+
+  function followPointer(x: number, y: number): void {
+    if (!held) return
+    const { pointer, travel } = held
+    pointer.x = x
+    pointer.y = y
+    travel.x.min = Math.min(travel.x.min, x)
+    travel.x.max = Math.max(travel.x.max, x)
+    travel.y.min = Math.min(travel.y.min, y)
+    travel.y.max = Math.max(travel.y.max, y)
+    followCanvas()
+  }
+
+  /** Puts what is held to where the pointer is, after either of them or the canvas has moved. */
+  function followCanvas(): void {
+    if (!held) return
+    const point = locate(held.pointer)
+    if (held.kind === 'cable') return moveCable(held, point)
+    const { module, grip, others } = held
+    const place = toPlace({ x: point.x - grip.x, y: point.y - grip.y })
+    showAt(module, place)
+    held.landing = findLanding(others, module.placed.layout, place)
+    const { x, y } = toPixels(held.landing)
+    outline.hidden = false
+    outline.style.left = `${x}px`
+    outline.style.top = `${y}px`
+    fitRack()
+  }
+
+  /** Scrolls as long as something is held near an edge. */
+  function scrollAtEdges(signal: AbortSignal): void {
+    let lastTime = performance.now()
+    /** What is less than a pixel, which the browser would drop. */
+    let [restX, restY] = [0, 0]
+    const step = (time: number) => {
+      if (signal.aborted || !held) return
+      const seconds = Math.min(Math.max(time - lastTime, 0), 100) / 1000
+      lastTime = time
+      const { pointer, travel, isCarried } = held
+      const { left, top } = container.getBoundingClientRect()
+      const [right, bottom] = [left + container.clientWidth, top + container.clientHeight]
+      const isInside = pointer.x >= left && pointer.x <= right && pointer.y >= top && pointer.y <= bottom
+      // Without a button, the pointer may just be on its way to something else on the page.
+      if (isInside || !isCarried) {
+        restX += getEdgeSpeed(pointer.x, travel.x, left, right) * seconds
+        restY += getEdgeSpeed(pointer.y, travel.y, top, bottom) * seconds
+        const [x, y] = [Math.trunc(restX), Math.trunc(restY)]
+        restX -= x
+        restY -= y
+        if (x !== 0 || y !== 0) {
+          container.scrollBy(x, y)
+          // The event for it only comes with the next frame, so what is held would lag behind.
+          followCanvas()
+        }
+      }
+      requestAnimationFrame(step)
+    }
+    requestAnimationFrame(step)
+  }
+
+  function moveCable(cable: HeldCable, point: Place): void {
+    const { place, line, isFromOutput, fixed } = cable
+    const target = findDropTarget(modules, point, !isFromOutput, fixed)
+    // It jumps to what it will connect to.
+    const end = target ? findPlace(target, !isFromOutput) : point
+    if (isFromOutput) line.draw(place, end)
+    else line.draw(end, place)
+    const lit = target ? shown.get(target.instance)!.view.findElement(target.port, !isFromOutput) : undefined
+    cable.target = target
+    if (lit === cable.lit) return
+    cable.lit?.classList.remove('aimed')
+    lit?.classList.add('aimed')
+    cable.lit = lit
+  }
+
+  /** On nothing, one that was pulled off is deleted, but one that was only clicked goes back. */
+  function dropCable({ fixed, isFromOutput, old, target, isCarried }: HeldCable & { isCarried: boolean }): void {
+    const { graph } = player
+    if (old && target && isSameSocket(old.to, target)) return
+    const rest = old ? disconnect(graph, old.to) : graph
+    if (!target) return old && !isCarried ? change(rest) : undefined
+    change(isFromOutput ? connect(rest, fixed, target) : connect(rest, target, fixed))
+  }
+
+  /** Lets go of what is held. Without `isDropped`, everything is as before. */
+  function release(isDropped: boolean): void {
+    const ended = held
+    if (!ended) return
+    held = null
+    ended.end.abort()
+    if (ended.kind === 'module') {
+      ended.module.view.element.classList.remove('dragged')
+      outline.hidden = true
+      place(ended.module, isDropped ? ended.landing : ended.start)
+      return
+    }
+    rack.classList.remove('seeks-input', 'seeks-output', 'carrying')
+    ended.lit?.classList.remove('aimed')
+    ended.line.remove()
+    if (ended.old) findLine(ended.old)?.hide(false)
+    if (isDropped) dropCable(ended)
+  }
+
+  /** What a press takes hold of a cable at. */
+  function findStart({ target, clientX, clientY }: MouseEvent): ReturnType<typeof findPort> {
+    if ((target as Element).closest(controls)) return null
+    return findPort(modules, locate({ x: clientX, y: clientY }), (instance, port) => player.graph.cables.some(({ to }) => to.instance === instance && to.port === port))
+  }
+
+  /** Shows whether a press starts a cable, and at which port. */
+  function showStart(start: ReturnType<typeof findPort>): void {
+    const element = start ? shown.get(start.instance)!.view.findElement(start.port, start.isOutput) : undefined
+    if (element === ready) return
+    ready?.classList.remove('ready')
+    element?.classList.add('ready')
+    ready = element
+    rack.classList.toggle('starts-cable', element !== undefined)
+  }
+
+  rack.addEventListener('pointermove', (event) => {
+    // A pressed button belongs to something else, such as a knob.
+    if (!held && event.buttons === 0) showStart(findStart(event))
+  })
+  rack.addEventListener('pointerleave', () => showStart(null))
+
+  rack.addEventListener('pointerdown', (event) => {
+    const target = event.target as Element
+    if (event.button !== 0) return
+    if (held) {
+      if (!held.isCarried) return
+      followPointer(event.clientX, event.clientY)
+      return release(true)
+    }
+    if (target.closest(controls)) return select(null)
+    const point = locate({ x: event.clientX, y: event.clientY })
+    const port = findStart(event)
+    showStart(null)
+    const title = target.closest<HTMLElement>('.patcher-module > h3')
+    if (port) hold(holdCable({ instance: port.instance, port: port.port }, port.isOutput), event)
+    else if (title) hold(holdModule(title.parentElement!.dataset.name!, point), event)
+    else {
+      const near = cableLines.map(({ cable }) => ({ cable, distance: getCableDistance(findPlace(cable.from, true), findPlace(cable.to, false), point) }))
+      const nearest = near.filter(({ distance }) => distance <= cableReach).sort((a, b) => a.distance - b.distance)[0]
+      select(nearest ? { cable: nearest.cable.to } : null)
+    }
+    rack.focus({ preventScroll: true })
+  })
+
+  rack.addEventListener('pointerup', ({ button }) => {
+    if (!held || held.isCarried || button !== 0) return
+    const { origin, pointer, travel: { x, y } } = held
+    const point = locate(pointer)
+    // The canvas may have moved instead of the pointer.
+    const isClick = Math.max(x.max - x.min, y.max - y.min, Math.abs(point.x - origin.x), Math.abs(point.y - origin.y)) <= clickReach
+    // A module that is only selected stays exactly where it is.
+    if (held.kind === 'module') return release(!isClick)
+    if (!isClick) return release(true)
+    held.isCarried = true
+    // Nothing else takes the next click.
+    rack.classList.add('carrying')
+  })
+  // Also comes after a release, when there is nothing left to do.
+  rack.addEventListener('lostpointercapture', () => {
+    if (!held?.isCarried) release(false)
+  })
+  container.addEventListener('scroll', followCanvas)
+
+  rack.addEventListener('dblclick', (event: MouseEvent) => {
+    const point = locate({ x: event.clientX, y: event.clientY })
+    // Not by the target, which is the canvas for a click that lets go of a cable.
+    const module = findModule(modules, point)
+    if (module?.isTitle && !(event.target as Element).closest(controls)) return startRenaming(module.name)
+    if (module || findStart(event)) return
+    openMachineField(rack, point, options.listMachines(), (machine) => addMachine(machine, point))
+  })
+  rack.addEventListener('keydown', (event) => {
+    const { key, target } = event
+    // In a control, most keys belong to that.
+    if ((key === 'Delete' || key === 'Backspace') && target === rack && !held) return remove(selection)
+    if (key === 'F2' && selection && 'module' in selection && !held) return startRenaming(selection.module)
+    const letter = key.toLowerCase()
+    if (!(event.ctrlKey || event.metaKey) || event.altKey || (letter !== 'z' && letter !== 'y') || (target as Element).matches(textFields)) return
+    event.preventDefault()
+    recall(letter === 'z' && !event.shiftKey)
+  })
+
+  return {
+    update,
+    rebuild,
+    show(frame?: Frame) {
+      if (container.hidden) return
+      for (const { view } of shown.values()) for (const display of view.displays) display.show(frame)
+    },
+  }
+}
+
+interface CableLine {
+  draw(from: Place, to: Place): void
+  select(isSelected: boolean): void
+  hide(isHidden: boolean): void
+  remove(): void
+}
+
+/** `problem` tells why it is not in the code. A mark in the middle of it shows that, if there is a parent for one. */
+function createCableLine(parent: SVGElement, kind: SignalKind, problem: string | null, markParent: HTMLElement | null = null): CableLine {
+  const group = createSvg('g')
+  group.classList.add('cable', `carries-${kind}`)
+  group.classList.toggle('broken', problem !== null)
+  const mark = problem !== null && markParent ? document.createElement('span') : null
+  if (mark) {
+    mark.className = 'cable-problem'
+    mark.textContent = '!'
+    mark.role = 'img'
+    mark.ariaLabel = mark.title = problem!
+    markParent!.append(mark)
+  }
+  // The first one is its dark edge.
+  const paths = [createSvg('path'), createSvg('path')]
+  group.append(...paths)
+  parent.append(group)
+  return {
+    draw(from, to) {
+      const path = formatCable(from, to)
+      for (const element of paths) element.setAttribute('d', path)
+      if (!mark) return
+      const { x, y } = getCableMiddle(from, to)
+      mark.style.left = `${x}px`
+      mark.style.top = `${y}px`
+    },
+    select: (isSelected) => void group.classList.toggle('selected', isSelected),
+    hide(isHidden) {
+      group.classList.toggle('hidden', isHidden)
+      if (mark) mark.hidden = isHidden
+    },
+    remove() {
+      group.remove()
+      mark?.remove()
+    },
+  }
+}
+
+function createSvg(name: 'svg' | 'g' | 'path'): SVGElement {
+  return document.createElementNS('http://www.w3.org/2000/svg', name)
+}

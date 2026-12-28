@@ -672,7 +672,7 @@ Below your own libs stand the [standard ones](libs.md). They can be opened like 
 
 <!-- search: import, export, backup, download -->
 
-The patches, [machines](#machines) and [libs](#libs) are only in this browser, on this device, and are lost if its data for this page is deleted. After your first change, the app asks the browser not to do that by itself when space runs low, which some browsers ask you about. They also stay behind if the app moves to another domain. Export them to keep them elsewhere:
+The patches, [machines](#machines), [libs](#libs) and [graphs](#patcher) are only in this browser, on this device, and are lost if its data for this page is deleted. After your first change, the app asks the browser not to do that by itself when space runs low, which some browsers ask you about. They also stay behind if the app moves to another domain. Export them to keep them elsewhere:
 
 - Export in the menu of a patch saves it as a text file. The values of its params follow the code as comments, those of sliders in brackets and those of a [matrix](#matrices) in braces with their names, so the file is a valid patch as it is:
 
@@ -693,11 +693,11 @@ The patches, [machines](#machines) and [libs](#libs) are only in this browser, o
 
   If the patch uses [machines](#machines) of your own, they follow it in the file, with the values of their params. So do the machines that these use, and your own libs that any of them needs, which then stay as `useLib` in the code. Each starts with a heading, `// ===== Machine: Drum =====` or `// ===== Lib: Filters =====`. Such a file only works after an import, which puts each part into its own tab again.
 
-- Export all saves all patches and all of your own machines and libs in a single file, as a backup. The standard [machines](#machines) and [libs](libs.md) are not in it, because they are always there. The file also says which [version](#version) wrote it.
+- Export all saves all patches and graphs and all of your own machines and libs in a single file, as a backup. The standard [machines](#machines) and [libs](libs.md) are not in it, because they are always there. The file also says which [version](#version) wrote it.
 
 Import takes both kinds, also several files at once, and adds what they contain. It never replaces anything. If you already have a lib with the same name and the same code, that one is used. If the code is different, the imported lib gets a number after its name, and all that uses it in the same file does so under the new name.
 
-The same goes for machines, but the values of their params have to be the same too. If you only turned a knob in your machine since the export, the import therefore adds a second one with the same code. In return, an exported patch is a copy that always sounds as it did, whatever you change in your machines and libs later.
+The same goes for machines, which graphs in the file then use under the new name too, but the values of their params have to be the same as well. If you only turned a knob in your machine since the export, the import therefore adds a second one with the same code. In return, an exported patch is a copy that always sounds as it did, whatever you change in your machines and libs later.
 
 The comments with the values can be edited, and lines among them that make no sense are ignored. They have to be the last lines of the text file, or of their section, to be taken out of the code again.
 
@@ -726,6 +726,27 @@ Other pages can make such links too, as the address of the app with a `#` and th
 - `seed` is the number that an arpeggio, a beat or a pad is generated from, a whole number from 0 to 4294967295.
 - `tempo` is the tempo in beats per minute, from 40 to 240. It becomes the nearest whole number in this range. Without this field, the tempo stays as it is.
 - `length` is the length of `code` before it is encoded, as `length` of a string in JavaScript. With it in front of `code`, the page can tell when the end of the link is missing.
+
+## Patcher
+
+<!-- search: graph, graphs, modular, modules, cables, patch cords, wires, connect, canvas, nodes, visual, rename a module, undo, Copy as patch, Graphs tab, missing machine -->
+
+The Patcher button above the code puts a canvas in its place, on which [machines](#machines) are connected by cables instead of code. What is on it is a graph. It plays in the same way as a patch, with the knobs of its machines on the canvas, and the same button leads back to the code.
+
+- Double-click the canvas and type a part of a name to add a machine, a standard one or one of your own. It starts with the values that are saved with it. "Input" is the [test source](#test-source), and only what leads to "Output" is heard. The other machines run too, so that their scopes show something.
+- Drag from an output to an input or a knob to connect them, or the other way round. Or click the one and then the other. An output can have any number of cables, but an input or a knob only takes one, and a new cable replaces it.
+- A cable to a knob adds a small second one for its amount, from -1 to 1. It starts at 0, where the cable does nothing. A cable to a `note` has none, because it sets the note itself. A button or a toggle takes a cable too, and is on while the signal is above 0.
+- Drag the end of a cable to another place to move it there, or to an empty place to delete it. Or click the cable and press Delete.
+- Drag the title of a module to move it. It never lands on another one. Double-click the name to change it, or select the module and press F2. The name is that of the variable in the code. The button in the title deletes the module with its cables, and so does Delete.
+- Ctrl+Z (Cmd+Z on a Mac) undoes the last step, and with Shift it comes back. All that you turn on one knob in a row is a single step. This history is kept until you open something else.
+
+Each change of the modules or the cables starts the sound over, with a short crossfade. Turning a knob does not. If cables form a loop, the newest one in it passes its signal on one sample later, like a [zbuf](language.md#zbufs).
+
+If a machine is missing, or has errors, its module says so. The module and its cables stay, but neither is in the sound until the machine is back under the same name. If a cable does not fit any more, for example because the machine has lost that input, it is dotted, and the mark in its middle has the reason. The reasons are listed below the canvas too.
+
+Code shows the patch that the graph stands for, which cannot be changed there. "Copy as patch" makes a [patch](#saved-patches) of it with the values of all knobs, to go on with in the editor. From then on, the two have nothing to do with each other. Code never turns back into a graph.
+
+Graphs are saved like patches, in the fourth tab of the list, with their names, the places of the modules and the values of the knobs. They are renamed, duplicated and deleted there, and [Export all](#files) includes them. A graph uses the current version of a machine, like a patch, and finds it by its name.
 
 ## Loud output
 

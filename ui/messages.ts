@@ -1,4 +1,5 @@
 import { hasErrors, positionAt, type Diagnostic } from '../compiler/diagnostics'
+import type { GraphProblem } from '../graph/connections'
 
 /** Code with what the compiler found in it. */
 export interface CheckedCode {
@@ -38,6 +39,22 @@ export function describeLib(lib: CheckedCode, patch: CheckedPatch, isReadOnly = 
       : [`Error in "${name}": ${startError}`]
   const summary = `No errors in the lib, but "${name}" does not work with it:`
   return { text: [summary, ...errors, ...listDiagnostics(lib)].join('\n'), severity: 'error' }
+}
+
+export interface CheckedGraph {
+  diagnostics: readonly Diagnostic[]
+  problems: readonly GraphProblem[]
+  startError: string | null
+}
+
+/** The same for a graph. Its code is mostly not in sight, so there are no places in it. */
+export function describeGraph({ diagnostics, problems, startError }: CheckedGraph, isCodeShown = false): Messages {
+  const hint = isCodeShown ? 'Read-only: copy it as a patch to change it' : 'Double-click to add a machine'
+  if (startError !== null) return { text: `Error: ${startError}`, severity: 'error' }
+  const errors = diagnostics.filter(({ severity }) => severity === 'error').map(({ message }) => `Error: ${message}`)
+  const missing = [...new Set(problems.map(({ message }) => message))]
+  if (errors.length > 0) return { text: [...errors, ...missing].join('\n'), severity: 'error' }
+  return missing.length > 0 ? { text: missing.join('\n'), severity: 'warning' } : { text: hint, severity: null }
 }
 
 function describe(code: CheckedCode, summary: string): Messages {
