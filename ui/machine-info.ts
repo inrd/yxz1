@@ -66,13 +66,9 @@ export function readMachine(name: string, sources: CodeSources): MachineInfo | n
   return info
 }
 
-let readPatch: { code: string; sources: CodeSources; info: MachineInfo } | null = null
-
-/** The same for the code of a patch, which only the last one is kept of. */
+/** The same for the code of a patch, which is compiled each time. */
 export function readPatchCode(code: string, sources: CodeSources): MachineInfo {
-  const isKnown = readPatch?.code === code && readPatch.sources.machines === sources.machines && readPatch.sources.libs === sources.libs
-  if (!isKnown) readPatch = { code, sources, info: createInfo(code, sources) }
-  return readPatch!.info
+  return createInfo(code, sources)
 }
 
 /** Whether it comes with the app. A machine of the user can have the name of one that does. */

@@ -1624,6 +1624,10 @@ input[type='checkbox'] {
   }
 
   /* A comment from a lib can have several lines, and be of any length. The last half of a line shows that it goes on. */
+  > p > code {
+    font-family: var(--code-font);
+  }
+
   > p {
     max-height: calc(12.5 * 16px);
     overflow-y: auto;

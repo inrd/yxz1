@@ -1,4 +1,5 @@
 import type { DocName } from './doc-index'
+import { createRichText } from './machine-help'
 
 /** What describes a name: its entry in the docs, or what the code says about it. */
 export interface Description extends Pick<DocName, 'name' | 'usages' | 'description'> {
@@ -11,7 +12,7 @@ export function createNameDescription({ name, usages, description }: Description
   const element = createUsages(usages.length > 0 ? usages : [name])
   if (description === '') return element
   const text = document.createElement('p')
-  text.textContent = description
+  text.append(...createRichText(description))
   element.append(text)
   return element
 }
