@@ -1,20 +1,19 @@
 import { findNext } from './list-keys'
 import { setUpNotice } from './notice'
-import type { ParamValuesByName } from './param-values'
-import type { PatchLibrary, SavedPatch } from './patch-library'
 import { matchesName } from './patch-names'
+import type { Saved, SavedLibrary } from './saved-library'
 
-export interface PatchListOptions {
+export interface PatchListOptions<Content extends object> {
   /** Has the patches, the machines or the libs. All that follows is the same for each. */
-  library: PatchLibrary
-  /** The code of a new one. */
-  initialCode: string
+  library: SavedLibrary<Content>
+  /** What a new one starts with. */
+  initialContent: Content
   /** The menu with the actions for a single patch. */
   menu: HTMLElement
   /** The one for a standard machine or lib, which has fewer. */
   standardMenu?: HTMLElement
-  /** The values that the params of a patch have at the moment, if they differ from the saved ones. */
-  getValues?: (id: string) => ParamValuesByName | undefined
+  /** What a patch has at the moment, if that is not what is saved. */
+  getContent?: (id: string) => Content | undefined
   /** The id of the patch in the editor. */
   getCurrentId: () => string
   /** Called to put a patch into the editor. */
@@ -22,9 +21,9 @@ export interface PatchListOptions {
   /** Called after every other change to the library. */
   onChange: () => void
   /** Called to save a patch as a file, if the menu offers that. */
-  onExport?: (patch: SavedPatch) => void
+  onExport?: (patch: Saved<Content>) => void
   /** Called to copy a link to a patch, if the menu offers that. */
-  onCopyLink?: (patch: SavedPatch) => void
+  onCopyLink?: (patch: Saved<Content>) => void
   /** Called to move a patch to another list, if the menu offers that. */
   onMove?: (id: string) => void
   /** Called when the user is done with the list, because a patch was chosen. */
@@ -33,11 +32,11 @@ export interface PatchListOptions {
   onEmpty?: () => void
 }
 
-export interface PatchList {
+export interface PatchList<Content extends object> {
   /** Shows the current state of the library. */
   update: () => void
   /** Adds a patch to the library and opens it. If the name is taken, it gets the next free one like it. */
-  openNew: (name: string, code: string) => void
+  openNew: (name: string, content: Content) => void
   /** Scrolls to a patch, if it is in the list. Ends the filter if that hides it. */
   reveal: (id: string) => void
   /** The same, and gives it the focus. */
@@ -46,18 +45,18 @@ export interface PatchList {
   showMessage: (text: string) => void
 }
 
-interface Deletion {
-  patch: SavedPatch
+interface Deletion<Content> {
+  patch: Saved<Content>
   wasCurrent: boolean
   /** Made because there has to be a patch. */
-  substitute: SavedPatch | undefined
+  substitute: Saved<Content> | undefined
 }
 
 /** Makes a list of patches work, with the actions for each and the button for a new one. */
-export function setUpPatchList(
+export function setUpPatchList<Content extends object>(
   page: HTMLElement,
-  { library, initialCode, menu, standardMenu, getValues, getCurrentId, onOpen, onChange, onExport, onCopyLink, onMove, onLeave, onEmpty }: PatchListOptions,
-): PatchList {
+  { library, initialContent, menu, standardMenu, getContent, getCurrentId, onOpen, onChange, onExport, onCopyLink, onMove, onLeave, onEmpty }: PatchListOptions<Content>,
+): PatchList<Content> {
   const lists = page.querySelector<HTMLElement>('.patch-lists')!
   const list = lists.querySelector<HTMLElement>('.patch-list')!
   const standardList = lists.querySelector<HTMLElement>('.standard-list')
@@ -69,7 +68,7 @@ export function setUpPatchList(
   const undoNotice = setUpNotice(page.querySelector<HTMLElement>('.undo-notice')!, () => (deletions = []))
 
   /** What the undo button brings back. */
-  let deletions: Deletion[] = []
+  let deletions: Array<Deletion<Content>> = []
   /** The patch that the menu is for. */
   let menuId = ''
   /** The patch with a field in place of its name. */
@@ -81,7 +80,7 @@ export function setUpPatchList(
   /** Of both lists, which work like a single one. */
   const getRows = () => Array.from(lists.querySelectorAll('li'))
   const findRow = (id: string) => getRows().find((row) => row.dataset.id === id)
-  const fitsFilter = ({ name }: SavedPatch) => matchesName(name, filter.value)
+  const fitsFilter = ({ name }: Saved<Content>) => matchesName(name, filter.value)
 
   function reveal(id: string): void {
     endFilterFor(id)
@@ -97,7 +96,7 @@ export function setUpPatchList(
   }
 
   /** The one to go to when a patch goes away. One that the filter hides only counts if no other is left. */
-  const findNeighbor = (patch: SavedPatch) => library.findNeighbor(patch, fitsFilter) ?? library.findNeighbor(patch)
+  const findNeighbor = (patch: Saved<Content>) => library.findNeighbor(patch, fitsFilter) ?? library.findNeighbor(patch)
 
   function focusName(id: string): void {
     endFilterFor(id)
@@ -156,7 +155,7 @@ export function setUpPatchList(
     else lists.scrollTop = 0
   }
 
-  function createRow({ id, name }: SavedPatch, menu: HTMLElement): HTMLElement {
+  function createRow({ id, name }: Saved<Content>, menu: HTMLElement): HTMLElement {
     const row = document.createElement('li')
     row.dataset.id = id
     const nameButton = document.createElement('button')
@@ -242,7 +241,7 @@ export function setUpPatchList(
   }
 
   function duplicate(id: string): void {
-    const copy = library.duplicate(id, getValues?.(id))
+    const copy = library.duplicate(id, getContent?.(id))
     onOpen(copy.id)
     focusName(copy.id)
   }
@@ -295,10 +294,10 @@ export function setUpPatchList(
     focusName(undone.at(-1)!.patch.id)
   }
 
-  const createPatch = (name = library.kind.defaultName, code = initialCode) => library.create(name, { code, params: new Map() })
+  const createPatch = (name = library.kind.defaultName, content = initialContent) => library.create(name, content)
 
-  function openNew(name?: string, code?: string): void {
-    onOpen(createPatch(name, code).id)
+  function openNew(name?: string, content?: Content): void {
+    onOpen(createPatch(name, content).id)
     onLeave()
   }
 

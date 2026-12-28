@@ -42,5 +42,5 @@ test('a copy gets the values of the standard machine, or those that it is given'
   const library = new PatchLibrary(null, machineKind, machines)
   const [{ id, name, code, params }] = machines as [(typeof machines)[number]]
   expect(library.duplicate(id)).toMatchObject({ name: `${name} copy`, code, params })
-  expect(library.duplicate(id, new Map([['swing', 0.1]])).params).toEqual(new Map([['swing', 0.1]]))
+  expect(library.duplicate(id, { code, params: new Map([['swing', 0.1]]) }).params).toEqual(new Map([['swing', 0.1]]))
 })

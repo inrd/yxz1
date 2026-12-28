@@ -3,7 +3,7 @@ import { bundlePatch } from './patch-bundle'
 import { exportAll, exportPatch, importFile, type PatchFile } from './patch-files'
 import { addImport, describeImport, describeSkipped, type Added } from './patch-import'
 import type { ParamValuesByName } from './param-values'
-import type { PatchLibrary, SavedPatch } from './patch-library'
+import type { PatchContent, PatchLibrary, SavedPatch } from './patch-library'
 import { checkLinkLength, fileSource, formatPatchLink, type LinkSource } from './patch-link'
 import { setUpPatchList, type PatchList, type PatchListOptions } from './patch-list'
 import { load, save } from './storage'
@@ -34,7 +34,7 @@ export interface PatchPanelOptions {
 /** A tab of the panel. */
 interface PatchPage extends Page {
   library: PatchLibrary
-  list: PatchList
+  list: PatchList<PatchContent>
 }
 
 export interface PatchPanel {
@@ -58,20 +58,23 @@ export function setUpPatchPanel(
   const exportAllButton = panel.querySelector<HTMLButtonElement>('#export-all')!
   const standardMenu = module.querySelector<HTMLElement>('#standard-menu')!
   const patchPage = createPage(patches, 'patch', {
-    initialCode: newPatchCode,
+    initialContent: createContent(newPatchCode),
     onExport: exportSingle,
     onCopyLink: (patch) => void copyLink(patch),
     onMove: (id) => move(id, patchPage, machinePage),
   })
   const machinePage = createPage(machines, 'machine', {
-    initialCode: initialMachineCode,
+    initialContent: createContent(initialMachineCode),
     standardMenu,
-    getValues: (id) => (machines.isStandard(id) ? getStandardValues(id) : undefined),
+    getContent(id) {
+      const params = machines.isStandard(id) ? getStandardValues(id) : undefined
+      return params && { code: machines.get(id)!.code, params }
+    },
     onMove: (id) => move(id, machinePage, patchPage),
     onEmpty: onLastDeleted,
   })
   const libPage = createPage(libs, 'lib', {
-    initialCode: initialLibCode,
+    initialContent: createContent(initialLibCode),
     standardMenu,
     onEmpty: onLastDeleted,
   })
@@ -81,7 +84,7 @@ export function setUpPatchPanel(
   function createPage(
     library: PatchLibrary,
     name: string,
-    options: Pick<PatchListOptions, 'initialCode' | 'standardMenu' | 'getValues' | 'onExport' | 'onCopyLink' | 'onMove' | 'onEmpty'>,
+    options: Pick<PatchListOptions<PatchContent>, 'initialContent' | 'standardMenu' | 'getContent' | 'onExport' | 'onCopyLink' | 'onMove' | 'onEmpty'>,
   ): PatchPage {
     const content = panel.querySelector<HTMLElement>(`#${name}-page`)!
     const list = setUpPatchList(content, {
@@ -216,10 +219,12 @@ export function setUpPatchPanel(
     showCurrent,
     openNew(name, code) {
       select(patchPage)
-      patchPage.list.openNew(name, code)
+      patchPage.list.openNew(name, createContent(code))
     },
   }
 }
+
+const createContent = (code: string): PatchContent => ({ code, params: new Map() })
 
 function downloadFile({ name, text }: PatchFile, type: string): void {
   const link = document.createElement('a')
