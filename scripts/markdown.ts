@@ -6,6 +6,9 @@ import type { DocHeading } from '../ui/doc-heading.ts'
 /** Can stand between a heading and its text. Pages that only show the markdown hide it. */
 const searchComment = /^<!-- search: (.*\S) -->$/
 
+/** Stand around what `machine-docs.ts` writes into an entry. */
+const codeComment = /^<!-- \/?code -->$/
+
 /** The first sentence of a text, without the period or colon at its end. */
 const firstSentence = /^.*?(?=[.:](?:\s|$))/s
 
@@ -41,7 +44,7 @@ function describeHeadings(tokens: readonly Token[], page: string): DocHeading[] 
   const headings: DocHeading[] = []
   let previous = ''
   for (const token of tokens) {
-    if (token.type === 'space') continue
+    if (token.type === 'space' || (token.type === 'html' && codeComment.test(token.raw.trim()))) continue
     const heading = headings.at(-1)
     if (token.type === 'heading') {
       const { depth, text, tokens: title } = token as Tokens.Heading

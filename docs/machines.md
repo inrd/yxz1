@@ -1,0 +1,1451 @@
+# Machines
+
+The standard [machines](language.md#machines), which every graph in the [patcher](app.md#patcher) and every patch can use, with [`useMachine`](reference.md#usemachine). Their code can be [read in the app](app.md#machines), and duplicated to make a machine of your own from it.
+
+Sound goes into a machine as `signal` and comes out of it under the same name, so they all fit together, as in `echo({ signal: fm({ gate }).signal }).signal`. The effects are in stereo, except for the `Lowpass Gate`, so theirs is a [pair](language.md#pairs) of the left side and the right one. A sound with a single channel goes to both sides. Only the `Mixer`, the `Filter` and `Math` have other names, because they have several inputs or outputs.
+
+No machine has an input to move one of its knobs, because each knob takes a cable itself. In code, the call can set each param to a signal.
+
+## Sources
+
+<!-- search: instrument, voice, synth, synthesizer, oscillator, VCO, sound source, FM, frequency modulation, bell, electric piano, bass, Complex, complex oscillator, wavefolder, fold, drone, sync, vibrato, Arpeggio, Beat, Pad, drums, chords, player -->
+
+These make a sound by themselves, without an input for one. `Arpeggio`, `Beat` and `Pad` are those of the [test source](app.md#test-source) with all of their params. They play along with [Play and the tempo](app.md#tempo), and start with values that were picked for them, not with the defaults.
+
+### `Arpeggio`
+
+<!-- code -->
+
+`arpeggio({ ... })`
+
+Plays the notes of four chords one after the other, again and again.
+
+Outputs:
+
+- `signal`: The melody, in mono.
+
+Params:
+
+- `stepsPerBeat`: How many notes there are per beat. *2 to 4, default 4, in steps of 1.*
+- `root`: The note number on which the scale starts. Turn it to move everything up or down. *43 to 54, default 48, in steps of 1.*
+- `scale`: The notes that the chords are made of. *`major`, `minor`, `dorian`, `lydian`, `mixolydian`, `harmonicMinor`, `majorPentatonic`, `minorPentatonic`, `hiraJoshi`, default `major`.*
+- `chords`: The four chords, each by the step of the scale on which it starts. *4 values, 0 to 5, step 1.*
+- `beatsPerChord`: How many beats a chord lasts. *2 to 4, default 4, in steps of 2.*
+- `direction`: The way through the notes of a chord: up, down, up and down again, or mixed up. *`up`, `down`, `upDown`, `mixed`, default `up`.*
+- `size`: How many notes of a chord it goes through. More of them reach higher. *3 to 6, default 4, in steps of 1.*
+- `mixed`: Which note each step plays while the `direction` is `mixed`. *16 values, 0 to 1.*
+- `density`: How many of the steps have a note. Turn it down for more rests. *0.6 to 1, default 0.8.*
+- `rests`: Decides for each step how soon it becomes a rest as the `density` goes down. *16 values, 0 to 1.*
+- `accents`: How loud each step is. *16 values, 0.5 to 1.*
+- `wave`: The sound: a bright saw, a hollow pulse, or FM, which can sound like a bell. *`saw`, `pulse`, `fm`, default `saw`.*
+- `detune`: How far the two waves of a note are apart. Turn it up for a thicker sound. *0 to 0.12, default 0.05.*
+- `width`: How narrow the pulse is: hollow at 0.5, and thin and nasal below. Only for `pulse`. *0.2 to 0.5, default 0.3.*
+- `ratio`: The character of the FM. Each number is another set of overtones. Only for `fm`. *1 to 4, default 2, in steps of 1.*
+- `depth`: How bright and metallic the FM is. Only for `fm`. *0.5 to 3, default 1.5.*
+- `brightness`: How bright the notes are once they have settled. *1.5 to 6, default 3.*
+- `sweep`: How much brighter each note starts, for a sharper pluck. *0 to 10, default 4.*
+- `resonance`: How much the filter rings as each note gets darker. *0.7 to 3, default 1.5.*
+- `decayMs`: How long a note rings, in ms. *150 to 700, default 300.*
+
+<!-- /code -->
+
+### `Beat`
+
+<!-- code -->
+
+`beat({ ... })`
+
+Plays a loop of four bars on four FM drums: a kick, a snare, a metal and a blip.
+
+Outputs:
+
+- `signal`: The drums, in mono.
+
+Params:
+
+- `swing`: How much later every other step comes. Turn it up for a groove that leans back. *0 to 0.3, default 0.1.*
+- `beat`: Where the main snares are: on the second and the fourth beat with `straight`, on the third with `half`, which feels half as fast, or just after it with `broken`. *`straight`, `half`, `broken`, default `straight`.*
+- `kickDensity`: How many hits the kick has. *0.3 to 0.9, default 0.6.*
+- `snareDensity`: How many hits the snare has, besides the main ones. *0.2 to 0.9, default 0.5.*
+- `metalDensity`: How many hits the metal has, which is the hi-hat of the kit. *0.4 to 1, default 0.7.*
+- `blipDensity`: How many hits the blip has, a short note on top. *0.15 to 0.6, default 0.35.*
+- `metalLength`: After how many steps the metal repeats. With anything but 16, it shifts against the beat. *5 to 16, default 16, in steps of 1.*
+- `blipLength`: After how many steps the blip repeats. An odd number keeps the loop moving. *5 to 32, default 13, in steps of 1.*
+- `rollDensity`: How often a hit turns into a quick roll. *0.03 to 0.25, default 0.12.*
+- `rollSlope`: Whether rolls get louder, above 0, or quieter, below. *-0.8 to 0.8, default 0.4.*
+- `kicks`: A number for each step. The lower it is, the sooner the step gets a kick as the `kickDensity` goes up. *32 values, 0 to 1.*
+- `snares`: A number for each step. The lower it is, the sooner the step gets a snare as the `snareDensity` goes up. *32 values, 0 to 1.*
+- `metals`: A number for each step. The lower it is, the sooner the step gets a metal as the `metalDensity` goes up. *16 values, 0 to 1.*
+- `blips`: A number for each step. The lower it is, the sooner the step gets a blip as the `blipDensity` goes up. *32 values, 0 to 1.*
+- `rolls`: A number for each step. The lower it is, the sooner the step gets a roll as the `rollDensity` goes up. *32 values, 0 to 1.*
+- `rollSizes`: How quick the roll of each step is: 2 hits at 0, then 3, 4 and 6, up to 8 hits at 4. *32 values, 0 to 4, step 1.*
+- `accents`: How loud each step is. *32 values, 0.45 to 1.*
+- `kickHz`: The pitch of the kick in Hz. *38 to 60, default 48.*
+- `kickBend`: How far the pitch of the kick falls at the start, in octaves. More of it gives a harder click. *1.5 to 4.5, default 3.*
+- `kickBendMs`: How long the pitch of the kick takes to fall, in ms. Short is a click, long is a thump. *4 to 14, default 8.*
+- `kickRatio`: The overtones of the kick. *0.5 to 4, default 1.5.*
+- `kickDepth`: How strong the overtones of the kick are. At 0, it is a clean, round kick. *0 to 3, default 1.*
+- `kickDecayMs`: How long the kick rings, in ms. *60 to 260, default 130.*
+- `snareHz`: The pitch of the snare in Hz. *130 to 340, default 200.*
+- `snareBend`: How far the pitch of the snare falls at the start, in octaves. *0 to 2, default 0.7.*
+- `snareRatio`: The overtones of the snare, from woody to metallic. *1.3 to 5, default 2.3.*
+- `snareDepth`: How strong the overtones of the snare are. *1.5 to 6, default 3.*
+- `snareHiss`: How much noise is in the snare. *0.3 to 1, default 0.6.*
+- `snareDecayMs`: How long the snare rings, in ms. *25 to 110, default 60.*
+- `metalHz`: The pitch of the metal in Hz. *2200 to 6500, default 4000.*
+- `metalRatio`: The overtones of the metal. *1.15 to 2.9, default 1.6.*
+- `metalDepth`: How strong the overtones of the metal are. More of it sounds rougher. *1 to 5, default 2.5.*
+- `metalHiss`: How much noise is in the metal. *0 to 0.6, default 0.2.*
+- `metalDecayMs`: How long a closed hit of the metal rings, in ms. *6 to 30, default 14.*
+- `metalOpen`: How many times longer the open hits ring. *2 to 8, default 4.*
+- `blipHz`: The pitch of the blip in Hz, before its notes. *140 to 1100, default 400.*
+- `blipNotes`: The notes of the blip, in semitones up or down. *16 values, -12 to 19, step 1.*
+- `blipBend`: How far the pitch of the blip falls at the start, in octaves. *0 to 3.5, default 1.5.*
+- `blipBendMs`: How long the pitch of the blip takes to fall, in ms. It is never longer than a click. *1.5 to 7, default 3.*
+- `blipRatio`: The overtones of the blip, from a dull knock to a bell. *0.3 to 7, default 1.4.*
+- `blipDepth`: How strong the overtones of the blip are. *0.5 to 7, default 2.5.*
+- `blipDecayMs`: How long the blip rings, in ms. *8 to 70, default 25.*
+- `drive`: How hard the whole kit is pushed. Turn it up to glue the drums together and make them dirtier. *1 to 2.5, default 1.5.*
+
+<!-- /code -->
+
+### `Complex`
+
+<!-- code -->
+
+`complex({ ... })`
+
+Sounds all the time: a sine is folded, while a second oscillator moves its pitch, its level and how far it folds.
+
+Outputs:
+
+- `signal`: The sound, in mono. It goes on all the time, so send it through a Lowpass Gate for notes.
+
+Params:
+
+- `note`: The note number of the pitch, which glides without steps. 45 is a low A, and 12 more is an octave up. *24 to 96, default 45.*
+- `tuning`: What the second oscillator follows, which is only heard through what it does. With `ratio`, it follows the note, and the timbre stays the same. With `hz`, it stays at `modHz`. *`ratio`, `hz`, default `ratio`.*
+- `ratio`: How many times faster than the note the second oscillator runs. Whole numbers are in tune, a little beside one keeps the sound moving, and others sound like metal. *0.25 to 12, default 2.005.*
+- `modHz`: The frequency of the second oscillator while the `tuning` is `hz`. Below 20, it is a vibrato or a slow swing. *0.05 to 5000, default 3.*
+- `wave`: The shape of the second oscillator. `sine` is the softest, and `pulse` jumps between two sounds. *`sine`, `triangle`, `pulse`, default `sine`.*
+- `sync`: On, the second oscillator restarts the first one and sets the pitch. `note` then only changes the timbre. *Off or on, default off.*
+- `pitchMod`: How far the second oscillator bends the pitch. A little is a vibrato or a growl, and a lot is noisy and metallic. *0 to 8, default 0.5.*
+- `levelMod`: How far it lowers the level, for a tremolo or a rough edge. At 1, down to silence. *0 to 1, default 0.*
+- `foldMod`: How far it moves the `fold`, in dB, for a timbre that never stands still. *0 to 12, default 4.*
+- `fold`: How often the wave is folded back, in dB. This is the main knob for the brightness: at 0, it is nearly a sine. *0 to 24, default 10.*
+- `bias`: How uneven the folding is. Turn it up for a fuller sound with even overtones. *0 to 1, default 0.2.*
+- `level`: The level. Above the default, much `bias` can go beyond full scale. *0 to 1, default 0.3.*
+
+<!-- /code -->
+
+- It has no gate and no envelope. To get notes in a patch, send it through a [`Lowpass Gate`](#lowpass-gate), or multiply it with an [`Envelope`](#envelope).
+- A cable from the same envelope to `fold` makes each note start bright.
+- It is mostly shaped by its `fold`, so it is bright even with all three modulations at 0. They can be used together. For a softer tone, turn the `fold` down first.
+- With `sync` on and the `tuning` at `ratio`, the pitch still follows the note, `ratio` times higher.
+- The sine is folded as with [`wavefold`](libs.md#wavefold).
+
+### `FM`
+
+<!-- code -->
+
+`fm({ gate, ... })`
+
+Plays a note each time its gate opens, with a sine that a second one modulates: bells, electric pianos, basses.
+
+Inputs:
+
+- `gate`: Plays a note each time it opens. How long it stays open makes no difference.
+
+Outputs:
+
+- `signal`: The notes, in mono.
+
+Params:
+
+- `play`: Plays the note by hand. *Button.*
+- `note`: The note number of the pitch. 48 is a low C, and 12 more is an octave up. *24 to 96, default 48.*
+- `ratio`: The character of the sound. Whole numbers are in tune, and others sound like bells and metal. *0.25 to 12, default 2.*
+- `depth`: How bright a note starts. At 0, it is a plain sine. *0 to 12, default 3.*
+- `feedback`: Makes the sound rougher, up to noise. *0 to 2, default 0.*
+- `attackMs`: How long a note takes to rise, in ms. Turn it up for a soft start. *1 to 500, default 2.*
+- `decayMs`: How long a note rings, in ms. *50 to 8000, default 1500.*
+- `depthMs`: How fast a note gets darker, in ms. Short is a pluck, long stays bright. *10 to 8000, default 600.*
+- `level`: The level. *0 to 1, default 0.4.*
+
+<!-- /code -->
+
+- Connect the `gate` of a [`Clock`](#clock) or a [`Shift Register`](#shift-register) to play it, and a [`Quantizer`](#quantizer) to its `note`.
+- Its notes always fade out. For a tone that goes on, use [`Complex`](#complex).
+- For a bell, try a `ratio` such as 3.5 with a long `decayMs`. For a bass, a `ratio` of 1 and a short `depthMs`.
+- The sound is that of [`fm`](libs.md#fm).
+
+### `Pad`
+
+<!-- code -->
+
+`pad({ ... })`
+
+Holds four chords one after the other, again and again, with notes that swell and fade.
+
+Outputs:
+
+- `signal`: The chords, in mono.
+
+Params:
+
+- `barsPerChord`: How many bars a chord lasts. *2 to 4, default 2, in steps of 2.*
+- `root`: The note number on which the scale starts. Turn it to move everything up or down. *36 to 47, default 41, in steps of 1.*
+- `scale`: The notes that the chords are made of. *`major`, `minor`, `dorian`, `lydian`, `mixolydian`, `majorPentatonic`, `minorPentatonic`, default `major`.*
+- `chords`: The four chords, each by the step of the scale on which it starts. *4 values, 0 to 5, step 1.*
+- `voicing`: How the notes of a chord are spread: close together, open, in fourths, or wide. *`open`, `close`, `fourths`, `wide`, default `open`.*
+- `tops`: Moves the highest note of each chord, for a slow melody. *4 values, 0 to 2, step 1.*
+- `spread`: How far apart the notes of a chord come in. Turn it up for chords that build up note by note. *0.3 to 0.8, default 0.5.*
+- `attack`: Which part of its time a note takes to swell. *0.15 to 0.4, default 0.3.*
+- `release`: Which part of its time a note takes to fade. *0.2 to 0.5, default 0.4.*
+- `wave`: The sound: a rich saw, a hollow pulse, or the soft bells of FM. *`saw`, `pulse`, `fm`, default `saw`.*
+- `detune`: How far the waves of a note are apart. More of it is thicker and moves more. *0.04 to 0.18, default 0.1.*
+- `ratio`: The character of the FM. Each number is another set of overtones. Only for `fm`. *1 to 4, default 2, in steps of 1.*
+- `depth`: How bright the FM is. Only for `fm`. *0.3 to 1.8, default 0.9.*
+- `brightness`: How much of the highs gets through. Turn it down for a pad in the background. *1.5 to 7, default 3.*
+- `resonance`: How much the filter rings, which makes its movement easier to hear. *0.6 to 1.8, default 0.9.*
+- `motionHz`: How fast the sound opens and closes, in swings per second. *0.04 to 0.3, default 0.1.*
+- `motion`: How far it opens and closes. *0.1 to 0.6, default 0.3.*
+
+<!-- /code -->
+
+## Sequencing
+
+<!-- search: control, voltage, cv, modular, generative, sequence, sequencer, Clock, metronome, gate, trigger, reset, step, tempo, sync, note length, swing, shuffle, pulse width, duty cycle, rate, Hz, play, stop, Divider, clock divider, divide, division, multiply, multiplier, ratchet, polyrhythm, polymeter, Chance, probability, Bernoulli, coin toss, skip, burst, roll, repeat, glitch, accelerate, fill, Shift Register, random, loop, bits, seed, melody, rhythm, lock, mutate, evolving, Quantizer, scale, key, root, note, pitch -->
+
+These make no sound by themselves. They give the signals that decide what others play, and when:
+
+```c
+// A melody that changes slowly, in a scale of your choice.
+const clock = useMachine('Clock');
+const shiftRegister = useMachine('Shift Register');
+const quantizer = useMachine('Quantizer');
+const fm = useMachine('FM');
+const { gate, reset } = clock();
+const loop = shiftRegister({ clock: gate, reset });
+const { note } = quantizer({ value: loop.value, gate: loop.gate });
+out = fm({ note, gate: loop.gate }).signal;
+```
+
+Their outputs are those of [`cv`](reference.md#cv), so they are silent when you open them by themselves. A [scope](app.md#scopes) then shows what they do. A gate is 1 while it is open, and 0 otherwise. At the inputs `clock`, `gate` and `reset`, everything above 0 counts as open, so an LFO or a sound works there too.
+
+All that has a `reset` starts over with the next gate, or with the current one if both open at once. With the `reset` of the `Clock`, this happens each time Play is switched on. Any slower gate works too, for example one of a `Divider`.
+
+### `Chance`
+
+<!-- code -->
+
+`chance({ clock, reset, ... })`
+
+Sends each gate of a clock to one of two sides by chance, and turns some of them into bursts of quick ones.
+
+Inputs:
+
+- `clock`: The gates to decide about. Anything above 0 is open.
+- `reset`: Starts the loop over with the next gate. Without a `loop`, it does nothing.
+
+Outputs:
+
+- `gateA`: The gates that chance sends to this side.
+- `gateB`: All other gates. Leave it without a cable to skip them.
+
+Params:
+
+- `chance`: How often a gate goes to `gateA`. At 0.5, both sides get about as many. *0 to 1, default 0.7.*
+- `burst`: How often a gate turns into a burst of quick ones. *0 to 1, default 0.15.*
+- `maxTimes`: The most gates that a burst has. Each has a random number of them, from 2 on. *2 to 8, default 4, in steps of 1.*
+- `bend`: Whether a burst speeds up, above 0, or slows down, below. At 0, it is even. *-1 to 1, default 0.*
+- `loop`: How many of the latest steps repeat. At 0, all are new. Turn it up when you hear something that you want to keep. *0 to 32, default 0, in steps of 1.*
+- `seed`: Another number gives other decisions, and the same one always gives the same ones. *0 to 100, default 0, in steps of 1.*
+
+<!-- /code -->
+
+- For a low and a high part that share the steps, connect `gateA` and `gateB` to two instruments. If only one of them has a cable, `chance` is how often there is a gate at all.
+- Turning `burst` up while a `loop` is on adds bursts to those that are there, because the knobs do not change the random numbers.
+- The steps that a loop has caught are lost when you load the patch again, or change the code of the machine. For a loop that always comes back, set its length first, and then turn the `seed` until you like it.
+- What is decided for a step stays until the next gate. A burst stays on the side of its gate, and takes as long as its step. All other gates are as long as those of the clock.
+- A burst goes by the length of the steps before, so the first step has none, and with a very fast clock, a burst has fewer gates. For bursts with a fixed number, use the `gateFast` of a [`Divider`](#divider).
+- Its scope shows `gateA` above `gateB`.
+
+### `Clock`
+
+<!-- code -->
+
+`clock({ ... })`
+
+A steady gate, for sequencers and envelopes to move on with.
+
+Outputs:
+
+- `gate`: Opens at the start of each step, and closes before the next one.
+- `reset`: Opens for a moment with the first step after Play is switched on. Connect it to the reset of others, so that they start together.
+
+Params:
+
+- `sync`: On, a step takes the `noteLength` and follows the tempo. Off, the steps have a `rateHz` of their own. *Off or on, default on.*
+- `noteLength`: How long a step takes while `sync` is on. A bar has four beats. *`1/16`, `1/8 triplet`, `1/16 dotted`, `1/8`, `1/4 triplet`, `1/8 dotted`, `1/4`, `1/2 triplet`, `1/4 dotted`, `1/2`, `1 bar`, `2 bars`, `4 bars`, `8 bars`, default `1/16`.*
+- `rateHz`: How many steps there are per second while `sync` is off. Fast ones become a tone. *0.1 to 1000, default 8.*
+- `swing`: How much later every other step comes, for a groove. At 0, the steps are even. *0 to 0.5, default 0.*
+- `width`: For which part of a step the gate is open. Turn it down for short plucks, and up for notes that are held. *0.05 to 0.95, default 0.5.*
+
+<!-- /code -->
+
+- It follows [Play and the tempo](app.md#tempo), so that what moves on with it need not do that by itself. While Play is off, both outputs stay closed.
+- With `sync` off, the steps are counted from the start of Play. A sequence of 8 steps at 880 Hz is a tone of 110 Hz.
+- For a second speed, use a second one, or a [`Divider`](#divider). Two clocks stay in time with each other, since they follow the same beats.
+- Its scope shows the reset on top of the gate.
+
+### `Divider`
+
+<!-- code -->
+
+`divider({ clock, reset, ... })`
+
+Opens with every few gates of a clock, in four ways at the same time, and several times per gate.
+
+Inputs:
+
+- `clock`: The gates to count. Anything above 0 is open, so an LFO or a sound works too.
+- `reset`: Starts the count over, so that all four open together with the next gate.
+
+Outputs:
+
+- `gateA`: Opens with every `a` gates of the clock.
+- `gateB`: Opens with every `b` gates of the clock.
+- `gateC`: Opens with every `c` gates of the clock.
+- `gateD`: Opens with every `d` gates of the clock.
+- `gateFast`: Opens `multiply` times per gate of the clock, at even distances.
+
+Params:
+
+- `a`: After how many gates of the clock `gateA` opens again. Numbers such as 3, 5 and 7 shift against each other. *1 to 32, default 2, in steps of 1.*
+- `b`: After how many gates `gateB` opens again. *1 to 32, default 3, in steps of 1.*
+- `c`: After how many gates `gateC` opens again. *1 to 32, default 4, in steps of 1.*
+- `d`: After how many gates `gateD` opens again. *1 to 32, default 8, in steps of 1.*
+- `multiply`: How many times `gateFast` opens per gate of the clock, for rolls. *2 to 8, default 2, in steps of 1.*
+
+<!-- /code -->
+
+- Divisions such as 3, 5 and 7 only meet again after 105 gates, so a few simple parts give a long pattern. Connect each gate to an [`FM`](#fm) with a note of its own.
+- The gates stay open for as long as those of the clock, so the `width` of the [`Clock`](#clock) sets the length of all of them.
+- With `d` at 16, `gateD` is a good `reset` for a sequence that should start over every 16 steps.
+- All divisions count from the last reset, so turning a knob back also brings the old pattern back. A change counts from the next gate on.
+- `gateFast` goes by the length of the steps before. In the first step, it only opens once, and after a change of the tempo or the swing, it needs up to two steps to be even again. With a very fast clock, it opens less often.
+- With a sound as the clock, the outputs are square waves at a fraction of its frequency.
+- Its scopes show `a` above `b`, and `c` above `d`. To see `gateFast`, connect it to a [`Scope`](#scope).
+
+### `Quantizer`
+
+<!-- code -->
+
+`quantizer({ value, gate, ... })`
+
+Turns a value into a note of a scale, and keeps the note until a gate opens again.
+
+Inputs:
+
+- `value`: Picks the note: 0 is the root, 1 the top of the range, and below 0 it goes down from the root.
+- `gate`: Takes a new note each time it opens. Without a cable, the note follows the value.
+
+Outputs:
+
+- `note`: The note number, for the `note` of an oscillator or an instrument.
+
+Params:
+
+- `scale`: The notes that it can pick. Those with five notes, such as the pentatonic ones, hardly ever sound wrong. *`chromatic`, `major`, `minor`, `harmonicMajor`, `harmonicMinor`, `dorian`, `phrygian`, `lydian`, `mixolydian`, `locrian`, `majorPentatonic`, `minorPentatonic`, `blues`, `wholeTone`, `pyramidHexatonic`, `kung`, `hiraJoshi`, `ritsu`, `melaCitrambari`, `ragaBilwadala`, `maqamHijaz`, `gnossiennes`, default `minorPentatonic`.*
+- `root`: The note number on which the scale starts. Turn it to move the whole melody. *24 to 72, default 45, in steps of 1.*
+- `range`: How many notes of the scale a value from 0 to 1 is spread over. Low for a melody that stays close to the root, high for wide jumps. *1 to 21, default 14, in steps of 1.*
+
+<!-- /code -->
+
+- Put the `value` and the `gate` of a [`Shift Register`](#shift-register) into it, and its `note` into an [`FM`](#fm), for a melody that changes slowly.
+- An LFO can be the `value` as it is. The melody then moves around the root, up and down.
+- The pitch does not move while a note rings out, because a turned knob also waits for the next gate.
+- The same `range` goes further up in a scale with few notes than in one with many.
+- The scales are those of [`SCALES`](libs.md#scales). Its scope shows the note number.
+
+### `Shift Register`
+
+<!-- code -->
+
+`shiftRegister({ clock, reset, ... })`
+
+A loop of random bits that moves on with a clock, as a value for a melody and a gate for its rhythm.
+
+Inputs:
+
+- `clock`: Moves on by a step each time it opens. Anything above 0 is open.
+- `reset`: Starts the loop over with the next step.
+
+Outputs:
+
+- `value`: A new value from 0 to 1 with each step, for a melody or a knob. Connect it to a Quantizer for notes.
+- `gate`: Opens in about half of the steps, as the rhythm of the melody.
+
+Params:
+
+- `length`: How many steps the loop has. *1 to 32, default 16, in steps of 1.*
+- `chance`: How much the loop changes. At 0, it repeats exactly, a little changes a note now and then, and at 0.5, all is random. *0 to 1, default 0.1.*
+- `seed`: Another number starts with another loop, and the same one always with the same. *0 to 100, default 0, in steps of 1.*
+
+<!-- /code -->
+
+- Connect `value` and `gate` to a [`Quantizer`](#quantizer), and `gate` to an instrument too, for a melody with a rhythm.
+- When you hear a loop that you like, turn `chance` down to 0 to keep it. It is still there after you switch Play off and on, but it starts from its `seed` again when you change the code.
+- At a `chance` of 1, every step is turned over each time, so the loop takes twice as long to repeat.
+- `value` also moves on in the steps without a gate. If a note still rings there, the `Quantizer` keeps its pitch.
+- For something else to move along, such as a filter, use a second one with another `seed`.
+- It is made of [`shiftReg`](libs.md#shiftreg). Its scope shows the value on top of the gate.
+
+## Movement
+
+<!-- search: control, voltage, cv, modular, generative, automation, modulation, modulate, Envelope, attack, decay, bend, cycle, function generator, end of cycle, loop, LFO, low frequency oscillator, sine, triangle, saw, ramp, square, pulse, random, smooth random, wander, phase, rate, Hz, clock sync, note division, Sample and Smooth, sample and hold, S&H, track and hold, T&H, noise, random voltage, glide, portamento, slew, slew limiter, lag, smooth, envelope follower, sample rate reduction, downsample -->
+
+These move the knobs of others, or shape a sound:
+
+```c
+// Each note starts bright and gets darker, while a slow loop bends the timbre.
+const clock = useMachine('Clock');
+const hit = useMachine('Envelope');
+const drift = useMachine('Envelope');
+const complex = useMachine('Complex');
+const { gate } = clock({ noteLength: '1/8 dotted' });
+const { level } = hit({ gate, decayMs: 600 });
+const slow = drift({ loop: 1, attackMs: 7000, decayMs: 4000, decayBend: 0 });
+out = complex({ note: 38, fold: 22 * level, bias: slow.level, foldMod: 8 * slow.level }).signal * level;
+```
+
+Their outputs are those of [`cv`](reference.md#cv), so they are silent when you open them by themselves. A [scope](app.md#scopes) then shows what they do. A knob that one of them moves stays the center of the movement: the amount of the cable in the [patcher](app.md#patcher) says how far it goes, and in code, [`modulate`](libs.md#modulate) does the same. This works for the knobs of all machines.
+
+### `Envelope`
+
+<!-- code -->
+
+`envelope({ gate, ... })`
+
+Rises and falls when a gate opens, or again and again by itself, to shape a sound or to move a knob.
+
+Inputs:
+
+- `gate`: Starts the rise each time it opens. How long it stays open makes no difference.
+
+Outputs:
+
+- `level`: Rises from 0 to 1 and falls back to 0, for a level or any knob.
+- `end`: Opens for a moment when the fall is over. Connect it to the gate of another one to start that.
+
+Params:
+
+- `attackMs`: How long the rise takes, in ms. Short for a hit, long for a swell. *0.1 to 10000, default 5.*
+- `decayMs`: How long the fall takes, in ms. *0.1 to 10000, default 500.*
+- `attackBend`: The shape of the rise. At 0, it is a straight line, above, it is quick at first, and below, slow at first. *-10 to 10, default 0.*
+- `decayBend`: The shape of the fall. Above 0, it drops quickly and rings on, as most sounds do, and below, it holds and then drops. *-10 to 10, default 4.*
+- `loop`: On, it starts again after each end, also without a gate, as a slow movement or a rhythm. Very short times become a tone. *Off or on, default off.*
+
+<!-- /code -->
+
+- For the level of a sound, multiply the two with [`Math`](#math). To let the sound get darker as well, connect it to the `fold` of a [`Complex`](#complex) or the `cutoffHz` of a [`Filter`](#filter) too.
+- A gate that comes before the end goes on from the current level, so it does not click.
+- A `loop` runs whether [Play](app.md#tempo) is on or not. A gate starts the round again, which keeps the loop in time with a clock. When you switch it off, the last round still ends.
+- A negative `attackBend` with a positive `decayBend` makes a sharp peak, and the opposite a round hill.
+- The `end` of one can be the `gate` of another. If the last one starts the first one again, they run in a circle without a clock.
+- A round that is started again before its end gives no `end`.
+- With the shortest times, a loop is a tone of up to 5000 Hz with a shape to turn. High ones get harsh, because of [aliasing](language.md#oversampling).
+- It is made of [`adWithEnd`](libs.md#adwithend). Its scope shows the end on top of the level.
+
+### `LFO`
+
+<!-- code -->
+
+`lfo({ clock, reset, ... })`
+
+Swings up and down to move the knobs of others, by itself or in time with the beats or a clock.
+
+Inputs:
+
+- `clock`: The gates to follow while `sync` is `clock`.
+- `reset`: Starts the wave over at once.
+
+Outputs:
+
+- `value`: The wave, from -1 to 1.
+
+Params:
+
+- `shape`: The way up and down. The last two go to a new random value with each cycle, at once with `random`, or gradually with `smooth random`. *`sine`, `triangle`, `saw up`, `saw down`, `pulse`, `random`, `smooth random`, default `sine`.*
+- `width`: For which part of a cycle the pulse is high, or how much of it the triangle takes to rise. The other shapes ignore it. *0 to 1, default 0.5.*
+- `phase`: How far ahead the wave is, as a part of a cycle. Use it to set two of them apart. *0 to 1, default 0.*
+- `sync`: What sets the speed: `rateHz` with `free`, the `noteLength` with `beats`, or the gates at the input with `clock`. *`free`, `beats`, `clock`, default `free`.*
+- `rateHz`: How many cycles there are per second while `sync` is `free`. Low for a slow drift, high for a buzz. *0.005 to 200, default 1.*
+- `noteLength`: How long a cycle takes while `sync` is `beats`. A bar has four beats. *`1/16`, `1/8 triplet`, `1/16 dotted`, `1/8`, `1/4 triplet`, `1/8 dotted`, `1/4`, `1/2 triplet`, `1/4 dotted`, `1/2`, `1 bar`, `2 bars`, `4 bars`, `8 bars`, default `1 bar`.*
+- `cycles`: With `clock`, this many cycles take the time of `steps`. *1 to 16, default 1, in steps of 1.*
+- `steps`: With `clock`, this many gates pass in the time of `cycles`. 3 cycles in 4 steps go across the rhythm. *1 to 64, default 16, in steps of 1.*
+- `seed`: Another number gives other random values. Two with the same one move alike. *0 to 100, default 0, in steps of 1.*
+
+<!-- /code -->
+
+- With `free`, it runs whether [Play](app.md#tempo) is on or not. With `beats`, it starts over with Play, and stands still without.
+- With `clock`, it needs a cable at `clock`. 1 cycle in 16 steps is slow, and 4 in 1 is fast.
+- The pulse can be a gate, for example as the `clock` of a [`Shift Register`](#shift-register).
+- The saws, the pulse and `random` jump, which clicks on a level. Use one of the smooth shapes there.
+- A slow gate at `reset` makes a loop of the random values.
+- With a clock, it goes by the length of the steps before, so it stands still in the first step and whenever a gate comes late. After a change, it runs a little faster or waits until it is back in step.
+- If it follows a clock and the reset comes between two gates, it waits at the start for the next one.
+
+### `Sample and Smooth`
+
+<!-- code -->
+
+`sampleAndSmooth({ signal, gate, reset, ... })`
+
+Takes a value when a gate opens, or for as long as it is open, and glides to it.
+
+Inputs:
+
+- `signal`: What it takes its values from while the `source` is `signal`: a wave, a note, or a sound.
+- `gate`: Takes a value when it opens, or for as long as it is open, as the `mode` says.
+- `reset`: Starts the random numbers over. A slow gate here makes a loop of them.
+
+Outputs:
+
+- `value`: The value that it has taken, or is gliding to.
+
+Params:
+
+- `source`: What it takes its values from: random numbers from 0 to 1 with `noise`, or its input with `signal`. *`noise`, `signal`, default `noise`.*
+- `mode`: When it takes a value: once as the gate opens with `sample`, all the time while it is open with `track`, or always with `follow`. *`sample`, `track`, `follow`, default `sample`.*
+- `upMs`: How long a glide to a higher value takes, in ms. At 0, it jumps. *0 to 5000, default 0.*
+- `downMs`: How long a glide to a lower value takes, in ms. At 0, it jumps. *0 to 5000, default 0.*
+- `seed`: Another number gives other random values, and the same one always gives the same ones. *0 to 100, default 0, in steps of 1.*
+
+<!-- /code -->
+
+- Random steps: connect a clock to `gate`, and `value` to a knob. For steps to both sides of the knob, use the shape `random` of an [`LFO`](#lfo) instead.
+- Sample and hold: choose `signal`, and put a fast LFO into `signal`. Turn up the times for steps with round edges, or one of them for a sharp and a soft side.
+- Track and hold: choose `track`, and connect a gate with some length. The signal moves while the gate is open, and freezes in between.
+- Portamento: put a note into `signal` and its gate into `gate`, choose `sample`, and set both times. The first note does not glide.
+- Soft edges: with `follow`, a gate rises over `upMs` and falls over `downMs`.
+- Level of a sound: put it into `signal`, choose `follow`, and set `upMs` to 0 and `downMs` to 200 or more. Drums can then move a knob.
+- Lower sample rate: put a sound into `signal`, choose `sample`, and connect a [`Clock`](#clock) with `sync` off and a `rateHz` of 1000. The sound gets rough and metallic, and changes with the rate.
+
+A cable to `signal` does nothing until the `source` is `signal`. With both times at 0, a value passes exactly, so a note stays the same note. The machine has a single channel, so a sound in stereo needs two of them. Its scope shows the value on top of what goes in.
+
+## Shaping
+
+<!-- search: effect, sound design, timbre, brightness, filter, lowpass, Lowpass Gate, low-pass gate, LPG, vactrol, VCA, VCF, pluck, plucked, strike, struck, percussion, wood, drum, string, note, gate, trigger, accent, decay, resonance, mode, envelope, generative, modular, Filter, cutoff, frequency, resonant, highpass, bandpass, low-pass, high-pass, band-pass, LPF, HPF, BPF, state variable, SVF, transistor ladder, diode ladder, Sallen-Key, circuit, topology, drive, saturation, self-oscillation, sweep, wah, squelch, acid -->
+
+These change the sound of what goes through them, for example right after an oscillator:
+
+```c
+// A plucked melody that slowly changes. High values of the loop are high notes, and louder and brighter ones.
+const clock = useMachine('Clock');
+const shiftRegister = useMachine('Shift Register');
+const quantizer = useMachine('Quantizer');
+const complex = useMachine('Complex');
+const lpg = useMachine('Lowpass Gate');
+const { gate, reset } = clock({ noteLength: '1/8', width: 0.1 });
+const loop = shiftRegister({ clock: gate, reset, chance: 0.1 });
+const { note } = quantizer({ value: loop.value, gate: loop.gate });
+out = lpg({ signal: complex({ note }).signal, level: loop.gate * (0.3 + 0.7 * loop.value) }).signal;
+```
+
+### `Filter`
+
+<!-- code -->
+
+`filter({ signal, ... })`
+
+Takes away the highs, the lows or both, with the circuit of your choice, and can ring where it does so.
+
+Inputs:
+
+- `signal`: The sound to filter, in mono or stereo. *Stereo.*
+
+Outputs:
+
+- `low`: What is below the cutoff: the lowpass. *Stereo.*
+- `band`: What is around the cutoff: the bandpass. *Stereo.*
+- `high`: What is above the cutoff: the highpass. *Stereo.*
+
+Params:
+
+- `circuit`: The character: `state variable` is clean, `transistor ladder` warm and round, `diode ladder` squelches, and `Sallen-Key` is dirty and screams. *`state variable`, `transistor ladder`, `diode ladder`, `Sallen-Key`, default `state variable`.*
+- `cutoffHz`: Where it splits the sound, in Hz. This is the knob to sweep, and to move with an envelope or an LFO. *20 to 20000, default 800.*
+- `resonance`: How much it rings at the cutoff. Turn it up for a sweep that is easy to hear, and close to 1 for a whistle. *0 to 1, default 0.4.*
+- `drive`: How hard the sound is pushed into the filter, in dB. More of it is rougher, and holds the resonance back. *0 to 24, default 6.*
+
+<!-- /code -->
+
+- For a sweep, connect an [`Envelope`](#envelope) or an [`LFO`](#lfo) to `cutoffHz`. An amount of 0.1 is one octave up and down. Even a sound can move it, for rough and metallic tones.
+- All three outputs work at the same time. For example, `low` can stay as it is while only `high` gets an echo.
+- At a `resonance` of 1, all circuits but `state variable` go on ringing by themselves, as a tone at the cutoff. They need some sound to start.
+- With a loud sound and much resonance, the outputs can get beyond full scale, above all at a low `drive`. Turn down what comes in then, or what comes out.
+- `transistor ladder` takes the most away, by 24 dB per octave on both sides. `diode ladder` does so for `low`, and is the darkest one. `state variable` and the `low` of `Sallen-Key` take 12 dB per octave away.
+- A change of the circuit fades over in 20 ms, so you can try them while the sound plays. Only the chosen one takes time: `state variable` the least, and `diode ladder` more than four times as much.
+- The circuits are [`svf`](libs.md#svf), [`ladder`](libs.md#ladder), [`diodeLadder`](libs.md#diodeladder), and [`sallenKeyLow`](libs.md#sallenkeylow) with [`sallenKeyHigh`](libs.md#sallenkeyhigh). The two that have no bandpass get one from their lowpass and a gentle highpass.
+
+### `Lowpass Gate`
+
+<!-- code -->
+
+`lowpassGate({ signal, level, ... })`
+
+Plucks a sound: its level and its brightness open fast and close slowly, together.
+
+Inputs:
+
+- `signal`: The sound to pluck, in mono, such as a tone that goes on all the time.
+- `level`: Opens it, from closed at 0 to open at 1. A short gate plucks, and a lower value is a softer and darker note.
+
+Outputs:
+
+- `signal`: The plucked sound, in mono.
+- `open`: How far it is open, from 0 to 1, to move something else along with the sound.
+
+Params:
+
+- `pluck`: Opens it by hand, for as long as it is held. *Button.*
+- `decayMs`: How long it takes to close, in ms. Most of the sound is gone after a tenth of this. *10 to 10000, default 1000.*
+- `resonance`: How much it rings while it closes. Turn it up to hear a sweep in each note. *0 to 0.9, default 0.2.*
+- `mode`: What closes: the brightness and the level with `both`, or only one of them. With `lowpass`, the bass stays for longest. *`both`, `lowpass`, `level`, default `both`.*
+
+<!-- /code -->
+
+- For a pluck, the gate has to be short, because it stays open for as long as the gate does: turn down the `width` of the [`Clock`](#clock), which also makes the gates of a [`Shift Register`](#shift-register) shorter.
+- An envelope or an LFO works at `level` too. What is below 0 is closed.
+- With `lowpass` as the `mode`, a high `resonance` can make the sound louder by more than 10 dB. Turn down what goes in then.
+- For stereo, use two of them with the same `level`.
+- When you open it by itself, only the button opens it, so press `pluck` to hear the [test source](app.md#test-source).
+- It is made of [`lowpassGate`](libs.md#lowpassgate), whose entry explains how it moves. Its scope shows how far it is open.
+
+## Modulation
+
+<!-- search: effect, modulation, LFO, sweep, phaser, phasing, stages, notch, flanger, flanging, jet, comb, chorus, ensemble, detune, vibrato, tremolo, auto-pan, autopan, panning, side to side, spread, stereo, rate, sync, tempo, note length, bar, feedback, mix, dry, wet -->
+
+These are moved by a slow swing, an LFO. While `sync` is on, they follow the position of the beats, so a swing starts at the same place each time.
+
+### `Chorus`
+
+<!-- code -->
+
+`chorus({ signal, ... })`
+
+Adds a copy that is slightly out of tune, which makes a sound wider and softer.
+
+Inputs:
+
+- `signal`: The sound that goes in, in mono or stereo. *Stereo.*
+
+Outputs:
+
+- `signal`: The sound with the effect. *Stereo.*
+
+Params:
+
+- `sync`: On, a swing takes the `noteLength`, in time with the beats, and stands still while Play is off. Off, it has a `rateHz` of its own. *Off or on, default off.*
+- `noteLength`: How long a swing takes while `sync` is on. A bar has four beats. *`1/16`, `1/8 triplet`, `1/16 dotted`, `1/8`, `1/4 triplet`, `1/8 dotted`, `1/4`, `1/2 triplet`, `1/4 dotted`, `1/2`, `1 bar`, `2 bars`, `4 bars`, `8 bars`, default `1/2`.*
+- `rateHz`: How many swings there are per second while `sync` is off. Low for a slow drift, high for a wobble. *0.01 to 10, default 0.5.*
+- `spread`: How far the right side is ahead of the left one. At 0 both move together, and at 0.5 in opposite directions, which is widest. *0 to 0.5, default 0.5.*
+- `timeMs`: How late the copy is on average, in ms. Short is subtle, and long sounds like a second player. *1 to 50, default 7.*
+- `depth`: How far out of tune the copy goes. Turn it up for a seasick one. *0 to 1, default 0.3.*
+- `mix`: How much of the copy is heard. At 1, with a `spread` of 0, it is a vibrato. *0 to 1, default 0.5.*
+
+<!-- /code -->
+
+It is made of [`chorus`](libs.md#chorus).
+
+### `Flanger`
+
+<!-- code -->
+
+`flanger({ signal, ... })`
+
+Mixes a sound with a copy that is barely late, so that gaps move through it, as with two tapes.
+
+Inputs:
+
+- `signal`: The sound that goes in, in mono or stereo. *Stereo.*
+
+Outputs:
+
+- `signal`: The sound with the effect. *Stereo.*
+
+Params:
+
+- `sync`: On, a swing takes the `noteLength`, in time with the beats, and stands still while Play is off. Off, it has a `rateHz` of its own. *Off or on, default off.*
+- `noteLength`: How long a swing takes while `sync` is on. A bar has four beats. *`1/16`, `1/8 triplet`, `1/16 dotted`, `1/8`, `1/4 triplet`, `1/8 dotted`, `1/4`, `1/2 triplet`, `1/4 dotted`, `1/2`, `1 bar`, `2 bars`, `4 bars`, `8 bars`, default `2 bars`.*
+- `rateHz`: How many swings there are per second while `sync` is off. Low for a slow drift, high for a wobble. *0.01 to 10, default 0.2.*
+- `spread`: How far the right side is ahead of the left one. At 0 both move together, and at 0.5 in opposite directions, which is widest. *0 to 0.5, default 0.25.*
+- `lowHz`: The lower end of the sweep, in Hz. Lower ones sound more like a comb in the bass. *20 to 1000, default 150.*
+- `highHz`: The upper end of the sweep, in Hz, where it is thinnest. *200 to 10000, default 2500.*
+- `feedback`: How much it rings. Turn it up for a metallic, jet-like sweep. Below 0, the gaps get narrower. *-0.95 to 0.95, default 0.4.*
+- `mix`: How much of the effect is heard. It is strongest in the middle, at 0.5. *0 to 1, default 0.5.*
+
+<!-- /code -->
+
+It is made of [`flanger`](libs.md#flanger).
+
+### `Phaser`
+
+<!-- code -->
+
+`phaser({ signal, ... })`
+
+Moves notches up and down through a sound.
+
+Inputs:
+
+- `signal`: The sound that goes in, in mono or stereo. *Stereo.*
+
+Outputs:
+
+- `signal`: The sound with the effect. *Stereo.*
+
+Params:
+
+- `sync`: On, a swing takes the `noteLength`, in time with the beats, and stands still while Play is off. Off, it has a `rateHz` of its own. *Off or on, default off.*
+- `noteLength`: How long a swing takes while `sync` is on. A bar has four beats. *`1/16`, `1/8 triplet`, `1/16 dotted`, `1/8`, `1/4 triplet`, `1/8 dotted`, `1/4`, `1/2 triplet`, `1/4 dotted`, `1/2`, `1 bar`, `2 bars`, `4 bars`, `8 bars`, default `1 bar`.*
+- `rateHz`: How many swings there are per second while `sync` is off. Low for a slow drift, high for a wobble. *0.01 to 10, default 0.3.*
+- `spread`: How far the right side is ahead of the left one. At 0 both move together, and at 0.5 in opposite directions, which is widest. *0 to 0.5, default 0.25.*
+- `lowHz`: The lower end of the sweep, in Hz. *20 to 2000, default 200.*
+- `highHz`: The upper end of the sweep, in Hz. *200 to 15000, default 2000.*
+- `stages`: How many notches there are: one for every two stages. More of them sound thicker. *`2`, `4`, `6`, `8`, `12`, default `4`.*
+- `feedback`: How sharp the sweep is. Turn it up for a voice-like, ringing one. Below 0, the notches get narrower. *-0.95 to 0.95, default 0.4.*
+- `mix`: How much of the effect is heard. It is strongest in the middle, at 0.5. *0 to 1, default 0.5.*
+
+<!-- /code -->
+
+When the number of `stages` changes, the effect fades out and in again within 20 ms. It is made of [`phaser`](libs.md#phaser).
+
+### `Tremolo`
+
+<!-- code -->
+
+`tremolo({ signal, ... })`
+
+Lets the level swing, or with more spread moves a sound from side to side.
+
+Inputs:
+
+- `signal`: The sound that goes in, in mono or stereo. *Stereo.*
+
+Outputs:
+
+- `signal`: The sound with the effect. *Stereo.*
+
+Params:
+
+- `sync`: On, a swing takes the `noteLength`, in time with the beats, and stands still while Play is off. Off, it has a `rateHz` of its own. *Off or on, default off.*
+- `noteLength`: How long a swing takes while `sync` is on. A bar has four beats. *`1/16`, `1/8 triplet`, `1/16 dotted`, `1/8`, `1/4 triplet`, `1/8 dotted`, `1/4`, `1/2 triplet`, `1/4 dotted`, `1/2`, `1 bar`, `2 bars`, `4 bars`, `8 bars`, default `1/8`.*
+- `rateHz`: How many swings there are per second while `sync` is off. Low for a slow pulse, high for a flutter. *0.01 to 20, default 5.*
+- `spread`: How far the right side is ahead of the left one. At 0 both get quieter together, and at 0.5 the sound moves from side to side. *0 to 0.5, default 0.*
+- `depth`: How far the level goes down. At 1, down to silence. *0 to 1, default 0.5.*
+
+<!-- /code -->
+
+For an auto-pan, set `spread` to 0.5 and `depth` to 1. It is made of [`tremolo`](libs.md#tremolo).
+
+## Delays
+
+<!-- search: effect, echo, delay, repeats, stereo, sync, tempo, note length, dotted, triplet, sixteenth, eighth, quarter, half, ms, milliseconds, feedback, low cut, high cut, highpass, lowpass, mix, dry, wet, ping-pong, ping pong, width, crossfade, glide, tape, tape echo, dub, saturation, drive, wow, flutter, self-oscillation, warble, analog, analog delay, bucket brigade, BBD, chip, clock, compander, noise, hiss, lo-fi, dark, aliasing -->
+
+These repeat a sound as an echo. In all of them, a dotted note is half as long again, and three triplets take as long as two plain notes of their kind. The echo also follows the [tempo](app.md#tempo) while Play is off. With a short time and a lot of `feedback`, the repeats can add up to more than the input.
+
+### `Bucket Brigade`
+
+<!-- code -->
+
+`bucketBrigade({ signal, ... })`
+
+An echo of analog delay chips: the longer the time, the darker and grainier the repeats, with a hiss that breathes.
+
+Inputs:
+
+- `signal`: The sound that goes in, in mono or stereo. *Stereo.*
+
+Outputs:
+
+- `signal`: The sound with the effect. *Stereo.*
+
+Params:
+
+- `sync`: On, the time between the repeats is the `noteLength`, which follows the tempo. Off, it is `timeMs`. *Off or on, default on.*
+- `noteLength`: The time between the repeats while `sync` is on. A `1/4` is one beat. *`1/16`, `1/8 triplet`, `1/16 dotted`, `1/8`, `1/4 triplet`, `1/8 dotted`, `1/4`, `1/2 triplet`, `1/4 dotted`, `1/2`, default `1/8`.*
+- `timeMs`: The time between the repeats in ms while `sync` is off. The longer it is, the darker and grainier they get. *1 to 3000, default 250.*
+- `feedback`: How much of each repeat is left in the next one. Above about 1, the echo swells and goes on by itself, until you turn it down. *0 to 1.2, default 0.5.*
+- `lowCut`: Takes away what is below this many Hz, a bit more with each repeat. Turn it up if the echo gets muddy. At 0, it is off. *0 to 2000, default 150.*
+- `hiss`: The noise of the chips. It comes and goes with the sound, and at 0, it is off. *0 to 1, default 0.5.*
+- `mix`: How much of the echo is heard: only the sound as it is at 0, and only the repeats at 1. *0 to 1, default 0.5.*
+
+<!-- /code -->
+
+- Up to about 100 ms, the repeats are clear. At 250 ms, they lose what is above about 4 kHz, at 600 ms what is above about 1.5 kHz, and with several seconds, only the lows are left. That is why there is no `highCut`.
+- High tones that the chips are too slow for come back as other, lower ones. These are the grain.
+- A new time bends what is already in the chips by up to three octaves, until it is through.
+- Longer times need more `feedback` to go on by themselves.
+- A stereo sound keeps its image, because the chips of both sides have the same clock.
+
+### `Ping-Pong Delay`
+
+<!-- code -->
+
+`pingPongDelay({ signal, ... })`
+
+An echo that alternates between left and right, in time with the tempo or in ms.
+
+Inputs:
+
+- `signal`: The sound that goes in, in mono or stereo. *Stereo.*
+
+Outputs:
+
+- `signal`: The sound with the effect. *Stereo.*
+
+Params:
+
+- `sync`: On, the time between the repeats is the `noteLength`, which follows the tempo. Off, it is `timeMs`. *Off or on, default on.*
+- `noteLength`: The time between the repeats while `sync` is on. A `1/4` is one beat. *`1/16`, `1/8 triplet`, `1/16 dotted`, `1/8`, `1/4 triplet`, `1/8 dotted`, `1/4`, `1/2 triplet`, `1/4 dotted`, `1/2`, default `1/8`.*
+- `timeMs`: The time between the repeats in ms while `sync` is off. Short ones melt together into a tone or a small space. *1 to 3000, default 250.*
+- `timeChange`: What you hear when the time changes: a short fade with `crossfade`, or a bend of the pitch with `glide`. *`crossfade`, `glide`, default `crossfade`.*
+- `feedback`: How much of each repeat is left in the next one. Turn it up for a longer echo. *0 to 0.95, default 0.5.*
+- `lowCut`: Takes away what is below this many Hz, a bit more with each repeat. Turn it up if the echo gets muddy. At 0, it is off. *0 to 2000, default 150.*
+- `highCut`: Takes away what is above this many Hz, a bit more with each repeat. Turn it down for an echo that sinks into the background. *500 to 20000, default 6000.*
+- `width`: From repeats in the middle at 0 to each on one side only at 1. *0 to 1, default 1.*
+- `mix`: How much of the echo is heard: only the sound as it is at 0, and only the repeats at 1. *0 to 1, default 0.5.*
+
+<!-- /code -->
+
+It is made of [`pingPong`](libs.md#pingpong).
+
+### `Tape Delay`
+
+<!-- code -->
+
+`tapeDelay({ signal, ... })`
+
+A dubby echo: repeats that get darker, dirtier and slightly out of tune, up to an oscillation by themselves.
+
+Inputs:
+
+- `signal`: The sound that goes in, in mono or stereo. *Stereo.*
+
+Outputs:
+
+- `signal`: The sound with the effect. *Stereo.*
+
+Params:
+
+- `sync`: On, the time between the repeats is the `noteLength`, which follows the tempo. Off, it is `timeMs`. *Off or on, default on.*
+- `noteLength`: The time between the repeats while `sync` is on. A `1/4` is one beat. *`1/16`, `1/8 triplet`, `1/16 dotted`, `1/8`, `1/4 triplet`, `1/8 dotted`, `1/4`, `1/2 triplet`, `1/4 dotted`, `1/2`, default `1/8`.*
+- `timeMs`: The time between the repeats in ms while `sync` is off. Short ones melt together into a tone or a small space. *1 to 3000, default 250.*
+- `feedback`: How much of each repeat is left in the next one. Above about 1, the echo swells and goes on by itself, until you turn it down. *0 to 1.2, default 0.6.*
+- `drive`: How hard the tape is pushed, in dB. More of it is dirtier and denser, but hardly louder. *0 to 24, default 15.*
+- `lowCut`: Takes away what is below this many Hz, a bit more with each repeat. Turn it up if the echo gets muddy. At 0, it is off. *0 to 2000, default 150.*
+- `highCut`: Takes away what is above this many Hz, a bit more with each repeat. Turn it down for an echo that sinks into the background. *500 to 20000, default 4000.*
+- `wow`: How unevenly the tape runs, slowly, so that the pitch drifts. At 0, it is off. *0 to 1, default 0.3.*
+- `flutter`: How unevenly the tape runs, fast, so that the pitch trembles. At 0, it is off. *0 to 1, default 0.3.*
+- `mix`: How much of the echo is heard: only the sound as it is at 0, and only the repeats at 1. *0 to 1, default 0.5.*
+
+<!-- /code -->
+
+- A new time always glides, which bends the pitch by up to an octave, like a tape that changes its speed. Turn `timeMs` while it plays.
+- The closer `lowCut` and `highCut` are to each other, the more `feedback` it takes for the echo to go on by itself. A higher `drive` makes such an echo quieter.
+- Each repeat goes through `wow` and `flutter` again, so later ones are further off.
+- A stereo sound keeps its image, because both sides are on the same tape.
+
+## Reverbs
+
+<!-- search: effect, reverb, reverberation, room, plate, spring, shimmer, octave, pitch, semitones, rising, ambient, tank, boing, dub, amp, tension, chirp, metal, hall, chamber, space, ambience, tail, stereo, decay, RT60, size, damping, low cut, highpass, diffusion, modulation, chorus, drive, saturation, predelay, pre-delay, width, freeze, hold, infinite, drone, pad, mix, dry, wet, send, Freeverb, Dattorro -->
+
+These put a sound into a space. To share one between several sounds, add them up as its input, for example with the `send` of a [`Mixer`](#mixer), and set its `mix` to 1. The times of the tails are those in which they fade by 60 dB, whatever the size is. While `freeze` is on, the input is still heard, as far as the `mix` lets it through.
+
+### `Plate Reverb`
+
+<!-- code -->
+
+`plateReverb({ signal, ... })`
+
+The reverb of a large metal plate, smooth and dense.
+
+Inputs:
+
+- `signal`: The sound that goes in, in mono or stereo. *Stereo.*
+
+Outputs:
+
+- `signal`: The sound with the effect. *Stereo.*
+
+Params:
+
+- `decay`: How long the tail takes to fade, in seconds. *0.1 to 20, default 1.8.*
+- `size`: How large the plate is: small ones sound like metal, large ones smooth. Turning it bends the pitch of the tail. *0.25 to 2, default 1.*
+- `damping`: How much faster the highs fade than the rest. Turn it up for a darker, softer tail. *0 to 1, default 0.2.*
+- `lowCut`: Keeps what is below this many Hz out of the reverb. Turn it up if the bass gets muddy. At 0, it is off. *0 to 2000, default 150.*
+- `diffusion`: How much the echoes are blurred. Turn it down to hear them one by one. *0 to 1, default 0.9.*
+- `modulation`: How far the tail drifts in pitch. Some of it keeps the tail from ringing on fixed notes. *0 to 1, default 0.25.*
+- `predelayMs`: The time in ms before the reverb starts. Some of it keeps the attack of a sound clear. *0 to 250, default 0.*
+- `freeze`: On, it holds the tail forever and lets nothing new in, as a pad to play on top of. *Off or on, default off.*
+- `width`: From a reverb in the middle at 0 to one on both sides at 1. *0 to 1, default 1.*
+- `mix`: How much of the reverb is heard: only the sound as it is at 0, and only the reverb at 1. *0 to 1, default 0.3.*
+
+<!-- /code -->
+
+It suits a voice or a snare. It is made of [`plate`](libs.md#plate).
+
+### `Room Reverb`
+
+<!-- code -->
+
+`roomReverb({ signal, ... })`
+
+The reverb of a room, or of a hall with a longer decay.
+
+Inputs:
+
+- `signal`: The sound that goes in, in mono or stereo. *Stereo.*
+
+Outputs:
+
+- `signal`: The sound with the effect. *Stereo.*
+
+Params:
+
+- `decay`: How long the tail takes to fade, in seconds. Around 1 is a room, and from 3 on a hall. *0.1 to 20, default 1.5.*
+- `size`: How large the room is, from a box to a hall. Turning it bends the pitch of the tail. *0.25 to 2, default 1.*
+- `damping`: How much faster the highs fade than the rest. Turn it up for a darker, softer tail. *0 to 1, default 0.3.*
+- `lowCut`: Keeps what is below this many Hz out of the reverb. Turn it up if the bass gets muddy. At 0, it is off. *0 to 2000, default 150.*
+- `diffusion`: How much the echoes are blurred. Turn it down to hear them one by one. *0 to 1, default 0.7.*
+- `modulation`: How far the tail drifts in pitch. Turn it up if it sounds metallic. *0 to 1, default 0.*
+- `predelayMs`: The time in ms before the reverb starts. Some of it keeps the attack of a sound clear. *0 to 250, default 0.*
+- `freeze`: On, it holds the tail forever and lets nothing new in, as a pad to play on top of. *Off or on, default off.*
+- `width`: From a reverb in the middle at 0 to one on both sides at 1. *0 to 1, default 1.*
+- `mix`: How much of the reverb is heard: only the sound as it is at 0, and only the reverb at 1. *0 to 1, default 0.3.*
+
+<!-- /code -->
+
+It is made of [`room`](libs.md#room).
+
+### `Shimmer Reverb`
+
+<!-- code -->
+
+`shimmerReverb({ signal, ... })`
+
+A plate reverb whose tail rises, or falls, by an octave or any other interval on each round.
+
+Inputs:
+
+- `signal`: The sound that goes in, in mono or stereo. *Stereo.*
+
+Outputs:
+
+- `signal`: The sound with the effect. *Stereo.*
+
+Params:
+
+- `semitones`: How far the tail is shifted on each round: 12 is an octave up, and below 0 it falls. *-24 to 24, default 12, in steps of 1.*
+- `cents`: Fine tuning of the shift, in hundredths of a semitone. *-100 to 100, default 0.*
+- `feedback`: How much of the shifted sound goes round again. Turn it up for a longer tail that rises further. At 0, it is a plain plate. *0 to 1, default 0.7.*
+- `decay`: How long each pitch of the tail takes to fade, in seconds. *0.1 to 20, default 4.*
+- `size`: How large the plate is: small ones sound like metal, large ones smooth. Turning it bends the pitch of the tail. *0.25 to 2, default 1.*
+- `damping`: How much faster the highs fade than the rest. Turn it up for a darker, softer tail. *0 to 1, default 0.3.*
+- `lowCut`: Keeps what is below this many Hz out of the reverb. Turn it up if the bass gets muddy. At 0, it is off. *0 to 2000, default 150.*
+- `diffusion`: How much the echoes are blurred. Turn it down to hear them one by one. *0 to 1, default 0.9.*
+- `modulation`: How far the tail drifts in pitch. Some of it keeps the tail from ringing on fixed notes. *0 to 1, default 0.25.*
+- `predelayMs`: The time in ms before the reverb starts. Some of it keeps the attack of a sound clear. *0 to 250, default 0.*
+- `freeze`: On, it holds the tail forever and lets nothing new in, as a pad to play on top of. *Off or on, default off.*
+- `width`: From a reverb in the middle at 0 to one on both sides at 1. *0 to 1, default 1.*
+- `mix`: How much of the reverb is heard: only the sound as it is at 0, and only the reverb at 1. *0 to 1, default 0.3.*
+
+<!-- /code -->
+
+It suits pads and slow chords. It is made of [`shimmer`](libs.md#shimmer).
+
+### `Spring Reverb`
+
+<!-- code -->
+
+`springReverb({ signal, ... })`
+
+The springs of a guitar amplifier or of a dub mix, which turn each sound into chirps.
+
+Inputs:
+
+- `signal`: The sound that goes in, in mono or stereo. *Stereo.*
+
+Outputs:
+
+- `signal`: The sound with the effect. *Stereo.*
+
+Params:
+
+- `tank`: Which springs there are: `dub` has long, clear chirps, and `amp` is the darker one of a guitar amplifier, which drips. *`dub`, `amp`, default `dub`.*
+- `decay`: How long the tail takes to fade, in seconds. *0.1 to 20, default 2.5.*
+- `tension`: From loose springs with slow echoes to tight ones that flutter. Turning it bends the pitch of the tail. *0 to 1, default 0.5.*
+- `damping`: How much faster the highs fade than the rest. Turn it up for a darker, softer tail. *0 to 1, default 0.3.*
+- `lowCut`: Keeps what is below this many Hz out of the reverb. Turn it up if the bass gets muddy. At 0, it is off. *0 to 2000, default 150.*
+- `chirp`: From plain echoes to a long boing. *0 to 1, default 0.8.*
+- `drive`: How hard the springs are hit, in dB. More of it is dirtier, but hardly louder. *0 to 30, default 18.*
+- `predelayMs`: The time in ms before the reverb starts. Some of it keeps the attack of a sound clear. *0 to 250, default 0.*
+- `freeze`: On, it holds the tail forever and lets nothing new in, as a pad to play on top of. *Off or on, default off.*
+- `width`: From a reverb in the middle at 0 to one on both sides at 1. *0 to 1, default 1.*
+- `mix`: How much of the reverb is heard: only the sound as it is at 0, and only the reverb at 1. *0 to 1, default 0.3.*
+
+<!-- /code -->
+
+It is made of [`spring`](libs.md#spring).
+
+## Glitch
+
+<!-- search: effect, sound design, beat repeat, stutter, glitch, roll, fill, loop, buffer, slice, reverse, backwards, button, chance, decay, granular, granulator, grain, cloud, texture, freeze, hold, scatter, spray, density, overlap, jitter, random, sync, tempo, note length, feedback, width, stereo, pad, drone, ambient, pitch, pitch shifter, transpose, semitones, cents, octave, harmony, harmonizer, detune, window, climbing, rising, falling, spiral, shimmer, mix, dry, wet -->
+
+These take a sound apart, and put it together in another way.
+
+### `Beat Repeat`
+
+<!-- code -->
+
+`beatRepeat({ signal, gate, ... })`
+
+Catches a piece of the input and repeats it in time with the tempo, while a gate is open or by itself.
+
+Inputs:
+
+- `signal`: The sound that goes in, in mono or stereo. *Stereo.*
+- `gate`: Repeats for as long as it is open.
+
+Outputs:
+
+- `signal`: The sound with the repeats. *Stereo.*
+
+Params:
+
+- `repeat`: Repeats by hand, for as long as it is held. *Button.*
+- `every`: After how many beats it can start to repeat by itself, while Play is on. *1 to 16, default 2, in steps of 1.*
+- `chance`: How likely that is each time. At 0, only the gate and the button count, and at 1, it always happens. *0 to 1, default 0.5.*
+- `duration`: For how many beats it then repeats. The first time, the piece is heard as it is. *0.25 to 8, default 1, in steps of 0.25.*
+- `noteLength`: How long the piece is that repeats. Turn it during the repeats for rolls. *`1/32`, `1/16 triplet`, `1/16`, `1/8 triplet`, `1/8`, `1/4 triplet`, `1/4`, default `1/16`.*
+- `decay`: By how many dB each repeat is quieter than the one before. *0 to 12, default 0.*
+- `reverse`: On, the repeats play backwards. *Off or on, default off.*
+- `replace`: On, the repeats take the place of the sound. Off, they play on top of it. *Off or on, default on.*
+
+<!-- /code -->
+
+- For stutters at places of your own, connect a gate to it, such as one of a [`Chance`](#chance) or a [`Divider`](#divider), and set its `chance` to 0.
+- While Play is on, the pieces are on the grid of `noteLength`, so a gate or a press can be a bit early or late. While Play is off, the piece begins with the gate.
+- The piece is heard as it comes the first time, so nothing is late, and then repeats. A gate or a `duration` that is not longer than the piece changes nothing.
+- When the gate closes, the sound is back at once. While nothing repeats, it comes through unchanged.
+- With `replace` off, the sum can be louder than the sound that goes in.
+- What `chance` decides is the same each time that you start Play.
+
+### `Granular`
+
+<!-- code -->
+
+`granular({ signal, ... })`
+
+Turns a sound into a cloud of short pieces, or holds a moment of it for as long as you like.
+
+Inputs:
+
+- `signal`: The sound that goes in, in mono or stereo. *Stereo.*
+
+Outputs:
+
+- `signal`: The sound with the effect. *Stereo.*
+
+Params:
+
+- `sync`: On, a grain starts with each `noteLength`, and none while Play is off. Off, they have a `rateHz` of their own. *Off or on, default off.*
+- `noteLength`: The time between two grains while `sync` is on. A bar has four beats. *`1/64`, `1/32`, `1/16 triplet`, `1/16`, `1/8 triplet`, `1/16 dotted`, `1/8`, `1/4 triplet`, `1/8 dotted`, `1/4`, `1/2`, `1 bar`, default `1/16`.*
+- `rateHz`: How many grains there are per second while `sync` is off. Few are single drops, and many a dense cloud. *0.5 to 200, default 20.*
+- `jitter`: How random the starts of the grains are, while `sync` is off. At 0, they are even, which can sound like a tone. *0 to 1, default 1.*
+- `timeMs`: How long ago the sound of a grain was, in ms. With `freeze`, this moves through what is held. *0 to 3000, default 200.*
+- `scatterMs`: How much further back a grain can be at random, in ms. Turn it up to smear the sound. *0 to 2000, default 100.*
+- `lengthMs`: How long a grain plays, in ms. Short ones sound rough, and long ones keep more of the sound. *5 to 1000, default 100.*
+- `window`: How a grain fades in and out. `tukey` keeps the most of the sound, and `blackmanHarris` is the softest. *`hann`, `sine`, `triangle`, `tukey`, `blackman`, `blackmanHarris`, `gaussian`, default `hann`.*
+- `semitones`: How far the grains are shifted up or down, in semitones. *-24 to 24, default 0, in steps of 1.*
+- `cents`: Fine tuning of the shift, in hundredths of a semitone. *-100 to 100, default 0.*
+- `detune`: How far off each grain can be at random, in semitones. A little is lush, and a lot scatters notes. *0 to 12, default 0.*
+- `freeze`: On, it holds the last 6 seconds, and the grains go on with these. *Off or on, default off.*
+- `feedback`: How much of the grains goes in again, for clouds that take long to fade. If they are shifted, they climb or fall. *0 to 0.95, default 0.*
+- `width`: From both sides as they are at 0 to grains anywhere between them at 1. *0 to 1, default 1.*
+- `mix`: How much of the grains is heard: only the sound as it is at 0, and only the grains at 1. *0 to 1, default 0.5.*
+
+<!-- /code -->
+
+- For a cloud to play on top of, turn on `freeze`, and move `timeMs` slowly through what is held. The input is still heard, as far as the `mix` lets it through.
+- With `freeze`, the `feedback` does nothing. It is limited, so it does not grow without end.
+- It is made of [`grains`](libs.md#grains).
+
+### `Pitch Shifter`
+
+<!-- code -->
+
+`pitchShifter({ signal, ... })`
+
+Makes a sound higher or lower, and with some feedback higher and higher, or lower and lower.
+
+Inputs:
+
+- `signal`: The sound that goes in, in mono or stereo. *Stereo.*
+
+Outputs:
+
+- `signal`: The sound with the effect. *Stereo.*
+
+Params:
+
+- `semitones`: How far the sound is shifted up or down, in semitones. 12 is an octave. *-24 to 24, default 12, in steps of 1.*
+- `cents`: Fine tuning of the shift, in hundredths of a semitone. A few of them thicken the sound. *-100 to 100, default 0.*
+- `window`: How long the pieces are that it works with, in ms. Short ones sound rough, and long ones blur attacks. *10 to 200, default 50.*
+- `feedback`: How much of the shifted sound is shifted again, for a shimmer that climbs or falls. *0 to 0.95, default 0.*
+- `mix`: How much of the shifted sound is heard: only the sound as it is at 0, and only the shifted one at 1. *0 to 1, default 0.5.*
+
+<!-- /code -->
+
+- The shifted sound is late by half of the `window`, 25 ms at the default.
+- With some `feedback`, each round comes only half a `window` later, so they melt into a shimmer. A longer `window` spreads it out.
+- With a shift of 0, `feedback` gives a hollow, ringing sound, which can get much louder than the input.
+- A stereo sound keeps its image. For echoes that climb or fall, there is the recipe [Climbing echo](recipes.md#climbing-echo).
+- It is made of [`pitchShift`](libs.md#pitchshift).
+
+## Dynamics
+
+<!-- search: effect, dynamics, level, loudness, stereo, mono, sidechain, compressor, compression, threshold, ratio, knee, attack, release, makeup, parallel, punch, limiter, ceiling, brickwall, maximizer, loudness, lookahead, latency, gate, noise gate, hysteresis, hold, range, bus compressor, glue, mix bus, master, auto release, saturation, drive, warmth, transient shaper, transients, sustain, snap, multiband, bands, crossover, mastering -->
+
+These change how loud a sound is from moment to moment. In all of them, both sides share one gain, so a stereo image does not move.
+
+- The defaults fit the level that the [test source](app.md#test-source) starts with. Where a sound is louder, raise the `threshold`, or in the `Limiter` lower the `gain`.
+- None of them can listen to another sound, as for ducking. In code, the functions of [`std_dynamics`](libs.md#std_dynamics) can, with a `key`.
+- For a sound with a single channel, both sides of the result are the same. In code, take one of them, as in `comp({ signal: x }).signal[0]`.
+
+### `Bus Compressor`
+
+<!-- code -->
+
+`busCompressor({ signal, ... })`
+
+Holds a whole mix or a group of sounds together, and adds a little warmth.
+
+Inputs:
+
+- `signal`: The sound that goes in, in mono or stereo. *Stereo.*
+
+Outputs:
+
+- `signal`: The sound with the effect. *Stereo.*
+
+Params:
+
+- `threshold`: The level in dB above which it turns the sound down. Turn it down for more compression. *-60 to 0, default -32.*
+- `ratio`: How strongly it turns down what is above the threshold. 2 is glue, and 10 is close to a limiter. *`2`, `4`, `10`, default `4`.*
+- `attackMs`: How long it takes to turn a loud sound down, in ms. A longer one keeps more punch. *`0.1`, `0.3`, `1`, `3`, `10`, `30`, default `10`.*
+- `releaseMs`: How long it takes to let go again, in ms. `auto` takes longer the longer the compression goes on. *`auto`, `100`, `300`, `600`, `1200`, default `auto`.*
+- `lowCut`: Keeps what is below this many Hz, such as a kick, from turning the rest down. It is still heard. At 0, it is off. *0 to 500, default 60.*
+- `makeup`: Makes up for the level that the compression takes away, in dB. *0 to 24, default 4.*
+- `drive`: Some warmth after the compression, in dB. It rounds off the peaks, but does not make the sound louder. At 0, it is off. *0 to 18, default 6.*
+- `mix`: How much of the compression is heard. Below 1, some of the sound as it is comes back, which keeps more of its attacks. *0 to 1, default 1.*
+
+<!-- /code -->
+
+- The `drive` is only heard with loud signals at its default.
+- The result is always 32 samples late, whether the `drive` is on or not.
+- It is made of [`compressBus`](libs.md#compressbus).
+
+### `Compressor`
+
+<!-- code -->
+
+`compressor({ signal, ... })`
+
+Turns down what is too loud, for a single sound: drums, a bass, a voice.
+
+Inputs:
+
+- `signal`: The sound that goes in, in mono or stereo. *Stereo.*
+
+Outputs:
+
+- `signal`: The sound with the effect. *Stereo.*
+
+Params:
+
+- `threshold`: The level in dB above which it turns the sound down. Turn it down for more compression. *-60 to 0, default -32.*
+- `ratio`: How strongly it turns down what is above the threshold. 2 is gentle, and 10 and more flattens the peaks. *1 to 20, default 4.*
+- `knee`: How gradually it sets in around the threshold, in dB. At 0, it is sudden. *0 to 24, default 6.*
+- `attackMs`: How long it takes to turn a loud sound down, in ms. A longer one keeps more punch. *0.1 to 100, default 10.*
+- `releaseMs`: How long it takes to let go again, in ms. A short one pumps, and a long one is smoother. *10 to 1000, default 100.*
+- `lowCut`: Keeps what is below this many Hz, such as a kick, from turning the rest down. It is still heard. At 0, it is off. *0 to 500, default 0.*
+- `makeup`: Makes up for the level that the compression takes away, in dB. *0 to 24, default 4.*
+- `mix`: How much of the compression is heard. Below 1, some of the sound as it is comes back, which keeps more of its attacks. *0 to 1, default 1.*
+
+<!-- /code -->
+
+It does not delay the sound. It is made of [`compress`](libs.md#compress).
+
+### `Limiter`
+
+<!-- code -->
+
+`limiter({ signal, ... })`
+
+Makes a sound louder without letting a single sample go beyond the ceiling.
+
+Inputs:
+
+- `signal`: The sound that goes in, in mono or stereo. *Stereo.*
+
+Outputs:
+
+- `signal`: The sound with the effect. *Stereo.*
+
+Params:
+
+- `gain`: How much louder the sound gets before the limit, in dB. The more, the denser it is. *0 to 36, default 12.*
+- `ceiling`: The level in dB that no peak goes beyond. For the end of a patch, set it to about -1. *-24 to 0, default -15.*
+- `releaseMs`: How long it takes to let go after a peak, in ms. Short is louder, but can distort a bass. *10 to 1000, default 100.*
+
+<!-- /code -->
+
+- Put it at the end of a patch. Nothing in it comes after the limit, so the `ceiling` holds whatever the knobs do.
+- The result is 5 ms late, which is `floor(msToSamples(5))` samples.
+- It is made of [`limit`](libs.md#limit).
+
+### `Multiband Compressor`
+
+<!-- code -->
+
+`multibandCompressor({ signal, ... })`
+
+Compresses the lows, the mids and the highs by themselves, for a mix or a sound that is uneven.
+
+Inputs:
+
+- `signal`: The sound that goes in, in mono or stereo. *Stereo.*
+
+Outputs:
+
+- `signal`: The sound with the effect. *Stereo.*
+
+Params:
+
+- `lowHz`: Where the lows end, in Hz. *40 to 500, default 200.*
+- `highHz`: Where the highs start, in Hz. *600 to 12000, default 2000.*
+- `lowThreshold`: The level in dB above which the lows are turned down. *-60 to 0, default -32.*
+- `lowRatio`: How strongly the lows are turned down. At 1, they stay as they are. *1 to 20, default 3.*
+- `lowMakeup`: The level of the lows after that, in dB. *-12 to 12, default 0.*
+- `midThreshold`: The level in dB above which the mids are turned down. *-60 to 0, default -35.*
+- `midRatio`: How strongly the mids are turned down. At 1, they stay as they are. *1 to 20, default 3.*
+- `midMakeup`: The level of the mids after that, in dB. *-12 to 12, default 0.*
+- `highThreshold`: The level in dB above which the highs are turned down. *-60 to 0, default -38.*
+- `highRatio`: How strongly the highs are turned down. At 1, they stay as they are. *1 to 20, default 3.*
+- `highMakeup`: The level of the highs after that, in dB. *-12 to 12, default 0.*
+- `attackMs`: How long it takes to turn the mids down, in ms. The lows take twice as long, and the highs half as long. *0.1 to 100, default 10.*
+- `releaseMs`: How long it takes to let go of the mids, in ms, with the same factors for the lows and the highs. *10 to 1000, default 100.*
+- `makeup`: The level of all bands together after the compression, in dB. *0 to 24, default 4.*
+- `mix`: How much of the compression is heard. Below 1, some of the sound as it is comes back, which keeps more of its attacks. *0 to 1, default 1.*
+
+<!-- /code -->
+
+- For a mix in which one part is too loud, set the `ratio` of the other bands to 1.
+- It does not delay the sound, but turns its phase around the two frequencies, so use its `mix` instead of adding the input to the result.
+- It is made of [`compressBands`](libs.md#compressbands).
+
+### `Noise Gate`
+
+<!-- code -->
+
+`noiseGate({ signal, ... })`
+
+Turns down what is too quiet: noise between sounds, or the tails of drums.
+
+Inputs:
+
+- `signal`: The sound that goes in, in mono or stereo. *Stereo.*
+
+Outputs:
+
+- `signal`: The sound with the effect. *Stereo.*
+
+Params:
+
+- `threshold`: The level in dB at which it opens. Turn it up until only what you want gets through. *-80 to 0, default -30.*
+- `hysteresis`: How far below the threshold it closes again, in dB. Turn it up if it flutters. *0 to 24, default 6.*
+- `attackMs`: How long it takes to open, in ms. Longer ones take the click off a sound. *0.1 to 100, default 1.*
+- `holdMs`: How long it stays open after the last loud peak, in ms. *10 to 500, default 20.*
+- `releaseMs`: How long it takes to close, in ms. Short ones cut the tails off. *5 to 1000, default 40.*
+- `range`: By how many dB it turns down what is too quiet. Low ones only push it back. *0 to 80, default 40.*
+
+<!-- /code -->
+
+It does not delay the sound. It is made of [`noiseGate`](libs.md#noisegate).
+
+### `Transient Shaper`
+
+<!-- code -->
+
+`transientShaper({ signal, ... })`
+
+Makes the attacks and the tails of sounds louder or softer, above all for drums.
+
+Inputs:
+
+- `signal`: The sound that goes in, in mono or stereo. *Stereo.*
+
+Outputs:
+
+- `signal`: The sound with the effect. *Stereo.*
+
+Params:
+
+- `attack`: How much louder the start of each sound gets, in dB. Below 0, it gets softer. *-24 to 24, default 6.*
+- `sustain`: How much louder what comes after the start gets, in dB. Turn it down for dry, short drums. *-24 to 24, default -6.*
+- `output`: The level of the result, in dB. Turn it down if much `attack` makes high peaks. *-24 to 24, default 0.*
+
+<!-- /code -->
+
+It does not delay the sound. It is made of [`transients`](libs.md#transients).
+
+## Tools
+
+<!-- search: Math, maths, scale, attenuate, attenuverter, invert, offset, shift, add, sum, mix, subtract, difference, multiply, product, VCA, level, amplitude modulation, ring modulation, ring modulator, transpose, minimum, maximum, lower, higher, rectify, rectifier, logic, and, or, unipolar, bipolar, mixer, Mixer, combine, voices, channels, channel strip, stereo, mono, volume, gain, fader, pan, panning, balance, left, right, position, send, aux, bus, return, shared effect, solo, mute channel, output, soft clip, saturation, limiter, Scope, oscilloscope, display -->
+
+These are for what is needed between the others:
+
+```c
+// Two voices on different sides. The high one gets much more of the reverb.
+const { stepTrig } = useLib('std_seq');
+const high = useMachine('FM');
+const low = useMachine('FM');
+const voices = useMachine('Mixer');
+const plate = useMachine('Plate Reverb');
+const all = useMachine('Mixer');
+
+const { signal, send } = voices({
+  a: high({ note: [69, 72, 76][floor(beats * 1.5)], gate: stepTrig(beats * 1.5) }).signal,
+  b: low({ note: 45, gate: stepTrig(beats / 2) }).signal,
+  panA: 0.5, sendA: 0.6,
+  panB: -0.3, sendB: 0.1,
+});
+out = all({ a: signal, b: plate({ signal: send, mix: 1 }).signal }).signal;
+```
+
+### `Math`
+
+<!-- code -->
+
+`math({ a, b, ... })`
+
+Scales, shifts, adds and multiplies two signals, for sound as well as for control.
+
+Inputs:
+
+- `a`: The first signal: a sound, a note or anything else that moves. *Stereo.*
+- `b`: The second signal, such as an envelope for the level of the first one. *Stereo.*
+
+Outputs:
+
+- `sum`: Both signals added up, with the offset. *Stereo.*
+- `product`: The first signal times the second one, whose offset is added before. Put an envelope into `b` for a level, or two sounds for ring modulation. *Stereo.*
+- `lower`: Whichever of the two is lower at the moment. With two gates, it is open while both are. *Stereo.*
+- `higher`: Whichever of the two is higher at the moment. With two gates, it is open while at least one is. *Stereo.*
+
+Params:
+
+- `amountA`: How much of `a` there is. At 1, it stays as it is, and below 0, it is upside down. *-1 to 1, default 1.*
+- `amountB`: How much of `b` there is. At 1, it stays as it is, and below 0, it is upside down. *-1 to 1, default 1.*
+- `offset`: Moves the result up or down. In the `product`, it keeps `a` from going all the way to silence. *-1 to 1, default 0.*
+- `offsetRange`: How far the `offset` goes. Choose `12` to move a note by up to an octave. *`1`, `12`, `100`, default `1`.*
+
+<!-- /code -->
+
+Each signal is first multiplied with its amount. `sum` is `a * amountA + b * amountB + offset`, and `product` is `a * amountA * (b * amountB + offset)`. The `offset` counts `offsetRange` times. An input without a cable is 0. This is what the machine is good for:
+
+- Level by a signal: put a sound into `a` and an envelope into `b`, and take the `product`. With an `offset` of 0.3 and an `amountB` of 0.7, the sound never fades completely.
+- Ring modulation: put a sound into each input and take the `product`. Two quiet sounds give a much quieter one. With an `offset` of 1, `a` is still in there, which is amplitude modulation. High notes can cause [aliasing](language.md#oversampling).
+- Another range: an LFO goes from -1 to 1. With an `amountA` and an `offset` of 0.5, its `sum` goes from 0 to 1. With an `amountA` of -1 and an `offset` of 1, an envelope falls from 1 to 0.
+- Transpose: put a note into `a`, set the `offsetRange` to `12` and take the `sum`. A semitone is 0.0833, and a fifth 0.5833. A second note in `b` is added as well.
+- Mix: take the `sum` of two signals that should move the same knob, which takes a single cable. With an `amountB` of -1, it is the difference.
+- Octave: with the same sound in both inputs and an `amountB` of -1, `higher` sounds an octave higher.
+
+The signals pass without any delay, and a note stays exactly the same. The knobs follow within 20 ms, so put what has to arrive at once into `a` or `b`, and not into a knob.
+
+The outputs are those of [`cv`](reference.md#cv), as they are often no sound, so opened by itself, the machine is silent. In code, take one side of the result for an input with a single channel, as in `math({ a: note, offset: 1 }).sum[0]`. Its scope shows the left side of the `sum` on top of that of the `product`. Nothing is limited, so the sum of two loud sounds can go beyond full scale.
+
+### `Mixer`
+
+<!-- code -->
+
+`mixer({ a, b, c, d, ... })`
+
+Mixes up to four sounds, mono or stereo, into a stereo one, with a send for an effect that they share.
+
+Inputs:
+
+- `a`: The first sound, in mono or stereo. *Stereo.*
+- `b`: The second sound. *Stereo.*
+- `c`: The third sound. *Stereo.*
+- `d`: The fourth sound. *Stereo.*
+
+Outputs:
+
+- `signal`: The mix. *Stereo.*
+- `send`: What goes to an effect that the sounds share, such as a reverb with its `mix` at 1. *Stereo.*
+
+Params:
+
+- `levelA`: The level of `a`, from silent at 0 to unchanged at 1. *0 to 1, default 1.*
+- `panA`: Moves `a` to the left below 0, and to the right above. *-1 to 1, default 0.*
+- `sendA`: How much of `a` goes to the `send`, after its level. *0 to 1, default 0.*
+- `muteA`: Silences `a`, and keeps its level for later. *Off or on, default off.*
+- `levelB`: The level of `b`, from silent at 0 to unchanged at 1. *0 to 1, default 1.*
+- `panB`: Moves `b` to the left below 0, and to the right above. *-1 to 1, default 0.*
+- `sendB`: How much of `b` goes to the `send`, after its level. *0 to 1, default 0.*
+- `muteB`: Silences `b`, and keeps its level for later. *Off or on, default off.*
+- `levelC`: The level of `c`, from silent at 0 to unchanged at 1. *0 to 1, default 1.*
+- `panC`: Moves `c` to the left below 0, and to the right above. *-1 to 1, default 0.*
+- `sendC`: How much of `c` goes to the `send`, after its level. *0 to 1, default 0.*
+- `muteC`: Silences `c`, and keeps its level for later. *Off or on, default off.*
+- `levelD`: The level of `d`, from silent at 0 to unchanged at 1. *0 to 1, default 1.*
+- `panD`: Moves `d` to the left below 0, and to the right above. *-1 to 1, default 0.*
+- `sendD`: How much of `d` goes to the `send`, after its level. *0 to 1, default 0.*
+- `muteD`: Silences `d`, and keeps its level for later. *Off or on, default off.*
+- `output`: The level of the mix in dB. Turn it down if several loud sounds add up. *-24 to 24, default 0.*
+- `softClip`: On, it rounds off the peaks, so that the mix never goes beyond full scale. A loud mix gets warmer. *Off or on, default off.*
+
+<!-- /code -->
+
+- For a shared reverb, connect `send` to it, set its `mix` to 1, and bring it back in a second `Mixer`, where its level can be turned.
+- The level and the pan of a sound also count for its `send`, but `output` and `softClip` do not.
+- A pan turns down the other side, as with [`balanceStereo`](libs.md#balancestereo), so at an end, a stereo sound keeps only that side.
+- The knobs follow a cable within 20 ms, so that nothing clicks. That is too slow for a sharp pluck, so put a [`Lowpass Gate`](#lowpass-gate) before the mixer for that.
+- For a limit without the overtones of `softClip`, or for one that also counts for a reverb behind the mixer, put a [`Limiter`](#limiter) at the end.
+
+### `Scope`
+
+<!-- code -->
+
+`scope({ a, b })`
+
+Shows one or two signals, and passes them on unchanged.
+
+Inputs:
+
+- `a`: The first signal to show.
+- `b`: The second signal to show, in another color.
+
+Outputs:
+
+- `a`: The first signal, unchanged.
+- `b`: The second signal, unchanged.
+
+<!-- /code -->
+
+- It can stand between two others, and works with sound as well as with envelopes, gates and note numbers. Its [scope](app.md#scopes) has menus for the time and the range.
+- Its outputs are those of [`cv`](reference.md#cv), so when you open it by itself, it shows the test source but is silent.

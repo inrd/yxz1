@@ -12,6 +12,7 @@
     "test": "bun test",
     "screenshot": "bun scripts/screenshot.ts",
     "icons": "bun scripts/icons.ts",
+    "machine-docs": "bun scripts/machine-docs.ts",
     "release": "bun pm version -m \"Release %s\"",
     "preversion": "bun run typecheck && bun run test && bun run build",
     "version": "bun run screenshot && git add screenshot-graph.png screenshot-code.png",

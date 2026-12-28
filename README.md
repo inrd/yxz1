@@ -12,7 +12,7 @@ In the patcher, machines such as oscillators, filters, sequencers and reverbs ar
 
 Each machine is a patch in the yxz1 language, down to the single sample. The standard ones can be read and copied, and your own appear in the patcher next to them. Code is compiled to WebAssembly on each edit and runs in realtime in an AudioWorklet, and a graph turns into code of the same kind, to go on with by hand.
 
-The docs tell how [the app](docs/app.md) works, with the [patcher](docs/app.md#patcher) and the [standard machines](docs/app.md#machines), explain [the language](docs/language.md) as far as the compiler supports it, collect [recipes](docs/recipes.md) to start from, and describe [each name](docs/reference.md) of the language and of the [standard libs](docs/libs.md).
+The docs tell how [the app](docs/app.md) works, with the [patcher](docs/app.md#patcher) and the [standard machines](docs/machines.md), explain [the language](docs/language.md) as far as the compiler supports it, collect [recipes](docs/recipes.md) to start from, and describe [each name](docs/reference.md) of the language and of the [standard libs](docs/libs.md).
 
 ## Development
 

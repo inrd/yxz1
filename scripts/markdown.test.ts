@@ -44,6 +44,12 @@ Adds \`1.5\` to [this](#a-part). And more.
   expect(html).not.toContain('search')
 })
 
+test('leaves out the comments around what comes from the code of a machine', () => {
+  const { html, headings } = renderMarkdown('### `A`\n\n<!-- code -->\n\n`a()`\n\nMakes a sound.\n\n<!-- /code -->\n\nMore.\n', 'page')
+  expect(html).toBe('<h3 id="doc-page-a"><code>A</code></h3>\n<p><code>a()</code></p>\n<p>Makes a sound.</p>\n<p>More.</p>\n')
+  expect(headings).toEqual([{ id: 'doc-page-a', depth: 3, title: 'A', searchWords: [], usages: ['a()'], summary: 'Makes a sound' }])
+})
+
 test.each([
   ['<!-- search: a -->\n\n# A'],
   ['# A\n\nText.\n\n<!-- search: a -->'],
