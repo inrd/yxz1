@@ -3,7 +3,7 @@ import { compile } from '../compiler/compile'
 import { initialCode } from './initial-code'
 import { emptyGraph } from '../graph/graph'
 import { createGraph } from '../graph/test-utils'
-import { exportAll, exportPatch, formatPatchFile, formatPatchText, importFile, parsePatchFile, parsePatchText } from './patch-files'
+import { exportAll, exportGraph, exportPatch, formatPatchFile, formatPatchText, importFile, parsePatchFile, parsePatchText } from './patch-files'
 import type { ParamValue } from './param-values'
 import type { SavedPatch } from './patch-library'
 import { version } from './version'
@@ -132,7 +132,7 @@ describe('the file of a patch with machines and libs', () => {
     for (const params of [[], knobs]) {
       const patch = create('a', code, params)
       const file = exportPatch(patch, sources)
-      const imported = { patches: [{ name: 'a', code, params: patch.params }], ...sources, skippedPatches: 0, skippedMachines: 0, skippedLibs: 0, graphs: [], skippedGraphs: 0 }
+      const imported = { patches: [{ name: 'a', code, params: patch.params }], ...sources, skippedPatches: 0, skippedMachines: 0, skippedLibs: 0, graphs: [], skippedGraphs: 0, incompleteGraphs: 0 }
       expect(importFile(file)).toEqual(imported)
       expect(importFile({ ...file, text: file.text.replaceAll('\n', '\r\n') })).toEqual(imported)
     }
@@ -166,6 +166,7 @@ describe('the file of all patches, machines, libs and graphs', () => {
       skippedMachines: 0,
       skippedLibs: 0,
       skippedGraphs: 0,
+      incompleteGraphs: 0,
     })
   })
 
@@ -186,6 +187,7 @@ describe('the file of all patches, machines, libs and graphs', () => {
       skippedLibs: 1,
       graphs: [{ name: 'G', graph: emptyGraph }],
       skippedGraphs: 2,
+      incompleteGraphs: 0,
     })
   })
 
@@ -200,6 +202,7 @@ describe('the file of all patches, machines, libs and graphs', () => {
       skippedMachines: 0,
       skippedLibs: 0,
       skippedGraphs: 0,
+      incompleteGraphs: 0,
     })
   })
 })
@@ -208,4 +211,26 @@ test('refuses other files', () => {
   expect(() => importFile({ name: 'a.json', text: '{"a": 1}' })).toThrow('"a.json" is not a file with patches')
   expect(() => importFile({ name: 'a.json', text: '{"format": "yxz1 pat' })).toThrow('damaged')
   expect(() => importFile({ name: 'a.wav', text: 'RIFF\0\0' })).toThrow('"a.wav" is not a text file')
+})
+
+test('the file tells which graphs are only read in part', () => {
+  const instances = [{ name: 'a', machine: 'Clock', x: 0, y: 0, values: {} }]
+  const graphs = [
+    { instances },
+    { instances, cables: [{ from: { instance: 'a', port: 'gate' }, to: { instance: 'gone', port: 'x' } }] },
+    { instances: [{ ...instances[0], color: 'red' }] },
+    { instances: [{ ...instances[0], values: { x: null } }] },
+  ]
+  const text = JSON.stringify({ format: 'yxz1 patches', patches: [], graphs: graphs.map((graph) => ({ name: 'G', graph })) })
+  expect(importFile({ name: 'a.json', text })).toMatchObject({ skippedGraphs: 0, incompleteGraphs: 3 })
+})
+
+test('the file of a single graph has it with its machines and libs, and nothing else', () => {
+  const graph = createGraph({ clock: 'Clock', own: 'Own' }, ['clock.gate > own.x', 'own > out'])
+  const sources = { machines: [{ name: 'Own', code: 'out.signal = in.x;\n', params: new Map([['y', 0.5]]) }], libs: [{ name: 'L', code: '' }] }
+  const file = exportGraph({ name: 'A/B: "x"', graph }, sources)
+  expect(file.name).toBe('A／B： ＂x＂.json')
+  const imported = importFile(file)
+  expect(imported).toMatchObject({ patches: [], ...sources, incompleteGraphs: 0 })
+  expect(imported.graphs).toEqual([{ name: 'A/B: "x"', graph }])
 })

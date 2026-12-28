@@ -2,7 +2,7 @@ import { diagnoseLib } from '../compiler/compile'
 import { Engine } from '../engine/engine'
 import type { OutputStatus } from '../engine/guard'
 import type { TestSourceSettings } from '../engine/test-source'
-import type { Graph } from '../graph/graph'
+import { renameMachines, type Graph } from '../graph/graph'
 import { generateCode, listPatchValues } from '../graph/generate-code'
 import { isMachine, pickMachine } from '../machines'
 import { compileCode as compileSource, standardSources, type CodeSources } from './code-sources'
@@ -27,6 +27,7 @@ import { getFrequency, getFrequencyPosition } from './frequency-scale'
 import { setUpKnob } from './knob'
 import { createLevelStrip } from './level-strip'
 import { GraphLibrary, initialGraph } from './graph-library'
+import { isSameGraph, parseGraphLink, type GraphLink } from './graph-link'
 import { GraphPlayer } from './graph-player'
 import { MachineCache } from './machine-cache'
 import { MachineEditing } from './machine-editing'
@@ -42,9 +43,9 @@ import type { Display } from './display'
 import { showParamControls } from './param-controls'
 import { groupParams } from './param-groups'
 import { carryOver, hasValue, type ParamValuesByName } from './param-values'
-import { addSources, describeSources } from './patch-import'
+import { addSources, describeMissingMachines, describeSources, type Added } from './patch-import'
 import { libKind, machineKind, PatchLibrary } from './patch-library'
-import { fileSource, isSameContent, parsePatchLink, type LinkSource } from './patch-link'
+import { fileSource, isSameContent, parsePatchLink, type LinkSettings, type LinkSource } from './patch-link'
 import { setUpPatchPanel } from './patch-panel'
 import { PatchPlayer } from './patch-player'
 import { createPatcher } from './patcher'
@@ -547,6 +548,12 @@ async function main(): Promise<void> {
     return compileCode().catch(showError)
   }
 
+  /** Opens what was in the editor of this tab last. */
+  function openLast(): Promise<void> {
+    const lib = libs.get(loadForTab('currentLib'))
+    return lib ? startWithLib(lib.id) : openLastPlayed()
+  }
+
   /** Opens the machine or the patch that this tab or the last one played last, or any other patch. */
   function openLastPlayed(): Promise<void> {
     const machine = machines.get(loadForTab('currentMachine'))
@@ -556,37 +563,65 @@ async function main(): Promise<void> {
   }
 
   /**
-   * Opens the patch that the address of the page contains, if there is one, as a new one. If the same is there
+   * Opens the patch or the graph that the address of the page contains, if there is one, as a new one. If the same is there
    * already, as after following a link twice, that one is opened. Returns whether there was a link that works.
    */
   async function openLink(): Promise<boolean> {
     const { hash } = location
     let link
+    let graphLink
     try {
       link = parsePatchLink(hash)
+      graphLink = parseGraphLink(hash)
     } catch (error) {
       forgetLink()
       showLinkStatus(error instanceof Error ? error.message : String(error), true)
       return false
     }
+    if (graphLink) return openGraphLink(graphLink)
     if (!link) return false
     forgetLink()
-    const { name, source, tempo } = link
     const added = addSources(link.sources, { machines, libs })
     const content = { ...link.content, code: added.rename(link.content.code) }
-    const patch = patches.list().find((patch) => isSameContent(patch, content)) ?? patches.create(name, content)
+    const patch = patches.list().find((patch) => isSameContent(patch, content)) ?? patches.create(link.name, content)
+    applyLinkSettings(link)
+    await showLinked(patch.name, open(patches, patch.id), added)
+    return true
+  }
+
+  /** The same for a graph. */
+  async function openGraphLink(link: GraphLink): Promise<boolean> {
+    forgetLink()
+    // At the start of the page, there is nothing yet to go back to from the patcher.
+    if (graphId === null && !currentLibrary.get(currentId)) await openLast()
+    const added = addSources(link.sources, { machines, libs })
+    // One that was missing may be there now.
+    machineCache.forget()
+    const graph = renameMachines(link.graph, added.machineNames)
+    const saved = graphs.list().find((other) => isSameGraph(other.graph, graph)) ?? graphs.create(link.name, { graph })
+    applyLinkSettings(link)
+    const missing = describeMissingMachines([graph], machines)
+    const problems = [missing, link.isWhole ? null : 'Parts of the graph could not be read. They may be from a later version'].filter((problem) => problem !== null)
+    await showLinked(saved.name, openGraph(saved.id), added, problems)
+    return true
+  }
+
+  function applyLinkSettings({ source, tempo }: LinkSettings): void {
     if (source) setSource(source)
     if (tempo !== undefined) moveSlider(tempoSlider, tempo)
-    const opened = open(patches, patch.id)
+  }
+
+  /** Tells what came from a link, and waits until it plays. The problems are sentences without a period. */
+  async function showLinked(name: string, opened: Promise<void>, added: Pick<Added, 'machines' | 'libs'>, problems: readonly string[] = []): Promise<void> {
     patchPanel.showCurrent()
     // The browser only allows audio after a click.
     const isAwaited = !playing && !findAudioProblem()
     const sources = describeSources(added)
     const sourceText = sources && ` Added ${sources} that it needs.`
-    if (!playing || sources) showLinkStatus(`Opened "${patch.name}" from a link.${sourceText}${isAwaited ? ' Press DSP to hear it.' : ''}`)
+    const problemText = problems.map((problem) => ` ${problem}.`).join('')
+    if (!playing || sources || problemText) showLinkStatus(`Opened "${name}" from a link.${sourceText}${problemText}${isAwaited ? ' Press DSP to hear it.' : ''}`)
     dspButton.classList.toggle('awaited', isAwaited)
     await opened
-    return true
   }
 
   /** Otherwise a reload would open the link again, also after the patch was changed. */
@@ -1139,10 +1174,9 @@ async function main(): Promise<void> {
   patches.ensurePatch(initialCode, load('code'))
   if (!(await openLink())) {
     const status = linkStatus.textContent
-    const lib = libs.get(loadForTab('currentLib'))
     // What is opened first is what the patcher goes back to.
     const graph = loadForTab('open.patcher') === 'true' ? graphs.get(loadForTab('currentGraph')) : undefined
-    await (lib ? startWithLib(lib.id) : openLastPlayed())
+    await openLast()
     if (graph) await openGraph(graph.id)
     // Opening another patch hides why the link does not work.
     if (status) showLinkStatus(status, true)

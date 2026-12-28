@@ -1,4 +1,4 @@
-import { renameMachines } from '../graph/graph'
+import { renameMachines, type Graph } from '../graph/graph'
 import { findMachineUses, renameLibUses, renameMachineUses, sortByUse } from './lib-uses'
 import { haveSameValues } from './param-values'
 import type { GraphLibrary, SavedGraph } from './graph-library'
@@ -85,8 +85,10 @@ function findOrAdd({ name, code, params }: ImportedPatch, library: PatchLibrary,
 /** Tells the user what an import did. The problems are sentences without a period. */
 export function describeImport({ patches, machines, libs, graphs }: Added, problems: readonly string[]): string {
   const [first] = patches
+  const [firstGraph] = graphs
+  const graphText = graphs.length === 1 && patches.length === 0 ? `"${firstGraph!.name}"` : formatCount(graphs.length, 'graph', 'graphs')
   const patchText = patches.length === 1 ? `"${first!.name}"` : formatCount(patches.length, 'patch', 'patches')
-  const summary = joinWithAnd([patchText, ...countSources({ machines, libs }), formatCount(graphs.length, 'graph', 'graphs')])
+  const summary = joinWithAnd([patchText, ...countSources({ machines, libs }), graphText])
   const sentences = summary ? [`Imported ${summary}`] : problems.length === 0 ? ['Nothing new to import'] : []
   return [...sentences, ...describeNewNames('Machines', machines), ...describeNewNames('Libs', libs), ...problems].join('. ')
 }
@@ -117,6 +119,23 @@ export function describeSkipped({ skippedPatches, skippedMachines, skippedLibs, 
     formatCount(skippedGraphs, 'graph', 'graphs'),
   ])
   return count === '' ? null : `${count} in "${fileName}" could not be read`
+}
+
+/** What to tell about graphs that were only read in part. Null if there are none. */
+export function describeIncomplete({ incompleteGraphs }: Import, fileName: string): string | null {
+  if (incompleteGraphs === 0) return null
+  return `Parts of ${formatCount(incompleteGraphs, 'graph', 'graphs')} in "${fileName}" could not be read. They may be from a later version`
+}
+
+/** What to tell about the machines of graphs that are not there, as when one came with a later version. Null if there are none. */
+export function describeMissingMachines(graphs: readonly Graph[], machines: PatchLibrary): string | null {
+  const usable = machines.getCode()
+  const missing = [...new Set(graphs.flatMap(({ instances }) => instances.map(({ machine }) => machine)))].filter((name) => !usable.has(name))
+  if (missing.length === 0) return null
+  const names = missing.slice(0, maxNewNames).map((name) => `"${name}"`)
+  const others = missing.length - names.length
+  const list = others > 0 ? `${names.join(', ')} and ${others} more` : joinWithAnd(names)
+  return missing.length === 1 ? `The machine ${list} is missing. It may be from a later version` : `The machines ${list} are missing. They may be from a later version`
 }
 
 /** Empty if there are none. */

@@ -1001,19 +1001,23 @@ The patches, [machines](#machines), [libs](#libs) and [graphs](#patcher) are onl
 
   If the patch uses [machines](#machines) of your own, they follow it in the file, with the values of their params. So do the machines that these use, and your own libs that any of them needs, which then stay as `useLib` in the code. Each starts with a heading, `// ===== Machine: Drum =====` or `// ===== Lib: Filters =====`. Such a file only works after an import, which puts each part into its own tab again.
 
+- Export in the menu of a [graph](#patcher) saves it as a JSON file, with the machines and libs of your own that it needs. It is a backup with only this graph in it, so it is more for the import than for reading.
+
 - Export all saves all patches and graphs and all of your own machines and libs in a single file, as a backup. The standard [machines](#machines) and [libs](libs.md) are not in it, because they are always there. The file also says which [version](#version) wrote it.
 
-Import takes both kinds, also several files at once, and adds what they contain. It never replaces anything. If you already have a lib with the same name and the same code, that one is used. If the code is different, the imported lib gets a number after its name, and all that uses it in the same file does so under the new name.
+Import takes all of these, also several files at once, and adds what they contain. The button is in the tab of the patches and in that of the graphs, and does the same in both. It never replaces anything. If you already have a lib with the same name and the same code, that one is used. If the code is different, the imported lib gets a number after its name, and all that uses it in the same file does so under the new name.
 
-The same goes for machines, which graphs in the file then use under the new name too, but the values of their params have to be the same as well. If you only turned a knob in your machine since the export, the import therefore adds a second one with the same code. In return, an exported patch is a copy that always sounds as it did, whatever you change in your machines and libs later.
+The same goes for machines, which graphs in the file then use under the new name too, but the values of their params have to be the same as well. If you only turned a knob in your machine since the export, the import therefore adds a second one with the same code. In return, an exported patch or graph is a copy that always sounds as it did, whatever you change in your machines and libs later.
+
+A file from a later [version](#version) can have graphs with something that this one does not know, or with a standard machine that is not there. The graph is added without what cannot be read, and a message says so. A machine that is missing [stays as a module](#patcher), and works once it is there.
 
 The comments with the values can be edited, and lines among them that make no sense are ignored. They have to be the last lines of the text file, or of their section, to be taken out of the code again.
 
 ### Links
 
-<!-- search: share, send, URL, address, copy link, hash, play link -->
+<!-- search: share, send, URL, address, copy link, hash, play link, share a graph -->
 
-"Copy link" in the menu of a patch copies an address that opens the app with this patch. The link contains the patch itself, so it works for anyone, and later changes to your patch do not change it. It has the same content as an exported [file](#files): the code, the values of the params, and what the patch needs of your own machines and libs.
+"Copy link" in the menu of a patch or a [graph](#patcher) copies an address that opens the app with it. The link contains the patch itself, so it works for anyone, and later changes to your patch do not change it. It has the same content as an exported [file](#files): the code, the values of the params, and what the patch needs of your own machines and libs. For a graph, it has the modules with their places and values, the cables, and the machines and libs too. All that follows goes for both.
 
 The current [test source](#test-source) goes along, with its level and frequency, and an arpeggio, a beat or a pad with its sound and pattern. An audio file does not, because it is only on your computer. The page says so to whoever opens the link, and keeps the test source that was there. The current [tempo](#tempo) goes along too, but not whether Play is on.
 
@@ -1021,23 +1025,42 @@ The current [test source](#test-source) goes along, with its level and frequency
 - The machines and libs in the link are added to their tabs, by the same rules as those of a file, and the page says how many.
 - The sound starts once you [turn the audio on](#turning-the-audio-on).
 - What is in the link is not sent to the server of the app, because it stands behind the `#`.
-- A long patch makes a long link, and so do machines. "Copy link" warns from 2000 characters on, because some chat and mail programs cut such links off. If a part is missing, the page says so instead of opening the patch. If the patch does not fit into a link at all, export it as a file.
+- A long patch makes a long link, and so do machines. "Copy link" warns from 2000 characters on, because some chat and mail programs cut such links off. If a part is missing, the page says so instead of opening the patch. If the patch does not fit into a link at all, export it as a file. A graph with a dozen standard machines is still below that, but one of your own often takes it beyond.
 - As long as the [version](#version) starts with 0, a patch from an old link may have to be adapted.
+- If a graph comes from a later version, it opens without what this one cannot read, as from a [file](#files), and the page says so.
 
-Other pages can make such links too, as the address of the app with a `#` and these fields behind it, like `#name=Half&source=noise&code=out%5B0%5D%20%3D%20in%5B0%5D%20*%200.5%3B`. Only `code` has to be there. Each value is encoded as by `encodeURIComponent` in JavaScript, and the fields are separated by `&`.
+Other pages can make such links too, as the address of the app with a `#` and these fields behind it, like `#name=Half&source=noise&code=out%5B0%5D%20%3D%20in%5B0%5D%20*%200.5%3B`. Only `code` has to be there, or `graph` in its place. Each value is encoded as by `encodeURIComponent` in JavaScript, and the fields are separated by `&`.
 
 - `code` is the text of the patch, which can end with the values of its params, and go on with sections for machines and libs, as in a [file](#files).
-- `name` is the name of the patch. If it is taken, the patch gets a number after it.
+- `graph` is the text of a graph, which can go on with the same sections. It is described below.
+- `name` is the name of the patch or the graph. If it is taken, the patch gets a number after it.
 - `source` is the test source: `arpeggio`, `beat`, `pad`, `sine`, `sawtooth`, `square`, `noise` or `off`. With `file`, the page says that an audio file is missing. Without this field, the test source stays as it is.
 - `level` is the level of the source in dB, from -60 to 0.
 - `frequency` is that of the sine, the saw and the square in Hz, from 20 to 20000. It becomes the nearest one that the knob has.
 - `seed` is the number that an arpeggio, a beat or a pad is generated from, a whole number from 0 to 4294967295.
 - `tempo` is the tempo in beats per minute, from 40 to 240. It becomes the nearest whole number in this range. Without this field, the tempo stays as it is.
-- `length` is the length of `code` before it is encoded, as `length` of a string in JavaScript. With it in front of `code`, the page can tell when the end of the link is missing.
+- `length` is the length of `code` or `graph` before it is encoded, as `length` of a string in JavaScript. With it in front of that, the page can tell when the end of the link is missing.
+
+The text of a graph has a line for each module, for the places of "Input" and "Output", and for each cable:
+
+```text
+clock Clock 0 0 noteLength="1/8" swing=0.15
+pluck "Lowpass Gate" 34 0
+in 0 66
+out 68 0
+clock.gate > pluck.level
+in.signal > pluck.signal
+pluck.signal > out.signal
+```
+
+- A module has its name, its machine, its place from the left and from the top in steps of 8 pixels, and the values of its params, as in JSON but without spaces outside of quotes. Params that are not there have the values from the code of the machine.
+- `in` and `out` have the places of the two modules that every graph has. Without their lines, these are in the top left corner.
+- A cable goes from an output to an input or a param. The number behind one to a param is its amount, from -1 to 1.
+- Names with anything but letters from a to z, digits and `_` stand in double quotes, also those of machines. The dots in the names of the params of [nested machines](#machines), as in `kit.kick.decay`, need none.
 
 ## Patcher
 
-<!-- search: graph, graphs, modular, modules, cables, patch cords, wires, connect, canvas, nodes, visual, rename a module, undo, Copy as patch, Graphs tab, missing machine, edit a machine, Edit, Use a copy, own module -->
+<!-- search: graph, graphs, modular, modules, cables, patch cords, wires, connect, canvas, nodes, visual, rename a module, undo, Copy as patch, Graphs tab, share a graph, export a graph, missing machine, edit a machine, Edit, Use a copy, own module -->
 
 Above the code, you can switch between Code and Patcher. The patcher is a canvas on which [machines](#machines) are connected by cables instead of code. What is on it is a graph. It plays in the same way as a patch, with the knobs of its machines on the canvas. Patcher opens the last graph again, and Code what was in the editor before.
 
@@ -1056,7 +1079,7 @@ If a machine is missing, or has errors, its module says so. The module and its c
 
 "Show code" shows the patch that the graph stands for, which cannot be changed there, and "Show canvas" leads back. "Copy as patch" makes a [patch](#saved-patches) of it with the values of all knobs, to go on with in the editor. From then on, the two have nothing to do with each other. Code never turns back into a graph.
 
-Graphs are saved like patches, in the fourth tab of the list, with their names, the places of the modules and the values of the knobs. They are renamed, duplicated and deleted there, and [Export all](#files) includes them. A graph uses the current version of a machine, like a patch, and finds it by its name. If you [rename the machine](#machines), all graphs follow. That is no step for the undo on the canvas: the earlier steps get the new name too.
+Graphs are saved like patches, in the fourth tab of the list, with their names, the places of the modules and the values of the knobs. They are renamed, duplicated and deleted there, and [Export all](#files) includes them. Export in the menu of a graph saves only that one as a [file](#files), and "Copy link" makes a [link](#links) that opens it. Both contain the machines and libs of your own that it needs. A graph uses the current version of a machine, like a patch, and finds it by its name. If you [rename the machine](#machines), all graphs follow. That is no step for the undo on the canvas: the earlier steps get the new name too.
 
 ### Edit the machine of a module
 

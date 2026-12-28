@@ -48,6 +48,19 @@ function parseContent({ graph: data }: Record<string, unknown>): GraphContent | 
   return { graph: { ...graph, instances, input: tidyPlace(graph.input), output: tidyPlace(graph.output) } }
 }
 
+/** Whether a graph has all that is in the data that it was read from. Otherwise something in there makes no sense, or is from a later version. */
+export function isWholeGraph(data: unknown, graph: Graph): boolean {
+  return hasAll(graph, data)
+}
+
+function hasAll(value: unknown, data: unknown): boolean {
+  if (typeof data !== 'object' || data === null) return value === data
+  if (typeof value !== 'object' || value === null || Array.isArray(value) !== Array.isArray(data)) return false
+  // Something at the end of a list may be missing in the other one.
+  if (Array.isArray(value) && Array.isArray(data) && value.length !== data.length) return false
+  return Object.entries(data).every(([key, item]) => Object.hasOwn(value, key) && hasAll((value as Record<string, unknown>)[key], item))
+}
+
 function tidyPlace({ x, y }: Place): Place {
   const tidy = (value: number) => Math.min(Math.max(Math.round(value), 0), maxPlace)
   return { x: tidy(x), y: tidy(y) }

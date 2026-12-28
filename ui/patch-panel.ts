@@ -1,10 +1,11 @@
 import { download } from './download'
-import { initialGraph, type GraphLibrary } from './graph-library'
+import { initialGraph, type GraphContent, type GraphLibrary, type SavedGraph } from './graph-library'
 import { initialLibCode, initialMachineCode, newPatchCode } from './initial-code'
 import { findMachines } from './machine-groups'
-import { bundlePatch } from './patch-bundle'
-import { exportAll, exportPatch, importFile, type PatchFile } from './patch-files'
-import { addImport, describeImport, describeSkipped, type Added } from './patch-import'
+import { formatGraphLink } from './graph-link'
+import { bundleGraph, bundlePatch } from './patch-bundle'
+import { exportAll, exportGraph, exportPatch, importFile, type PatchFile } from './patch-files'
+import { addImport, describeImport, describeIncomplete, describeMissingMachines, describeSkipped, type Added } from './patch-import'
 import type { ParamValuesByName } from './param-values'
 import type { PatchContent, PatchLibrary, SavedPatch } from './patch-library'
 import { checkLinkLength, fileSource, formatPatchLink, type LinkSource } from './patch-link'
@@ -20,7 +21,7 @@ export interface PatchPanelOptions {
   graphs: GraphLibrary
   /** The id of what is in the editor, or of the graph in its place. */
   getCurrentId: () => string
-  /** The test source, for a link to a patch. */
+  /** The test source, for a link. */
   getSource: () => LinkSource
   /** In bpm, for a link too. */
   getTempo: () => number
@@ -64,7 +65,8 @@ export function setUpPatchPanel(
 ): PatchPanel {
   const toggle = module.querySelector<HTMLButtonElement>('#patches-toggle')!
   const panel = module.querySelector<HTMLElement>('#patches')!
-  const importButton = panel.querySelector<HTMLButtonElement>('#import-patches')!
+  /** One in the tab of the patches, and one in that of the graphs. */
+  const importButtons = panel.querySelectorAll<HTMLButtonElement>('.import-files')
   const importInput = panel.querySelector<HTMLInputElement>('#import-files')!
   const exportAllButton = panel.querySelector<HTMLButtonElement>('#export-all')!
   const standardMenu = module.querySelector<HTMLElement>('#standard-menu')!
@@ -93,6 +95,8 @@ export function setUpPatchPanel(
   })
   const graphPage = createPage(graphs, 'graph', {
     initialContent: { graph: initialGraph },
+    onExport: exportSingleGraph,
+    onCopyLink: (graph) => void copyGraphLink(graph),
     onEmpty: onLastDeleted,
   })
   const pages = [patchPage, machinePage, libPage, graphPage]
@@ -136,22 +140,38 @@ export function setUpPatchPanel(
     if (problem) patchPage.list.showMessage(`Exported "${patch.name}". ${problem}`)
   }
 
-  async function copyLink(patch: SavedPatch): Promise<void> {
+  function exportSingleGraph(graph: SavedGraph): void {
+    const { sources, problem } = bundleGraph(graph.graph, machines, libs)
+    downloadFile(exportGraph(graph, sources), 'application/json')
+    if (problem) graphPage.list.showMessage(`Exported "${graph.name}". ${problem}`)
+  }
+
+  function copyLink(patch: SavedPatch): Promise<void> {
     const { content, sources, problem } = bundlePatch(patch, machines, libs)
     const source = getSource()
-    const link = formatPatchLink(location.href, patch.name, content, source, getTempo(), sources)
-    const lengthCheck = checkLinkLength(link)
-    if (lengthCheck && !lengthCheck.canOpen) return patchPage.list.showMessage(lengthCheck.problem)
+    return copy(patchPage, patch.name, formatPatchLink(location.href, patch.name, content, source, getTempo(), sources), source, problem)
+  }
+
+  function copyGraphLink({ name, graph }: SavedGraph): Promise<void> {
+    const { sources, problem } = bundleGraph(graph, machines, libs)
+    const source = getSource()
+    return copy(graphPage, name, formatGraphLink(location.href, name, graph, source, getTempo(), sources), source, problem)
+  }
+
+  /** Puts a link into the clipboard. `problem` says what is missing in it. */
+  async function copy({ library, list }: CodePage | PatchPage<GraphLibrary, GraphContent>, name: string, link: string, source: LinkSource, problem: string | null): Promise<void> {
+    const lengthCheck = checkLinkLength(link, library.kind.noun)
+    if (lengthCheck && !lengthCheck.canOpen) return list.showMessage(lengthCheck.problem)
     try {
       await navigator.clipboard.writeText(link)
     } catch {
-      return patchPage.list.showMessage('The browser did not allow the page to copy the link')
+      return list.showMessage('The browser did not allow the page to copy the link')
     }
-    const sentences = [`Copied a link to "${patch.name}"`]
+    const sentences = [`Copied a link to "${name}"`]
     if (problem) sentences.push(problem)
     if (source.name === fileSource) sentences.push('The audio file is not part of it')
     if (lengthCheck) sentences.push(lengthCheck.problem)
-    patchPage.list.showMessage(sentences.join('. '))
+    list.showMessage(sentences.join('. '))
   }
 
   function showCurrent(): void {
@@ -184,6 +204,12 @@ export function setUpPatchPanel(
     if (hadFocus) toggle.focus()
   }
 
+  /** In the tab that is in sight. */
+  function showMessage(text: string): void {
+    const page = pages.find(({ content }) => !content.hidden) ?? patchPage
+    page.list.showMessage(text)
+  }
+
   async function importFiles(files: readonly File[]): Promise<void> {
     const added: Added = { patches: [], machines: [], libs: [], graphs: [] }
     const problems: string[] = []
@@ -195,8 +221,7 @@ export function setUpPatchPanel(
         added.machines.push(...addedByFile.machines)
         added.libs.push(...addedByFile.libs)
         added.graphs.push(...addedByFile.graphs)
-        const skipped = describeSkipped(content, file.name)
-        if (skipped) problems.push(skipped)
+        problems.push(...[describeSkipped(content, file.name), describeIncomplete(content, file.name)].filter((problem) => problem !== null))
       } catch (error) {
         problems.push(error instanceof Error ? error.message : String(error))
       }
@@ -206,19 +231,32 @@ export function setUpPatchPanel(
     if (added.graphs.length > 0) onChange(graphs)
     // Only a single one is surely meant to be played.
     const [first] = added.patches
+    const [firstGraph] = added.graphs
+    const missing = describeMissingMachines(added.graphs.map(({ graph }) => graph), machines)
+    if (missing) problems.push(missing)
+    const text = describeImport(added, problems)
+    if (firstGraph && !first && added.graphs.length === 1) {
+      onOpen(graphs, firstGraph.id)
+      select(graphPage)
+      graphPage.list.reveal(firstGraph.id)
+      return graphPage.list.showMessage(text)
+    }
     if (first && added.patches.length === 1) onOpen(patches, first.id)
     else onChange(patches)
-    if (first) patchPage.list.reveal(first.id)
-    patchPage.list.showMessage(describeImport(added, problems))
+    if (first) {
+      select(patchPage)
+      patchPage.list.reveal(first.id)
+    }
+    showMessage(text)
   }
 
   toggle.addEventListener('click', () => setOpen(panel.hidden !== false))
-  importButton.addEventListener('click', () => importInput.click())
+  for (const button of importButtons) button.addEventListener('click', () => importInput.click())
   importInput.addEventListener('change', () => {
     const files = Array.from(importInput.files ?? [])
     // So that the same file can be chosen again.
     importInput.value = ''
-    if (files.length > 0) importFiles(files).catch((error) => patchPage.list.showMessage(String(error)))
+    if (files.length > 0) importFiles(files).catch((error) => showMessage(String(error)))
   })
   exportAllButton.addEventListener('click', () => {
     downloadFile(exportAll({ patches: patches.list(), machines: machines.list(), libs: libs.list(), graphs: graphs.list() }, new Date()), 'application/json')

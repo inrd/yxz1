@@ -170,7 +170,7 @@ function createTextPage(title: string, html: string, headings: readonly DocHeadi
   const text = document.createElement('div')
   text.className = 'doc-text'
   text.innerHTML = html
-  for (const code of text.querySelectorAll<HTMLElement>('pre code')) highlight(code)
+  for (const code of text.querySelectorAll<HTMLElement>('pre code:not(.language-text)')) highlight(code)
   // So that links move the focus to them, and Tab goes on from there.
   for (const { id } of headings) text.querySelector<HTMLElement>(`#${id}`)!.tabIndex = -1
   page.content.append(text)

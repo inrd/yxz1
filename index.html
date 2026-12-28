@@ -107,7 +107,7 @@
             <div id="patch-page" class="patch-page" role="tabpanel" aria-labelledby="patch-tab">
               <div class="patch-tools">
                 <button class="new-patch">New</button>
-                <button id="import-patches">Import</button>
+                <button class="import-files">Import</button>
                 <input id="import-files" type="file" accept=".txt,.json" multiple hidden />
                 <button id="export-all" title="Export all patches, machines, libs and graphs into one file">Export all</button>
               </div>
@@ -165,6 +165,7 @@
             <div id="graph-page" class="patch-page" role="tabpanel" aria-labelledby="graph-tab" hidden>
               <div class="patch-tools">
                 <button class="new-patch">New</button>
+                <button class="import-files">Import</button>
               </div>
               <div class="patch-filter">
                 <input type="search" placeholder="Find a graph" aria-label="Find a graph" autocomplete="off" spellcheck="false" />
@@ -206,6 +207,8 @@
         <div id="graph-menu" class="patch-menu" role="menu" aria-label="Actions" popover>
           <button role="menuitem" data-action="rename" autofocus>Rename</button>
           <button role="menuitem" data-action="duplicate">Duplicate</button>
+          <button role="menuitem" data-action="export">Export</button>
+          <button role="menuitem" data-action="copy-link">Copy link</button>
           <button role="menuitem" data-action="delete">Delete</button>
         </div>
         <div id="standard-menu" class="patch-menu" role="menu" aria-label="Actions" popover>

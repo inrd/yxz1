@@ -22,12 +22,12 @@ interface Example {
   name: string
 }
 
-/** The fenced code blocks of every page, including indented ones. */
+/** The fenced code blocks of every page, including indented ones. Those that start with "```text" are no code. */
 async function findExamples(): Promise<Example[]> {
   const examples: Example[] = []
   for await (const page of new Bun.Glob('**/*.md').scan(directory)) {
     const text = await Bun.file(join(directory, page)).text()
-    for (const match of text.matchAll(/^( *)```(?:c (lib|machine) (.+)|.*)\n([^]*?)^\1```$/gm)) {
+    for (const match of text.matchAll(/^( *)```(?:c (lib|machine) (.+)|(?!text$).*)\n([^]*?)^\1```$/gm)) {
       const line = text.slice(0, match.index).split('\n').length
       examples.push({ page, line, code: match[4]!, kind: (match[2] ?? null) as Example['kind'], name: match[3] ?? '' })
     }

@@ -4,7 +4,7 @@ import { emptyGraph } from '../graph/graph'
 import { createGraph } from '../graph/test-utils'
 import { standardLibs } from '../libs'
 import { exportAll, importFile, type Import } from './patch-files'
-import { addImport, describeImport, describeSkipped } from './patch-import'
+import { addImport, describeImport, describeIncomplete, describeMissingMachines, describeSkipped } from './patch-import'
 import { GraphLibrary } from './graph-library'
 import { libKind, machineKind, PatchLibrary, patchKind, type KeyValueStorage } from './patch-library'
 import { listStandardMachines } from './standard-patches'
@@ -43,6 +43,7 @@ const createFile = (libs: Array<[name: string, code: string]>, patches: Contents
   skippedLibs: 0,
   graphs: [],
   skippedGraphs: 0,
+  incompleteGraphs: 0,
 })
 
 const getContents = (library: PatchLibrary) => Object.fromEntries(library.list().map(({ name, code }) => [name, code]))
@@ -274,6 +275,8 @@ describe('the message', () => {
     [create(0, []), 'Nothing new to import'],
     [create(1, [], [['M', 'M']]), 'Imported "Bass" and 1 machine'],
     [create(0, [], [['M', 'M']], 2), 'Imported 1 machine and 2 graphs'],
+    [create(0, [], [['M', 'M']], 1), 'Imported 1 machine and "Song"'],
+    [create(1, [], [], 1), 'Imported "Bass" and 1 graph'],
     [
       create(1, [['A', 'A 2']], [['M', 'M 2'], ['N', 'N']]),
       'Imported "Bass", 2 machines and 1 lib. Machines with a new name: "M" as "M 2". Libs with a new name: "A" as "A 2"',
@@ -297,4 +300,16 @@ describe('the message', () => {
     expect(describeImport(create(0, []), ['This is wrong'])).toBe('This is wrong')
     expect(describeImport(create(1, []), ['This is wrong', 'That too'])).toBe('Imported "Bass". This is wrong. That too')
   })
+})
+
+test('the message says what graphs lack', () => {
+  const { machines } = createLibraries()
+  machines.create('Own', { code: '', params: new Map() })
+  const describe = (...names: string[]) => describeMissingMachines(names.map((name) => createGraph({ a: name, b: 'Clock', c: 'Own' })), machines)
+  expect(describe('Own')).toBeNull()
+  expect(describe('New', 'New')).toBe('The machine "New" is missing. It may be from a later version')
+  expect(describe('A', 'B')).toBe('The machines "A" and "B" are missing. They may be from a later version')
+  expect(describe('A', 'B', 'C', 'D')).toBe('The machines "A", "B", "C" and 1 more are missing. They may be from a later version')
+  expect(describeIncomplete(createFile([]), 'a.json')).toBeNull()
+  expect(describeIncomplete({ ...createFile([]), incompleteGraphs: 1 }, 'a.json')).toBe('Parts of 1 graph in "a.json" could not be read. They may be from a later version')
 })

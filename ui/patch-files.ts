@@ -1,6 +1,6 @@
 import { isCurveValue, isMatrixValue, isScopeValue, type CurveValue, type MatrixValue, type ParamValue, type ParamValuesByName, type ScopeValue } from './param-values'
 import { fileNameReplacements, replaceChars } from './download'
-import { parseGraphData, type SavedGraph } from './graph-library'
+import { isWholeGraph, parseGraphData, type SavedGraph } from './graph-library'
 import { parsePatchData, type PatchContent, type SavedPatch } from './patch-library'
 import { version } from './version'
 
@@ -36,6 +36,8 @@ export interface Import extends FileSources {
   skippedMachines: number
   skippedLibs: number
   skippedGraphs: number
+  /** How many of the graphs had something in them that was left out. */
+  incompleteGraphs: number
 }
 
 /** The entries of a file with everything, before they are checked. */
@@ -46,12 +48,10 @@ interface Backup {
   graphs: unknown[]
 }
 
-/** All that is saved in the browser. */
-export interface SavedContents {
-  patches: readonly SavedPatch[]
-  machines: readonly SavedPatch[]
-  libs: readonly SavedPatch[]
-  graphs: readonly SavedGraph[]
+/** All that is saved in the browser, or a part of it. */
+export interface SavedContents extends FileSources {
+  patches: readonly ImportedPatch[]
+  graphs: readonly ImportedGraph[]
 }
 
 const header = '// Param values:'
@@ -80,15 +80,20 @@ export function formatPatchText({ code, params }: PatchContent): string {
  * A patch as above, followed by a section for each machine and lib that it needs. A section starts after a
  * line break of its own, which `parsePatchFile` removes with its heading.
  */
-export function formatPatchFile(patch: PatchContent, { machines, libs }: FileSources): string {
+export function formatPatchFile(patch: PatchContent, sources: FileSources): string {
+  return [formatContent(patch), ...formatSections(sources)].join('\n')
+}
+
+/** The sections, for behind any text whose lines do not look like their headings. */
+export function formatSections({ machines, libs }: FileSources): string[] {
   const formatSection = (kind: string, name: string, text: string) => `// ===== ${kind}: ${name} =====\n${text}`
-  const formatContent = ({ code, params }: PatchContent) => formatPatchText({ code: hideHeadings(code), params })
   return [
-    formatContent(patch),
     ...machines.map((machine) => formatSection('Machine', machine.name, formatContent(machine))),
     ...libs.map(({ name, code }) => formatSection('Lib', name, hideHeadings(code))),
-  ].join('\n')
+  ]
 }
+
+const formatContent = ({ code, params }: PatchContent) => formatPatchText({ code: hideHeadings(code), params })
 
 /** Code can have a comment that looks like the heading of a section, as after pasting a file. One more space makes it any other comment. */
 function hideHeadings(code: string): string {
@@ -97,6 +102,12 @@ function hideHeadings(code: string): string {
 
 /** The other way round, also after somebody edited the file. */
 export function parsePatchFile(text: string): { content: PatchContent; sources: FileSources } {
+  const { text: patchText, sources } = parseSections(text)
+  return { content: parsePatchText(patchText), sources }
+}
+
+/** Takes the sections off a text. */
+export function parseSections(text: string): { text: string; sources: FileSources } {
   const lines = text.replace(/\r\n?/g, '\n').split('\n')
   const headings = lines.flatMap((line, i) => {
     const [, kind, name] = sectionPattern.exec(line.trimEnd()) ?? []
@@ -104,7 +115,7 @@ export function parsePatchFile(text: string): { content: PatchContent; sources: 
   })
   const sections = headings.map(({ line, kind, name }, i) => ({ kind, name, text: lines.slice(line + 1, headings[i + 1]?.line).join('\n') }))
   return {
-    content: parsePatchText(lines.slice(0, headings[0]?.line).join('\n')),
+    text: lines.slice(0, headings[0]?.line).join('\n'),
     sources: {
       machines: sections.filter(({ kind }) => kind === 'Machine').map(({ name, text }) => ({ name, ...parsePatchText(text) })),
       libs: sections.filter(({ kind }) => kind === 'Lib').map(({ name, text }) => ({ name, code: text })),
@@ -187,9 +198,9 @@ function parseAmounts(text: string): MatrixValue | null {
   return amounts.every((amount) => amount !== null) ? Object.fromEntries(amounts) : null
 }
 
-/** All patches, machines, libs and graphs in one file, which keeps them exactly. */
+/** Any patches, machines, libs and graphs in one file, which keeps them exactly. */
 function formatBackup({ patches, machines, libs, graphs }: SavedContents): string {
-  const listContents = (patches: readonly SavedPatch[]) => patches.map(({ name, code, params }) => ({ name, code, params: Object.fromEntries(params) }))
+  const listContents = (patches: readonly ImportedPatch[]) => patches.map(({ name, code, params }) => ({ name, code, params: Object.fromEntries(params) }))
   const data = {
     format: backupFormat,
     // What wrote the file. Reading it does not depend on this.
@@ -209,6 +220,13 @@ export function exportPatch(patch: SavedPatch, sources = noSources): PatchFile {
   return { name: `${replaceChars(patch.name, fileNameReplacements)}.txt`, text: formatPatchFile(patch, sources) }
 }
 
+/**
+ * The same for a single graph. It is a backup with nothing else in it, so every version that has graphs can import it.
+ */
+export function exportGraph({ name, graph }: ImportedGraph, sources: FileSources): PatchFile {
+  return { name: `${replaceChars(name, fileNameReplacements)}.json`, text: formatBackup({ patches: [], ...sources, graphs: [{ name, graph }] }) }
+}
+
 /** A file for all patches and graphs and the user's own machines and libs, named after the day. */
 export function exportAll(contents: SavedContents, date: Date): PatchFile {
   const day = [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((part) => String(part).padStart(2, '0'))
@@ -222,7 +240,8 @@ export function importFile({ name, text }: PatchFile): Import {
     const [patches, machines, libs] = [backup.patches, backup.machines, backup.libs].map((entries) =>
       entries.map(parsePatchData).filter((entry) => entry !== null),
     ) as [ImportedPatch[], ImportedPatch[], ImportedPatch[]]
-    const graphs = backup.graphs.map(parseGraphData).filter((graph) => graph !== null)
+    const readGraphs = backup.graphs.map((data) => ({ data, graph: parseGraphData(data) }))
+    const graphs = readGraphs.map(({ graph }) => graph).filter((graph) => graph !== null)
     return {
       patches,
       graphs,
@@ -232,6 +251,7 @@ export function importFile({ name, text }: PatchFile): Import {
       skippedMachines: backup.machines.length - machines.length,
       skippedLibs: backup.libs.length - libs.length,
       skippedGraphs: backup.graphs.length - graphs.length,
+      incompleteGraphs: readGraphs.filter(({ data, graph }) => graph && !isWholeGraph((data as { graph: unknown }).graph, graph.graph)).length,
     }
   }
   if (/\.json$/i.test(name)) throw new Error(`"${name}" is not a file with patches, or it is damaged`)
@@ -239,7 +259,7 @@ export function importFile({ name, text }: PatchFile): Import {
   if (/[\0\ufffd]/.test(text)) throw new Error(`"${name}" is not a text file`)
   const patchName = replaceChars(name.normalize('NFC').replace(/\.txt$/i, ''), originals)
   const { content, sources } = parsePatchFile(text)
-  return { patches: [{ name: patchName, ...content }], ...sources, graphs: [], skippedPatches: 0, skippedMachines: 0, skippedLibs: 0, skippedGraphs: 0 }
+  return { patches: [{ name: patchName, ...content }], ...sources, graphs: [], skippedPatches: 0, skippedMachines: 0, skippedLibs: 0, skippedGraphs: 0, incompleteGraphs: 0 }
 }
 
 /** Null if it is another kind of file. */
