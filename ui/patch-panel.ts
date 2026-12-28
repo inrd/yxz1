@@ -27,6 +27,8 @@ export interface PatchPanelOptions {
   getStandardValues: (id: string) => ParamValuesByName | undefined
   /** Called to put a patch, a machine or a lib into the editor, or a graph in its place. */
   onOpen: (library: PatchLibrary | GraphLibrary, id: string) => void
+  /** Called when a machine is dragged out of the list, with its name. */
+  onDragMachine: (name: string, event: PointerEvent) => void
   /** Called after something was moved to another library, with its id, which stays the same. */
   onMove: (library: PatchLibrary, id: string) => void
   /** Called after every other change to a library. */
@@ -55,7 +57,7 @@ export interface PatchPanel {
 /** Makes the panel with the lists of patches, machines, libs and graphs work. */
 export function setUpPatchPanel(
   module: HTMLElement,
-  { patches, machines, libs, graphs, getCurrentId, getSource, getTempo, getStandardValues, onOpen, onMove, onChange, onLastDeleted }: PatchPanelOptions,
+  { patches, machines, libs, graphs, getCurrentId, getSource, getTempo, getStandardValues, onOpen, onDragMachine, onMove, onChange, onLastDeleted }: PatchPanelOptions,
 ): PatchPanel {
   const toggle = module.querySelector<HTMLButtonElement>('#patches-toggle')!
   const panel = module.querySelector<HTMLElement>('#patches')!
@@ -78,6 +80,7 @@ export function setUpPatchPanel(
       return params && { code: machines.get(id)!.code, params }
     },
     onMove: (id) => move(id, machinePage, patchPage),
+    onDrag: (id, event) => onDragMachine(machines.get(id)!.name, event),
     onEmpty: onLastDeleted,
   })
   const libPage = createPage(libs, 'lib', {
@@ -95,7 +98,7 @@ export function setUpPatchPanel(
   function createPage<Library extends (PatchLibrary | GraphLibrary) & SavedLibrary<Content>, Content extends object>(
     library: Library,
     name: string,
-    options: Pick<PatchListOptions<Content>, 'initialContent' | 'standardMenu' | 'findGroups' | 'getContent' | 'onExport' | 'onCopyLink' | 'onMove' | 'onEmpty'>,
+    options: Pick<PatchListOptions<Content>, 'initialContent' | 'standardMenu' | 'findGroups' | 'getContent' | 'onExport' | 'onCopyLink' | 'onMove' | 'onDrag' | 'onEmpty'>,
   ): PatchPage<Library, Content> {
     const content = panel.querySelector<HTMLElement>(`#${name}-page`)!
     const list = setUpPatchList<Content>(content, {

@@ -19,10 +19,10 @@ import {
 } from '../graph/graph'
 import { formatCable, getCableDistance, getCableMiddle } from './cable-shape'
 import type { Display, Frame } from './display'
-import { getEdgeSpeed, type Travel } from './edge-scroll'
+import { extendTravel, getEdgeSpeed, startTravel, type Travel } from './edge-scroll'
 import type { GraphPlayer } from './graph-player'
 import { openMachineField, type ListedMachine } from './machine-field'
-import { emptyLayout, inputLayout, layOutModule, moduleWidth, outputLayout, type ModuleLayout } from './module-layout'
+import { emptyLayout, inputLayout, layOutModule, moduleWidth, outputLayout, titleHeight, type ModuleLayout } from './module-layout'
 import { findDropTarget, findLanding, findModule, findPort, findPortPlace, isAtPort, toPixels, toPlace, type Landing, type PlacedModule } from './module-places'
 import { createModule, type ModuleView } from './module-view'
 import { carryOver, type ParamValue, type ParamValuesByName } from './param-values'
@@ -45,6 +45,11 @@ export interface Patcher extends Display {
   update(): void
   /** The same with controls for the values that the graph has now, as after another one was opened. */
   rebuild(): void
+  /**
+   * Adds a machine where the pointer lets go of it, which was pressed somewhere else on the page. Outside of the canvas, that adds nothing.
+   * Does nothing while the canvas is not shown.
+   */
+  dragMachine(machine: string, event: PointerEvent): void
 }
 
 /** How close to a cable the pointer has to be to select it, in pixels. */
@@ -71,6 +76,9 @@ const textFields = 'input:is([type=text], [type=number])'
 /** Where a press is not for the canvas. */
 const controls = 'button, input, select, .with-block'
 
+/** Where a new module is held, from its top left corner, so that all of it is in sight once the pointer comes in from the left. In pixels. */
+const newGrip: Place = { x: 12, y: titleHeight / 2 }
+
 /** The room below and next to the modules, in pixels. */
 const freeSpace = 240
 
@@ -89,7 +97,15 @@ interface HeldModule {
   /** Where it was. */
   start: Place
   others: readonly PlacedModule[]
-  landing: Landing
+  /** Null while a new one is outside of the canvas, where it is not added. */
+  landing: Landing | null
+  /** What to add, if it is not in the graph yet. */
+  added: NewMachine | null
+}
+
+interface NewMachine {
+  machine: string
+  values: Instance['values']
 }
 
 /** A cable with one end that stays, and one that is where the pointer is. */
@@ -291,7 +307,7 @@ export function createPatcher(container: HTMLElement, options: PatcherOptions): 
   /** Leaves room to go on. While something is held, the canvas only grows, or it could scroll away below the pointer. */
   function fitRack(): void {
     let { x: right, y: bottom } = held ? rackSize : { x: 0, y: 0 }
-    const landing = held?.kind === 'module' ? held.landing.moved : new Map<string, Place>()
+    const landing = (held?.kind === 'module' && held.landing?.moved) || new Map<string, Place>()
     for (const { name, place: current, layout } of modules) {
       const place = landing.get(name) ?? current
       const { x, y } = toPixels(place)
@@ -322,7 +338,7 @@ export function createPatcher(container: HTMLElement, options: PatcherOptions): 
   }
 
   /** Drops a module where it lands, which never changes the code. All that moves is one step. */
-  function drop({ module, start, landing: { place, moved } }: HeldModule): void {
+  function drop({ module, start }: HeldModule, { place, moved }: Landing): void {
     if (place.x !== start.x || place.y !== start.y || moved.size > 0) {
       const places = new Map([...moved, [module.placed.name, place]])
       player.change(placeInstances(player.graph, places))
@@ -361,10 +377,19 @@ export function createPatcher(container: HTMLElement, options: PatcherOptions): 
 
   function addMachine(machine: string, point: Place): void {
     const found = findMachine(machine)?.patch
-    const { place, moved } = findLanding(modules, found ? layOutModule(found) : emptyLayout, toPlace(point))
-    const { graph, name } = addInstance(placeInstances(player.graph, moved), machine, place, Object.fromEntries(options.getStartValues(machine)))
+    const landing = findLanding(modules, found ? layOutModule(found) : emptyLayout, toPlace(point))
+    addAt({ machine, values: getStartValues(machine) }, landing)
+  }
+
+  /** With the room that is made for it, that is one step. */
+  function addAt({ machine, values }: NewMachine, { place, moved }: Landing): void {
+    const { graph, name } = addInstance(placeInstances(player.graph, moved), machine, place, values)
     change(graph)
     select({ module: name })
+  }
+
+  function getStartValues(machine: string): Instance['values'] {
+    return Object.fromEntries(options.getStartValues(machine))
   }
 
   /** The point on the canvas for one on the page. */
@@ -386,7 +411,31 @@ export function createPatcher(container: HTMLElement, options: PatcherOptions): 
       start: place,
       others: modules.filter((other) => other !== module.placed),
       landing: { place, moved: new Map() },
+      added: null,
     }
+  }
+
+  /** Shows a module that is not in the graph yet, with the name that it will have. */
+  function holdMachine(machine: string): HeldModule {
+    const values = getStartValues(machine)
+    const start = { x: 0, y: 0 }
+    const { graph, name } = addInstance(player.graph, machine, start, values)
+    const problem = findConnections(graph, findMachine).problems.find(({ instance }) => instance === name)?.message ?? null
+    showInstance(graph.instances.find((instance) => instance.name === name)!, problem)
+    const module = shown.get(name)!
+    module.view.element.classList.add('dragged')
+    const others = modules
+    modules = [...others, module.placed]
+    return { kind: 'module', module, grip: newGrip, start, others, landing: null, added: { machine, values } }
+  }
+
+  /** It stays on the canvas if it has landed, and goes away otherwise. */
+  function dropMachine({ module, others }: HeldModule, added: NewMachine, landing: Landing | null): void {
+    if (landing) return addAt(added, landing)
+    module.view.element.remove()
+    shown.delete(module.placed.name)
+    modules = [...others]
+    fitRack()
   }
 
   function holdCable(socket: Socket, isOutput: boolean): HeldCable {
@@ -404,7 +453,7 @@ export function createPatcher(container: HTMLElement, options: PatcherOptions): 
   function hold(thing: HeldModule | HeldCable, { clientX: x, clientY: y, pointerId }: PointerEvent): void {
     const end = new AbortController()
     const { signal } = end
-    held = { ...thing, pointer: { x, y }, origin: locate({ x, y }), travel: { x: { min: x, max: x }, y: { min: y, max: y } }, isCarried: false, end }
+    held = { ...thing, pointer: { x, y }, origin: locate({ x, y }), travel: { x: startTravel(x), y: startTravel(y) }, isCarried: false, end }
     rack.setPointerCapture(pointerId)
     window.addEventListener('pointermove', ({ clientX, clientY }) => followPointer(clientX, clientY), { signal })
     window.addEventListener(
@@ -431,10 +480,10 @@ export function createPatcher(container: HTMLElement, options: PatcherOptions): 
     const { pointer, travel } = held
     pointer.x = x
     pointer.y = y
-    travel.x.min = Math.min(travel.x.min, x)
-    travel.x.max = Math.max(travel.x.max, x)
-    travel.y.min = Math.min(travel.y.min, y)
-    travel.y.max = Math.max(travel.y.max, y)
+    // A new module comes in from outside, and where it was there says nothing about the edges.
+    const isOutside = isNew(held) && !isInView(pointer)
+    travel.x = isOutside ? startTravel(x) : extendTravel(travel.x, x)
+    travel.y = isOutside ? startTravel(y) : extendTravel(travel.y, y)
     followCanvas()
   }
 
@@ -443,10 +492,16 @@ export function createPatcher(container: HTMLElement, options: PatcherOptions): 
     if (!held) return
     const point = locate(held.pointer)
     if (held.kind === 'cable') return moveCable(held, point)
-    const { module, grip, start, others } = held
+    const { module, grip, start, others, added } = held
+    const isOutside = added !== null && !isInView(held.pointer)
+    module.view.element.hidden = isOutside
+    if (isOutside) {
+      held.landing = null
+      return showOutlines([])
+    }
     const place = toPlace({ x: point.x - grip.x, y: point.y - grip.y })
     showAt(module, place)
-    const landing = findLanding(others, module.placed.layout, place, start)
+    const landing = findLanding(others, module.placed.layout, place, added ? null : start)
     held.landing = landing
     const inTheWay = others.flatMap(({ name, layout }) => {
       const place = landing.moved.get(name)
@@ -469,8 +524,8 @@ export function createPatcher(container: HTMLElement, options: PatcherOptions): 
       const { left, top, right, bottom } = getView()
       // What the cable will connect to must not run away. Beyond the edge there is nothing, so the canvas always scrolls there.
       const isAimed = held.kind === 'cable' && held.target !== null
-      // Without a button, the pointer may just be on its way to something else on the page.
-      if (!isAimed && (isInView(pointer) || !isCarried)) {
+      // Without a button, the pointer may just be on its way to something else on the page, and a new module is not on the canvas there.
+      if (!isAimed && (isInView(pointer) || !(isCarried || isNew(held)))) {
         restX += getEdgeSpeed(pointer.x, travel.x, left, right) * seconds
         restY += getEdgeSpeed(pointer.y, travel.y, top, bottom) * seconds
         const [x, y] = [Math.trunc(restX), Math.trunc(restY)]
@@ -485,6 +540,10 @@ export function createPatcher(container: HTMLElement, options: PatcherOptions): 
       requestAnimationFrame(step)
     }
     requestAnimationFrame(step)
+  }
+
+  function isNew(thing: Held): boolean {
+    return thing.kind === 'module' && thing.added !== null
   }
 
   /** The part of the page that the canvas is seen in, without its scrollbars. */
@@ -533,7 +592,9 @@ export function createPatcher(container: HTMLElement, options: PatcherOptions): 
     if (ended.kind === 'module') {
       ended.module.view.element.classList.remove('dragged')
       showOutlines([])
-      drop(isDropped ? ended : { ...ended, landing: { place: ended.start, moved: new Map() } })
+      const landing = isDropped ? ended.landing : null
+      if (ended.added) dropMachine(ended, ended.added, landing)
+      else drop(ended, landing ?? { place: ended.start, moved: new Map() })
       if (isBehind) update()
       return
     }
@@ -620,7 +681,7 @@ export function createPatcher(container: HTMLElement, options: PatcherOptions): 
     // The canvas may have moved instead of the pointer.
     const distance = Math.max(x.max - x.min, y.max - y.min, Math.abs(point.x - origin.x), Math.abs(point.y - origin.y))
     // A module that is only selected stays exactly where it is.
-    if (held.kind === 'module') return release(distance > clickReach)
+    if (held.kind === 'module') return release(isNew(held) || distance > clickReach)
     if (distance > clickReach && (distance > portClickReach || !isAtOrigin(held, point))) return release(true)
     held.isCarried = true
     // Nothing else takes the next click.
@@ -654,6 +715,11 @@ export function createPatcher(container: HTMLElement, options: PatcherOptions): 
   return {
     update,
     rebuild,
+    dragMachine(machine, event) {
+      if (container.hidden || held) return
+      hold(holdMachine(machine), event)
+      rack.focus({ preventScroll: true })
+    },
     show(frame?: Frame) {
       if (container.hidden) return
       for (const { view } of shown.values()) for (const display of view.displays) display.show(frame)

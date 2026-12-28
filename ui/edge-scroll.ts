@@ -10,6 +10,14 @@ export interface Travel {
   max: number
 }
 
+export function startTravel(position: number): Travel {
+  return { min: position, max: position }
+}
+
+export function extendTravel({ min, max }: Travel, position: number): Travel {
+  return { min: Math.min(min, position), max: Math.max(max, position) }
+}
+
 /**
  * How fast to scroll along an axis while something is held near one of the edges, in pixels per second, and below 0 towards the start. What was
  * picked up near an edge only scrolls once it is closer to that than it ever was before, so that taking hold of something never scrolls.

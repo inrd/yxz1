@@ -258,6 +258,7 @@ async function main(): Promise<void> {
     getTempo: () => tempoSlider.valueAsNumber,
     getStandardValues: (id) => (id === player.id ? player.paramValues : undefined),
     onOpen: open,
+    onDragMachine: patcher.dragMachine,
     onMove: followMove,
     onChange(library) {
       keepStorage()

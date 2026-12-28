@@ -10,6 +10,9 @@ export interface PatchGroup<Content> {
   patches: Array<Saved<Content>>
 }
 
+/** How far the pointer can move between the press and the release of a click, in pixels. */
+const clickReach = 4
+
 export interface PatchListOptions<Content extends object> {
   /** Has the patches, the machines, the libs or the graphs. All that follows is the same for each. */
   library: SavedLibrary<Content>
@@ -38,6 +41,8 @@ export interface PatchListOptions<Content extends object> {
   onCopyLink?: (patch: Saved<Content>) => void
   /** Called to move a patch to another list, if the menu offers that. */
   onMove?: (id: string) => void
+  /** Called once when the pointer moves on with a patch that was pressed, if patches can be dragged out of the list. */
+  onDrag?: (id: string, event: PointerEvent) => void
   /** Called when the user is done with the list, because a patch was chosen. */
   onLeave: () => void
   /** Called after the one in the editor was deleted, if no other is left. Without this, a new one takes its place. */
@@ -67,7 +72,7 @@ interface Deletion<Content> {
 /** Makes a list of patches work, with the actions for each and the button for a new one. */
 export function setUpPatchList<Content extends object>(
   page: HTMLElement,
-  { library, initialContent, menu, standardMenu, findGroups, getContent, getCurrentId, onOpen, onChange, onExport, onCopyLink, onMove, onLeave, onEmpty }: PatchListOptions<Content>,
+  { library, initialContent, menu, standardMenu, findGroups, getContent, getCurrentId, onOpen, onChange, onExport, onCopyLink, onMove, onDrag, onLeave, onEmpty }: PatchListOptions<Content>,
 ): PatchList<Content> {
   const lists = page.querySelector<HTMLElement>('.patch-lists')!
   const list = lists.querySelector<HTMLElement>('.patch-list')
@@ -240,6 +245,7 @@ export function setUpPatchList<Content extends object>(
       if (id !== getCurrentId()) onOpen(id)
       onLeave()
     })
+    if (onDrag) nameButton.addEventListener('pointerdown', (event) => watchDrag(id, event))
     const menuButton = document.createElement('button')
     menuButton.className = 'patch-menu-button'
     menuButton.ariaLabel = `Actions for ${name}`
@@ -249,6 +255,24 @@ export function setUpPatchList<Content extends object>(
     menuButton.addEventListener('click', () => (menuId = id))
     row.append(nameButton, menuButton)
     return row
+  }
+
+  /** Waits until a press turns out to be more than a click. The row may be replaced meanwhile, so it is not needed for that. */
+  function watchDrag(id: string, { button, pointerType, pointerId, clientX, clientY }: PointerEvent): void {
+    // A finger scrolls the list.
+    if (button !== 0 || pointerType === 'touch') return
+    const end = new AbortController()
+    const { signal } = end
+    window.addEventListener(
+      'pointermove',
+      (event) => {
+        if (event.pointerId !== pointerId || Math.hypot(event.clientX - clientX, event.clientY - clientY) <= clickReach) return
+        end.abort()
+        if (library.get(id)) onDrag!(id, event)
+      },
+      { signal },
+    )
+    for (const type of ['pointerup', 'pointercancel'] as const) window.addEventListener(type, () => end.abort(), { signal })
   }
 
   function startRenaming(id: string): void {

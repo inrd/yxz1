@@ -49,7 +49,7 @@ export interface CheckedGraph {
 
 /** The same for a graph. Its code is mostly not in sight, so there are no places in it. */
 export function describeGraph({ diagnostics, problems, startError }: CheckedGraph, isCodeShown = false): Messages {
-  const hint = isCodeShown ? 'Read-only: copy it as a patch to change it' : 'Double-click to add a machine'
+  const hint = isCodeShown ? 'Read-only: copy it as a patch to change it' : 'Double-click to add a machine, or drag one in'
   if (startError !== null) return { text: `Error: ${startError}`, severity: 'error' }
   const errors = diagnostics.filter(({ severity }) => severity === 'error').map(({ message }) => `Error: ${message}`)
   const missing = [...new Set(problems.map(({ message }) => message))]

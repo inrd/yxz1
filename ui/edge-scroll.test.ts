@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { getEdgeSpeed } from './edge-scroll'
+import { extendTravel, getEdgeSpeed, startTravel } from './edge-scroll'
 
 const everywhere = { min: 0, max: 1000 }
 
@@ -23,4 +23,14 @@ test('what is picked up near an edge only scrolls when it gets closer to that', 
   expect(getEdgeSpeed(990, { min: 980, max: 990 }, 0, 1000)).toBeGreaterThan(0)
   // Once it was away from the edge, that is like any other.
   expect(getEdgeSpeed(980, { min: 500, max: 980 }, 0, 1000)).toBe(getEdgeSpeed(980, everywhere, 0, 1000))
+})
+
+test('what comes in across an edge only scrolls once it has been further inside', () => {
+  let travel = startTravel(2)
+  expect(getEdgeSpeed(2, travel, 0, 1000)).toBe(0)
+  travel = extendTravel(travel, 30)
+  expect(getEdgeSpeed(30, travel, 0, 1000)).toBe(0)
+  travel = extendTravel(travel, 10)
+  expect(travel).toEqual({ min: 2, max: 30 })
+  expect(getEdgeSpeed(10, travel, 0, 1000)).toBeLessThan(0)
 })
