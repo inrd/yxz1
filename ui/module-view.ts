@@ -1,4 +1,4 @@
-import type { SignalKind } from '../graph/connections'
+import { hasAmount, type SignalKind } from '../graph/connections'
 import type { Place } from '../graph/graph'
 import type { ScopeReader } from '../engine/scope-buffer'
 import type { ParamInfo, RangeParam } from '../runtime/abi'
@@ -161,7 +161,7 @@ function createCell(control: LayoutControl, options: ModuleOptions, displays: Di
     const socket = document.createElement('span')
     socket.className = `port input carries-${cable.kind}`
     added.push(socket)
-    if (kind === 'knob' && param.name !== 'note') {
+    if (hasAmount(param)) {
       const amount = createModuleKnob(amountParam, {
         label: `Amount of ${param.name}`,
         value: cable.amount,

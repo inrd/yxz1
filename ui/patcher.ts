@@ -1,5 +1,5 @@
 import type { ScopeReader } from '../engine/scope-buffer'
-import { findConnections, listOutputs, type FindMachine, type SignalKind } from '../graph/connections'
+import { findConnections, isIdle, listOutputs, type FindMachine, type SignalKind } from '../graph/connections'
 import {
   addInstance,
   connect,
@@ -189,7 +189,8 @@ export function createPatcher(container: HTMLElement, options: PatcherOptions): 
     isBehind = held !== null
     if (isBehind) return
     const { graph } = player
-    const problems = findConnections(graph, findMachine).problems
+    const { connections, problems } = findConnections(graph, findMachine)
+    const idle = new Set(connections.filter(isIdle).map(({ cable }) => cable))
     const nodes = new Set([inputNode, outputNode, ...graph.instances.map(({ name }) => name)])
     for (const [name, { view }] of shown) {
       if (nodes.has(name)) continue
@@ -213,7 +214,9 @@ export function createPatcher(container: HTMLElement, options: PatcherOptions): 
       const message = problems.find((problem) => problem.cable === cable)?.message ?? null
       // If a machine is missing, its module tells that already.
       const isTold = problems.some(({ instance }) => instance === cable.from.instance || instance === cable.to.instance)
-      return { cable, line: createCableLine(lines, findKind(cable.from), message, isTold ? null : rack) }
+      const line = createCableLine(lines, findKind(cable.from), message, isTold ? null : rack)
+      line.setIdle(idle.has(cable))
+      return { cable, line }
     })
     drawCables()
     showSelection()
@@ -291,7 +294,11 @@ export function createPatcher(container: HTMLElement, options: PatcherOptions): 
         ...describe(),
         layout: newLayout,
         onValue: (param, value) => player.setValue(name, param, value),
-        onAmount: (port, amount) => player.setAmount({ instance: name, port }, amount),
+        onAmount(port, amount) {
+          const to = { instance: name, port }
+          player.setAmount(to, amount)
+          findLine(to)?.setIdle(amount === 0)
+        },
         onButton: (param, isHeld) => player.setButton(name, param, isHeld),
         getScopes: options.getScopes,
         getScopeChannel: (scope) => player.getScopeChannel(name, scope),
@@ -317,7 +324,7 @@ export function createPatcher(container: HTMLElement, options: PatcherOptions): 
   }
 
   /** By its end, because a cable is another object once its amount has changed. */
-  function findLine({ to }: Cable): CableLine | undefined {
+  function findLine(to: Socket): CableLine | undefined {
     return cableLines.find(({ cable }) => isSameSocket(cable.to, to))?.line
   }
 
@@ -464,7 +471,7 @@ export function createPatcher(container: HTMLElement, options: PatcherOptions): 
     const old = isOutput ? null : (player.graph.cables.find(({ to }) => isSameSocket(to, socket)) ?? null)
     const fixed = old?.from ?? socket
     const isFromOutput = isOutput || old !== null
-    if (old) findLine(old)?.hide(true)
+    if (old) findLine(old.to)?.hide(true)
     rack.classList.add(isFromOutput ? 'seeks-input' : 'seeks-output')
     const line = createCableLine(lines, isFromOutput ? findKind(fixed) : 'control', null)
     line.hold()
@@ -623,7 +630,7 @@ export function createPatcher(container: HTMLElement, options: PatcherOptions): 
     rack.classList.remove('seeks-input', 'seeks-output', 'carrying')
     ended.lit?.classList.remove('aimed')
     ended.line.remove()
-    if (ended.old) findLine(ended.old)?.hide(false)
+    if (ended.old) findLine(ended.old.to)?.hide(false)
     if (isDropped) dropCable(ended)
     if (isBehind) update()
   }
@@ -760,6 +767,8 @@ interface CableLine {
   draw(from: Place, to: Place): void
   select(isSelected: boolean): void
   hide(isHidden: boolean): void
+  /** Shows whether it does nothing yet, because its amount is 0. */
+  setIdle(isIdle: boolean): void
   /** For the one at the pointer, which is always easy to see. */
   hold(): void
   remove(): void
@@ -796,6 +805,7 @@ function createCableLine(parent: SVGElement, kind: SignalKind, problem: string |
       group.classList.toggle('hidden', isHidden)
       if (mark) mark.hidden = isHidden
     },
+    setIdle: (isIdle) => void group.classList.toggle('idle', isIdle),
     hold: () => group.classList.add('held'),
     remove() {
       group.remove()

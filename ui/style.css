@@ -650,6 +650,19 @@ input[type='checkbox'] {
   }
 }
 
+/* Its amount is 0, so it does nothing. */
+.cable.idle {
+  opacity: calc(0.6 * var(--cable-opacity));
+
+  > path {
+    stroke-width: 3;
+  }
+
+  > path + path {
+    stroke-width: 1.5;
+  }
+}
+
 .cable.held {
   opacity: 1;
 }

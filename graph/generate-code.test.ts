@@ -4,7 +4,7 @@ import type { CompiledPatch } from '../compiler/compile'
 import { describeDiagnostics } from '../compiler/test-utils'
 import { WasmPatch, type ParamValues } from '../engine/patch'
 import { Transport } from '../engine/transport'
-import { findCableProblem, findConnections, listInputs, listOutputs } from './connections'
+import { findCableProblem, findConnections, isIdle, listInputs, listOutputs } from './connections'
 import { listPatchValues } from './generate-code'
 import { addInstance, connect, disconnect, emptyGraph, removeInstance, type Graph, type Socket } from './graph'
 import { compileWith, createFinder, createGraph, describeCable, generate, parseSocket } from './test-utils'
@@ -438,3 +438,11 @@ test('a recipe plays the same as a graph', async () => {
   // Compared as bytes, because a message with all samples would be endless.
   for (const side of [0, 1]) expect(Buffer.compare(Buffer.from(actual[side]!.buffer), Buffer.from(expected[side]!.buffer))).toBe(0)
 }, 60000)
+
+test('a cable does nothing while its amount is 0, if it has one', () => {
+  const own = { Own: 'const note = createParam(0, 127, 60); const level = createParam(0, 1, 0.5); const mute = createParam(0, 1, 0, { step: 1 }); const hit = createButton(); out.signal = in.signal * level + note + mute + hit;' }
+  const listIdle = (graph: Graph) => findConnections(graph, createFinder(own)).connections.filter(isIdle).map(({ cable }) => cable.to.port)
+  const graph = createGraph({ lfo: 'LFO', own: 'Own' }, ['lfo.value > own.note', 'lfo.value > own.level', 'lfo.value > own.mute', 'lfo.value > own.hit', 'lfo.value > own', 'own > out'])
+  expect(listIdle(graph)).toEqual(['level'])
+  expect(listIdle({ ...graph, cables: graph.cables.map((cable) => ({ ...cable, amount: 0.1 })) })).toEqual([])
+})

@@ -1,6 +1,7 @@
 import type { CompiledPatch } from '../compiler/compile'
 import { countChannels, type Port } from '../compiler/ports'
 import type { ButtonParam, ParamInfo, RangeParam } from '../runtime/abi'
+import { isToggle } from '../runtime/params'
 import { inputNode, outputNode, patchInput, type Cable, type Graph, type Instance, type Socket } from './graph'
 
 /** What a graph has to know about a machine. */
@@ -121,6 +122,16 @@ function findTarget({ instance, port }: Socket, parts: Parts): Target | string {
   if (!param) return `"${instance}" has no input or param "${port}"`
   if (port.includes('.')) return `"${port}" belongs to a machine inside of "${instance}", so it takes no cable`
   return takesCable(param) ? { kind: 'param', param } : `"${port}" of "${instance}" is ${describeKind(param)}, which takes no cable`
+}
+
+/** Whether a cable does nothing, because its amount is still 0. */
+export function isIdle({ cable, target }: Connection): boolean {
+  return target.kind === 'param' && hasAmount(target.param) && !cable.amount
+}
+
+/** Whether a cable to a param has an amount: only to a knob, but not to a `note`, which it sets itself. */
+export function hasAmount(param: ParamInfo): boolean {
+  return takesCable(param) && !param.isButton && !isToggle(param) && param.name !== 'note'
 }
 
 /** Whether a param of a machine is a number or a button, and not one of a machine inside of it. */
