@@ -3175,6 +3175,22 @@ describe('the LFO', () => {
     }
   })
 
+  test('is not disturbed by Play if its clock does not follow it', () => {
+    const length = blocks(700)
+    // The steps of a rate that is no whole number of samples differ by one.
+    const places = count(29, (i) => Math.ceil(Math.floor(i / 2) * 6000.7 + (i % 2) * 4500.3))
+    const clock = gates(length, places)
+    const settings = { shape: 'saw up', sync: 'clock', steps: 4 }
+    for (const start of count(20, (i) => blocks(300 + 7 * i))) {
+      const changes = [playAt(120), stopAt((start - blocks(5)) / 48000), playAt(120, start / 48000)]
+      // The reset comes with every fifth gate, or from what does follow Play.
+      for (const resets of [places.filter((_, i) => i % 5 === 0), [start + 1]]) {
+        const options = { clock, reset: gates(length, resets) }
+        expect(run(settings, length, { ...options, changes }), `${start}`).toEqual(run(settings, length, options))
+      }
+    }
+  })
+
   // It stops, goes on, gets slower and faster, and ends with gates of any distance.
   const uneven = (() => {
     const steps = [...count(8, () => 1000), 20000, ...count(8, () => 1000), ...count(8, () => 2500), ...count(12, () => 600), ...count(30, (i) => 300 + ((i * 7919) % 1700))]

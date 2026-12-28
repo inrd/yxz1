@@ -97,8 +97,11 @@ fn countSteps(isRestart) {
   let odd = lastOdd.read();
   let isOdd = lastIsOdd.read();
   if (trig) {
-    // Nothing ends with the first gate, nor with one that starts over after a pause.
-    if (count == 0 && (isRestarted || lastExpected.read() == 0 || isPause(passed, lastExpected.read()))) {
+    // Nothing ends with the first gate, nor with one that starts over after a pause or with Play. A gate that comes
+    // when it should, give or take a sample, is from a clock that Play does not start over.
+    const wanted = lastExpected.read();
+    const isOnTime = abs(passed - wanted) < 2;
+    if (count == 0 && (wanted == 0 || isPause(passed, wanted) || (isRestarted && !isOnTime))) {
       isOdd = 0;
     } else {
       if (isOdd) odd = passed;
