@@ -29,10 +29,12 @@ export interface ParamControlOptions {
   getScopes: () => ScopeReader | null
   /** The first channel of a scope, by the name of its param, if that can be another one than in the param. Null if it does not play. */
   getScopeChannel?: (scope: string) => number | null
+  /** Gets a function for each control that shows the values of other params, to call after one is set by anything but these controls. */
+  followers?: Array<() => void>
 }
 
 interface InnerOptions extends ParamControlOptions {
-  /** Called after each value that the user sets. */
+  /** Also called after each value that the user sets here. */
   followers: Array<() => void>
   /** Those of the scopes. */
   displays: Display[]
@@ -53,7 +55,7 @@ export function showParamControls(container: HTMLElement, list: ParamList, optio
     return []
   }
   /** What shows the values of other params, and has to follow them. */
-  const followers: Array<() => void> = []
+  const followers = options.followers ?? []
   const onChange: ParamControlOptions['onChange'] = (param, value) => {
     options.onChange(param, value)
     for (const follow of followers) follow()

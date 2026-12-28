@@ -54,6 +54,18 @@ const amountParam: RangeParam = { id: 0, name: 'amount', min: -1, max: 1, defaul
 
 export function createModule(options: ModuleOptions): ModuleView {
   const { name, machine, layout, problem, editing, onDelete } = options
+  const values = new Map(options.values)
+  const cellOptions: CellOptions = {
+    ...options,
+    values,
+    displays: [],
+    followers: [],
+    onValue(param, value) {
+      values.set(param, value)
+      options.onValue(param, value)
+      for (const follow of cellOptions.followers) follow()
+    },
+  }
   const element = document.createElement('section')
   element.className = 'patcher-module'
   if (layout.outputs[0]) element.classList.add(`gives-${layout.outputs[0].kind}`)
@@ -73,10 +85,9 @@ export function createModule(options: ModuleOptions): ModuleView {
     element.append(note)
   }
 
-  const displays: Display[] = []
   const outputs = new Map(layout.outputs.map((port) => [port.name, createPort(port, true)]))
   const inputs = new Map(layout.inputs.map((port) => [port.name, createPort(port, false)]))
-  const cells = new Map(layout.controls.map((control) => [control.param.name, createCell(control, options, displays)]))
+  const cells = new Map(layout.controls.map((control) => [control.param.name, createCell(control, cellOptions)]))
   const headings = layout.headings.map(({ text, x, y }) => {
     const heading = createText('h4', text)
     placeAt(heading, { x, y })
@@ -86,7 +97,7 @@ export function createModule(options: ModuleOptions): ModuleView {
 
   return {
     element,
-    displays,
+    displays: cellOptions.displays,
     moveTo(corner) {
       placeAt(element, corner)
     },
@@ -117,12 +128,19 @@ function createPort({ name, kind, x, y }: LayoutPort, isOutput: boolean): HTMLEl
   return port
 }
 
+interface CellOptions extends ModuleOptions {
+  /** Those of the scopes, which each cell adds itself. */
+  displays: Display[]
+  /** Called after each new value. For what shows the values of other params. */
+  followers: Array<() => void>
+}
+
 interface Cell {
   element: HTMLElement
   showCable(cable: ParamCable | null): void
 }
 
-function createCell(control: LayoutControl, options: ModuleOptions, displays: Display[]): Cell {
+function createCell(control: LayoutControl, options: CellOptions): Cell {
   const { param, kind, x, y, width, height, port } = control
   const element = document.createElement('div')
   element.className = `cell with-${kind}`
@@ -131,7 +149,7 @@ function createCell(control: LayoutControl, options: ModuleOptions, displays: Di
   element.style.width = `${width}px`
   element.style.height = `${height}px`
   if (kind === 'block') {
-    element.append(createBlock(param, options, displays))
+    element.append(createBlock(param, options))
     return { element, showCable() {} }
   }
   const shortName = getShortName(param.name)
@@ -223,7 +241,7 @@ function createCellControl(param: ParamInfo, kind: LayoutControl['kind'], { valu
 }
 
 /** What needs the whole width, as the page shows it elsewhere. */
-function createBlock(param: ParamInfo, { values, onValue, getScopes, getScopeChannel }: ModuleOptions, displays: Display[]): HTMLElement {
+function createBlock(param: ParamInfo, { values, onValue, getScopes, getScopeChannel, displays, followers }: CellOptions): HTMLElement {
   if (param.isScope) {
     const value = values.get(param.name)
     const { control, display } = createScopeView(param, {
@@ -237,19 +255,16 @@ function createBlock(param: ParamInfo, { values, onValue, getScopes, getScopeCha
   }
   const block = document.createElement('div')
   block.className = 'param-block'
-  const current = new Map(values)
   showParamControls(block, { params: [param], groups: [] }, {
-    values: current,
+    values,
     emptyNote: '',
-    onChange(param, value) {
-      current.set(param.name, value)
-      onValue(param.name, value)
-    },
+    onChange: (param, value) => onValue(param.name, value),
     onButton() {},
     isOpen: () => true,
     onToggle() {},
     selectedPoints: new Map(),
     getScopes,
+    followers,
   })
   return block
 }

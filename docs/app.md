@@ -163,7 +163,7 @@ A [curve](language.md#drawn-curves) is a plot with its points. The one that is s
 
 Next to the name stands how many points there are, and how many there can be. Once it says "full", one has to go before another can be added.
 
-If the code [marks positions](language.md#drawn-curves), such as the ends of a loop, each is a dashed line with the name of its param. Several are shortened to a letter each where that is clear: `loopStart` and `loopEnd` only differ in one word, so they are S and E. Point at a letter to see the whole name. The line follows the knob of that param, and stays where it is when you move a point.
+If the code [marks positions](language.md#drawn-curves), such as the ends of a loop, each is a dashed line with the name of its param. Several are shortened to a letter each where that is clear: `loopStart` and `loopEnd` only differ in one word, so they are S and E. Point at a letter to see the whole name. The line follows the knob of that param, and stays where it is when you move a point. In the [patcher](#patcher), it does not show what a cable adds to the knob.
 
 Tab goes to the selected point, then to the fields. On a point, these keys work:
 
