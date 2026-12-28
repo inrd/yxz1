@@ -37,7 +37,7 @@ interface Place {
  * Fills the section with the pages of the docs and a tab for each, and makes it open and close.
  * `onOpenRecipe` is called to open a recipe as a new patch.
  */
-export function setUpDocPanel(element: HTMLElement, onOpenRecipe: (name: string, code: string) => void): DocPanel {
+export function setUpDocPanel(element: HTMLElement, onOpenRecipe: (name: string, code: string) => void, onOpen: () => void): DocPanel {
   const indexPage = createPage('Index')
   const index = setUpIndexPage(indexPage.content, docIndex)
   const recipePage = createTextPage('Recipes', recipes, recipeHeadings)
@@ -51,6 +51,11 @@ export function setUpDocPanel(element: HTMLElement, onOpenRecipe: (name: string,
     createTextPage('App', app, appHeadings),
   ]
   const section = setUpSection(element)
+  /** Also shows where the section is. */
+  const openSection = () => {
+    onOpen()
+    section.open()
+  }
   /** What had the focus before the filter got it from elsewhere. */
   let focusBefore: HTMLElement | null = null
 
@@ -113,7 +118,7 @@ export function setUpDocPanel(element: HTMLElement, onOpenRecipe: (name: string,
   function search(): void {
     const focused = document.activeElement
     if (focused instanceof HTMLElement && !element.contains(focused)) focusBefore = focused
-    section.open()
+    openSection()
     select(pages[0]!)
     index.focusFilter()
     showTop()
@@ -135,7 +140,7 @@ export function setUpDocPanel(element: HTMLElement, onOpenRecipe: (name: string,
 
   return {
     open(entryId) {
-      section.open()
+      openSection()
       if (entryId !== null) {
         const entry = document.getElementById(entryId)
         selectPageOf(entry)

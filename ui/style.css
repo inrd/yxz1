@@ -87,6 +87,17 @@ body {
   scrollbar-color: #77716a transparent;
 }
 
+/* The code gets the room of the side pane. In a narrow window, that is below it. */
+@media (width >= 800px) {
+  body.without-tools {
+    grid-template-columns: minmax(0, 1fr);
+
+    > aside {
+      display: none;
+    }
+  }
+}
+
 header {
   grid-column: 1 / -1;
   display: flex;
@@ -987,7 +998,8 @@ input[type='checkbox'] {
   }
 }
 
-#editor-settings-toggle {
+#editor-settings-toggle,
+#tools-toggle {
   width: 28px;
   padding: 0;
 
@@ -998,6 +1010,11 @@ input[type='checkbox'] {
     stroke: currentcolor;
     stroke-width: 1.5;
   }
+}
+
+/* Filled while the pane is open. */
+#tools-toggle[aria-expanded='true'] .pane {
+  fill: currentcolor;
 }
 
 #editor-settings {
@@ -2476,6 +2493,10 @@ input[type='checkbox'] {
 
 /* Everything below each other, and the page scrolls as a whole. */
 @media (width < 800px) {
+  #tools-toggle {
+    display: none;
+  }
+
   body {
     grid-template: none / minmax(0, 1fr);
     height: auto;

@@ -1018,6 +1018,12 @@ The sound is computed in short blocks, and each one has to be ready when it is d
 
 What helps is a patch with less to compute for each sample. Functions such as [`sin`](reference.md#sin), [`exp`](reference.md#exp), [`pow`](reference.md#pow) and [`tanh`](reference.md#tanh) take much longer than `+` and `*`, so look for results that can be computed once and used several times. If a light patch drops out too, another program may be keeping the computer busy.
 
+## Room for the code
+
+<!-- search: layout, side pane, right column, sidebar, collapse, hide, wide, full width, Ctrl+B, Cmd+B, shortcut -->
+
+The last button above the code hides the docs, the output and the params next to it, so that the code or the [patcher](#patcher) gets the whole width. The same button, or Ctrl+B (Cmd+B on a Mac), shows them again. The browser remembers it. [Looking up a name](#looking-up-a-name) in the docs shows them too. In a narrow window, they are below the code and always there.
+
 ## Suggestions
 
 <!-- search: autocomplete, completion, popup, Ctrl+Space, Tab, Enter -->

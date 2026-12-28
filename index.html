@@ -69,6 +69,13 @@
               <circle cx="6" cy="11.5" r="2" />
             </svg>
           </button>
+          <button id="tools-toggle" aria-expanded="true" aria-controls="tools" title="Hide or show the docs, the output and the params (Ctrl/Cmd+B)" aria-label="Docs, output and params">
+            <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+              <rect x="1.5" y="2.5" width="13" height="11" rx="1" />
+              <path class="pane" d="M10 3h4v10h-4z" />
+              <path d="M10 3v10" />
+            </svg>
+          </button>
         </div>
         <div id="workspace">
           <section id="patches" aria-label="Patches" hidden>
@@ -281,7 +288,7 @@
         <div id="file-notice" class="panel-notice"><p role="status"></p></div>
       </section>
     </main>
-    <aside aria-label="Tools">
+    <aside id="tools" aria-label="Tools">
       <div id="side-scroller">
         <section id="docs" class="module">
           <div class="module-header">

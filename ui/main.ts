@@ -47,6 +47,7 @@ import { setUpPatchPanel } from './patch-panel'
 import { PatchPlayer } from './patch-player'
 import { createPatcher } from './patcher'
 import { setUpSection } from './section'
+import { setUpSidePane } from './side-pane'
 import { createSpectrum } from './spectrum'
 import { listStandardLibs, listStandardMachines } from './standard-patches'
 import { getStorage, getTabStorage, keepStorage, load, loadForTab, save, saveForTab } from './storage'
@@ -116,6 +117,8 @@ const copyGraphButton = document.querySelector<HTMLButtonElement>('#copy-graph')
 const patcherContainer = document.querySelector<HTMLElement>('#patcher')!
 const compileButton = document.querySelector<HTMLButtonElement>('#compile')!
 const compileWhileTypingBox = document.querySelector<HTMLInputElement>('#compile-while-typing')!
+const toolsToggle = document.querySelector<HTMLButtonElement>('#tools-toggle')!
+const tools = document.querySelector<HTMLElement>('#tools')!
 const editorSettings = document.querySelector<HTMLElement>('#editor-settings')!
 const outputSection = document.querySelector<HTMLElement>('#output')!
 const outputTabs = document.querySelector<HTMLElement>('#output-tabs')!
@@ -184,11 +187,13 @@ async function findSampleRate(): Promise<number> {
 }
 
 async function main(): Promise<void> {
-  const docs = setUpDocPanel(docsSection, (name, code) => {
+  const openTools = setUpSidePane(toolsToggle, tools)
+  function openRecipe(name: string, code: string): void {
     patchPanel.openNew(name, code)
     // In a narrow window, the docs are far below the code.
     patchModule.scrollIntoView({ block: 'nearest' })
-  })
+  }
+  const docs = setUpDocPanel(docsSection, openRecipe, openTools)
   for (const section of [outputSection, paramsSection]) setUpSection(section)
   setUpTabs(outputTabs, [
     { tab: spectrumTab, content: spectrumPlot },
