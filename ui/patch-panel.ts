@@ -31,7 +31,9 @@ export interface PatchPanelOptions {
   onDragMachine: (name: string, event: PointerEvent) => void
   /** Called after something was moved to another library, with its id, which stays the same. */
   onMove: (library: PatchLibrary, id: string) => void
-  /** Called after every other change to a library. */
+  /** Called to give something another name. Returns what is wrong with it, or null. */
+  onRename: (library: PatchLibrary | GraphLibrary, id: string, name: string) => string | null
+  /** Called after every other change to a library, and also after a new name. */
   onChange: (library: PatchLibrary | GraphLibrary) => void
   /** Called after the machine, the lib or the graph that is open was deleted, if no other is left. */
   onLastDeleted: () => void
@@ -57,7 +59,7 @@ export interface PatchPanel {
 /** Makes the panel with the lists of patches, machines, libs and graphs work. */
 export function setUpPatchPanel(
   module: HTMLElement,
-  { patches, machines, libs, graphs, getCurrentId, getSource, getTempo, getStandardValues, onOpen, onDragMachine, onMove, onChange, onLastDeleted }: PatchPanelOptions,
+  { patches, machines, libs, graphs, getCurrentId, getSource, getTempo, getStandardValues, onOpen, onDragMachine, onMove, onRename, onChange, onLastDeleted }: PatchPanelOptions,
 ): PatchPanel {
   const toggle = module.querySelector<HTMLButtonElement>('#patches-toggle')!
   const panel = module.querySelector<HTMLElement>('#patches')!
@@ -106,6 +108,7 @@ export function setUpPatchPanel(
       menu: module.querySelector<HTMLElement>(`#${name}-menu`)!,
       getCurrentId,
       onOpen: (id) => onOpen(library, id),
+      onRename: (id, name) => onRename(library, id, name),
       onChange: () => onChange(library),
       onLeave: closeOverlay,
       ...options,

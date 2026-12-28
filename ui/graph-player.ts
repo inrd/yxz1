@@ -4,7 +4,7 @@ import type { Engine } from '../engine/engine'
 import type { PatchModule } from '../engine/patch'
 import type { FindMachine, GraphProblem } from '../graph/connections'
 import { generateCode, listPatchValues, type GeneratedPatch } from '../graph/generate-code'
-import { emptyGraph, isSameSocket, type Graph, type Socket } from '../graph/graph'
+import { emptyGraph, isSameSocket, renameMachines, type Graph, type Socket } from '../graph/graph'
 import type { ParamInfo } from '../runtime/abi'
 import { compileCode, type CodeSources } from './code-sources'
 import { GraphHistory } from './graph-history'
@@ -82,11 +82,24 @@ export class GraphPlayer {
     this.replace(graph, null)
   }
 
-  /** Takes over what somebody else made of the graph. As with an undo, `compile` lets it be heard. */
-  follow(graph: Graph): void {
-    this.history.clear()
+  /**
+   * Takes over what somebody else made of the graph. As with an undo, `compile` lets it be heard. Returns whether it differs, and
+   * otherwise keeps the history.
+   */
+  follow(graph: Graph): boolean {
+    // Plain data. Another order of the keys would only cost the history.
+    const isOther = graph !== this.current && JSON.stringify(graph) !== JSON.stringify(this.current)
     this.current = graph
+    if (!isOther) return false
+    this.history.clear()
     this.hasOtherValues = true
+    return true
+  }
+
+  /** Lets the graph and all steps of its history use machines by their new names, which is no step itself. The names stand by the old ones. */
+  renameMachines(newNames: ReadonlyMap<string, string>): void {
+    this.current = renameMachines(this.current, newNames)
+    this.history.map((graph) => renameMachines(graph, newNames))
   }
 
   /** Goes back to what the graph was before the last change. Returns whether there was one. */

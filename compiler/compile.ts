@@ -4,7 +4,7 @@ import { toSeed } from './checker/seeds'
 import type { FindLib, ParsedLib, ParsedSource } from './checker/libs'
 import type { FindMachine, MachineInstance } from './checker/machines'
 import { hasErrors, type Diagnostic } from './diagnostics'
-import { tokenize } from './lexer'
+import { tokenize, type Token } from './lexer'
 import { moveToBlockBody } from './once-per-block'
 import { parse } from './parser'
 import type { Port } from './ports'
@@ -134,10 +134,19 @@ function createMachineFinder(machines: Machines = new Map(), standardMachines: M
   }
 }
 
+/**
+ * Stands for some code. The names of the libs and machines that it uses make no difference, so that one can get another name while what
+ * uses it goes on. The libs have keys of their own, and the machines in it a memory of their own.
+ */
+function getKey(tokens: readonly Token[]): number {
+  const isUse = (i: number) => tokens[i - 1]?.text === '(' && ['useLib', 'useMachine'].includes(tokens[i - 2]?.text ?? '')
+  return toSeed(tokens.map(({ kind, text }, i) => (kind === 'symbol' && isUse(i) ? "''" : text)).join(' '))
+}
+
 /** Each stage relies on the one before, so errors in one hide those of the next. */
 function parseSource(source: string): ParsedSource {
   const diagnostics: Diagnostic[] = []
   const tokens = tokenize(source, diagnostics)
   const program = hasErrors(diagnostics) ? null : parse(tokens, diagnostics)
-  return { source, key: toSeed(tokens.map(({ text }) => text).join(' ')), program: hasErrors(diagnostics) ? null : program, diagnostics }
+  return { source, key: getKey(tokens), program: hasErrors(diagnostics) ? null : program, diagnostics }
 }

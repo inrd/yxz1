@@ -33,7 +33,9 @@ export interface PatchListOptions<Content extends object> {
   getCurrentId: () => string
   /** Called to put a patch into the editor. */
   onOpen: (id: string) => void
-  /** Called after every other change to the library. */
+  /** Gives a patch another name. Returns what is wrong with it, or null. */
+  onRename: (id: string, name: string) => string | null
+  /** Called after every other change to the library, and also after a new name. */
   onChange: () => void
   /** Called to save a patch as a file, if the menu offers that. */
   onExport?: (patch: Saved<Content>) => void
@@ -72,7 +74,7 @@ interface Deletion<Content> {
 /** Makes a list of patches work, with the actions for each and the button for a new one. */
 export function setUpPatchList<Content extends object>(
   page: HTMLElement,
-  { library, initialContent, menu, standardMenu, findGroups, getContent, getCurrentId, onOpen, onChange, onExport, onCopyLink, onMove, onDrag, onLeave, onEmpty }: PatchListOptions<Content>,
+  { library, initialContent, menu, standardMenu, findGroups, getContent, getCurrentId, onOpen, onRename, onChange, onExport, onCopyLink, onMove, onDrag, onLeave, onEmpty }: PatchListOptions<Content>,
 ): PatchList<Content> {
   const lists = page.querySelector<HTMLElement>('.patch-lists')!
   const list = lists.querySelector<HTMLElement>('.patch-list')
@@ -301,7 +303,7 @@ export function setUpPatchList<Content extends object>(
     }
 
     function apply(): boolean {
-      const problem = library.rename(id, field.value)
+      const problem = onRename(id, field.value)
       if (problem) message.show(problem)
       else message.hide()
       return problem === null

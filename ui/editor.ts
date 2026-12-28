@@ -204,6 +204,11 @@ export function createEditor(
   const background = new Map<string, Background>()
   let openId: string | undefined
 
+  function follow(code: string): void {
+    const changes = findChange(view.state.doc.toString(), code)
+    view.dispatch({ changes, userEvent: followEvent, annotations: Transaction.addToHistory.of(false) })
+  }
+
   return {
     get code() {
       return view.state.doc.toString()
@@ -212,8 +217,10 @@ export function createEditor(
       if (openId !== undefined) background.set(openId, { state: view.state, scroll: view.scrollSnapshot() })
       openId = id
       const previous = background.get(id)
-      if (previous?.state.doc.toString() === code) {
+      if (previous && (previous.state.doc.toString() === code || !options.isReadOnly)) {
         show(previous.state)
+        // It may have changed meanwhile, as when what it uses got another name.
+        follow(code)
         view.dispatch({ effects: previous.scroll })
       } else {
         show(EditorState.create({ doc: code, extensions: [extensions, EditorState.readOnly.of(options.isReadOnly)] }))
@@ -221,10 +228,7 @@ export function createEditor(
         view.scrollDOM.scrollTo(0, 0)
       }
     },
-    follow(code) {
-      const changes = findChange(view.state.doc.toString(), code)
-      view.dispatch({ changes, userEvent: followEvent, annotations: Transaction.addToHistory.of(false) })
-    },
+    follow,
     focus() {
       view.focus()
     },

@@ -1,3 +1,4 @@
+import { renameMachines } from '../graph/graph'
 import { findMachineUses, renameLibUses, renameMachineUses, sortByUse } from './lib-uses'
 import { haveSameValues } from './param-values'
 import type { GraphLibrary, SavedGraph } from './graph-library'
@@ -36,10 +37,7 @@ export function addImport(file: Import, libraries: Libraries): Added {
   // First, so that no patch is ever there without what it uses.
   const { machines, libs, rename, machineNames } = addSources(file, libraries)
   const patches = file.patches.map(({ name, code, params }) => libraries.patches.create(name, { code: rename(code), params }))
-  const graphs = file.graphs.map(({ name, graph }) => {
-    const instances = graph.instances.map((instance) => ({ ...instance, machine: machineNames.get(instance.machine) ?? instance.machine }))
-    return libraries.graphs.create(name, { graph: { ...graph, instances } })
-  })
+  const graphs = file.graphs.map(({ name, graph }) => libraries.graphs.create(name, { graph: renameMachines(graph, machineNames) }))
   return { patches, machines, libs, graphs }
 }
 

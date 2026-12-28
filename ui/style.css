@@ -466,6 +466,13 @@ input[type='checkbox'] {
   white-space: nowrap;
 }
 
+/* In the place of the name. */
+#patch > .module-header > .name-field {
+  flex: 1 1 80px;
+  min-width: 0;
+  margin-left: -4px;
+}
+
 #patch-name:is(.machine, .lib)::before {
   margin-right: 8px;
   padding: 0 4px;

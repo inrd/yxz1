@@ -107,11 +107,19 @@ export class SavedLibrary<Content extends object> {
     return this.create(findCopyName(patch.name, this.names()), content ?? patch)
   }
 
-  /** Returns what is wrong with the name, or null if the patch has it now. */
+  /** Returns what is wrong with the name, or null if the patch has it now. What uses it does not follow here, but with `renameSaved`. */
   rename(id: string, newName: string): string | null {
     const patch = this.patches.get(id)
+    const problem = this.findNameProblem(id, newName)
     const name = tidyName(newName)
-    if (!patch || name === patch.name) return null
+    if (problem === null && patch && name !== patch.name) this.write({ ...patch, name })
+    return problem
+  }
+
+  /** Why a patch cannot have a name. Null if it can. */
+  findNameProblem(id: string, newName: string): string | null {
+    const name = tidyName(newName)
+    if (name === this.patches.get(id)?.name) return null
     const { noun, isNameInCode } = this.kind
     if (name === '') return `A ${noun} needs a name`
     if (isNameInCode && removeQuotes(name) !== name) return `The name of a ${noun} cannot contain quotes or backslashes`
@@ -119,7 +127,6 @@ export class SavedLibrary<Content extends object> {
     if (other) return `There already is a ${noun} "${other.name}"`
     const standard = this.standard.find((other) => isSameName(other.name, name))
     if (standard) return `"${standard.name}" is the name of a standard ${noun}`
-    this.write({ ...patch, name })
     return null
   }
 

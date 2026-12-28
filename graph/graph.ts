@@ -116,6 +116,16 @@ export function replaceMachine(graph: Graph, name: string, machine: string): Gra
   return { ...graph, instances: graph.instances.map((instance) => (instance.name === name ? { ...instance, machine } : instance)) }
 }
 
+/** Lets all instances use their machines by other names, which stand by the old ones. The same graph if that changes nothing. */
+export function renameMachines(graph: Graph, newNames: ReadonlyMap<string, string>): Graph {
+  if (!graph.instances.some(({ machine }) => newNames.has(machine))) return graph
+  const instances = graph.instances.map((instance) => {
+    const machine = newNames.get(instance.machine)
+    return machine === undefined ? instance : { ...instance, machine }
+  })
+  return { ...graph, instances }
+}
+
 /** Adds a cable, in place of the one that ends there. `findCableProblem` tells whether it can be connected. */
 export function connect(graph: Graph, from: Socket, to: Socket): Graph {
   if (graph.cables.some((cable) => isSameSocket(cable.from, from) && isSameSocket(cable.to, to))) return graph

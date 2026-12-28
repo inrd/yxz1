@@ -3,10 +3,12 @@ import type { Graph } from '../graph/graph'
 import { createGraph } from '../graph/test-utils'
 import { readLabels } from '../machines/groups'
 import { standardSources, type CodeSources } from './code-sources'
+import { GraphLibrary } from './graph-library'
 import { GraphPlayer } from './graph-player'
 import { MachineCache } from './machine-cache'
 import { MachineEditing } from './machine-editing'
-import { machineKind, PatchLibrary } from './patch-library'
+import { libKind, machineKind, PatchLibrary } from './patch-library'
+import { renameSaved } from './renaming'
 import { listStandardMachines } from './standard-patches'
 
 const ownCode = 'const level = createParam(0, 1, 0.5); out.signal = in.signal * level;'
@@ -117,4 +119,28 @@ test('what is open does not fit any more once the module or its machine is gone'
   expect(editing.isStale).toBe(false)
   machines.remove(id)
   expect(editing.isStale).toBe(true)
+})
+
+test('stays open with another name for its machine, or for what that uses', async () => {
+  const inner = machines.create('Inner', { code: ownCode, params: new Map() })
+  const user = "const inner = useMachine('Inner'); out.signal = inner({ signal: in.signal }).signal;"
+  const { id } = machines.create('Mine', { code: user, params: new Map() })
+  const libraries = { patches: new PatchLibrary(null), machines, libs: new PatchLibrary(null, libKind), graphs: new GraphLibrary(null) }
+  const rename = (id: string, name: string) => {
+    const { newNames } = renameSaved(machines, id, name, libraries)
+    player.renameMachines(newNames.machines)
+    editing.followRenames(newNames)
+  }
+  await openGraph(createGraph({ a: 'Mine' }, ['in > a', 'a > out']))
+  editing.open('a')
+  // The graph goes on with the version before.
+  editing.save(`${user} const x = ;`)
+  expect(editing.compile()).toBe(false)
+  rename(id, 'Bass')
+  rename(inner.id, 'Core')
+  expect(editing.isStale).toBe(false)
+  expect(editing.machine).toMatchObject({ name: 'Bass', code: `${user.replace("'Inner'", "'Core'")} const x = ;` })
+  await player.compile(true)
+  expect(player.problems).toEqual([])
+  expect(player.diagnostics).toEqual([])
 })

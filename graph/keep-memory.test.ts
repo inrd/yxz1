@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import type { CompiledPatch } from '../compiler/compile'
+import { compile, type CompiledPatch } from '../compiler/compile'
 import { Crossfader } from '../engine/crossfader'
 import { WasmPatch, type PatchModule } from '../engine/patch'
 import { Transport } from '../engine/transport'
@@ -141,4 +141,20 @@ describe('a graph of several machines', () => {
   test('starts over without the memory', () => {
     expect(run([original, original], { keepsMemory: false })).not.toEqual(expected)
   })
+})
+
+test('a machine goes on when what it uses gets another name', () => {
+  const echo = (lib: string, machine: string) => `const { half } = useLib('${lib}'); const pass = useMachine('${machine}');
+    const line = createDelay(9000); const old = line.read(9000); line.write(half(old) + in.signal); out.signal = pass({ signal: old }).signal;`
+  const create = (lib: string, machine: string, extra = '') => {
+    const libs = new Map([[lib, 'export fn half(x) { return x / 2; }']])
+    const machines = new Map([['Echo', echo(lib, machine)], [machine, 'const z = createZbuf(); z.write(in.signal); out.signal = z.read();']])
+    const { patch } = compile(`const echo = useMachine('Echo'); out[0] = echo({ signal: in[0] }).signal${extra};`, libs, { machines })
+    return createModule(patch!)
+  }
+  const [before, after] = [create('Lib', 'Pass'), create('Numbers', 'Through', ' * 1.5')]
+  const [expected, actual] = [run([create('Lib', 'Pass', ' * 1.5')]), run([before, after])]
+  const start = swapAt * blockSize + 48000 * 0.02
+  expect(getPeak(expected)).toBeGreaterThan(0.01)
+  expect(actual[0]!.slice(start)).toEqual(expected[0]!.slice(start))
 })

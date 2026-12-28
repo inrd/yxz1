@@ -272,3 +272,33 @@ test('all values of a machine are set in one step, and the others get their defa
   await player.compile()
   expect(engine.play()).toBe(0.25)
 })
+
+test('a machine gets another name in all steps, and what plays goes on', async () => {
+  const names = new Map([['Level', 'Bass']])
+  await player.open(createGraph({ level: 'Level' }, ['level > out']))
+  await change(addInstance(player.graph, 'Pass', { x: 0, y: 0 }).graph)
+  await change(addInstance(player.graph, 'Level', { x: 0, y: 0 }).graph)
+  player.undo()
+  await player.compile()
+  engine.take()
+  saved = []
+  sources = { ...sources, machines: new Map([...machines, ['Bass', machines.get('Level')!]]) }
+  sources.machines.delete('Level')
+  player.renameMachines(names)
+  await player.compile(true)
+  const listMachines = () => player.graph.instances.map(({ machine }) => machine)
+  expect(listMachines()).toEqual(['Bass', 'Pass'])
+  expect(player.problems).toEqual([])
+  expect(engine.take()).toEqual([])
+  expect(saved).toEqual([])
+  // As it comes back from the storage.
+  expect(player.follow(JSON.parse(JSON.stringify(player.graph)))).toBe(false)
+  player.redo()
+  expect(listMachines()).toEqual(['Bass', 'Pass', 'Bass'])
+  player.undo()
+  player.undo()
+  expect(listMachines()).toEqual(['Bass'])
+  expect(player.undo()).toBe(false)
+  expect(player.follow(createGraph({ other: 'Pass' }))).toBe(true)
+  expect(player.redo()).toBe(false)
+})

@@ -33,6 +33,7 @@ import { MachineEditing } from './machine-editing'
 import { MachinePlayer } from './machine-player'
 import { listStartValues } from './machine-values'
 import { describeGraph, describeGraphMachine, describeLib, describePatch, type CheckedCode } from './messages'
+import { openNameField } from './name-field'
 import { createOscilloscope } from './oscilloscope'
 import { setUpNotice } from './notice'
 import { setUpOffline } from './offline'
@@ -47,6 +48,7 @@ import { fileSource, isSameContent, parsePatchLink, type LinkSource } from './pa
 import { setUpPatchPanel } from './patch-panel'
 import { PatchPlayer } from './patch-player'
 import { createPatcher } from './patcher'
+import { hasNames, refreshLibraries, renameSaved, type NewNames } from './renaming'
 import { setUpSection } from './section'
 import { setUpSidePane } from './side-pane'
 import { createSpectrum } from './spectrum'
@@ -213,6 +215,7 @@ async function main(): Promise<void> {
   const graphs = new GraphLibrary(getStorage())
   /** Those with code. */
   const libraries = [patches, machines, libs]
+  const allLibraries = { patches, machines, libs, graphs }
   /** Has what is in the editor. While that is a lib, the patch or the machine from before goes on in the player. */
   let currentLibrary = patches
   let currentId = ''
@@ -269,12 +272,8 @@ async function main(): Promise<void> {
     onOpen: open,
     onDragMachine: patcher.dragMachine,
     onMove: followMove,
-    onChange(library) {
-      keepStorage()
-      if (library === machines || library === libs) followSources()
-      if (library === patches || library === machines) followPatch()
-      showPatches()
-    },
+    onRename: rename,
+    onChange: followLibrary,
     onLastDeleted: openLastCode,
   })
   const editor = createEditor(codeContainer, {
@@ -451,8 +450,7 @@ async function main(): Promise<void> {
   function followGraph(): void {
     const saved = graphs.get(graphId)
     // Also here, a new name leaves the graph the same.
-    if (!saved || saved.graph === graphPlayer.graph) return
-    graphPlayer.follow(saved.graph)
+    if (!saved || !graphPlayer.follow(saved.graph)) return
     patcher.rebuild()
     graphPlayer.compile().catch(showError)
     if (isGraphCodeShown) showGraphCode(true)
@@ -477,11 +475,12 @@ async function main(): Promise<void> {
     const { machine, instance } = machineEditing
     const name = (machine ?? (isGraph ? graphs.get(graphId) : currentLibrary.get(currentId)))?.name ?? ''
     patchName.textContent = name
-    patchName.title = machine ? `${name}, for ${instance} in ${graphs.get(graphId)?.name}` : name
+    const isStandard = !isGraph && currentLibrary.isStandard(currentId)
+    patchName.title = `${machine ? `${name}, for ${instance} in ${graphs.get(graphId)?.name}` : name}${isStandard ? '' : '\nDouble-click to rename'}`
     // A patch can have the same name as a machine or a lib.
     patchName.classList.toggle('machine', machine !== undefined || (!isGraph && currentLibrary === machines))
     patchName.classList.toggle('lib', !isGraph && currentLibrary === libs)
-    patchName.classList.toggle('read-only', !isGraph && currentLibrary.isStandard(currentId))
+    patchName.classList.toggle('read-only', isStandard)
     // Otherwise the patch that plays is not in sight.
     if (instance !== null) paramsOwner.textContent = `of ${instance}`
     else paramsOwner.textContent = currentLibrary === libs && player.name !== undefined ? `of ${player.name}` : ''
@@ -591,9 +590,8 @@ async function main(): Promise<void> {
   function followStorage(key: string | null): void {
     const before = currentLibrary.get(currentId)!
     const graphBefore = graphs.get(graphId)
-    graphs.refresh(key)
-    patches.refresh(key)
-    const haveSourcesChanged = [machines, libs].map((library) => library.refresh(key)).includes(true)
+    const { haveSourcesChanged, newNames } = refreshLibraries(key, allLibraries)
+    followRenames(newNames)
     if (graphBefore) {
       if (haveSourcesChanged) followSources()
       const neighbor = graphs.get(graphId) ? undefined : graphs.findNeighbor(graphBefore)
@@ -614,6 +612,50 @@ async function main(): Promise<void> {
     const neighbor = currentLibrary.findNeighbor(before)
     if (neighbor) open(currentLibrary, neighbor.id)
     else openLastPlayed()
+  }
+
+  /** Something in a library was changed, but not in the editor. */
+  function followLibrary(library: PatchLibrary | GraphLibrary): void {
+    keepStorage()
+    if (library === machines || library === libs) followSources()
+    if (library === patches || library === machines) followPatch()
+    showPatches()
+  }
+
+  /** Gives something another name, also in all that uses it. Returns what is wrong with the name, or null. `followLibrary` shows and plays the result. */
+  function rename(library: PatchLibrary | GraphLibrary, id: string, name: string): string | null {
+    const { problem, newNames } = renameSaved(library, id, name, allLibraries)
+    followRenames(newNames)
+    return problem
+  }
+
+  /** Machines or libs have other names now, also in all that is saved. What is open or plays follows at once, so that it never saves the old ones again. */
+  function followRenames(newNames: NewNames): void {
+    if (!hasNames(newNames)) return
+    graphPlayer.renameMachines(newNames.machines)
+    machineEditing.followRenames(newNames)
+    followGraph()
+    const code = (machineEditing.machine ?? currentLibrary.get(currentId))?.code
+    if (code !== undefined && code !== editor.code && (graphId === null || machineEditing.isOpen)) editor.follow(code)
+    followPatch()
+  }
+
+  /** Lets the user change the name of what is open. */
+  function startRenaming(): void {
+    const { machine } = machineEditing
+    const library = machine ? machines : graphId !== null ? graphs : currentLibrary
+    const id = machine?.id ?? graphId ?? currentId
+    if (library.isStandard(id) || !library.get(id)) return
+    openNameField(patchName, {
+      findProblem: (name) => library.findNameProblem(id, name),
+      rename(name) {
+        rename(library, id, name)
+        if (!patchModule.querySelector('#patches:active')) return followLibrary(library)
+        // What is being clicked in the list must still be there for the click.
+        window.addEventListener('pointerup', () => setTimeout(() => followLibrary(library)), { once: true })
+      },
+      returnFocus: () => (patcherContainer.hidden ? editor.focus() : patcherContainer.querySelector<HTMLElement>('.rack')?.focus({ preventScroll: true })),
+    })
   }
 
   /** Something is in this library now, under the same id as before. If it plays, it goes on. */
@@ -1030,6 +1072,7 @@ async function main(): Promise<void> {
   })
   patcherViewButton.addEventListener('click', () => openPatcher().catch(showError))
   graphCodeButton.addEventListener('click', () => (machineEditing.isOpen ? leaveMachine() : showGraphCode(!isGraphCodeShown)))
+  patchName.addEventListener('dblclick', startRenaming)
   useCopyButton.addEventListener('click', () => {
     machineEditing.useCopy()
     showMachine()

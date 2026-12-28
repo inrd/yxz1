@@ -234,6 +234,7 @@ The browser keeps every patch under a name, with its code and the values of its 
 - Click a patch to open it. It is compiled at once, even if "Compile while typing" is off, and its params take the values that were saved with it, or else their defaults.
 - New adds a patch that plays its input as it is, and opens it. To start from a patch that is there, choose Duplicate in its menu instead.
 - "Open as new patch" above the code of a [recipe](recipes.md) adds that recipe under its title, and opens it. The patch that was open before is still in the list.
+- Double-click the name above the code to change it. This works for whatever is open: a patch, a [machine](#machines), a [lib](#libs) or a [graph](#patcher), but not for what comes with the app.
 - The menu next to each name renames, duplicates, [exports](#files) or deletes the patch, copies a [link](#links) to it, or moves it to the [machines](#machines). After deleting one, Undo brings it back as long as the button is shown.
 - No two patches can have the same name, even if upper and lower case differ. What gets a taken name, such as a copy, gets a number after it.
 
@@ -257,7 +258,7 @@ While a machine is open, its name has "Machine" in front of it, and it plays by 
 
 - The name of a machine cannot contain quotes or backslashes, because it stands in quotes in `useMachine`. "Move to machines" leaves them out. A patch, a machine and a lib can have the same name.
 - All patches use the current version of a machine. To keep a version for some patches, duplicate the machine and let them use the copy.
-- Patches and other machines find a machine by its name. After it is renamed, deleted or moved to the patches, `useMachine` with the old name is an error.
+- Patches, other machines and [graphs](#patcher) find a machine by its name. If you rename it, they all follow: the graphs use the new name, and so does each `useMachine` in your code, where only the text in the quotes changes. What plays goes on without a break. To take that back, rename the machine again. After it is deleted or moved to the patches, `useMachine` with its name is an error.
 - In a patch, a machine starts with the values that are saved with it here, and the patch then [keeps its own](#params-of-machines).
 
 The list has a group for each purpose, with your own machines in another color among the standard ones. A click on the title of a group folds it. To put a machine of yours into one, name the group in a comment at the top of its code, and add other words by which you want to find it:
@@ -960,7 +961,7 @@ Below your own libs stand the [standard ones](libs.md). They can be opened like 
 - What decides that something is a lib is the tab in which it was created. A patch and a lib can have the same name.
 - The name of a lib cannot contain quotes or backslashes, because it stands in quotes in [`useLib`](reference.md#uselib). It cannot be that of a standard lib either. If you had one with exactly this name before, your patches still use yours.
 - All patches use the current version of a lib, and the one that plays follows its changes, also those made in another tab of the browser. With "Compile while typing" off, it does so when it is compiled the next time. To keep a version for some patches, duplicate the lib and let them use the copy. The copy still uses the current version of the libs that it gets functions from.
-- Patches and other libs find a lib by its name. After the lib is renamed or deleted, `useLib` with the old name is an error.
+- Patches, machines and other libs find a lib by its name. If you rename it, each `useLib` in your code follows, as with [machines](#machines). After the lib is deleted, `useLib` with its name is an error.
 
 ### Files
 
@@ -1042,7 +1043,7 @@ If a machine is missing, or has errors, its module says so. The module and its c
 
 "Show code" shows the patch that the graph stands for, which cannot be changed there, and "Show canvas" leads back. "Copy as patch" makes a [patch](#saved-patches) of it with the values of all knobs, to go on with in the editor. From then on, the two have nothing to do with each other. Code never turns back into a graph.
 
-Graphs are saved like patches, in the fourth tab of the list, with their names, the places of the modules and the values of the knobs. They are renamed, duplicated and deleted there, and [Export all](#files) includes them. A graph uses the current version of a machine, like a patch, and finds it by its name.
+Graphs are saved like patches, in the fourth tab of the list, with their names, the places of the modules and the values of the knobs. They are renamed, duplicated and deleted there, and [Export all](#files) includes them. A graph uses the current version of a machine, like a patch, and finds it by its name. If you [rename the machine](#machines), all graphs follow. That is no step for the undo on the canvas: the earlier steps get the new name too.
 
 ### Edit the machine of a module
 
@@ -1054,6 +1055,7 @@ Graphs are saved like patches, in the fourth tab of the list, with their names, 
 - One of your own machines opens itself, so a change goes to all modules, graphs and patches that use it. To change only this module, press "Use a copy" above the code.
 - The knobs of the module are under Params meanwhile. Reset sets only those of this module.
 - While the code has [errors](#errors-and-warnings), the graph goes on with the last version that worked. If you go back with errors in it, the module is left out until they are repaired.
+- To give the machine a proper name, double-click the one above the code. The module goes on with it, as does all else that uses the machine.
 - With each change that makes a difference, this machine [starts over](#memory-after-a-change), such as an echo or a sequence in it. All others play on.
 - If you remove or rename an input, an output or a param, the cables there do not fit any more, and the reasons are listed below the code.
 

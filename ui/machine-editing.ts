@@ -1,8 +1,10 @@
 import { replaceMachine } from '../graph/graph'
 import { compileCode, type CodeSources } from './code-sources'
 import type { GraphPlayer } from './graph-player'
+import { renameLibUses, renameMachineUses } from './lib-uses'
 import type { CheckedCode } from './messages'
 import { parseParamValues, type PatchLibrary, type SavedPatch } from './patch-library'
+import type { NewNames } from './renaming'
 
 export interface MachineEditingOptions {
   machines: PatchLibrary
@@ -39,7 +41,7 @@ export class MachineEditing {
     return this.options.machines.get(this.current?.id ?? null)
   }
 
-  /** Whether the module is gone, or has another machine now, as after a change in another tab or a new name for the machine. */
+  /** Whether the module is gone, or has another machine now, as after a change in another tab. */
   get isStale(): boolean {
     if (!this.current) return false
     const { machine } = this
@@ -89,6 +91,11 @@ export class MachineEditing {
     const { machine, workingCode } = this
     if (!machine || workingCode === null) return sources
     return { ...sources, machines: new Map([...sources.machines, [machine.name, workingCode]]) }
+  }
+
+  /** What the machine uses has other names now, also in what is saved. */
+  followRenames({ machines, libs }: NewNames): void {
+    if (this.workingCode !== null) this.workingCode = renameMachineUses(renameLibUses(this.workingCode, libs), machines)
   }
 
   private start(instance: string, { id }: SavedPatch): void {

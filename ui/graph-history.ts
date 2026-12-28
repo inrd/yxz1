@@ -26,6 +26,12 @@ export class GraphHistory {
     return this.move(this.undone, this.done, current)
   }
 
+  /** Changes every step in the same way. */
+  map(change: (graph: Graph) => Graph): void {
+    this.undone = this.undone.map(change)
+    this.done = this.done.map(change)
+  }
+
   clear(): void {
     this.undone = []
     this.done = []

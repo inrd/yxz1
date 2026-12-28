@@ -5,6 +5,7 @@ import type { ParamInfo, RangeParam } from '../runtime/abi'
 import type { Display } from './display'
 import { createModuleKnob } from './module-knob'
 import { breakName, moduleWidth, type LayoutControl, type LayoutPort, type ModuleLayout } from './module-layout'
+import { openNameField, type NameFieldOptions } from './name-field'
 import { showParamControls } from './param-controls'
 import { getShortName } from './param-groups'
 import { isScopeValue, type ParamValue, type ParamValuesByName } from './param-values'
@@ -44,7 +45,7 @@ export interface ModuleView {
   /** Shows the ports and the amounts of the params that have a cable, and only those. */
   showCables(cables: readonly ParamCable[]): void
   /** Puts a field in the place of the name. */
-  startRenaming(options: RenamingOptions): void
+  startRenaming(options: Omit<NameFieldOptions, 'returnFocus'>): void
   /** What a cable can be dropped on, to light it up. */
   findElement(port: string, isOutput: boolean): HTMLElement | undefined
 }
@@ -92,7 +93,7 @@ export function createModule(options: ModuleOptions): ModuleView {
     showCables(cables) {
       for (const [param, cell] of cells) cell.showCable(cables.find((cable) => cable.param === param) ?? null)
     },
-    startRenaming: (options) => openNameField(label, options),
+    startRenaming: (options) => openNameField(label, { ...options, returnFocus: () => element.closest<HTMLElement>('.rack')?.focus({ preventScroll: true }) }),
     findElement: (port, isOutput) => (isOutput ? outputs.get(port) : (inputs.get(port) ?? cells.get(port)?.element)),
   }
 }
@@ -106,62 +107,6 @@ function createTitleButton(text: string, title: string, label: string, onClick: 
   button.ariaLabel = label
   button.addEventListener('click', onClick)
   return button
-}
-
-interface RenamingOptions {
-  /** Tells what is wrong with a name, or gives null. */
-  findProblem: (name: string) => string | null
-  rename: (name: string) => void
-}
-
-/** Enter and leaving the field apply the name, unless something is wrong with it, and Escape does not. */
-function openNameField(label: HTMLElement, { findProblem, rename }: RenamingOptions): void {
-  const field = document.createElement('input')
-  field.type = 'text'
-  field.className = 'name-field'
-  field.value = label.textContent!
-  field.ariaLabel = `New name of ${label.textContent}`
-  field.autocomplete = 'off'
-  field.spellcheck = false
-  let isClosed = false
-  function close(): void {
-    // Removing it takes the focus away, which closes it again.
-    if (isClosed) return
-    isClosed = true
-    const rack = field.closest<HTMLElement>('.rack')
-    const hadFocus = document.activeElement === field
-    field.replaceWith(label)
-    if (hadFocus) rack?.focus({ preventScroll: true })
-  }
-  /** Closes the field first, because another name can replace the whole module. */
-  function apply(name: string): void {
-    close()
-    if (name !== label.textContent) rename(name)
-  }
-  field.addEventListener('keydown', (event) => {
-    event.stopPropagation()
-    // Enter can also end the input of a character that takes several keys.
-    if (event.isComposing) return
-    if (event.key === 'Escape') return close()
-    if (event.key !== 'Enter') return
-    const { value } = field
-    const problem = value === label.textContent ? null : findProblem(value)
-    if (problem === null) return apply(value)
-    field.setCustomValidity(problem)
-    field.reportValidity()
-  })
-  field.addEventListener('input', () => field.setCustomValidity(''))
-  field.addEventListener('blur', () => {
-    // Also when the whole window loses the focus. Then the field keeps it.
-    if (isClosed || document.activeElement === field) return
-    const { value } = field
-    if (value === label.textContent || findProblem(value) === null) apply(value)
-    else close()
-  })
-  for (const type of ['pointerdown', 'dblclick'] as const) field.addEventListener(type, (event) => event.stopPropagation())
-  label.replaceWith(field)
-  field.focus()
-  field.select()
 }
 
 function createPort({ name, kind, x, y }: LayoutPort, isOutput: boolean): HTMLElement {
