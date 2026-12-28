@@ -1,7 +1,7 @@
 import type { OutputStatus } from './guard'
 import type { LoopTiming } from './file-loop'
-import { hostChannels, processorName, type HostMessage, type HostOptions, type HostReport } from './messages'
-import type { ParamValues, PatchModule } from './patch'
+import { blockSize, hostChannels, processorName, type HostMessage, type HostOptions, type HostReport } from './messages'
+import { warmUp, type ParamValues, type PatchModule } from './patch'
 import { rampSeconds, rampTo } from './ramp'
 import { createScopeBuffer, ScopeReader } from './scope-buffer'
 import { createSignalBuffer, SignalReader } from './signal-ring'
@@ -95,6 +95,7 @@ export class Engine {
    * machines that are the same in both go on from what they keep.
    */
   swap(patch: PatchModule, params: ParamValues, otherwise: 'previous' | 'silence', keepsMemory: boolean): void {
+    warmUp(patch, this.context.sampleRate, blockSize, params)
     const count = patch.channels.scopes ?? 0
     const scopes = count > 0 ? createScopeBuffer(count) : null
     this.scopeReader = scopes && new ScopeReader(scopes)
@@ -146,6 +147,7 @@ export class Engine {
 
   /** Changes what the source "machine" plays, with a crossfade. Without a patch, it takes no time. */
   setMachine(patch: PatchModule | null, params: ParamValues = []): void {
+    if (patch) warmUp(patch, this.context.sampleRate, blockSize, params)
     this.testSource.setMachine(patch, params)
   }
 

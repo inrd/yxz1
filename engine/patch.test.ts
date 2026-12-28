@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, test } from 'bun:test'
+import { compile } from '../compiler/compile'
 import type { PatchExports } from '../runtime/abi'
-import { WasmPatch, type PatchModule } from './patch'
+import { warmUp, WasmPatch, type PatchModule } from './patch'
 import { compilePatch, createCopyPatch, render } from './test-utils'
 
 const sampleRate = 48000
@@ -194,4 +195,22 @@ test('rejects a module without the patch interface', () => {
   const empty = new WebAssembly.Module(new Uint8Array([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0]))
   const patch = { module: empty, channels: { inputs: 0, outputs: 0 } }
   expect(() => new WasmPatch(patch, sampleRate, blockSize)).toThrow('does not export')
+})
+
+describe('a warm-up', () => {
+  test('changes nothing in what the patch plays', async () => {
+    const patch = await compilePatch('sine')
+    const play = () => render(new WasmPatch(patch, sampleRate, blockSize, [[0, 441]]), 4, blockSize)
+    const cold = play()
+    warmUp(patch, sampleRate, blockSize, [[0, 300]])
+    expect(play()).toEqual(cold)
+  })
+
+  test('leaves the error of a patch that cannot start to whoever plays it', () => {
+    const { patch } = compile('const d = createDelay(20 * samplerate); d.write(in[0]); out[0] = d.read(1);')
+    const module = { ...patch!, module: new WebAssembly.Module(patch!.bytes) }
+    const tooFast = 1_000_000
+    expect(() => warmUp(module, tooFast, blockSize, [])).not.toThrow()
+    expect(() => new WasmPatch(module, tooFast, blockSize)).toThrow('delay "d"')
+  })
 })

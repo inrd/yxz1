@@ -149,3 +149,16 @@ export class WasmPatch implements Patch {
     this.exports.reset()
   }
 }
+
+/**
+ * Runs a patch for a block on an instance of its own, which is then dropped. Browsers compile a function when it is first called, and share
+ * the result between all instances of the module, so that the audio thread need not wait for it. Nearly all of a patch is
+ * a single function, so this includes the branches that did not run.
+ */
+export function warmUp(patch: PatchModule, sampleRate: number, blockSize: number, params: ParamValues): void {
+  try {
+    new WasmPatch(patch, sampleRate, blockSize, params).process([])
+  } catch {
+    // Whoever plays it gets the same error, and reports it.
+  }
+}
