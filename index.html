@@ -3,12 +3,21 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width" />
-    <meta name="color-scheme" content="dark" />
+    <meta name="color-scheme" content="dark light" />
     <title>yxz1</title>
     <link rel="icon" type="image/svg+xml" href="/ui/favicon.svg" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="stylesheet" href="/ui/themes.css" />
     <link rel="stylesheet" href="/ui/style.css" />
+    <script>
+      // Here, so that the page never shows in the colors of another theme first.
+      try {
+        document.documentElement.dataset.theme = localStorage.getItem('yxz1.theme') ?? ''
+      } catch {
+        // Without storage, it is the default.
+      }
+    </script>
   </head>
   <body>
     <header>
@@ -62,7 +71,7 @@
             <span><span class="compile-word">Compile</span> while typing</span>
           </label>
           <button id="compile" disabled>Compile <kbd>Ctrl/Cmd+Enter</kbd></button>
-          <button id="editor-settings-toggle" popovertarget="editor-settings" title="Editor settings" aria-label="Editor settings">
+          <button id="settings-toggle" popovertarget="settings" title="Settings" aria-label="Settings">
             <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
               <path d="M1 4.5h7M12 4.5h3M1 11.5h3M8 11.5h7" />
               <circle cx="10" cy="4.5" r="2" />
@@ -194,7 +203,9 @@
         <div id="standard-menu" class="patch-menu" role="menu" aria-label="Actions" popover>
           <button role="menuitem" data-action="duplicate" autofocus>Duplicate</button>
         </div>
-        <div id="editor-settings" role="group" aria-label="Editor settings" popover>
+        <div id="settings" role="group" aria-label="Settings" popover>
+          <label for="theme">Theme</label>
+          <select id="theme" autocomplete="off"></select>
           <label for="wrap-lines">Text wrap</label>
           <input id="wrap-lines" type="checkbox" autocomplete="off" />
           <label for="close-brackets">Close brackets</label>

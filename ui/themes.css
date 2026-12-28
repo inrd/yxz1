@@ -1,0 +1,182 @@
+/*
+ * The themes: each sets all colors of the page, and nothing else has any. The first one is the default. A new one needs
+ * a block here and its name in `themes.ts`. The tests check that nothing is missing and that the text can be read.
+ * The signals must not look like `error`, which shows in the plots what is too loud.
+ */
+
+/* Near black, so that only the signals, the cables and the code have colors. */
+:root {
+  color-scheme: dark;
+  --logo-invert: 1;
+
+  --chassis: #0c0d0e;
+  --chassis-light: #17191b;
+  --chassis-dark: #141617;
+  --strip: #23262a;
+  /* Of modules, by what they give first. */
+  --strip-sound: #23262a;
+  --strip-control: #23262a;
+  --strip-gate: #23262a;
+  --plate: #1b1e21;
+  --screen: #0a0b0c;
+  --edge: #2f3438;
+  --text: #e4e7ea;
+  --text-dim: #8d969e;
+  --text-on-plate: #d9dde1;
+  --text-dim-on-plate: #949da5;
+  --error-on-plate: #ff7d7d;
+  --accent: #e8ebee;
+  --on-accent: #111315;
+  --ok: #7bd88f;
+  --error: #ff7d7d;
+  --selection: #3b4650;
+  --hover: #ffffff12;
+  --shadow: #000a;
+  --button: #2b2f34;
+  --button-hover: #3a4047;
+  --button-pressed: #101214;
+  --focus-on-plate: #e8ebee;
+  /* What controls are filled with, up to the value. */
+  --ring: #c3c9cf;
+  --ring-current: #ffffff;
+  --knob: #3d434a;
+  --knob-dot: #ffffff;
+  /* What sliders, toggles and curves stand on. Dark in every theme. */
+  --well: #0a0b0c;
+  --well-lit: #2b2f34;
+  --well-line: #e8ebee;
+  --well-line-dim: #5b636b;
+  --scrollbar: #4a5159;
+  --signal-left: #5fe0c5;
+  --signal-right: #c58bff;
+  --graticule: #23272b;
+  /* Of the cables, and of the ports that they come from. */
+  --cable-sound: #ff6b5e;
+  --cable-control: #5aa9ff;
+  --cable-gate: #ffd24a;
+  --cable-outline: #0009;
+  /* In code. */
+  --keyword: #c58bff;
+  --name: #6cb8ff;
+  --number: #ffab70;
+  --string: #8fdc9c;
+  --comment: #78828b;
+}
+
+/* Cool and light, with titles of modules in the colors of what they give. */
+:root[data-theme='porcelain'] {
+  color-scheme: light;
+  --logo-invert: 0;
+
+  --chassis: #c9ced3;
+  --chassis-light: #dde1e4;
+  --chassis-dark: #eceff1;
+  --strip: #bac2c9;
+  /* Of modules, by what they give first. */
+  --strip-sound: #dabbb5;
+  --strip-control: #b5c6dc;
+  --strip-gate: #d2c8a0;
+  --plate: #e9ecee;
+  --screen: #f7f9fa;
+  --edge: #8a949d;
+  --text: #1f272e;
+  --text-dim: #3f4a53;
+  --text-on-plate: #1f272e;
+  --text-dim-on-plate: #55616b;
+  --error-on-plate: #a82c25;
+  --accent: #1f6f8b;
+  --on-accent: #ffffff;
+  --ok: #1a5a34;
+  --error: #b8322a;
+  --selection: #b5d3de;
+  --hover: #0000000f;
+  --shadow: #0003;
+  --button: #f1f3f5;
+  --button-hover: #ffffff;
+  --button-pressed: #c3ccd3;
+  --focus-on-plate: #1f6f8b;
+  /* What controls are filled with, up to the value. */
+  --ring: #2a86a6;
+  --ring-current: #5cbbdb;
+  --knob: #ffffff;
+  --knob-dot: #1f272e;
+  /* What sliders, toggles and curves stand on. Dark in every theme. */
+  --well: #2f3a43;
+  --well-lit: #43505a;
+  --well-line: #ffffff;
+  --well-line-dim: #909ca6;
+  --scrollbar: #9aa5ae;
+  --signal-left: #1f6f8b;
+  --signal-right: #8457b5;
+  --graticule: #d9dfe3;
+  /* Of the cables, and of the ports that they come from. */
+  --cable-sound: #c4452f;
+  --cable-control: #2f66b5;
+  --cable-gate: #a87b00;
+  --cable-outline: #0002;
+  /* In code. */
+  --keyword: #1f6f8b;
+  --name: #1c66a8;
+  --number: #a84d25;
+  --string: #35702f;
+  --comment: #66727c;
+}
+
+/* Dark lines on warm paper, with a single accent. */
+:root[data-theme='ink'] {
+  color-scheme: light;
+  --logo-invert: 0;
+
+  --chassis: #efe9dc;
+  --chassis-light: #f7f3ea;
+  --chassis-dark: #f7f3ea;
+  --strip: #f7f3ea;
+  /* Of modules, by what they give first. */
+  --strip-sound: #f7f3ea;
+  --strip-control: #f7f3ea;
+  --strip-gate: #f7f3ea;
+  --plate: #fbf8f1;
+  --screen: #fffdf8;
+  --edge: #1d2433;
+  --text: #1d2433;
+  --text-dim: #5c6272;
+  --text-on-plate: #1d2433;
+  --text-dim-on-plate: #5a6070;
+  --error-on-plate: #b3261e;
+  --accent: #cc3a22;
+  --on-accent: #ffffff;
+  --ok: #22683f;
+  --error: #b3261e;
+  --selection: #f6cfc4;
+  --hover: #1d24330f;
+  --shadow: #1d243333;
+  --button: #fffdf8;
+  --button-hover: #f3dcd4;
+  --button-pressed: #dcd4c3;
+  --focus-on-plate: #1f4fa3;
+  /* What controls are filled with, up to the value. */
+  --ring: #d8432b;
+  --ring-current: #ff7a5f;
+  --knob: #fffdf8;
+  --knob-dot: #1d2433;
+  /* What sliders, toggles and curves stand on. Dark in every theme. */
+  --well: #1d2433;
+  --well-lit: #3c4559;
+  --well-line: #fffdf8;
+  --well-line-dim: #7e8699;
+  --scrollbar: #b5ad9c;
+  --signal-left: #1d2433;
+  --signal-right: #4a7fd1;
+  --graticule: #e4decf;
+  /* Of the cables, and of the ports that they come from. */
+  --cable-sound: #1d2433;
+  --cable-control: #1f4fa3;
+  --cable-gate: #b07a00;
+  --cable-outline: #fffdf8;
+  /* In code. */
+  --keyword: #c4361f;
+  --name: #1f4fa3;
+  --number: #805300;
+  --string: #266d43;
+  --comment: #696e7a;
+}

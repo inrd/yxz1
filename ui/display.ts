@@ -1,3 +1,5 @@
+import { themeChange } from './themes'
+
 /** What was played, as every display shows it. */
 export interface Frame {
   /** The latest samples of each channel. The same arrays for every frame. */
@@ -44,6 +46,13 @@ export function createDisplay(
     draw(surface, lastFrame)
   }
 
+  /** Draws the same again, although no time has passed. */
+  function repeat(): void {
+    if (lastFrame) lastFrame = { ...lastFrame, newSamples: 0, seconds: 0 }
+    redraw()
+  }
+
+  canvas.addEventListener(themeChange, repeat)
   new ResizeObserver(() => {
     const ratio = devicePixelRatio
     surface.width = canvas.clientWidth
@@ -51,9 +60,8 @@ export function createDisplay(
     canvas.width = Math.round(surface.width * ratio)
     canvas.height = Math.round(surface.height * ratio)
     context.scale(ratio, ratio)
-    // The new size cleared the canvas. No time has passed for what is drawn again.
-    if (lastFrame) lastFrame = { ...lastFrame, newSamples: 0, seconds: 0 }
-    redraw()
+    // The new size cleared the canvas.
+    repeat()
   }).observe(canvas, { box: observedBox })
   new IntersectionObserver((entries) => {
     isVisible = entries.at(-1)!.isIntersecting

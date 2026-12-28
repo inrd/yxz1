@@ -107,11 +107,10 @@ function isInStatement({ previous, isAfterHeader }: State): boolean {
   return !'([{},;'.includes(previous) && !isAfterHeader
 }
 
-/** For a dark background. */
 export const highlightStyle = HighlightStyle.define([
-  { tag: tags.keyword, color: '#f4b63a' },
-  { tag: tags.standard(tags.variableName), color: '#8cc4f0' },
-  { tag: tags.number, color: '#f09a78' },
-  { tag: tags.string, color: '#a5d186' },
-  { tag: tags.lineComment, color: '#929aa6' },
+  { tag: tags.keyword, color: 'var(--keyword)' },
+  { tag: tags.standard(tags.variableName), color: 'var(--name)' },
+  { tag: tags.number, color: 'var(--number)' },
+  { tag: tags.string, color: 'var(--string)' },
+  { tag: tags.lineComment, color: 'var(--comment)' },
 ])

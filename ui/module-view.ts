@@ -53,6 +53,7 @@ export function createModule(options: ModuleOptions): ModuleView {
   const { name, machine, layout, problem, onDelete } = options
   const element = document.createElement('section')
   element.className = 'patcher-module'
+  if (layout.outputs[0]) element.classList.add(`gives-${layout.outputs[0].kind}`)
   element.ariaLabel = name
   element.style.width = `${moduleWidth}px`
   element.style.height = `${layout.height}px`

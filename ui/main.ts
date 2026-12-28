@@ -52,6 +52,7 @@ import { createSpectrum } from './spectrum'
 import { listStandardLibs, listStandardMachines } from './standard-patches'
 import { getStorage, getTabStorage, keepStorage, load, loadForTab, save, saveForTab } from './storage'
 import { setUpTabs, type Page } from './tabs'
+import { setUpThemes } from './themes'
 import { describeVersion, version } from './version'
 import { createVisualizer } from './visualizer'
 
@@ -119,7 +120,7 @@ const compileButton = document.querySelector<HTMLButtonElement>('#compile')!
 const compileWhileTypingBox = document.querySelector<HTMLInputElement>('#compile-while-typing')!
 const toolsToggle = document.querySelector<HTMLButtonElement>('#tools-toggle')!
 const tools = document.querySelector<HTMLElement>('#tools')!
-const editorSettings = document.querySelector<HTMLElement>('#editor-settings')!
+const settings = document.querySelector<HTMLElement>('#settings')!
 const outputSection = document.querySelector<HTMLElement>('#output')!
 const outputTabs = document.querySelector<HTMLElement>('#output-tabs')!
 const spectrumTab = document.querySelector<HTMLElement>('#spectrum-tab')!
@@ -187,6 +188,7 @@ async function findSampleRate(): Promise<number> {
 }
 
 async function main(): Promise<void> {
+  setUpThemes(settings.querySelector<HTMLSelectElement>('#theme')!)
   const openTools = setUpSidePane(toolsToggle, tools)
   function openRecipe(name: string, code: string): void {
     patchPanel.openNew(name, code)
@@ -271,7 +273,7 @@ async function main(): Promise<void> {
     onCompile: () => compileCode().catch(showError),
     onOpenDocs: docs.open,
   })
-  setUpEditorSettings(editorSettings, editor.applySettings)
+  setUpEditorSettings(settings, editor.applySettings)
   /** Those of the scopes of the patch. */
   let scopeDisplays: readonly Display[] = []
   const visualizer = createVisualizer([

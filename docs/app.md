@@ -1030,7 +1030,7 @@ The last button above the code hides the docs, the output and the params next to
 
 While you type a name, a list below it suggests those that start the same and can stand there: names of the language, what the patch declares above, and what a [lib](language.md#libs) exports. It opens from the second letter on, and right after the dot of a lib, a [zbuf](language.md#zbufs), a [delay](language.md#delays), a [timer](language.md#timers), a [table](language.md#tables), a [matrix](language.md#matrices), a [curve](language.md#drawn-curves), an [object](language.md#objects), a bin of [`spectral`](reference.md#spectral), an item of a [list of zbufs or delays](language.md#lists-of-zbufs-and-delays) or of [tables](language.md#lists-of-tables), or an argument that can be [one of these](language.md#memory-as-an-argument). It also opens right away in the quotes of [`useLib`](reference.md#uselib) and [`useMachine`](reference.md#usemachine), with the names of the libs or machines. Ctrl+Space opens it anywhere.
 
-- Tab takes the first name. While there is no list, it moves on to the next control as usual, or [indents the line](#editor-settings).
+- Tab takes the first name. While there is no list, it moves on to the next control as usual, or [indents the line](#settings).
 - The up and down arrow keys select a name, which also shows how it is written, and then Enter takes it. Without a selection, Enter starts a new line.
 - A click or a tap takes a name too, and Escape closes the list.
 
@@ -1051,18 +1051,19 @@ Ctrl+F (Cmd+F on a Mac) in the editor opens a bar above the code, which marks ev
 
 Each patch, machine and lib has a search of its own. A [standard machine](#machines) or [lib](libs.md) is read-only, so there is nothing to replace with.
 
-## Editor settings
+## Settings
 
-<!-- search: Tab, indentation, auto close, brackets, quotes, line wrapping, word wrap, long lines, font size, text size, zoom, preferences, options -->
+<!-- search: theme, themes, colors, dark, light, Carbon, Porcelain, Ink, editor settings, Tab, indentation, auto close, brackets, quotes, line wrapping, word wrap, long lines, font size, text size, zoom, preferences, options -->
 
-The button at the right end of the bar above the code opens the settings of the editor:
+The button with the two sliders, in the bar above the code or the canvas, opens the settings:
 
-- "Text wrap" continues a line that is too long in the next row. Otherwise, the code scrolls sideways.
+- "Theme" sets the colors of the whole page. "Carbon" is nearly black, "Porcelain" a cool light grey, and "Ink" has dark lines on warm paper.
+- "Text wrap" is for the editor, like those below. It continues a line that is too long in the next row. Otherwise, the code scrolls sideways.
 - "Close brackets" adds the closing bracket or quote when you type an opening one. Typing the closing one yourself moves past it, and Backspace between the two deletes both.
 - "Indent with Tab" lets Tab indent the line, or all selected ones, and Shift+Tab does the opposite. While there is a list of [suggestions](#suggestions), Tab still takes a name. To leave the editor with the keyboard, press Escape and then Tab. Without this setting, Tab moves on to the next control.
 - "Text size" is that of the code. To make everything on the page larger or smaller, use the zoom of the browser.
 
-They count for all patches, machines and libs, and the browser remembers them when you close or reload the page.
+They count for everything that you open, and the browser remembers them when you close or reload the page.
 
 ## Looking up a name
 

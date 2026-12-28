@@ -35,7 +35,7 @@ const theme = EditorView.theme(
       color: 'var(--text)',
       border: '1px solid var(--edge)',
       borderRadius: '3px',
-      boxShadow: '0 4px 12px #000a',
+      boxShadow: '0 4px 12px var(--shadow)',
     },
     '.cm-tooltip.cm-tooltip-autocomplete > ul': {
       minWidth: '0',
@@ -44,7 +44,7 @@ const theme = EditorView.theme(
       fontFamily: 'var(--code-font)',
       fontSize: '12px',
       '& > li': { display: 'flex', alignItems: 'baseline', gap: '12px', padding: '0 8px', lineHeight: '20px' },
-      '& > li[aria-selected]': { backgroundColor: '#50648f', color: '#fff' },
+      '& > li[aria-selected]': { backgroundColor: 'var(--selection)', color: 'var(--text)' },
     },
     // As wide as the longest name of the language.
     '.cm-completionLabel': { flex: 'none', minWidth: '12ch' },
@@ -60,15 +60,16 @@ const theme = EditorView.theme(
       textOverflow: 'ellipsis',
     },
     '[aria-selected] > .cm-completionDetail': { color: 'inherit' },
-    '.keyword > .cm-completionLabel': { color: 'var(--accent)' },
-    '.language > .cm-completionLabel': { color: '#8cc4f0' },
+    '.keyword > .cm-completionLabel': { color: 'var(--keyword)' },
+    '.language > .cm-completionLabel': { color: 'var(--name)' },
     '.cm-tooltip.cm-completionInfo': { padding: '0' },
     '.cm-tooltip-hover': { maxWidth: 'min(480px, 100vw - 18px)' },
     '.cm-tooltip-section:not(:first-child)': { borderTop: '1px solid var(--edge)' },
+    '.cm-lintRange-active': { backgroundColor: 'var(--hover)' },
     '.cm-diagnostic': { fontFamily: 'var(--ui-font)', fontSize: '12px', lineHeight: '16px' },
     '.cm-lineNumbers .cm-gutterElement': { minWidth: '36px', padding: '0 8px' },
   },
-  // Selects the dark variants of the editor's own colors.
+  // Selects the dark variants of the editor's own colors. None of them shows, because all that is used here has a color of the theme.
   { dark: true },
 )
 

@@ -21,7 +21,7 @@ for (const { file, size, scale, isFull } of icons) {
     canvas.width = canvas.height = ${size}
     const context = canvas.getContext('2d')
     if (${isFull}) {
-      context.fillStyle = '#24211f'
+      context.fillStyle = '#17191b'
       context.fillRect(0, 0, ${size}, ${size})
     }
     const drawn = ${size * scale}

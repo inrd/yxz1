@@ -34,15 +34,15 @@ const theme = EditorView.theme({
   },
   '.cm-search .cm-button': {
     padding: '0 8px',
-    backgroundImage: 'linear-gradient(#77716a, #524d48)',
+    background: 'var(--button)',
     border: '1px solid var(--edge)',
     borderRadius: '3px',
-    color: '#fff',
+    color: 'var(--text)',
     fontSize: 'inherit',
-    '&:hover': { backgroundImage: 'linear-gradient(#878079, #5f5953)' },
-    '&:active': { backgroundImage: 'none', backgroundColor: '#35312d' },
+    '&:hover': { background: 'var(--button-hover)' },
+    '&:active': { background: 'var(--button-pressed)' },
   },
-  '.cm-searchMatch': { backgroundColor: '#50648f80' },
+  '.cm-searchMatch': { backgroundColor: 'color-mix(in srgb, var(--selection) 60%, transparent)' },
   // It is also selected, which has a color of its own.
   '.cm-searchMatch-selected': { outline: '1px solid var(--accent)' },
 })
