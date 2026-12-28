@@ -774,19 +774,13 @@ interface CableLine {
   remove(): void
 }
 
-/** `problem` tells why it is not in the code. A mark in the middle of it shows that, if there is a parent for one. */
+/** `problem` tells why it is not in the code. A mark in the middle of it shows that while it is pointed at or the cable is selected, if there is a parent for one. */
 function createCableLine(parent: SVGElement, kind: SignalKind, problem: string | null, markParent: HTMLElement | null = null): CableLine {
   const group = createSvg('g')
   group.classList.add('cable', `carries-${kind}`)
   group.classList.toggle('broken', problem !== null)
-  const mark = problem !== null && markParent ? document.createElement('span') : null
-  if (mark) {
-    mark.className = 'cable-problem'
-    mark.textContent = '!'
-    mark.role = 'img'
-    mark.ariaLabel = mark.title = problem!
-    markParent!.append(mark)
-  }
+  const mark = problem !== null && markParent ? createProblemMark(problem) : null
+  if (mark) markParent!.append(mark)
   // The first one is its dark edge.
   const paths = [createSvg('path'), createSvg('path')]
   group.append(...paths)
@@ -800,7 +794,11 @@ function createCableLine(parent: SVGElement, kind: SignalKind, problem: string |
       mark.style.left = `${x}px`
       mark.style.top = `${y}px`
     },
-    select: (isSelected) => void group.classList.toggle('selected', isSelected),
+    select(isSelected) {
+      group.classList.toggle('selected', isSelected)
+      mark?.classList.toggle('selected', isSelected)
+      if (mark && isSelected) fitReason(mark)
+    },
     hide(isHidden) {
       group.classList.toggle('hidden', isHidden)
       if (mark) mark.hidden = isHidden
@@ -812,6 +810,33 @@ function createCableLine(parent: SVGElement, kind: SignalKind, problem: string |
       mark?.remove()
     },
   }
+}
+
+/** A mark with the reason in it, which the styles show while it is pointed at or selected. */
+function createProblemMark(problem: string): HTMLElement {
+  const mark = document.createElement('span')
+  mark.className = 'cable-problem'
+  mark.role = 'img'
+  mark.ariaLabel = problem
+  const reason = document.createElement('span')
+  reason.className = 'cable-reason'
+  reason.textContent = problem
+  mark.append('!', reason)
+  mark.addEventListener('pointerenter', () => fitReason(mark))
+  return mark
+}
+
+/** Moves the reason as far as needed for all of it to be in sight: to the left, and above the mark. */
+function fitReason(mark: HTMLElement): void {
+  const reason = mark.querySelector<HTMLElement>('.cable-reason')!
+  reason.style.translate = ''
+  // What scrolls the canvas.
+  const view = mark.parentElement!.parentElement!
+  const { left, top } = view.getBoundingClientRect()
+  const { right, bottom, height } = reason.getBoundingClientRect()
+  const x = Math.min(left + view.clientWidth - right, 0)
+  const y = bottom > top + view.clientHeight ? -(height + reason.offsetTop + 4) : 0
+  reason.style.translate = `${x}px ${y}px`
 }
 
 function createSvg(name: 'svg' | 'g' | 'path'): SVGElement {

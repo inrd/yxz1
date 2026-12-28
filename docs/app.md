@@ -1076,7 +1076,7 @@ Above the code, you can switch between Code and Patcher. The patcher is a canvas
 
 The machines play on while you change the modules and the cables, with a short crossfade each time. Restart lets them [start over](#memory-after-a-change). If cables form a loop, the newest one in it passes its signal on one sample later, like a [zbuf](language.md#zbufs).
 
-If a machine is missing, or has errors, its module says so. The module and its cables stay, but neither is in the sound until the machine is back under the same name. If a cable does not fit any more, for example because the machine has lost that input, it is dotted, and the mark in its middle has the reason. The reasons are listed below the canvas too.
+If a machine is missing, or has errors, its module says so. The module and its cables stay, but neither is in the sound until the machine is back under the same name. If a cable does not fit any more, for example because the machine has lost that input, it is dotted, and has a mark in its middle. Point at that, or click the cable, to see the reason. The reasons are listed below the canvas too.
 
 "Show code" shows the patch that the graph stands for, which cannot be changed there, and "Show canvas" leads back. "Copy as patch" makes a [patch](#saved-patches) of it with the values of all knobs, to go on with in the editor. From then on, the two have nothing to do with each other. Code never turns back into a graph.
 

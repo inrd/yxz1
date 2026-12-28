@@ -701,6 +701,32 @@ input[type='checkbox'] {
   cursor: help;
 }
 
+.cable-problem:is(:hover, .selected) {
+  z-index: 4;
+}
+
+/* Below the mark, or where the code moves it to. */
+.cable-reason {
+  position: absolute;
+  top: 20px;
+  left: 0;
+  width: max-content;
+  max-width: 220px;
+  padding: 4px 8px;
+  background: var(--chassis-dark);
+  border: 1px solid var(--edge);
+  border-radius: 3px;
+  box-shadow: 0 4px 12px var(--shadow);
+  color: var(--text);
+  font: 12px/16px var(--ui-font);
+  text-align: left;
+  pointer-events: none;
+}
+
+.cable-problem:not(:hover, .selected) > .cable-reason {
+  visibility: hidden;
+}
+
 .cable.broken {
   stroke-dasharray: 2 8;
 }
