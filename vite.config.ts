@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { defineConfig } from 'vite'
+import { checkLicenses, licenses } from './scripts/licenses.ts'
 import { markdown } from './scripts/markdown.ts'
 import { serviceWorker } from './scripts/service-worker.ts'
 
@@ -24,7 +25,11 @@ export default defineConfig(({ command, isPreview }) => {
   return {
     // Relative, so that the build works in any folder of a server.
     base: './',
-    plugins: [markdown(), serviceWorker()],
+    plugins: [markdown(), licenses(), checkLicenses(), serviceWorker()],
+    // What runs in the audio thread or in a worker is bundled separately.
+    worker: { plugins: () => [checkLicenses()] },
+    // Chromium needs none, and it would be code of another package in the app.
+    build: { modulePreload: { polyfill: false } },
     server: { headers },
     preview: { headers },
   }
