@@ -242,7 +242,7 @@ If several tabs are open, the list is the same in all of them. If two show the s
 
 ### Machines
 
-<!-- search: instrument, voice, synth, effect, module, standard machines, built-in, arpeggio, beat, pad, FM, bell, electric piano, Complex, complex oscillator, drone, wavefolder, Clock, sequencer, Divider, clock divider, Shift Register, Quantizer, Envelope, LFO, Math, VCA, attenuverter, ring modulation, Lowpass Gate, LPG, pluck, Filter, Mixer, Scope, oscilloscope, move to machines, move to patches, useMachine, Machines tab -->
+<!-- search: instrument, voice, synth, effect, module, standard machines, built-in, arpeggio, beat, pad, FM, bell, electric piano, Complex, complex oscillator, drone, wavefolder, Clock, sequencer, Divider, clock divider, Chance, probability, Shift Register, Quantizer, Envelope, LFO, Math, VCA, attenuverter, ring modulation, Lowpass Gate, LPG, pluck, Filter, Mixer, Scope, oscilloscope, move to machines, move to patches, useMachine, Machines tab -->
 
 The list has a second tab for [machines](language.md#machines), which are patches that others can use as a part. Only what is in this tab can be used with [`useMachine`](reference.md#usemachine). A machine is written, played and saved like a patch, with the values of its params. A new one starts with a short example.
 
@@ -264,7 +264,7 @@ Below your own machines stand the standard ones:
 - `Room Reverb` puts a sound into a room or a hall, `Plate Reverb` gives it the smooth tail of a metal plate, `Spring Reverb` the chirps of metal springs, and `Shimmer Reverb` a tail that rises. These are the [machines for reverbs](#machines-for-reverbs).
 - `Phaser`, `Flanger` and `Chorus` move through a sound with a slow swing, and `Tremolo` lets its level swing, also from side to side. These are the [machines for modulation](#machines-for-modulation).
 - `Granular` turns a sound into a cloud of short pieces, or holds a moment of it. It is the [machine for grains](#machine-for-grains).
-- `Clock` gives the steps that sequences move on with, `Divider` slower and faster ones from it, `Shift Register` a random loop that can change as it plays, and `Quantizer` turns such values into notes of a scale. `Envelope` rises and falls, to shape a sound, and `LFO` swings up and down, to move knobs. `Math` scales, shifts, adds and multiplies two signals. These are the [machines for control](#machines-for-control).
+- `Clock` gives the steps that sequences move on with, `Divider` slower and faster ones from it, `Chance` leaves some of them out or turns them into bursts, `Shift Register` a random loop that can change as it plays, and `Quantizer` turns such values into notes of a scale. `Envelope` rises and falls, to shape a sound, and `LFO` swings up and down, to move knobs. `Math` scales, shifts, adds and multiplies two signals. These are the [machines for control](#machines-for-control).
 - `Lowpass Gate` plucks a sound that goes on all the time, such as that of `Complex`, and `Filter` takes away its highs or its lows. These are the [machines for shaping](#machines-for-shaping).
 - `Mixer` puts up to four sounds together, each with a level and a place between left and right. It is the [machine for mixing](#machine-for-mixing).
 - `Scope` shows two signals, and passes them on.
@@ -295,7 +295,7 @@ A machine of your own cannot get the name of a standard one. If you had one with
 
 ### Machines for control
 
-<!-- search: control, voltage, cv, modular, generative, sequence, sequencer, Clock, metronome, gate, trigger, reset, step, tempo, sync, note length, swing, shuffle, pulse width, duty cycle, rate, Hz, play, stop, Divider, clock divider, divide, division, multiply, multiplier, ratchet, polyrhythm, polymeter, Shift Register, random, loop, bits, chance, probability, seed, melody, rhythm, lock, mutate, evolving, Quantizer, scale, key, root, note, pitch, sample and hold, LFO, low frequency oscillator, sine, triangle, saw, ramp, square, pulse, random, smooth random, wander, phase, clock sync, note division, Envelope, attack, decay, bend, cycle, function generator, end of cycle, modulation, Math, maths, scale, attenuate, attenuverter, invert, offset, shift, add, sum, mix, subtract, difference, multiply, product, VCA, level, amplitude modulation, ring modulation, ring modulator, convolve, transpose, minimum, maximum, lower, higher, rectify, rectifier, logic, and, or, unipolar, bipolar -->
+<!-- search: control, voltage, cv, modular, generative, sequence, sequencer, Clock, metronome, gate, trigger, reset, step, tempo, sync, note length, swing, shuffle, pulse width, duty cycle, rate, Hz, play, stop, Divider, clock divider, divide, division, multiply, multiplier, ratchet, polyrhythm, polymeter, Chance, probability, Bernoulli, coin toss, skip, burst, roll, stutter, repeat, glitch, accelerate, fill, Shift Register, random, loop, bits, seed, melody, rhythm, lock, mutate, evolving, Quantizer, scale, key, root, note, pitch, sample and hold, LFO, low frequency oscillator, sine, triangle, saw, ramp, square, pulse, random, smooth random, wander, phase, clock sync, note division, Envelope, attack, decay, bend, cycle, function generator, end of cycle, modulation, Math, maths, scale, attenuate, attenuverter, invert, offset, shift, add, sum, mix, subtract, difference, multiply, product, VCA, level, amplitude modulation, ring modulation, ring modulator, convolve, transpose, minimum, maximum, lower, higher, rectify, rectifier, logic, and, or, unipolar, bipolar -->
 
 These [standard machines](#machines) make no sound by themselves. They give the signals that decide what others play, when, and how it moves:
 
@@ -311,6 +311,7 @@ out = fm({ note: [45, 57, 60, 52][step], play: gate }).signal;
 
 - `Clock` opens a gate with each step. It follows [Play and the tempo](#tempo), so that what moves on with it need not do that by itself.
 - `Divider` opens with every few gates of a clock, in four ways at once, and also several times per gate.
+- `Chance` sends each gate of a clock to one of two sides, and turns some of them into bursts of quick ones.
 - `Shift Register` is a random loop, for a melody and its rhythm. It repeats, drifts or never repeats, as its `chance` decides.
 - `Quantizer` turns a value into a note of a scale, and keeps it until the next gate.
 - `Envelope` rises and falls, once for each gate or in a loop.
@@ -355,6 +356,37 @@ When its input `reset` opens, the next gate counts as the first one, or the curr
 `gateFast` cannot know when the next gate will come, so it goes by the length of the steps before, and measures every other step apart, because of swing. In the first step, it only opens once, and after a change of the tempo or the swing, it needs up to two steps to be even again. If the clock stops, it stops at the end of the step, and if a gate comes early, the rest of the step is left out. With a clock that is very fast, it opens less often, so that each of its gates still takes at least four samples.
 
 Its two scopes show the four divisions: `a` above `b`, and `c` above `d`. To see `gateFast`, connect it to a `Scope`.
+
+`Chance` decides anew for each gate at its input `clock` whether it goes to `gateA` or to `gateB`, and whether it becomes a burst of quick gates:
+
+```c
+// A low note and a high one that share the steps, with bursts that speed up. Turn the loop up to keep the latest steps.
+const loop = createParam(0, 32, 0, { step: 1 });
+const clock = useMachine('Clock');
+const chance = useMachine('Chance');
+const low = useMachine('FM');
+const high = useMachine('FM');
+const { gate, reset } = clock();
+const { gateA, gateB } = chance({ clock: gate, reset, burst: 0.25, maxTimes: 6, bend: 0.4, loop });
+out = 0.7 * low({ note: 45, play: gateA }).signal + 0.4 * high({ note: 69, play: gateB }).signal;
+```
+
+Each gate goes to exactly one side. If only one of the two is connected, the gates of the other are skipped, so `chance` is then how often there is one at all. Everything above 0 counts as open at the input. These are the params:
+
+- `chance` is how often a gate goes to `gateA`. At 1, all of them do, and at 0, all go to `gateB`.
+- `burst` is how often a gate becomes a burst. A burst stays on the side of its gate. All other gates are as long as those of the clock.
+- `maxTimes` is the most gates that a burst has. Each burst picks a number from 2 up to that, all equally often. For bursts with a fixed number, use the `gateFast` of a `Divider`.
+- `bend` makes a burst speed up, above 0, or slow down, below 0. At 0, its gates are even. Each is open for about half of the time until the next one.
+- `loop` is how many steps repeat. At 0, each step is new. If you turn it up while it plays, the latest steps are the ones that repeat, so an accident that you like can stay. Back at 0, new ones follow.
+- `seed` picks the random numbers behind all of this. They are the same each time, so two of these machines need different seeds to differ.
+
+What is decided for a step stays until the next gate, and so do the knobs. With a signal on `chance` or `burst`, only its value at the start of the step counts. The knobs do not change the random numbers, so with a loop, turning `burst` up adds bursts to the ones that are there.
+
+When its input `reset` opens, the loop starts over with the next gate, or with the current one if both open at once. Without a loop, a reset changes nothing, and the steps go on being new. The steps that a loop has caught are lost when you load the patch again, or change the code of the machine. To have a loop that always comes back, set its length first, and then turn the `seed` until you like it: a patch that starts with a loop always has the same one for the same seed and length.
+
+A burst takes as long as its step. Like `gateFast` of the `Divider`, it goes by the length of the steps before, so the first step has none, and after a change of the tempo or the swing, a burst can be a little too short or too long for its step. If a gate comes early, the rest of the burst is left out. With a very fast clock, a burst has fewer gates, at most one for every 16 samples of the step.
+
+Its scope shows `gateA` above `gateB`.
 
 `Shift Register` moves on by a step whenever its input `clock` opens. Everything above 0 counts as open, so an LFO or a sound can be the clock too:
 

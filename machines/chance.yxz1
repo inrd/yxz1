@@ -1,0 +1,134 @@
+// Sends each gate of a clock to one of two sides by chance, and turns some of them into bursts of quick ones.
+// In a patch: const chance = useMachine('Chance'); const { gateA, gateB } = chance({ clock: gate, reset, burst: 0.3 });
+const { randomAt } = useLib('std_random');
+const { gateTrig, hold } = useLib('std_seq');
+
+// How often a gate goes to a. All others go to b.
+const chance = createParam(0, 1, 0.7);
+// How often a gate becomes a burst.
+const burst = createParam(0, 1, 0.15);
+// The most gates of a burst. Each has a random number of them, from 2 on.
+const maxTimes = createParam(2, 8, 4, { step: 1 });
+// Whether a burst gets faster, above 0, or slower.
+const bend = createParam(-1, 1, 0);
+// How many of the latest steps repeat. At 0, all are new.
+const loop = createParam(0, 32, 0, { step: 1 });
+const seed = createParam(0, 100, 0, { step: 1 });
+
+const isOpen = in.clock > 0;
+const trig = gateTrig(isOpen);
+const reset = gateTrig(in.reset > 0);
+
+// The first gate after the start or a reset, which can open together with it.
+const isWaiting = createZbuf(1);
+const isFirst = reset || isWaiting.read();
+isWaiting.write(isFirst && !trig);
+
+// How many new steps there were, and the place in the loop, from 0 on.
+const lastCount = createZbuf();
+const lastPlace = createZbuf(-1);
+let count = lastCount.read();
+let place = lastPlace.read();
+
+// What is decided when a gate opens, and stays until the next one.
+const lastIsA = createZbuf();
+const lastTimes = createZbuf();
+let isA = lastIsA.read();
+let times = lastTimes.read();
+
+// Three random numbers per step. No other knob changes them, so turning one only changes the steps that it has to.
+fn random(step, number) => randomAt(3 * step + number, { seed });
+
+if (trig) {
+  let step = count;
+  if (loop > 0) {
+    // The count stands still, so these are always the same steps.
+    place = isFirst ? 0 : wrap(place + 1, 0, loop);
+    step = count - loop + place;
+  } else {
+    place = -1;
+    count += 1;
+  }
+  isA = random(step, 0) < chance;
+  times = random(step, 1) < burst ? 2 + floor(random(step, 2) * (maxTimes - 1)) : 1;
+}
+lastCount.write(count);
+lastPlace.write(place);
+lastIsA.write(isA);
+lastTimes.write(times);
+// Without NaN, which would swallow the burst.
+const amount = hold(abs(bend) <= 1 ? 3 * bend : 0, trig);
+
+// The time since the last gate, in samples.
+const lastPassed = createZbuf();
+const ended = lastPassed.read() + 1;
+const passed = trig ? 0 : ended;
+lastPassed.write(passed);
+
+// The strongest swing makes one step three times as long as the other. What is longer was a pause.
+fn isPause(length, other) => length > 3.1 * other;
+
+// How long the current step will take, in samples, going by those before. It is 0 while nobody knows.
+fn expectLength() {
+  // With swing, every other step is longer, so the even and the odd ones are measured apart.
+  const lastEven = createZbuf();
+  const lastOdd = createZbuf();
+  const lastIsOdd = createZbuf();
+  const lastExpected = createZbuf();
+  let even = lastEven.read();
+  let odd = lastOdd.read();
+  let isOdd = lastIsOdd.read();
+  if (trig) {
+    // Nothing ends with the first gate, nor with one that starts over after a pause, as with Play.
+    if (isFirst && (lastExpected.read() == 0 || isPause(ended, lastExpected.read()))) {
+      isOdd = 0;
+    } else {
+      if (isOdd) odd = ended;
+      else even = ended;
+      isOdd = !isOdd;
+    }
+  }
+  const same = isOdd ? odd : even;
+  const other = isOdd ? even : odd;
+  const expected = same == 0 || (other > 0 && isPause(same, other)) ? other : same;
+  lastEven.write(even);
+  lastOdd.write(odd);
+  lastIsOdd.write(isOdd);
+  lastExpected.write(expected);
+  return expected;
+}
+
+const expected = expectLength();
+// With 16 samples per gate, even the closest ones of the strongest bend stay apart.
+const fitting = min(times, floor(expected / 16));
+
+fn openGate() {
+  if (fitting < 2) return isOpen;
+  // Each gate of a burst is open for the first half of its part.
+  const progress = segments(passed / expected, 0, 1, curve(1, -amount));
+  return passed < expected && fract(fitting * progress) < 0.5;
+}
+
+const isGate = openGate();
+
+fn send(isMine) {
+  const last = createZbuf();
+  const isLate = createZbuf();
+  const isWanted = isMine && (isGate || isLate.read());
+  // If a gate comes early, a burst may still be open. The new gate then opens a sample later, or it would not count.
+  const isBlocked = trig && last.read();
+  const gate = isWanted && !isBlocked;
+  isLate.write(isWanted && isBlocked);
+  last.write(gate);
+  return gate;
+}
+
+const gateA = send(isA);
+const gateB = send(!isA);
+
+// One above the other, a on top.
+const view = createScope({ seconds: 4, min: 0, max: 1 });
+view.write(0.55 + 0.45 * gateA, 0.45 * gateB);
+
+cv.gateA = gateA;
+cv.gateB = gateB;

@@ -1429,6 +1429,394 @@ describe('the divider', () => {
   })
 })
 
+describe('the chance machine', () => {
+  const { code } = standardMachines.get('Chance')!
+  const sources = new Map(['Clock', 'Chance'].map((name) => [name, standardMachines.get(name)!.code]))
+  const build = (source: string) => {
+    const { patch, diagnostics } = compile(source, standardLibs, { machines: sources, standardLibs, standardMachines: sources })
+    expect(describeDiagnostics(source, diagnostics)).toEqual([])
+    const { bytes, ...rest } = patch!
+    return { module: new WebAssembly.Module(bytes), ...rest }
+  }
+  const outputs = 'out[0] = gateA; out[1] = gateB;'
+  const patches = {
+    single: build(`const chance = useMachine('Chance'); const { gateA, gateB } = chance({ clock: in[0], reset: in[1] }); ${outputs}`),
+    clocked: build(`
+      const clock = useMachine('Clock');
+      const chance = useMachine('Chance');
+      const { gate, reset } = clock();
+      const { gateA, gateB } = chance({ clock: gate, reset });
+      ${outputs} out[2] = gate;`),
+    // All of the params change with every sample, also to what is far outside of their ranges.
+    wild: build(`
+      const chance = useMachine('Chance');
+      const { gateA, gateB } = chance({
+        clock: in[0], reset: in[1], chance: 3 * noise(), burst: 3 * noise(), maxTimes: 20 * noise(), bend: 5 * noise(), loop: 60 * noise(), seed: 300 * noise(),
+      });
+      ${outputs}`),
+    // The knobs are NaN while the second input is above 0.
+    broken: build(`
+      const chance = useMachine('Chance');
+      const x = in[1] > 0 ? 0 / in[2] : 0;
+      const { gateA, gateB } = chance({ clock: in[0], chance: 0.5 + x, burst: 0.5 + x, maxTimes: 8 + x, bend: x, loop: 4 + x, seed: x });
+      ${outputs}`),
+  }
+
+  type Settings = Record<string, number>
+  interface Options {
+    sampleRate?: number
+    changes?: Change[]
+    /** Which params to set while it plays, and from which block on. */
+    knobs?: Array<readonly [block: number, settings: Settings]>
+    patch?: keyof typeof patches
+    clock?: Float32Array
+    reset?: Float32Array
+    /** The block before which the patch is swapped for itself. */
+    swapAt?: number
+  }
+
+  /** What the outputs give, without Play. Settings without a dot are those of the chance machine. */
+  const run = (settings: Settings, length: number, { sampleRate = 48000, changes = [], knobs = [], patch = 'single', clock, reset, swapAt }: Options = {}) => {
+    const { params, ...module } = patches[patch]
+    const toValues = (values: Settings) =>
+      applySettings(params, Object.fromEntries(Object.entries(values).map(([name, value]) => [name.includes('.') ? name : `chance.${name}`, value])))
+    const transport = new Transport(sampleRate)
+    const silence = new Float32Array(length)
+    let current = settings
+    let changed = 0
+    let instance = new WasmPatch(module, sampleRate, blockSize, toValues(current), transport)
+    const outputs = Array.from({ length: module.channels.outputs }, () => new Float64Array(length))
+    for (let i = 0; i < length; i += blockSize) {
+      for (; changed < changes.length && changes[changed]![0] * sampleRate <= i; changed++) transport.set(changes[changed]![1], i)
+      for (const [block, change] of knobs) {
+        if (block * blockSize !== i) continue
+        current = { ...current, ...change }
+        for (const [id, value] of toValues(current)) instance.setParam(id, value)
+      }
+      if (swapAt !== undefined && swapAt * blockSize === i) {
+        const next = new WasmPatch(module, sampleRate, blockSize, toValues(current), transport)
+        new MemoryCopy(instance.memory!, next.memory!).run()
+        instance = next
+      }
+      transport.moveTo(i)
+      const inputs = [clock ?? silence, reset ?? silence, silence].slice(0, module.channels.inputs).map((input) => input.subarray(i, i + blockSize))
+      instance.process(inputs).forEach((output, channel) => outputs[channel]!.set(output, i))
+    }
+    return outputs
+  }
+
+  const blocks = (n: number) => n * blockSize
+  const roundUp = (length: number) => Math.ceil(length / blockSize) * blockSize
+  const count = (length: number, create: (i: number) => number) => Array.from({ length }, (_, i) => create(i))
+  /** Open for a few samples from each of the places on. Otherwise it is below 0, which is closed too. */
+  const gates = (length: number, places: readonly number[], open = 5) => {
+    const gate = new Float32Array(length).fill(-1)
+    for (const place of places) gate.fill(0.5, place, place + open)
+    return gate
+  }
+  /** Where a gate opens. It also has to be nothing but open or closed. */
+  const findOpened = (gate: Float64Array) => {
+    expect(gate.every((value) => value === 0 || value === 1)).toBe(true)
+    return [...gate.keys()].filter((i) => gate[i]! > (gate[i - 1] ?? 0))
+  }
+  /** For each step its side and where its gates open, counted from its start. Never both sides in the same step. */
+  const readSteps = ([a, b]: Float64Array[], places: readonly number[]) => {
+    const sides = [findOpened(a!), findOpened(b!)]
+    const next = [0, 0]
+    return places.map((place, i) => {
+      const end = places[i + 1] ?? Infinity
+      const [inA, inB] = sides.map((opened, side) => {
+        const inside: number[] = []
+        while (opened[next[side]!]! < end) inside.push(opened[next[side]!++]! - place)
+        return inside
+      })
+      expect(Math.min(inA!.length, inB!.length), `step ${i}`).toBe(0)
+      expect(Math.max(inA!.length, inB!.length), `step ${i}`).toBeGreaterThan(0)
+      return inA!.length > 0 ? { side: 'a', at: inA! } : { side: 'b', at: inB! }
+    })
+  }
+  /** A name for what was decided for each step. */
+  const describeSteps = (outputs: Float64Array[], places: readonly number[]) => readSteps(outputs, places).map(({ side, at }) => `${side}${at.length}`)
+
+  /** An even clock. */
+  const createEven = (steps: number, samplesPerStep = 1000) => {
+    const places = count(steps, (i) => 100 + i * samplesPerStep)
+    const length = roundUp(100 + steps * samplesPerStep)
+    return { places, length, clock: gates(length, places) }
+  }
+
+  test('is silent by itself, and has two gates, which its scope shows', () => {
+    const { channels, inputPorts, outputPorts, params } = build(code)
+    expect(channels).toEqual({ inputs: 2, outputs: 0, cv: 2, scopes: 2 })
+    expect(inputPorts).toEqual(single('clock', 'reset'))
+    expect(outputPorts).toEqual(single('gateA', 'gateB'))
+    expect(params.map(({ name }) => name)).toEqual(['chance', 'burst', 'maxTimes', 'bend', 'loop', 'seed', 'view'])
+  })
+
+  test('stays closed without a clock', () => {
+    for (const gate of run({ burst: 1 }, blocks(50))) expect(getPeak(gate)).toBe(0)
+  })
+
+  describe.each([44100, 48000])('at %d Hz', (sampleRate) => {
+    test.each([0, 0.3, 0.5])('sends each gate of the clock as it is to exactly one side, with a swing of %d', (swing) => {
+      const [a, b, clock] = run({ chance: 0.5, burst: 0, 'clock.swing': swing, 'clock.width': 0.3 }, roundUp(sampleRate * 9), { sampleRate, patch: 'clocked', changes: [playAt(133)] })
+      expect(a!.map((value, i) => value + b![i]!)).toEqual(clock!)
+      const steps = readSteps([a!, b!], findOpened(clock!))
+      expect(steps.length).toBeGreaterThan(75)
+      expect(steps.every(({ at }) => at.length === 1 && at[0] === 0)).toBe(true)
+    })
+
+    test.each([0, 0.3, 0.5])('fits the bursts into the steps, with a swing of %d', (swing) => {
+      for (const bend of [-1, -0.4, 0, 0.4, 1]) {
+        const outputs = run({ burst: 1, maxTimes: 8, bend, 'clock.swing': swing }, roundUp(sampleRate * 6), { sampleRate, patch: 'clocked', changes: [playAt(133)] })
+        const starts = findOpened(outputs[2]!)
+        const steps = readSteps(outputs, starts)
+        // The length of the first step is not known yet.
+        expect(steps[0]!.at).toEqual([0])
+        const numbers = new Set<number>()
+        for (let i = 3; i + 1 < steps.length; i++) {
+          const { side, at } = steps[i]!
+          const length = starts[i + 1]! - starts[i]!
+          numbers.add(at.length)
+          expect(at.length).toBeWithin(2, 9)
+          // Along an exponential curve, whose pace changes by a factor of about 20 at most.
+          const amount = 3 * bend
+          at.forEach((place, k) => {
+            const part = k / at.length
+            const expected = amount === 0 ? part : Math.log(1 + part * (Math.exp(amount) - 1)) / amount
+            expect(Math.abs(place - expected * length), `${k} of ${at.length}`).toBeLessThanOrEqual(2)
+          })
+          // It is closed before the next step.
+          expect(outputs[side === 'a' ? 0 : 1]![starts[i + 1]! - 1]!).toBe(0)
+        }
+        expect([...numbers].sort()).toEqual([2, 3, 4, 5, 6, 7, 8])
+      }
+    })
+  })
+
+  test('gets faster within a burst with a bend above 0, and slower below', () => {
+    const { places, length, clock } = createEven(40)
+    for (const bend of [-1, -0.2, 0.2, 1]) {
+      for (const { at } of readSteps(run({ burst: 1, maxTimes: 8, bend }, length, { clock }), places).slice(1)) {
+        const gaps = [...at.slice(1), 1000].map((place, i) => place - at[i]!)
+        const turned = bend > 0 ? gaps : gaps.toReversed()
+        turned.slice(1).forEach((gap, i) => expect(gap).toBeLessThanOrEqual(turned[i]!))
+      }
+    }
+  })
+
+  test('decides as often as the knobs say, and always or never at their ends', () => {
+    const { places, length, clock } = createEven(4000, 200)
+    // The first step is never a burst.
+    const share = (settings: Settings, isWanted: (step: string) => boolean) => describeSteps(run(settings, length, { clock }), places).slice(1).filter(isWanted).length / (places.length - 1)
+    const isA = (step: string) => step.startsWith('a')
+    const isBurst = (step: string) => !step.endsWith('1')
+    for (const part of [0.1, 0.5, 0.7]) {
+      expect(Math.abs(share({ chance: part }, isA) - part)).toBeLessThan(0.03)
+      expect(Math.abs(share({ burst: part }, isBurst) - part)).toBeLessThan(0.03)
+    }
+    for (const part of [0, 1]) {
+      expect(share({ chance: part }, isA)).toBe(part)
+      expect(share({ burst: part }, isBurst)).toBe(part)
+    }
+    // Both are independent of each other, and so is the number of gates, which are all equally likely.
+    expect(Math.abs(share({ chance: 0.5, burst: 0.5 }, (step) => isA(step) && isBurst(step)) - 0.25)).toBeLessThan(0.03)
+    for (const times of [2, 3, 4, 5]) expect(Math.abs(share({ burst: 1, maxTimes: 5 }, (step) => step.endsWith(String(times))) - 0.25)).toBeLessThan(0.03)
+    expect(share({ burst: 1, maxTimes: 2 }, (step) => step.endsWith('2'))).toBe(1)
+  })
+
+  test('a turned knob only changes the steps that it has to', () => {
+    const { places, length, clock } = createEven(300)
+    const read = (settings: Settings) => describeSteps(run({ chance: 0.5, burst: 0.5, ...settings }, length, { clock }), places)
+    const plain = read({})
+    const moreA = read({ chance: 0.6 })
+    const moreBursts = read({ burst: 0.6 })
+    expect(moreA).not.toEqual(plain)
+    expect(moreBursts).not.toEqual(plain)
+    plain.forEach((step, i) => {
+      // What went to a still does, and the bursts are the same.
+      expect(moreA[i]![1]).toBe(step[1])
+      if (step[0] === 'a') expect(moreA[i]![0]).toBe('a')
+      expect(moreBursts[i]![0]).toBe(step[0])
+      if (step[1] !== '1') expect(moreBursts[i]).toBe(step)
+    })
+  })
+
+  test('decides when a gate opens, whatever the knobs do until the next one', () => {
+    const { places, length, clock } = createEven(50)
+    const before = { chance: 1, burst: 1, maxTimes: 8, bend: 0, seed: 1 }
+    const after = { chance: 0, burst: 1, maxTimes: 2, bend: -1, seed: 2 }
+    // Block 100 is in the middle of a burst.
+    const turned = run(before, length, { clock, knobs: [[100, after]] })
+    const next = places.find((place) => place > blocks(100))!
+    const [first, second] = [run(before, length, { clock }), run(after, length, { clock })]
+    turned.forEach((gate, i) => {
+      expect(gate.slice(0, next)).toEqual(first[i]!.slice(0, next))
+      expect(gate.slice(next)).toEqual(second[i]!.slice(next))
+    })
+  })
+
+  test('repeats a loop of any length, and none at 0', () => {
+    const { places, length, clock } = createEven(300)
+    const settings = { chance: 0.5, burst: 0.5, maxTimes: 8 }
+    for (const loop of [1, 2, 5, 16, 32]) {
+      const steps = describeSteps(run({ ...settings, loop }, length, { clock }), places)
+      // The first step is no burst, because its length is not known yet.
+      for (let i = loop + 1; i < steps.length; i++) expect(steps[i], `${loop}, step ${i}`).toBe(steps[i - loop]!)
+      if (loop >= 16) expect(new Set(steps.slice(1, loop + 1)).size).toBeGreaterThan(5)
+    }
+    const steps = describeSteps(run(settings, length, { clock }), places)
+    for (let period = 1; period <= 150; period++) expect(steps.slice(1 + period)).not.toEqual(steps.slice(1, -period))
+  })
+
+  test('keeps the latest steps when the loop is turned on, and goes on with new ones after it', () => {
+    const { places, length, clock } = createEven(300)
+    const settings = { chance: 0.5, burst: 0.5, maxTimes: 8 }
+    const plain = describeSteps(run(settings, length, { clock }), places)
+    // From a step on that is some way into the patch, also when the knob is dragged past other lengths on its way.
+    const turnedOn = 800
+    const first = places.findIndex((place) => place >= blocks(turnedOn))
+    const last = places.findIndex((place) => place >= blocks(1400))
+    const steps = describeSteps(run(settings, length, { clock, knobs: [[turnedOn, { loop: 8 }], [1400, { loop: 0 }]] }), places)
+    expect(steps.slice(0, first)).toEqual(plain.slice(0, first))
+    for (let i = first; i < last; i++) expect(steps[i]).toBe(plain[first - 8 + ((i - first) % 8)]!)
+    expect(steps.slice(last)).toEqual(plain.slice(first, first + steps.length - last))
+
+    const dragged = describeSteps(run(settings, length, { clock, knobs: [[turnedOn, { loop: 1 }], [turnedOn + 20, { loop: 3 }], [turnedOn + 40, { loop: 8 }]] }), places)
+    const kept = plain.slice(first - 8, first)
+    expect(kept.some((_, shift) => count(100, (i) => i).every((i) => dragged[first + 10 + i] === kept[(i + shift) % 8]))).toBe(true)
+  })
+
+  test('a reset starts the loop over, and changes nothing without one', () => {
+    const { places, length, clock } = createEven(100)
+    const settings = { chance: 0.5, burst: 0.5, maxTimes: 8 }
+    const looped = describeSteps(run({ ...settings, loop: 16 }, length, { clock }), places)
+    const plain = run(settings, length, { clock })
+    // Together with a gate, for a sample or longer, and between two gates.
+    for (const [offset, open] of [[0, 1], [0, 5], [0, 3000], [-300, 5], [-300, 5000]] as const) {
+      const reset = gates(length, [places[41]! + offset], open)
+      const steps = describeSteps(run({ ...settings, loop: 16 }, length, { clock, reset }), places)
+      expect(steps.slice(0, 41)).toEqual(looped.slice(0, 41))
+      // The very first step was no burst.
+      expect(steps.slice(42)).toEqual(looped.slice(1, 59))
+      expect(steps[41]).toBe(looped[16]!)
+      expect(run(settings, length, { clock, reset })).toEqual(plain)
+    }
+  })
+
+  test('decides something else with another seed, and the same with the same one', () => {
+    const { places, length, clock } = createEven(200)
+    const read = (seed: number) => describeSteps(run({ chance: 0.5, burst: 0.5, maxTimes: 8, seed }, length, { clock }), places)
+    const all = [0, 1, 2, 3, 50, 100].map(read)
+    expect(read(3)).toEqual(all[3]!)
+    all.forEach((steps, i) => {
+      for (const other of all.slice(0, i)) expect(steps.filter((step, k) => step[0] === other[k]![0]).length / steps.length).toBeWithin(0.35, 0.65)
+    })
+  })
+
+  test('plays the same loop with the right swing each time Play is switched on', () => {
+    const changes = [playAt(120), stopAt(1.55), playAt(120, 3)]
+    const outputs = run({ chance: 0.5, burst: 1, maxTimes: 8, loop: 7, 'clock.swing': 0.5 }, roundUp(48000 * 6), { patch: 'clocked', changes })
+    const starts = findOpened(outputs[2]!)
+    const again = starts.findIndex((i) => i >= 144000)
+    const steps = readSteps(outputs, starts)
+    const names = steps.map(({ side, at }) => `${side}${at.length}`)
+    // The first two steps are not known well enough yet the first time.
+    expect(names.slice(again + 2, again + 7)).toEqual(names.slice(2, 7))
+    // It knows from before which steps are the long ones, also in the first step.
+    for (let i = again; i + 1 < starts.length; i++) {
+      const { at } = steps[i]!
+      expect(Math.abs(at[1]! - (starts[i + 1]! - starts[i]!) / at.length)).toBeLessThanOrEqual(2)
+    }
+    // The burst ends with its step when the clock stops.
+    expect(steps[again - 1]!.at.at(-1)!).toBeLessThan(9000)
+  })
+
+  // It stops, goes on, gets slower and faster, and ends with gates of any distance.
+  const uneven = (() => {
+    const steps = [...count(8, () => 1000), 20000, ...count(8, () => 1000), ...count(8, () => 4000), ...count(12, () => 600), ...count(60, (i) => 40 + ((i * 7919) % 1700))]
+    const places = [0]
+    for (const step of steps) places.push(places.at(-1)! + step)
+    const length = roundUp(places.at(-1)! + 3000)
+    return { places, length, clock: gates(length, places) }
+  })()
+
+  test('no burst goes on into the next step, and no gate is lost, with an uneven clock', () => {
+    const { places, length } = uneven
+    for (const [bend, chance, open, burst] of [[0, 1, 5, 1], [1, 1, 1, 1], [-1, 0, 5, 1], [0.5, 0.5, 1, 1], [0, 1, 1, 0.5]] as const) {
+      const outputs = run({ chance, burst, maxTimes: 8, bend, seed: 7 }, length, { clock: gates(length, places, open) })
+      const steps = readSteps(outputs, places)
+      steps.forEach(({ side, at }, i) => {
+        // A sample later if a burst was still open on the same side.
+        expect(at[0]!, `step ${i}`).toBeWithin(0, 2)
+        if (at[0] === 1) expect(steps[i - 1]!.side).toBe(side)
+        expect(at.length).toBeLessThanOrEqual(8)
+        // The other side is closed from the first sample of the step on.
+        const other = outputs[side === 'a' ? 1 : 0]!
+        expect(getPeak(other.subarray(places[i]!, places[i + 1]))).toBe(0)
+      })
+      // The burst before the pause ends after the length that was expected.
+      expect(steps[8]!.at.at(-1)!).toBeLessThan(1000)
+      expect(steps[9]!.at.at(-1)!).toBeLessThan(1000)
+    }
+  })
+
+  test('mixes plain gates and bursts without changing the plain ones', () => {
+    const { places, length, clock } = uneven
+    const outputs = run({ chance: 1, burst: 0.5, maxTimes: 8 }, length, { clock })
+    const steps = readSteps(outputs, places)
+    const plain = steps.flatMap(({ at }, i) => (at.length === 1 && at[0] === 0 ? [i] : []))
+    expect(plain.length).toBeWithin(20, 80)
+    // Some are bursts that did not get far, so only those that are closed again after five samples are plain ones.
+    const exact = plain.filter((i) => getPeak(outputs[0]!.subarray(places[i]!, places[i]! + 5)) === 1 && outputs[0]![places[i]! + 5] === 0)
+    expect(exact.length).toBeGreaterThan(20)
+    const late = steps.filter(({ at }) => at[0] === 1)
+    expect(late.length).toBeLessThan(steps.length / 3)
+  })
+
+  test.each([2, 3, 4, 16, 31, 32, 33.4, 48, 100.7, 200])('loses no gate of a clock with one every %d samples', (step) => {
+    const length = blocks(1000)
+    const places = count(Math.floor(length / step), (i) => Math.ceil(i * step))
+    for (const bend of [-1, 0, 1]) {
+      const steps = readSteps(run({ chance: 1, burst: 1, maxTimes: 8, bend }, length, { clock: gates(length, places, 1) }), places)
+      expect(steps.every(({ at }) => at[0] === 0)).toBe(true)
+      const most = Math.max(...steps.map(({ at }) => at.length))
+      expect(most).toBe(Math.max(1, Math.min(8, Math.floor(Math.ceil(step) / 16))))
+    }
+  })
+
+  test('is only open or closed, on one side at a time, whatever a patch sets with every sample', () => {
+    const { places, length, clock } = uneven
+    const steps = readSteps(run({}, length, { patch: 'wild', clock, reset: gates(length, [9000, 30000]) }), places)
+    expect(new Set(steps.map(({ side }) => side)).size).toBe(2)
+    expect(Math.max(...steps.map(({ at }) => at.length))).toBeWithin(2, 9)
+  })
+
+  test('gets over NaN in its knobs and its inputs', () => {
+    const { places, length, clock } = createEven(60)
+    const settings = { chance: 0.5, burst: 0.5, maxTimes: 8, loop: 4 }
+    const plain = run(settings, length, { clock })
+    const isBroken = new Float32Array(length).fill(1, 9000, 12500)
+    const steps = describeSteps(run({}, length, { patch: 'broken', clock, reset: isBroken }), places)
+    // Each gate still goes to one side. After that, it repeats four steps again.
+    for (let i = 17; i < 60; i++) expect(steps[i]).toBe(steps[i - 4]!)
+    expect(steps.slice(0, 9)).toEqual(describeSteps(plain, places).slice(0, 9))
+    // NaN is a closed gate, and no reset.
+    const holes = clock.map((value) => (value > 0 ? value : NaN))
+    expect(run(settings, length, { clock: holes, reset: new Float32Array(length).fill(NaN) })).toEqual(plain)
+  })
+
+  test('plays on bit for bit when its patch is swapped for itself', () => {
+    const { clock, length } = uneven
+    const options = { clock, reset: gates(length, [5000, 41000]) }
+    for (const loop of [0, 5]) {
+      const settings = { chance: 0.5, burst: 0.7, maxTimes: 8, bend: 0.5, loop }
+      const plain = run(settings, length, options)
+      for (const swapAt of [1, 100, 101, 330, 500]) expect(run(settings, length, { ...options, swapAt }), `block ${swapAt}`).toEqual(plain)
+    }
+  })
+})
+
 describe('the shift register', () => {
   const { code } = standardMachines.get('Shift Register')!
   const sources = new Map(['Clock', 'Shift Register'].map((name) => [name, standardMachines.get(name)!.code]))
