@@ -2441,7 +2441,7 @@ describe('the envelope', () => {
 
 describe('the LFO', () => {
   const { code } = standardMachines.get('LFO')!
-  const sources = new Map(['Clock', 'LFO', 'Shift Register'].map((name) => [name, standardMachines.get(name)!.code]))
+  const sources = new Map(['Clock', 'Divider', 'LFO', 'Shift Register'].map((name) => [name, standardMachines.get(name)!.code]))
   const build = (source: string) => {
     const { patch, diagnostics } = compile(source, standardLibs, { machines: sources, standardLibs, standardMachines: sources })
     expect(describeDiagnostics(source, diagnostics)).toEqual([])
@@ -2460,6 +2460,15 @@ describe('the LFO', () => {
       const lfo = useMachine('LFO');
       const { gate, reset } = clock();
       out[0] = lfo({ clock: gate, reset }).value;
+      out[1] = gate;`),
+    // Every few gates of the clock start the wave over.
+    divided: build(`
+      const clock = useMachine('Clock');
+      const divider = useMachine('Divider');
+      const lfo = useMachine('LFO');
+      const { gate, reset } = clock();
+      const { gateA } = divider({ clock: gate, reset });
+      out[0] = lfo({ clock: gate, reset: gateA }).value;
       out[1] = gate;`),
     loop: build(`
       const clock = useMachine('Clock');
@@ -2699,6 +2708,64 @@ describe('the LFO', () => {
         expect(samples![at]!, `step ${i}, ${part}`).toBeCloseTo((2 * ((i % 4) + (at - start) / (end - start))) / 4 - 1, 3)
       }
     })
+  })
+
+  /**
+   * The greatest distance of a rising saw from where it should be, in cycles, from one step up to the last whole one. It
+   * takes a number of steps, and the first gate of each round starts it over.
+   */
+  const getSwingError = (samples: Float64Array, places: readonly number[], steps: number, from: number) => {
+    let error = 0
+    for (let step = from; step + 1 < places.length; step++) {
+      const [start, end] = [places[step]!, places[step + 1]!]
+      for (let i = start; i < end; i++) {
+        const expected = ((step % steps) + (i - start) / (end - start)) / steps
+        error = Math.max(error, Math.abs((samples[i]! + 1) / 2 - expected))
+      }
+    }
+    return error
+  }
+  /** Where the gates of a clock with the strongest swing open. */
+  const swung = (length: number) => count(length, (i) => Math.floor(i / 2) * 12000 + (i % 2) * 9000)
+
+  test.each([2, 3, 4, 5, 7])('follows swing with a reset after every %d steps', (steps) => {
+    const places = swung(40)
+    const length = blocks(1900)
+    const resets = places.filter((_, i) => i % steps === 0)
+    const [samples] = run({ shape: 'saw up', sync: 'clock', steps }, length, { clock: gates(length, places), reset: gates(length, resets) })
+    // In the first round, it gets to know both lengths, and catches up.
+    expect(getSwingError(samples!, places, steps, steps)).toBeLessThan(1e-3)
+
+    const settings = { shape: 'saw up', sync: 'clock', steps, 'divider.a': steps, 'clock.swing': 0.5 }
+    const [divided, gate] = run(settings, 48000 * 5, { patch: 'divided', changes: [playAt(120)] })
+    const opened = [...gate!.keys()].filter((i) => gate![i]! > (gate![i - 1] ?? 0))
+    expect(opened.length).toBeGreaterThan(35)
+    expect(getSwingError(divided!, opened, steps, steps)).toBeLessThan(1e-3)
+  })
+
+  test.each([5, 6])('follows swing after a reset between two gates, in step %d', (step) => {
+    const places = swung(20)
+    const length = blocks(1000)
+    for (const part of [100, 1500, 2900]) {
+      const place = places[step]! + part
+      const [samples] = run({ shape: 'saw up', sync: 'clock', steps: 4 }, length, { clock: gates(length, places), reset: gates(length, [place]) })
+      expect(new Set(samples!.subarray(place, places[step + 1])).size).toBe(1)
+      expect(samples![place]).toBeCloseTo(-1, 5)
+      expect(getSwingError(samples!, places.slice(step + 1), 4, 0), `${part}`).toBeLessThan(1e-3)
+    }
+  })
+
+  test('has the right swing from the first gate on after Play is switched on again, however soon', () => {
+    // Within a long and a short step, for less than one and for several.
+    for (const stop of [0.8, 0.95, 1.07]) {
+      for (const pause of [0.02, 0.1, 0.25, 2]) {
+        const start = Math.ceil(((stop + pause) * 48000) / blockSize) * blockSize
+        const changes = [playAt(120), stopAt(stop), playAt(120, stop + pause)]
+        const [samples, gate] = run({ shape: 'saw up', sync: 'clock', steps: 4, 'clock.swing': 0.5 }, start + 48000, { patch: 'clocked', changes })
+        const opened = [...gate!.keys()].filter((i) => i > start && gate![i]! > gate![i - 1]!)
+        expect(getSwingError(samples!, opened, 4, 0), `${stop}, ${pause}`).toBeLessThan(1e-3)
+      }
+    }
   })
 
   // It stops, goes on, gets slower and faster, and ends with gates of any distance.

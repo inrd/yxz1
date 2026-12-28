@@ -67,8 +67,12 @@ fn countBeats() {
   return { time: beats - origin, pace: max(beats - last, 0), isBack };
 }
 
+// The strongest swing makes one step three times as long as the other. What is longer was a pause.
+fn isPause(length, other) => length > 3.1 * other;
+
 // The time in steps of the clock. It waits at the end of a step that takes longer than expected.
-fn countSteps() {
+// "isRestart" says that Play starts over, and most clocks with it.
+fn countSteps(isRestart) {
   // Below 0, it waits for the first gate.
   const lastCount = createZbuf(-1);
   const count = (reset ? -1 : lastCount.read()) + trig;
@@ -78,21 +82,38 @@ fn countSteps() {
   const passed = lastPassed.read() + 1;
   lastPassed.write(trig ? 0 : passed);
 
+  const lastIsRestarted = createZbuf();
+  const isRestarted = isRestart || lastIsRestarted.read();
+  lastIsRestarted.write(isRestarted && !trig);
+
   // In samples. With swing, every other step is longer, so the even and the odd ones are measured apart.
+  // Which one it is goes on over a reset, because that can come after any number of steps.
   const lastEven = createZbuf();
   const lastOdd = createZbuf();
-  const isOdd = wrap(count, 0, 2) == 1;
-  // The first gate ends no step.
-  const isMeasured = trig && count > 0;
-  const even = isMeasured && isOdd ? passed : lastEven.read();
-  const odd = isMeasured && !isOdd ? passed : lastOdd.read();
-  lastEven.write(even);
-  lastOdd.write(odd);
-
-  // At most three times the other, which is the strongest swing. What is longer was a pause.
+  const lastIsOdd = createZbuf();
+  // How long the current step should take. It is 0 while nobody knows.
+  const lastExpected = createZbuf();
+  let even = lastEven.read();
+  let odd = lastOdd.read();
+  let isOdd = lastIsOdd.read();
+  if (trig) {
+    // Nothing ends with the first gate, nor with one that starts over after a pause.
+    if (count == 0 && (isRestarted || lastExpected.read() == 0 || isPause(passed, lastExpected.read()))) {
+      isOdd = 0;
+    } else {
+      if (isOdd) odd = passed;
+      else even = passed;
+      isOdd = !isOdd;
+    }
+  }
   const same = isOdd ? odd : even;
   const other = isOdd ? even : odd;
-  const expected = same == 0 ? other : other == 0 ? same : min(same, 3 * other);
+  const expected = same == 0 || (other > 0 && isPause(same, other)) ? other : same;
+  lastEven.write(even);
+  lastOdd.write(odd);
+  lastIsOdd.write(isOdd);
+  lastExpected.write(expected);
+
   // Before the first gate and in the first step, whose length nobody knows yet, there is nothing to follow.
   const isKnown = count >= 0 && expected > 0;
   const part = isKnown && !trig ? passed / expected : 0;
@@ -100,7 +121,7 @@ fn countSteps() {
 }
 
 const beatTime = countBeats();
-const stepTime = countSteps();
+const stepTime = countSteps(beatTime.isBack);
 
 // What the wave follows, with the time now and one sample ago. Both count with the current knobs, so turning
 // one starts no cycle.
