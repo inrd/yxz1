@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { addInstance, connect, disconnect, emptyGraph, findNameProblem, parseGraph, patchInput, patchOutput, removeInstance, renameInstance, type Graph } from './graph'
+import { addInstance, connect, disconnect, emptyGraph, findNameProblem, parseGraph, patchInput, patchOutput, placeInstances, removeInstance, renameInstance, type Graph } from './graph'
 import { createGraph, describeCable, parseSocket } from './test-utils'
 
 const place = { x: 1, y: 2 }
@@ -42,6 +42,12 @@ test('adding and removing an instance changes no other name', () => {
   expect(added.name).toBe('clock')
   expect(added.graph.instances.map(({ name }) => name)).toEqual(['clock2', 'clock3', 'clock'])
   expect(added.graph.instances.at(-1)).toEqual({ name: 'clock', machine: 'Clock', ...place, values: { width: 0.2 } })
+})
+
+test('instances and nodes go to other places, and nothing else changes', () => {
+  const graph = createGraph({ clock: 'Clock', fm: 'FM' }, ['clock.gate > fm.play', 'fm > out'])
+  const moved = placeInstances(graph, new Map([['fm', { x: 3, y: 40 }], ['out', { x: 5, y: 6 }], ['gone', { x: 1, y: 1 }]]))
+  expect(moved).toEqual({ ...graph, instances: [graph.instances[0]!, { ...graph.instances[1]!, x: 3, y: 40 }], output: { x: 5, y: 6 } })
 })
 
 test('a renamed instance keeps its cables', () => {

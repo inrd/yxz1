@@ -10,8 +10,11 @@ const gap = 1
 /** How close an edge has to be to where a neighbor wants it, in pixels. More than half a step, to which it is rounded anyway. */
 const attraction = 14
 
-/** How far apart modules can be and still have their left edges in line, in steps of the grid. */
+/** How far apart modules can be and still have their left or their top edges in line, in steps of the grid. */
 const neighborhood = 15
+
+/** How far a module slides away from where it is held, so that less has to make room for it, in steps of the grid. */
+const slide = 4
 
 /** How far from the area of a port a press still takes hold of it, in pixels. */
 const startReach = 8
@@ -48,23 +51,33 @@ function getEdges({ x, y }: Place, { height }: ModuleLayout): Edges {
   return { left: x, right: x + moduleWidth / gridUnit, top: y, bottom: y + Math.ceil(height / gridUnit) }
 }
 
+/** What happens if a module is dropped. */
+export interface Landing {
+  place: Place
+  /** Where those go that are in its way, by their names. */
+  moved: ReadonlyMap<string, Place>
+}
+
 /**
- * Where a module lands that is held at any place: on the grid, next to a neighbor if it is almost there, and if that is not free, at the
- * nearest place that is. The others stay where they are.
+ * Where a module lands that is held at any place: there, on the grid, or next to a neighbor if it is almost there. What is in its way moves
+ * down as far as needed, and so does what is in the way of that. Nothing else moves, whatever its place is.
  */
-export function findLanding(others: readonly PlacedModule[], layout: ModuleLayout, held: Place): Place {
+export function findLanding(others: readonly PlacedModule[], layout: ModuleLayout, held: Place): Landing {
   const taken = others.map(({ place, layout }) => getEdges(place, layout))
-  return findFreePlace(taken, layout, attract(taken, layout, held))
+  const place = slideOff(taken, layout, attract(taken, layout, held))
+  return { place, moved: makeRoom(others, getEdges(place, layout)) }
 }
 
 function attract(others: readonly Edges[], layout: ModuleLayout, held: Place): Place {
   const own = getEdges(held, layout)
-  const [width, height] = [own.right - own.left, own.bottom - own.top]
+  // Not from the held place, which would make it a little inexact.
+  const { right: width, bottom: height } = getEdges({ x: 0, y: 0 }, layout)
   const isBeside = (other: Edges) => own.top < other.bottom && own.bottom > other.top
   const isNear = (other: Edges) => own.top < other.bottom + neighborhood && own.bottom > other.top - neighborhood
   const x = findNearest(held.x, others.flatMap((other) => [...(isNear(other) ? [other.left] : []), ...(isBeside(other) ? [other.right + gap, other.left - gap - width] : [])]))
   const isAboveOrBelow = (other: Edges) => x < other.right && x + width > other.left
-  const y = findNearest(held.y, others.filter(isAboveOrBelow).flatMap((other) => [other.bottom + gap, other.top - gap - height]))
+  const isNextTo = (other: Edges) => !isAboveOrBelow(other) && x < other.right + neighborhood && x + width > other.left - neighborhood
+  const y = findNearest(held.y, others.flatMap((other) => (isAboveOrBelow(other) ? [other.bottom + gap, other.top - gap - height] : isNextTo(other) ? [other.top] : [])))
   return { x, y }
 }
 
@@ -80,27 +93,53 @@ function findNearest(value: number, wanted: readonly number[]): number {
   return nearest
 }
 
-/** The nearest place without a neighbor closer than the gap. */
-function findFreePlace(others: readonly Edges[], layout: ModuleLayout, wanted: Place): Place {
+/** Whether two modules are closer to each other than the gap. */
+function isInTheWay(a: Edges, b: Edges): boolean {
+  return a.left < b.right + gap && a.right + gap > b.left && a.top < b.bottom + gap && a.bottom + gap > b.top
+}
+
+/** The place that is in the way of the fewest others, not far from the wanted one. Of several, it is the nearest. */
+function slideOff(others: readonly Edges[], layout: ModuleLayout, wanted: Place): Place {
   const { right: width, bottom: height } = getEdges({ x: 0, y: 0 }, layout)
-  /** Each module keeps the corner of this one out of an area. Its edges are free. */
-  const areas = others.map((other) => ({ left: other.left - gap - width, right: other.right + gap, top: other.top - gap - height, bottom: other.bottom + gap }))
-  const isFree = (x: number, y: number) => areas.every(({ left, right, top, bottom }) => x <= left || x >= right || y <= top || y >= bottom)
-  if (isFree(wanted.x, wanted.y)) return wanted
-  // The nearest free place is straight away from the wanted one at the edge of an area, or where the edges of two of them cross.
-  const xs = [wanted.x, ...areas.flatMap(({ left, right }) => [left, right])].filter((x) => x >= 0)
-  const ys = [wanted.y, ...areas.flatMap(({ top, bottom }) => [top, bottom])].filter((y) => y >= 0)
-  let nearest = wanted
-  let distance = Infinity
+  const isClose = (value: number, from: number) => value >= 0 && Math.abs(value - from) <= slide
+  // The best place is straight away from the wanted one next to a neighbor, or in the corner of two of them.
+  const xs = [wanted.x, ...others.flatMap(({ left, right }) => [left - gap - width, right + gap]).filter((x) => isClose(x, wanted.x))]
+  const ys = [wanted.y, ...others.flatMap(({ top, bottom }) => [top - gap - height, bottom + gap]).filter((y) => isClose(y, wanted.y))]
+  let best = wanted
+  let fewest = Infinity
+  let shortest = Infinity
   for (const x of xs) {
     for (const y of ys) {
-      const next = Math.hypot(x - wanted.x, y - wanted.y)
-      if (next >= distance || !isFree(x, y)) continue
-      nearest = { x, y }
-      distance = next
+      const edges = getEdges({ x, y }, layout)
+      const count = others.filter((other) => isInTheWay(edges, other)).length
+      const distance = Math.hypot(x - wanted.x, y - wanted.y)
+      if (count > fewest || (count === fewest && distance >= shortest)) continue
+      best = { x, y }
+      fewest = count
+      shortest = distance
     }
   }
-  return nearest
+  return best
+}
+
+/** Moves down what is in the way of something new, from the top, so that what stands in a column stays in its order. */
+function makeRoom(others: readonly PlacedModule[], added: Edges): Map<string, Place> {
+  const moved = new Map<string, Place>()
+  /** What the rest has to keep away from. */
+  const settled = [added]
+  for (const { name, place, layout } of others.toSorted((a, b) => a.place.y - b.place.y)) {
+    let { y } = place
+    for (;;) {
+      const edges = getEdges({ x: place.x, y }, layout)
+      const blocking = settled.filter((other) => isInTheWay(edges, other))
+      if (blocking.length === 0) break
+      y = Math.max(...blocking.map(({ bottom }) => bottom)) + gap
+    }
+    if (y === place.y) continue
+    moved.set(name, { x: place.x, y })
+    settled.push(getEdges({ x: place.x, y }, layout))
+  }
+  return moved
 }
 
 /** The module at a point, and whether that is on its title. Null if there is none. */
@@ -168,12 +207,12 @@ export function findPort(modules: readonly PlacedModule[], point: Place, hasCabl
 /**
  * What the loose end of a cable connects to: an output, or an input or a param. It is the one below the pointer, and otherwise the nearest one
  * that is close enough. `fixed` is where the other end is. Next to that, and in the same module, only what is right below the pointer counts,
- * so that a cable does not connect to a neighbor before it has gone anywhere.
+ * so that a cable does not connect to a neighbor before it has gone anywhere. On a control that takes no cable, it is nothing.
  */
 export function findDropTarget(modules: readonly PlacedModule[], point: Place, isOutput: boolean, fixed: Socket): Socket | null {
+  if (modules.some((module) => isOnClosedControl(module, point))) return null
   const own = modules.find(({ name }) => name === fixed.instance)
-  const start = (isOutput ? own?.layout.inputs : own?.layout.outputs)?.find(({ name }) => name === fixed.port)
-  const isAtStart = own && start ? getDistance(own.place, start.area, point) <= startReach : false
+  const isAtStart = isAtPort(modules, fixed, !isOutput, point)
   const search = new PortSearch(point)
   for (const module of modules) {
     const reach = isAtStart || module === own ? 0 : dropReach
@@ -184,6 +223,23 @@ export function findDropTarget(modules: readonly PlacedModule[], point: Place, i
     }
   }
   return search.found
+}
+
+/** Whether a point is where a press takes hold of an input or an output, and not on a param. */
+export function isAtPort(modules: readonly PlacedModule[], { instance, port }: Socket, isOutput: boolean, point: Place): boolean {
+  const module = modules.find(({ name }) => name === instance)
+  const found = (isOutput ? module?.layout.outputs : module?.layout.inputs)?.find(({ name }) => name === port)
+  return module !== undefined && found !== undefined && getDistance(module.place, found.area, point) <= startReach
+}
+
+/** Whether a point is on a control that takes no cable, such as a menu or a scope. */
+function isOnClosedControl({ place, layout }: PlacedModule, point: Place): boolean {
+  const corner = toPixels(place)
+  const isOn = ({ x, y, width, height }: LayoutBox) => {
+    const [left, top] = [corner.x + x, corner.y + y]
+    return point.x > left && point.x < left + width && point.y > top && point.y < top + height
+  }
+  return layout.controls.some((control) => control.port === null && (control.areas.length > 0 ? control.areas : [control]).some(isOn))
 }
 
 /** Where the end of a cable is, in pixels. If the module has no such port any more, it is at the side of its title. */

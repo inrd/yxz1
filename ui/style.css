@@ -784,6 +784,14 @@ input[type='checkbox'] {
   white-space: nowrap;
 }
 
+/* In two lines, which just fit below the knob. */
+.cell > .name.broken {
+  top: 30px;
+  height: 18px;
+  line-height: 9px;
+  white-space: pre;
+}
+
 .cell > .knob {
   position: absolute;
   top: 2px;
@@ -894,6 +902,12 @@ input[type='checkbox'] {
   position: absolute;
   border: 2px dashed var(--accent);
   border-radius: 3px;
+}
+
+/* Where another one goes that is in its way. */
+.landing.making-room {
+  background: #0006;
+  border-color: #fff;
 }
 
 /* A cable hangs on the pointer without a button, so the next click is for that. */

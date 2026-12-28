@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import { createFinder } from '../graph/test-utils'
 import { emptyLayout, gridUnit, layOutModule } from './module-layout'
-import { dropReach, findDropTarget, findLanding, findModule, findPort, findPortPlace, toPixels, toPlace, type PlacedModule } from './module-places'
+import { dropReach, findDropTarget, findLanding, findModule, findPort, findPortPlace, isAtPort, toPixels, toPlace, type PlacedModule } from './module-places'
 
 /** Nine steps of the grid high, and 33 wide, so with the gaps, the next ones are 10 below and 34 beside. */
 const layout = { ...emptyLayout, height: 9 * gridUnit }
@@ -9,9 +9,12 @@ const layout = { ...emptyLayout, height: 9 * gridUnit }
 const place = (...places: Array<[x: number, y: number]>): PlacedModule[] => places.map(([x, y], i) => ({ name: `m${i}`, place: { x, y }, layout }))
 
 const land = (others: PlacedModule[], x: number, y: number) => {
-  const landing = findLanding(others, layout, { x, y })
-  return [landing.x, landing.y]
+  const { place } = findLanding(others, layout, { x, y })
+  return [place.x, place.y]
 }
+
+/** Where the others go that make room, by their names. */
+const makeRoom = (others: PlacedModule[], x: number, y: number) => Object.fromEntries(Array.from(findLanding(others, layout, { x, y }).moved, ([name, { x, y }]) => [name, [x, y]]))
 
 test('a place is the same after a way through pixels, and never lies outside', () => {
   for (const place of [{ x: 0, y: 0 }, { x: 3, y: 17.5 }]) expect(toPlace(toPixels(place))).toEqual(place)
@@ -38,21 +41,56 @@ test('it keeps the usual gap beside and below a neighbor', () => {
   expect(land(place([40, 40]), 50, 29)).toEqual([50, 30])
 })
 
-test('on another module, it goes to the nearest free place, by the shortest way', () => {
-  expect(land(place([40, 40]), 45, 46)).toEqual([45, 50])
-  expect(land(place([40, 40]), 45, 33)).toEqual([45, 30])
-  expect(land(place([40, 40]), 71, 41)).toEqual([74, 41])
-  // There is no room above, and not enough between the two.
-  expect(land(place([0, 2], [0, 16]), 8, 3)).toEqual([8, 26])
+test('its top edge goes in line with that of a neighbor beside it, but only the nearest one counts', () => {
+  expect(land(place([40, 40]), 74.3, 41.6)).toEqual([74, 40])
+  expect(land(place([40, 40]), 6, 38.4)).toEqual([6, 40])
+  // With some room between them too, but not from far away.
+  expect(land(place([40, 40]), 80, 41.6)).toEqual([80, 40])
+  expect(land(place([40, 40]), 100, 41.4)).toEqual([100, 41])
+  // Between two neighbors, it only changes sides once.
+  const tops = Array.from({ length: 31 }, (_, i) => land(place([0, 20], [68, 23]), 34, 20 + i / 10)[1]!)
+  expect(tops).toEqual(tops.toSorted((a, b) => a - b))
+  expect(new Set(tops)).toEqual(new Set([20, 23]))
 })
 
-test('wherever it is dropped, it has a free place with a gap on the grid', () => {
+test('it slides off a neighbor that it only just touches', () => {
+  for (const [x, y, landing] of [[45, 46, [45, 50]], [45, 34, [45, 30]], [71, 43, [74, 43]], [10, 43, [6, 43]]] as const) {
+    expect(land(place([40, 40]), x, y)).toEqual([...landing])
+    expect(makeRoom(place([40, 40]), x, y)).toEqual({})
+  }
+})
+
+test('without room, it lands where it is, and what is in its way moves down, with what is in the way of that', () => {
+  expect(land(place([40, 40]), 50, 41)).toEqual([50, 41])
+  expect(makeRoom(place([40, 40]), 50, 41)).toEqual({ m0: [40, 51] })
+  // The third one is far enough away, and the last one stands beside them.
+  expect(makeRoom(place([40, 40], [40, 50], [40, 80], [74, 40]), 40, 38)).toEqual({ m0: [40, 48], m1: [40, 58] })
+  // The order of a column stays, whatever that in the list is.
+  expect(makeRoom(place([40, 50], [40, 60], [40, 40]), 40, 40)).toEqual({ m2: [40, 50], m0: [40, 60], m1: [40, 70] })
+  // It goes below the upper one, so that only the other one has to move.
+  expect(land(place([0, 2], [0, 14]), 8, 9)).toEqual([8, 12])
+  expect(makeRoom(place([0, 2], [0, 14]), 8, 9)).toEqual({ m1: [0, 22] })
+})
+
+test('modules that overlap already stay where they are, unless they are in the way', () => {
+  const others = place([0, 0], [0, 4], [100, 40])
+  expect(makeRoom(others, 60, 3)).toEqual({})
+  expect(makeRoom(others, 100, 40)).toEqual({ m2: [100, 50] })
+})
+
+test('wherever it is dropped, it lands close to there, and nothing overlaps afterwards', () => {
   const others = place([0, 0], [34, 0], [5, 12], [40, 14], [80, 3], [0, 30], [34, 26])
-  for (let x = 0; x < 120; x += 3.7) {
-    for (let y = 0; y < 50; y += 2.3) {
-      const [left, top] = land(others, x, y) as [number, number]
-      expect([left, top].every((value) => Number.isInteger(value) && value >= 0)).toBe(true)
-      expect(others.every(({ place }) => Math.abs(place.x - left) >= 34 || Math.abs(place.y - top) >= 10)).toBe(true)
+  for (let x = 0; x < 120; x += 0.77) {
+    for (let y = 0; y < 50; y += 1.13) {
+      const { place, moved } = findLanding(others, layout, { x, y })
+      expect(Math.max(Math.abs(place.x - x), Math.abs(place.y - y))).toBeLessThanOrEqual(6)
+      const places = [place, ...others.map(({ name, place }) => moved.get(name) ?? place)]
+      for (const [i, a] of places.entries()) {
+        expect([a.x, a.y].every((value) => Number.isInteger(value) && value >= 0)).toBe(true)
+        for (const b of places.slice(i + 1)) expect(Math.abs(a.x - b.x) >= 34 || Math.abs(a.y - b.y) >= 10).toBe(true)
+      }
+      // They only ever go down.
+      for (const { name, place } of others) if (moved.has(name)) expect(moved.get(name)!.x === place.x && moved.get(name)!.y > place.y).toBe(true)
     }
   }
 })
@@ -172,4 +210,32 @@ test('finds the module at a point, and its title', () => {
   expect(findModule(modules, { x: x + 1, y: y + 1 })).toEqual({ name: 'mixer', isTitle: true })
   expect(findModule(modules, { x: x + 1, y: y + 30 })).toEqual({ name: 'mixer', isTitle: false })
   expect(findModule(modules, { x: x + 1, y: y - 1 })).toBeNull()
+})
+
+test('on a menu, a table, a curve or a scope, a cable connects to nothing, although a port is close', () => {
+  const machines = ['Clock', 'Arpeggio', 'Granular', 'LFO']
+  for (const [i, name] of machines.entries()) {
+    const module = { name, place: { x: 34 * i, y: 2 }, layout: layoutOf(name) }
+    const corner = toPixels(module.place)
+    const closed = module.layout.controls.filter(({ port }) => port === null)
+    expect(closed.length).toBeGreaterThan(0)
+    for (const control of closed) {
+      for (const { x, y, width, height } of control.areas.length > 0 ? control.areas : [control]) {
+        for (const isOutput of [false, true]) {
+          for (const share of [0.02, 0.5, 0.98]) {
+            const point = { x: corner.x + x + share * width, y: corner.y + y + share * height }
+            expect(findDropTarget([module, fm], point, isOutput, elsewhere)).toBeNull()
+          }
+        }
+      }
+    }
+  }
+})
+
+test('tells whether a point is at a port', () => {
+  const { x, y } = findPortPlace(fm, 'signal', true)
+  expect(isAtPort(modules, { instance: 'fm', port: 'signal' }, true, { x: x + 10, y })).toBe(true)
+  expect(isAtPort(modules, { instance: 'fm', port: 'signal' }, true, { x: x + 30, y })).toBe(false)
+  expect(isAtPort(modules, { instance: 'fm', port: 'signal' }, false, { x, y })).toBe(false)
+  expect(isAtPort(modules, { instance: 'gone', port: 'signal' }, true, { x, y })).toBe(false)
 })

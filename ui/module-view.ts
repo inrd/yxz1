@@ -4,7 +4,7 @@ import type { ScopeReader } from '../engine/scope-buffer'
 import type { ParamInfo, RangeParam } from '../runtime/abi'
 import type { Display } from './display'
 import { createModuleKnob } from './module-knob'
-import { moduleWidth, type LayoutControl, type LayoutPort, type ModuleLayout } from './module-layout'
+import { breakName, moduleWidth, type LayoutControl, type LayoutPort, type ModuleLayout } from './module-layout'
 import { showParamControls } from './param-controls'
 import { getShortName } from './param-groups'
 import { isScopeValue, type ParamValue, type ParamValuesByName } from './param-values'
@@ -184,11 +184,16 @@ function createCell(control: LayoutControl, options: ModuleOptions, displays: Di
     return { element, showCable() {} }
   }
   const shortName = getShortName(param.name)
-  const label = createText('span', shortName)
+  const label = document.createElement('span')
   label.className = 'name'
   label.title = param.name
+  const lines = breakName(shortName, width)
   /** What is pointed at, in the place of the name. */
-  const showValue = (value: number | null) => (label.textContent = value === null ? shortName : String(value))
+  function showValue(value: number | null): void {
+    label.textContent = value === null ? lines : String(value)
+    label.classList.toggle('broken', value === null && lines !== shortName)
+  }
+  showValue(null)
   element.append(createCellControl(param, kind, options, showValue), label)
 
   let added: HTMLElement[] = []

@@ -88,6 +88,19 @@ export function removeInstance(graph: Graph, name: string): Graph {
   }
 }
 
+/** Puts instances and the two nodes to other places, by their names. */
+export function placeInstances(graph: Graph, places: ReadonlyMap<string, Place>): Graph {
+  return {
+    ...graph,
+    instances: graph.instances.map((instance) => {
+      const place = places.get(instance.name)
+      return place ? { ...instance, x: place.x, y: place.y } : instance
+    }),
+    input: places.get(inputNode) ?? graph.input,
+    output: places.get(outputNode) ?? graph.output,
+  }
+}
+
 /** Gives an instance another name, for which there has to be no `findNameProblem`. Its cables stay. */
 export function renameInstance(graph: Graph, name: string, newName: string): Graph {
   const rename = (socket: Socket) => (socket.instance === name ? { ...socket, instance: newName } : socket)

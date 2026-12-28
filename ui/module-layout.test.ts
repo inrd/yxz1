@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import { standardMachines } from '../machines'
 import { createFinder } from '../graph/test-utils'
-import { cellSize, findGrid, gridUnit, layOutModule, moduleWidth, titleHeight, type ModuleLayout } from './module-layout'
+import { breakName, cellSize, findGrid, gridUnit, layOutModule, moduleWidth, titleHeight, type ModuleLayout } from './module-layout'
 
 const layOut = (machine: string, own: Record<string, string> = {}): ModuleLayout => layOutModule(createFinder(own)(machine)!.patch!)
 
@@ -79,4 +79,17 @@ test('the areas of ports, with their names, overlap neither each other nor the c
       }
     }
   }
+})
+
+test('a long name is broken at a capital letter, if both lines fit', () => {
+  const { width } = cellSize
+  expect(breakName('level', width)).toBe('level')
+  expect(breakName('attackMs', width)).toBe('attackMs')
+  expect(breakName('stepsPerBeat', width)).toBe('steps\nPerBeat')
+  expect(breakName('kickDecayMs', width)).toBe('kick\nDecayMs')
+  // Nothing helps, so they are cropped.
+  expect(breakName('brightness', width)).toBe('brightness')
+  expect(breakName('extraordinarilyLong', width)).toBe('extraordinarilyLong')
+  // A menu has twice the room.
+  expect(breakName('stepsPerBeat', 2 * width)).toBe('stepsPerBeat')
 })

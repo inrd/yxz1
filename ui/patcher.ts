@@ -8,6 +8,7 @@ import {
   inputNode,
   isSameSocket,
   outputNode,
+  placeInstances,
   removeInstance,
   renameInstance,
   type Cable,
@@ -22,7 +23,7 @@ import { getEdgeSpeed, type Travel } from './edge-scroll'
 import type { GraphPlayer } from './graph-player'
 import { openMachineField } from './machine-field'
 import { emptyLayout, inputLayout, layOutModule, moduleWidth, outputLayout, type ModuleLayout } from './module-layout'
-import { findDropTarget, findLanding, findPort, findModule, findPortPlace, toPixels, toPlace, type PlacedModule } from './module-places'
+import { findDropTarget, findLanding, findModule, findPort, findPortPlace, isAtPort, toPixels, toPlace, type Landing, type PlacedModule } from './module-places'
 import { createModule, type ModuleView } from './module-view'
 import { carryOver, type ParamValue, type ParamValuesByName } from './param-values'
 
@@ -52,6 +53,9 @@ const compileDelay = 20
 /** How far the pointer can move between the press and the release of a click, in pixels. */
 const clickReach = 4
 
+/** The same for a click on a port, which can also be the beginning of a short drag. */
+const portClickReach = 24
+
 /** Those that have an undo of their own. */
 const textFields = 'input:is([type=text], [type=number])'
 
@@ -76,7 +80,7 @@ interface HeldModule {
   /** Where it was. */
   start: Place
   others: readonly PlacedModule[]
-  landing: Place
+  landing: Landing
 }
 
 /** A cable with one end that stays, and one that is where the pointer is. */
@@ -117,11 +121,7 @@ export function createPatcher(container: HTMLElement, options: PatcherOptions): 
   rack.ariaLabel = 'Machines and cables'
   const lines = createSvg('svg')
   lines.classList.add('cables')
-  const outline = document.createElement('div')
-  outline.className = 'landing'
-  outline.style.width = `${moduleWidth}px`
-  outline.hidden = true
-  rack.append(outline, lines)
+  rack.append(lines)
   container.replaceChildren(rack)
 
   const shown = new Map<string, ShownModule>()
@@ -129,6 +129,8 @@ export function createPatcher(container: HTMLElement, options: PatcherOptions): 
   let modules: PlacedModule[] = []
   let cableLines: Array<{ cable: Cable; line: CableLine }> = []
   let held: Held | null = null
+  /** Where things go if the module that is held is dropped: that itself first, and then what makes room for it. */
+  let outlines: HTMLElement[] = []
   let rackSize: Place = { x: 0, y: 0 }
   let selection: Selection = null
   /** Where a press would start a cable. */
@@ -272,7 +274,9 @@ export function createPatcher(container: HTMLElement, options: PatcherOptions): 
   /** Leaves room to go on. While something is held, the canvas only grows, or it could scroll away below the pointer. */
   function fitRack(): void {
     let { x: right, y: bottom } = held ? rackSize : { x: 0, y: 0 }
-    for (const { place, layout } of modules) {
+    const landing = held?.kind === 'module' ? held.landing.moved : new Map<string, Place>()
+    for (const { name, place: current, layout } of modules) {
+      const place = landing.get(name) ?? current
       const { x, y } = toPixels(place)
       right = Math.max(right, x + moduleWidth + freeSpace)
       bottom = Math.max(bottom, y + layout.height + freeSpace)
@@ -300,21 +304,33 @@ export function createPatcher(container: HTMLElement, options: PatcherOptions): 
     else if (target.module !== inputNode && target.module !== outputNode) change(removeInstance(player.graph, target.module))
   }
 
-  /** Moves a module to another place, which never changes the code. */
-  function place(module: ShownModule, place: Place): void {
-    const { name } = module.placed
-    const { graph } = player
-    const { x, y } = name === inputNode ? graph.input : name === outputNode ? graph.output : graph.instances.find((instance) => instance.name === name)!
-    if (x !== place.x || y !== place.y) {
-      player.change({
-        ...graph,
-        instances: graph.instances.map((instance) => (instance.name === name ? { ...instance, ...place } : instance)),
-        input: name === inputNode ? place : graph.input,
-        output: name === outputNode ? place : graph.output,
-      })
-    }
-    showAt(module, place)
+  /** Drops a module where it lands, which never changes the code. All that moves is one step. */
+  function drop({ module, start, landing: { place, moved } }: HeldModule): void {
+    if (place.x !== start.x || place.y !== start.y || moved.size > 0) {
+      const places = new Map([...moved, [module.placed.name, place]])
+      player.change(placeInstances(player.graph, places))
+      for (const [name, place] of places) showAt(shown.get(name)!, place)
+    } else showAt(module, start)
     fitRack()
+  }
+
+  /** Shows an outline for each place, with the height that belongs to it. */
+  function showOutlines(places: ReadonlyArray<{ place: Place; layout: ModuleLayout }>): void {
+    while (outlines.length > places.length) outlines.pop()!.remove()
+    while (outlines.length < places.length) {
+      const outline = document.createElement('div')
+      outline.className = outlines.length === 0 ? 'landing' : 'landing making-room'
+      outline.style.width = `${moduleWidth}px`
+      outlines.push(outline)
+      lines.before(outline)
+    }
+    for (const [i, { place, layout }] of places.entries()) {
+      const { x, y } = toPixels(place)
+      const { style } = outlines[i]!
+      style.left = `${x}px`
+      style.top = `${y}px`
+      style.height = `${layout.height}px`
+    }
   }
 
   /** Only shows it there, also between two steps of the grid. */
@@ -328,8 +344,8 @@ export function createPatcher(container: HTMLElement, options: PatcherOptions): 
 
   function addMachine(machine: string, point: Place): void {
     const found = findMachine(machine)?.patch
-    const landing = findLanding(modules, found ? layOutModule(found) : emptyLayout, toPlace(point))
-    const { graph, name } = addInstance(player.graph, machine, landing, Object.fromEntries(options.getStartValues(machine)))
+    const { place, moved } = findLanding(modules, found ? layOutModule(found) : emptyLayout, toPlace(point))
+    const { graph, name } = addInstance(placeInstances(player.graph, moved), machine, place, Object.fromEntries(options.getStartValues(machine)))
     change(graph)
     select({ module: name })
   }
@@ -343,11 +359,17 @@ export function createPatcher(container: HTMLElement, options: PatcherOptions): 
   function holdModule(name: string, point: Place): HeldModule {
     select({ module: name })
     const module = shown.get(name)!
-    const { place, layout } = module.placed
+    const { place } = module.placed
     const corner = toPixels(place)
     module.view.element.classList.add('dragged')
-    outline.style.height = `${layout.height}px`
-    return { kind: 'module', module, grip: { x: point.x - corner.x, y: point.y - corner.y }, start: place, others: modules.filter((other) => other !== module.placed), landing: place }
+    return {
+      kind: 'module',
+      module,
+      grip: { x: point.x - corner.x, y: point.y - corner.y },
+      start: place,
+      others: modules.filter((other) => other !== module.placed),
+      landing: { place, moved: new Map() },
+    }
   }
 
   function holdCable(socket: Socket, isOutput: boolean): HeldCable {
@@ -407,11 +429,13 @@ export function createPatcher(container: HTMLElement, options: PatcherOptions): 
     const { module, grip, others } = held
     const place = toPlace({ x: point.x - grip.x, y: point.y - grip.y })
     showAt(module, place)
-    held.landing = findLanding(others, module.placed.layout, place)
-    const { x, y } = toPixels(held.landing)
-    outline.hidden = false
-    outline.style.left = `${x}px`
-    outline.style.top = `${y}px`
+    const landing = findLanding(others, module.placed.layout, place)
+    held.landing = landing
+    const inTheWay = others.flatMap(({ name, layout }) => {
+      const place = landing.moved.get(name)
+      return place ? [{ place, layout }] : []
+    })
+    showOutlines([{ place: landing.place, layout: module.placed.layout }, ...inTheWay])
     fitRack()
   }
 
@@ -425,11 +449,11 @@ export function createPatcher(container: HTMLElement, options: PatcherOptions): 
       const seconds = Math.min(Math.max(time - lastTime, 0), 100) / 1000
       lastTime = time
       const { pointer, travel, isCarried } = held
-      const { left, top } = container.getBoundingClientRect()
-      const [right, bottom] = [left + container.clientWidth, top + container.clientHeight]
-      const isInside = pointer.x >= left && pointer.x <= right && pointer.y >= top && pointer.y <= bottom
+      const { left, top, right, bottom } = getView()
+      // What the cable will connect to must not run away. Beyond the edge there is nothing, so the canvas always scrolls there.
+      const isAimed = held.kind === 'cable' && held.target !== null
       // Without a button, the pointer may just be on its way to something else on the page.
-      if (isInside || !isCarried) {
+      if (!isAimed && (isInView(pointer) || !isCarried)) {
         restX += getEdgeSpeed(pointer.x, travel.x, left, right) * seconds
         restY += getEdgeSpeed(pointer.y, travel.y, top, bottom) * seconds
         const [x, y] = [Math.trunc(restX), Math.trunc(restY)]
@@ -446,9 +470,21 @@ export function createPatcher(container: HTMLElement, options: PatcherOptions): 
     requestAnimationFrame(step)
   }
 
-  function moveCable(cable: HeldCable, point: Place): void {
+  /** The part of the page that the canvas is seen in, without its scrollbars. */
+  function getView(): { left: number; top: number; right: number; bottom: number } {
+    const { left, top } = container.getBoundingClientRect()
+    return { left, top, right: left + container.clientWidth, bottom: top + container.clientHeight }
+  }
+
+  function isInView({ x, y }: Place): boolean {
+    const { left, top, right, bottom } = getView()
+    return x >= left && x <= right && y >= top && y <= bottom
+  }
+
+  function moveCable(cable: Extract<Held, HeldCable>, point: Place): void {
     const { place, line, isFromOutput, fixed } = cable
-    const target = findDropTarget(modules, point, !isFromOutput, fixed)
+    // A module goes on beyond the edge, but nobody can see what the cable would connect to there.
+    const target = isInView(cable.pointer) ? findDropTarget(modules, point, !isFromOutput, fixed) : null
     // It jumps to what it will connect to.
     const end = target ? findPlace(target, !isFromOutput) : point
     if (isFromOutput) line.draw(place, end)
@@ -478,8 +514,8 @@ export function createPatcher(container: HTMLElement, options: PatcherOptions): 
     ended.end.abort()
     if (ended.kind === 'module') {
       ended.module.view.element.classList.remove('dragged')
-      outline.hidden = true
-      place(ended.module, isDropped ? ended.landing : ended.start)
+      showOutlines([])
+      drop(isDropped ? ended : { ...ended, landing: { place: ended.start, moved: new Map() } })
       return
     }
     rack.classList.remove('seeks-input', 'seeks-output', 'carrying')
@@ -534,15 +570,22 @@ export function createPatcher(container: HTMLElement, options: PatcherOptions): 
     rack.focus({ preventScroll: true })
   })
 
-  rack.addEventListener('pointerup', ({ button }) => {
+  /** Whether a cable is let go where it was taken hold of. */
+  function isAtOrigin({ fixed, isFromOutput, old, target }: HeldCable, point: Place): boolean {
+    if (old) return target !== null && isSameSocket(target, old.to)
+    return target === null && isAtPort(modules, fixed, isFromOutput, point)
+  }
+
+  rack.addEventListener('pointerup', ({ button, clientX, clientY }) => {
     if (!held || held.isCarried || button !== 0) return
+    followPointer(clientX, clientY)
     const { origin, pointer, travel: { x, y } } = held
     const point = locate(pointer)
     // The canvas may have moved instead of the pointer.
-    const isClick = Math.max(x.max - x.min, y.max - y.min, Math.abs(point.x - origin.x), Math.abs(point.y - origin.y)) <= clickReach
+    const distance = Math.max(x.max - x.min, y.max - y.min, Math.abs(point.x - origin.x), Math.abs(point.y - origin.y))
     // A module that is only selected stays exactly where it is.
-    if (held.kind === 'module') return release(!isClick)
-    if (!isClick) return release(true)
+    if (held.kind === 'module') return release(distance > clickReach)
+    if (distance > clickReach && (distance > portClickReach || !isAtOrigin(held, point))) return release(true)
     held.isCarried = true
     // Nothing else takes the next click.
     rack.classList.add('carrying')

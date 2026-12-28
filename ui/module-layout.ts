@@ -190,6 +190,16 @@ function findBlockHeight(param: ParamInfo): number {
   return param.items?.every(isToggle) ? 44 : 100
 }
 
+/** A name that does not fit into the width of its cell, in two lines, if there is a capital letter to break it at so that both fit. */
+export function breakName(name: string, width: number): string {
+  const room = Math.floor(width / characterWidth)
+  if (name.length <= room) return name
+  const breaks = Array.from(name.matchAll(/[A-Z]/g), ({ index }) => index).filter((i) => i > 0 && i <= room && name.length - i <= room)
+  // With lines that are as equal as they can be.
+  const [middle] = breaks.sort((a, b) => Math.abs(a - name.length / 2) - Math.abs(b - name.length / 2))
+  return middle === undefined ? name : `${name.slice(0, middle)}\n${name.slice(middle)}`
+}
+
 export interface ParamGrid {
   /** What the names have in common, one for each column. */
   bases: string[]
