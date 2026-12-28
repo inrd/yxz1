@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import type { RangeParam } from './abi'
-import { getPosition, getSlope, getValueAt, limitValue, moveBySteps } from './params'
+import { getPosition, getSlope, getValueAt, isToggle, limitValue, moveBySteps } from './params'
 
 const param = (min: number, max: number, mid?: number): RangeParam => ({ id: 0, name: 'a', min, max, default: min, mid })
 
@@ -137,4 +137,13 @@ describe('steps', () => {
     expect([-Infinity, 0, 0.9, 8.1, Infinity].map((value) => limitValue(param, value))).toEqual([1, 1, 1, 8, 8])
     expect([moveBySteps(param, 8, 1), moveBySteps(param, 1, -1), moveBySteps(param, 7, 5)]).toEqual([8, 1, 8])
   })
+})
+
+test('only a param from 0 to 1 in steps of 1 is a toggle', () => {
+  expect(isToggle({ min: 0, max: 1, step: 1 })).toBe(true)
+  expect(isToggle({ min: 0, max: 1 })).toBe(false)
+  expect(isToggle({ min: 0, max: 1, step: 0.5 })).toBe(false)
+  expect(isToggle({ min: 0, max: 2, step: 1 })).toBe(false)
+  expect(isToggle({ min: -1, max: 0, step: 1 })).toBe(false)
+  expect(isToggle({ min: 1, max: 2, step: 1 })).toBe(false)
 })

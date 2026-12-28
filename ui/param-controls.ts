@@ -1,5 +1,5 @@
 import type { ButtonParam, ChoiceParam, ParamInfo, RangeParam } from '../runtime/abi'
-import { getPosition } from '../runtime/params'
+import { getPosition, isToggle } from '../runtime/params'
 import { createCurvePlot } from './curve-plot'
 import { setUpKnob } from './knob'
 import { createMatrixGrid } from './matrix-grid'
@@ -9,7 +9,7 @@ import type { ScopeReader } from '../engine/scope-buffer'
 import type { Display } from './display'
 import { createScopeView } from './scope-view'
 import { createSliderRow } from './slider-row'
-import { createSwitch, createToggleRow, isToggle } from './toggles'
+import { createSwitch, createToggleRow } from './toggles'
 
 export interface ParamControlOptions {
   /** Has to have each new value once `onChange` returns. */

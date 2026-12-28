@@ -55,6 +55,11 @@ export function getSlope(param: RangeParam, value: number): number {
   return bend === 0 ? max - min : bend * (value - min + (max - min) / Math.expm1(bend))
 }
 
+/** Whether a param can only be 0 or 1, so that it is switched and not turned. */
+export function isToggle({ min, max, step }: Pick<RangeParam, 'min' | 'max' | 'step'>): boolean {
+  return min === 0 && max === 1 && step === 1
+}
+
 /**
  * The value that a param takes when it is set to any other: within its range, and on the nearest
  * step if it has steps. The ends and the default stay as the code has them, even if they only fall

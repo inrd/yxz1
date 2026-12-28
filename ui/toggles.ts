@@ -7,11 +7,6 @@ const maxNarrowCount = 8
 /** How far apart the places on the way of a drag are, in pixels. Less than the size of any toggle. */
 const paintStep = 4
 
-/** Whether a param can only be 0 or 1, so that it is switched and not turned. */
-export function isToggle({ min, max, step }: Pick<RangeParam, 'min' | 'max' | 'step'>): boolean {
-  return min === 0 && max === 1 && step === 1
-}
-
 /** The places between two points of a drag, and the last one itself, so that a fast one passes nothing over. */
 export function listPlaces(from: readonly [x: number, y: number], to: readonly [x: number, y: number]): Array<[x: number, y: number]> {
   const count = Math.max(Math.ceil(Math.hypot(to[0] - from[0], to[1] - from[1]) / paintStep), 1)

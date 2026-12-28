@@ -1,10 +1,10 @@
 import type { MatrixParam } from '../runtime/abi'
-import { getPosition } from '../runtime/params'
+import { getPosition, isToggle } from '../runtime/params'
 import { setUpKnob } from './knob'
 import { findNextCell, getBar, getCellNames, getFlatWidth } from './matrix-cells'
 import { getShortName } from './param-groups'
 import { moveValue, parseEntry, turnTo } from './param-values'
-import { createToggleInput, isToggle, setUpToggles } from './toggles'
+import { createToggleInput, setUpToggles } from './toggles'
 
 /** With more rows than this, they are lower, so that all of them have room in the side pane. */
 const maxHighRows = 8
