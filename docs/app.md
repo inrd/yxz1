@@ -1194,8 +1194,10 @@ A new version is loaded in the background while you work, and never interrupts w
 
 ## Version
 
-<!-- search: release, commit, build, bug report -->
+<!-- search: release, commit, build, bug report, about, license, author, source -->
 
-The number next to the logo is the version of the app. The language and the [standard libs](libs.md) share it. Point at it to see the exact commit that it was built from, which helps when you report a problem.
+The number next to the logo is the version of the app. The language and the [standard libs](libs.md) share it.
+
+Click the logo or the number for a box with the exact commit that the app was built from. "Copy version" copies both, which helps when you report a problem. The box also has links to the source of the app and to the licenses, its own and those of the packages and the font in it. The licenses are there without a connection too. What plays goes on while the box is open.
 
 As long as the version starts with 0, a new one can change the language so that a patch has to be adapted.

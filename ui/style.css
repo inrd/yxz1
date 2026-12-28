@@ -123,8 +123,11 @@ pre {
   margin: 0;
 }
 
-/* The logo */
-h1 img {
+h1 {
+  font: inherit;
+}
+
+.logo {
   display: block;
   width: auto;
   height: 20px;
@@ -132,10 +135,65 @@ h1 img {
   filter: brightness(0) invert(var(--logo-invert));
 }
 
-#version {
-  /* Closer to the logo than to the button. */
+/* The logo and the version. It only looks like a button with the mouse or the focus on it. */
+#about-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  /* So that the logo lines up with what is below it. */
   margin-left: -8px;
+  padding: 0 8px;
+  background: none;
+  border: none;
   color: var(--text-dim);
+}
+
+#about-toggle:hover {
+  background: var(--hover);
+}
+
+#about {
+  width: max-content;
+  max-width: calc(100vw - 2 * var(--gap));
+  /* The line of the status is the rest of the space at the bottom. */
+  padding: 24px 24px 4px;
+  background: var(--chassis-dark);
+  border: 1px solid var(--edge);
+  border-radius: 4px;
+  box-shadow: 0 4px 12px var(--shadow);
+  color: var(--text);
+
+  &::backdrop {
+    background: var(--shadow);
+  }
+
+  > .logo {
+    height: 40px;
+    margin-bottom: 20px;
+  }
+
+  > p {
+    margin-top: 8px;
+  }
+
+  a {
+    margin-right: 12px;
+    color: var(--name);
+  }
+
+  > form {
+    display: flex;
+    gap: 8px;
+    margin-top: 20px;
+  }
+
+  /* The same size without a text, so that nothing moves. */
+  > [role='status'] {
+    contain: inline-size;
+    min-height: 1lh;
+    color: var(--text-dim);
+  }
 }
 
 /* Buttons and fields */
@@ -2709,7 +2767,7 @@ input[type='checkbox'] {
 }
 
 @media (width < 640px) {
-  h1 img {
+  h1 .logo {
     height: 12px;
   }
 

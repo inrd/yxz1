@@ -5,6 +5,7 @@ import type { TestSourceSettings } from '../engine/test-source'
 import { renameMachines, type Graph } from '../graph/graph'
 import { generateCode, listPatchValues } from '../graph/generate-code'
 import { isMachine, pickMachine } from '../machines'
+import { setUpAbout } from './about'
 import { compileCode as compileSource, standardSources, type CodeSources } from './code-sources'
 import { setUpCableOpacity } from './cable-opacity'
 import { setUpDocPanel } from './doc-panel'
@@ -60,7 +61,6 @@ import { listStandardLibs, listStandardMachines } from './standard-patches'
 import { getStorage, getTabStorage, keepStorage, load, loadForTab, save, saveForTab } from './storage'
 import { setUpTabs, type Page } from './tabs'
 import { setUpThemes } from './themes'
-import { describeVersion, version } from './version'
 import { createVisualizer } from './visualizer'
 
 /** The pause in typing after which the code is compiled, in milliseconds. */
@@ -72,7 +72,6 @@ const stretchDelay = 150
 /** The time between two checks for dropouts, in milliseconds. */
 const dropoutInterval = 500
 
-const versionLabel = document.querySelector<HTMLElement>('#version')!
 const dspButton = document.querySelector<HTMLButtonElement>('#dsp')!
 /** The same on the module of the output, where one looks for it while patching. */
 const outputDspButton = dspButton.cloneNode(true) as HTMLButtonElement
@@ -152,8 +151,7 @@ const resetParamsButton = document.querySelector<HTMLButtonElement>('#reset-para
 const messages = document.querySelector<HTMLElement>('#messages')!
 const errorMessage = document.querySelector<HTMLElement>('#error')!
 
-versionLabel.textContent = version
-versionLabel.title = describeVersion()
+setUpAbout(document.querySelector<HTMLButtonElement>('#about-toggle')!, document.querySelector<HTMLDialogElement>('#about')!)
 
 function showError(error: unknown): void {
   errorMessage.textContent = String(error)

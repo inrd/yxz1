@@ -21,8 +21,12 @@
   </head>
   <body>
     <header>
-      <h1><img src="/ui/logo.svg" alt="yxz1" width="306" height="60" /></h1>
-      <span id="version"></span>
+      <h1>
+        <button id="about-toggle" aria-haspopup="dialog" title="About yxz1">
+          <img class="logo" src="/ui/logo.svg" alt="yxz1" width="306" height="60" />
+          <span></span>
+        </button>
+      </h1>
       <button id="dsp" class="dsp" aria-pressed="false" title="Turn the audio on or off" disabled>DSP</button>
       <div class="display">
         <canvas id="level-strip" role="img" aria-label="Waveform and level of the output"></canvas>
@@ -365,6 +369,21 @@
         <div id="param-controls" class="controls"></div>
       </section>
     </aside>
+    <!-- A click outside closes it too. -->
+    <dialog id="about" aria-label="About yxz1" closedby="any">
+      <img class="logo" src="/ui/logo.svg" alt="yxz1" width="306" height="60" />
+      <p class="version"></p>
+      <p>© 2026 Thomas Hennebert, MIT License</p>
+      <p>
+        <a href="https://github.com/inrd/yxz1" target="_blank">Source</a>
+        <a href="licenses.txt" target="_blank">Licenses</a>
+      </p>
+      <form method="dialog">
+        <button type="button" class="copy-version" title="Copy the version and the commit, for reports of problems">Copy version</button>
+        <button autofocus>Close</button>
+      </form>
+      <p role="status"></p>
+    </dialog>
     <script type="module" src="/ui/main.ts"></script>
   </body>
 </html>
