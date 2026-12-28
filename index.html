@@ -71,6 +71,15 @@
             <button id="patcher-view" aria-pressed="false" title="Connect machines with cables">Patcher</button>
           </div>
           <h2 id="patch-name"></h2>
+          <!-- Only while the canvas is shown. -->
+          <div id="canvas-tools" role="group" aria-label="Canvas">
+            <button id="undo" class="icon-button" title="Undo (Ctrl/Cmd+Z)" aria-label="Undo" disabled>
+              <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M5.5 2 2 5.5 5.5 9M2.5 5.5H10a4 4 0 0 1 0 8H6" /></svg>
+            </button>
+            <button id="redo" class="icon-button" title="Redo (Ctrl/Cmd+Shift+Z)" aria-label="Redo" disabled>
+              <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M10.5 2 14 5.5 10.5 9M13.5 5.5H6a4 4 0 0 0 0 8h4" /></svg>
+            </button>
+          </div>
           <!-- Only for a graph. -->
           <button id="graph-code"></button>
           <button id="use-copy" title="Let this module use a copy of its machine, so that a change leaves all others as they are">Use a copy</button>
@@ -81,14 +90,14 @@
             <span><span class="compile-word">Compile</span> while typing</span>
           </label>
           <button id="compile" disabled>Compile <kbd>Ctrl/Cmd+Enter</kbd></button>
-          <button id="settings-toggle" popovertarget="settings" title="Settings" aria-label="Settings">
+          <button id="settings-toggle" class="icon-button" popovertarget="settings" title="Settings" aria-label="Settings">
             <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
               <path d="M1 4.5h7M12 4.5h3M1 11.5h3M8 11.5h7" />
               <circle cx="10" cy="4.5" r="2" />
               <circle cx="6" cy="11.5" r="2" />
             </svg>
           </button>
-          <button id="tools-toggle" aria-expanded="true" aria-controls="tools" title="Hide or show the docs, the output and the params (Ctrl/Cmd+B)" aria-label="Docs, output and params">
+          <button id="tools-toggle" class="icon-button" aria-expanded="true" aria-controls="tools" title="Hide or show the docs, the output and the params (Ctrl/Cmd+B)" aria-label="Docs, output and params">
             <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
               <rect x="1.5" y="2.5" width="13" height="11" rx="1" />
               <path class="pane" d="M10 3h4v10h-4z" />

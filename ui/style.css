@@ -589,6 +589,16 @@ input[type='checkbox'] {
   display: none;
 }
 
+#canvas-tools {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+#patch:has(> #workspace > #patcher[hidden]) #canvas-tools {
+  display: none;
+}
+
 /* With the word in front of it. Rather, the buttons go on in the next line. */
 #patch.editing #patch-name {
   flex-basis: 176px;
@@ -1085,8 +1095,7 @@ input[type='checkbox'] {
   }
 }
 
-#settings-toggle,
-#tools-toggle {
+.icon-button {
   width: 28px;
   padding: 0;
 

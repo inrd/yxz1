@@ -9,6 +9,14 @@ export class GraphHistory {
   private done: Graph[] = []
   private lastControl: string | null = null
 
+  get canUndo(): boolean {
+    return this.done.length > 0
+  }
+
+  get canRedo(): boolean {
+    return this.undone.length > 0
+  }
+
   /** Notes what the graph was before a change. All that one control does in a row is a single step. `control` is null for any other change. */
   add(before: Graph, control: string | null): void {
     this.undone = []

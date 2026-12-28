@@ -67,6 +67,14 @@ export class GraphPlayer {
     return this.current
   }
 
+  get canUndo(): boolean {
+    return this.history.canUndo
+  }
+
+  get canRedo(): boolean {
+    return this.history.canRedo
+  }
+
   /** Plays a graph in place of any other. */
   open(graph: Graph): Promise<void> {
     this.close()

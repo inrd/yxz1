@@ -126,6 +126,8 @@ const patchName = document.querySelector<HTMLElement>('#patch-name')!
 const codeContainer = document.querySelector<HTMLElement>('#code')!
 const codeViewButton = document.querySelector<HTMLButtonElement>('#code-view')!
 const patcherViewButton = document.querySelector<HTMLButtonElement>('#patcher-view')!
+const undoButton = document.querySelector<HTMLButtonElement>('#undo')!
+const redoButton = document.querySelector<HTMLButtonElement>('#redo')!
 const graphCodeButton = document.querySelector<HTMLButtonElement>('#graph-code')!
 const useCopyButton = document.querySelector<HTMLButtonElement>('#use-copy')!
 const copyGraphButton = document.querySelector<HTMLButtonElement>('#copy-graph')!
@@ -346,6 +348,7 @@ async function main(): Promise<void> {
     saveForTab('open.patcher', 'true')
     showLinkStatus('')
     const opened = graphPlayer.open(graphs.get(id)!.graph)
+    showHistory()
     patcher.rebuild()
     patcherContainer.scrollTo(0, 0)
     showPatcher()
@@ -459,6 +462,13 @@ async function main(): Promise<void> {
     keepStorage()
     graphs.update(graphId!, { graph })
     showStorageStatus()
+    showHistory()
+  }
+
+  /** Shows whether there is something to undo and to redo. */
+  function showHistory(): void {
+    undoButton.disabled = !graphPlayer.canUndo
+    redoButton.disabled = !graphPlayer.canRedo
   }
 
   /** Another tab changed the graph that is open. */
@@ -466,6 +476,7 @@ async function main(): Promise<void> {
     const saved = graphs.get(graphId)
     // Also here, a new name leaves the graph the same.
     if (!saved || !graphPlayer.follow(saved.graph)) return
+    showHistory()
     patcher.rebuild()
     graphPlayer.compile().catch(showError)
     if (isGraphCodeShown) showGraphCode(true)
@@ -1123,6 +1134,13 @@ async function main(): Promise<void> {
     if (graphId !== null) openLastCode().catch(showError)
   })
   patcherViewButton.addEventListener('click', () => openPatcher().catch(showError))
+  for (const button of [undoButton, redoButton]) {
+    button.addEventListener('click', ({ detail }) => {
+      patcher.recall(button === undoButton)
+      // The canvas has the focus now, for the keys. Somebody who pressed the button with a key goes on there.
+      if (detail === 0 && !button.disabled) button.focus()
+    })
+  }
   graphCodeButton.addEventListener('click', () => (machineEditing.isOpen ? leaveMachine() : showGraphCode(!isGraphCodeShown)))
   patchName.addEventListener('dblclick', startRenaming)
   useCopyButton.addEventListener('click', () => {

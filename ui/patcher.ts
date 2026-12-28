@@ -55,6 +55,8 @@ export interface Patcher extends Display {
    * Does nothing while the canvas is not shown.
    */
   dragMachine(machine: string, event: PointerEvent): void
+  /** Goes back by a step, or forward again, and lets the canvas have the focus. */
+  recall(isUndo: boolean): void
 }
 
 /** How close to a cable the pointer has to be to select it, in pixels. */
@@ -237,7 +239,6 @@ export function createPatcher(container: HTMLElement, options: PatcherOptions): 
     options.onEdit(module)
   }
 
-  /** Goes back by a step, or forward again. */
   function recall(isUndo: boolean): void {
     if (held || !(isUndo ? player.undo() : player.redo())) return
     rebuild()
@@ -736,6 +737,7 @@ export function createPatcher(container: HTMLElement, options: PatcherOptions): 
   return {
     update,
     rebuild,
+    recall,
     focusModule(name) {
       if (!shown.has(name)) return
       select({ module: name })
