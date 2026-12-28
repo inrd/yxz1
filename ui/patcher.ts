@@ -467,6 +467,7 @@ export function createPatcher(container: HTMLElement, options: PatcherOptions): 
     if (old) findLine(old)?.hide(true)
     rack.classList.add(isFromOutput ? 'seeks-input' : 'seeks-output')
     const line = createCableLine(lines, isFromOutput ? findKind(fixed) : 'control', null)
+    line.hold()
     return { kind: 'cable', fixed, isFromOutput, old, place: findPlace(fixed, isFromOutput), line, target: null, lost: null, lit: undefined }
   }
 
@@ -759,6 +760,8 @@ interface CableLine {
   draw(from: Place, to: Place): void
   select(isSelected: boolean): void
   hide(isHidden: boolean): void
+  /** For the one at the pointer, which is always easy to see. */
+  hold(): void
   remove(): void
 }
 
@@ -793,6 +796,7 @@ function createCableLine(parent: SVGElement, kind: SignalKind, problem: string |
       group.classList.toggle('hidden', isHidden)
       if (mark) mark.hidden = isHidden
     },
+    hold: () => group.classList.add('held'),
     remove() {
       group.remove()
       mark?.remove()

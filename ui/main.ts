@@ -6,6 +6,7 @@ import { renameMachines, type Graph } from '../graph/graph'
 import { generateCode, listPatchValues } from '../graph/generate-code'
 import { isMachine, pickMachine } from '../machines'
 import { compileCode as compileSource, standardSources, type CodeSources } from './code-sources'
+import { setUpCableOpacity } from './cable-opacity'
 import { setUpDocPanel } from './doc-panel'
 import { DropoutDetector } from './dropouts'
 import { createEditor } from './editor'
@@ -296,6 +297,7 @@ async function main(): Promise<void> {
     onOpenDocs: docs.open,
   })
   setUpEditorSettings(settings, editor.applySettings)
+  setUpCableOpacity(document.querySelector<HTMLInputElement>('#cable-opacity')!, patcherContainer)
   /** Those of the scopes of the patch. */
   let scopeDisplays: readonly Display[] = []
   const visualizer = createVisualizer([

@@ -595,6 +595,12 @@ input[type='checkbox'] {
   gap: 4px;
 }
 
+#cable-opacity {
+  width: 72px;
+  margin: 0 8px 0 0;
+  accent-color: var(--accent);
+}
+
 #patch:has(> #workspace > #patcher[hidden]) #canvas-tools {
   display: none;
 }
@@ -628,7 +634,8 @@ input[type='checkbox'] {
 }
 
 .cable {
-  opacity: 0.85;
+  /* Of the slider above the canvas. */
+  opacity: var(--cable-opacity);
 
   > path {
     fill: none;
@@ -641,6 +648,10 @@ input[type='checkbox'] {
     stroke: var(--signal);
     stroke-width: 3.5;
   }
+}
+
+.cable.held {
+  opacity: 1;
 }
 
 .cable.hidden {
@@ -1098,14 +1109,14 @@ input[type='checkbox'] {
 .icon-button {
   width: 28px;
   padding: 0;
+}
 
-  > svg {
-    display: block;
-    margin: auto;
-    fill: none;
-    stroke: currentcolor;
-    stroke-width: 1.5;
-  }
+:is(.icon-button, #canvas-tools > label) > svg {
+  display: block;
+  margin: auto;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.5;
 }
 
 /* Filled while the pane is open. */

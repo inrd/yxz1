@@ -1060,7 +1060,7 @@ pluck.signal > out.signal
 
 ## Patcher
 
-<!-- search: graph, graphs, modular, modules, cables, patch cords, wires, connect, canvas, nodes, visual, rename a module, undo, redo, Copy as patch, Graphs tab, share a graph, export a graph, missing machine, edit a machine, Edit, Use a copy, own module -->
+<!-- search: graph, graphs, modular, modules, cables, patch cords, wires, connect, canvas, nodes, visual, rename a module, undo, redo, opacity, transparent cables, hide the cables, Copy as patch, Graphs tab, share a graph, export a graph, missing machine, edit a machine, Edit, Use a copy, own module -->
 
 Above the code, you can switch between Code and Patcher. The patcher is a canvas on which [machines](#machines) are connected by cables instead of code. What is on it is a graph. It plays in the same way as a patch, with the knobs of its machines on the canvas. Patcher opens the last graph again, and Code what was in the editor before.
 
@@ -1069,6 +1069,7 @@ Above the code, you can switch between Code and Patcher. The patcher is a canvas
 - Drag from an output to an input or a knob to connect them, or the other way round. Or click the one and then the other. An output can have any number of cables, but an input or a knob only takes one, and a new cable replaces it.
 - A cable to a knob adds a small second one for its amount, from -1 to 1. It starts at 0, where the cable does nothing. A cable to a `note` has none, because it sets the note itself. A button or a toggle takes a cable too, and is on while the signal is above 0.
 - Drag the end of a cable to another place to move it there, or to an empty place to delete it. Or click the cable and press Delete.
+- The slider above the canvas sets the opacity of the cables, so that you can see the knobs below them. A selected cable is always fully visible. The browser remembers this for all graphs, and it is no part of a graph. A double-click on the slider sets it back.
 - Drag the title of a module to move it. An outline shows where it lands: where you drop it, in line with its neighbors if it almost is. What is in its way moves down, which further outlines show, and one undo takes all of that back. If it only just touches a neighbor, it goes next to that instead. It never goes back to its old place by itself, unless you hardly moved it. A machine that you add makes room in the same way, and one undo takes both back.
 - Double-click the name of a module to change it, or select the module and press F2. The name is that of the variable in the code. The button in the title deletes the module with its cables, and so does Delete.
 - The two arrows above the canvas undo the last step and bring it back. So do Ctrl+Z (Cmd+Z on a Mac) and the same with Shift. All that you turn on one knob in a row is a single step. This history is kept until you open something else.

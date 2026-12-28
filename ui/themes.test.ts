@@ -25,7 +25,7 @@ test('every variable of the styles is one of a theme or of the styles themselves
   const own = new Set([...styles.matchAll(/--([\w-]+):/g)].map(([, name]) => name))
   const used = [...styles.matchAll(/var\(--([\w-]+)\)/g)].map(([, name]) => name!)
   // The script of the page sets these.
-  const fromCode = new Set(['turn', 'angle', 'start', 'sweep', 'count', 'position', 'x', 'y', 'low', 'high', 'line', 'code-size', 'signal', 'columns', 'row-characters', 'column-characters'])
+  const fromCode = new Set(['turn', 'angle', 'start', 'sweep', 'count', 'position', 'x', 'y', 'low', 'high', 'line', 'code-size', 'signal', 'cable-opacity', 'columns', 'row-characters', 'column-characters'])
   expect(used.filter((name) => !own.has(name) && !fromCode.has(name) && !colors.get(themes[0].id)!.has(name))).toEqual([])
 })
 
