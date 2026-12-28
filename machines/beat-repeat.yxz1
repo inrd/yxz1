@@ -1,5 +1,5 @@
 // Catches a piece of the input and repeats it in time with the tempo, while the button is held or by itself.
-// In a patch: const stutter = useMachine('Beat Repeat'); const y = stutter([left, right]); out[0] = y[0]; out[1] = y[1];
+// In a patch: const stutter = useMachine('Beat Repeat'); out = stutter({ signal: [left, right] }).signal;
 const { randomAt } = useLib('std_random');
 const { stepTrig } = useLib('std_seq');
 
@@ -91,8 +91,8 @@ if (!repeat && !(isAuto && time + fade / beat + tiny < min(duration, every))) is
 if (!isRepeating || since < longest + fade) {
   head += 1;
   recorded += 1;
-  left.write(head, in[0]);
-  right.write(head, in[1]);
+  left.write(head, in.signal[0]);
+  right.write(head, in.signal[1]);
 } else {
   recorded = 0;
 }
@@ -184,5 +184,4 @@ fn play(input, tape) {
   }
   return y;
 }
-out[0] = play(in[0], left);
-out[1] = play(in[1], right);
+out.signal = [play(in.signal[0], left), play(in.signal[1], right)];

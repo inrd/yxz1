@@ -1,5 +1,5 @@
 // Compresses the lows, the mids and the highs by themselves, for a mix or a sound that is uneven.
-// In a patch: const multi = useMachine('Multiband Compressor'); const y = multi([left, right]); out[0] = y[0]; out[1] = y[1];
+// In a patch: const multi = useMachine('Multiband Compressor'); out = multi({ signal: [left, right] }).signal;
 const { compressBands } = useLib('std_dynamics');
 
 // Where the lows end, and where the highs start, in Hz.
@@ -33,7 +33,7 @@ fn follow(value) => smooth(value, msToSamples(20));
 
 const attack = msToSamples(attackMs);
 const release = msToSamples(releaseMs);
-const result = compressBands([in[0], in[1]], {
+out.signal = compressBands([in.signal[0], in.signal[1]], {
   freqs: [follow(lowHz), follow(highHz)],
   bands: [
     { threshold: lowThreshold, ratio: lowRatio, attack: attack * 2, release: release * 2, makeup: follow(lowMakeup) },
@@ -43,5 +43,3 @@ const result = compressBands([in[0], in[1]], {
   makeup: follow(makeup),
   mix: follow(mix),
 });
-out[0] = result[0];
-out[1] = result[1];

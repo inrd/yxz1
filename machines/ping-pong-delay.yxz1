@@ -1,5 +1,5 @@
 // An echo that alternates between left and right, in time with the tempo or in ms.
-// In a patch: const echo = useMachine('Ping-Pong Delay'); const y = echo([left, right]); out[0] = y[0]; out[1] = y[1];
+// In a patch: const echo = useMachine('Ping-Pong Delay'); out = echo({ signal: [left, right] }).signal;
 const { pingPong } = useLib('std_delays');
 
 // The time from one repeat to the next. On, it is the note length, and off, it is the one in ms.
@@ -39,7 +39,7 @@ const lengthInBeats =
   : noteLength == '1/4 dotted' ? 3 / 2
   : 2;
 
-const result = pingPong([in[0], in[1]], {
+out.signal = pingPong([in.signal[0], in.signal[1]], {
   time: sync ? beatsToSamples(lengthInBeats) : msToSamples(timeMs),
   timeChange,
   feedback: follow(feedback),
@@ -48,5 +48,3 @@ const result = pingPong([in[0], in[1]], {
   width: follow(width),
   mix: follow(mix),
 });
-out[0] = result[0];
-out[1] = result[1];

@@ -1,5 +1,5 @@
 // Turns down what is too loud, for a single sound: drums, a bass, a voice.
-// In a patch: const comp = useMachine('Compressor'); const y = comp([left, right]); out[0] = y[0]; out[1] = y[1];
+// In a patch: const comp = useMachine('Compressor'); out = comp({ signal: [left, right] }).signal;
 const { compress } = useLib('std_dynamics');
 const { hpf1 } = useLib('std_filters');
 
@@ -24,7 +24,7 @@ const mix = createParam(0, 1, 1);
 // So that a knob does not crackle. The others only move the goal of the attack and the release.
 fn follow(value) => smooth(value, msToSamples(20));
 
-const result = compress([in[0], in[1]], {
+out.signal = compress(in.signal, {
   threshold,
   ratio,
   knee,
@@ -32,7 +32,5 @@ const result = compress([in[0], in[1]], {
   release: msToSamples(releaseMs),
   makeup: follow(makeup),
   mix: follow(mix),
-  key: [hpf1(in[0], lowCut), hpf1(in[1], lowCut)],
+  key: [hpf1(in.signal[0], lowCut), hpf1(in.signal[1], lowCut)],
 });
-out[0] = result[0];
-out[1] = result[1];

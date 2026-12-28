@@ -255,6 +255,8 @@ Below your own machines stand the standard ones:
 - `Scope` shows two signals, and passes them on.
 - `Compressor`, `Limiter`, `Noise Gate`, `Bus Compressor`, `Transient Shaper` and `Multiband Compressor` are effects that change the [dynamics](#machines-for-dynamics) of a sound.
 
+The effects take a sound as `signal` and give one under the same name, so they all fit together, as in `reverb({ signal: echo({ signal }).signal }).signal`. They are in stereo, except for the `Lowpass Gate`, so theirs is a [pair](language.md#pairs) of the left side and the right one. It also takes a sound with a single channel, which goes to both sides.
+
 They can be opened like the others, but they are read-only. Their params can be changed, but that is not saved, and Reset brings back the values that they started with. To keep a change, choose Duplicate in the menu, which makes a machine of your own with the same code and the current values.
 
 `FM` plays notes that fade out, and its sound comes from the modulation alone. `Complex` has no `play` and no envelope, and is mostly shaped by its `fold`, so it is bright even without any modulation. To get notes in a patch, send it through a [`Lowpass Gate`](#machines-for-shaping), or multiply it with an [envelope](libs.md#std_env). If that opens `fold` too, each note starts bright, as in `complex({ note: 45, fold: 18 * env }) * env`. These are its params:
@@ -449,9 +451,7 @@ These [standard machines](#machines) change how loud a sound is from moment to m
 ```c
 // Compresses the input.
 const comp = useMachine('Compressor');
-const y = comp([in[0], in[1]]);
-out[0] = y[0];
-out[1] = y[1];
+out = comp({ signal: [in[0], in[1]] }).signal;
 ```
 
 - `Compressor` turns down what is louder than its `threshold`, for a single sound such as drums, a bass or a voice, with [`compress`](libs.md#compress). It does not delay the sound.
@@ -461,7 +461,7 @@ out[1] = y[1];
 - `Transient Shaper` makes the start of each sound louder or softer with `attack`, and what comes after it with `sustain`, using [`transients`](libs.md#transients). Both are amounts in dB, not times. A lot of `attack` makes high peaks, for which there is `output`. It does not delay the sound.
 - `Multiband Compressor` compresses the lows, the mids and the highs by themselves, with [`compressBands`](libs.md#compressbands), for a mix or a sound in which one part of the spectrum is too loud. `lowHz` and `highHz` are where it splits them, and each band has a `threshold`, a `ratio` and a `makeup` of its own. A `ratio` of 1 leaves a band as it is. `attackMs` and `releaseMs` are the times of the mids. Those of the lows are twice as long, and those of the highs half as long. It does not delay the sound, but turns its phase around the two frequencies, so use its `mix` instead of adding the input to the result.
 
-All of them have two inputs and two outputs, and both sides share one gain, so a stereo image does not move. For a sound with a single channel, use it for both and take one of the results, as in `comp([x, x])[0]`.
+In all of them, both sides share one gain, so a stereo image does not move. For a sound with a single channel, both sides of the result are the same, so take one of them, as in `comp({ signal: x }).signal[0]`.
 
 - Levels are in dB and times in ms. A knob with the same name does the same in each of them.
 - The defaults fit the level that the [test source](#test-source) starts with. Where a sound is louder, raise the `threshold`, or in the `Limiter` lower the `gain`.
@@ -478,9 +478,7 @@ These [standard machines](#machines) are made of delays:
 ```c
 // Adds an echo to the input, in dotted eighth notes.
 const echo = useMachine('Ping-Pong Delay');
-const y = echo([in[0], in[1]], { noteLength: '1/8 dotted' });
-out[0] = y[0];
-out[1] = y[1];
+out = echo({ signal: [in[0], in[1]], noteLength: '1/8 dotted' }).signal;
 ```
 
 - `Ping-Pong Delay` has repeats that alternate between left and right, with [`pingPong`](libs.md#pingpong). `timeChange` is what happens when the time changes: a [crossfade](libs.md#std_delays), or a glide that bends the pitch. `width` goes from repeats in the middle at 0 to each on one side only at 1.
@@ -517,13 +515,10 @@ A patch can press the button with any condition, such as for the last beat of ea
 ```c
 const beat = useMachine('Beat');
 const stutter = useMachine('Beat Repeat');
-const x = beat();
-const y = stutter([x, x], { repeat: fract(beats / 4) >= 0.75, chance: 0 });
-out[0] = y[0];
-out[1] = y[1];
+out = stutter({ signal: beat(), repeat: fract(beats / 4) >= 0.75, chance: 0 }).signal;
 ```
 
-All of them have two inputs and two outputs. For a sound with a single channel, use it for both, as in `echo([x, x])`. These params mean the same in each of the echoes. The `Beat Repeat` only has `noteLength`, and the `Pitch Shifter` only `mix` and a `feedback` of its own:
+These params mean the same in each of the echoes. The `Beat Repeat` only has `noteLength`, and the `Pitch Shifter` only `mix` and a `feedback` of its own:
 
 - `sync` decides where the time comes from. While it is on, that is `noteLength`, which follows the [tempo](#tempo), also while Play is off. While it is off, it is `timeMs`, in ms. The other one does nothing then, so a patch can [move either of them](language.md#symbols-that-change), and the menu has no entry that turns the sync off.
 - The entries of `noteLength` go from short to long. A `1/4` takes one beat, a dotted note is half as long again, and three triplets take as long as two plain notes of their kind.
@@ -537,9 +532,7 @@ Here, the patch goes through three note lengths, one for each beat:
 const LENGTHS = ['1/8', '1/16', '1/8 dotted'];
 
 const echo = useMachine('Ping-Pong Delay');
-const y = echo([in[0], in[1]], { noteLength: LENGTHS[floor(beats)] });
-out[0] = y[0];
-out[1] = y[1];
+out = echo({ signal: [in[0], in[1]], noteLength: LENGTHS[floor(beats)] }).signal;
 ```
 
 ### Machines for reverbs
@@ -551,9 +544,7 @@ These [standard machines](#machines) put a sound into a space. Each is made of a
 ```c
 // Freezes the reverb of the input for every other bar.
 const reverb = useMachine('Room Reverb');
-const y = reverb([in[0], in[1]], { decay: 4, freeze: fract(beats / 8) >= 0.5 });
-out[0] = y[0];
-out[1] = y[1];
+out = reverb({ signal: [in[0], in[1]], decay: 4, freeze: fract(beats / 8) >= 0.5 }).signal;
 ```
 
 - `Room Reverb` goes from a small box to a hall, with [`room`](libs.md#room). `size` is that of the room, and turning it bends the pitch of the tail. `diffusion` is how much the echoes are blurred. `modulation` lets the delays drift, which detunes the tail a little and makes it less metallic.
@@ -561,7 +552,7 @@ out[1] = y[1];
 - `Spring Reverb` turns each sound into chirps, with [`spring`](libs.md#spring). `tank` chooses between the long, clear ones of a `dub` effect and the darker, dripping `amp` of a guitar. `tension` takes the place of the `size`: loose springs have slow echoes, and tight ones flutter. `chirp` goes from plain echoes to a long boing, and `drive` is how hard the springs are hit, in dB.
 - `Shimmer Reverb` is a plate whose tail rises, for pads and slow chords, with [`shimmer`](libs.md#shimmer). `semitones` and `cents` are how far it is shifted on each round, both together: an octave up from the start, and down below 0. `feedback` is how much of the shifted sound goes back into the plate, and makes the whole tail longer. At 0, it is a plain plate. The other knobs are those of the `Plate Reverb`.
 
-They have two inputs and two outputs. For a sound with a single channel, use it for both, as in `reverb([x, x])`. These params mean the same in each of them:
+These params mean the same in each of them:
 
 - `decay` is the time in seconds in which the tail fades by 60 dB, or in the `Shimmer Reverb` each pitch of it. It does not depend on the `size` or the `tension`.
 - `damping` is how much faster the highs fade, and `lowCut` takes away what is below it, in Hz, before it gets into the reverb.
@@ -579,9 +570,7 @@ These [standard machines](#machines) are moved by a slow swing, an LFO. Each is 
 ```c
 // Moves the input from side to side, once per bar.
 const pan = useMachine('Tremolo');
-const y = pan([in[0], in[1]], { sync: 1, noteLength: '1 bar', spread: 0.5, depth: 1 });
-out[0] = y[0];
-out[1] = y[1];
+out = pan({ signal: [in[0], in[1]], sync: 1, noteLength: '1 bar', spread: 0.5, depth: 1 }).signal;
 ```
 
 - `Phaser` moves a few notches up and down, with [`phaser`](libs.md#phaser). `lowHz` and `highHz` are the ends of the sweep. Every two of the `stages` make a notch. When their number changes, the effect fades out and in again within 20 ms.
@@ -589,7 +578,7 @@ out[1] = y[1];
 - `Chorus` makes a sound wider and softer with a copy that is slightly out of tune, with [`chorus`](libs.md#chorus). `timeMs` is how late the copy is on average, and `depth` how far that swings. For a vibrato, turn `mix` to 1 and `spread` to 0.
 - `Tremolo` lets the level swing, with [`tremolo`](libs.md#tremolo). `depth` is how much is taken away. With a `spread` of 0.5, it is an auto-pan.
 
-They have two inputs and two outputs. For a sound with a single channel, use it for both, as in `chorus([x, x])`. These params mean the same in each of them:
+These params mean the same in each of them:
 
 - `sync` decides how long a swing takes. While it is off, there are `rateHz` swings per second. While it is on, one takes the `noteLength`, up to 8 bars of four beats. It then follows the position, so it starts at the same place each time, and stands still while Play is off.
 - `spread` is how far the right side is ahead of the left one. At 0, both move together, and at 0.5 in opposite directions.
@@ -606,12 +595,10 @@ The [standard machine](#machines) `Granular` plays many short pieces of its inpu
 // Holds the input for every other bar, as a cloud an octave up.
 const cloud = useMachine('Granular');
 const isHeld = fract(beats / 8) >= 0.5;
-const y = cloud([in[0], in[1]], { freeze: isHeld, semitones: isHeld ? 12 : 0, rateHz: 40, lengthMs: 200 });
-out[0] = y[0];
-out[1] = y[1];
+out = cloud({ signal: [in[0], in[1]], freeze: isHeld, semitones: isHeld ? 12 : 0, rateHz: 40, lengthMs: 200 }).signal;
 ```
 
-It has two inputs and two outputs. For a sound with a single channel, use it for both, as in `cloud([x, x])`.
+These are its params:
 
 - `sync` decides when grains start. While it is off, there are `rateHz` per second, and `jitter` goes from even starts to random ones. While it is on, one starts with each `noteLength`, so none do while Play is off.
 - `timeMs` is how long ago the sound of a grain was, and `scatterMs` how much further back it can be at random. `lengthMs` is how long it plays, and `window` how it fades in and out.

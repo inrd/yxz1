@@ -1,5 +1,5 @@
 // Moves notches up and down through a sound.
-// In a patch: const phase = useMachine('Phaser'); const y = phase([left, right]); out[0] = y[0]; out[1] = y[1];
+// In a patch: const phase = useMachine('Phaser'); out = phase({ signal: [left, right] }).signal;
 const { phaser } = useLib('std_modulation');
 const { phasor } = useLib('std_osc');
 
@@ -63,7 +63,7 @@ let left = 0;
 let right = 0;
 for (const number of [2, 4, 6, 8, 12]) {
   if (count == number) {
-    const result = phaser([in[0], in[1]], {
+    const result = phaser([in.signal[0], in.signal[1]], {
       hz: 0,
       phase,
       spread,
@@ -77,5 +77,4 @@ for (const number of [2, 4, 6, 8, 12]) {
     right = result[1];
   }
 }
-out[0] = left;
-out[1] = right;
+out.signal = [left, right];

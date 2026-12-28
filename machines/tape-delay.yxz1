@@ -1,5 +1,5 @@
 // A dubby echo: repeats that get darker, dirtier and slightly out of tune, up to an oscillation by themselves.
-// In a patch: const echo = useMachine('Tape Delay'); const y = echo([left, right]); out[0] = y[0]; out[1] = y[1];
+// In a patch: const echo = useMachine('Tape Delay'); out = echo({ signal: [left, right] }).signal;
 const { drift } = useLib('std_random');
 const { mixStereo } = useLib('std_utils');
 
@@ -130,6 +130,4 @@ fn playTape(x) {
   return late;
 }
 
-const result = mixStereo([in[0], in[1]], [playTape(in[0]), playTape(in[1])], follow(mix));
-out[0] = result[0];
-out[1] = result[1];
+out.signal = mixStereo(in.signal, [playTape(in.signal[0]), playTape(in.signal[1])], follow(mix));

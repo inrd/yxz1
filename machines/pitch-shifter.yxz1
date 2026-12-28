@@ -1,5 +1,5 @@
 // Makes a sound higher or lower, and with some feedback higher and higher, or lower and lower.
-// In a patch: const shift = useMachine('Pitch Shifter'); const y = shift([left, right]); out[0] = y[0]; out[1] = y[1];
+// In a patch: const shift = useMachine('Pitch Shifter'); out = shift({ signal: [left, right] }).signal;
 const { pitchShift } = useLib('std_delays');
 const { hpf1 } = useLib('std_filters');
 const { mixStereo } = useLib('std_utils');
@@ -20,12 +20,10 @@ fn follow(value) => smooth(value, msToSamples(20));
 
 const amount = follow(feedback);
 const back = createZbufs([0, 0]);
-const wet = pitchShift([in[0] + amount * back[0].read(), in[1] + amount * back[1].read()], semitones + cents / 100, {
+const wet = pitchShift([in.signal[0] + amount * back[0].read(), in.signal[1] + amount * back[1].read()], semitones + cents / 100, {
   window: msToSamples(window),
 });
 // Without what is too low to hear, as a constant offset would add up.
 for (let i = 0; i < 2; i++) back[i].write(hpf1(wet[i], 20));
 
-const result = mixStereo([in[0], in[1]], wet, follow(mix));
-out[0] = result[0];
-out[1] = result[1];
+out.signal = mixStereo(in.signal, wet, follow(mix));

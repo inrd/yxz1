@@ -456,8 +456,9 @@ test.each(['Beat Repeat', 'Bucket Brigade', 'Bus Compressor', 'Chorus', 'Compres
   'the machine %s is a stereo effect that keeps silence silent and stays finite at the ends of its knobs',
   (name) => {
     const source = readEffect(name)
-    const { params, channels } = compile(source, standardLibs).patch!
+    const { params, channels, inputPorts, outputPorts } = compile(source, standardLibs).patch!
     expect(channels).toEqual({ inputs: 2, outputs: 2 })
+    for (const ports of [inputPorts, outputPorts]) expect(ports).toEqual([{ name: 'signal', isPair: true }])
     const silence = new Float32Array(20 * blockSize)
     const loud = createHits(1, 40)
     loud[2000] = 1e6
@@ -540,9 +541,9 @@ describe.each(['Beat Repeat', 'Bucket Brigade', 'Ping-Pong Delay', 'Tape Delay']
   /** `count` counts the samples from 0. Without a length, it stays a menu, which is turned to a choice before each block. */
   const playWith = (noteLength: string | null, choose?: (block: number) => string) => {
     // The button is for the only machine that has one.
-    const settings = [...(noteLength === null ? [] : [`noteLength: ${noteLength}`]), ...(name === 'Beat Repeat' ? ['repeat: 1'] : [])]
+    const settings = ['signal: [in[0], in[1]]', ...(noteLength === null ? [] : [`noteLength: ${noteLength}`]), ...(name === 'Beat Repeat' ? ['repeat: 1'] : [])]
     const source = `const z = createZbuf(); z.write(z.read() + 1); const count = z.read(); out[2] = count;
-      const machine = useMachine('${name}'); const y = machine([in[0], in[1]], { ${settings.join(', ')} }); out[0] = y[0]; out[1] = y[1];`
+      const machine = useMachine('${name}'); out = machine({ ${settings.join(', ')} }).signal;`
     const { patch, diagnostics } = compile(source, standardLibs, { standardLibs, machines: codes, standardMachines: codes })
     expect(describeDiagnostics(source, diagnostics)).toEqual([])
     const { bytes, params, ...rest } = patch!

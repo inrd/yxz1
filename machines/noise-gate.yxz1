@@ -1,5 +1,5 @@
 // Turns down what is too quiet: noise between sounds, or the tails of drums.
-// In a patch: const gate = useMachine('Noise Gate'); const y = gate([left, right]); out[0] = y[0]; out[1] = y[1];
+// In a patch: const gate = useMachine('Noise Gate'); out = gate({ signal: [left, right] }).signal;
 const { noiseGate } = useLib('std_dynamics');
 
 // In dB. It opens at this level, and closes once the level is lower by the hysteresis.
@@ -16,7 +16,7 @@ const releaseMs = createParam(5, 1000, 40, { mid: 100 });
 const range = createParam(0, 80, 40);
 
 // The closed gate follows the range at once, so without this, the knob would crackle.
-const result = noiseGate([in[0], in[1]], {
+out.signal = noiseGate([in.signal[0], in.signal[1]], {
   threshold,
   hysteresis,
   attack: msToSamples(attackMs),
@@ -24,5 +24,3 @@ const result = noiseGate([in[0], in[1]], {
   release: msToSamples(releaseMs),
   range: smooth(range, msToSamples(20)),
 });
-out[0] = result[0];
-out[1] = result[1];

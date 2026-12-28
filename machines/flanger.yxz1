@@ -1,5 +1,5 @@
 // Mixes a sound with a copy that is barely late, so that gaps move through it, as with two tapes.
-// In a patch: const flange = useMachine('Flanger'); const y = flange([left, right]); out[0] = y[0]; out[1] = y[1];
+// In a patch: const flange = useMachine('Flanger'); out = flange({ signal: [left, right] }).signal;
 const { flanger } = useLib('std_modulation');
 const { phasor } = useLib('std_osc');
 
@@ -44,7 +44,7 @@ const lengthInBeats =
 const free = phasor(rateHz);
 const phase = sync ? beats / lengthInBeats : free;
 
-const result = flanger([in[0], in[1]], {
+out.signal = flanger([in.signal[0], in.signal[1]], {
   hz: 0,
   phase,
   spread,
@@ -53,5 +53,3 @@ const result = flanger([in[0], in[1]], {
   feedback: follow(feedback),
   mix: follow(mix),
 });
-out[0] = result[0];
-out[1] = result[1];

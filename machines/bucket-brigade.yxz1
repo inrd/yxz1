@@ -1,5 +1,5 @@
 // An echo of analog delay chips: the longer the time, the darker and grainier the repeats, with a hiss that breathes.
-// In a patch: const echo = useMachine('Bucket Brigade'); const y = echo([left, right]); out[0] = y[0]; out[1] = y[1];
+// In a patch: const echo = useMachine('Bucket Brigade'); out = echo({ signal: [left, right] }).signal;
 const { svf, hpf1 } = useLib('std_filters');
 const { mixStereo } = useLib('std_utils');
 
@@ -164,6 +164,5 @@ fn playChip(x) {
   return result;
 }
 
-const result = mixStereo([in[0], in[1]], [playChip(in[0]), playChip(in[1])], follow(mix));
-out[0] = result[0];
-out[1] = result[1];
+const result = mixStereo(in.signal, [playChip(in.signal[0]), playChip(in.signal[1])], follow(mix));
+out.signal = result;

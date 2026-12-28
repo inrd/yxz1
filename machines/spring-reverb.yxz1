@@ -1,5 +1,5 @@
 // The springs of a guitar amplifier or of a dub mix, which turn each sound into chirps.
-// In a patch: const reverb = useMachine('Spring Reverb'); const y = reverb([left, right]); out[0] = y[0]; out[1] = y[1];
+// In a patch: const reverb = useMachine('Spring Reverb'); out = reverb({ signal: [left, right] }).signal;
 const { spring } = useLib('std_reverbs');
 
 // The springs: "dub" has long, clear chirps, and "amp" is the darker one of a guitar amplifier, which drips.
@@ -30,7 +30,7 @@ const mix = createParam(0, 1, 0.3);
 // So that a knob does not crackle. The others are smooth by themselves.
 fn follow(value) => smooth(value, msToSamples(20));
 
-const result = spring([in[0], in[1]], {
+out.signal = spring([in.signal[0], in.signal[1]], {
   tank,
   decay: secToSamples(decay),
   tension,
@@ -43,5 +43,3 @@ const result = spring([in[0], in[1]], {
   freeze,
   mix: follow(mix),
 });
-out[0] = result[0];
-out[1] = result[1];

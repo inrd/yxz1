@@ -1,5 +1,5 @@
 // Makes a sound louder without letting a single sample go beyond the ceiling.
-// In a patch: const limiter = useMachine('Limiter'); const y = limiter([left, right]); out[0] = y[0]; out[1] = y[1];
+// In a patch: const limiter = useMachine('Limiter'); out = limiter({ signal: [left, right] }).signal;
 const { limit } = useLib('std_dynamics');
 
 // In dB, before the limiter. The more, the denser it gets.
@@ -13,6 +13,4 @@ fn follow(value) => smooth(value, msToSamples(20));
 
 // Nothing may come after the limiter, or the ceiling would not hold.
 const factor = dbToGain(follow(gain));
-const result = limit([in[0] * factor, in[1] * factor], { ceiling: follow(ceiling), release: msToSamples(releaseMs) });
-out[0] = result[0];
-out[1] = result[1];
+out.signal = limit([in.signal[0] * factor, in.signal[1] * factor], { ceiling: follow(ceiling), release: msToSamples(releaseMs) });

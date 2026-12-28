@@ -1,5 +1,5 @@
 // Adds a copy that is slightly out of tune, which makes a sound wider and softer.
-// In a patch: const ensemble = useMachine('Chorus'); const y = ensemble([left, right]); out[0] = y[0]; out[1] = y[1];
+// In a patch: const ensemble = useMachine('Chorus'); out = ensemble({ signal: [left, right] }).signal;
 const { chorus } = useLib('std_modulation');
 const { phasor } = useLib('std_osc');
 
@@ -43,6 +43,4 @@ const lengthInBeats =
 const free = phasor(rateHz);
 const phase = sync ? beats / lengthInBeats : free;
 
-const result = chorus([in[0], in[1]], { hz: 0, phase, spread, time: msToSamples(timeMs), depth, mix: follow(mix) });
-out[0] = result[0];
-out[1] = result[1];
+out.signal = chorus([in.signal[0], in.signal[1]], { hz: 0, phase, spread, time: msToSamples(timeMs), depth, mix: follow(mix) });

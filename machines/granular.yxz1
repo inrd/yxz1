@@ -1,5 +1,5 @@
 // Turns a sound into a cloud of short pieces, or holds a moment of it for as long as you like.
-// In a patch: const cloud = useMachine('Granular'); const y = cloud([left, right]); out[0] = y[0]; out[1] = y[1];
+// In a patch: const cloud = useMachine('Granular'); out = cloud({ signal: [left, right] }).signal;
 const { hpf1 } = useLib('std_filters');
 const { grains } = useLib('std_granular');
 const { stepTrig } = useLib('std_seq');
@@ -60,7 +60,7 @@ const step = stepTrig(beats / lengthInBeats);
 
 const amount = follow(feedback);
 const back = createZbufs([0, 0]);
-const wet = grains([in[0] + amount * back[0].read(), in[1] + amount * back[1].read()], {
+const wet = grains([in.signal[0] + amount * back[0].read(), in.signal[1] + amount * back[1].read()], {
   time: msToSamples(timeMs),
   scatter: msToSamples(scatterMs),
   length: msToSamples(lengthMs),
@@ -79,6 +79,4 @@ const wet = grains([in[0] + amount * back[0].read(), in[1] + amount * back[1].re
 // is too low to hear, as a constant offset would add up too.
 for (let i = 0; i < 2; i++) back[i].write(tanh(hpf1(wet[i], 20)));
 
-const result = mixStereo([in[0], in[1]], wet, follow(mix));
-out[0] = result[0];
-out[1] = result[1];
+out.signal = mixStereo(in.signal, wet, follow(mix));

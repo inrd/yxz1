@@ -1,5 +1,5 @@
 // Makes the attacks and the tails of sounds louder or softer, above all for drums.
-// In a patch: const shaper = useMachine('Transient Shaper'); const y = shaper([left, right]); out[0] = y[0]; out[1] = y[1];
+// In a patch: const shaper = useMachine('Transient Shaper'); out = shaper({ signal: [left, right] }).signal;
 const { transients } = useLib('std_dynamics');
 
 // By how many dB the start of each sound gets louder or softer.
@@ -13,7 +13,6 @@ const output = createParam(-24, 24, 0);
 // So that a knob does not crackle.
 fn follow(value) => smooth(value, msToSamples(20));
 
-const result = transients([in[0], in[1]], { attack: follow(attack), sustain: follow(sustain) });
+const result = transients([in.signal[0], in.signal[1]], { attack: follow(attack), sustain: follow(sustain) });
 const gain = dbToGain(follow(output));
-out[0] = result[0] * gain;
-out[1] = result[1] * gain;
+out.signal = [result[0] * gain, result[1] * gain];

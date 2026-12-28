@@ -1973,7 +1973,7 @@ out[0] = wet[0] * 0.5;
 out[1] = wet[1] * 0.5;
 ```
 
-A single input or output is a number, and several are a [list](#lists), so what one machine gives fits into the next, and into [`out`](#channels) as a whole. Only [outputs](#outputs-with-names) and [inputs](#inputs-with-names) with names are different. The number of inputs has to match. For a machine with two inputs, two signals go into brackets, as in `reverb([left, right])`.
+A single input or output is a number, and several are a [list](#lists), so what one machine gives fits into the next, and into [`out`](#channels) as a whole. Only [outputs](#outputs-with-names) and [inputs](#inputs-with-names) with names are different. The number of inputs has to match. For a machine with two inputs, two signals go into brackets, as in `swap([left, right])`.
 
 The params of a machine become params of the patch, with the name of the variable in front: `bass.pitch`, `bass.decay` and `wide.ms`. The page shows them in a [group for each machine](app.md#params-of-machines).
 

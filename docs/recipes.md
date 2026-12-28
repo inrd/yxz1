@@ -1446,11 +1446,10 @@ const lowPluck = lowGate({
   level: b.gate,
 });
 
-const x = echo([highPluck.signal, highPluck.signal]);
+const x = echo({ signal: highPluck.signal }).signal;
 const mixed = [x[0] + low * lowPluck.signal, x[1] + low * lowPluck.signal];
-const wet = plate(mixed);
-out[0] = 1.8 * wet[0];
-out[1] = 1.8 * wet[1];
+out = plate({ signal: mixed }).signal;
+out *= 1.8;
 ```
 
 - Each voice is a chain: a loop of random bits, the notes of a scale, a tone that sounds all the time, and a gate that plucks it. They are all [standard machines](app.md#machines), most of them those [for control](app.md#machines-for-control).

@@ -1,5 +1,5 @@
 // A plate reverb whose tail rises, or falls, by an octave or any other interval on each round.
-// In a patch: const reverb = useMachine('Shimmer Reverb'); const y = reverb([left, right]); out[0] = y[0]; out[1] = y[1];
+// In a patch: const reverb = useMachine('Shimmer Reverb'); out = reverb({ signal: [left, right] }).signal;
 const { shimmer } = useLib('std_reverbs');
 
 // How far the tail is shifted on each round: both together, in semitones and in hundredths of one.
@@ -34,7 +34,7 @@ const mix = createParam(0, 1, 0.3);
 // So that a knob does not crackle. The others are smooth by themselves.
 fn follow(value) => smooth(value, msToSamples(20));
 
-const result = shimmer([in[0], in[1]], {
+out.signal = shimmer([in.signal[0], in.signal[1]], {
   semitones: semitones + cents / 100,
   feedback,
   decay: secToSamples(decay),
@@ -48,5 +48,3 @@ const result = shimmer([in[0], in[1]], {
   freeze,
   mix: follow(mix),
 });
-out[0] = result[0];
-out[1] = result[1];
