@@ -23,7 +23,7 @@ out[0] = (in[0] + in[1]) * 0.5;
 - It can only be read, not assigned.
 - With a name instead of a number, as in `in.signal`, the call of a machine [sets it in braces](language.md#inputs-with-names). A patch or a machine uses either names or numbers for all of its inputs. The names are channels in the order in which they first appear in the code, also in a branch that does not run, and there can be up to 32. A [param](#createparam) cannot have the same name.
 - An input with a name is a [pair](language.md#pairs) if an index of 0 or 1 follows it anywhere in the code, as in `in.signal[0]`. `in.signal` is then a [list](language.md#lists) of its two sides, and counts as two channels.
-- Where a patch or a machine plays by itself, the input is stereo, so channels from `in[2]` on are silent. With names, only the first one in the code gets the input, and the others are silent. A pair gets both sides, or a mono sound on both, and a single input gets the left one. The built-in [test source](app.md#test-source) plays the same signal on `in[0]` and `in[1]`, unless it is a stereo [audio file](app.md#audio-files).
+- Where a patch or a machine plays by itself, the input is stereo, so channels from `in[2]` on are silent. With names, only the first one in the code gets the input, and the others are silent. If the first one is called `gate`, `clock`, `reset` or `end`, or `gate` with more behind it, as in `gateA`, it is silent too, because it is no sound. A pair gets both sides, or a mono sound on both, and a single input gets the left one. The built-in [test source](app.md#test-source) plays the same signal on `in[0]` and `in[1]`, unless it is a stereo [audio file](app.md#audio-files).
 
 ### `out`
 

@@ -13,9 +13,9 @@ export interface PatchModule {
   channels: ChannelCounts
   /**
    * How many channels the first input has if the inputs have names, so 2 for a pair. Only that one is fed then, because
-   * the others are rarely the same signal. Missing if they have numbers.
+   * the others are rarely the same signal. 0 if it is a gate, which is no sound, so nothing is fed. Missing if they have numbers.
    */
-  firstInputSize?: 1 | 2
+  firstInputSize?: 0 | 1 | 2
   /** What it can hand on to its next version, and take over from the one before. Missing if that is nothing. */
   memory?: PatchMemory
   /** In the order of the patch, for messages about one that cannot be created. */

@@ -246,7 +246,7 @@ If several tabs are open, the list is the same in all of them. If two show the s
 
 The list has a second tab for [machines](language.md#machines), which are patches that others can use as a part. Only what is in this tab can be used with [`useMachine`](reference.md#usemachine). A machine is written, played and saved like a patch, with the values of its params. A new one starts with a short example.
 
-While a machine is open, its name has "Machine" in front of it, and it plays by itself. It gets the [test source](#test-source) as its input, so an effect can be heard too. If its inputs have [names](language.md#inputs-with-names), only the first one in the code gets it. To hear a machine as a part of a patch while you change it, open the patch in another tab of the browser and turn the audio on there. It follows each change, also to machines that other machines use.
+While a machine is open, its name has "Machine" in front of it, and it plays by itself. It gets the [test source](#test-source) as its input, so an effect can be heard too. If its inputs have [names](language.md#inputs-with-names), only the first one in the code gets it, and none if that is a gate, such as `gate` or `clock`, which any sound would open with every wave. To hear a machine as a part of a patch while you change it, open the patch in another tab of the browser and turn the audio on there. It follows each change, also to machines that other machines use.
 
 "Move to machines" in the menu of a patch turns it into a machine, and "Move to patches" does the opposite. The code, the values of the params and the undo history go along. What is open stays open and plays on. If the name is taken there, it gets a number after it, and a message says so.
 
@@ -488,7 +488,7 @@ const slow = drift({ loop: 1, attackMs: 7000, decayMs: 4000, decayBend: 0 });
 out = complex({ note: 38, fold: 22 * level, bias: slow.level, foldMod: 8 * slow.level }).signal * level;
 ```
 
-It is made of [`adWithEnd`](libs.md#adwithend). A gate counts once, when it opens, however long it stays open. If that is before the end, the level goes on from where it is, so it does not click. The second output, `end`, opens for a single sample when a round gets to its end. A round that is started again before that gives none. The scope shows the end on top of the level. When you open the machine by itself, set the [test source](#test-source) to "Off" and turn on `loop` to see its shape, because any sound opens the gate with every wave. These are its params:
+It is made of [`adWithEnd`](libs.md#adwithend). A gate counts once, when it opens, however long it stays open. If that is before the end, the level goes on from where it is, so it does not click. The second output, `end`, opens for a single sample when a round gets to its end. A round that is started again before that gives none. The scope shows the end on top of the level. When you open the machine by itself, turn on `loop` to see its shape. These are its params:
 
 - `attackMs` and `decayMs` are the times of the rise and of the fall. Both can change while it runs, which goes on from the same place in its shape.
 - `attackBend` and `decayBend` are the shapes of the two: at 0, a straight line, above, quick at first, and below, slow at first. A negative `attackBend` with a positive `decayBend` makes a sharp peak, and the opposite a round hill.

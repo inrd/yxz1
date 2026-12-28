@@ -55,7 +55,7 @@ describe('passthrough', () => {
 describe('the first input with a name', () => {
   const left = Float32Array.from({ length: blockSize }, (_, i) => Math.sin(i))
   const right = Float32Array.from({ length: blockSize }, (_, i) => Math.cos(i))
-  const play = async (firstInputSize: 1 | 2 | undefined, input: Float32Array[]) => {
+  const play = async (firstInputSize: 0 | 1 | 2 | undefined, input: Float32Array[]) => {
     const patch = new WasmPatch({ ...(await createCopyPatch(3, [0, 1, 2])), firstInputSize }, sampleRate, blockSize)
     return patch.process(input).map((samples) => Float32Array.from(samples))
   }
@@ -65,6 +65,10 @@ describe('the first input with a name', () => {
     expect(await play(1, [left, right, left])).toEqual([left, silence, silence])
     expect(await play(2, [left, right, left])).toEqual([left, right, silence])
     expect(await play(undefined, [left, right, left])).toEqual([left, right, left])
+  })
+
+  test('gets nothing if it is a gate', async () => {
+    expect(await play(0, [left, right])).toEqual([silence, silence, silence])
   })
 
   test('gets a mono source on both sides if it is a pair', async () => {

@@ -37,8 +37,8 @@ export interface Connection {
 /** Something that is not in the code, and why. */
 export type GraphProblem = { message: string } & ({ instance: string; cable?: undefined } | { cable: Cable; instance?: undefined })
 
-/** The names of control signals that are gates. A machine with several has names such as "gateA". */
-const gateName = /^(gate([A-Z].*)?|clock|reset|end)$/
+/** Whether a control signal is a gate, by its name. A machine with several has names such as "gateA". */
+export const isGateName = (name: string) => /^(gate([A-Z].*)?|clock|reset|end)$/.test(name)
 
 /** The single port for a sound that has numbers in the code of its machine. */
 const soundName = 'signal'
@@ -52,7 +52,7 @@ export function listInputs({ channels, inputPorts }: GraphMachine): readonly Por
 export function listOutputs({ channels, outputPorts }: GraphMachine): OutputPort[] {
   const ports = outputPorts ?? nameChannels(channels.outputs)
   // Those of `cv` come last.
-  return ports.map((port, i) => ({ ...port, kind: countChannels(ports.slice(0, i)) < channels.outputs ? 'sound' : gateName.test(port.name) ? 'gate' : 'control' }))
+  return ports.map((port, i) => ({ ...port, kind: countChannels(ports.slice(0, i)) < channels.outputs ? 'sound' : isGateName(port.name) ? 'gate' : 'control' }))
 }
 
 /** Ports for inputs or outputs with numbers. Up to two are a sound, and more of them have a port each. */
