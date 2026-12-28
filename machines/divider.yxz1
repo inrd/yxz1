@@ -1,5 +1,7 @@
 // Opens with every few gates of a clock, in four ways at the same time, and several times per gate.
 // In a patch: const divider = useMachine('Divider'); const { gateA, gateB } = divider({ clock: gate, reset, a: 3, b: 5 });
+// Group: Sequencing
+// Search: clock divider, multiplier, division, ratchet, polyrhythm, polymeter, gate, trigger
 const { gateTrig, hold } = useLib('std_seq');
 
 // With every how many gates of the clock each of the four opens.

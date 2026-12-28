@@ -1,5 +1,7 @@
 // Scales, shifts, adds and multiplies two signals, for sound as well as for control.
 // In a patch: const math = useMachine('Math'); const { product } = math({ a: sound, b: envelope });
+// Group: Tools
+// Search: scale, attenuverter, invert, offset, add, sum, mix, multiply, VCA, ring modulation, rectifier, logic, transpose
 
 // Factors for the two signals: 1 leaves one as it is, 0 silences it, and below 0 it is upside down.
 const amountA = createParam(-1, 1, 1);

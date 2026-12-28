@@ -1,5 +1,7 @@
 // Holds a whole mix or a group of sounds together, and adds a little warmth.
 // In a patch: const bus = useMachine('Bus Compressor'); out = bus({ signal: [left, right] }).signal;
+// Group: Dynamics
+// Search: glue, mix bus, master, compression, saturation, warmth
 const { compressBus } = useLib('std_dynamics');
 const { hpf1 } = useLib('std_filters');
 

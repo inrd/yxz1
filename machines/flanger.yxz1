@@ -1,5 +1,7 @@
 // Mixes a sound with a copy that is barely late, so that gaps move through it, as with two tapes.
 // In a patch: const flange = useMachine('Flanger'); out = flange({ signal: [left, right] }).signal;
+// Group: Modulation
+// Search: flanging, jet, comb, tape, sweep
 const { flanger } = useLib('std_modulation');
 const { phasor } = useLib('std_osc');
 

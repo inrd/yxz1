@@ -1,5 +1,7 @@
 // Turns a sound into a cloud of short pieces, or holds a moment of it for as long as you like.
 // In a patch: const cloud = useMachine('Granular'); out = cloud({ signal: [left, right] }).signal;
+// Group: Glitch
+// Search: grains, cloud, texture, freeze, scatter, spray, stutter, ambient
 const { hpf1 } = useLib('std_filters');
 const { grains } = useLib('std_granular');
 const { stepTrig } = useLib('std_seq');

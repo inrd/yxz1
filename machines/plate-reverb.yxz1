@@ -1,5 +1,7 @@
 // The reverb of a large metal plate, smooth and dense. It can freeze its tail, as a pad to play on top of.
 // In a patch: const reverb = useMachine('Plate Reverb'); out = reverb({ signal: [left, right] }).signal;
+// Group: Reverbs
+// Search: space, tail, metal, freeze, ambient, Dattorro
 const { plate } = useLib('std_reverbs');
 
 // The time in seconds in which the tail fades by 60 dB, whatever the size is.

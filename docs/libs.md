@@ -102,7 +102,7 @@ out[1] = result[1];
 - `feedback` counts for each repeat, so with 0.5, the second one on the right has half the level of the first one on the left. With 0, only the first one is left.
 - `width` goes from 0, where all repeats are in the middle, to 1, where each is on one side only. If it is left out, it is 1. Less of it is easier on headphones. In the middle, a repeat has half of its level on each side.
 - For other places and rhythms, there is [`multitap`](#multitap).
-- With knobs for all of this, there is the machine [`Ping-Pong Delay`](app.md#machines-for-delays).
+- With knobs for all of this, there is the machine [`Ping-Pong Delay`](app.md#machines-delays).
 - To see how such an echo works, there is the recipe [Ping-pong echo](recipes.md#ping-pong-echo).
 
 ### `multitap`
@@ -175,7 +175,7 @@ out[1] = in[1] * 0.5 + low[1] * 0.5;
 - It never gets louder than about the input, so it can be a part of a feedback loop, where each round shifts the sound further. A reverb with such a loop is [`shimmer`](#shimmer).
 - [`freqShift`](#freqshift) in `std_filters` adds the same number of Hz to all frequencies instead. That is not late, but notes lose their harmony.
 - In the loop of a delay, it makes a [climbing echo](recipes.md#climbing-echo).
-- With knobs and a feedback, there is the machine [`Pitch Shifter`](app.md#machines-for-delays).
+- With knobs and a feedback, there is the machine [`Pitch Shifter`](app.md#machines-glitch).
 
 ## `std_drums`
 
@@ -376,7 +376,7 @@ out[0] = drum + ducked[0];
 - It works in dB, so the attack and the release take the same time for a small reduction as for a large one. It does not delay the signal, and what stays below the knee comes out exactly as it went in.
 - To compress the lows, the mids and the highs by themselves, there is [`compressBands`](#compressbands).
 - For a whole mix, there is [`compressBus`](#compressbus).
-- With knobs for all of this, there is the machine [`Compressor`](app.md#machines-for-dynamics).
+- With knobs for all of this, there is the machine [`Compressor`](app.md#machines-dynamics).
 
 ### `compressBands`
 
@@ -424,7 +424,7 @@ out[1] = result[1];
 - The turned phase moves the peaks, so the result can have higher ones than the signal, even without any `makeup`. If they must not go beyond a level, put [`limit`](#limit) after it.
 - It does not delay the signal. The bands overlap a little, since they fall by 24 dB per octave, so a very loud tone close to one of the `freqs` counts in both bands.
 - Each further band takes longer to compute than the one before it.
-- With knobs for three bands, there is the machine [`Multiband Compressor`](app.md#machines-for-dynamics).
+- With knobs for three bands, there is the machine [`Multiband Compressor`](app.md#machines-dynamics).
 
 ### `compressBus`
 
@@ -461,7 +461,7 @@ out[1] = result[1];
 - A wave is only at its peak for a part of the time, so a tone is turned down a little less than a steady level: at full scale with a `ratio` of 4, by 14 dB instead of 15. With an `attack` of 30 ms and a `release` of 100 ms, it is less than 12.
 - Low tones distort a little, because the gain moves within their waves: at -6 dB, 50 Hz gets 0.4% with the defaults. With the shortest `attack` and `release` and a `ratio` of 4, it is 3%, which gives a bass some grit.
 - It has no saturation and does not delay the signal. What stays below the knee comes out exactly as it went in, once the gain is back.
-- With knobs and a saturation, there is the machine [`Bus Compressor`](app.md#machines-for-dynamics).
+- With knobs and a saturation, there is the machine [`Bus Compressor`](app.md#machines-dynamics).
 
 ### `limit`
 
@@ -490,7 +490,7 @@ out[1] = result[1];
 - `release` is the time in which the gain comes back after a peak. If it is left out, it is 100 ms. A shorter one is louder, but distorts low tones more.
 - A signal that stays within the ceiling comes out exactly as it went in, only later.
 - In a patch that plays too loud by mistake, the app [protects the output](app.md#loud-output) by itself. That clips or mutes, so it does not replace a limiter.
-- With knobs, also for the gain before it, there is the machine [`Limiter`](app.md#machines-for-dynamics).
+- With knobs, also for the gain before it, there is the machine [`Limiter`](app.md#machines-dynamics).
 
 ### `noiseGate`
 
@@ -521,7 +521,7 @@ out[1] = result[1];
 - With a `key`, the signal is only heard while something else plays, such as a chord in the rhythm of a drum.
 - It does not delay the signal, so it only begins to open once a sound has reached the `threshold`. A gate that is fully open leaves the signal exactly as it is.
 - It is an effect, and not one of the [gates](language.md#triggers) that an envelope such as [`adsr`](#adsr) takes. Those are conditions, which say how long a note lasts.
-- With knobs for all of this, there is the machine [`Noise Gate`](app.md#machines-for-dynamics).
+- With knobs for all of this, there is the machine [`Noise Gate`](app.md#machines-dynamics).
 
 ### `transients`
 
@@ -554,7 +554,7 @@ out[0] = result[0];
 - The `attack` can raise the peaks by its full amount, and a lot of `sustain` can make the body of a kick louder than its start. If that is too loud, put [`limit`](#limit) after it.
 - With a `key`, the hits of another sound shape the signal, such as a chord that gets louder with each hit of a drum.
 - It does not delay the signal, and its times are fixed. For other times, there is [`compress`](#compress): a long `attack` there brings out the start of each sound too, but only above its `threshold`.
-- With knobs, there is the machine [`Transient Shaper`](app.md#machines-for-dynamics).
+- With knobs, there is the machine [`Transient Shaper`](app.md#machines-dynamics).
 
 ## `std_env`
 
@@ -591,7 +591,7 @@ out[0] = sine(330) * env * (0.2 + 0.8 * swell) * 0.3;
 - A length of 0 or below is a jump. If both are, the level stays at 0.
 - The lengths can change at any time. The envelope then goes on from the same place in its shape, faster or slower.
 - For notes of different levels, multiply: `env * hold(level, trig)`. If a note can start before the last one has ended, the level jumps there.
-- The standard machine [`Envelope`](app.md#machines-for-control) has knobs for it.
+- The standard machine [`Envelope`](app.md#machines-movement) has knobs for it.
 
 ### `adWithEnd`
 
@@ -1088,7 +1088,7 @@ out[0] = lowpassGate(tone, stepTrig(time) * accent, { decay: msToSamples(decayMs
 - The lowpass falls by 12 dB per octave. It is at 20000 Hz times how far the gate is open, so at 2000 Hz when the level is down by 20 dB. Fully open, it takes away at most 0.4 dB at 10000 Hz with a sample rate of 48000, and 1.6 dB at 96000.
 - Once closed, it is silent in all modes. `'lowpass'` alone lets the bass through for longest, and fades it out when it gets below 20 Hz.
 - The recipe [Plucked folded FM](recipes.md#plucked-folded-fm) shows it with a sound that has many overtones.
-- The standard machine [`Lowpass Gate`](app.md#machines-for-shaping) has knobs for it.
+- The standard machine [`Lowpass Gate`](app.md#machines-shaping) has knobs for it.
 
 ### `biquad`
 
@@ -1207,7 +1207,7 @@ out[1] = result[1];
 - In a feedback loop, some moments can still get louder on each round, so limit what goes back, such as with [`tanh`](reference.md#tanh).
 - Without a `freeze`, the grains follow the input, so this cannot stretch it.
 - With the defaults, it takes about 13 times the computing time of a [`pingPong`](#pingpong), and with all 16 grains about five times as much as that.
-- With knobs for all of this, there is the machine [`Granular`](app.md#machine-for-grains).
+- With knobs for all of this, there is the machine [`Granular`](app.md#machines-glitch).
 - To see how grains work, there is the recipe [Grains](recipes.md#grains).
 
 ## `std_lists`
@@ -1395,7 +1395,7 @@ out[1] = result[1];
 - `feedback` sharpens the sound: the notches get wider, and a peak is left between them. A negative one makes the notches narrower instead. It is limited to 0.998 on both sides of 0. If it is left out, it is 0.4.
 - With a `mix` of 0.5, the notches are complete, whatever the feedback is, and no steady tone gets louder than it was.
 - To let an envelope sweep it, as in an auto-wah, use a `hz` of 0 and half of the envelope as the `phase`.
-- With knobs for all of this, there is the machine [`Phaser`](app.md#machines-for-modulation).
+- With knobs for all of this, there is the machine [`Phaser`](app.md#machines-modulation).
 
 ### `flanger`
 
@@ -1419,7 +1419,7 @@ out[1] = result[1];
 - `feedback` leaves less between the multiples, so that they ring more like a note. The sound also gets quieter, as less is left of it. A negative one makes the gaps narrower instead. It is limited to 0.998 on both sides of 0. If it is left out, it is 0.4.
 - With a `mix` of 0.5, no steady tone gets more than a little louder than it was.
 - For a resonance at a fixed pitch, there is [`comb`](#comb).
-- With knobs for all of this, there is the machine [`Flanger`](app.md#machines-for-modulation).
+- With knobs for all of this, there is the machine [`Flanger`](app.md#machines-modulation).
 
 ### `chorus`
 
@@ -1445,7 +1445,7 @@ out[1] = result[1];
 - The copy gets further out of tune with each of `hz`, `time` and `depth`. By default, that is up to about 11 cents.
 - A vibrato is the copy alone: a `mix` of 1 and a `spread` of 0, with a `hz` of about 5.
 - The [recipe](recipes.md#chorus) shows how it works.
-- With knobs for all of this, there is the machine [`Chorus`](app.md#machines-for-modulation).
+- With knobs for all of this, there is the machine [`Chorus`](app.md#machines-modulation).
 
 ### `tremolo`
 
@@ -1469,7 +1469,7 @@ out[1] = result[1];
 - With a `spread` of 0.5, one side gets quieter while the other gets louder, so the sound starts on the left and goes to the right and back. With a `depth` of 1, both together keep the same power.
 - The level is smoothed a little, over about 5 ms, so a `hz` far above 20 has less effect.
 - The [recipe](recipes.md#tremolo) shows how it works, and has a menu for the note length.
-- With knobs for all of this, there is the machine [`Tremolo`](app.md#machines-for-modulation).
+- With knobs for all of this, there is the machine [`Tremolo`](app.md#machines-modulation).
 
 ## `std_noise`
 
@@ -2071,7 +2071,7 @@ out[0] = sine(noteToHz(note)) * 0.2;
 - `seed` picks the bits that it starts with, on the first trigger and whenever the seed changes. If it is left out, it is 0, and the loop has no shorter one inside, whatever its length. With others, a loop of 4 may be one of 2 played twice, for example.
 - `reset` is another trigger, after which the next `trig` gives the first step of the loop again. If both come at once, that one is the first step already. The loop stays as it is now, with all that has been flipped. For the bits that it started with, change the `seed`.
 - It keeps its value between the triggers. Before the first one, it is 0.
-- The standard machine [`Shift Register`](app.md#machines-for-control) has knobs for it, and a gate for a rhythm.
+- The standard machine [`Shift Register`](app.md#machines-sequencing) has knobs for it, and a gate for a rhythm.
 
 ### `markov`
 
@@ -2163,7 +2163,7 @@ out[1] = result[1];
 - A long and steady tone that fits the delays can add up to more than its own level.
 - This is Freeverb, by Jezar at Dreampoint, who gave it to the public domain: eight [combs](#comb) side by side on each side, and then four [allpasses](#diffuse) in a row. It has the original lengths, but its allpasses keep the level of all frequencies, which those of the original do not quite. `decay`, `damping` and the level are also set in another way, so that they do not depend on each other.
 - It takes about ten times the computing time of a [`pingPong`](#pingpong), and more while `size` or `decay` move. A single one for several sounds saves that.
-- With knobs for all of this, there is the machine [`Room Reverb`](app.md#machines-for-reverbs).
+- With knobs for all of this, there is the machine [`Room Reverb`](app.md#machines-reverbs).
 - To see how a reverb works, there is the recipe [Reverb](recipes.md#reverb).
 
 ### `plate`
@@ -2195,7 +2195,7 @@ out[1] = result[1];
 - A long and steady tone that fits the delays can add up to more than its own level, above all with a long `decay` and a small `size`.
 - This is the plate of the paper "Effect Design, Part 1" by Jon Dattorro (1997), in the style of David Griesinger: four [allpasses](#diffuse) in a row, and then a loop of two halves, each with two more allpasses, two delays and a lowpass. It has the original lengths, gains and taps, for any sample rate. `decay`, `damping` and the level are set in another way, so that they do not depend on each other, and each delay has a lowpass of its own.
 - It takes about as much computing time as [`room`](#room).
-- With knobs for all of this, there is the machine [`Plate Reverb`](app.md#machines-for-reverbs).
+- With knobs for all of this, there is the machine [`Plate Reverb`](app.md#machines-reverbs).
 
 ### `spring`
 
@@ -2227,7 +2227,7 @@ out[1] = in[1] + 0.7 * result[1];
 - With `freeze`, a new `tank`, `tension` or `chirp` waits until it is off. One that still glides gets to its end first.
 - This follows the paper "Efficient Dispersion Generation Structures for Spring Reverb Emulation" by Julian Parker (2011), and the model by Vesa Välimäki, Parker and Jonathan Abel that it sums up: each of the three springs is a loop of a delay and a long row of allpasses. As the paper suggests, it runs at a lower sample rate inside, about 12000 Hz, and leaves out the much quieter echoes above the chirps.
 - It takes about twice as much computing time as [`room`](#room).
-- With knobs for all of this, there is the machine [`Spring Reverb`](app.md#machines-for-reverbs).
+- With knobs for all of this, there is the machine [`Spring Reverb`](app.md#machines-reverbs).
 
 ### `shimmer`
 
@@ -2257,7 +2257,7 @@ out[1] = result[1];
 - It always fades. With a shift of less than a quarter of a semitone, less of it goes back in than the `feedback` says, and even less the longer the `decay` and the smaller the `size` are, because a tone that stays where it is would build up. What goes back in never gets beyond full scale either.
 - With `freeze`, the tail stops rising, and goes on once it is off.
 - It takes up to twice as much computing time as [`plate`](#plate), and the least with fixed `semitones`.
-- With knobs for all of this, there is the machine [`Shimmer Reverb`](app.md#machines-for-reverbs).
+- With knobs for all of this, there is the machine [`Shimmer Reverb`](app.md#machines-reverbs).
 
 ## `std_scales`
 
@@ -2308,7 +2308,7 @@ out[0] = osc.sine(noteToHz(note)) * 0.2;
 - `scale` is one of [`SCALES`](#scales), or a list of your own.
 - Fractions round down, so each step gets an equal share of a random or a sweeping `step`. With [`quantize`](#quantize), notes next to a wide gap get more.
 - Steps 0, 2 and 4 of a scale with seven notes are a chord. Added to another step, they give the chord on that one.
-- The standard machine [`Quantizer`](app.md#machines-for-control) has knobs for it, and keeps each note until the next gate.
+- The standard machine [`Quantizer`](app.md#machines-sequencing) has knobs for it, and keeps each note until the next gate.
 
 ### `SCALES`
 

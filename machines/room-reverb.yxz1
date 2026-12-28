@@ -1,5 +1,7 @@
 // The reverb of a room, or of a hall with a longer decay. It can freeze its tail, as a pad to play on top of.
 // In a patch: const reverb = useMachine('Room Reverb'); out = reverb({ signal: [left, right] }).signal;
+// Group: Reverbs
+// Search: space, tail, hall, chamber, ambience, freeze, Freeverb
 const { room } = useLib('std_reverbs');
 
 // The time in seconds in which the tail fades by 60 dB, whatever the size is.

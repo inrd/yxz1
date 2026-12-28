@@ -1,5 +1,7 @@
 // A steady gate, for sequencers and envelopes to move on with. It is closed while Play is off.
 // In a patch: const clock = useMachine('Clock'); const { gate, reset } = clock({ noteLength: '1/16' });
+// Group: Sequencing
+// Search: metronome, gate, trigger, step, tempo, beats, sync, swing, shuffle, pulse
 const seq = useLib('std_seq');
 
 // How long a step takes. On, it is the note length, and follows the beats. Off, it is a rate of its own.

@@ -1,5 +1,7 @@
 // Shows one or two signals, and passes them on unchanged.
 // In a patch: const scope = useMachine('Scope'); const { a, b } = scope({ a: envelope, b: gate });
+// Group: Tools
+// Search: oscilloscope, display, meter, monitor, view
 
 const view = createScope();
 view.write(in.a, in.b);

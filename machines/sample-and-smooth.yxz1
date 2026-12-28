@@ -1,5 +1,7 @@
 // Takes a value when a gate opens, or for as long as it is open, and glides to it.
 // In a patch: const smoother = useMachine('Sample and Smooth'); const { value } = smoother({ gate, source: 'signal', signal: lfo });
+// Group: Movement
+// Search: sample and hold, S&H, track and hold, T&H, random, noise, glide, portamento, slew, lag, envelope follower
 const { randomAt } = useLib('std_random');
 const { gateTrig, hold } = useLib('std_seq');
 

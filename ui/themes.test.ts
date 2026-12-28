@@ -43,6 +43,7 @@ describe.each(themes.map(({ id }) => id))('%s', (id) => {
       ...['text-on-plate', 'text-dim-on-plate', 'error-on-plate'].map((text) => [text, 'plate']),
       ...['keyword', 'name', 'number', 'string', 'error', 'comment'].map((text) => [text, 'screen']),
       ...['name', 'keyword', 'ok', 'error'].map((text) => [text, 'chassis-dark']),
+      ...['chassis', 'chassis-dark', 'selection'].map((back) => ['own', back]),
       ['ok', 'button-pressed'],
       ['on-accent', 'accent'],
     ] as Array<[string, string]>

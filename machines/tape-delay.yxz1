@@ -1,5 +1,7 @@
 // A dubby echo: repeats that get darker, dirtier and slightly out of tune, up to an oscillation by themselves.
 // In a patch: const echo = useMachine('Tape Delay'); out = echo({ signal: [left, right] }).signal;
+// Group: Delays
+// Search: echo, dub, wow, flutter, saturation, warble, analog
 const { drift } = useLib('std_random');
 const { mixStereo } = useLib('std_utils');
 

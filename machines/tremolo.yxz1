@@ -1,5 +1,7 @@
 // Lets the level swing, or with more spread moves a sound from side to side.
 // In a patch: const swing = useMachine('Tremolo'); out = swing({ signal: [left, right] }).signal;
+// Group: Modulation
+// Search: auto-pan, autopan, panning, level, volume, VCA
 const { tremolo } = useLib('std_modulation');
 const { phasor } = useLib('std_osc');
 

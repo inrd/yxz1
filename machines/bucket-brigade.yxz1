@@ -1,5 +1,7 @@
 // An echo of analog delay chips: the longer the time, the darker and grainier the repeats, with a hiss that breathes.
 // In a patch: const echo = useMachine('Bucket Brigade'); out = echo({ signal: [left, right] }).signal;
+// Group: Delays
+// Search: BBD, echo, analog, chip, hiss, lo-fi, dark
 const { svf, hpf1 } = useLib('std_filters');
 const { mixStereo } = useLib('std_utils');
 

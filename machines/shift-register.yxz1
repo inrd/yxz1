@@ -1,5 +1,7 @@
 // A loop of random bits that moves on with a clock, as a value for a melody and a gate for its rhythm.
 // In a patch: const shiftRegister = useMachine('Shift Register'); const loop = shiftRegister({ clock: gate, reset });
+// Group: Sequencing
+// Search: random, loop, sequencer, melody, rhythm, bits, seed, mutate, evolving, generative
 const { randomTrig, shiftReg } = useLib('std_random');
 const { gateTrig, hold } = useLib('std_seq');
 

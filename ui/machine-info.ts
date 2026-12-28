@@ -4,6 +4,7 @@ import { tokenize } from '../compiler/lexer'
 import { parse } from '../compiler/parser'
 import { splitByPort, type Port } from '../compiler/ports'
 import type { Program } from '../compiler/syntax'
+import { isLabel } from '../machines/groups'
 import type { ChannelCounts, ParamInfo } from '../runtime/abi'
 import { compileCode, standardSources, type CodeSources } from './code-sources'
 import type { Description } from './name-description'
@@ -27,7 +28,7 @@ export interface MachineInfo {
   outputPorts: readonly Port[] | null
   /** Without those that can only be set on the page: tables, matrices, curves, and what belongs to the machines that it uses. */
   params: readonly MachineParam[]
-  /** The first sentence of the comment at the top of its code. Empty if there is none. */
+  /** The first sentence of the comment at the top of its code, apart from its group and its search words. Empty if there is none. */
   summary: string
 }
 
@@ -104,7 +105,7 @@ function findParamComment(name: string, code: string, { statements }: Program): 
 
 function findSummary(code: string): string {
   const [comment] = code.match(/^\s*\/\/.*(\n[ \t]*\/\/.*)*/) ?? ['']
-  const text = comment.trim().split('\n').map((line) => line.trim().replace(/^\/\/+ ?/, '')).join(' ').trim()
+  const text = comment.trim().split('\n').filter((line) => !isLabel(line)).map((line) => line.trim().replace(/^\/\/+ ?/, '')).join(' ').trim()
   return text.match(/^.*?[.!?](?=\s|$)/)?.[0] ?? text
 }
 

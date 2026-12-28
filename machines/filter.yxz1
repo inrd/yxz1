@@ -1,5 +1,7 @@
 // Takes away the highs, the lows or both, with the circuit of your choice, and can ring where it does so.
 // In a patch: const filter = useMachine('Filter'); out = filter({ signal: [left, right] }).low;
+// Group: Shaping
+// Search: VCF, lowpass, highpass, bandpass, low-pass, high-pass, LPF, HPF, BPF, SVF, ladder, cutoff, resonance, acid, wah
 const { diodeLadder, hpf1, ladder, sallenKeyHigh, sallenKeyLow, svf } = useLib('std_filters');
 
 // From clean to dirty. The ladders are steeper than the others.

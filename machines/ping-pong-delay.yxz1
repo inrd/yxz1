@@ -1,5 +1,7 @@
 // An echo that alternates between left and right, in time with the tempo or in ms.
 // In a patch: const echo = useMachine('Ping-Pong Delay'); out = echo({ signal: [left, right] }).signal;
+// Group: Delays
+// Search: echo, repeats, stereo, sync
 const { pingPong } = useLib('std_delays');
 
 // The time from one repeat to the next. On, it is the note length, and off, it is the one in ms.

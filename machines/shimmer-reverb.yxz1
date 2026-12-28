@@ -1,5 +1,7 @@
 // A plate reverb whose tail rises, or falls, by an octave or any other interval on each round.
 // In a patch: const reverb = useMachine('Shimmer Reverb'); out = reverb({ signal: [left, right] }).signal;
+// Group: Reverbs
+// Search: space, tail, plate, octave, pitch, rising, ambient, pad, freeze
 const { shimmer } = useLib('std_reverbs');
 
 // How far the tail is shifted on each round: both together, in semitones and in hundredths of one.

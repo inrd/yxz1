@@ -27,6 +27,8 @@
   --error-on-plate: #ff7d7d;
   --accent: #e8ebee;
   --on-accent: #111315;
+  /* Of machines that the user made, among the standard ones. */
+  --own: #6cb8ff;
   --ok: #7bd88f;
   --error: #ff7d7d;
   --selection: #3b4650;
@@ -86,6 +88,7 @@
   --error-on-plate: #a82c25;
   --accent: #1f6f8b;
   --on-accent: #ffffff;
+  --own: #14518f;
   --ok: #1a5a34;
   --error: #b8322a;
   --selection: #b5d3de;
@@ -145,6 +148,7 @@
   --error-on-plate: #b3261e;
   --accent: #cc3a22;
   --on-accent: #ffffff;
+  --own: #1f4fa3;
   --ok: #22683f;
   --error: #b3261e;
   --selection: #f6cfc4;

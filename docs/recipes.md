@@ -1393,7 +1393,7 @@ out[0] = sine(noteToHz(note)) * env * 0.3;
 - The rhythm has a seed of its own, because it would follow the melody otherwise. About half of the steps have a note.
 - [`hold`](libs.md#hold) keeps the pitch while a note rings out over a rest.
 - With two lengths, such as 16 for the melody and 12 for the rhythm, the loops shift against each other. A chance for each lets you keep the rhythm while the notes change.
-- The standard machine [`Shift Register`](app.md#machines-for-control) gives a melody and its rhythm from a single loop, for a clock of your choice, and [`Quantizer`](app.md#machines-for-control) turns it into notes of a scale. The recipe [below](#two-evolving-melodies) has two such loops.
+- The standard machine [`Shift Register`](app.md#machines-sequencing) gives a melody and its rhythm from a single loop, for a clock of your choice, and [`Quantizer`](app.md#machines-sequencing) turns it into notes of a scale. The recipe [below](#two-evolving-melodies) has two such loops.
 
 ### Two evolving melodies
 
@@ -1452,7 +1452,7 @@ const mixed = mixer({ a: x, b: lowPluck.signal, levelB: low, output: 5.1 }).sign
 out = plate({ signal: mixed }).signal;
 ```
 
-- Each voice is a chain: a loop of random bits, the notes of a scale, a tone that sounds all the time, and a gate that plucks it. They are all [standard machines](app.md#machines), most of them those [for control](app.md#machines-for-control).
+- Each voice is a chain: a loop of random bits, the notes of a scale, a tone that sounds all the time, and a gate that plucks it. They are all [standard machines](app.md#machines), most of them for [sequencing](app.md#machines-sequencing).
 - The high loop has 16 steps of a sixteenth, and the low one 7 of an eighth, so they fall together in a new way each time. Other values for `length` and `noteLength` give other patterns.
 - `wander` is a slow envelope that starts itself again and again. While it is down, the loops hardly change, so a melody stays for some bars, and while it is up, it turns into another one. Set `restless` to 0 to keep what you hear, until you change the code.
 - `swell` opens the timbre of one voice while it closes that of the other. The two envelopes have different lengths, so what they do together also changes all the time.
@@ -1832,7 +1832,7 @@ out[0] = in[0] * (timer.read() < msToSamples(50));
 
 [`stepTrig`](libs.md#steptrig) gives a trigger [whenever a new step begins](language.md#steps-in-time), which restarts the timer. What follows from `timer` then happens once per step, `perBeat` times in each [beat](language.md#beats). For steps that are longer than a beat, divide: with `beats / 4`, there is one per bar.
 
-For a clock that has nothing to do with the tempo, use a phase, as in [sample and hold](#sample-and-hold). To move sequences on, there is the standard machine [`Clock`](app.md#machines-for-control), with a gate and a reset.
+For a clock that has nothing to do with the tempo, use a phase, as in [sample and hold](#sample-and-hold). To move sequences on, there is the standard machine [`Clock`](app.md#machines-sequencing), with a gate and a reset.
 
 ### Trigger from the input
 

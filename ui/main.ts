@@ -233,7 +233,7 @@ async function main(): Promise<void> {
   const patcher = createPatcher(patcherContainer, {
     player: graphPlayer,
     findMachine: machineCache.find,
-    listMachines: () => machines.listUsable().map(({ name }) => name),
+    listMachines: () => machines.listUsable().map(({ id, name, code }) => ({ name, code, isStandard: machines.isStandard(id) })),
     getStartValues,
     getScopes: () => engine?.scopes ?? null,
     outputButton: outputDspButton,
@@ -633,6 +633,8 @@ async function main(): Promise<void> {
     clearTimeout(compileTimer)
     if (graphId !== null) return graphPlayer.compile(true)
     if (currentLibrary === libs) checkLib()
+    // The code may name another group.
+    if (currentLibrary === machines) patchPanel.update()
     const compiled = player.compile()
     showMessages()
     await compiled

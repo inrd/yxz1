@@ -1,5 +1,7 @@
 // Adds a copy that is slightly out of tune, which makes a sound wider and softer.
 // In a patch: const ensemble = useMachine('Chorus'); out = ensemble({ signal: [left, right] }).signal;
+// Group: Modulation
+// Search: ensemble, detune, vibrato, widen, stereo
 const { chorus } = useLib('std_modulation');
 const { phasor } = useLib('std_osc');
 

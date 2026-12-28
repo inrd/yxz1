@@ -1,6 +1,8 @@
 // Plays the notes of four chords one after the other, again and again.
 // Randomize picks the values of all params, so each range only has what sounds good.
 // Without an echo or a reverb, which could be mistaken for what the patch behind it does.
+// Group: Sources
+// Search: arp, chords, notes, melody, synth, player
 const { phasor, pulse, saw } = useLib('std_osc');
 const { SCALES, stepToNote } = useLib('std_scales');
 const { stepTrig } = useLib('std_seq');

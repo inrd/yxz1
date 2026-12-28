@@ -1,5 +1,7 @@
 // Makes a sound louder without letting a single sample go beyond the ceiling.
 // In a patch: const limiter = useMachine('Limiter'); out = limiter({ signal: [left, right] }).signal;
+// Group: Dynamics
+// Search: ceiling, brickwall, maximizer, loudness, master, lookahead
 const { limit } = useLib('std_dynamics');
 
 // In dB, before the limiter. The more, the denser it gets.

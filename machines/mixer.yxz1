@@ -1,5 +1,7 @@
 // Mixes up to four sounds, mono or stereo, into a stereo one, with a send for an effect that they share.
 // In a patch: const mixer = useMachine('Mixer'); out = mixer({ a: melody, b: bass, panA: 0.3 }).signal;
+// Group: Tools
+// Search: mix, sum, add, level, volume, pan, panning, balance, send, aux, stereo, VCA
 const shapers = useLib('std_shapers');
 const { balanceStereo, gainStereo, mixStereo, sumStereo } = useLib('std_utils');
 

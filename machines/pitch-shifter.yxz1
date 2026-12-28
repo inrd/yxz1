@@ -1,5 +1,7 @@
 // Makes a sound higher or lower, and with some feedback higher and higher, or lower and lower.
 // In a patch: const shift = useMachine('Pitch Shifter'); out = shift({ signal: [left, right] }).signal;
+// Group: Glitch
+// Search: transpose, octave, harmonizer, harmony, detune, semitones, shimmer, spiral
 const { pitchShift } = useLib('std_delays');
 const { hpf1 } = useLib('std_filters');
 const { mixStereo } = useLib('std_utils');

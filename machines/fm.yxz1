@@ -1,5 +1,7 @@
 // Plays a note each time its gate opens, with a sine that a second one modulates: bells, electric pianos, basses.
 // In a patch: const fm = useMachine('FM'); out = fm({ note: 57, gate: stepTrig(beats) }).signal;
+// Group: Sources
+// Search: instrument, voice, synth, frequency modulation, operator, bell, electric piano, bass, note
 const { ad } = useLib('std_env');
 const osc = useLib('std_osc');
 

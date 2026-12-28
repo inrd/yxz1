@@ -1,5 +1,7 @@
 // The springs of a guitar amplifier or of a dub mix, which turn each sound into chirps.
 // In a patch: const reverb = useMachine('Spring Reverb'); out = reverb({ signal: [left, right] }).signal;
+// Group: Reverbs
+// Search: space, tail, tank, dub, guitar, amp, boing, chirp, freeze
 const { spring } = useLib('std_reverbs');
 
 // The springs: "dub" has long, clear chirps, and "amp" is the darker one of a guitar amplifier, which drips.

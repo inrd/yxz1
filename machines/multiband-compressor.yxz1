@@ -1,5 +1,7 @@
 // Compresses the lows, the mids and the highs by themselves, for a mix or a sound that is uneven.
 // In a patch: const multi = useMachine('Multiband Compressor'); out = multi({ signal: [left, right] }).signal;
+// Group: Dynamics
+// Search: compression, bands, crossover, master, mastering
 const { compressBands } = useLib('std_dynamics');
 
 // Where the lows end, and where the highs start, in Hz.

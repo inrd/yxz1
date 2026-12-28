@@ -1,5 +1,7 @@
 // Plucks a sound: its level and its brightness open fast and close slowly, together.
 // In a patch: const lpg = useMachine('Lowpass Gate'); const { signal } = lpg({ signal: complex(), level: gate });
+// Group: Shaping
+// Search: LPG, low-pass gate, vactrol, VCA, VCF, pluck, strike, percussion, filter
 const { lowpassGate } = useLib('std_filters');
 
 // Opens it by hand, for as long as it is held.

@@ -237,7 +237,7 @@ The browser keeps every patch under a name, with its code and the values of its 
 - The menu next to each name renames, duplicates, [exports](#files) or deletes the patch, copies a [link](#links) to it, or moves it to the [machines](#machines). After deleting one, Undo brings it back as long as the button is shown.
 - No two patches can have the same name, even if upper and lower case differ. What gets a taken name, such as a copy, gets a number after it.
 
-The field above the list only leaves the patches whose names contain what you type, or each word of it, in any order. Enter opens the first one, and Escape shows all of them again. So does everything that opens or adds a patch that would be hidden, such as New. The [machines](#machines) and the [libs](#libs) have such a field too, which also filters the standard ones.
+The field above the list only leaves the patches whose names contain what you type, or each word of it, in any order. Enter opens the first one, and Escape shows all of them again. So does everything that opens or adds a patch that would be hidden, such as New. The [machines](#machines) and the [libs](#libs) have such a field too, which also filters the standard ones. That of the machines [finds other words](#machines) as well.
 
 In the list, the up and down arrow keys go from patch to patch, and Tab reaches the menu of each. The up arrow key goes from the first patch to the field, and the down arrow key back. The left and right arrow keys switch between the tabs above it.
 
@@ -247,7 +247,7 @@ If several tabs are open, the list is the same in all of them. If two show the s
 
 ### Machines
 
-<!-- search: instrument, voice, synth, effect, module, standard machines, built-in, arpeggio, beat, pad, FM, bell, electric piano, Complex, complex oscillator, drone, wavefolder, Clock, sequencer, Divider, clock divider, Chance, probability, Shift Register, Quantizer, Sample and Smooth, sample and hold, Envelope, LFO, Math, VCA, attenuverter, ring modulation, Lowpass Gate, LPG, pluck, Filter, Mixer, Scope, oscilloscope, move to machines, move to patches, useMachine, Machines tab -->
+<!-- search: instrument, voice, synth, effect, module, standard machines, built-in, arpeggio, beat, pad, FM, bell, electric piano, Complex, complex oscillator, drone, wavefolder, Clock, sequencer, Divider, clock divider, Chance, probability, Shift Register, Quantizer, Sample and Smooth, sample and hold, Envelope, LFO, Math, VCA, attenuverter, ring modulation, Lowpass Gate, LPG, pluck, Filter, Mixer, Scope, oscilloscope, move to machines, move to patches, useMachine, Machines tab, group, groups, category, tag, search words, fold -->
 
 The list has a second tab for [machines](language.md#machines), which are patches that others can use as a part. Only what is in this tab can be used with [`useMachine`](reference.md#usemachine). A machine is written, played and saved like a patch, with the values of its params. A new one starts with a short example.
 
@@ -260,49 +260,63 @@ While a machine is open, its name has "Machine" in front of it, and it plays by 
 - Patches and other machines find a machine by its name. After it is renamed, deleted or moved to the patches, `useMachine` with the old name is an error.
 - In a patch, a machine starts with the values that are saved with it here, and the patch then [keeps its own](#params-of-machines).
 
-Below your own machines stand the standard ones:
+The list has a group for each purpose, with your own machines in another color among the standard ones. A click on the title of a group folds it. To put a machine of yours into one, name the group in a comment at the top of its code, and add other words by which you want to find it:
 
-- `Arpeggio`, `Beat` and `Pad` are those of the [test source](#test-source) with all of their params. They play by themselves, and start with values that were picked for them.
-- `FM` is an instrument for bells, electric pianos and basses, with the sound of [`fm`](libs.md#fm) and an envelope. It plays a note each time its input `gate` opens, as in `fm({ note: 57, gate: stepTrig(beats) })`, or when you press its button `play`.
-- `Complex` is an oscillator that sounds all the time, for drones and for tones that a patch shapes. A second oscillator moves the pitch, the level and the timbre of a sine, which is then [folded](libs.md#wavefold).
-- `Ping-Pong Delay`, `Tape Delay` and `Bucket Brigade` are echoes, and `Pitch Shifter` makes a sound higher or lower. `Beat Repeat` catches short pieces of a sound and repeats them in time. These are the [machines for delays](#machines-for-delays).
-- `Room Reverb` puts a sound into a room or a hall, `Plate Reverb` gives it the smooth tail of a metal plate, `Spring Reverb` the chirps of metal springs, and `Shimmer Reverb` a tail that rises. These are the [machines for reverbs](#machines-for-reverbs).
-- `Phaser`, `Flanger` and `Chorus` move through a sound with a slow swing, and `Tremolo` lets its level swing, also from side to side. These are the [machines for modulation](#machines-for-modulation).
-- `Granular` turns a sound into a cloud of short pieces, or holds a moment of it. It is the [machine for grains](#machine-for-grains).
-- `Clock` gives the steps that sequences move on with, `Divider` slower and faster ones from it, `Chance` leaves some of them out or turns them into bursts, `Shift Register` a random loop that can change as it plays, and `Quantizer` turns such values into notes of a scale. `Sample and Smooth` takes a value with each gate, also a random one, and can glide to it. `Envelope` rises and falls, to shape a sound, and `LFO` swings up and down, to move knobs. `Math` scales, shifts, adds and multiplies two signals. These are the [machines for control](#machines-for-control).
-- `Lowpass Gate` plucks a sound that goes on all the time, such as that of `Complex`, and `Filter` takes away its highs or its lows. These are the [machines for shaping](#machines-for-shaping).
-- `Mixer` puts up to four sounds together, each with a level and a place between left and right. It is the [machine for mixing](#machine-for-mixing).
-- `Scope` shows two signals, and passes them on.
-- `Compressor`, `Limiter`, `Noise Gate`, `Bus Compressor`, `Transient Shaper` and `Multiband Compressor` are effects that change the [dynamics](#machines-for-dynamics) of a sound.
+```c machine Dust
+// An echo that crumbles.
+// Group: Delays
+// Search: lo-fi, dub, broken
+const line = createDelay(msToSamples(300));
+const echo = floor(line.read(msToSamples(300)) * 8) / 8;
+line.write(in.signal + 0.6 * echo);
+out.signal = in.signal + echo;
+```
+
+Any other name makes a new group, below the standard ones, and machines without one stand at the top, under "No group". The standard machines have such comments too, so a duplicate stays in the group of the original. The group is only for finding a machine: patches and graphs go by its name, so you can change the group at any time.
+
+The field above the list also finds the group and the search words of a machine, by how a word starts, as in "echo" or "vca". What fits best comes first. While it filters, all groups are unfolded.
+
+These are the standard machines:
+
+- [Sources](#machines-sources) make a sound: `Arpeggio`, `Beat`, `Complex`, `FM` and `Pad`.
+- [Sequencing](#machines-sequencing) decides what others play, and when: `Chance`, `Clock`, `Divider`, `Quantizer` and `Shift Register`.
+- [Movement](#machines-movement) shapes a sound or moves knobs: `Envelope`, `LFO` and `Sample and Smooth`.
+- [Shaping](#machines-shaping) changes the timbre: `Filter` and `Lowpass Gate`.
+- [Modulation](#machines-modulation) goes through a sound with a slow swing: `Chorus`, `Flanger`, `Phaser` and `Tremolo`.
+- [Delays](#machines-delays) are echoes: `Bucket Brigade`, `Ping-Pong Delay` and `Tape Delay`.
+- [Reverbs](#machines-reverbs) put a sound into a space: `Plate Reverb`, `Room Reverb`, `Shimmer Reverb` and `Spring Reverb`.
+- [Glitch](#machines-glitch) takes a sound apart: `Beat Repeat`, `Granular` and `Pitch Shifter`.
+- [Dynamics](#machines-dynamics) changes how loud a sound is from moment to moment: `Bus Compressor`, `Compressor`, `Limiter`, `Multiband Compressor`, `Noise Gate` and `Transient Shaper`.
+- [Tools](#machines-tools) are for what is needed in between: `Math`, `Mixer` and `Scope`.
 
 Sound goes into a machine as `signal` and comes out of it under the same name, so they all fit together, as in `echo({ signal: fm({ gate }).signal }).signal`. The effects are in stereo, except for the `Lowpass Gate`, so theirs is a [pair](language.md#pairs) of the left side and the right one. It also takes a sound with a single channel, which goes to both sides. Only the `Mixer` has other names for its inputs, as it takes several sounds, the `Filter` for its outputs, as it gives three, and `Math` for both, as it is not only for sound.
 
 They can be opened like the others, but they are read-only. Their params can be changed, but that is not saved, and Reset brings back the values that they started with. To keep a change, choose Duplicate in the menu, which makes a machine of your own with the same code and the current values.
 
-`FM` plays notes that fade out, and its sound comes from the modulation alone. `Complex` has no `gate` and no envelope, and is mostly shaped by its `fold`, so it is bright even without any modulation. To get notes in a patch, send it through a [`Lowpass Gate`](#machines-for-shaping), or multiply it with an [envelope](libs.md#std_env). If that opens `fold` too, each note starts bright, as in `complex({ note: 45, fold: 18 * env }).signal * env`. These are its params:
+A machine of your own cannot get the name of a standard one. If you had one with exactly this name before, your patches still use yours. The standard ones themselves only use standard libs and machines.
+
+### Machines: Sources
+
+<!-- search: instrument, voice, synth, synthesizer, oscillator, VCO, sound source, FM, frequency modulation, bell, electric piano, bass, Complex, complex oscillator, wavefolder, fold, drone, sync, vibrato, Arpeggio, Beat, Pad, drums, chords, player -->
+
+These [standard machines](#machines) make a sound by themselves, without an input for one:
+
+- `Arpeggio`, `Beat` and `Pad` are those of the [test source](#test-source) with all of their params. They play by themselves, and start with values that were picked for them.
+- `Complex` is an oscillator that sounds all the time, for drones and for tones that a patch shapes. A second oscillator moves the pitch, the level and the timbre of a sine, which is then [folded](libs.md#wavefold).
+- `FM` is an instrument for bells, electric pianos and basses, with the sound of [`fm`](libs.md#fm) and an envelope. It plays a note each time its input `gate` opens, as in `fm({ note: 57, gate: stepTrig(beats) })`, or when you press its button `play`.
+
+`FM` plays notes that fade out, and its sound comes from the modulation alone. `Complex` has no `gate` and no envelope, and is mostly shaped by its `fold`, so it is bright even without any modulation. To get notes in a patch, send it through a [`Lowpass Gate`](#machines-shaping), or multiply it with an [envelope](libs.md#std_env). If that opens `fold` too, each note starts bright, as in `complex({ note: 45, fold: 18 * env }).signal * env`. These are the params of `Complex`:
 
 - `tuning` decides what the second oscillator follows. With `ratio` it runs at that many times the frequency of the note, so the timbre stays the same for all notes. With `hz` it stays at `modHz`, which can also be slow, for a vibrato or a sound that opens and closes.
 - `pitchMod` moves the frequency up and down, by up to that many times the frequency of the note, `levelMod` lowers the level down to silence, and `foldMod` moves `fold` up and down, in dB. All of them can be used together, and at 0 they do nothing.
 - `sync` restarts the sine with each period of the second oscillator. The pitch is then that of the second one. So with `hz`, `modHz` sets the pitch, and `note` only changes the timbre. With `ratio`, the pitch follows the note, `ratio` times higher.
 - It stays within full scale as long as `level` is not above its default. With a high `bias`, the peaks get to more than twice the `level`.
 
-`Scope` has two inputs, `a` and `b`, and shows them in a [scope](#scopes) with its menus for the time and the range. It gives both unchanged under the same names, so it can stand between two parts of a patch, and works with sound as well as with envelopes, gates and note numbers:
+### Machines: Sequencing
 
-```c
-const scope = useMachine('Scope');
-const { a, b } = scope({ a: in[0], b: exp(-3 * fract(beats)) });
-out[0] = a * b;
-```
+<!-- search: control, voltage, cv, modular, generative, sequence, sequencer, Clock, metronome, gate, trigger, reset, step, tempo, sync, note length, swing, shuffle, pulse width, duty cycle, rate, Hz, play, stop, Divider, clock divider, divide, division, multiply, multiplier, ratchet, polyrhythm, polymeter, Chance, probability, Bernoulli, coin toss, skip, burst, roll, repeat, glitch, accelerate, fill, Shift Register, random, loop, bits, seed, melody, rhythm, lock, mutate, evolving, Quantizer, scale, key, root, note, pitch -->
 
-A second one shows two more, in a group of its own. Its outputs are those of [`cv`](reference.md#cv), so when you open it by itself, it shows the test source but is silent.
-
-A machine of your own cannot get the name of a standard one. If you had one with exactly this name before, your patches still use yours. The standard ones themselves only use standard libs and machines.
-
-### Machines for control
-
-<!-- search: control, voltage, cv, modular, generative, sequence, sequencer, Clock, metronome, gate, trigger, reset, step, tempo, sync, note length, swing, shuffle, pulse width, duty cycle, rate, Hz, play, stop, Divider, clock divider, divide, division, multiply, multiplier, ratchet, polyrhythm, polymeter, Chance, probability, Bernoulli, coin toss, skip, burst, roll, stutter, repeat, glitch, accelerate, fill, Shift Register, random, loop, bits, seed, melody, rhythm, lock, mutate, evolving, Quantizer, scale, key, root, note, pitch, Sample and Smooth, sample and hold, S&H, track and hold, T&H, noise, random voltage, glide, portamento, slew, slew limiter, lag, smooth, envelope follower, sample rate reduction, downsample, LFO, low frequency oscillator, sine, triangle, saw, ramp, square, pulse, random, smooth random, wander, phase, clock sync, note division, Envelope, attack, decay, bend, cycle, function generator, end of cycle, modulation, Math, maths, scale, attenuate, attenuverter, invert, offset, shift, add, sum, mix, subtract, difference, multiply, product, VCA, level, amplitude modulation, ring modulation, ring modulator, convolve, transpose, minimum, maximum, lower, higher, rectify, rectifier, logic, and, or, unipolar, bipolar -->
-
-These [standard machines](#machines) make no sound by themselves. They give the signals that decide what others play, when, and how it moves:
+These [standard machines](#machines) make no sound by themselves. They give the signals that decide what others play, and when:
 
 ```c
 // Four notes in a circle, which start over with Play.
@@ -319,10 +333,6 @@ out = fm({ note: [45, 57, 60, 52][step], gate }).signal;
 - `Chance` sends each gate of a clock to one of two sides, and turns some of them into bursts of quick ones.
 - `Shift Register` is a random loop, for a melody and its rhythm. It repeats, drifts or never repeats, as its `chance` decides.
 - `Quantizer` turns a value into a note of a scale, and keeps it until the next gate.
-- `Sample and Smooth` takes a random value or that of a signal with each gate, and glides to it if you like.
-- `Envelope` rises and falls, once for each gate or in a loop.
-- `LFO` swings up and down all the time, at a rate of its own or in time with the beats or a clock.
-- `Math` scales, shifts, adds and multiplies two signals, and takes sound as well.
 
 Their outputs are those of [`cv`](reference.md#cv), so they are silent when you open them by themselves. A [scope](#scopes) then shows what they do. A gate is 1 while it is open, and 0 otherwise.
 
@@ -439,45 +449,19 @@ It takes a new note on the sample in which its input `gate` opens, and keeps it 
 
 Values from 0 down to -1 are spread over as many notes below the root. So an LFO can be the `value` as it is, and the melody then moves around the root. Beyond -1 and 1, the note stays at the end of the range.
 
-`Sample and Smooth` takes a value when its input `gate` opens, keeps it until the next time, and can glide from one to the next. With only a clock, it gives a new random `value` with each step:
+None of these machines has an input to move its params, because the call can set each of them to a signal. With [`modulate`](libs.md#modulate), a knob of the patch then stays the center of the movement.
 
-```c
-// A melody whose notes glide into each other, with another timbre for each step.
-const clock = useMachine('Clock');
-const shiftRegister = useMachine('Shift Register');
-const quantizer = useMachine('Quantizer');
-const random = useMachine('Sample and Smooth');
-const glide = useMachine('Sample and Smooth');
-const complex = useMachine('Complex');
-const lpg = useMachine('Lowpass Gate');
-const { gate, reset } = clock({ width: 0.2 });
-const loop = shiftRegister({ clock: gate, reset });
-const { note } = quantizer({ value: loop.value, gate: loop.gate });
-const timbre = random({ gate, reset, downMs: 300 }).value;
-const pitch = glide({ source: 'signal', signal: note, gate: loop.gate, upMs: 150, downMs: 150 }).value;
-out = lpg({ signal: complex({ note: pitch, fold: 20 * timbre }).signal, level: loop.gate }).signal;
-```
+### Machines: Movement
 
-These are its params:
+<!-- search: control, voltage, cv, modular, generative, automation, modulation, modulate, Envelope, attack, decay, bend, cycle, function generator, end of cycle, loop, LFO, low frequency oscillator, sine, triangle, saw, ramp, square, pulse, random, smooth random, wander, phase, rate, Hz, clock sync, note division, Sample and Smooth, sample and hold, S&H, track and hold, T&H, noise, random voltage, glide, portamento, slew, slew limiter, lag, smooth, envelope follower, sample rate reduction, downsample -->
 
-- `source` is what it takes its values from. `noise` gives random numbers from 0 to 1, and `signal` is the input of this name. A cable there does nothing until you choose `signal`.
-- `mode` decides when it takes them:
-  - With `sample`, it takes a single one, on the sample in which the gate opens.
-  - With `track`, it follows the source for as long as the gate is open, and keeps the last value after that.
-  - With `follow`, it follows the source all the time, and needs no gate.
-- `upMs` and `downMs` are the times of a glide to a higher value and to a lower one. After the time, 99% of the way is done, whether it is long or short, as with [`smooth`](reference.md#smooth), and it then gets to the value exactly. At 0, it is there at once. A new value in the middle of a glide turns it around from where it is.
-- `seed` picks the random numbers. They are the same each time, so two of these machines need different seeds to differ.
+These [standard machines](#machines) make no sound by themselves either. They move the knobs of others, or shape a sound:
 
-When its input `reset` opens, the random numbers start over with the next gate, or with the current one if both open at once. With the `reset` of the `Clock`, they are the same each time Play is switched on. A slower gate there, such as one of a `Divider`, makes a loop of them. This is what the machine is good for:
+- `Envelope` rises and falls, once for each gate or in a loop.
+- `LFO` swings up and down all the time, at a rate of its own or in time with the beats or a clock.
+- `Sample and Smooth` takes a random value or that of a signal with each gate, and glides to it if you like.
 
-- Sample and hold: connect a clock to `gate`, and `value` to a knob. The random numbers only move it to one side. For steps to both sides, connect a fast LFO to `signal`, or use its shape `random` with a clock. Turn up the times for steps with round edges, or one of them for a sharp and a soft side.
-- Track and hold: choose `track`, and connect a gate with some length. The signal moves while the gate is open, and freezes in between.
-- Portamento: put a note into `signal` and its gate into `gate`, choose `sample`, and set both times. The first note does not glide. With `follow`, it works without a gate.
-- Lag: with `follow`, a gate or a pulse gets soft edges. `upMs` is then the rise, and `downMs` the fall.
-- Level of a sound: put it into `signal`, choose `follow`, and set `upMs` to 0 and `downMs` to 200 or more. The value then roughly follows the peaks of the sound, so drums can move a knob.
-- Lower sample rate: put a sound into `signal`, choose `sample`, and connect a `Clock` with `sync` off and a `rateHz` of 1000. Any sound can be the gate too, as it opens with each wave, so a higher note of an oscillator gives a higher rate. The sound gets rough and metallic, and changes with the rate.
-
-With both times at 0, a value passes exactly, and in the same sample as its gate, so a note stays the same note. Until something is taken for the first time, the value is 0. Everything above 0 counts as open at the inputs `gate` and `reset`. The machine has a single channel, so a sound in stereo needs two of them. Its scope shows the value on top of the `signal`, or with `noise`, of the number that it glides to.
+Their outputs are those of [`cv`](reference.md#cv), so they are silent when you open them by themselves. A [scope](#scopes) then shows what they do.
 
 `Envelope` gives a `level` that rises from 0 to 1 and falls back to 0 when its input `gate` opens. It opens and closes a sound, and can move any number of its params along:
 
@@ -551,59 +535,49 @@ The LFO cannot know when the next gate of a clock will come, so it goes by the l
 
 These jumps are sharp, so that the pulse can be a gate, for example as the `clock` of a `Shift Register`. On a level they click. Use one of the smooth shapes there, or send the value through [`smooth`](reference.md#smooth), as in `smooth(value, msToSamples(5))`.
 
-`Math` puts two signals together, `a` and `b`, in four ways at the same time. It is for what is needed between the other machines, such as a level that a signal controls:
+`Sample and Smooth` takes a value when its input `gate` opens, keeps it until the next time, and can glide from one to the next. With only a clock, it gives a new random `value` with each step:
 
 ```c
-// A melody whose high notes are louder, and a second voice that follows it a fifth above.
+// A melody whose notes glide into each other, with another timbre for each step.
 const clock = useMachine('Clock');
 const shiftRegister = useMachine('Shift Register');
 const quantizer = useMachine('Quantizer');
-const accent = useMachine('Math');
-const fifth = useMachine('Math');
-const low = useMachine('Complex');
-const high = useMachine('Complex');
-const voices = useMachine('Math');
+const random = useMachine('Sample and Smooth');
+const glide = useMachine('Sample and Smooth');
+const complex = useMachine('Complex');
 const lpg = useMachine('Lowpass Gate');
-const { gate, reset } = clock({ width: 0.1 });
+const { gate, reset } = clock({ width: 0.2 });
 const loop = shiftRegister({ clock: gate, reset });
 const { note } = quantizer({ value: loop.value, gate: loop.gate });
-// The gate times a value from 0.3 to 1.
-const level = accent({ a: loop.gate, b: loop.value, amountB: 0.7, offset: 0.3 }).product[0];
-const above = fifth({ a: note, offset: 7 / 12, offsetRange: '12' }).sum[0];
-const both = voices({ a: low({ note }).signal, b: high({ note: above }).signal, amountB: 0.4 }).sum[0];
-out = lpg({ signal: both, level }).signal;
+const timbre = random({ gate, reset, downMs: 300 }).value;
+const pitch = glide({ source: 'signal', signal: note, gate: loop.gate, upMs: 150, downMs: 150 }).value;
+out = lpg({ signal: complex({ note: pitch, fold: 20 * timbre }).signal, level: loop.gate }).signal;
 ```
 
-Each signal is first multiplied with its amount. These are the outputs:
+These are its params:
 
-- `sum` is `a * amountA + b * amountB + offset`.
-- `product` is `a * amountA * (b * amountB + offset)`.
-- `lower` is the lower one of `a * amountA` and `b * amountB`, and `higher` the higher one, both without the offset.
+- `source` is what it takes its values from. `noise` gives random numbers from 0 to 1, and `signal` is the input of this name. A cable there does nothing until you choose `signal`.
+- `mode` decides when it takes them:
+  - With `sample`, it takes a single one, on the sample in which the gate opens.
+  - With `track`, it follows the source for as long as the gate is open, and keeps the last value after that.
+  - With `follow`, it follows the source all the time, and needs no gate.
+- `upMs` and `downMs` are the times of a glide to a higher value and to a lower one. After the time, 99% of the way is done, whether it is long or short, as with [`smooth`](reference.md#smooth), and it then gets to the value exactly. At 0, it is there at once. A new value in the middle of a glide turns it around from where it is.
+- `seed` picks the random numbers. They are the same each time, so two of these machines need different seeds to differ.
 
-And these are the params:
+When its input `reset` opens, the random numbers start over with the next gate, or with the current one if both open at once. With the `reset` of the `Clock`, they are the same each time Play is switched on. A slower gate there, such as one of a `Divider`, makes a loop of them. This is what the machine is good for:
 
-- `amountA` and `amountB` go from -1 to 1. At 1, a signal stays as it is, at 0, it is silent, and below 0, it is upside down.
-- `offset` goes from -1 to 1 too, and is multiplied by the `offsetRange`, which is `1`, `12` or `100`. With `12`, it moves a note by up to an octave, and with `100`, it shifts large values.
+- Sample and hold: connect a clock to `gate`, and `value` to a knob. The random numbers only move it to one side. For steps to both sides, connect a fast LFO to `signal`, or use its shape `random` with a clock. Turn up the times for steps with round edges, or one of them for a sharp and a soft side.
+- Track and hold: choose `track`, and connect a gate with some length. The signal moves while the gate is open, and freezes in between.
+- Portamento: put a note into `signal` and its gate into `gate`, choose `sample`, and set both times. The first note does not glide. With `follow`, it works without a gate.
+- Lag: with `follow`, a gate or a pulse gets soft edges. `upMs` is then the rise, and `downMs` the fall.
+- Level of a sound: put it into `signal`, choose `follow`, and set `upMs` to 0 and `downMs` to 200 or more. The value then roughly follows the peaks of the sound, so drums can move a knob.
+- Lower sample rate: put a sound into `signal`, choose `sample`, and connect a `Clock` with `sync` off and a `rateHz` of 1000. Any sound can be the gate too, as it opens with each wave, so a higher note of an oscillator gives a higher rate. The sound gets rough and metallic, and changes with the rate.
 
-An input without a cable is 0. With the defaults, `sum` is then just `a`, and `product` is silent until something is in `b` or the `offset` is up. This is what the machine is good for:
+With both times at 0, a value passes exactly, and in the same sample as its gate, so a note stays the same note. Until something is taken for the first time, the value is 0. Everything above 0 counts as open at the inputs `gate` and `reset`. The machine has a single channel, so a sound in stereo needs two of them. Its scope shows the value on top of the `signal`, or with `noise`, of the number that it glides to.
 
-- Level by a signal: put a sound into `a` and an envelope into `b`, and take the `product`. With an `offset` of 0.3 and an `amountB` of 0.7, the level goes from 0.3 to 1, so the sound never fades completely.
-- Ring modulation: put a sound into each input and take the `product`. It has the sums and the differences of their frequencies, and neither of the sounds themselves. Two quiet sounds give a much quieter one: with peaks at 0.1 in both, it only gets to 0.01. With an `offset` of 1, `a` is still in there, which is amplitude modulation. Bright sounds with high notes can cause [aliasing](language.md#oversampling), because there is no protection against it.
-- Scale and invert: put a signal into `a`, turn `amountA`, and take the `sum`. At -1, an envelope goes down where it went up. With an `offset` of 1, it then falls from 1 to 0.
-- Another range: an LFO goes from -1 to 1. With an `amountA` of 0.5 and an `offset` of 0.5, its `sum` goes from 0 to 1.
-- Transpose: put a note into `a`, set the `offsetRange` to `12` and take the `sum`. A semitone is 1/12, so type 0.0833 for it, and 0.5833 for a fifth. A second note in `b` is added as well, for example a sequence that moves another one.
-- Mix: take the `sum` of two sounds, or of two control signals that should move the same knob, which takes a single cable. With an `amountB` of -1, it is the difference.
-- Compare: with two gates, `lower` is open while both are, and `higher` while at least one is. With two envelopes, `higher` follows the one that is further up. With the same sound in both inputs and an `amountB` of -1, `higher` folds its lower half up, which sounds an octave higher.
+As with the machines for [sequencing](#machines-sequencing), none of them has an input to move its params, because the call can set each of them to a signal. With [`modulate`](libs.md#modulate), a knob of the patch then stays the center of the movement.
 
-Both inputs and all outputs are [pairs](language.md#pairs), and a signal with a single channel goes to both sides. In code, take one side of the result for an input with a single channel, as above. The [patcher](#patcher) takes the average of both, which is the same.
-
-The signals pass without any delay, so a gate opens in the same sample, and a note stays exactly the same. The three knobs follow within 20 ms, so that they do not crackle, also where a signal moves them. That rounds off a fast envelope, and a note glides. So put what has to arrive at once into `a` or `b`, and not into a knob.
-
-The outputs are those of [`cv`](reference.md#cv), as they are often no sound. This makes no difference to a sound that passes through, but opened by itself, the machine is silent, and its cables in the patcher are blue. Its scope shows the left side of the `sum` on top of that of the `product`. Nothing is limited, so the sum of two loud sounds can go beyond full scale. For more sounds, or for knobs for their places, use the [`Mixer`](#machine-for-mixing).
-
-None of these machines has an input to move its params, because the call can set each of them to a signal. With [`modulate`](libs.md#modulate), a knob of the patch then stays the center of the movement.
-
-### Machines for shaping
+### Machines: Shaping
 
 <!-- search: effect, sound design, timbre, brightness, filter, lowpass, Lowpass Gate, low-pass gate, LPG, vactrol, VCA, VCF, pluck, plucked, strike, struck, percussion, wood, drum, string, note, gate, trigger, accent, decay, resonance, mode, envelope, generative, modular, Filter, cutoff, frequency, resonant, highpass, bandpass, low-pass, high-pass, band-pass, LPF, HPF, BPF, state variable, SVF, transistor ladder, diode ladder, Sallen-Key, circuit, topology, drive, saturation, self-oscillation, sweep, wah, squelch, acid -->
 
@@ -689,9 +663,153 @@ The levels of the circuits are close to each other, and a change fades over in 2
 
 Only the chosen circuit takes time. The state variable one takes the least, and the diode ladder more than four times as much.
 
-The params of both machines can be moved by signals in the same way as those of the [machines for control](#machines-for-control).
+The params of both machines can be moved by signals in the same way as those of the machines for [movement](#machines-movement).
 
-### Machines for dynamics
+### Machines: Modulation
+
+<!-- search: effect, modulation, LFO, sweep, phaser, phasing, stages, notch, flanger, flanging, jet, comb, chorus, ensemble, detune, vibrato, tremolo, auto-pan, autopan, panning, side to side, spread, stereo, rate, sync, tempo, note length, bar, feedback, mix, dry, wet -->
+
+These [standard machines](#machines) are moved by a slow swing, an LFO. Each is made of a function of [`std_modulation`](libs.md#std_modulation), whose entry explains the settings, and has knobs for them:
+
+```c
+// Moves the input from side to side, once per bar.
+const pan = useMachine('Tremolo');
+out = pan({ signal: [in[0], in[1]], sync: 1, noteLength: '1 bar', spread: 0.5, depth: 1 }).signal;
+```
+
+- `Phaser` moves a few notches up and down, with [`phaser`](libs.md#phaser). `lowHz` and `highHz` are the ends of the sweep. Every two of the `stages` make a notch. When their number changes, the effect fades out and in again within 20 ms.
+- `Flanger` has many gaps at even distances, as with two tapes that run almost together, with [`flanger`](libs.md#flanger). `lowHz` and `highHz` are the ends of the sweep here too.
+- `Chorus` makes a sound wider and softer with a copy that is slightly out of tune, with [`chorus`](libs.md#chorus). `timeMs` is how late the copy is on average, and `depth` how far that swings. For a vibrato, turn `mix` to 1 and `spread` to 0.
+- `Tremolo` lets the level swing, with [`tremolo`](libs.md#tremolo). `depth` is how much is taken away. With a `spread` of 0.5, it is an auto-pan.
+
+These params mean the same in each of them:
+
+- `sync` decides how long a swing takes. While it is off, there are `rateHz` swings per second. While it is on, one takes the `noteLength`, up to 8 bars of four beats. It then follows the position, so it starts at the same place each time, and stands still while Play is off.
+- `spread` is how far the right side is ahead of the left one. At 0, both move together, and at 0.5 in opposite directions.
+- `feedback`, in the `Phaser` and the `Flanger`, sharpens the sound above 0, and makes the gaps narrower below.
+- `mix` goes from the sound as it is at 0 to the effect alone at 1. The effect is strongest in the middle. The `Tremolo` has none, as its `depth` does the same.
+
+### Machines: Delays
+
+<!-- search: effect, echo, delay, repeats, stereo, sync, tempo, note length, dotted, triplet, sixteenth, eighth, quarter, half, ms, milliseconds, feedback, low cut, high cut, highpass, lowpass, mix, dry, wet, ping-pong, ping pong, width, crossfade, glide, tape, tape echo, dub, saturation, drive, wow, flutter, self-oscillation, warble, analog, analog delay, bucket brigade, BBD, chip, clock, compander, noise, hiss, lo-fi, dark, aliasing -->
+
+These [standard machines](#machines) repeat a sound as an echo:
+
+```c
+// Adds an echo to the input, in dotted eighth notes.
+const echo = useMachine('Ping-Pong Delay');
+out = echo({ signal: [in[0], in[1]], noteLength: '1/8 dotted' }).signal;
+```
+
+- `Ping-Pong Delay` has repeats that alternate between left and right, with [`pingPong`](libs.md#pingpong). `timeChange` is what happens when the time changes: a [crossfade](libs.md#std_delays), or a glide that bends the pitch. `width` goes from repeats in the middle at 0 to each on one side only at 1.
+- `Tape Delay` is a dub echo, whose repeats get darker, dirtier and slightly out of tune:
+  - A new time always glides, which bends the pitch by up to an octave, like a tape that changes its speed.
+  - `feedback` goes up to 1.2. Above about 1, the echo swells and goes on by itself, at a level that it does not go beyond, until you turn it down. The cuts take a bit away with each repeat, so the closer they are to each other, the more `feedback` this needs.
+  - `drive` is the saturation of the tape, in dB. It adds overtones and presses loud sounds together, with little change to the level. A higher one also makes an echo that goes on by itself quieter.
+  - `wow` and `flutter` are how unevenly the tape runs, slowly and fast. Each repeat goes through this again, so later ones are further off. At 0, they are off.
+  - Both sides are on the same tape, so a stereo sound keeps its image.
+- `Bucket Brigade` has the sound of analog delay chips, whose repeats get darker and grainier the longer the time is:
+  - The chips hold a fixed number of samples, so the time sets the clock at which they take them. Up to about 100 ms, the repeats are clear. At 250 ms, they lose what is above about 4 kHz, at 600 ms what is above about 1.5 kHz, and with several seconds, only the lows are left. That is why there is no `highCut`.
+  - High tones that the clock is too slow for come back as other, lower ones. These are the grain.
+  - A new time changes the clock almost at once. What is already in the chips then comes out higher or lower, by up to three octaves, until it is through.
+  - `feedback` goes up to 1.2, as in the `Tape Delay`. Longer times need more of it to go on by themselves.
+  - `hiss` is the noise of the chips. It comes and goes with the sound, so silence stays silent. At 0, it is off.
+  - The chips bend loud sounds a little, and round off their attacks. Each side has chips of its own with the same clock, so a stereo sound keeps its image.
+
+These params mean the same in each of them:
+
+- `sync` decides where the time comes from. While it is on, that is `noteLength`, which follows the [tempo](#tempo), also while Play is off. While it is off, it is `timeMs`, in ms. The other one does nothing then, so a patch can [move either of them](language.md#symbols-that-change), and the menu has no entry that turns the sync off.
+- The entries of `noteLength` go from short to long. A `1/4` takes one beat, a dotted note is half as long again, and three triplets take as long as two plain notes of their kind.
+- `feedback` is how much of each repeat is left in the next one. With a lot of it, the repeats go on for a long time, and with a short time they can add up to more than the input.
+- `lowCut` and, where there is one, `highCut` take away what is below and above them, in Hz, a bit more with each repeat. Unlike in the machines for [dynamics](#machines-dynamics), this is heard. With 0, the `lowCut` is off.
+- `mix` goes from the sound as it is at 0 to the repeats alone at 1.
+
+Here, the patch goes through three note lengths, one for each beat:
+
+```c
+const LENGTHS = ['1/8', '1/16', '1/8 dotted'];
+
+const echo = useMachine('Ping-Pong Delay');
+out = echo({ signal: [in[0], in[1]], noteLength: LENGTHS[floor(beats)] }).signal;
+```
+
+### Machines: Reverbs
+
+<!-- search: effect, reverb, reverberation, room, plate, spring, shimmer, octave, pitch, semitones, rising, ambient, tank, boing, dub, amp, tension, chirp, metal, hall, chamber, space, ambience, tail, stereo, decay, RT60, size, damping, low cut, highpass, diffusion, modulation, chorus, drive, saturation, predelay, pre-delay, width, freeze, hold, infinite, drone, pad, mix, dry, wet, send, Freeverb, Dattorro -->
+
+These [standard machines](#machines) put a sound into a space. Each is made of a function of [`std_reverbs`](libs.md#std_reverbs), whose entry explains the settings, and has knobs for them:
+
+```c
+// Freezes the reverb of the input for every other bar.
+const reverb = useMachine('Room Reverb');
+out = reverb({ signal: [in[0], in[1]], decay: 4, freeze: fract(beats / 8) >= 0.5 }).signal;
+```
+
+- `Room Reverb` goes from a small box to a hall, with [`room`](libs.md#room). `size` is that of the room, and turning it bends the pitch of the tail. `diffusion` is how much the echoes are blurred. `modulation` lets the delays drift, which detunes the tail a little and makes it less metallic.
+- `Plate Reverb` is smoother and denser, as for a voice or a snare, with [`plate`](libs.md#plate). It has the same knobs. `size` is that of the plate, and turning it bends the pitch of the tail for longer. `diffusion` blurs the tail as well, and `modulation` is on from the start, which keeps the tail from ringing on fixed notes.
+- `Spring Reverb` turns each sound into chirps, with [`spring`](libs.md#spring). `tank` chooses between the long, clear ones of a `dub` effect and the darker, dripping `amp` of a guitar. `tension` takes the place of the `size`: loose springs have slow echoes, and tight ones flutter. `chirp` goes from plain echoes to a long boing, and `drive` is how hard the springs are hit, in dB.
+- `Shimmer Reverb` is a plate whose tail rises, for pads and slow chords, with [`shimmer`](libs.md#shimmer). `semitones` and `cents` are how far it is shifted on each round, both together: an octave up from the start, and down below 0. `feedback` is how much of the shifted sound goes back into the plate, and makes the whole tail longer. At 0, it is a plain plate. The other knobs are those of the `Plate Reverb`.
+
+These params mean the same in each of them:
+
+- `decay` is the time in seconds in which the tail fades by 60 dB, or in the `Shimmer Reverb` each pitch of it. It does not depend on the `size` or the `tension`.
+- `damping` is how much faster the highs fade, and `lowCut` takes away what is below it, in Hz, before it gets into the reverb.
+- `predelayMs` is the time in ms before the reverb starts.
+- `freeze` holds the tail while it is on, and lets nothing new in. The input is still heard, as far as the `mix` lets it through.
+- `width` goes from a reverb in the middle at 0 to one on both sides at 1.
+- `mix` goes from the sound as it is at 0 to the reverb alone at 1. To share a reverb between several sounds, add them up as its input, set `mix` to 1, and add the result to them.
+
+### Machines: Glitch
+
+<!-- search: effect, sound design, beat repeat, stutter, glitch, roll, fill, loop, buffer, slice, reverse, backwards, button, chance, decay, granular, granulator, grain, cloud, texture, freeze, hold, scatter, spray, density, overlap, jitter, random, sync, tempo, note length, feedback, width, stereo, pad, drone, ambient, pitch, pitch shifter, transpose, semitones, cents, octave, harmony, harmonizer, detune, window, climbing, rising, falling, spiral, shimmer, mix, dry, wet -->
+
+These [standard machines](#machines) take a sound apart, and put it together in another way:
+
+- `Granular` turns a sound into a cloud of short pieces, or holds a moment of it.
+- `Pitch Shifter` makes a sound higher or lower with [`pitchShift`](libs.md#pitchshift):
+  - `semitones` and `cents` are how far, both together, up to two octaves.
+  - `window` is in ms. Short ones sound rough, and long ones blur attacks. The shifted sound is late by half of it, 25 ms at the default.
+  - `feedback` sends the shifted sound straight back into the shifter, which shifts it once more. Each round comes only half a `window` later, so they melt into a shimmer that climbs or falls, and a longer `window` spreads it out. At 0, it is off. With a shift of 0, the rounds add up to a hollow, ringing sound, which can get much louder than the input.
+  - Both sides move together, so a stereo sound keeps its image.
+  - For echoes that climb or fall, use `pitchShift` in the loop of a delay, as in the [climbing echo](recipes.md#climbing-echo).
+  - `mix` goes from the sound as it is at 0 to the shifted sound alone at 1.
+- `Beat Repeat` catches a piece of the sound and repeats it in time, for stutters, rolls and fills:
+  - It repeats while its input `gate` is open or you hold the button `repeat`, and by itself every so many beats. `every` is how many, `chance` how likely it is each time, and `duration` for how many beats. With a `chance` of 0, only the gate and the button count, and with 1 it happens every time. The random choices are the same each time that you start Play.
+  - The piece is heard as it comes the first time, so nothing is late, and then repeats. So a gate or a `duration` that is not longer than the piece changes nothing. A `duration` longer than `every` ends when the next one may start.
+  - While Play is on, the pieces are on the grid of `noteLength`. A gate counts for the line of the grid that is closest to where it opens, so it can be a bit early or late. While Play is off, the piece begins with the gate, and there are no repeats without one. The button does the same.
+  - `noteLength` is the length of the piece, from short to long. It follows the [tempo](#tempo), and can change during the repeats, for rolls. All lengths begin at the same place in the sound.
+  - `decay` is by how many dB each repeat is quieter than the one before. With `reverse`, the repeats play backwards.
+  - `replace` decides whether the repeats take the place of the input, or play on top of it while it is off. On top of it, the sum can be louder than the input.
+  - When the gate closes, the input is back at once, also in the middle of a piece. While nothing repeats, it comes through unchanged.
+
+Any condition can be the gate, such as for the last beat of each bar:
+
+```c
+const beat = useMachine('Beat');
+const stutter = useMachine('Beat Repeat');
+out = stutter({ signal: beat().signal, gate: fract(beats / 4) >= 0.75, chance: 0 }).signal;
+```
+
+`Granular` plays many short pieces of its input, which overlap. It is made of [`grains`](libs.md#grains), whose entry explains the settings, and has knobs for them:
+
+```c
+// Holds the input for every other bar, as a cloud an octave up.
+const cloud = useMachine('Granular');
+const isHeld = fract(beats / 8) >= 0.5;
+out = cloud({ signal: [in[0], in[1]], freeze: isHeld, semitones: isHeld ? 12 : 0, rateHz: 40, lengthMs: 200 }).signal;
+```
+
+These are its params:
+
+- `sync` decides when grains start. While it is off, there are `rateHz` per second, and `jitter` goes from even starts to random ones. While it is on, one starts with each `noteLength`, so none do while Play is off.
+- `timeMs` is how long ago the sound of a grain was, and `scatterMs` how much further back it can be at random. `lengthMs` is how long it plays, and `window` how it fades in and out.
+- `semitones` and `cents` are the pitch, both together, and `detune` is how many semitones each grain can be off that at random.
+- `freeze` holds the last 6 seconds while it is on. The grains go on, and `timeMs` moves through what is held. The input is still heard, as far as the `mix` lets it through.
+- `feedback` is how much of the grains is recorded again, for clouds that take long to fade, and that rise or fall if the pitch is shifted. It is limited, so it does not grow without end. With `freeze`, it does nothing.
+- `width` goes from both sides as they are at 0 to grains anywhere between them at 1.
+- `mix` goes from the sound as it is at 0 to the grains alone at 1.
+
+### Machines: Dynamics
 
 <!-- search: effect, dynamics, level, loudness, stereo, mono, sidechain, compressor, compression, threshold, ratio, knee, attack, release, makeup, parallel, punch, limiter, ceiling, brickwall, maximizer, loudness, lookahead, latency, gate, noise gate, hysteresis, hold, range, bus compressor, glue, mix bus, master, auto release, saturation, drive, warmth, transient shaper, transients, sustain, snap, multiband, bands, crossover, mastering -->
 
@@ -718,150 +836,67 @@ In all of them, both sides share one gain, so a stereo image does not move. For 
 - `lowCut` keeps what is below this frequency in Hz from turning the rest down, such as the kick of a beat. It is still heard. With 0 it is off.
 - None of them can listen to another sound, as for ducking. For that, give the function a [`key`](libs.md#std_dynamics).
 
-### Machines for delays
+### Machines: Tools
 
-<!-- search: effect, echo, delay, repeats, stereo, sync, tempo, note length, dotted, triplet, sixteenth, eighth, quarter, half, ms, milliseconds, feedback, low cut, high cut, highpass, lowpass, mix, dry, wet, ping-pong, ping pong, width, crossfade, glide, tape, tape echo, dub, saturation, drive, wow, flutter, self-oscillation, warble, analog, analog delay, bucket brigade, BBD, chip, clock, compander, noise, hiss, lo-fi, dark, aliasing, pitch, pitch shifter, transpose, semitones, cents, octave, harmony, harmonizer, detune, window, climbing, rising, falling, spiral, shimmer, beat repeat, stutter, glitch, roll, fill, loop, buffer, freeze, slice, reverse, backwards, button, chance, decay -->
+<!-- search: Math, maths, scale, attenuate, attenuverter, invert, offset, shift, add, sum, mix, subtract, difference, multiply, product, VCA, level, amplitude modulation, ring modulation, ring modulator, transpose, minimum, maximum, lower, higher, rectify, rectifier, logic, and, or, unipolar, bipolar, mixer, Mixer, combine, voices, channels, channel strip, stereo, mono, volume, gain, fader, pan, panning, balance, left, right, position, send, aux, bus, return, shared effect, solo, mute channel, output, soft clip, saturation, limiter, Scope, oscilloscope, display -->
 
-These [standard machines](#machines) are made of delays:
+These [standard machines](#machines) are for what is needed between the others:
 
-```c
-// Adds an echo to the input, in dotted eighth notes.
-const echo = useMachine('Ping-Pong Delay');
-out = echo({ signal: [in[0], in[1]], noteLength: '1/8 dotted' }).signal;
-```
+- `Math` scales, shifts, adds and multiplies two signals, for control as well as for sound.
+- `Mixer` puts up to four sounds together, each with a level and a place between left and right.
+- `Scope` shows two signals, and passes them on.
 
-- `Ping-Pong Delay` has repeats that alternate between left and right, with [`pingPong`](libs.md#pingpong). `timeChange` is what happens when the time changes: a [crossfade](libs.md#std_delays), or a glide that bends the pitch. `width` goes from repeats in the middle at 0 to each on one side only at 1.
-- `Tape Delay` is a dub echo, whose repeats get darker, dirtier and slightly out of tune:
-  - A new time always glides, which bends the pitch by up to an octave, like a tape that changes its speed.
-  - `feedback` goes up to 1.2. Above about 1, the echo swells and goes on by itself, at a level that it does not go beyond, until you turn it down. The cuts take a bit away with each repeat, so the closer they are to each other, the more `feedback` this needs.
-  - `drive` is the saturation of the tape, in dB. It adds overtones and presses loud sounds together, with little change to the level. A higher one also makes an echo that goes on by itself quieter.
-  - `wow` and `flutter` are how unevenly the tape runs, slowly and fast. Each repeat goes through this again, so later ones are further off. At 0, they are off.
-  - Both sides are on the same tape, so a stereo sound keeps its image.
-- `Bucket Brigade` has the sound of analog delay chips, whose repeats get darker and grainier the longer the time is:
-  - The chips hold a fixed number of samples, so the time sets the clock at which they take them. Up to about 100 ms, the repeats are clear. At 250 ms, they lose what is above about 4 kHz, at 600 ms what is above about 1.5 kHz, and with several seconds, only the lows are left. That is why there is no `highCut`.
-  - High tones that the clock is too slow for come back as other, lower ones. These are the grain.
-  - A new time changes the clock almost at once. What is already in the chips then comes out higher or lower, by up to three octaves, until it is through.
-  - `feedback` goes up to 1.2, as in the `Tape Delay`. Longer times need more of it to go on by themselves.
-  - `hiss` is the noise of the chips. It comes and goes with the sound, so silence stays silent. At 0, it is off.
-  - The chips bend loud sounds a little, and round off their attacks. Each side has chips of its own with the same clock, so a stereo sound keeps its image.
-- `Pitch Shifter` makes a sound higher or lower with [`pitchShift`](libs.md#pitchshift):
-  - `semitones` and `cents` are how far, both together, up to two octaves.
-  - `window` is in ms. Short ones sound rough, and long ones blur attacks. The shifted sound is late by half of it, 25 ms at the default.
-  - `feedback` sends the shifted sound straight back into the shifter, which shifts it once more. Each round comes only half a `window` later, so they melt into a shimmer that climbs or falls, and a longer `window` spreads it out. At 0, it is off. With a shift of 0, the rounds add up to a hollow, ringing sound, which can get much louder than the input.
-  - Both sides move together, so a stereo sound keeps its image.
-  - For echoes that climb or fall, use `pitchShift` in the loop of a delay, as in the [climbing echo](recipes.md#climbing-echo).
-- `Beat Repeat` catches a piece of the sound and repeats it in time, for stutters, rolls and fills:
-  - It repeats while its input `gate` is open or you hold the button `repeat`, and by itself every so many beats. `every` is how many, `chance` how likely it is each time, and `duration` for how many beats. With a `chance` of 0, only the gate and the button count, and with 1 it happens every time. The random choices are the same each time that you start Play.
-  - The piece is heard as it comes the first time, so nothing is late, and then repeats. So a gate or a `duration` that is not longer than the piece changes nothing. A `duration` longer than `every` ends when the next one may start.
-  - While Play is on, the pieces are on the grid of `noteLength`. A gate counts for the line of the grid that is closest to where it opens, so it can be a bit early or late. While Play is off, the piece begins with the gate, and there are no repeats without one. The button does the same.
-  - `noteLength` is the length of the piece, and can change during the repeats, for rolls. All lengths begin at the same place in the sound.
-  - `decay` is by how many dB each repeat is quieter than the one before. With `reverse`, the repeats play backwards.
-  - `replace` decides whether the repeats take the place of the input, or play on top of it while it is off. On top of it, the sum can be louder than the input.
-  - When the gate closes, the input is back at once, also in the middle of a piece. While nothing repeats, it comes through unchanged.
-
-Any condition can be the gate, such as for the last beat of each bar:
+`Math` puts two signals together, `a` and `b`, in four ways at the same time. One use is a level that a signal controls:
 
 ```c
-const beat = useMachine('Beat');
-const stutter = useMachine('Beat Repeat');
-out = stutter({ signal: beat().signal, gate: fract(beats / 4) >= 0.75, chance: 0 }).signal;
+// A melody whose high notes are louder, and a second voice that follows it a fifth above.
+const clock = useMachine('Clock');
+const shiftRegister = useMachine('Shift Register');
+const quantizer = useMachine('Quantizer');
+const accent = useMachine('Math');
+const fifth = useMachine('Math');
+const low = useMachine('Complex');
+const high = useMachine('Complex');
+const voices = useMachine('Math');
+const lpg = useMachine('Lowpass Gate');
+const { gate, reset } = clock({ width: 0.1 });
+const loop = shiftRegister({ clock: gate, reset });
+const { note } = quantizer({ value: loop.value, gate: loop.gate });
+// The gate times a value from 0.3 to 1.
+const level = accent({ a: loop.gate, b: loop.value, amountB: 0.7, offset: 0.3 }).product[0];
+const above = fifth({ a: note, offset: 7 / 12, offsetRange: '12' }).sum[0];
+const both = voices({ a: low({ note }).signal, b: high({ note: above }).signal, amountB: 0.4 }).sum[0];
+out = lpg({ signal: both, level }).signal;
 ```
 
-These params mean the same in each of the echoes. The `Beat Repeat` only has `noteLength`, and the `Pitch Shifter` only `mix` and a `feedback` of its own:
+Each signal is first multiplied with its amount. These are the outputs:
 
-- `sync` decides where the time comes from. While it is on, that is `noteLength`, which follows the [tempo](#tempo), also while Play is off. While it is off, it is `timeMs`, in ms. The other one does nothing then, so a patch can [move either of them](language.md#symbols-that-change), and the menu has no entry that turns the sync off.
-- The entries of `noteLength` go from short to long. A `1/4` takes one beat, a dotted note is half as long again, and three triplets take as long as two plain notes of their kind.
-- `feedback` is how much of each repeat is left in the next one. With a lot of it, the repeats go on for a long time, and with a short time they can add up to more than the input.
-- `lowCut` and, where there is one, `highCut` take away what is below and above them, in Hz, a bit more with each repeat. Unlike in the [machines for dynamics](#machines-for-dynamics), this is heard. With 0, the `lowCut` is off.
-- `mix` goes from the sound as it is at 0 to the repeats, or the shifted sound, alone at 1.
+- `sum` is `a * amountA + b * amountB + offset`.
+- `product` is `a * amountA * (b * amountB + offset)`.
+- `lower` is the lower one of `a * amountA` and `b * amountB`, and `higher` the higher one, both without the offset.
 
-Here, the patch goes through three note lengths, one for each beat:
+And these are the params:
 
-```c
-const LENGTHS = ['1/8', '1/16', '1/8 dotted'];
+- `amountA` and `amountB` go from -1 to 1. At 1, a signal stays as it is, at 0, it is silent, and below 0, it is upside down.
+- `offset` goes from -1 to 1 too, and is multiplied by the `offsetRange`, which is `1`, `12` or `100`. With `12`, it moves a note by up to an octave, and with `100`, it shifts large values.
 
-const echo = useMachine('Ping-Pong Delay');
-out = echo({ signal: [in[0], in[1]], noteLength: LENGTHS[floor(beats)] }).signal;
-```
+An input without a cable is 0. With the defaults, `sum` is then just `a`, and `product` is silent until something is in `b` or the `offset` is up. This is what the machine is good for:
 
-### Machines for reverbs
+- Level by a signal: put a sound into `a` and an envelope into `b`, and take the `product`. With an `offset` of 0.3 and an `amountB` of 0.7, the level goes from 0.3 to 1, so the sound never fades completely.
+- Ring modulation: put a sound into each input and take the `product`. It has the sums and the differences of their frequencies, and neither of the sounds themselves. Two quiet sounds give a much quieter one: with peaks at 0.1 in both, it only gets to 0.01. With an `offset` of 1, `a` is still in there, which is amplitude modulation. Bright sounds with high notes can cause [aliasing](language.md#oversampling), because there is no protection against it.
+- Scale and invert: put a signal into `a`, turn `amountA`, and take the `sum`. At -1, an envelope goes down where it went up. With an `offset` of 1, it then falls from 1 to 0.
+- Another range: an LFO goes from -1 to 1. With an `amountA` of 0.5 and an `offset` of 0.5, its `sum` goes from 0 to 1.
+- Transpose: put a note into `a`, set the `offsetRange` to `12` and take the `sum`. A semitone is 1/12, so type 0.0833 for it, and 0.5833 for a fifth. A second note in `b` is added as well, for example a sequence that moves another one.
+- Mix: take the `sum` of two sounds, or of two control signals that should move the same knob, which takes a single cable. With an `amountB` of -1, it is the difference.
+- Compare: with two gates, `lower` is open while both are, and `higher` while at least one is. With two envelopes, `higher` follows the one that is further up. With the same sound in both inputs and an `amountB` of -1, `higher` folds its lower half up, which sounds an octave higher.
 
-<!-- search: effect, reverb, reverberation, room, plate, spring, shimmer, octave, pitch, semitones, rising, ambient, tank, boing, dub, amp, tension, chirp, metal, hall, chamber, space, ambience, tail, stereo, decay, RT60, size, damping, low cut, highpass, diffusion, modulation, chorus, drive, saturation, predelay, pre-delay, width, freeze, hold, infinite, drone, pad, mix, dry, wet, send, Freeverb, Dattorro -->
+Both inputs and all outputs are [pairs](language.md#pairs), and a signal with a single channel goes to both sides. In code, take one side of the result for an input with a single channel, as above. The [patcher](#patcher) takes the average of both, which is the same.
 
-These [standard machines](#machines) put a sound into a space. Each is made of a function of [`std_reverbs`](libs.md#std_reverbs), whose entry explains the settings, and has knobs for them:
+The signals pass without any delay, so a gate opens in the same sample, and a note stays exactly the same. The three knobs follow within 20 ms, so that they do not crackle, also where a signal moves them. That rounds off a fast envelope, and a note glides. So put what has to arrive at once into `a` or `b`, and not into a knob.
 
-```c
-// Freezes the reverb of the input for every other bar.
-const reverb = useMachine('Room Reverb');
-out = reverb({ signal: [in[0], in[1]], decay: 4, freeze: fract(beats / 8) >= 0.5 }).signal;
-```
+The outputs are those of [`cv`](reference.md#cv), as they are often no sound. This makes no difference to a sound that passes through, but opened by itself, the machine is silent, and its cables in the patcher are blue. Its scope shows the left side of the `sum` on top of that of the `product`. Nothing is limited, so the sum of two loud sounds can go beyond full scale. For more sounds, or for knobs for their places, use the `Mixer`.
 
-- `Room Reverb` goes from a small box to a hall, with [`room`](libs.md#room). `size` is that of the room, and turning it bends the pitch of the tail. `diffusion` is how much the echoes are blurred. `modulation` lets the delays drift, which detunes the tail a little and makes it less metallic.
-- `Plate Reverb` is smoother and denser, as for a voice or a snare, with [`plate`](libs.md#plate). It has the same knobs. `size` is that of the plate, and turning it bends the pitch of the tail for longer. `diffusion` blurs the tail as well, and `modulation` is on from the start, which keeps the tail from ringing on fixed notes.
-- `Spring Reverb` turns each sound into chirps, with [`spring`](libs.md#spring). `tank` chooses between the long, clear ones of a `dub` effect and the darker, dripping `amp` of a guitar. `tension` takes the place of the `size`: loose springs have slow echoes, and tight ones flutter. `chirp` goes from plain echoes to a long boing, and `drive` is how hard the springs are hit, in dB.
-- `Shimmer Reverb` is a plate whose tail rises, for pads and slow chords, with [`shimmer`](libs.md#shimmer). `semitones` and `cents` are how far it is shifted on each round, both together: an octave up from the start, and down below 0. `feedback` is how much of the shifted sound goes back into the plate, and makes the whole tail longer. At 0, it is a plain plate. The other knobs are those of the `Plate Reverb`.
-
-These params mean the same in each of them:
-
-- `decay` is the time in seconds in which the tail fades by 60 dB, or in the `Shimmer Reverb` each pitch of it. It does not depend on the `size` or the `tension`.
-- `damping` is how much faster the highs fade, and `lowCut` takes away what is below it, in Hz, before it gets into the reverb.
-- `predelayMs` is the time in ms before the reverb starts.
-- `freeze` holds the tail while it is on, and lets nothing new in. The input is still heard, as far as the `mix` lets it through.
-- `width` goes from a reverb in the middle at 0 to one on both sides at 1.
-- `mix` goes from the sound as it is at 0 to the reverb alone at 1. To share a reverb between several sounds, add them up as its input, set `mix` to 1, and add the result to them.
-
-### Machines for modulation
-
-<!-- search: effect, modulation, LFO, sweep, phaser, phasing, stages, notch, flanger, flanging, jet, comb, chorus, ensemble, detune, vibrato, tremolo, auto-pan, autopan, panning, side to side, spread, stereo, rate, sync, tempo, note length, bar, feedback, mix, dry, wet -->
-
-These [standard machines](#machines) are moved by a slow swing, an LFO. Each is made of a function of [`std_modulation`](libs.md#std_modulation), whose entry explains the settings, and has knobs for them:
-
-```c
-// Moves the input from side to side, once per bar.
-const pan = useMachine('Tremolo');
-out = pan({ signal: [in[0], in[1]], sync: 1, noteLength: '1 bar', spread: 0.5, depth: 1 }).signal;
-```
-
-- `Phaser` moves a few notches up and down, with [`phaser`](libs.md#phaser). `lowHz` and `highHz` are the ends of the sweep. Every two of the `stages` make a notch. When their number changes, the effect fades out and in again within 20 ms.
-- `Flanger` has many gaps at even distances, as with two tapes that run almost together, with [`flanger`](libs.md#flanger). `lowHz` and `highHz` are the ends of the sweep here too.
-- `Chorus` makes a sound wider and softer with a copy that is slightly out of tune, with [`chorus`](libs.md#chorus). `timeMs` is how late the copy is on average, and `depth` how far that swings. For a vibrato, turn `mix` to 1 and `spread` to 0.
-- `Tremolo` lets the level swing, with [`tremolo`](libs.md#tremolo). `depth` is how much is taken away. With a `spread` of 0.5, it is an auto-pan.
-
-These params mean the same in each of them:
-
-- `sync` decides how long a swing takes. While it is off, there are `rateHz` swings per second. While it is on, one takes the `noteLength`, up to 8 bars of four beats. It then follows the position, so it starts at the same place each time, and stands still while Play is off.
-- `spread` is how far the right side is ahead of the left one. At 0, both move together, and at 0.5 in opposite directions.
-- `feedback`, in the `Phaser` and the `Flanger`, sharpens the sound above 0, and makes the gaps narrower below.
-- `mix` goes from the sound as it is at 0 to the effect alone at 1. The effect is strongest in the middle. The `Tremolo` has none, as its `depth` does the same.
-
-### Machine for grains
-
-<!-- search: effect, granular, granulator, grain, cloud, texture, freeze, hold, stutter, glitch, scatter, spray, density, overlap, pitch, transpose, semitones, detune, window, jitter, random, sync, tempo, note length, feedback, width, stereo, pad, drone, ambient, mix, dry, wet -->
-
-The [standard machine](#machines) `Granular` plays many short pieces of its input, which overlap. It is made of [`grains`](libs.md#grains), whose entry explains the settings, and has knobs for them:
-
-```c
-// Holds the input for every other bar, as a cloud an octave up.
-const cloud = useMachine('Granular');
-const isHeld = fract(beats / 8) >= 0.5;
-out = cloud({ signal: [in[0], in[1]], freeze: isHeld, semitones: isHeld ? 12 : 0, rateHz: 40, lengthMs: 200 }).signal;
-```
-
-These are its params:
-
-- `sync` decides when grains start. While it is off, there are `rateHz` per second, and `jitter` goes from even starts to random ones. While it is on, one starts with each `noteLength`, so none do while Play is off.
-- `timeMs` is how long ago the sound of a grain was, and `scatterMs` how much further back it can be at random. `lengthMs` is how long it plays, and `window` how it fades in and out.
-- `semitones` and `cents` are the pitch, both together, and `detune` is how many semitones each grain can be off that at random.
-- `freeze` holds the last 6 seconds while it is on. The grains go on, and `timeMs` moves through what is held. The input is still heard, as far as the `mix` lets it through.
-- `feedback` is how much of the grains is recorded again, for clouds that take long to fade, and that rise or fall if the pitch is shifted. It is limited, so it does not grow without end. With `freeze`, it does nothing.
-- `width` goes from both sides as they are at 0 to grains anywhere between them at 1.
-- `mix` goes from the sound as it is at 0 to the grains alone at 1.
-
-### Machine for mixing
-
-<!-- search: mix, mixer, Mixer, sum, add, combine, voices, channels, channel strip, stereo, mono, level, volume, gain, fader, pan, panning, balance, left, right, position, send, aux, bus, return, shared effect, solo, mute channel, output, soft clip, saturation, limiter, VCA -->
-
-The [standard machine](#machines) `Mixer` puts up to four sounds together into a stereo one. It can also send a part of each to an effect that they share:
+`Mixer` puts up to four sounds together into a stereo one. It can also send a part of each to an effect that they share:
 
 ```c
 // Two voices on different sides. The high one gets much more of the reverb.
@@ -896,9 +931,19 @@ Each input has params of its own, which end with its letter:
 Two more are for the mix, and do not change `send`:
 
 - `output` is its level in dB. The sum of several loud sounds can go beyond full scale, so turn it down for these.
-- `softClip` rounds off the peaks after that, so that the mix never goes beyond full scale, with [`softClip`](libs.md#softclip). It adds overtones to a loud mix, and hardly changes a quiet one. While it is off, nothing is limited. For a limit without overtones, or for one that also counts for a reverb behind the mixer, put a [`Limiter`](#machines-for-dynamics) at the end.
+- `softClip` rounds off the peaks after that, so that the mix never goes beyond full scale, with [`softClip`](libs.md#softclip). It adds overtones to a loud mix, and hardly changes a quiet one. While it is off, nothing is limited. For a limit without overtones, or for one that also counts for a reverb behind the mixer, put a [`Limiter`](#machines-dynamics) at the end.
 
-The params can be set by signals too, as in `mixer({ a: drone, levelA: swell.level })` with an [`Envelope`](#machines-for-control). They follow within 20 ms, so that nothing clicks, which is too slow for a sharp pluck. For that, put a [`Lowpass Gate`](#machines-for-shaping) before the mixer.
+The params can be set by signals too, as in `mixer({ a: drone, levelA: swell.level })` with an [`Envelope`](#machines-movement). They follow within 20 ms, so that nothing clicks, which is too slow for a sharp pluck. For that, put a [`Lowpass Gate`](#machines-shaping) before the mixer.
+
+`Scope` has two inputs, `a` and `b`, and shows them in a [scope](#scopes) with its menus for the time and the range. It gives both unchanged under the same names, so it can stand between two parts of a patch, and works with sound as well as with envelopes, gates and note numbers:
+
+```c
+const scope = useMachine('Scope');
+const { a, b } = scope({ a: in[0], b: exp(-3 * fract(beats)) });
+out[0] = a * b;
+```
+
+A second one shows two more, in a group of its own. Its outputs are those of [`cv`](reference.md#cv), so when you open it by itself, it shows the test source but is silent.
 
 ### Libs
 
@@ -982,7 +1027,7 @@ Other pages can make such links too, as the address of the app with a `#` and th
 
 Above the code, you can switch between Code and Patcher. The patcher is a canvas on which [machines](#machines) are connected by cables instead of code. What is on it is a graph. It plays in the same way as a patch, with the knobs of its machines on the canvas. Patcher opens the last graph again, and Code what was in the editor before.
 
-- Double-click the canvas and type a part of a name to add a machine, a standard one or one of your own. It starts with the values that are saved with it. "Input" is the [test source](#test-source), and only what leads to "Output" is heard, once the DSP button there or at the top is on. The other machines run too, so that their scopes show something.
+- Double-click the canvas and type a part of a name to add a machine, a standard one or one of your own. The list there has the same [groups](#machines) as the Machines tab, and finds the same words, such as "echo". It starts with the values that are saved with it. "Input" is the [test source](#test-source), and only what leads to "Output" is heard, once the DSP button there or at the top is on. The other machines run too, so that their scopes show something.
 - Drag from an output to an input or a knob to connect them, or the other way round. Or click the one and then the other. An output can have any number of cables, but an input or a knob only takes one, and a new cable replaces it.
 - A cable to a knob adds a small second one for its amount, from -1 to 1. It starts at 0, where the cable does nothing. A cable to a `note` has none, because it sets the note itself. A button or a toggle takes a cable too, and is on while the signal is above 0.
 - Drag the end of a cable to another place to move it there, or to an empty place to delete it. Or click the cable and press Delete.

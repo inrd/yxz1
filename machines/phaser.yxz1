@@ -1,5 +1,7 @@
 // Moves notches up and down through a sound.
 // In a patch: const phase = useMachine('Phaser'); out = phase({ signal: [left, right] }).signal;
+// Group: Modulation
+// Search: phasing, notch, allpass, stages, sweep
 const { phaser } = useLib('std_modulation');
 const { phasor } = useLib('std_osc');
 

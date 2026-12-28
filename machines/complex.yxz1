@@ -1,5 +1,7 @@
 // Sounds all the time: a sine is folded, while a second oscillator moves its pitch, its level and how far it folds.
 // In a patch: const complex = useMachine('Complex'); out = complex({ note: 45 }).signal * env;
+// Group: Sources
+// Search: oscillator, VCO, complex oscillator, wavefolder, fold, drone, synth, sync, AM
 const { dcBlocker, svf } = useLib('std_filters');
 const { pulse, sine, triangle } = useLib('std_osc');
 const { wavefold } = useLib('std_shapers');

@@ -1,5 +1,7 @@
 // Swings up and down to move the knobs of others, by itself or in time with the beats or a clock.
 // In a patch: const lfo = useMachine('LFO'); const { value } = lfo({ shape: 'triangle', rateHz: 0.2 });
+// Group: Movement
+// Search: low frequency oscillator, modulator, wave, sine, triangle, saw, ramp, square, pulse, random, wander, vibrato
 const { triangle } = useLib('std_osc');
 const { randomAt } = useLib('std_random');
 const { gateTrig } = useLib('std_seq');

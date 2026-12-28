@@ -1,5 +1,7 @@
 // Turns down what is too quiet: noise between sounds, or the tails of drums.
 // In a patch: const gate = useMachine('Noise Gate'); out = gate({ signal: [left, right] }).signal;
+// Group: Dynamics
+// Search: silence, threshold, hysteresis, tails
 const { noiseGate } = useLib('std_dynamics');
 
 // In dB. It opens at this level, and closes once the level is lower by the hysteresis.

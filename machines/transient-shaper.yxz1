@@ -1,5 +1,7 @@
 // Makes the attacks and the tails of sounds louder or softer, above all for drums.
 // In a patch: const shaper = useMachine('Transient Shaper'); out = shaper({ signal: [left, right] }).signal;
+// Group: Dynamics
+// Search: transients, attack, sustain, punch, snap, drums
 const { transients } = useLib('std_dynamics');
 
 // By how many dB the start of each sound gets louder or softer.

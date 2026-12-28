@@ -21,7 +21,7 @@ import { formatCable, getCableDistance, getCableMiddle } from './cable-shape'
 import type { Display, Frame } from './display'
 import { getEdgeSpeed, type Travel } from './edge-scroll'
 import type { GraphPlayer } from './graph-player'
-import { openMachineField } from './machine-field'
+import { openMachineField, type ListedMachine } from './machine-field'
 import { emptyLayout, inputLayout, layOutModule, moduleWidth, outputLayout, type ModuleLayout } from './module-layout'
 import { findDropTarget, findLanding, findModule, findPort, findPortPlace, isAtPort, toPixels, toPlace, type Landing, type PlacedModule } from './module-places'
 import { createModule, type ModuleView } from './module-view'
@@ -30,7 +30,8 @@ import { carryOver, type ParamValue, type ParamValuesByName } from './param-valu
 export interface PatcherOptions {
   player: GraphPlayer
   findMachine: FindMachine
-  listMachines: () => string[]
+  /** Those that can be added. */
+  listMachines: () => ListedMachine[]
   /** What the params of a new machine are set to, where that is not the default. */
   getStartValues: (machine: string) => ParamValuesByName
   getScopes: () => ScopeReader | null

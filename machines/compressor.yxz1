@@ -1,5 +1,7 @@
 // Turns down what is too loud, for a single sound: drums, a bass, a voice.
 // In a patch: const comp = useMachine('Compressor'); out = comp({ signal: [left, right] }).signal;
+// Group: Dynamics
+// Search: compression, level, punch, threshold, ratio
 const { compress } = useLib('std_dynamics');
 const { hpf1 } = useLib('std_filters');
 

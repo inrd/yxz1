@@ -1,6 +1,8 @@
 // Holds four chords one after the other, again and again, with notes that swell and fade.
 // Randomize picks the values of all params, so each range only has what sounds good.
 // Without an echo or a reverb, which could be mistaken for what the patch behind it does.
+// Group: Sources
+// Search: chords, strings, synth, ambient, player
 const { phasor, pulse, saw } = useLib('std_osc');
 const { SCALES, stepToNote } = useLib('std_scales');
 

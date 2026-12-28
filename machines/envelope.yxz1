@@ -1,5 +1,7 @@
 // Rises and falls when a gate opens, or again and again by itself, to shape a sound or to move a knob.
 // In a patch: const envelope = useMachine('Envelope'); const { level } = envelope({ gate });
+// Group: Movement
+// Search: attack, decay, AD, function generator, contour, loop, cycle, VCA, trigger
 const { adWithEnd } = useLib('std_env');
 
 // Short ones make a loop so fast that it is a tone.

@@ -1,5 +1,7 @@
 // Sends each gate of a clock to one of two sides by chance, and turns some of them into bursts of quick ones.
 // In a patch: const chance = useMachine('Chance'); const { gateA, gateB } = chance({ clock: gate, reset, burst: 0.3 });
+// Group: Sequencing
+// Search: probability, random, Bernoulli, coin toss, skip, burst, roll, ratchet, fill, gate
 const { randomAt } = useLib('std_random');
 const { gateTrig, hold } = useLib('std_seq');
 

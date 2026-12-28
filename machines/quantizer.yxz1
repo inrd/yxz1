@@ -1,5 +1,7 @@
 // Turns a value into a note of a scale, and keeps the note until a gate opens again.
 // In a patch: const quantizer = useMachine('Quantizer'); const { note } = quantizer({ value: loop.value, gate: loop.gate });
+// Group: Sequencing
+// Search: scale, key, root, note, pitch, melody, tuning
 const { SCALES, stepToNote } = useLib('std_scales');
 const { gateTrig, hold } = useLib('std_seq');
 

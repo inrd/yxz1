@@ -1,5 +1,6 @@
 import { initialGraph, type GraphLibrary } from './graph-library'
 import { initialLibCode, initialMachineCode, newPatchCode } from './initial-code'
+import { findMachines } from './machine-groups'
 import { bundlePatch } from './patch-bundle'
 import { exportAll, exportPatch, importFile, type PatchFile } from './patch-files'
 import { addImport, describeImport, describeSkipped, type Added } from './patch-import'
@@ -71,6 +72,7 @@ export function setUpPatchPanel(
   const machinePage: CodePage = createPage(machines, 'machine', {
     initialContent: createContent(initialMachineCode),
     standardMenu,
+    findGroups: (machines, text) => findMachines(machines, text).map(({ name, machines }) => ({ name, patches: machines })),
     getContent(id) {
       const params = machines.isStandard(id) ? getStandardValues(id) : undefined
       return params && { code: machines.get(id)!.code, params }
@@ -93,7 +95,7 @@ export function setUpPatchPanel(
   function createPage<Library extends (PatchLibrary | GraphLibrary) & SavedLibrary<Content>, Content extends object>(
     library: Library,
     name: string,
-    options: Pick<PatchListOptions<Content>, 'initialContent' | 'standardMenu' | 'getContent' | 'onExport' | 'onCopyLink' | 'onMove' | 'onEmpty'>,
+    options: Pick<PatchListOptions<Content>, 'initialContent' | 'standardMenu' | 'findGroups' | 'getContent' | 'onExport' | 'onCopyLink' | 'onMove' | 'onEmpty'>,
   ): PatchPage<Library, Content> {
     const content = panel.querySelector<HTMLElement>(`#${name}-page`)!
     const list = setUpPatchList<Content>(content, {

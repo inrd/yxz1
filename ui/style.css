@@ -967,17 +967,32 @@ input[type='checkbox'] {
   border-radius: 3px;
   box-shadow: 0 4px 12px var(--shadow);
 
-  > ul {
-    max-height: 220px;
-    margin: 0;
+  > [role='listbox'] {
+    max-height: 260px;
     padding: 4px 0;
     overflow: auto;
+  }
+
+  ul {
+    margin: 0;
+    padding: 0;
     list-style: none;
   }
 
+  .group-title {
+    padding: 4px 8px 0;
+    color: var(--text-dim);
+    font-size: 11px;
+    line-height: 16px;
+  }
+
   li {
-    padding: 2px 8px;
+    padding: 2px 8px 2px 16px;
     line-height: 18px;
+  }
+
+  .own {
+    color: var(--own);
   }
 
   li[aria-selected='true'] {
@@ -1082,7 +1097,7 @@ input[type='checkbox'] {
   min-height: 0;
   overflow: auto;
 
-  > h3 {
+  h3 {
     margin: 0;
     padding: 4px var(--inset) 0;
     color: var(--text-dim);
@@ -1103,11 +1118,41 @@ input[type='checkbox'] {
   display: none;
 }
 
+.patch-groups {
+  padding-bottom: 4px;
+
+  > .patch-list {
+    padding: 0 0 4px;
+  }
+
+  > h3 {
+    padding-bottom: 2px;
+  }
+
+  > h3:has(> .toggle) {
+    padding: 0;
+  }
+
+  .toggle {
+    gap: 6px;
+    min-height: 24px;
+    padding: 0 var(--inset);
+    color: inherit;
+    font-size: inherit;
+    font-weight: inherit;
+
+    &:focus-visible {
+      outline-offset: -2px;
+    }
+  }
+}
+
 .patch-list:not(:empty) + .empty {
   display: none;
 }
 
 /* There are some, or the title has nothing below it, but the filter leaves them out. */
+.patch-lists:has(.own) > .empty,
 .patch-lists.filtered > .empty,
 .patch-lists > h3:has(+ .patch-list:empty) {
   display: none;
@@ -1158,6 +1203,11 @@ input[type='checkbox'] {
 
 .patch-name[aria-current] {
   color: var(--accent);
+}
+
+/* Of the user, among the standard ones. */
+.own > .patch-name {
+  color: var(--own);
 }
 
 .patch-menu-button {

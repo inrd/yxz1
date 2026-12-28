@@ -2,6 +2,13 @@ import { findNext } from './list-keys'
 import { setUpNotice } from './notice'
 import { matchesName } from './patch-names'
 import type { Saved, SavedLibrary } from './saved-library'
+import { load, save } from './storage'
+
+/** Patches below a title of their own, which folds and unfolds them. */
+export interface PatchGroup<Content> {
+  name: string
+  patches: Array<Saved<Content>>
+}
 
 export interface PatchListOptions<Content extends object> {
   /** Has the patches, the machines, the libs or the graphs. All that follows is the same for each. */
@@ -12,6 +19,11 @@ export interface PatchListOptions<Content extends object> {
   menu: HTMLElement
   /** The one for a standard machine or lib, which has fewer. */
   standardMenu?: HTMLElement
+  /**
+   * Finds what fits the text in the filter, or everything if that is empty, and puts it into groups. The page then has
+   * a place for these, with the standard ones among those of the user, instead of a list for each of the two.
+   */
+  findGroups?: (patches: ReadonlyArray<Saved<Content>>, text: string) => Array<PatchGroup<Content>>
   /** What a patch has at the moment, if that is not what is saved. */
   getContent?: (id: string) => Content | undefined
   /** The id of the patch in the editor. */
@@ -55,11 +67,12 @@ interface Deletion<Content> {
 /** Makes a list of patches work, with the actions for each and the button for a new one. */
 export function setUpPatchList<Content extends object>(
   page: HTMLElement,
-  { library, initialContent, menu, standardMenu, getContent, getCurrentId, onOpen, onChange, onExport, onCopyLink, onMove, onLeave, onEmpty }: PatchListOptions<Content>,
+  { library, initialContent, menu, standardMenu, findGroups, getContent, getCurrentId, onOpen, onChange, onExport, onCopyLink, onMove, onLeave, onEmpty }: PatchListOptions<Content>,
 ): PatchList<Content> {
   const lists = page.querySelector<HTMLElement>('.patch-lists')!
-  const list = lists.querySelector<HTMLElement>('.patch-list')!
+  const list = lists.querySelector<HTMLElement>('.patch-list')
   const standardList = lists.querySelector<HTMLElement>('.standard-list')
+  const groupList = lists.querySelector<HTMLElement>('.patch-groups')
   const menus = standardMenu ? [menu, standardMenu] : [menu]
   const filter = page.querySelector<HTMLInputElement>('.patch-filter input')!
   const matches = page.querySelector<HTMLElement>('.patch-matches')!
@@ -76,14 +89,19 @@ export function setUpPatchList<Content extends object>(
   /** What the list shows. */
   let shown = ''
   let shownId = ''
+  /** By name, for those that were folded or unfolded here. */
+  const foldedGroups = new Map<string, boolean>()
 
-  /** Of both lists, which work like a single one. */
+  /** Of all lists, which work like a single one. */
   const getRows = () => Array.from(lists.querySelectorAll('li'))
+  /** The rows and titles that the arrow keys go through, without what is folded. The first button of each gets the focus. */
+  const getStops = () => Array.from(lists.querySelectorAll<HTMLElement>('li, h3:has(> button)')).filter((stop) => !stop.closest('ul')?.hidden)
   const findRow = (id: string) => getRows().find((row) => row.dataset.id === id)
-  const fitsFilter = ({ name }: Saved<Content>) => matchesName(name, filter.value)
+  const fitsFilter = (patch: Saved<Content>) => (findGroups ? findGroups([patch], filter.value).length > 0 : matchesName(patch.name, filter.value))
 
   function reveal(id: string): void {
     endFilterFor(id)
+    unfoldFor(id)
     findRow(id)?.scrollIntoView({ block: 'nearest' })
   }
 
@@ -100,18 +118,37 @@ export function setUpPatchList<Content extends object>(
 
   function focusName(id: string): void {
     endFilterFor(id)
-    setTabStop(id)
-    findRow(id)?.querySelector<HTMLElement>('.patch-name')?.focus()
+    unfoldFor(id)
+    focusStop(findRow(id))
   }
 
-  /** Only one row can be reached with Tab, and the arrow keys move to the others. */
-  function setTabStop(id: string): void {
-    // The one in the editor can be in another list.
-    const stop = findRow(id) ?? getRows()[0]
-    for (const row of getRows()) {
-      const tabIndex = row === stop ? 0 : -1
-      for (const button of row.querySelectorAll('button')) button.tabIndex = tabIndex
-    }
+  function focusStop(stop: HTMLElement | undefined): void {
+    setTabStop(stop)
+    stop?.querySelector('button')?.focus()
+  }
+
+  /** Only one row or title can be reached with Tab, and the arrow keys move to the others. */
+  function setTabStop(wanted: HTMLElement | undefined): void {
+    const stops = getStops()
+    // The one in the editor can be in another list, or folded.
+    const stop = wanted && stops.includes(wanted) ? wanted : stops[0]
+    for (const button of lists.querySelectorAll('button')) button.tabIndex = stop?.contains(button) ? 0 : -1
+  }
+
+  const getFoldKey = (group: string) => `open.machineGroup.${group}` as const
+  const isFolded = (group: string) => foldedGroups.get(group) ?? load(getFoldKey(group)) === 'false'
+
+  function setFolded(title: HTMLElement, isFolded: boolean): void {
+    const group = title.textContent
+    foldedGroups.set(group, isFolded)
+    save(getFoldKey(group), String(!isFolded))
+    title.querySelector('button')!.ariaExpanded = String(!isFolded)
+    ;(title.nextElementSibling as HTMLElement).hidden = isFolded
+  }
+
+  function unfoldFor(id: string): void {
+    const rows = findRow(id)?.closest('ul')
+    if (rows?.hidden) setFolded(rows.previousElementSibling as HTMLElement, false)
   }
 
   function update(): void {
@@ -119,20 +156,25 @@ export function setUpPatchList<Content extends object>(
     if (renamedId !== null && library.get(renamedId)) return
     renamedId = null
     const currentId = getCurrentId()
-    const patches = library.list().filter(fitsFilter)
-    const standard = standardMenu ? library.standard.filter(fitsFilter) : []
+    const groups = findGroups?.([...library.list(), ...library.standard], filter.value) ?? []
+    const patches = findGroups ? [] : library.list().filter(fitsFilter)
+    const standard = standardMenu && !findGroups ? library.standard.filter(fitsFilter) : []
+    const describe = (patches: ReadonlyArray<Saved<Content>>) => patches.map(({ id, name }) => [id, name])
     // Other tabs can save often, which must not close the menu.
-    const next = JSON.stringify([currentId, filter.value, ...patches.map(({ id, name }) => [id, name])])
+    const next = JSON.stringify([currentId, filter.value, describe(patches), groups.map(({ name, patches }) => [name, describe(patches)])])
     if (next === shown) return
     shown = next
     for (const menu of menus) menu.hidePopover()
     const focused = lists.contains(document.activeElement) ? document.activeElement : null
     const focusedId = focused?.closest('li')?.dataset.id
-    list.replaceChildren(...patches.map((patch) => createRow(patch, menu)))
-    if (standardMenu) standardList?.replaceChildren(...standard.map((patch) => createRow(patch, standardMenu)))
-    showMatches(patches.length + standard.length)
+    const focusedTitle = focused?.closest('h3')?.textContent
+    list?.replaceChildren(...patches.map((patch) => createRow(patch)))
+    standardList?.replaceChildren(...standard.map((patch) => createRow(patch)))
+    groupList?.replaceChildren(...groups.flatMap(createGroup))
+    showMatches(getRows().length)
     const focusedRow = focusedId === undefined ? undefined : findRow(focusedId)
-    setTabStop(focusedRow ? focusedId! : currentId)
+    setTabStop(focusedRow ?? findRow(currentId))
+    if (focusedTitle !== undefined) focusStop(getStops().find((stop) => stop.matches('h3') && stop.textContent === focusedTitle))
     // After renaming, the field that had it is gone.
     if (focusedRow && focused instanceof HTMLButtonElement) focusedRow.querySelector<HTMLElement>(`.${focused.className}`)?.focus()
     const isOther = currentId !== shownId
@@ -155,14 +197,44 @@ export function setUpPatchList<Content extends object>(
     else lists.scrollTop = 0
   }
 
-  function createRow({ id, name }: Saved<Content>, menu: HTMLElement): HTMLElement {
+  /** The title of a group, and the list below it. */
+  function createGroup({ name, patches }: PatchGroup<Content>, index: number): HTMLElement[] {
+    const title = document.createElement('h3')
+    title.id = `${page.id}-group-${index}`
+    const rows = document.createElement('ul')
+    rows.className = 'patch-list'
+    rows.setAttribute('aria-labelledby', title.id)
+    rows.append(...patches.map(createRow))
+    // The filter shows all that it finds, so there is nothing to fold.
+    if (filter.value.trim() !== '') {
+      title.textContent = name
+      return [title, rows]
+    }
+    const button = document.createElement('button')
+    button.className = 'toggle'
+    button.textContent = name
+    button.ariaExpanded = String(!isFolded(name))
+    rows.hidden = isFolded(name)
+    button.addEventListener('click', () => {
+      setFolded(title, !rows.hidden)
+      setTabStop(title)
+    })
+    title.append(button)
+    return [title, rows]
+  }
+
+  function createRow({ id, name }: Saved<Content>): HTMLElement {
+    const isStandard = library.isStandard(id)
+    // Otherwise a title tells which are standard.
+    const isOwn = findGroups !== undefined && !isStandard
     const row = document.createElement('li')
     row.dataset.id = id
+    row.classList.toggle('own', isOwn)
     const nameButton = document.createElement('button')
     nameButton.className = 'patch-name'
     nameButton.textContent = name
     // For a name that is cut off.
-    nameButton.title = name
+    nameButton.title = isOwn ? `${name}\nYour own` : name
     if (id === getCurrentId()) nameButton.ariaCurrent = 'true'
     nameButton.addEventListener('click', () => {
       if (id !== getCurrentId()) onOpen(id)
@@ -173,7 +245,7 @@ export function setUpPatchList<Content extends object>(
     menuButton.ariaLabel = `Actions for ${name}`
     menuButton.ariaHasPopup = 'menu'
     // The browser opens and closes the menu, next to the button.
-    menuButton.popoverTargetElement = menu
+    menuButton.popoverTargetElement = isStandard ? standardMenu! : menu
     menuButton.addEventListener('click', () => (menuId = id))
     row.append(nameButton, menuButton)
     return row
@@ -317,8 +389,9 @@ export function setUpPatchList<Content extends object>(
     // Enter can also end the input of a character that takes several keys.
     if (event.isComposing) return
     const [first] = getRows()
-    if (event.key === 'ArrowDown' && first) {
-      focusName(first.dataset.id!)
+    const [firstStop] = getStops()
+    if (event.key === 'ArrowDown' && firstStop) {
+      focusStop(firstStop)
     } else if (event.key === 'Enter' && filter.value.trim() !== '') {
       first?.querySelector<HTMLElement>('.patch-name')!.click()
     } else if (event.key === 'Escape' && filter.value !== '') {
@@ -332,12 +405,13 @@ export function setUpPatchList<Content extends object>(
     event.preventDefault()
   })
   lists.addEventListener('keydown', (event) => {
-    const row = (event.target as HTMLElement).closest('li')
-    if (!row || event.target instanceof HTMLInputElement) return
-    const next = findNext(getRows(), row, event.key)
+    const stops = getStops()
+    const stop = stops.find((stop) => stop.contains(event.target as Node))
+    if (!stop || event.target instanceof HTMLInputElement) return
+    const next = findNext(stops, stop, event.key)
     if (!next && event.key !== 'ArrowUp') return
     event.preventDefault()
-    if (next) focusName(next.dataset.id!)
+    if (next) focusStop(next)
     else filter.focus()
   })
   for (const menu of menus) {

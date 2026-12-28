@@ -1,6 +1,8 @@
 // Plays a loop of four bars on four FM drums: a kick, a snare, a metal and a blip.
 // Randomize picks the values of all params, so each range only has what sounds good.
 // Without an echo or a reverb, which could be mistaken for what the patch behind it does.
+// Group: Sources
+// Search: drums, drum machine, kick, snare, metal, blip, percussion, rhythm, loop, player
 const { dcBlocker } = useLib('std_filters');
 const seq = useLib('std_seq');
 

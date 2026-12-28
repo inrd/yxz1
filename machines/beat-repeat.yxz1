@@ -1,5 +1,7 @@
 // Catches a piece of the input and repeats it in time with the tempo, while a gate is open or by itself.
 // In a patch: const stutter = useMachine('Beat Repeat'); out = stutter({ signal: [left, right] }).signal;
+// Group: Glitch
+// Search: stutter, roll, fill, loop, buffer, slice, reverse
 const { randomAt } = useLib('std_random');
 const { stepTrig } = useLib('std_seq');
 

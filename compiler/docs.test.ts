@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test'
 import { join } from 'node:path'
 import { standardLibs } from '../libs'
 import { standardMachines } from '../machines'
+import { machineGroups, readLabels } from '../machines/groups'
 import { getDeclarations } from './checker/declarations'
 import { isExported } from './checker/libs'
 import { compile, diagnoseLib } from './compile'
@@ -78,4 +79,18 @@ test('the page about the standard libs has a section for each, with an entry for
     return [lib, statements.filter(isExported).flatMap(getDeclarations).map(({ name }) => name)]
   })
   expect(entries).toEqual(exports)
+})
+
+test('the page about the app has a section for each group of machines, in the same order, which names all that are in it', async () => {
+  const text = await Bun.file(join(directory, 'app.md')).text()
+  const sections = text.split(/^##+ /m).filter((section) => section.startsWith('Machines: '))
+  expect(sections.map((section) => /^Machines: (.*)$/m.exec(section)![1]!)).toEqual([...machineGroups])
+  const findNames = (group: string) => Array.from(standardMachines).filter(([, { code }]) => readLabels(code).group === group).map(([name]) => name)
+  for (const [i, group] of machineGroups.entries()) {
+    // Each has an entry in the list at the start of its section, and stands in the overview.
+    const entries = Array.from(sections[i]!.matchAll(/^- (`.*?`(?:(?:, | and )`.*?`)*) /gm), ([, names]) => Array.from(names!.matchAll(/`(.*?)`/g), ([, name]) => name!)).flat()
+    expect(entries).toEqual(expect.arrayContaining(findNames(group)))
+    const overview = text.split('\n').find((line) => line.startsWith(`- [${group}](#machines-${group.toLowerCase()})`))!
+    expect(Array.from(overview.matchAll(/`(.*?)`/g), ([, name]) => name!).sort()).toEqual(findNames(group).sort())
+  }
 })
