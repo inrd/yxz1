@@ -1,0 +1,93 @@
+// Opens with every few gates of a clock, in four ways at the same time, and several times per gate.
+// In a patch: const divider = useMachine('Divider'); const { gateA, gateB } = divider({ clock: gate, reset, a: 3, b: 5 });
+const { gateTrig, hold } = useLib('std_seq');
+
+// With every how many gates of the clock each of the four opens.
+const a = createParam(1, 32, 2, { step: 1 });
+const b = createParam(1, 32, 3, { step: 1 });
+const c = createParam(1, 32, 4, { step: 1 });
+const d = createParam(1, 32, 8, { step: 1 });
+// How often the fast one opens per gate.
+const multiply = createParam(2, 8, 2, { step: 1 });
+
+const isOpen = in.clock > 0;
+const trig = gateTrig(isOpen);
+const reset = gateTrig(in.reset > 0);
+
+// The number of the gate since the last reset, from 0 on. Below 0, it waits for the first one.
+const lastCount = createZbuf(-1);
+const count = (reset ? -1 : lastCount.read()) + trig;
+lastCount.write(count);
+
+// As long as the gate of the clock. A knob counts from the next one on, so none opens or closes in between.
+fn divide(division) => isOpen && hold(wrap(count, 0, division) == 0, trig);
+
+// The time since the last gate, in samples.
+const lastPassed = createZbuf();
+const ended = lastPassed.read() + 1;
+const passed = trig ? 0 : ended;
+lastPassed.write(passed);
+
+// The strongest swing makes one step three times as long as the other. What is longer was a pause.
+fn isPause(length, other) => length > 3.1 * other;
+
+// How long the current step will take, in samples, going by those before. It is 0 while nobody knows.
+fn expectLength() {
+  // With swing, every other step is longer, so the even and the odd ones are measured apart.
+  const lastEven = createZbuf();
+  const lastOdd = createZbuf();
+  const lastIsOdd = createZbuf();
+  const lastExpected = createZbuf();
+  let even = lastEven.read();
+  let odd = lastOdd.read();
+  let isOdd = lastIsOdd.read();
+  if (trig) {
+    // Nothing ends with the first gate, nor with one that starts over after a pause, as with Play.
+    if (count == 0 && (lastExpected.read() == 0 || isPause(ended, lastExpected.read()))) {
+      isOdd = 0;
+    } else {
+      if (isOdd) odd = ended;
+      else even = ended;
+      isOdd = !isOdd;
+    }
+  }
+  const same = isOdd ? odd : even;
+  const other = isOdd ? even : odd;
+  const expected = same == 0 || (other > 0 && isPause(same, other)) ? other : same;
+  lastEven.write(even);
+  lastOdd.write(odd);
+  lastIsOdd.write(isOdd);
+  lastExpected.write(expected);
+  return expected;
+}
+
+fn openFast() {
+  const expected = expectLength();
+  // At least four samples each, so that they stay apart. Without a known length, there is only one.
+  const times = hold(clamp(multiply, 1, max(floor(expected / 4), 1)), trig);
+  const isInStep = count >= 0 && passed < expected;
+  const wanted = times == 1 ? isOpen : isInStep && fract(passed * times / expected) < 0.5;
+  // If a gate comes early, this may still be open. It then closes for a sample, or the new one would not count.
+  const last = createZbuf();
+  const isFast = wanted && !(trig && last.read());
+  last.write(isFast);
+  return isFast;
+}
+
+const gateA = divide(a);
+const gateB = divide(b);
+const gateC = divide(c);
+const gateD = divide(d);
+const gateFast = openFast();
+
+// The four divisions, one above the other. Their gates open together, so on the same line they would hide each other.
+const ab = createScope({ seconds: 4, min: 0, max: 1 });
+ab.write(0.55 + 0.45 * gateA, 0.45 * gateB);
+const cd = createScope({ seconds: 4, min: 0, max: 1 });
+cd.write(0.55 + 0.45 * gateC, 0.45 * gateD);
+
+cv.gateA = gateA;
+cv.gateB = gateB;
+cv.gateC = gateC;
+cv.gateD = gateD;
+cv.gateFast = gateFast;

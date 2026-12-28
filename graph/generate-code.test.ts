@@ -157,6 +157,7 @@ describe('a cable', () => {
   test('has the kind of its output', () => {
     const findPorts = (name: string) => listOutputs(createFinder()(name)!.patch!).map(({ name, kind, isPair }) => `${name} ${kind}${isPair ? ' pair' : ''}`)
     expect(findPorts('Clock')).toEqual(['gate gate', 'reset gate'])
+    expect(findPorts('Divider')).toEqual(['gateA gate', 'gateB gate', 'gateC gate', 'gateD gate', 'gateFast gate'])
     expect(findPorts('Envelope')).toEqual(['level control', 'end gate'])
     expect(findPorts('Lowpass Gate')).toEqual(['signal sound', 'open control'])
     expect(findPorts('Mixer')).toEqual(['signal sound pair', 'send sound pair'])

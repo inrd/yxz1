@@ -1134,6 +1134,301 @@ describe('the clock', () => {
   })
 })
 
+describe('the divider', () => {
+  const { code } = standardMachines.get('Divider')!
+  const sources = new Map(['Clock', 'Divider', 'Shift Register'].map((name) => [name, standardMachines.get(name)!.code]))
+  const build = (source: string) => {
+    const { patch, diagnostics } = compile(source, standardLibs, { machines: sources, standardLibs, standardMachines: sources })
+    expect(describeDiagnostics(source, diagnostics)).toEqual([])
+    const { bytes, ...rest } = patch!
+    return { module: new WebAssembly.Module(bytes), ...rest }
+  }
+  const outputs = 'out[0] = gateA; out[1] = gateB; out[2] = gateC; out[3] = gateD; out[4] = gateFast;'
+  const patches = {
+    single: build(`const divider = useMachine('Divider'); const { gateA, gateB, gateC, gateD, gateFast } = divider({ clock: in[0], reset: in[1] }); ${outputs}`),
+    clocked: build(`
+      const clock = useMachine('Clock');
+      const divider = useMachine('Divider');
+      const { gate, reset } = clock();
+      const { gateA, gateB, gateC, gateD, gateFast } = divider({ clock: gate, reset });
+      ${outputs} out[5] = gate;`),
+    // All of the params change with every sample, also to what is far outside of their ranges.
+    wild: build(`
+      const divider = useMachine('Divider');
+      const { gateA, gateB, gateC, gateD, gateFast } = divider({
+        clock: in[0], reset: in[1], a: 60 * noise(), b: 5 * noise(), c: 1000 * noise(), d: 9 * noise(), multiply: 20 * noise(),
+      });
+      ${outputs}`),
+    // The knobs are NaN while the second input is above 0.
+    broken: build(`
+      const divider = useMachine('Divider');
+      const x = in[1] > 0 ? 0 / in[2] : 0;
+      const { gateA, gateB, gateC, gateD, gateFast } = divider({ clock: in[0], a: 2 + x, b: 3 + x, c: 4 + x, d: 8 + x, multiply: 2 + x });
+      ${outputs}`),
+  }
+
+  type Settings = Record<string, string | number>
+  interface Options {
+    sampleRate?: number
+    changes?: Change[]
+    /** Which params to set while it plays, and from which block on. */
+    knobs?: Array<readonly [block: number, settings: Settings]>
+    patch?: keyof typeof patches
+    clock?: Float32Array
+    reset?: Float32Array
+    /** The block before which the patch is swapped for itself. */
+    swapAt?: number
+  }
+
+  /** What the outputs give, without Play. Settings without a dot are those of the divider. */
+  const run = (settings: Settings, length: number, { sampleRate = 48000, changes = [], knobs = [], patch = 'single', clock, reset, swapAt }: Options = {}) => {
+    const { params, ...module } = patches[patch]
+    const toValues = (values: Settings) =>
+      applySettings(params, Object.fromEntries(Object.entries(values).map(([name, value]) => [name.includes('.') ? name : `divider.${name}`, value])))
+    const transport = new Transport(sampleRate)
+    const silence = new Float32Array(length)
+    let current = settings
+    let changed = 0
+    let instance = new WasmPatch(module, sampleRate, blockSize, toValues(current), transport)
+    const outputs = Array.from({ length: module.channels.outputs }, () => new Float64Array(length))
+    for (let i = 0; i < length; i += blockSize) {
+      for (; changed < changes.length && changes[changed]![0] * sampleRate <= i; changed++) transport.set(changes[changed]![1], i)
+      for (const [block, change] of knobs) {
+        if (block * blockSize !== i) continue
+        current = { ...current, ...change }
+        for (const [id, value] of toValues(current)) instance.setParam(id, value)
+      }
+      if (swapAt !== undefined && swapAt * blockSize === i) {
+        const next = new WasmPatch(module, sampleRate, blockSize, toValues(current), transport)
+        new MemoryCopy(instance.memory!, next.memory!).run()
+        instance = next
+      }
+      transport.moveTo(i)
+      const inputs = [clock ?? silence, reset ?? silence, silence].slice(0, module.channels.inputs).map((input) => input.subarray(i, i + blockSize))
+      instance.process(inputs).forEach((output, channel) => outputs[channel]!.set(output, i))
+    }
+    return outputs
+  }
+
+  const blocks = (n: number) => n * blockSize
+  const roundUp = (length: number) => Math.ceil(length / blockSize) * blockSize
+  const count = (length: number, create: (i: number) => number) => Array.from({ length }, (_, i) => create(i))
+  /** Open for a few samples from each of the places on. Otherwise it is below 0, which is closed too. */
+  const gates = (length: number, places: readonly number[], open = 5) => {
+    const gate = new Float32Array(length).fill(-1)
+    for (const place of places) gate.fill(0.5, place, place + open)
+    return gate
+  }
+  /** Where a gate opens. It also has to be nothing but open or closed. */
+  const findOpened = (gate: Float64Array) => {
+    expect(gate.every((value) => value === 0 || value === 1)).toBe(true)
+    return [...gate.keys()].filter((i) => gate[i]! > (gate[i - 1] ?? 0))
+  }
+  const every = (places: readonly number[], division: number) => places.filter((_, i) => i % division === 0)
+  /** Only the gates of the clock that a division picks, exactly as long as they are. */
+  const pick = (gate: Float64Array, division: number, first = 0) => {
+    let number = -1 - first
+    return gate.map((value, i) => {
+      if (value > (gate[i - 1] ?? 0)) number++
+      return number >= 0 && number % division === 0 ? value : 0
+    })
+  }
+
+  test('is silent by itself, and has five gates, four of which its scopes show', () => {
+    const { channels, inputPorts, outputPorts, params } = build(code)
+    expect(channels).toEqual({ inputs: 2, outputs: 0, cv: 5, scopes: 4 })
+    expect(inputPorts).toEqual(single('clock', 'reset'))
+    expect(outputPorts).toEqual(single('gateA', 'gateB', 'gateC', 'gateD', 'gateFast'))
+    expect(params.map(({ name }) => name)).toEqual(['a', 'b', 'c', 'd', 'multiply', 'ab', 'cd'])
+  })
+
+  test('stays closed without a clock', () => {
+    for (const gate of run({}, blocks(50))) expect(getPeak(gate)).toBe(0)
+  })
+
+  describe.each([44100, 48000])('at %d Hz', (sampleRate) => {
+    test.each([0, 0.3, 0.5])('gives the gates of the clock that each division picks, with a swing of %d', (swing) => {
+      for (const [a, b, c, d] of [[2, 3, 4, 8], [3, 5, 7, 13], [1, 32, 31, 17]] as const) {
+        const outputs = run({ a, b, c, d, 'clock.swing': swing, 'clock.width': 0.3 }, roundUp(sampleRate * 9), { sampleRate, patch: 'clocked', changes: [playAt(133)] })
+        const clock = outputs[5]!
+        expect(findOpened(clock).length).toBeGreaterThan(75)
+        for (const [i, division] of [a, b, c, d].entries()) expect(outputs[i]!, `${division}`).toEqual(pick(clock, division))
+      }
+    })
+
+    test.each([0, 0.3, 0.5])('multiplies the clock evenly, with a swing of %d', (swing) => {
+      for (const multiply of [2, 3, 4, 5, 6, 7, 8]) {
+        const outputs = run({ multiply, 'clock.swing': swing }, roundUp(sampleRate * 4), { sampleRate, patch: 'clocked', changes: [playAt(133)] })
+        const starts = findOpened(outputs[5]!)
+        const fast = findOpened(outputs[4]!)
+        // Nothing but the gate of the clock while nobody knows how long a step is.
+        expect(fast[1]!).toBe(starts[1]!)
+        for (let i = 3; i + 1 < starts.length; i++) {
+          const [start, end] = [starts[i]!, starts[i + 1]!]
+          const inside = fast.filter((place) => place >= start && place < end)
+          expect(inside).toHaveLength(multiply)
+          expect(inside[0]!).toBe(start)
+          // The steps differ by a sample.
+          inside.forEach((place, k) => expect(Math.abs(place - start - ((end - start) * k) / multiply)).toBeLessThanOrEqual(2))
+        }
+      }
+    })
+  })
+
+  test('starts over each time Play does, with all gates on the first one and the right swing', () => {
+    const changes = [playAt(120), stopAt(1.55), playAt(120, 3)]
+    const outputs = run({ a: 3, b: 5, c: 7, d: 13, multiply: 4, 'clock.swing': 0.5 }, roundUp(48000 * 6), { patch: 'clocked', changes })
+    const starts = findOpened(outputs[5]!)
+    const again = starts.findIndex((i) => i >= 144000)
+    for (const [i, division] of [3, 5, 7, 13].entries()) {
+      expect(findOpened(outputs[i]!)).toEqual([...every(starts.slice(0, again), division), ...every(starts.slice(again), division)])
+    }
+    // It knows the steps from before, also which of them are the long ones.
+    const fast = findOpened(outputs[4]!)
+    for (let i = again; i + 1 < starts.length; i++) expect(fast.filter((place) => place >= starts[i]! && place < starts[i + 1]!)).toHaveLength(4)
+    // After Play is switched off, there is only what was left of the step.
+    expect(fast.filter((place) => place > starts[again - 1]! && place < 144000).length).toBeLessThanOrEqual(3)
+    expect(fast.filter((place) => place > starts[again - 1]! + 9000 && place < 144000)).toEqual([])
+  })
+
+  test('a reset in the same sample as a gate makes it the first one', () => {
+    const length = blocks(400)
+    const places = count(50, (i) => 100 + i * 1000)
+    for (const open of [1, 5, 3000]) {
+      const outputs = run({ a: 1, b: 3, c: 7, d: 32 }, length, { clock: gates(length, places), reset: gates(length, [places[11]!], open) })
+      for (const [i, division] of [1, 3, 7, 32].entries()) {
+        expect(findOpened(outputs[i]!), `${division}`).toEqual([...every(places.slice(0, 11), division), ...every(places.slice(11), division)])
+      }
+      // The multiplied one goes on as before.
+      expect(findOpened(outputs[4]!)).toEqual(places.flatMap((place, i) => (i === 0 ? [place] : [place, place + 500])))
+    }
+  })
+
+  test('after a reset between two gates, the next gate is the first one', () => {
+    const length = blocks(400)
+    const places = count(50, (i) => 100 + i * 1000)
+    // While the gate is open, right after it, and before the second one of the multiplied ones.
+    for (const offset of [1, 3, 5, 400]) {
+      const outputs = run({ a: 1, b: 3, c: 7, d: 32 }, length, { clock: gates(length, places), reset: gates(length, [places[10]! + offset]) })
+      for (const [i, division] of [1, 3, 7, 32].entries()) {
+        expect(outputs[i]!, `${division}`).toEqual(gates(length, [...every(places.slice(0, 11), division), ...every(places.slice(11), division)]).reduce((gate, value, k) => ((gate[k] = value > 0 ? 1 : 0), gate), new Float64Array(length)))
+      }
+      // This one waits for it too.
+      expect(findOpened(outputs[4]!)).toEqual(places.flatMap((place, i) => (i === 0 || i === 10 ? [place] : [place, place + 500])))
+    }
+  })
+
+  test('keeps the swing with a reset after an odd number of steps', () => {
+    const length = blocks(600)
+    const places = [100]
+    for (let i = 0; i < 60; i++) places.push(places.at(-1)! + (i % 2 ? 500 : 1500))
+    const [, , , , fast] = run({}, length, { clock: gates(length, places), reset: gates(length, every(places, 5)) })
+    const opened = findOpened(fast!)
+    for (let i = 3; i < 60; i++) expect(opened.filter((place) => place >= places[i]! && place < places[i + 1]!)).toEqual([places[i]!, (places[i]! + places[i + 1]!) / 2])
+  })
+
+  test('a turned knob counts from the next gate on, as if it had always been there', () => {
+    const length = blocks(400)
+    const places = count(50, (i) => 100 + i * 1000)
+    const clock = gates(length, places, 700)
+    // Block 100 is in the middle of an open gate, and block 102 between two of them.
+    for (const block of [100, 102]) {
+      const [a, , , , fast] = run({ a: 3, multiply: 2 }, length, { clock, knobs: [[block, { a: 4, multiply: 5 }]] })
+      const [before, , , , fastBefore] = run({ a: 3, multiply: 2 }, length, { clock })
+      const [after, , , , fastAfter] = run({ a: 4, multiply: 5 }, length, { clock })
+      const next = places.find((place) => place > block * blockSize)!
+      expect(a!.slice(0, next)).toEqual(before!.slice(0, next))
+      expect(a!.slice(next)).toEqual(after!.slice(next))
+      expect(fast!.slice(0, next)).toEqual(fastBefore!.slice(0, next))
+      expect(fast!.slice(next)).toEqual(fastAfter!.slice(next))
+    }
+  })
+
+  // It stops, goes on, gets slower and faster, and ends with gates of any distance.
+  const uneven = (() => {
+    const steps = [...count(8, () => 1000), 20000, ...count(8, () => 1000), ...count(8, () => 4000), ...count(12, () => 600), ...count(40, (i) => 40 + ((i * 7919) % 1700))]
+    const places = [0]
+    for (const step of steps) places.push(places.at(-1)! + step)
+    const length = roundUp(places.at(-1)! + 3000)
+    return { places, length, clock: gates(length, places) }
+  })()
+
+  test('gives neither too many nor bunched gates with an uneven clock, and none that is lost', () => {
+    const { places, length, clock } = uneven
+    for (const multiply of [2, 3, 8]) {
+      const outputs = run({ multiply }, length, { clock })
+      expect(findOpened(outputs[0]!)).toEqual(every(places, 2))
+      const fast = findOpened(outputs[4]!)
+      places.forEach((place, i) => {
+        const end = places[i + 1] ?? length
+        const inside = fast.filter((at) => at >= place && at < end)
+        expect(inside.length, `step ${i}`).toBeWithin(1, multiply + 1)
+        // A sample later if the one before was still open.
+        expect(inside[0]! - place, `step ${i}`).toBeWithin(0, 2)
+        const gaps = inside.slice(1).map((at, k) => at - inside[k]!)
+        if (gaps.length > 0) expect(Math.max(...gaps) - Math.min(...gaps), `step ${i}`).toBeLessThanOrEqual(2)
+      })
+      const countIn = (step: number) => fast.filter((at) => at >= places[step]! && at < places[step + 1]!).length
+      // Right again two steps after a change, and at once after a pause. The pause itself starts like any other step.
+      for (const step of [2, 7, 8, 9, 10, 11, 16, 19, 24, 27, 36]) expect(countIn(step), `step ${step}`).toBe(multiply)
+      expect(fast.filter((at) => at > places[8]! + 1000 && at < places[9]!)).toEqual([])
+    }
+  })
+
+  test.each([2, 3, 4, 7, 8, 9, 16, 33.4, 48, 100.7])('loses no gate of a clock with one every %d samples', (step) => {
+    const length = 48000 * 20 + blocks(0)
+    const places = count(Math.floor(length / step), (i) => Math.ceil(i * step))
+    const clock = gates(length, places, 1)
+    const outputs = run({ a: 1, b: 7, c: 13, d: 32, multiply: 8 }, length, { clock })
+    for (const [i, division] of [1, 7, 13, 32].entries()) expect(findOpened(outputs[i]!), `${division}`).toEqual(every(places, division))
+    // As many as fit, with at least four samples each.
+    const fast = findOpened(outputs[4]!)
+    const isFast = new Set(fast)
+    expect(places.every((place) => isFast.has(place))).toBe(true)
+    if (Number.isInteger(step)) expect(fast.length - places.length * Math.max(1, Math.min(8, Math.floor(step / 4)))).toBeWithin(-16, 1)
+  })
+
+  test('takes the gates of a shift register or a wave as a clock', () => {
+    const length = 48000
+    const sine = Float32Array.from({ length }, (_, i) => Math.sin((2 * Math.PI * 440 * i) / 48000))
+    const outputs = run({ a: 1, b: 2 }, length, { clock: sine })
+    expect(outputs[0]!.every((value, i) => value === (sine[i]! > 0 ? 1 : 0))).toBe(true)
+    // An octave lower.
+    expect(findOpened(outputs[1]!).length).toBe(220)
+  })
+
+  test('is only open or closed whatever a patch sets with every sample', () => {
+    const { places, length, clock } = uneven
+    const outputs = run({}, length, { patch: 'wild', clock, reset: gates(length, [9000, 30000]) })
+    const clocked = new Set(places)
+    for (const gate of outputs.slice(0, 4)) expect(findOpened(gate).every((place) => clocked.has(place))).toBe(true)
+    findOpened(outputs[4]!)
+  })
+
+  test('gets over NaN in its knobs and its inputs', () => {
+    const length = blocks(400)
+    const places = count(50, (i) => 100 + i * 1000)
+    const clock = gates(length, places)
+    const plain = run({}, length, { clock })
+    const isBroken = new Float32Array(length).fill(1, 9000, 12500)
+    const outputs = run({}, length, { patch: 'broken', clock, reset: isBroken })
+    outputs.forEach((gate, i) => {
+      findOpened(gate)
+      expect(gate.slice(13000)).toEqual(plain[i]!.slice(13000))
+    })
+    // NaN is a closed gate, and no reset.
+    const holes = clock.map((value, i) => (value > 0 ? value : i % 3 ? NaN : value))
+    expect(run({}, length, { clock: holes, reset: new Float32Array(length).fill(NaN) })).toEqual(plain)
+  })
+
+  test('plays on bit for bit when its patch is swapped for itself', () => {
+    const { clock, length } = uneven
+    const options = { clock, reset: gates(length, [5000, 41000]) }
+    const plain = run({ a: 3, b: 5, multiply: 5 }, length, options)
+    for (const swapAt of [1, 100, 101, 330, 500]) expect(run({ a: 3, b: 5, multiply: 5 }, length, { ...options, swapAt }), `block ${swapAt}`).toEqual(plain)
+  })
+})
+
 describe('the shift register', () => {
   const { code } = standardMachines.get('Shift Register')!
   const sources = new Map(['Clock', 'Shift Register'].map((name) => [name, standardMachines.get(name)!.code]))
