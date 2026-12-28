@@ -255,11 +255,11 @@ Below your own machines stand the standard ones:
 - `Scope` shows two signals, and passes them on.
 - `Compressor`, `Limiter`, `Noise Gate`, `Bus Compressor`, `Transient Shaper` and `Multiband Compressor` are effects that change the [dynamics](#machines-for-dynamics) of a sound.
 
-The effects take a sound as `signal` and give one under the same name, so they all fit together, as in `reverb({ signal: echo({ signal }).signal }).signal`. They are in stereo, except for the `Lowpass Gate`, so theirs is a [pair](language.md#pairs) of the left side and the right one. It also takes a sound with a single channel, which goes to both sides.
+Sound goes into a machine as `signal` and comes out of it under the same name, so they all fit together, as in `echo({ signal: fm({ play }).signal }).signal`. The effects are in stereo, except for the `Lowpass Gate`, so theirs is a [pair](language.md#pairs) of the left side and the right one. It also takes a sound with a single channel, which goes to both sides.
 
 They can be opened like the others, but they are read-only. Their params can be changed, but that is not saved, and Reset brings back the values that they started with. To keep a change, choose Duplicate in the menu, which makes a machine of your own with the same code and the current values.
 
-`FM` plays notes that fade out, and its sound comes from the modulation alone. `Complex` has no `play` and no envelope, and is mostly shaped by its `fold`, so it is bright even without any modulation. To get notes in a patch, send it through a [`Lowpass Gate`](#machines-for-shaping), or multiply it with an [envelope](libs.md#std_env). If that opens `fold` too, each note starts bright, as in `complex({ note: 45, fold: 18 * env }) * env`. These are its params:
+`FM` plays notes that fade out, and its sound comes from the modulation alone. `Complex` has no `play` and no envelope, and is mostly shaped by its `fold`, so it is bright even without any modulation. To get notes in a patch, send it through a [`Lowpass Gate`](#machines-for-shaping), or multiply it with an [envelope](libs.md#std_env). If that opens `fold` too, each note starts bright, as in `complex({ note: 45, fold: 18 * env }).signal * env`. These are its params:
 
 - `tuning` decides what the second oscillator follows. With `ratio` it runs at that many times the frequency of the note, so the timbre stays the same for all notes. With `hz` it stays at `modHz`, which can also be slow, for a vibrato or a sound that opens and closes.
 - `pitchMod` moves the frequency up and down, by up to that many times the frequency of the note, `levelMod` lowers the level down to silence, and `foldMod` moves `fold` up and down, in dB. All of them can be used together, and at 0 they do nothing.
@@ -291,7 +291,7 @@ const clock = useMachine('Clock');
 const fm = useMachine('FM');
 const { gate, reset } = clock({ noteLength: '1/8', swing: 0.2 });
 const step = advance(4, gateTrig(gate), { reset });
-out[0] = fm({ note: [45, 57, 60, 52][step], play: gate });
+out = fm({ note: [45, 57, 60, 52][step], play: gate }).signal;
 ```
 
 - `Clock` opens a gate with each step. It follows [Play and the tempo](#tempo), so that what moves on with it need not do that by itself.
@@ -321,7 +321,7 @@ const fm = useMachine('FM');
 const { gate, reset } = clock();
 const loop = shiftRegister({ clock: gate, reset });
 const note = stepToNote(loop.value * 14, { root: 45, scale: SCALES.minorPentatonic });
-out[0] = fm({ note: hold(note, gateTrig(loop.gate)), play: loop.gate });
+out = fm({ note: hold(note, gateTrig(loop.gate)), play: loop.gate }).signal;
 ```
 
 It is made of [`shiftReg`](libs.md#shiftreg), a row of bits of which the oldest one always comes back as the newest. `value` goes from 0 to 1 and stays the same until the next step. `gate` is open in about half of the steps, for as long as the clock is, so that two of them in a row are two notes. It is the oldest bit of the loop, which hardly counts in `value`, so the notes can be low or high. `value` also moves on in the steps without a gate. If a note still rings there, keep its pitch with [`hold`](libs.md#hold), as above, or with the `Quantizer`. Its scope shows the value on top of the gate. These are its params:
@@ -343,7 +343,7 @@ const fm = useMachine('FM');
 const { gate, reset } = clock();
 const loop = shiftRegister({ clock: gate, reset });
 const { note } = quantizer({ value: loop.value, gate: loop.gate });
-out[0] = fm({ note, play: loop.gate });
+out = fm({ note, play: loop.gate }).signal;
 ```
 
 It takes a new note on the sample in which its input `gate` opens, and keeps it until the next time, so the pitch does not move while a note rings out. Changes of the params wait for that too. Until a gate opens for the first time, the note follows the value, so without a gate, it does so all the time. Its scope shows the note number. These are its params:
@@ -365,7 +365,7 @@ const complex = useMachine('Complex');
 const { gate } = clock({ noteLength: '1/8 dotted' });
 const { level } = hit({ gate, decayMs: 600 });
 const slow = drift({ loop: 1, attackMs: 7000, decayMs: 4000, decayBend: 0 });
-out[0] = complex({ note: 38, fold: 22 * level, bias: slow.level, foldMod: 8 * slow.level }) * level;
+out = complex({ note: 38, fold: 22 * level, bias: slow.level, foldMod: 8 * slow.level }).signal * level;
 ```
 
 It is made of [`adWithEnd`](libs.md#adwithend). A gate counts once, when it opens, however long it stays open. If that is before the end, the level goes on from where it is, so it does not click. The second output, `end`, opens for a single sample when a round gets to its end. A round that is started again before that gives none. The scope shows the end on top of the level. When you open the machine by itself, set the [test source](#test-source) to "Off" and turn on `loop` to see its shape, because any sound opens the gate with every wave. These are its params:
@@ -388,7 +388,7 @@ const a = swell({ gate: back.read(), attackMs: 900, decayMs: 300 });
 const b = short({ gate: a.end, decayMs: 700 });
 back.write(b.end);
 const level = max(a.level, b.level);
-out[0] = complex({ note: b.level > 0 ? 57 : 45, fold: 20 * level }) * level;
+out = complex({ note: b.level > 0 ? 57 : 45, fold: 20 * level }).signal * level;
 ```
 
 None of these machines has an input to move its params, because the call can set each of them to a signal. With [`modulate`](libs.md#modulate), a knob of the patch then stays the center of the movement.
@@ -409,8 +409,7 @@ const lpg = useMachine('Lowpass Gate');
 const { gate, reset } = clock({ noteLength: '1/8', width: 0.1 });
 const loop = shiftRegister({ clock: gate, reset, chance: 0.1 });
 const { note } = quantizer({ value: loop.value, gate: loop.gate });
-const { signal } = lpg({ signal: complex({ note }), level: loop.gate * (0.3 + 0.7 * loop.value) });
-out[0] = signal;
+out = lpg({ signal: complex({ note }).signal, level: loop.gate * (0.3 + 0.7 * loop.value) }).signal;
 ```
 
 It is made of [`lowpassGate`](libs.md#lowpassgate), whose entry explains how it moves. It has two inputs and two outputs:
@@ -435,9 +434,9 @@ const complex = useMachine('Complex');
 const lpg = useMachine('Lowpass Gate');
 const last = createZbuf();
 const { gate } = clock({ noteLength: '1/8 dotted', width: 0.05 });
-const { signal, open } = lpg({ signal: complex({ note: 38, fold: 24 * last.read() }), level: gate });
+const { signal, open } = lpg({ signal: complex({ note: 38, fold: 24 * last.read() }).signal, level: gate });
 last.write(open);
-out[0] = signal;
+out = signal;
 ```
 
 Its params can be moved by signals in the same way as those of the [machines for control](#machines-for-control).
@@ -515,7 +514,7 @@ A patch can press the button with any condition, such as for the last beat of ea
 ```c
 const beat = useMachine('Beat');
 const stutter = useMachine('Beat Repeat');
-out = stutter({ signal: beat(), repeat: fract(beats / 4) >= 0.75, chance: 0 }).signal;
+out = stutter({ signal: beat().signal, repeat: fract(beats / 4) >= 0.75, chance: 0 }).signal;
 ```
 
 These params mean the same in each of the echoes. The `Beat Repeat` only has `noteLength`, and the `Pitch Shifter` only `mix` and a `feedback` of its own:

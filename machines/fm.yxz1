@@ -1,5 +1,5 @@
 // Plays a note on each press of a button, with a sine that a second one modulates: bells, electric pianos, basses.
-// In a patch: const fm = useMachine('FM'); out[0] = fm({ note: 57, play: stepTrig(beats) });
+// In a patch: const fm = useMachine('FM'); out = fm({ note: 57, play: stepTrig(beats) }).signal;
 const { ad } = useLib('std_env');
 const osc = useLib('std_osc');
 
@@ -27,4 +27,4 @@ const depthEnv = ad(play, { attack, decay: msToSamples(depthMs) });
 // Both waves start again with a note, so that its attack does not depend on when it comes. If the last
 // one still sounds, they go on instead, because it would click.
 const reset = play && env == 0;
-out[0] = osc.fm(noteToHz(note), { ratio, depth: depth * depthEnv, feedback, reset }) * env * level;
+out.signal = osc.fm(noteToHz(note), { ratio, depth: depth * depthEnv, feedback, reset }) * env * level;

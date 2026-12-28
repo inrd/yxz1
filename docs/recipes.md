@@ -1435,14 +1435,14 @@ const light = swell({ loop: 1, attackMs: 10000, decayMs: 10000, decayBend: 0 }).
 const a = highLoop({ clock: gate, reset, length: 16, chance: restless * change });
 const high = highNotes({ value: a.value, gate: a.gate, scale, root: 57, range: 10 });
 const highPluck = highGate({
-  signal: highTone({ note: high.note, fold: 4 + 18 * bright * light }),
+  signal: highTone({ note: high.note, fold: 4 + 18 * bright * light }).signal,
   level: a.gate * (0.3 + 0.7 * a.value),
 });
 
 const b = lowLoop({ clock: slow.gate, reset: slow.reset, length: 7, chance: restless * change, seed: 5 });
 const bass = lowNotes({ value: b.value, gate: b.gate, scale, root: 33, range: 5 });
 const lowPluck = lowGate({
-  signal: lowTone({ note: bass.note, fold: 16 * bright * (1 - light) }),
+  signal: lowTone({ note: bass.note, fold: 16 * bright * (1 - light) }).signal,
   level: b.gate,
 });
 

@@ -45,6 +45,13 @@ const single = (...names: string[]) => names.map((name) => ({ name, isPair: fals
 const getPeak = (samples: Float64Array) => samples.reduce((peak, sample) => Math.max(peak, Math.abs(sample)), 0)
 const getLevel = (samples: Float64Array) => 10 * Math.log10(samples.reduce((sum, sample) => sum + sample * sample, 0) / samples.length)
 
+test.each(Array.from(standardMachines, ([name, { code }]) => [name, code] as const))('the machine %s has names for all that connects it, and "signal" for its sound', (_, code) => {
+  const { channels, inputPorts, outputPorts } = compile(code, standardLibs).patch!
+  expect(channels.inputs > 0).toBe(inputPorts !== null)
+  expect(outputPorts).not.toBeNull()
+  if (channels.outputs > 0) expect(outputPorts![0]!.name).toBe('signal')
+})
+
 describe.each(Object.entries(machines))('%s', (_, source) => {
   const { params, channels, play } = prepare(source)
 
@@ -260,7 +267,7 @@ describe('the FM machine', () => {
   const { code } = standardMachines.get('FM')!
   /** What a patch plays with it. The code is put in place of the machine, with what the patch sets. */
   const playFm = (settings: string, seconds: number, sampleRate = 48000) => {
-    const source = `const fm = useMachine('FM'); out[0] = fm({ ${settings} });`
+    const source = `const fm = useMachine('FM'); out = fm({ ${settings} }).signal;`
     const sources = new Map([['FM', code]])
     const { patch, diagnostics } = compile(source, standardLibs, { machines: sources, standardLibs, standardMachines: sources })
     expect(describeDiagnostics(source, diagnostics)).toEqual([])
@@ -1387,12 +1394,12 @@ describe('the quantizer', () => {
     withMachines: build(`${melody}
       const quantizer = useMachine('Quantizer');
       const { note } = quantizer({ value: loop.value, gate: loop.gate });
-      out[0] = fm({ note, play: loop.gate });`),
+      out = fm({ note, play: loop.gate }).signal;`),
     withLibs: build(`
       const { SCALES, stepToNote } = useLib('std_scales');
       const { gateTrig, hold } = useLib('std_seq');${melody}
       const note = stepToNote(loop.value * 14, { root: 45, scale: SCALES.minorPentatonic });
-      out[0] = fm({ note: hold(note, gateTrig(loop.gate)), play: loop.gate });`),
+      out = fm({ note: hold(note, gateTrig(loop.gate)), play: loop.gate }).signal;`),
   }
 
   type Settings = Record<string, string | number>
@@ -1792,7 +1799,7 @@ describe('the lowpass gate', () => {
       const complex = useMachine('Complex');
       const lpg = useMachine('Lowpass Gate');
       const { gate } = clock({ noteLength: '1/4', width: 0.05 });
-      const { signal, open } = lpg({ signal: complex(), level: gate });
+      const { signal, open } = lpg({ signal: complex().signal, level: gate });
       out[0] = signal;
       out[1] = open;
       out[2] = gate;`),

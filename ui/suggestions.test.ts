@@ -656,7 +656,7 @@ const wave = createParam({ choices: ['sine', 'saw'] });
 const levels = createParamTable(4, 0, 1, 0);
 const routes = createParamMatrix(['a'], ['b'], 0, 1, 0);
 const beat = useMachine('Beat');
-out[0] = play * hz * steps * levels.read(0) * routes.mix({ a: 1 }).b * beat() + (wave == 'sine' ? 1 : 0);`
+out[0] = play * hz * steps * levels.read(0) * routes.mix({ a: 1 }).b * beat().signal + (wave == 'sine' ? 1 : 0);`
   const echo = 'const feedback = createParam(0, 0.9, 0.5); const mix = createParam(0, 1, 0.5); out[0] = in[0] * feedback * mix;'
   const machines = new Map([...standardSources.machines, ['Drum', drum], ['Dub Echo', echo], ['Broken', `${echo} out[0] = ;`]])
   const list = (marked: string, all: Machines = machines, name?: string) =>

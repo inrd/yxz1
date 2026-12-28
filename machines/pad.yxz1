@@ -99,4 +99,4 @@ const GAINS = { saw: 0.12, pulse: 0.075, fm: 0.108 };
 const gain = GAINS[wave] / sqrt(max(resonance, 1));
 
 // The gain keeps the peaks below full scale, so this is only a safeguard, and does not color the sound.
-out[0] = clamp(sum * gain * fade.read(), -1, 1);
+out.signal = clamp(sum * gain * fade.read(), -1, 1);

@@ -171,4 +171,4 @@ const blip = drum(blipTime, level, {
 
 const mix = kick * 0.9 + snare * 0.6 + metal * 0.22 + blip * 0.4;
 // Glues the drums together, and keeps the peaks below full scale. FM can have an offset, which would shift them.
-out[0] = tanh(dcBlocker(mix) * drive) * 0.6;
+out.signal = tanh(dcBlocker(mix) * drive) * 0.6;

@@ -51,8 +51,8 @@ test('checks a lib together with those that it uses', () => {
 
 test('checks how a patch uses the machines', () => {
   const libs = new Map()
-  expect(findDiagnostics("const pulse = useMachine('Machine'); out[0] = pulse({ pitch: 40 });", { libs, machines })).toEqual([])
-  expect(findDiagnostics("const pulse = useMachine('Pulse'); out[0] = pulse();", { libs, machines })).toMatchObject([
+  expect(findDiagnostics("const pulse = useMachine('Machine'); out = pulse({ pitch: 40 }).signal;", { libs, machines })).toEqual([])
+  expect(findDiagnostics("const pulse = useMachine('Pulse'); out = pulse().signal;", { libs, machines })).toMatchObject([
     { from: 14, severity: 'error', message: 'There is no machine "Pulse" in the Machines tab' },
   ])
 })

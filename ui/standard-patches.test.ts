@@ -15,11 +15,9 @@ describe.each(machines)('the standard machine $name', (machine) => {
   })
 
   test('can be used by a patch, with all of its params', () => {
-    const { params, channels, inputPorts, outputPorts } = compileCode(machine.code).patch!
-    const inputs = Array(channels.inputs).fill('0').join(', ')
-    const input = inputPorts ? `{ ${inputPorts.map(({ name }) => `${name}: 0`).join(', ')} }` : channels.inputs > 1 ? `[${inputs}]` : inputs
-    const output = outputPorts ? `.${outputPorts[0]!.name}${outputPorts[0]!.isPair ? '[0]' : ''}` : channels.outputs > 1 ? '[0]' : ''
-    const { patch, diagnostics } = compileCode(`const m = useMachine('${machine.name}'); const y = m(${input}); out[0] = y${output};`, standardSources)
+    const { params, inputPorts, outputPorts } = compileCode(machine.code).patch!
+    const inputs = (inputPorts ?? []).map(({ name }) => `${name}: 0`).join(', ')
+    const { patch, diagnostics } = compileCode(`const m = useMachine('${machine.name}'); out = m({ ${inputs} }).${outputPorts![0]!.name};`, standardSources)
     expect(diagnostics).toEqual([])
     expect(patch!.params.map(({ name }) => name)).toEqual(params.map(({ name }) => `m.${name}`))
   })
@@ -34,7 +32,7 @@ test('a patch plays them with the same values as they have by themselves', async
   const patches = new PatchLibrary(null)
   const library = new PatchLibrary(null, machineKind, machines)
   const player = new PatchPlayer({ libraries: [patches], getSources: () => standardSources, getMachineValues: (name, isStandard) => library.find(name, isStandard)?.params, onParams() {} })
-  player.open(patches.create('Patch', { code: "const b = useMachine('Beat'); out[0] = b();", params: new Map() }).id)
+  player.open(patches.create('Patch', { code: "const b = useMachine('Beat'); out = b().signal;", params: new Map() }).id)
   await player.compile()
   const beat = library.find('Beat', true)!
   expect(player.paramValues).toEqual(new Map(Array.from(beat.params, ([name, value]) => [`b.${name}`, value])))

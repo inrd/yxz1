@@ -94,4 +94,4 @@ const gain = 0.33 / (peak * sqrt(resonance));
 const tone = lowpass(voices * gain, hz * (brightness + sweep * env * env), resonance) * env;
 
 // The gain keeps the peaks below full scale, so this is only a safeguard, and does not color the sound.
-out[0] = clamp(tone, -1, 1);
+out.signal = clamp(tone, -1, 1);

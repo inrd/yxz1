@@ -226,7 +226,7 @@ describe('a machine', () => {
     expect(find(`${use} out[0] = |k();`, standardLibs, machines)).toMatchObject({ entry: { id: null }, span: { start: 69, end: 70 } })
     expect(describeAt("const drums = useMachine('|Beat');")).toEqual([
       'drums({ ... })',
-      'Beat, a machine with no inputs and 1 output. Plays a loop of four bars on four FM drums: a kick, a snare, a metal and a blip.',
+      'Beat, a machine with no inputs and 1 output (signal). Plays a loop of four bars on four FM drums: a kick, a snare, a metal and a blip.',
     ])
   })
 

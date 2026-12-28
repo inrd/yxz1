@@ -24,7 +24,7 @@ const getValues = (library: PatchLibrary, name: string) => Object.fromEntries(li
 
 const shapes = "const { lpf1 } = useLib('std_filters'); export fn soften(x) => lpf1(tanh(x), 900);"
 const drum = "const { soften } = useLib('Shapes'); const decay = createParam(0, 1, 0.5); const mode = createParam({ choices: ['a', 'b'] }); out[0] = soften(noise() * decay) * (mode == 'a' ? 1 : 0.5);"
-const kit = "const kick = useMachine('Drum'); const beat = useMachine('Beat'); const level = createParam(0, 1, 0.5); out[0] = (kick() + beat()) * level;"
+const kit = "const kick = useMachine('Drum'); const beat = useMachine('Beat'); const level = createParam(0, 1, 0.5); out[0] = (kick() + beat().signal) * level;"
 const song = "const kit = useMachine('Kit'); const snare = useMachine('Drum'); out[0] = kit() + snare() * 0.3;"
 
 /** Has a piece with nested machines and a lib, of which only some have values of their own, and things that it does not need. */
@@ -164,7 +164,7 @@ describe('what a patch takes along', () => {
   test('is in its own code without own machines', () => {
     const { machines, libs } = createLibraries()
     add(libs, 'Shapes', shapes)
-    const code = "const beat = useMachine('Beat'); const { soften } = useLib('Shapes'); out[0] = soften(beat());"
+    const code = "const beat = useMachine('Beat'); const { soften } = useLib('Shapes'); out[0] = soften(beat().signal);"
     const { content, sources, problem } = bundlePatch({ code, params: new Map() }, machines, libs)
     expect(problem).toBeNull()
     expect(sources).toEqual({ machines: [], libs: [] })

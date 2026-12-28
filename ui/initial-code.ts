@@ -35,13 +35,13 @@ export const newPatchCode = `out[0] = in[0];
 `
 
 /** What a new machine starts with. */
-export const initialMachineCode = `// In a patch: const pulse = useMachine('Name of this'); out[0] = pulse();
+export const initialMachineCode = `// In a patch: const pulse = useMachine('Name of this'); out = pulse().signal;
 const pitch = createParam(30, 80, 45, { step: 1 });
 const decay = createParam(50, 900, 200);
 
 // Plays a note on every beat.
 const seconds = fract(beats) * 60 / tempo;
-out[0] = sin(2 * pi * seconds * noteToHz(pitch)) * exp(-seconds * 1000 / decay) * 0.5;
+out.signal = sin(2 * pi * seconds * noteToHz(pitch)) * exp(-seconds * 1000 / decay) * 0.5;
 `
 
 /** What a new lib starts with. */
