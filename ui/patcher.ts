@@ -56,6 +56,12 @@ const clickReach = 4
 /** The same for a click on a port, which can also be the beginning of a short drag. */
 const portClickReach = 24
 
+/** How far the pointer can slip while the button is let go, in pixels. What was shown before still counts then. */
+const slipReach = 12
+
+/** How long ago a cable can have lost its target for that, in milliseconds. */
+const slipTime = 200
+
 /** Those that have an undo of their own. */
 const textFields = 'input:is([type=text], [type=number])'
 
@@ -93,6 +99,8 @@ interface HeldCable {
   place: Place
   line: CableLine
   target: Socket | null
+  /** The target before it lost that, with when and where on the page. */
+  lost: { target: Socket; time: number; pointer: Place } | null
   lit: HTMLElement | undefined
 }
 
@@ -136,6 +144,8 @@ export function createPatcher(container: HTMLElement, options: PatcherOptions): 
   /** Where a press would start a cable. */
   let ready: HTMLElement | undefined
   let compileTimer: ReturnType<typeof setTimeout> | undefined
+  /** Whether something changed while the user was holding something, which goes first. */
+  let isBehind = false
 
   /** Another graph, whose code may differ. */
   function change(graph: Graph): void {
@@ -150,7 +160,8 @@ export function createPatcher(container: HTMLElement, options: PatcherOptions): 
   }
 
   function update(): void {
-    release(false)
+    isBehind = held !== null
+    if (isBehind) return
     const { graph } = player
     const problems = findConnections(graph, findMachine).problems
     const nodes = new Set([inputNode, outputNode, ...graph.instances.map(({ name }) => name)])
@@ -380,7 +391,7 @@ export function createPatcher(container: HTMLElement, options: PatcherOptions): 
     if (old) findLine(old)?.hide(true)
     rack.classList.add(isFromOutput ? 'seeks-input' : 'seeks-output')
     const line = createCableLine(lines, isFromOutput ? findKind(fixed) : 'control', null)
-    return { kind: 'cable', fixed, isFromOutput, old, place: findPlace(fixed, isFromOutput), line, target: null, lit: undefined }
+    return { kind: 'cable', fixed, isFromOutput, old, place: findPlace(fixed, isFromOutput), line, target: null, lost: null, lit: undefined }
   }
 
   /** Takes hold of something. From then on, the whole page is watched, because the pointer can leave the canvas. */
@@ -426,10 +437,10 @@ export function createPatcher(container: HTMLElement, options: PatcherOptions): 
     if (!held) return
     const point = locate(held.pointer)
     if (held.kind === 'cable') return moveCable(held, point)
-    const { module, grip, others } = held
+    const { module, grip, start, others } = held
     const place = toPlace({ x: point.x - grip.x, y: point.y - grip.y })
     showAt(module, place)
-    const landing = findLanding(others, module.placed.layout, place)
+    const landing = findLanding(others, module.placed.layout, place, start)
     held.landing = landing
     const inTheWay = others.flatMap(({ name, layout }) => {
       const place = landing.moved.get(name)
@@ -489,6 +500,7 @@ export function createPatcher(container: HTMLElement, options: PatcherOptions): 
     const end = target ? findPlace(target, !isFromOutput) : point
     if (isFromOutput) line.draw(place, end)
     else line.draw(end, place)
+    if (cable.target && !target) cable.lost = { target: cable.target, time: performance.now(), pointer: { ...cable.pointer } }
     const lit = target ? shown.get(target.instance)!.view.findElement(target.port, !isFromOutput) : undefined
     cable.target = target
     if (lit === cable.lit) return
@@ -516,6 +528,7 @@ export function createPatcher(container: HTMLElement, options: PatcherOptions): 
       ended.module.view.element.classList.remove('dragged')
       showOutlines([])
       drop(isDropped ? ended : { ...ended, landing: { place: ended.start, moved: new Map() } })
+      if (isBehind) update()
       return
     }
     rack.classList.remove('seeks-input', 'seeks-output', 'carrying')
@@ -523,6 +536,23 @@ export function createPatcher(container: HTMLElement, options: PatcherOptions): 
     ended.line.remove()
     if (ended.old) findLine(ended.old)?.hide(false)
     if (isDropped) dropCable(ended)
+    if (isBehind) update()
+  }
+
+  /** Whether the pointer has hardly moved on from a place on the page. */
+  function isSlip(from: Place, { x, y }: Place): boolean {
+    return Math.hypot(x - from.x, y - from.y) <= slipReach
+  }
+
+  /** Follows the pointer to where the button is let go. If it only slips there, what the user saw before is what happens. */
+  function followRelease(x: number, y: number): void {
+    if (!held) return
+    const isSteady = isSlip(held.pointer, { x, y })
+    if (held.kind === 'module' ? isSteady : isSteady && held.target) return
+    followPointer(x, y)
+    if (held.kind === 'module' || held.target || !held.lost) return
+    const { target, time, pointer } = held.lost
+    if (performance.now() - time <= slipTime && isSlip(pointer, { x, y })) held.target = target
   }
 
   /** What a press takes hold of a cable at. */
@@ -552,7 +582,7 @@ export function createPatcher(container: HTMLElement, options: PatcherOptions): 
     if (event.button !== 0) return
     if (held) {
       if (!held.isCarried) return
-      followPointer(event.clientX, event.clientY)
+      followRelease(event.clientX, event.clientY)
       return release(true)
     }
     if (target.closest(controls)) return select(null)
@@ -578,7 +608,7 @@ export function createPatcher(container: HTMLElement, options: PatcherOptions): 
 
   rack.addEventListener('pointerup', ({ button, clientX, clientY }) => {
     if (!held || held.isCarried || button !== 0) return
-    followPointer(clientX, clientY)
+    followRelease(clientX, clientY)
     const { origin, pointer, travel: { x, y } } = held
     const point = locate(pointer)
     // The canvas may have moved instead of the pointer.
@@ -590,9 +620,9 @@ export function createPatcher(container: HTMLElement, options: PatcherOptions): 
     // Nothing else takes the next click.
     rack.classList.add('carrying')
   })
-  // Also comes after a release, when there is nothing left to do.
+  // Also comes after a release, when there is nothing left to do. Otherwise the browser took the pointer away, and what is shown counts.
   rack.addEventListener('lostpointercapture', () => {
-    if (!held?.isCarried) release(false)
+    if (held && !held.isCarried) release(held.kind === 'module' || held.target !== null)
   })
   container.addEventListener('scroll', followCanvas)
 

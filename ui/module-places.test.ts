@@ -72,6 +72,30 @@ test('without room, it lands where it is, and what is in its way moves down, wit
   expect(makeRoom(place([0, 2], [0, 14]), 8, 9)).toEqual({ m1: [0, 22] })
 })
 
+test('a module does not snap back to where it was, unless it hardly moved', () => {
+  // Those around the place where it was, with the usual gaps.
+  const others = place([34, 10], [34, 30], [0, 20], [68, 20])
+  const start = { x: 34, y: 20 }
+  const move = (x: number, y: number) => {
+    const { place, moved } = findLanding(others, layout, { x: start.x + x, y: start.y + y }, start)
+    return { place: [place.x - start.x, place.y - start.y], moved: Object.fromEntries(Array.from(moved, ([name, { x, y }]) => [name, [x, y]])) }
+  }
+  expect(move(0.3, 0.4)).toEqual({ place: [0, 0], moved: {} })
+  // It would only be in the way of others there.
+  expect(move(0, 1.9)).toEqual({ place: [0, 0], moved: {} })
+  expect(move(0, 3)).toEqual({ place: [0, 3], moved: { m1: [34, 33] } })
+  // Without going sideways, although the hand did.
+  expect(move(1.5, 3)).toEqual({ place: [0, 3], moved: { m1: [34, 33] } })
+  for (let angle = 0; angle < 360; angle += 5) {
+    for (const distance of [2.5, 3, 4, 5]) {
+      const [x, y] = [Math.cos((angle * Math.PI) / 180) * distance, Math.sin((angle * Math.PI) / 180) * distance]
+      expect(move(x, y).place, `${angle}, ${distance}`).not.toEqual([0, 0])
+    }
+  }
+  // With room around it, a single step is enough.
+  expect(findLanding(place([0, 0]), layout, { x: 41, y: 0 }, { x: 40, y: 0 }).place).toEqual({ x: 41, y: 0 })
+})
+
 test('modules that overlap already stay where they are, unless they are in the way', () => {
   const others = place([0, 0], [0, 4], [100, 40])
   expect(makeRoom(others, 60, 3)).toEqual({})

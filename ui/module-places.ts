@@ -16,6 +16,9 @@ const neighborhood = 15
 /** How far a module slides away from where it is held, so that less has to make room for it, in steps of the grid. */
 const slide = 4
 
+/** Up to how far from its start a module goes back there, rather than have others make room for it, in steps of the grid. */
+const stay = 2
+
 /** How far from the area of a port a press still takes hold of it, in pixels. */
 const startReach = 8
 
@@ -61,11 +64,26 @@ export interface Landing {
 /**
  * Where a module lands that is held at any place: there, on the grid, or next to a neighbor if it is almost there. What is in its way moves
  * down as far as needed, and so does what is in the way of that. Nothing else moves, whatever its place is.
+ *
+ * `start` is where the module was before, if it was anywhere. Its neighbors are still around that, so it would mostly be the best place.
+ * It only counts if the module is held right there, or a short way would lead nowhere.
  */
-export function findLanding(others: readonly PlacedModule[], layout: ModuleLayout, held: Place): Landing {
+export function findLanding(others: readonly PlacedModule[], layout: ModuleLayout, held: Place, start: Place | null = null): Landing {
   const taken = others.map(({ place, layout }) => getEdges(place, layout))
-  const place = slideOff(taken, layout, attract(taken, layout, held))
-  return { place, moved: makeRoom(others, getEdges(place, layout)) }
+  const land = (place: Place): Landing => ({ place, moved: makeRoom(others, getEdges(place, layout)) })
+  const attracted = attract(taken, layout, held)
+  const landing = land(slideOff(taken, layout, attracted))
+  if (!start || !isSamePlace(landing.place, start)) return landing
+  const onGrid = { x: Math.round(held.x), y: Math.round(held.y) }
+  const wanted = isSamePlace(attracted, start) ? onGrid : attracted
+  if (isSamePlace(wanted, start)) return landing
+  const other = land(slideOff(taken, layout, wanted, start))
+  const isClose = Math.hypot(held.x - start.x, held.y - start.y) <= stay
+  return isClose && other.moved.size > 0 ? landing : other
+}
+
+function isSamePlace(a: Place, b: Place): boolean {
+  return a.x === b.x && a.y === b.y
 }
 
 function attract(others: readonly Edges[], layout: ModuleLayout, held: Place): Place {
@@ -98,8 +116,8 @@ function isInTheWay(a: Edges, b: Edges): boolean {
   return a.left < b.right + gap && a.right + gap > b.left && a.top < b.bottom + gap && a.bottom + gap > b.top
 }
 
-/** The place that is in the way of the fewest others, not far from the wanted one. Of several, it is the nearest. */
-function slideOff(others: readonly Edges[], layout: ModuleLayout, wanted: Place): Place {
+/** The place that is in the way of the fewest others, not far from the wanted one. Of several, it is the nearest. It is never the excluded one. */
+function slideOff(others: readonly Edges[], layout: ModuleLayout, wanted: Place, excluded: Place | null = null): Place {
   const { right: width, bottom: height } = getEdges({ x: 0, y: 0 }, layout)
   const isClose = (value: number, from: number) => value >= 0 && Math.abs(value - from) <= slide
   // The best place is straight away from the wanted one next to a neighbor, or in the corner of two of them.
@@ -110,6 +128,7 @@ function slideOff(others: readonly Edges[], layout: ModuleLayout, wanted: Place)
   let shortest = Infinity
   for (const x of xs) {
     for (const y of ys) {
+      if (excluded && isSamePlace({ x, y }, excluded)) continue
       const edges = getEdges({ x, y }, layout)
       const count = others.filter((other) => isInTheWay(edges, other)).length
       const distance = Math.hypot(x - wanted.x, y - wanted.y)
