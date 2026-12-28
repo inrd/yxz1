@@ -399,7 +399,6 @@ test('a recipe plays the same as a graph', async () => {
     ['length: 7, chance: restless * change', 'length: 7, chance: modulate(0, 0.25 * change, { min: 0, max: 1, mid: 0.2 })'],
     ['fold: 4 + 18 * bright * light', 'fold: modulate(4, 0.45 * light, { min: 0, max: 24 })'],
     ['fold: 16 * bright * (1 - light)', 'fold: modulate(9.6, -0.4 * light, { min: 0, max: 24 })'],
-    ['level: a.gate * (0.3 + 0.7 * a.value)', 'level: a.gate'],
     ['const restless = createParam(0, 0.5, 0.25);\n', ''],
     ['const bright = createParam(0, 1, 0.6);\n', ''],
   ] as const) {
@@ -409,14 +408,15 @@ test('a recipe plays the same as a graph', async () => {
   const { patch, diagnostics } = compileWith(recipe)
   expect(describeDiagnostics(recipe, diagnostics)).toEqual([])
 
-  const voice = (name: string) => [`${name}Loop.value > ${name}Notes.value`, `${name}Loop.gate > ${name}Notes.gate`, `${name}Notes.note > ${name}Tone.note`, `swell.level > ${name}Tone.fold`, `${name}Tone.signal > ${name}Gate.signal`, `${name}Loop.gate > ${name}Gate.level`, `wander.level > ${name}Loop.chance`]
+  const voice = (name: string) => [`${name}Loop.value > ${name}Notes.value`, `${name}Loop.gate > ${name}Notes.gate`, `${name}Notes.note > ${name}Tone.note`, `swell.level > ${name}Tone.fold`, `${name}Tone.signal > ${name}Gate.signal`, `wander.level > ${name}Loop.chance`]
   const connected = createGraph(
     {
       clock: 'Clock', lowClock: 'Clock', highLoop: 'Shift Register', lowLoop: 'Shift Register', highNotes: 'Quantizer', lowNotes: 'Quantizer', highTone: 'Complex', lowTone: 'Complex',
-      highGate: 'Lowpass Gate', lowGate: 'Lowpass Gate', wander: 'Envelope', swell: 'Envelope', echo: 'Tape Delay', mixer: 'Mixer', plate: 'Plate Reverb',
+      highGate: 'Lowpass Gate', lowGate: 'Lowpass Gate', wander: 'Envelope', swell: 'Envelope', echo: 'Tape Delay', mixer: 'Mixer', plate: 'Plate Reverb', accent: 'Math',
     },
     [
       'clock.gate > highLoop.clock', 'clock.reset > highLoop.reset', 'lowClock.gate > lowLoop.clock', 'lowClock.reset > lowLoop.reset', ...voice('high'), ...voice('low'),
+      'highLoop.gate > accent.a', 'highLoop.value > accent.b', 'accent.product > highGate.level', 'lowLoop.gate > lowGate.level',
       'highGate.signal > echo.signal', 'echo.signal > mixer.a', 'lowGate.signal > mixer.b', 'mixer.signal > plate.signal', 'plate.signal > out',
     ],
   )
@@ -427,7 +427,7 @@ test('a recipe plays the same as a graph', async () => {
       'wander.loop': 1, 'wander.attackMs': 9000, 'wander.decayMs': 7000, 'swell.loop': 1, 'swell.attackMs': 10000, 'swell.decayMs': 10000, 'swell.decayBend': 0,
       'highLoop.length': 16, 'highLoop.chance': 0, 'lowLoop.length': 7, 'lowLoop.chance': 0, 'lowLoop.seed': 5,
       'highNotes.root': 57, 'highNotes.range': 10, 'lowNotes.root': 33, 'lowNotes.range': 5, 'highTone.fold': 4, 'lowTone.fold': 9.6,
-      'mixer.levelB': 0.8, 'mixer.output': 5.1,
+      'accent.amountB': 0.7, 'accent.offset': 0.3, 'mixer.levelB': 0.8, 'mixer.output': 5.1,
     },
     { 'highLoop.chance': 0.25, 'lowLoop.chance': 0.25, 'highTone.fold': 0.45, 'lowTone.fold': -0.4 },
   )

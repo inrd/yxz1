@@ -1,0 +1,34 @@
+// Scales, shifts, adds and multiplies two signals, for sound as well as for control.
+// In a patch: const math = useMachine('Math'); const { product } = math({ a: sound, b: envelope });
+
+// Factors for the two signals: 1 leaves one as it is, 0 silences it, and below 0 it is upside down.
+const amountA = createParam(-1, 1, 1);
+const amountB = createParam(-1, 1, 1);
+// Is added to the sum, and to b in the product.
+const offset = createParam(-1, 1, 0);
+// How far the offset goes in both directions, for example an octave of note numbers with 12.
+const offsetRange = createParam({ choices: ['1', '12', '100'] });
+
+// So that the knobs do not crackle. NaN would stay forever.
+fn follow(value) => smooth(abs(value) < 1e9 ? value : 0, msToSamples(20));
+
+const gainA = follow(amountA);
+const gainB = follow(amountB);
+const shift = follow(offset * (offsetRange == '1' ? 1 : offsetRange == '12' ? 12 : 100));
+
+// The signals themselves are not smoothed, so gates and notes arrive exactly. What is silent stays silent, also if it is NaN.
+fn scale(signal, gain) => gain == 0 ? [0, 0] : [signal[0] * gain, signal[1] * gain];
+const a = scale([in.a[0], in.a[1]], gainA);
+const b = scale([in.b[0], in.b[1]], gainB);
+
+const sum = [a[0] + b[0] + shift, a[1] + b[1] + shift];
+const product = [a[0] * (b[0] + shift), a[1] * (b[1] + shift)];
+
+// The left side of both.
+const view = createScope();
+view.write(sum[0], product[0]);
+
+cv.sum = sum;
+cv.product = product;
+cv.lower = [min(a[0], b[0]), min(a[1], b[1])];
+cv.higher = [max(a[0], b[0]), max(a[1], b[1])];

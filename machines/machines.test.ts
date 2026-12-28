@@ -2674,6 +2674,206 @@ describe('the filter', () => {
   })
 })
 
+describe('the maths', () => {
+  const { code } = standardMachines.get('Math')!
+  const sources = new Map([['Math', code]])
+  const build = (source: string) => {
+    const { patch, diagnostics } = compile(source, standardLibs, { machines: sources, standardLibs, standardMachines: sources })
+    expect(describeDiagnostics(source, diagnostics)).toEqual([])
+    return patch!
+  }
+  const useMath = (options: string) => `
+    const math = useMachine('Math');
+    const { sum, product, lower, higher } = math({ ${options} });
+    out[0] = sum[0]; out[1] = sum[1]; out[2] = product[0]; out[3] = product[1];
+    out[4] = lower[0]; out[5] = lower[1]; out[6] = higher[0]; out[7] = higher[1];`
+  const patches = new Map<string, { params: readonly ParamInfo[]; module: ConstructorParameters<typeof WasmPatch>[0] }>()
+
+  interface Options {
+    sampleRate?: number
+    /** Which params to set while it plays, and from which block on. */
+    knobs?: Array<readonly [block: number, settings: Settings]>
+    /** The block before which the patch is swapped for itself. */
+    swapAt?: number
+  }
+
+  /** The left and the right side of the sum, the product, the lower and the higher one, in this order. */
+  const run = (call: string, inputs: readonly Float32Array[], settings: Settings = {}, { sampleRate = 48000, knobs = [], swapAt }: Options = {}) => {
+    if (!patches.has(call)) {
+      const { bytes, params, ...rest } = build(useMath(call))
+      patches.set(call, { params, module: { module: new WebAssembly.Module(bytes), ...rest } })
+    }
+    const { params, module } = patches.get(call)!
+    const toValues = (values: Settings) => applySettings(params, Object.fromEntries(Object.entries(values).map(([name, value]) => [`math.${name}`, value])))
+    let current = settings
+    let instance = new WasmPatch(module, sampleRate, blockSize, toValues(current), new Transport(sampleRate))
+    const outputs = Array.from({ length: 8 }, () => new Float64Array(inputs[0]!.length))
+    for (let i = 0; i < inputs[0]!.length; i += blockSize) {
+      for (const [block, change] of knobs) {
+        if (block * blockSize !== i) continue
+        current = { ...current, ...change }
+        for (const [id, value] of toValues(current)) instance.setParam(id, value)
+      }
+      if (swapAt !== undefined && swapAt * blockSize === i) {
+        const next = new WasmPatch(module, sampleRate, blockSize, toValues(current), new Transport(sampleRate))
+        new MemoryCopy(instance.memory!, next.memory!).run()
+        instance = next
+      }
+      instance.process(inputs.map((input) => input.subarray(i, i + blockSize))).slice(0, 8).forEach((output, channel) => outputs[channel]!.set(output, i))
+    }
+    return outputs
+  }
+
+  const fill = (blocks: number, getValue: (i: number) => number) => Float32Array.from({ length: blocks * blockSize }, (_, i) => getValue(i))
+  const sine = (blocks: number, hz: number, level = 0.5) => fill(blocks, (i) => level * Math.sin((2 * Math.PI * hz * i) / 48000))
+  const constant = (value: number, blocks = 1) => fill(blocks, () => value)
+  /** Compared without the sign of a zero. */
+  const isSame = (actual: Float64Array, getExpected: (i: number) => number) => actual.every((sample, i) => sample === getExpected(i))
+  /** Four sounds, for both sides of a and b. */
+  const four = [sine(8, 440), sine(8, 660, 0.3), sine(8, 110, 0.8), sine(8, 1000)]
+  const stereo = 'a: [in[0], in[1]], b: [in[2], in[3]]'
+
+  test('has two pairs as its inputs and four as its outputs, and shows the sum and the product', () => {
+    const { channels, inputPorts, outputPorts, params, bytes, ...rest } = build(code)
+    expect(channels).toEqual({ inputs: 4, outputs: 0, cv: 8, scopes: 2 })
+    expect(inputPorts).toEqual(['a', 'b'].map((name) => ({ name, isPair: true })))
+    expect(outputPorts).toEqual(['sum', 'product', 'lower', 'higher'].map((name) => ({ name, isPair: true })))
+    expect(params.map(({ name }) => name)).toEqual(['amountA', 'amountB', 'offset', 'offsetRange', 'view'])
+    const buffer = createScopeBuffer(2)
+    const instance = new WasmPatch({ module: new WebAssembly.Module(bytes), channels, ...rest }, 48000, blockSize, applySettings(params, { offset: 0.25 }), null, buffer)
+    // Silent by itself.
+    expect(instance.process([0.5, 9, 0.75, 9].map((value) => constant(value)))).toEqual([])
+    const reader = new ScopeReader(buffer)
+    const shown = [0, 1].map((signal) => {
+      const samples = new Float32Array(blockSize)
+      reader.readSamples(signal, reader.position, samples)
+      return samples[5]
+    })
+    expect(shown).toEqual([1.5, 0.5])
+  })
+
+  test('computes its formulas to the bit, for both sides and at both sample rates', () => {
+    const amounts = [-1, -0.3, 0, 0.7, 1]
+    const ranges = { 1: 1, 12: 12, 100: 100 }
+    for (const sampleRate of [44100, 48000]) {
+      for (const amountA of amounts) {
+        for (const amountB of amounts) {
+          for (const [offsetRange, factor] of Object.entries(ranges)) {
+            for (const offset of [-1, 0, 0.3]) {
+              const settings = { amountA, amountB, offset, offsetRange }
+              const outputs = run(stereo, four, settings, { sampleRate })
+              const shift = offset * factor
+              for (const side of [0, 1]) {
+                const a = (i: number) => four[side]![i]! * amountA
+                const b = (i: number) => four[side + 2]![i]! * amountB
+                const formulas = [
+                  (i: number) => a(i) + b(i) + shift,
+                  (i: number) => a(i) * (b(i) + shift),
+                  (i: number) => Math.min(a(i), b(i)),
+                  (i: number) => Math.max(a(i), b(i)),
+                ]
+                formulas.forEach((formula, k) => expect(isSame(outputs[2 * k + side]!, formula), `${JSON.stringify(settings)}, output ${k}`).toBe(true))
+              }
+            }
+          }
+        }
+      }
+    }
+  })
+
+  test('takes a signal with a single channel to both sides', () => {
+    const settings = { amountA: 0.7, amountB: -0.4, offset: 0.2 }
+    const outputs = run('a: in[0], b: in[1]', four, settings)
+    expect(outputs).toEqual(run('a: [in[0], in[0]], b: [in[1], in[1]]', four, settings))
+    for (const k of [0, 2, 4, 6]) expect(outputs[k + 1]).toEqual(outputs[k]!)
+  })
+
+  test('with its defaults, passes notes and gates on exactly and without delay', () => {
+    // Not a value that a float has exactly, once it is divided.
+    const notes = fill(8, (i) => 36 + (i % 50))
+    const gates = fill(8, (i) => (i % 7 === 0 ? 1 : 0))
+    const [note] = run('a: in[0] / 3, b: 0', [notes])
+    expect(isSame(note!, (i) => notes[i]! / 3)).toBe(true)
+    const [gate, , product, , both, , any] = run('a: in[0], b: in[1]', [gates, gates.map((_, i) => (i % 3 === 0 ? 1 : 0))])
+    const open = (steps: number, i: number) => (i % steps === 0 ? 1 : 0)
+    expect(isSame(gate!, (i) => open(7, i) + open(3, i))).toBe(true)
+    for (const output of [product!, both!]) expect(isSame(output, (i) => open(21, i))).toBe(true)
+    expect(isSame(any!, (i) => Math.max(open(7, i), open(3, i)))).toBe(true)
+  })
+
+  test('takes an input that is not set as 0', () => {
+    const [sum, , product, , lower, , higher] = run('a: in[0]', four)
+    expect(isSame(sum!, (i) => four[0]![i]!)).toBe(true)
+    expect(getPeak(product!)).toBe(0)
+    expect(isSame(lower!, (i) => Math.min(four[0]![i]!, 0))).toBe(true)
+    expect(isSame(higher!, (i) => Math.max(four[0]![i]!, 0))).toBe(true)
+    // An offset of 1 stands for a signal in b.
+    expect(isSame(run('a: in[0]', four, { offset: 1, amountA: -0.5 })[2]!, (i) => four[0]![i]! * -0.5)).toBe(true)
+  })
+
+  test('its knobs and its menu do not click, and get to their values exactly', () => {
+    // Slow and at a peak when the knobs jump, so that a click is far larger than the sound itself.
+    const tone = fill(400, (i) => 0.9 * Math.cos((2 * Math.PI * 50 * (i - 100 * blockSize)) / 48000))
+    const jumps: Array<[from: Settings, to: Settings, size: number]> = [
+      [{ amountA: -1 }, { amountA: 1 }, 2],
+      [{ amountB: 0 }, { amountB: 1 }, 1],
+      [{ offset: -1 }, { offset: 1 }, 2],
+      [{ offset: 0.5, offsetRange: '1' }, { offset: 0.5, offsetRange: '100' }, 49.5],
+    ]
+    for (const sampleRate of [44100, 48000]) {
+      for (const [from, to, size] of jumps) {
+        for (const [before, after] of [[from, to], [to, from]] as const) {
+          const outputs = run('a: in[0], b: in[0]', [tone, tone], before, { sampleRate, knobs: [[100, after]] })
+          const expected = run('a: in[0], b: in[0]', [tone, tone], after, { sampleRate })
+          outputs.forEach((output, k) => {
+            const context = `${JSON.stringify([before, after])}, output ${k}`
+            let step = 0
+            for (let i = 100 * blockSize - 5; i < 200 * blockSize; i++) step = Math.max(step, Math.abs(output[i]! - output[i - 1]!))
+            // Without following, it would be about the whole size at once.
+            expect(step, context).toBeLessThan(0.01 * size + 0.02)
+            expect(output.subarray(-50 * blockSize), context).toEqual(expected[k]!.subarray(-50 * blockSize))
+          })
+        }
+      }
+    }
+  })
+
+  test('a signal can move its knobs, which follow it closely if it is slow', () => {
+    const slow = fill(400, (i) => Math.sin((2 * Math.PI * i) / 48000))
+    const outputs = run('a: 1, b: 1, amountA: in[0], amountB: 0, offset: in[1]', [slow, slow])
+    // The sum of both, and their product.
+    outputs[0]!.forEach((sample, i) => expect(Math.abs(sample - 2 * slow[i]!)).toBeLessThan(0.06))
+    outputs[2]!.forEach((sample, i) => expect(Math.abs(sample - slow[i]! ** 2)).toBeLessThan(0.06))
+  })
+
+  test('gives NaN and infinity only for as long as they last, and not from what is silent', () => {
+    const isBad = (i: number) => i >= 5000 && i < 5100
+    for (const bad of [NaN, Infinity, -Infinity]) {
+      const broken = fill(200, (i) => (isBad(i) ? bad : 0.5))
+      const fine = constant(0.25, 200)
+      const [sum] = run('a: in[0], b: in[1]', [broken, fine])
+      expect(sum!.every((sample, i) => (isBad(i) ? !Number.isFinite(sample) : sample === 0.75))).toBe(true)
+      const silenced = run('a: in[0], b: in[1]', [broken, fine], { amountA: 0 })
+      expect(isSame(silenced[0]!, () => 0.25)).toBe(true)
+      expect(isSame(silenced[2]!, () => 0)).toBe(true)
+      // On the knobs, it counts as 0.
+      const moved = run('a: in[1], b: in[1], amountA: in[0], amountB: in[0], offset: in[0]', [broken, fine])
+      for (const output of moved) {
+        expect(output.every(Number.isFinite)).toBe(true)
+      }
+      expect(moved[0]!.at(-1)).toBe(0.75)
+    }
+  })
+
+  test('plays on to the bit when the patch is swapped for itself', () => {
+    const inputs = [0, 1, 2, 3].map((i) => sine(60, 100 + 130 * i))
+    // Also while the knobs still move.
+    const options: Options = { knobs: [[20, { amountA: -0.5, offset: 0.7, offsetRange: '12' }]] }
+    const plain = run(stereo, inputs, {}, options)
+    for (const swapAt of [10, 22, 50]) expect(run(stereo, inputs, {}, { ...options, swapAt }), `block ${swapAt}`).toEqual(plain)
+  })
+})
+
 describe('the mixer', () => {
   const { code } = standardMachines.get('Mixer')!
   const names = ['a', 'b', 'c', 'd'] as const
