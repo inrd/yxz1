@@ -228,7 +228,7 @@ If several tabs are open, the list is the same in all of them. If two show the s
 
 ### Machines
 
-<!-- search: instrument, voice, synth, effect, module, standard machines, built-in, arpeggio, beat, pad, FM, bell, electric piano, Complex, complex oscillator, drone, wavefolder, Clock, sequencer, Shift Register, Quantizer, Envelope, Lowpass Gate, LPG, pluck, Scope, oscilloscope, move to machines, move to patches, useMachine, Machines tab -->
+<!-- search: instrument, voice, synth, effect, module, standard machines, built-in, arpeggio, beat, pad, FM, bell, electric piano, Complex, complex oscillator, drone, wavefolder, Clock, sequencer, Shift Register, Quantizer, Envelope, Lowpass Gate, LPG, pluck, Mixer, Scope, oscilloscope, move to machines, move to patches, useMachine, Machines tab -->
 
 The list has a second tab for [machines](language.md#machines), which are patches that others can use as a part. Only what is in this tab can be used with [`useMachine`](reference.md#usemachine). A machine is written, played and saved like a patch, with the values of its params. A new one starts with a short example.
 
@@ -252,10 +252,11 @@ Below your own machines stand the standard ones:
 - `Granular` turns a sound into a cloud of short pieces, or holds a moment of it. It is the [machine for grains](#machine-for-grains).
 - `Clock` gives the steps that sequences move on with, `Shift Register` a random loop that can change as it plays, and `Quantizer` turns such values into notes of a scale. `Envelope` rises and falls, to shape a sound. These are the [machines for control](#machines-for-control).
 - `Lowpass Gate` plucks a sound that goes on all the time, such as that of `Complex`. It is the [machine for shaping](#machines-for-shaping).
+- `Mixer` puts up to four sounds together, each with a level and a place between left and right. It is the [machine for mixing](#machine-for-mixing).
 - `Scope` shows two signals, and passes them on.
 - `Compressor`, `Limiter`, `Noise Gate`, `Bus Compressor`, `Transient Shaper` and `Multiband Compressor` are effects that change the [dynamics](#machines-for-dynamics) of a sound.
 
-Sound goes into a machine as `signal` and comes out of it under the same name, so they all fit together, as in `echo({ signal: fm({ play }).signal }).signal`. The effects are in stereo, except for the `Lowpass Gate`, so theirs is a [pair](language.md#pairs) of the left side and the right one. It also takes a sound with a single channel, which goes to both sides.
+Sound goes into a machine as `signal` and comes out of it under the same name, so they all fit together, as in `echo({ signal: fm({ play }).signal }).signal`. The effects are in stereo, except for the `Lowpass Gate`, so theirs is a [pair](language.md#pairs) of the left side and the right one. It also takes a sound with a single channel, which goes to both sides. Only the `Mixer` has other names for its inputs, as it takes several sounds.
 
 They can be opened like the others, but they are read-only. Their params can be changed, but that is not saved, and Reset brings back the values that they started with. To keep a change, choose Duplicate in the menu, which makes a machine of your own with the same code and the current values.
 
@@ -606,6 +607,49 @@ These are its params:
 - `feedback` is how much of the grains is recorded again, for clouds that take long to fade, and that rise or fall if the pitch is shifted. It is limited, so it does not grow without end. With `freeze`, it does nothing.
 - `width` goes from both sides as they are at 0 to grains anywhere between them at 1.
 - `mix` goes from the sound as it is at 0 to the grains alone at 1.
+
+### Machine for mixing
+
+<!-- search: mix, mixer, Mixer, sum, add, combine, voices, channels, channel strip, stereo, mono, level, volume, gain, fader, pan, panning, balance, left, right, position, send, aux, bus, return, shared effect, solo, mute channel, output, soft clip, saturation, limiter, VCA -->
+
+The [standard machine](#machines) `Mixer` puts up to four sounds together into a stereo one. It can also send a part of each to an effect that they share:
+
+```c
+// Two voices on different sides. The high one gets much more of the reverb.
+const { stepTrig } = useLib('std_seq');
+const high = useMachine('FM');
+const low = useMachine('FM');
+const voices = useMachine('Mixer');
+const plate = useMachine('Plate Reverb');
+const all = useMachine('Mixer');
+
+const { signal, send } = voices({
+  a: high({ note: [69, 72, 76][floor(beats * 1.5)], play: stepTrig(beats * 1.5) }).signal,
+  b: low({ note: 45, play: stepTrig(beats / 2) }).signal,
+  panA: 0.5, sendA: 0.6,
+  panB: -0.3, sendB: 0.1,
+});
+out = all({ a: signal, b: plate({ signal: send, mix: 1 }).signal }).signal;
+```
+
+Its inputs are `a`, `b`, `c` and `d`. Each takes a sound with a single channel as well as a stereo one, and is silent if the call does not set it. Its outputs are both [pairs](language.md#pairs):
+
+- `signal` is the mix.
+- `send` is what goes to a shared effect, such as a reverb, whose `mix` is then at 1. The effect comes back in another `Mixer`, as above, where its level can be turned. There is no input for it in the same one, because that would be a loop.
+
+Each input has params of its own, which end with its letter:
+
+- `levelA` is a factor for the sound, from 0 for silent to 1, which leaves it as it is.
+- `panA` moves it to the left below 0 and to the right above, by turning down the other side, as with [`balanceStereo`](libs.md#balancestereo). In the middle, a sound stays as it is. At an end, a stereo sound keeps only that side.
+- `sendA` is how much of it goes to `send`, after the level and the pan. So a sound that is turned down is also turned down in the effect.
+- `muteA` silences it, also in `send`, and keeps the level for later.
+
+Two more are for the mix, and do not change `send`:
+
+- `output` is its level in dB. The sum of several loud sounds can go beyond full scale, so turn it down for these.
+- `softClip` rounds off the peaks after that, so that the mix never goes beyond full scale, with [`softClip`](libs.md#softclip). It adds overtones to a loud mix, and hardly changes a quiet one. While it is off, nothing is limited. For a limit without overtones, or for one that also counts for a reverb behind the mixer, put a [`Limiter`](#machines-for-dynamics) at the end.
+
+The params can be set by signals too, as in `mixer({ a: drone, levelA: swell.level })` with an [`Envelope`](#machines-for-control). They follow within 20 ms, so that nothing clicks, which is too slow for a sharp pluck. For that, put a [`Lowpass Gate`](#machines-for-shaping) before the mixer.
 
 ### Libs
 

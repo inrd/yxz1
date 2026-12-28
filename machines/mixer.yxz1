@@ -1,0 +1,54 @@
+// Mixes up to four sounds, mono or stereo, into a stereo one, with a send for an effect that they share.
+// In a patch: const mixer = useMachine('Mixer'); out = mixer({ a: melody, b: bass, panA: 0.3 }).signal;
+const shapers = useLib('std_shapers');
+const { balanceStereo, gainStereo, mixStereo, sumStereo } = useLib('std_utils');
+
+// For each sound: its level, from silent at 0 to unchanged at 1, its place, from left at -1 to right at 1, which turns
+// down the other side, how much of the result goes to the send, and a switch that silences both.
+const levelA = createParam(0, 1, 1);
+const panA = createParam(-1, 1, 0);
+const sendA = createParam(0, 1, 0);
+const muteA = createParam(0, 1, 0, { step: 1 });
+const levelB = createParam(0, 1, 1);
+const panB = createParam(-1, 1, 0);
+const sendB = createParam(0, 1, 0);
+const muteB = createParam(0, 1, 0, { step: 1 });
+const levelC = createParam(0, 1, 1);
+const panC = createParam(-1, 1, 0);
+const sendC = createParam(0, 1, 0);
+const muteC = createParam(0, 1, 0, { step: 1 });
+const levelD = createParam(0, 1, 1);
+const panD = createParam(-1, 1, 0);
+const sendD = createParam(0, 1, 0);
+const muteD = createParam(0, 1, 0, { step: 1 });
+
+// The level of the mix in dB, without that of the send.
+const output = createParam(-24, 24, 0);
+// Rounds off the peaks of the mix, so that it stays within full scale.
+const softClip = createParam(0, 1, 0, { step: 1 });
+
+// So that neither a knob nor a signal clicks.
+fn follow(value) => smooth(value, msToSamples(20));
+
+fn place(signal, level, pan, mute) {
+  const gain = follow(mute ? 0 : level);
+  const placed = balanceStereo(gainStereo(signal, gain), follow(pan));
+  // What is silent stays silent, also if the sound is NaN.
+  return gain == 0 ? [0, 0] : placed;
+}
+
+const a = place([in.a[0], in.a[1]], levelA, panA, muteA);
+const b = place([in.b[0], in.b[1]], levelB, panB, muteB);
+const c = place([in.c[0], in.c[1]], levelC, panC, muteC);
+const d = place([in.d[0], in.d[1]], levelD, panD, muteD);
+
+const mix = gainStereo(sumStereo([a, b, c, d]), follow(dbToGain(output)));
+const clipped = [shapers.softClip(mix[0], {}), shapers.softClip(mix[1], {})];
+
+out.signal = mixStereo(mix, clipped, follow(softClip));
+out.send = sumStereo([
+  gainStereo(a, follow(sendA)),
+  gainStereo(b, follow(sendB)),
+  gainStereo(c, follow(sendC)),
+  gainStereo(d, follow(sendD)),
+]);

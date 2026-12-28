@@ -2012,3 +2012,193 @@ describe('the lowpass gate', () => {
     expect(getPeak(stopped!)).toBe(0)
   })
 })
+
+describe('the mixer', () => {
+  const { code } = standardMachines.get('Mixer')!
+  const names = ['a', 'b', 'c', 'd'] as const
+  const sources = new Map([['Mixer', code]])
+  const build = (source: string) => {
+    const { patch, diagnostics } = compile(source, standardLibs, { machines: sources, standardLibs, standardMachines: sources })
+    expect(describeDiagnostics(source, diagnostics)).toEqual([])
+    return patch!
+  }
+  const mix = (inputs: string) => `
+    const mixer = useMachine('Mixer');
+    const { signal, send } = mixer({ ${inputs} });
+    out = [signal[0], signal[1], send[0], send[1]];`
+  const patches = new Map<string, ReturnType<typeof build>>()
+
+  type Settings = Record<string, number>
+  /** Both sides of the mix, then those of the send. The settings go to the machine, and `knobs` changes them from a block on. */
+  const run = (call: string, inputs: readonly Float32Array[], settings: Settings = {}, knobs: Array<readonly [block: number, settings: Settings]> = []) => {
+    if (!patches.has(call)) patches.set(call, build(mix(call)))
+    const { bytes, params, ...rest } = patches.get(call)!
+    const toValues = (values: Settings) => {
+      const byName = Object.fromEntries(Object.entries(values).map(([name, value]) => [`mixer.${name}`, value]))
+      for (const name of Object.keys(byName)) expect(params.map(({ name }) => name)).toContain(name)
+      return applySettings(params, byName)
+    }
+    const instance = new WasmPatch({ module: new WebAssembly.Module(bytes), ...rest }, 48000, blockSize, toValues(settings), new Transport(48000))
+    const outputs = Array.from({ length: 4 }, () => new Float64Array(inputs[0]!.length))
+    let current = settings
+    for (let i = 0; i < inputs[0]!.length; i += blockSize) {
+      for (const [block, change] of knobs) {
+        if (block * blockSize !== i) continue
+        current = { ...current, ...change }
+        for (const [id, value] of toValues(current)) instance.setParam(id, value)
+      }
+      instance.process(inputs.map((input) => input.subarray(i, i + blockSize))).slice(0, 4).forEach((output, channel) => outputs[channel]!.set(output, i))
+    }
+    return outputs as [Float64Array, Float64Array, Float64Array, Float64Array]
+  }
+
+  const fill = (blocks: number, getValue: (i: number) => number) => Float32Array.from({ length: blocks * blockSize }, (_, i) => getValue(i))
+  const sine = (blocks: number, hz: number, level = 0.5) => fill(blocks, (i) => level * Math.sin((2 * Math.PI * hz * i) / 48000))
+  const left = sine(20, 440)
+  const right = sine(20, 660, 0.3)
+  const silent = new Float64Array(left.length)
+  const scale = (samples: ArrayLike<number>, gain: number) => Float64Array.from(samples, (sample) => sample * gain)
+  /** The samples from a place on, by which every knob has got to its value. */
+  const isClose = (samples: Float64Array, expected: Float64Array, from = 0) => samples.every((sample, i) => i < from || Math.abs(sample - expected[i]!) < 1e-12)
+  /** The largest change from one step to the next, which shows a click. */
+  const getBend = (samples: Float64Array, from: number, to: number) => {
+    let bend = 0
+    for (let i = from; i < to; i++) bend = Math.max(bend, Math.abs(samples[i]! - 2 * samples[i - 1]! + samples[i - 2]!))
+    return bend
+  }
+
+  test('has four pairs as its inputs, and the mix and the send as its outputs', () => {
+    const { channels, inputPorts, outputPorts, params } = build(code)
+    expect(channels).toEqual({ inputs: 8, outputs: 4 })
+    expect(inputPorts).toEqual(names.map((name) => ({ name, isPair: true })))
+    expect(outputPorts).toEqual([{ name: 'signal', isPair: true }, { name: 'send', isPair: true }])
+    const own = ['A', 'B', 'C', 'D'].flatMap((letter) => [`level${letter}`, `pan${letter}`, `send${letter}`, `mute${letter}`])
+    expect(params.map(({ name }) => name)).toEqual([...own, 'output', 'softClip'])
+  })
+
+  test('is silent without inputs, whatever its knobs are', () => {
+    for (const settings of [{}, { sendA: 1, levelB: 0, panC: -1, output: 24, softClip: 1 }] as Settings[]) {
+      for (const output of run('', [left], settings)) expect(getPeak(output)).toBe(0)
+    }
+  })
+
+  test.each(names)('passes a mono and a stereo sound in %s on to the bit', (name) => {
+    const letter = name.toUpperCase()
+    expect(run(`${name}: in[0]`, [left])).toEqual([Float64Array.from(left), Float64Array.from(left), silent, silent])
+    const stereo = run(`${name}: [in[0], in[1]]`, [left, right], { [`send${letter}`]: 1 })
+    expect(stereo).toEqual([left, right, left, right].map((samples) => Float64Array.from(samples)) as typeof stereo)
+  })
+
+  test.each(names)('the knobs of %s set its level and its place, and the send comes after them', (name) => {
+    const letter = name.toUpperCase()
+    // The gains of both sides for a pan.
+    const places = [[-1, 1, 0], [-0.5, 1, 0.5], [0, 1, 1], [0.25, 0.75, 1], [1, 0, 1]] as const
+    for (const level of [0, 0.3, 1]) {
+      for (const [pan, leftGain, rightGain] of places) {
+        for (const send of [0, 0.4, 1]) {
+          const settings = { [`level${letter}`]: level, [`pan${letter}`]: pan, [`send${letter}`]: send }
+          const outputs = run(`${name}: [in[0], in[1]]`, [left, right], settings)
+          const placed = [scale(left, level * leftGain), scale(right, level * rightGain)]
+          const expected = [...placed, ...placed.map((samples) => scale(samples, send))]
+          outputs.forEach((output, i) => expect(isClose(output, expected[i]!), JSON.stringify(settings)).toBe(true))
+        }
+      }
+    }
+  })
+
+  test('adds up all four, each with its own knobs', () => {
+    const inputs = [left, right, sine(20, 110), sine(20, 1000, 0.2)]
+    const outputs = run('a: in[0], b: in[1], c: in[2], d: in[3]', inputs, { levelA: 0.5, panB: 1, panC: -1, levelD: 0.8, sendB: 0.5, sendD: 1 })
+    const add = (gains: readonly number[]) => silent.map((_, i) => gains.reduce((sum, gain, input) => sum + gain * inputs[input]![i]!, 0))
+    const expected = [[0.5, 0, 1, 0.8], [0.5, 1, 0, 0.8], [0, 0, 0, 0.8], [0, 0.5, 0, 0.8]].map(add)
+    outputs.forEach((output, i) => expect(isClose(output, expected[i]!)).toBe(true))
+  })
+
+  test('a mute silences only its own sound, also in the send, and gives it back at the same level', () => {
+    const inputs = [sine(400, 440), sine(400, 660, 0.3)]
+    const settings = { levelA: 0.6, sendA: 1 }
+    const [signal, , send] = run('a: in[0], b: in[1]', inputs, settings, [[100, { muteA: 1 }], [250, { muteA: 0 }]])
+    const [open, , openSend] = run('a: in[0], b: in[1]', inputs, settings)
+    const without = Float64Array.from(inputs[1]!)
+    const range = [240 * blockSize, 250 * blockSize] as const
+    expect(signal.subarray(...range)).toEqual(without.subarray(...range))
+    expect(getPeak(send.subarray(...range))).toBe(0)
+    expect(isClose(signal, open, 390 * blockSize)).toBe(true)
+    expect(isClose(send, openSend, 390 * blockSize)).toBe(true)
+  })
+
+  test('the output sets the level of the mix, but not of the send', () => {
+    for (const output of [-24, -6, 5.1, 24]) {
+      const outputs = run('a: [in[0], in[1]]', [left, right], { sendA: 1, output })
+      const expected = [scale(left, toGain(output)), scale(right, toGain(output)), Float64Array.from(left), Float64Array.from(right)]
+      outputs.forEach((samples, i) => expect(isClose(samples, expected[i]!), `${output} dB`).toBe(true))
+    }
+  })
+
+  test('only limits the mix with the soft clip, and hardly changes a quiet one', () => {
+    const loud = sine(20, 440, 1)
+    const all = 'a: in[0], b: in[0], c: in[0], d: in[0]'
+    expect(getPeak(run(all, [loud])[0])).toBeCloseTo(4, 3)
+    for (const output of [0, 24]) {
+      const [signal, , send] = run(all, [loud], { softClip: 1, output, sendA: 1, sendB: 1 })
+      expect(getPeak(signal)).toBeLessThanOrEqual(1)
+      expect(getPeak(signal)).toBeGreaterThan(0.999)
+      expect(getPeak(send)).toBeCloseTo(2, 3)
+    }
+    const quiet = sine(20, 440, 0.1)
+    const [signal] = run('a: in[0]', [quiet], { softClip: 1 })
+    signal.forEach((sample, i) => expect(Math.abs(sample - quiet[i]!)).toBeLessThan(0.00015))
+  })
+
+  test('does not click when its knobs jump', () => {
+    const jumps: Array<[from: Settings, to: Settings]> = [
+      [{ levelA: 0 }, { levelA: 1 }],
+      [{ panA: -1 }, { panA: 1 }],
+      [{ sendA: 0 }, { sendA: 1 }],
+      [{ muteA: 0 }, { muteA: 1 }],
+      [{ output: 0 }, { output: -24 }],
+      [{ softClip: 0 }, { softClip: 1 }],
+    ]
+    // Slow and at a peak when the knobs jump, so that a click is far larger than the sound itself.
+    const tone = fill(400, (i) => 0.9 * Math.cos((2 * Math.PI * 50 * (i - 100 * blockSize)) / 48000))
+    const at = 100 * blockSize
+    for (const [from, to] of jumps) {
+      for (const [before, after] of [[from, to], [to, from]] as const) {
+        const outputs = run('a: in[0]', [tone], { sendA: 0.5, ...before }, [[100, after]])
+        // A jump would bend by up to 0.9.
+        for (const output of outputs) expect(getBend(output, at - 100, at + 9600), JSON.stringify([before, after])).toBeLessThan(0.01)
+      }
+    }
+  })
+
+  test('a signal can set the level and the pan, without a click where it jumps', () => {
+    const tone = fill(400, (i) => 0.9 * Math.cos((2 * Math.PI * 50 * i) / 48000))
+    const jumping = fill(400, (i) => (i % 9600 < 4800 ? 1 : 0))
+    const slow = fill(400, (i) => 0.5 + 0.5 * Math.sin((2 * Math.PI * i) / 48000))
+    const [opened, , openedSend] = run('a: in[0], levelA: in[1], sendA: 1', [tone, jumping])
+    expect(openedSend).toEqual(opened)
+    expect(getPeak(opened.subarray(4000, 4800))).toBeGreaterThan(0.85)
+    expect(getPeak(opened.subarray(9000, 9600))).toBeLessThan(0.001)
+    expect(getBend(opened, 2, opened.length)).toBeLessThan(0.01)
+    const [movedLeft, movedRight] = run('a: in[0], panA: in[1] * 2 - 1', [tone, jumping])
+    expect(getPeak(movedLeft.subarray(4000, 4800))).toBeLessThan(0.01)
+    expect(getPeak(movedRight.subarray(4000, 4800))).toBeGreaterThan(0.85)
+    for (const side of [movedLeft, movedRight]) expect(getBend(side, 2, side.length)).toBeLessThan(0.01)
+    // It follows a slow one closely.
+    const [followed] = run('a: in[0], levelA: in[1]', [tone, slow])
+    followed.forEach((sample, i) => expect(Math.abs(sample - tone[i]! * slow[i]!)).toBeLessThan(0.05))
+  })
+
+  test('passes NaN on for as long as it lasts, unless the sound is silent', () => {
+    const broken = sine(400, 440).map((sample, i) => (i >= 30000 && i < 31000 ? NaN : sample))
+    const fine = sine(400, 660, 0.3)
+    const inputs = [broken, fine]
+    const [signal] = run('a: in[0], b: in[1]', inputs)
+    signal.forEach((sample, i) => {
+      if (Number.isNaN(sample) !== (i >= 30000 && i < 31000)) throw new Error(`${sample} at ${i}`)
+    })
+    for (const settings of [{ levelA: 0 }, { muteA: 1 }] as Settings[]) {
+      expect(run('a: in[0], b: in[1]', inputs, { ...settings, sendA: 1 })[0]).toEqual(Float64Array.from(fine))
+    }
+  })
+})

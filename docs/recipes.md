@@ -1415,6 +1415,7 @@ const lowGate = useMachine('Lowpass Gate');
 const wander = useMachine('Envelope');
 const swell = useMachine('Envelope');
 const echo = useMachine('Tape Delay');
+const mixer = useMachine('Mixer');
 const plate = useMachine('Plate Reverb');
 
 const scale = createParam({ choices: ['minorPentatonic', 'hiraJoshi', 'dorian', 'wholeTone'] });
@@ -1447,9 +1448,8 @@ const lowPluck = lowGate({
 });
 
 const x = echo({ signal: highPluck.signal }).signal;
-const mixed = [x[0] + low * lowPluck.signal, x[1] + low * lowPluck.signal];
+const mixed = mixer({ a: x, b: lowPluck.signal, levelB: low, output: 5.1 }).signal;
 out = plate({ signal: mixed }).signal;
-out *= 1.8;
 ```
 
 - Each voice is a chain: a loop of random bits, the notes of a scale, a tone that sounds all the time, and a gate that plucks it. They are all [standard machines](app.md#machines), most of them those [for control](app.md#machines-for-control).
