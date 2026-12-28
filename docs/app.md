@@ -31,6 +31,19 @@ The Tempo knob at the top goes from 40 to 240 beats per minute. A patch that use
 - While DSP is off, the beats stand still too, and go on from there.
 - The browser remembers the tempo when you reload the page. It belongs to the page and not to a patch, so opening another patch leaves it as it is. Only a [link](#links) can bring another one.
 
+## Recording
+
+<!-- search: record, WAV, export audio, save the sound, take, performance, bounce, capture, 24 bit, 16 bit, float, download -->
+
+Record at the top saves what you hear as a WAV file. It takes the sound itself, with all that you do meanwhile: turning knobs, changing cables or code, and opening another patch or graph. DSP has to be on.
+
+- While the beats run, recording starts at once. With [Play](#tempo) off, the button says "Waiting for Play", and the recording starts exactly with the first beat. For a drone or anything else without beats, "Record now", next to the message, starts it without them. A second click on the button cancels the wait.
+- While it records, the button shows the time. Another click stops it, and so does turning DSP off. The browser then downloads the file, which is named after what was playing at the start, with the date and the time.
+- The main volume makes no difference to the file. Everything else is as you hear it, so an output that is [clipped or muted](#loud-output) is clipped or silent in the file too. Gaps from [dropouts](#dropouts) are not in it.
+- The file is in stereo, at the sample rate of the audio output, with 24 bits. In the [settings](#settings), "Recordings" changes that to 16 bits, for programs that need them, or to 32 bit floats, which keep every sample exactly as it was computed.
+
+A recording is written to the disk while it runs, so it can be long. It ends by itself and is saved when the disk is full, or when the file reaches 4 GB, the most that a WAV can have. With 24 bits at 48 kHz, that is about 4 hours. The page asks before you close it during a recording, because that loses it. It also says so if the computer was too busy to save every sample. What is missing is silent in the file then, so that the rest stays in time.
+
 ## Compiling
 
 <!-- search: run, build, shortcut, Ctrl+Enter, Cmd+Enter -->
@@ -1126,10 +1139,12 @@ Each patch, machine and lib has a search of its own. A [standard machine](#machi
 The button with the two sliders, in the bar above the code or the canvas, opens the settings:
 
 - "Theme" sets the colors of the whole page. "Carbon" is nearly black, "Porcelain" a cool light grey, and "Ink" has dark lines on warm paper.
-- "Text wrap" is for the editor, like those below. It continues a line that is too long in the next row. Otherwise, the code scrolls sideways.
+- "Text wrap" is for the editor, like those below, up to the text size. It continues a line that is too long in the next row. Otherwise, the code scrolls sideways.
 - "Close brackets" adds the closing bracket or quote when you type an opening one. Typing the closing one yourself moves past it, and Backspace between the two deletes both.
 - "Indent with Tab" lets Tab indent the line, or all selected ones, and Shift+Tab does the opposite. While there is a list of [suggestions](#suggestions), Tab still takes a name. To leave the editor with the keyboard, press Escape and then Tab. Without this setting, Tab moves on to the next control.
 - "Text size" is that of the code. To make everything on the page larger or smaller, use the zoom of the browser.
+
+- "Recordings" is the format of the files that [Record](#recording) saves.
 
 They count for everything that you open, and the browser remembers them when you close or reload the page.
 

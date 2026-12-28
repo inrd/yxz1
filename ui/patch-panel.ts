@@ -1,3 +1,4 @@
+import { download } from './download'
 import { initialGraph, type GraphLibrary } from './graph-library'
 import { initialLibCode, initialMachineCode, newPatchCode } from './initial-code'
 import { findMachines } from './machine-groups'
@@ -246,9 +247,5 @@ export function setUpPatchPanel(
 const createContent = (code: string): PatchContent => ({ code, params: new Map() })
 
 function downloadFile({ name, text }: PatchFile, type: string): void {
-  const link = document.createElement('a')
-  link.href = URL.createObjectURL(new Blob([text], { type }))
-  link.download = name
-  link.click()
-  URL.revokeObjectURL(link.href)
+  download(name, new Blob([text], { type }))
 }

@@ -3,10 +3,13 @@ import type { LoopTiming } from './file-loop'
 import { blockSize, hostChannels, processorName, type HostMessage, type HostOptions, type HostReport } from './messages'
 import { warmUp, type ParamValues, type PatchModule } from './patch'
 import { rampSeconds, rampTo } from './ramp'
+import { Recording } from './recording'
+import { createRecordingBuffer } from './recording-ring'
 import { createScopeBuffer, ScopeReader } from './scope-buffer'
 import { createSignalBuffer, SignalReader } from './signal-ring'
 import { TestSource, type TestSourceSettings } from './test-source'
 import type { TransportSettings } from './transport'
+import type { WavFormat } from './wav'
 import workletUrl from './worklet.ts?worker&url'
 
 /** Main-thread handle on the audio context and the worklet that runs patches. */
@@ -133,6 +136,16 @@ export class Engine {
    */
   setTransport(settings: TransportSettings): void {
     this.post({ type: 'setTransport', settings, frame: this.testSource.setTransport(settings) })
+  }
+
+  /**
+   * Records what is played, as it is after the guard and before the volume. With `waitsForPlay`, it starts with the
+   * first block in which the beats are counted, and otherwise at once. There can be only one at a time.
+   */
+  record(format: WavFormat, waitsForPlay: boolean): Recording {
+    const buffer = createRecordingBuffer(hostChannels, waitsForPlay)
+    this.post({ type: 'record', buffer })
+    return new Recording({ buffer, format, channels: hostChannels, sampleRate: this.sampleRate })
   }
 
   /** In dB, at most 0. The output is silent until this is set. */

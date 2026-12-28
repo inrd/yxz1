@@ -1,4 +1,5 @@
 import { isCurveValue, isMatrixValue, isScopeValue, type CurveValue, type MatrixValue, type ParamValue, type ParamValuesByName, type ScopeValue } from './param-values'
+import { fileNameReplacements, replaceChars } from './download'
 import { parseGraphData, type SavedGraph } from './graph-library'
 import { parsePatchData, type PatchContent, type SavedPatch } from './patch-library'
 import { version } from './version'
@@ -201,15 +202,11 @@ function formatBackup({ patches, machines, libs, graphs }: SavedContents): strin
   return `${JSON.stringify(data, null, 2)}\n`
 }
 
-/** Characters that file names cannot have on some systems, and wide ones that look the same. */
-const replacements = new Map(Array.from('/\\:*?"<>|', (char) => [char, String.fromCharCode(char.charCodeAt(0) + 0xfee0)]))
-const originals = new Map(Array.from(replacements, ([original, replacement]) => [replacement, original]))
-
-const replaceChars = (text: string, map: ReadonlyMap<string, string>) => Array.from(text, (char) => map.get(char) ?? char).join('')
+const originals = new Map(Array.from(fileNameReplacements, ([original, replacement]) => [replacement, original]))
 
 /** A file for a single patch, named after it, with the machines and libs that it needs. */
 export function exportPatch(patch: SavedPatch, sources = noSources): PatchFile {
-  return { name: `${replaceChars(patch.name, replacements)}.txt`, text: formatPatchFile(patch, sources) }
+  return { name: `${replaceChars(patch.name, fileNameReplacements)}.txt`, text: formatPatchFile(patch, sources) }
 }
 
 /** A file for all patches and graphs and the user's own machines and libs, named after the day. */

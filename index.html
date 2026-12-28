@@ -36,10 +36,19 @@
           ></p>
           <p id="storage-status" role="status"></p>
           <p id="link-status" role="status"></p>
+          <p id="recording-status" role="status"></p>
           <button id="unmute" hidden>Unmute</button>
+          <button id="record-now" title="Start recording at once, for example a drone that needs no beats" hidden>Record now</button>
         </div>
       </div>
-      <button id="play" aria-pressed="true" title="Start the beats from the beginning, or stop them. The audio goes on.">Play</button>
+      <button id="play" aria-pressed="true" title="Start the beats from the beginning, or stop them. The audio goes on.">
+        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M3.5 1.5v13l11-6.5z" /></svg>
+        Play
+      </button>
+      <button id="record" aria-pressed="false" disabled>
+        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><circle cx="8" cy="8" r="6" /></svg>
+        <span>Record</span>
+      </button>
       <button id="restart" title="Let everything in the patch start over, such as loops, echoes and random patterns. The knobs and the beats stay. (Ctrl/Cmd+Shift+Enter)">Restart</button>
       <div class="control">
         <!-- Otherwise the browser may restore an older tempo over the saved one. -->
@@ -221,6 +230,12 @@
             <option value="18">18 px</option>
             <option value="20">20 px</option>
             <option value="24">24 px</option>
+          </select>
+          <label for="recording-format">Recordings</label>
+          <select id="recording-format" autocomplete="off">
+            <option value="16">WAV, 16 bit</option>
+            <option value="24">WAV, 24 bit</option>
+            <option value="32f">WAV, 32 bit float</option>
           </select>
         </div>
         <pre id="messages" role="status"></pre>

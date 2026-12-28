@@ -49,6 +49,7 @@ import { setUpPatchPanel } from './patch-panel'
 import { PatchPlayer } from './patch-player'
 import { createPatcher } from './patcher'
 import { hasNames, refreshLibraries, renameSaved, type NewNames } from './renaming'
+import { setUpRecorder } from './recorder'
 import { setUpSection } from './section'
 import { setUpSidePane } from './side-pane'
 import { createSpectrum } from './spectrum'
@@ -76,6 +77,10 @@ outputDspButton.removeAttribute('id')
 const dspButtons = [dspButton, outputDspButton]
 const playButton = document.querySelector<HTMLButtonElement>('#play')!
 const restartButton = document.querySelector<HTMLButtonElement>('#restart')!
+const recordButton = document.querySelector<HTMLButtonElement>('#record')!
+const recordNowButton = document.querySelector<HTMLButtonElement>('#record-now')!
+const recordingStatus = document.querySelector<HTMLElement>('#recording-status')!
+const recordingFormat = document.querySelector<HTMLSelectElement>('#recording-format')!
 const tempoSlider = document.querySelector<HTMLInputElement>('#tempo')!
 const tempoValue = document.querySelector<HTMLOutputElement>('#tempo-value')!
 const volumeSlider = document.querySelector<HTMLInputElement>('#volume')!
@@ -307,6 +312,15 @@ async function main(): Promise<void> {
   let isPlaying = true
   /** Whether the file lasts a number of beats, and plays along with them. */
   let isSynced = false
+  const recorder = setUpRecorder({
+    button: recordButton,
+    nowButton: recordNowButton,
+    status: recordingStatus,
+    formatSelect: recordingFormat,
+    record: (format, waitsForPlay) => engine!.record(format, waitsForPlay),
+    isPlaying: () => isPlaying,
+    getName: () => (graphId !== null ? graphs.get(graphId)?.name : player.name) ?? 'yxz1',
+  })
   let stretchTimer: ReturnType<typeof setTimeout> | undefined
   let dropoutTimer: ReturnType<typeof setInterval> | undefined
 
@@ -1008,6 +1022,8 @@ async function main(): Promise<void> {
   async function toggle(): Promise<void> {
     errorMessage.textContent = ''
     if (playing) {
+      // Before the audio stands still.
+      recorder.setAudio(false)
       engine?.stop()
       visualizer.stop()
       unwatchDropouts()
@@ -1025,6 +1041,7 @@ async function main(): Promise<void> {
       await engine.start()
       visualizer.start(engine.signal, engine.sampleRate)
       watchDropouts(engine)
+      recorder.setAudio(true)
     }
     playing = !playing
     showLinkStatus('')
@@ -1114,7 +1131,7 @@ async function main(): Promise<void> {
     if (persisted) followStorage(null)
   })
   window.addEventListener('beforeunload', (event) => {
-    if ([...libraries, graphs].some(({ hasUnsaved }) => hasUnsaved)) event.preventDefault()
+    if (recorder.isRecording || [...libraries, graphs].some(({ hasUnsaved }) => hasUnsaved)) event.preventDefault()
   })
   // For a link that is followed while the page is open. The docs take care of theirs.
   window.addEventListener('hashchange', () => openLink().catch(showError))

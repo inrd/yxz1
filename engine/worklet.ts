@@ -2,6 +2,7 @@ import { Crossfader } from './crossfader'
 import { blockSize, hostChannels, machineProcessorName, processorName, type HostMessage, type HostOptions, type HostReport, type MachineMessage } from './messages'
 import { silentPatch, WasmPatch } from './patch'
 import { fadeSeconds, PatchPlayer } from './player'
+import { RecordingWriter } from './recording-ring'
 import { SignalWriter } from './signal-ring'
 import { Transport } from './transport'
 
@@ -12,6 +13,7 @@ class PatchHost extends AudioWorkletProcessor {
   private readonly player: PatchPlayer
   /** Whether there is a latest patch and it could start. If not, params are not for the one that plays. */
   private hasStarted = false
+  private recording: RecordingWriter | null = null
 
   constructor({ processorOptions }: { processorOptions: HostOptions }) {
     super()
@@ -61,6 +63,9 @@ class PatchHost extends AudioWorkletProcessor {
       case 'setTransport':
         transport.schedule(message.settings, message.frame)
         break
+      case 'record':
+        this.recording = new RecordingWriter(message.buffer)
+        break
     }
   }
 
@@ -68,6 +73,8 @@ class PatchHost extends AudioWorkletProcessor {
     transport.moveTo(currentFrame)
     // An input without connections has no channels.
     this.player.process(inputs[0]!, outputs[0]!)
+    // After the guard, so it is what is heard, apart from the main volume.
+    if (this.recording && !this.recording.write(outputs[0]!, transport.isPlaying)) this.recording = null
     return true
   }
 }

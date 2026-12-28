@@ -189,6 +189,7 @@ kbd {
 /* The light is off or on, and that of the audio is red if it is on but muted. */
 .dsp,
 #play,
+#record,
 #sync,
 .switch {
   display: flex;
@@ -198,12 +199,12 @@ kbd {
 
 #dsp,
 #play,
+#record,
 #restart {
   height: 32px;
 }
 
 .dsp::before,
-#play::before,
 #sync::before,
 .switch::before {
   content: '';
@@ -228,11 +229,53 @@ kbd {
 }
 
 .dsp[aria-pressed='true']::before,
-#play[aria-pressed='true']::before,
 #sync[aria-pressed='true']::before,
 .switch[aria-pressed='true']::before {
   background: var(--light);
   box-shadow: 0 0 6px var(--light);
+}
+
+/* These have a sign instead of a light, which glows in the same way. */
+:is(#play, #record) svg {
+  flex: none;
+  fill: color-mix(in srgb, currentcolor 45%, transparent);
+}
+
+#record svg {
+  fill: var(--error);
+}
+
+#record:disabled svg {
+  opacity: 0.5;
+}
+
+#play[aria-pressed='true'] svg {
+  fill: var(--light);
+  filter: drop-shadow(0 0 3px var(--light));
+}
+
+/* As wide with a time as without, so that nothing next to it moves. */
+#record {
+  min-width: 134px;
+  font-variant-numeric: tabular-nums;
+}
+
+#record[aria-pressed='true'] {
+  color: var(--error);
+}
+
+#record[aria-pressed='true'] svg {
+  filter: drop-shadow(0 0 3px var(--error));
+}
+
+#record.waiting svg {
+  animation: blink 1s steps(2, jump-none) infinite;
+}
+
+@keyframes blink {
+  to {
+    opacity: 0.15;
+  }
 }
 
 select,
@@ -285,7 +328,7 @@ input[type='checkbox'] {
 .notice {
   position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: center;
   width: fit-content;
   max-width: 100%;
@@ -304,7 +347,8 @@ input[type='checkbox'] {
 #output-status,
 #dropout-status,
 #storage-status,
-#link-status {
+#link-status,
+#recording-status {
   grid-column: 1;
   /* Two lines end above the meter. */
   padding: 2px var(--inset);
@@ -315,17 +359,18 @@ input[type='checkbox'] {
 #output-status:empty,
 #dropout-status:empty,
 #storage-status:empty,
-#link-status:empty {
+#link-status:empty,
+#recording-status:empty {
   padding: 0;
 }
 
 /* Not a problem, unless the link is damaged or the output too loud. */
-:is(#link-status, #output-status):not(.error) {
+:is(#link-status, #output-status, #recording-status):not(.error) {
   color: var(--text);
 }
 
-#unmute {
-  grid-area: 1 / 2 / span 5;
+:is(#unmute, #record-now) {
+  grid-area: 1 / 2 / span 6;
   height: 18px;
   margin-right: var(--inset);
   padding: 0 8px;
@@ -335,6 +380,17 @@ input[type='checkbox'] {
   box-shadow: none;
   color: var(--error);
   line-height: 16px;
+}
+
+/* Next to the other one, if the output is muted too. */
+#record-now {
+  grid-column: 3;
+  color: var(--text);
+}
+
+#record-now:is(:hover, :active) {
+  background: var(--text);
+  color: var(--screen);
 }
 
 #unmute:is(:hover, :active) {
@@ -1338,6 +1394,10 @@ input[type='checkbox'] {
 @media (prefers-reduced-motion: reduce) {
   #patches {
     transition: none !important;
+  }
+
+  #record.waiting svg {
+    animation: none;
   }
 }
 

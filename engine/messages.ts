@@ -36,6 +36,8 @@ export type HostMessage =
   | { type: 'unmute' }
   /** For the machines too. Applies from this sample on. */
   | { type: 'setTransport'; settings: TransportSettings; frame: number }
+  /** Writes what is played to the memory of a recording from now on, until that ends. */
+  | { type: 'record'; buffer: SharedArrayBuffer }
 
 /** Sent to the worklet that plays machines. The message back, if one cannot start, is a string that says why. */
 export type MachineMessage =
