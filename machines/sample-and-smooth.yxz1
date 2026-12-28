@@ -1,0 +1,52 @@
+// Takes a value when a gate opens, or for as long as it is open, and glides to it.
+// In a patch: const smoother = useMachine('Sample and Smooth'); const { value } = smoother({ gate, source: 'signal', signal: lfo });
+const { randomAt } = useLib('std_random');
+const { gateTrig, hold } = useLib('std_seq');
+
+// What it takes its values from: random numbers from 0 to 1, or its input.
+const source = createParam({ choices: ['noise', 'signal'] });
+// When it takes them: once as a gate opens, all the time while it is open, or always.
+const mode = createParam({ choices: ['sample', 'track', 'follow'] });
+// How long a glide takes, whatever the distance.
+const upMs = createParam(0, 5000, 0, { mid: 200 });
+const downMs = createParam(0, 5000, 0, { mid: 200 });
+// Which random numbers there are. Each seed gives the same ones every time.
+const seed = createParam(0, 100, 0, { step: 1 });
+
+let x = in.signal;
+const isOpen = in.gate > 0;
+const trig = gateTrig(isOpen);
+const reset = gateTrig(in.reset > 0);
+const isTaking = mode == 'sample' ? trig : mode == 'track' ? isOpen : 1;
+
+// The place in the random numbers, which moves on with each value.
+const lastCount = createZbuf();
+const count = reset ? 0 : lastCount.read();
+lastCount.write(count + isTaking);
+if (source == 'noise' && isTaking) x = randomAt(count, { seed });
+
+// Where it glides to. NaN and infinities are left out, as they would never go away.
+const isTaken = isTaking && abs(x) < 1e100;
+const target = hold(x, isTaken);
+
+// What is left of the way after one sample, so that 99% of it is done after the time, as with smooth.
+fn getRest(ms) => ms > 0 ? exp(-log(100) / msToSamples(ms)) : 0;
+const restUp = getRest(upMs);
+const restDown = getRest(downMs);
+
+// There is no glide to the first value, or a melody would start with one from far below.
+const isStarted = createZbuf();
+const lastValue = createZbuf();
+const last = isStarted.read() ? lastValue.read() : target;
+isStarted.write(isTaken || isStarted.read());
+
+const next = lerp(target, last, target > last ? restUp : restDown);
+// Gets there exactly.
+const value = abs(next - target) < 1e-9 ? target : next;
+lastValue.write(value);
+
+// The value on top of what goes in, or of the random number that it glides to.
+const view = createScope({ seconds: 4 });
+view.write(value, source == 'signal' ? in.signal : target);
+
+cv.value = value;

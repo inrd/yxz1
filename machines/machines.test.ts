@@ -2220,6 +2220,342 @@ describe('the quantizer', () => {
   })
 })
 
+describe('sample and smooth', () => {
+  const { code } = standardMachines.get('Sample and Smooth')!
+  const sources = new Map(['Clock', 'Sample and Smooth'].map((name) => [name, standardMachines.get(name)!.code]))
+  const build = (source: string) => {
+    const { patch, diagnostics } = compile(source, standardLibs, { machines: sources, standardLibs, standardMachines: sources })
+    expect(describeDiagnostics(source, diagnostics)).toEqual([])
+    const { bytes, ...rest } = patch!
+    return { module: new WebAssembly.Module(bytes), ...rest }
+  }
+  const use = (options: string) => `const smoother = useMachine('Sample and Smooth'); out[0] = smoother({ ${options} }).value;`
+  const patches = {
+    single: build(use('signal: in[0], gate: in[1], reset: in[2]')),
+    // Not a value that a float has exactly.
+    thirds: build(use('signal: in[0] / 3, gate: in[1]')),
+    clocked: build(`
+      const clock = useMachine('Clock');
+      const smoother = useMachine('Sample and Smooth');
+      const { gate, reset } = clock();
+      out[0] = smoother({ signal: in[0], gate, reset }).value;
+      out[1] = gate;`),
+    // All of the numbers change with every sample, also to what is far outside of their ranges.
+    wild: build(use('signal: in[0], gate: in[1], upMs: 9000 * noise(), downMs: 9000 * noise(), seed: 300 * noise()')),
+    // The knobs are NaN while the third input is above 0.
+    broken: build(`const x = in[2] > 0 ? 0 / in[3] : 0; ${use('signal: in[0], gate: in[1], upMs: 5 + x, downMs: 5 + x, seed: x')}`),
+  }
+
+  interface Options {
+    sampleRate?: number
+    changes?: Change[]
+    /** Which params to set while it plays, and from which block on. */
+    knobs?: Array<readonly [block: number, settings: Settings]>
+    patch?: keyof typeof patches
+    signal?: Float32Array
+    gate?: Float32Array
+    third?: Float32Array
+    /** The block before which the patch is swapped for itself. */
+    swapAt?: number
+  }
+
+  /** What the outputs give. Settings without a dot are those of the machine. */
+  const runAll = (settings: Settings, length: number, { sampleRate = 48000, changes = [], knobs = [], patch = 'single', signal, gate, third, swapAt }: Options = {}) => {
+    const { params, ...module } = patches[patch]
+    const toValues = (values: Settings) =>
+      applySettings(params, Object.fromEntries(Object.entries(values).map(([name, value]) => [name.includes('.') ? name : `smoother.${name}`, value])))
+    const transport = new Transport(sampleRate)
+    const silence = new Float32Array(length)
+    let current = settings
+    let changed = 0
+    let instance = new WasmPatch(module, sampleRate, blockSize, toValues(current), transport)
+    const outputs = Array.from({ length: module.channels.outputs }, () => new Float64Array(length))
+    for (let i = 0; i < length; i += blockSize) {
+      for (; changed < changes.length && changes[changed]![0] * sampleRate <= i; changed++) transport.set(changes[changed]![1], i)
+      for (const [block, change] of knobs) {
+        if (block * blockSize !== i) continue
+        current = { ...current, ...change }
+        for (const [id, value] of toValues(current)) instance.setParam(id, value)
+      }
+      if (swapAt !== undefined && swapAt * blockSize === i) {
+        const next = new WasmPatch(module, sampleRate, blockSize, toValues(current), transport)
+        new MemoryCopy(instance.memory!, next.memory!).run()
+        instance = next
+      }
+      transport.moveTo(i)
+      const inputs = [signal, gate, third, undefined].slice(0, module.channels.inputs).map((input) => (input ?? silence).subarray(i, i + blockSize))
+      instance.process(inputs).forEach((output, channel) => outputs[channel]!.set(output, i))
+    }
+    return outputs
+  }
+  const run = (...args: Parameters<typeof runAll>) => runAll(...args)[0]!
+
+  const blocks = (n: number) => n * blockSize
+  const fill = (length: number, getValue: (i: number) => number) => Float32Array.from({ length }, (_, i) => getValue(i))
+  /** Open for some samples from each of the places on. Otherwise it is below 0, which is closed too. */
+  const gates = (length: number, places: readonly number[], open = 5) => {
+    const gate = new Float32Array(length).fill(-1)
+    for (const place of places) gate.fill(0.5, place, place + open)
+    return gate
+  }
+  const evenly = (steps: number, distance: number, first = 100) => Array.from({ length: steps }, (_, i) => first + i * distance)
+  const findOpened = (gate: ArrayLike<number>) => Array.from(gate).flatMap((value, i, all) => (value > 0 && !(i > 0 && all[i - 1]! > 0) ? [i] : []))
+  const expectSame = (actual: Float64Array, getExpected: (i: number) => number) => {
+    const wrong = actual.findIndex((value, i) => value !== getExpected(i))
+    if (wrong >= 0) expect([wrong, actual[wrong]]).toEqual([wrong, getExpected(wrong)])
+  }
+  const wave = (length: number) => fill(length, (i) => Math.sin(i / 700) + 0.3 * Math.sin(i / 11))
+
+  test('is silent by itself, and has names for its inputs, its output and its knobs', () => {
+    const { channels, inputPorts, outputPorts, params } = build(code)
+    expect(channels).toEqual({ inputs: 3, outputs: 0, cv: 1, scopes: 2 })
+    expect(inputPorts).toEqual(single('signal', 'gate', 'reset'))
+    expect(outputPorts).toEqual(single('value'))
+    expect(params.map(({ name }) => name)).toEqual(['source', 'mode', 'upMs', 'downMs', 'seed', 'view'])
+  })
+
+  test('its scope shows the value on top of what goes in, or of the random number', () => {
+    const { params, ...module } = build(code)
+    const show = (settings: Settings) => {
+      const buffer = createScopeBuffer(2)
+      const instance = new WasmPatch(module, 48000, blockSize, applySettings(params, settings), null, buffer)
+      const inputs = [fill(blockSize, (i) => i), gates(blockSize, [10]), fill(blockSize, () => 0)]
+      expect(instance.process(inputs)).toEqual([])
+      const reader = new ScopeReader(buffer)
+      return [0, 1].map((signal) => {
+        const samples = new Float32Array(blockSize)
+        reader.readSamples(signal, reader.position, samples)
+        return samples.at(-1)!
+      })
+    }
+    expect(show({ source: 'signal' })).toEqual([10, blockSize - 1])
+    const [value, number] = show({})
+    expect(value).toBeGreaterThan(0)
+    expect(number).toBe(value!)
+  })
+
+  describe.each([44100, 48000])('at %d Hz', (sampleRate) => {
+    const options: Options = { sampleRate, patch: 'clocked', changes: [playAt(133)] }
+    const length = blocks(Math.ceil((sampleRate * 3) / blockSize))
+    const signal = wave(length)
+
+    test('samples the signal in the sample in which the gate of a clock opens', () => {
+      const [value, gate] = runAll({ source: 'signal' }, length, { ...options, signal })
+      const opened = findOpened(gate!)
+      expect(opened.length).toBeGreaterThan(20)
+      let expected = 0
+      let next = 0
+      expectSame(value!, (i) => {
+        if (i === opened[next]) expected = signal[opened[next++]!]!
+        return expected
+      })
+    })
+
+    test('tracks the signal while the gate of a clock is open, and holds the last value after it', () => {
+      const [value, gate] = runAll({ source: 'signal', mode: 'track' }, length, { ...options, signal })
+      let expected = 0
+      expectSame(value!, (i) => (expected = gate![i]! > 0 ? signal[i]! : expected))
+    })
+
+    test('follows the signal without a gate', () => {
+      expectSame(run({ source: 'signal', mode: 'follow' }, length, { sampleRate, signal }), (i) => signal[i]!)
+    })
+
+    test.each([['up', 1, 100, 900], ['down', -1, 900, 100]] as const)('goes %s in its own time, whatever the distance, and arrives exactly', (_, sign, upMs, downMs) => {
+      const time = Math.round(sampleRate / 10)
+      for (const distance of [0.01, 1, 48]) {
+        const start = blocks(10)
+        const step = fill(blocks(400), (i) => (i < start ? 5 : 5 + sign * distance))
+        const value = run({ source: 'signal', mode: 'follow', upMs, downMs }, step.length, { sampleRate, signal: step })
+        const goal = step.at(-1)!
+        const leftAfter = (samples: number) => Math.abs((goal - value[start - 1 + samples]!) / (goal - 5))
+        expect(leftAfter(0)).toBe(1)
+        expect(leftAfter(time / 2)).toBeCloseTo(0.1, 3)
+        expect(leftAfter(time)).toBeCloseTo(0.01, 4)
+        for (let i = start; i < value.length; i++) if ((value[i]! - value[i - 1]!) * sign < 0) throw new Error(`turns back at ${i}`)
+        expect(value.at(-1)).toBe(goal)
+      }
+    })
+  })
+
+  test('passes notes on exactly, in the sample of their gate, also if both change at once', () => {
+    const places = evenly(40, 300)
+    const length = blocks(100)
+    const getStep = (i: number) => Math.floor((i - 100) / 300)
+    // The note is only there while the gate opens.
+    const signal = fill(length, (i) => (places.includes(i) ? 36 + ((getStep(i) * 7) % 25) : -999))
+    const value = run({ source: 'signal' }, length, { patch: 'thirds', signal, gate: gates(length, places, 1) })
+    expectSame(value, (i) => (i < 100 ? 0 : (36 + ((Math.min(getStep(i), 39) * 7) % 25)) / 3))
+  })
+
+  test('starts at the first value without a glide, and glides to all others', () => {
+    const length = blocks(300)
+    const signal = fill(length, (i) => (i < 20000 ? 60 : 72))
+    const value = run({ source: 'signal', upMs: 20, downMs: 20 }, length, { signal, gate: gates(length, [1000, 25000]) })
+    expectSame(value.subarray(0, 25000), (i) => (i < 1000 ? 0 : 60))
+    expect(value[25000]!).toBeWithin(60, 60.1)
+    expect(value.at(-1)).toBe(72)
+  })
+
+  test('turns to a new target in the middle of a glide, without a jump', () => {
+    const length = blocks(400)
+    const signal = fill(length, (i) => (i < 5000 ? 0 : i < 8000 ? 1 : -1))
+    const value = run({ source: 'signal', upMs: 200, downMs: 100 }, length, { signal, gate: gates(length, [100, 5000, 8000]) })
+    const top = value[7999]!
+    expect(top).toBeWithin(0.5, 0.9)
+    expect(Math.max(...value)).toBe(top)
+    for (let i = 1; i < length; i++) expect(Math.abs(value[i]! - value[i - 1]!)).toBeLessThan(0.002)
+    expect(value.at(-1)).toBe(-1)
+  })
+
+  test('tracks with a glide that goes on to the last value after the gate has closed', () => {
+    const length = blocks(400)
+    const signal = fill(length, (i) => (i < 2000 ? 0 : i < 3000 ? 1 : 9))
+    const value = run({ source: 'signal', mode: 'track', upMs: 100, downMs: 100 }, length, { signal, gate: gates(length, [100], 2900) })
+    expect(value[3000]!).toBeWithin(0.3, 0.9)
+    expect(value.at(-1)).toBe(1)
+  })
+
+  test('takes a new random value from 0 to 1 with each gate by default', () => {
+    const places = evenly(2000, 20)
+    const length = blocks(320)
+    const value = run({}, length, { gate: gates(length, places) })
+    const values = places.map((place) => value[place]!)
+    expectSame(value, (i) => (i < 100 ? 0 : values[Math.min(Math.floor((i - 100) / 20), 1999)]!))
+    expect(new Set(values).size).toBe(2000)
+    expect(Math.min(...values)).toBeWithin(0, 0.01)
+    expect(Math.max(...values)).toBeWithin(0.99, 1)
+    expect(values.reduce((sum, x) => sum + x, 0) / 2000).toBeCloseTo(0.5, 1)
+  })
+
+  test('gives the same values for the same seed at any tempo, and others for another one', () => {
+    const read = (seed: number, distance: number) => {
+      const places = evenly(200, distance)
+      const length = blocks(Math.ceil((100 + 200 * distance) / blockSize))
+      const value = run({ seed }, length, { gate: gates(length, places) })
+      return places.map((place) => value[place]!)
+    }
+    const all = [0, 1, 2, 100].map((seed) => read(seed, 30))
+    expect(read(2, 47)).toEqual(all[2]!)
+    all.forEach((values, i) => {
+      for (const other of all.slice(0, i)) expect(values.filter((value, k) => value === other[k])).toEqual([])
+    })
+  })
+
+  test('a reset starts the random values over, with the gate or before it', () => {
+    const places = evenly(60, 300)
+    const length = blocks(150)
+    const gate = gates(length, places)
+    const plain = run({}, length, { gate })
+    const at = (value: Float64Array) => places.map((place) => value[place]!)
+    for (const [offset, open] of [[0, 1], [0, 1000], [-50, 1], [-50, 1000]] as const) {
+      const value = run({}, length, { gate, third: gates(length, [places[20]! + offset], open) })
+      expect(at(value)).toEqual([...at(plain).slice(0, 20), ...at(plain).slice(0, 40)])
+      // Nothing moves before the gate.
+      expectSame(value.subarray(0, places[20]), (i) => plain[i]!)
+    }
+    // With a signal, it does nothing.
+    const signal = wave(length)
+    expect(run({ source: 'signal' }, length, { gate, signal, third: gates(length, [3000]) })).toEqual(run({ source: 'signal' }, length, { gate, signal }))
+  })
+
+  test('plays the same values each time Play is switched on', () => {
+    const [value, gate] = runAll({}, blocks(1500), { patch: 'clocked', changes: [playAt(120), stopAt(1.3), playAt(120, 2)] })
+    const opened = findOpened(gate!)
+    const again = opened.findIndex((i) => i >= 96000)
+    expect(again).toBeGreaterThan(5)
+    expect(opened.slice(again, again + 6).map((i) => value![i]!)).toEqual(opened.slice(0, 6).map((i) => value![i]!))
+  })
+
+  test('gives noise while the gate is open with track, and always with follow', () => {
+    const length = blocks(20)
+    const tracked = run({ mode: 'track' }, length, { gate: gates(length, [100], 1000) })
+    expect(new Set(tracked.subarray(100, 1100)).size).toBe(1000)
+    expectSame(tracked.subarray(1100), () => tracked[1099]!)
+    const followed = run({ mode: 'follow' }, length)
+    expect(new Set(followed).size).toBe(length)
+    expect(followed.every((value) => value >= 0 && value < 1)).toBe(true)
+  })
+
+  test('turning the knobs and the menus never makes it jump while it glides', () => {
+    const length = blocks(400)
+    const signal = fill(length, (i) => (i < 5000 ? -1 : 1))
+    const start = { source: 'signal', mode: 'follow', upMs: 400, downMs: 400 }
+    const turns: Array<Settings> = [{ upMs: 50 }, { upMs: 5000 }, { downMs: 30 }, { mode: 'sample' }, { mode: 'track' }, { source: 'noise' }, { seed: 7 }]
+    for (const turn of turns) {
+      const value = run(start, length, { signal, gate: gates(length, evenly(20, 2500)), knobs: [[60, turn]] })
+      let most = 0
+      for (let i = 1; i < length; i++) most = Math.max(most, Math.abs(value[i]! - value[i - 1]!))
+      expect(most, JSON.stringify(turn)).toBeLessThan(0.005)
+    }
+  })
+
+  test('a held value stays when the source, the seed or the mode change, until the next gate', () => {
+    const length = blocks(100)
+    const signal = wave(length)
+    const gate = gates(length, [100, 9000])
+    const turns: Settings[] = [{ source: 'noise' }, { seed: 5 }, { mode: 'track' }, { upMs: 900 }]
+    for (const turn of turns) {
+      const value = run({ source: 'signal' }, length, { signal, gate, knobs: [[40, turn]] })
+      expectSame(value.subarray(100, 9000), () => signal[100]!)
+    }
+  })
+
+  test('leaves out NaN and infinities, and passes large values', () => {
+    const length = blocks(100)
+    const places = evenly(20, 500)
+    const gate = gates(length, places)
+    for (const bad of [NaN, Infinity, -Infinity]) {
+      for (const mode of ['sample', 'track', 'follow']) {
+        for (const upMs of [0, 5]) {
+          const isBad = (i: number) => i < 700 || (i >= 3000 && i < 5000)
+          const value = run({ source: 'signal', mode, upMs }, length, { gate, signal: fill(length, (i) => (isBad(i) ? bad : 0.5)) })
+          // Nothing was taken at first. After that, the value from before stays.
+          expect(value.every((x) => x === 0 || x === 0.5)).toBe(true)
+          expect(value.at(-1)).toBe(0.5)
+          expect(value.indexOf(0.5)).toBe(mode === 'follow' ? 700 : 1100)
+          expect(value.lastIndexOf(0)).toBe(value.indexOf(0.5) - 1)
+        }
+      }
+    }
+    // NaN is a closed gate, and no reset.
+    const holes = gate.map((x) => (x > 0 ? x : NaN))
+    expect(run({}, length, { gate: holes, third: fill(length, () => NaN) })).toEqual(run({}, length, { gate }))
+    const huge = fill(length, (i) => (i % 1000 < 500 ? 3e38 : -3e38))
+    expectSame(run({ source: 'signal', mode: 'follow' }, length, { signal: huge }), (i) => huge[i]!)
+    expect(run({ source: 'signal', mode: 'follow', upMs: 5, downMs: 5 }, length, { signal: huge }).every(Number.isFinite)).toBe(true)
+  })
+
+  test('stays between the values it takes, whatever a patch sets with every sample, and gets over NaN in its knobs', () => {
+    const length = blocks(200)
+    const gate = gates(length, evenly(100, 250))
+    const signal = wave(length)
+    for (const source of ['noise', 'signal']) {
+      for (const mode of ['sample', 'track', 'follow']) {
+        const [low, high] = source === 'noise' ? [0, 1] : [-1.3, 1.3]
+        const wild = run({ source, mode }, length, { patch: 'wild', signal, gate })
+        expect(wild.every((x) => x >= low! && x <= high!)).toBe(true)
+        const broken = run({ source, mode }, length, { patch: 'broken', signal, gate, third: gates(length, [9000], 2000) })
+        expect(broken.every((x) => x >= low! && x <= high!)).toBe(true)
+        const fine = run({ source, mode }, length, { patch: 'broken', signal, gate })
+        expect(Math.abs(broken.at(-1)! - fine.at(-1)!)).toBeLessThan(1e-6)
+      }
+    }
+  })
+
+  test('plays on bit for bit when its patch is swapped for itself', () => {
+    const length = blocks(200)
+    const options: Options = { signal: wave(length), gate: gates(length, evenly(20, 1100), 300), third: gates(length, [9000]) }
+    for (const source of ['noise', 'signal']) {
+      for (const mode of ['sample', 'track', 'follow']) {
+        const settings = { source, mode, upMs: 30, downMs: 80 }
+        const plain = run(settings, length, options)
+        for (const swapAt of [1, 50, 71, 150]) expect(run(settings, length, { ...options, swapAt }), `${source}, ${mode}, block ${swapAt}`).toEqual(plain)
+      }
+    }
+  })
+})
+
 describe('the envelope', () => {
   const { code } = standardMachines.get('Envelope')!
   const sources = new Map(['Clock', 'Complex', 'Envelope', 'Scope'].map((name) => [name, standardMachines.get(name)!.code]))

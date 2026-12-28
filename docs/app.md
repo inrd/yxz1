@@ -242,7 +242,7 @@ If several tabs are open, the list is the same in all of them. If two show the s
 
 ### Machines
 
-<!-- search: instrument, voice, synth, effect, module, standard machines, built-in, arpeggio, beat, pad, FM, bell, electric piano, Complex, complex oscillator, drone, wavefolder, Clock, sequencer, Divider, clock divider, Chance, probability, Shift Register, Quantizer, Envelope, LFO, Math, VCA, attenuverter, ring modulation, Lowpass Gate, LPG, pluck, Filter, Mixer, Scope, oscilloscope, move to machines, move to patches, useMachine, Machines tab -->
+<!-- search: instrument, voice, synth, effect, module, standard machines, built-in, arpeggio, beat, pad, FM, bell, electric piano, Complex, complex oscillator, drone, wavefolder, Clock, sequencer, Divider, clock divider, Chance, probability, Shift Register, Quantizer, Sample and Smooth, sample and hold, Envelope, LFO, Math, VCA, attenuverter, ring modulation, Lowpass Gate, LPG, pluck, Filter, Mixer, Scope, oscilloscope, move to machines, move to patches, useMachine, Machines tab -->
 
 The list has a second tab for [machines](language.md#machines), which are patches that others can use as a part. Only what is in this tab can be used with [`useMachine`](reference.md#usemachine). A machine is written, played and saved like a patch, with the values of its params. A new one starts with a short example.
 
@@ -264,7 +264,7 @@ Below your own machines stand the standard ones:
 - `Room Reverb` puts a sound into a room or a hall, `Plate Reverb` gives it the smooth tail of a metal plate, `Spring Reverb` the chirps of metal springs, and `Shimmer Reverb` a tail that rises. These are the [machines for reverbs](#machines-for-reverbs).
 - `Phaser`, `Flanger` and `Chorus` move through a sound with a slow swing, and `Tremolo` lets its level swing, also from side to side. These are the [machines for modulation](#machines-for-modulation).
 - `Granular` turns a sound into a cloud of short pieces, or holds a moment of it. It is the [machine for grains](#machine-for-grains).
-- `Clock` gives the steps that sequences move on with, `Divider` slower and faster ones from it, `Chance` leaves some of them out or turns them into bursts, `Shift Register` a random loop that can change as it plays, and `Quantizer` turns such values into notes of a scale. `Envelope` rises and falls, to shape a sound, and `LFO` swings up and down, to move knobs. `Math` scales, shifts, adds and multiplies two signals. These are the [machines for control](#machines-for-control).
+- `Clock` gives the steps that sequences move on with, `Divider` slower and faster ones from it, `Chance` leaves some of them out or turns them into bursts, `Shift Register` a random loop that can change as it plays, and `Quantizer` turns such values into notes of a scale. `Sample and Smooth` takes a value with each gate, also a random one, and can glide to it. `Envelope` rises and falls, to shape a sound, and `LFO` swings up and down, to move knobs. `Math` scales, shifts, adds and multiplies two signals. These are the [machines for control](#machines-for-control).
 - `Lowpass Gate` plucks a sound that goes on all the time, such as that of `Complex`, and `Filter` takes away its highs or its lows. These are the [machines for shaping](#machines-for-shaping).
 - `Mixer` puts up to four sounds together, each with a level and a place between left and right. It is the [machine for mixing](#machine-for-mixing).
 - `Scope` shows two signals, and passes them on.
@@ -295,7 +295,7 @@ A machine of your own cannot get the name of a standard one. If you had one with
 
 ### Machines for control
 
-<!-- search: control, voltage, cv, modular, generative, sequence, sequencer, Clock, metronome, gate, trigger, reset, step, tempo, sync, note length, swing, shuffle, pulse width, duty cycle, rate, Hz, play, stop, Divider, clock divider, divide, division, multiply, multiplier, ratchet, polyrhythm, polymeter, Chance, probability, Bernoulli, coin toss, skip, burst, roll, stutter, repeat, glitch, accelerate, fill, Shift Register, random, loop, bits, seed, melody, rhythm, lock, mutate, evolving, Quantizer, scale, key, root, note, pitch, sample and hold, LFO, low frequency oscillator, sine, triangle, saw, ramp, square, pulse, random, smooth random, wander, phase, clock sync, note division, Envelope, attack, decay, bend, cycle, function generator, end of cycle, modulation, Math, maths, scale, attenuate, attenuverter, invert, offset, shift, add, sum, mix, subtract, difference, multiply, product, VCA, level, amplitude modulation, ring modulation, ring modulator, convolve, transpose, minimum, maximum, lower, higher, rectify, rectifier, logic, and, or, unipolar, bipolar -->
+<!-- search: control, voltage, cv, modular, generative, sequence, sequencer, Clock, metronome, gate, trigger, reset, step, tempo, sync, note length, swing, shuffle, pulse width, duty cycle, rate, Hz, play, stop, Divider, clock divider, divide, division, multiply, multiplier, ratchet, polyrhythm, polymeter, Chance, probability, Bernoulli, coin toss, skip, burst, roll, stutter, repeat, glitch, accelerate, fill, Shift Register, random, loop, bits, seed, melody, rhythm, lock, mutate, evolving, Quantizer, scale, key, root, note, pitch, Sample and Smooth, sample and hold, S&H, track and hold, T&H, noise, random voltage, glide, portamento, slew, slew limiter, lag, smooth, envelope follower, sample rate reduction, downsample, LFO, low frequency oscillator, sine, triangle, saw, ramp, square, pulse, random, smooth random, wander, phase, clock sync, note division, Envelope, attack, decay, bend, cycle, function generator, end of cycle, modulation, Math, maths, scale, attenuate, attenuverter, invert, offset, shift, add, sum, mix, subtract, difference, multiply, product, VCA, level, amplitude modulation, ring modulation, ring modulator, convolve, transpose, minimum, maximum, lower, higher, rectify, rectifier, logic, and, or, unipolar, bipolar -->
 
 These [standard machines](#machines) make no sound by themselves. They give the signals that decide what others play, when, and how it moves:
 
@@ -314,6 +314,7 @@ out = fm({ note: [45, 57, 60, 52][step], play: gate }).signal;
 - `Chance` sends each gate of a clock to one of two sides, and turns some of them into bursts of quick ones.
 - `Shift Register` is a random loop, for a melody and its rhythm. It repeats, drifts or never repeats, as its `chance` decides.
 - `Quantizer` turns a value into a note of a scale, and keeps it until the next gate.
+- `Sample and Smooth` takes a random value or that of a signal with each gate, and glides to it if you like.
 - `Envelope` rises and falls, once for each gate or in a loop.
 - `LFO` swings up and down all the time, at a rate of its own or in time with the beats or a clock.
 - `Math` scales, shifts, adds and multiplies two signals, and takes sound as well.
@@ -432,6 +433,46 @@ It takes a new note on the sample in which its input `gate` opens, and keeps it 
 - `range` is how many notes of the scale there are for values from 0 to 1, from the root upwards. Each has an equal share, as with [`stepToNote`](libs.md#steptonote). The same number goes further up in a scale with few notes than in one with many.
 
 Values from 0 down to -1 are spread over as many notes below the root. So an LFO can be the `value` as it is, and the melody then moves around the root. Beyond -1 and 1, the note stays at the end of the range.
+
+`Sample and Smooth` takes a value when its input `gate` opens, keeps it until the next time, and can glide from one to the next. With only a clock, it gives a new random `value` with each step:
+
+```c
+// A melody whose notes glide into each other, with another timbre for each step.
+const clock = useMachine('Clock');
+const shiftRegister = useMachine('Shift Register');
+const quantizer = useMachine('Quantizer');
+const random = useMachine('Sample and Smooth');
+const glide = useMachine('Sample and Smooth');
+const complex = useMachine('Complex');
+const lpg = useMachine('Lowpass Gate');
+const { gate, reset } = clock({ width: 0.2 });
+const loop = shiftRegister({ clock: gate, reset });
+const { note } = quantizer({ value: loop.value, gate: loop.gate });
+const timbre = random({ gate, reset, downMs: 300 }).value;
+const pitch = glide({ source: 'signal', signal: note, gate: loop.gate, upMs: 150, downMs: 150 }).value;
+out = lpg({ signal: complex({ note: pitch, fold: 20 * timbre }).signal, level: loop.gate }).signal;
+```
+
+These are its params:
+
+- `source` is what it takes its values from. `noise` gives random numbers from 0 to 1, and `signal` is the input of this name. A cable there does nothing until you choose `signal`.
+- `mode` decides when it takes them:
+  - With `sample`, it takes a single one, on the sample in which the gate opens.
+  - With `track`, it follows the source for as long as the gate is open, and keeps the last value after that.
+  - With `follow`, it follows the source all the time, and needs no gate.
+- `upMs` and `downMs` are the times of a glide to a higher value and to a lower one. After the time, 99% of the way is done, whether it is long or short, as with [`smooth`](reference.md#smooth), and it then gets to the value exactly. At 0, it is there at once. A new value in the middle of a glide turns it around from where it is.
+- `seed` picks the random numbers. They are the same each time, so two of these machines need different seeds to differ.
+
+When its input `reset` opens, the random numbers start over with the next gate, or with the current one if both open at once. With the `reset` of the `Clock`, they are the same each time Play is switched on. A slower gate there, such as one of a `Divider`, makes a loop of them. This is what the machine is good for:
+
+- Sample and hold: connect a clock to `gate`, and `value` to a knob. The random numbers only move it to one side. For steps to both sides, connect a fast LFO to `signal`, or use its shape `random` with a clock. Turn up the times for steps with round edges, or one of them for a sharp and a soft side.
+- Track and hold: choose `track`, and connect a gate with some length. The signal moves while the gate is open, and freezes in between.
+- Portamento: put a note into `signal` and its gate into `gate`, choose `sample`, and set both times. The first note does not glide. With `follow`, it works without a gate.
+- Lag: with `follow`, a gate or a pulse gets soft edges. `upMs` is then the rise, and `downMs` the fall.
+- Level of a sound: put it into `signal`, choose `follow`, and set `upMs` to 0 and `downMs` to 200 or more. The value then roughly follows the peaks of the sound, so drums can move a knob.
+- Lower sample rate: put a sound into `signal`, choose `sample`, and connect a `Clock` with `sync` off and a `rateHz` of 1000. Any sound can be the gate too, as it opens with each wave, so a higher note of an oscillator gives a higher rate. The sound gets rough and metallic, and changes with the rate.
+
+With both times at 0, a value passes exactly, and in the same sample as its gate, so a note stays the same note. Until something is taken for the first time, the value is 0. Everything above 0 counts as open at the inputs `gate` and `reset`. The machine has a single channel, so a sound in stereo needs two of them. Its scope shows the value on top of the `signal`, or with `noise`, of the number that it glides to.
 
 `Envelope` gives a `level` that rises from 0 to 1 and falls back to 0 when its input `gate` opens. It opens and closes a sound, and can move any number of its params along:
 
