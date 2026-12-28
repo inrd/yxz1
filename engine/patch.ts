@@ -10,8 +10,11 @@ export type ParamValues = ReadonlyArray<readonly [id: number, value: number]>
 export interface PatchModule {
   module: WebAssembly.Module
   channels: ChannelCounts
-  /** Whether its inputs have names. Only the first one is fed then, because the others are rarely the other side of a stereo signal. */
-  hasNamedInputs?: boolean
+  /**
+   * How many channels the first input has if the inputs have names, so 2 for a pair. Only that one is fed then, because
+   * the others are rarely the same signal. Missing if they have numbers.
+   */
+  firstInputSize?: 1 | 2
   /** In the order of the patch, for messages about one that cannot be created. */
   delayNames?: readonly string[]
   tableNames?: readonly string[]
@@ -72,6 +75,8 @@ export class WasmPatch implements Patch {
   private readonly outPtr: number
   /** Those that are fed. The others stay silent, as their memory starts. */
   private readonly inputs: readonly Float64Array[]
+  /** Whether these are the two sides of a pair, which both get a mono source. */
+  private readonly isPairFed: boolean
   private readonly outputs: readonly Float64Array[]
   /** What the scopes show, or null if nothing does. */
   private readonly scopes: { signals: readonly Float64Array[]; writer: ScopeWriter } | null
@@ -88,7 +93,8 @@ export class WasmPatch implements Patch {
     /** Where to write what the scopes show. Without one, nothing does. */
     scopeBuffer: SharedArrayBuffer | null = null,
   ) {
-    const { module, channels, hasNamedInputs = false } = patch
+    const { module, channels, firstInputSize } = patch
+    this.isPairFed = firstInputSize === 2
     this.exports = checkPatchExports(new WebAssembly.Instance(module).exports)
     checkStart(this.exports.init(sampleRate), sampleRate, patch)
     for (const [id, value] of params) this.exports.setParam(id, value)
@@ -104,7 +110,7 @@ export class WasmPatch implements Patch {
         { length: count },
         (_, channel) => new Float64Array(memory.buffer, ptr + channel * channelBytes, blockSize),
       )
-    this.inputs = createViews(this.inPtr, hasNamedInputs ? Math.min(channels.inputs, 1) : channels.inputs)
+    this.inputs = createViews(this.inPtr, firstInputSize ?? channels.inputs)
     this.outputs = createViews(this.outPtr, channels.outputs)
     const scopesPtr = this.outPtr + (channels.outputs + (channels.cv ?? 0)) * channelBytes
     this.scopes = scopeBuffer && { signals: createViews(scopesPtr, channels.scopes ?? 0), writer: new ScopeWriter(scopeBuffer) }
@@ -112,7 +118,7 @@ export class WasmPatch implements Patch {
 
   process(input: readonly Float32Array[]): readonly Float64Array[] {
     for (let channel = 0; channel < this.inputs.length; channel++) {
-      const samples = input[channel]
+      const samples = input[channel] ?? (this.isPairFed ? input[0] : undefined)
       if (samples) this.inputs[channel]!.set(samples)
       else this.inputs[channel]!.fill(0)
     }

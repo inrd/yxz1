@@ -22,7 +22,7 @@ export type ObjectChecker = ReturnType<typeof createObjectChecker>
 /** Creates what checks objects, their members, and the options that functions take. */
 export function createObjectChecker(
   { report, reportUse, reportMismatch }: Reporter,
-  { createUnknown, findUnknown, findKind, useMember, useLength, narrowStores, settleValue, createPassConstant }: ValueTracker,
+  { createUnknown, findUnknown, findKind, useMember, useLength, narrowStores, settleValue, createPassConstant, getPairHint }: ValueTracker,
   { reportStoreValue, rejectMemory }: NameChecker,
   { checkOwner }: OwnerChecker,
   { checkValue }: CodeChecker,
@@ -72,7 +72,7 @@ export function createObjectChecker(
       return null
     }
     if (unknown && (kind === null || kind === 'object' || kind === 'memory')) return useMember(unknown, name)
-    reportMismatch(`${subject} is ${unknown ? `also used as ${describeUse(unknown)}` : describeKind(owner)}, so it has no member "${name}"`, span)
+    reportMismatch(`${subject} is ${unknown ? `also used as ${describeUse(unknown)}` : describeKind(owner)}, so it has no member "${name}"${name === 'length' ? getPairHint(owner) : ''}`, span)
     return null
   }
 

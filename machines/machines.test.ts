@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { compile } from '../compiler/compile'
+import { getSize } from '../compiler/ports'
 import { describeDiagnostics } from '../compiler/test-utils'
 import { WasmPatch, type ParamValues } from '../engine/patch'
 import { createScopeBuffer, ScopeReader } from '../engine/scope-buffer'
@@ -37,6 +38,9 @@ function prepare(source: string) {
   }
   return { params, channels: patch!.channels, play }
 }
+
+/** Ports that are no pairs. */
+const single = (...names: string[]) => names.map((name) => ({ name, isPair: false }))
 
 const getPeak = (samples: Float64Array) => samples.reduce((peak, sample) => Math.max(peak, Math.abs(sample)), 0)
 const getLevel = (samples: Float64Array) => 10 * Math.log10(samples.reduce((sum, sample) => sum + sample * sample, 0) / samples.length)
@@ -853,7 +857,7 @@ describe('the scope', () => {
     expect(describeDiagnostics(source, diagnostics)).toEqual([])
     const { bytes, ...rest } = patch!
     const buffer = createScopeBuffer(rest.channels.scopes!)
-    const instance = new WasmPatch({ module: new WebAssembly.Module(bytes), hasNamedInputs: rest.inputNames !== null, ...rest }, 48000, blockSize, [], null, buffer)
+    const instance = new WasmPatch({ module: new WebAssembly.Module(bytes), firstInputSize: rest.inputPorts?.[0] && getSize(rest.inputPorts[0]), ...rest }, 48000, blockSize, [], null, buffer)
     const reader = new ScopeReader(buffer)
     /** What a signal of the scopes was in the last block. */
     const readScope = (signal: number) => {
@@ -973,9 +977,9 @@ describe('the clock', () => {
   }
 
   test('is silent by itself, and shows the gate and the reset', () => {
-    const { channels, outputNames, params } = build(code)
+    const { channels, outputPorts, params } = build(code)
     expect(channels).toEqual({ inputs: 0, outputs: 0, cv: 2, scopes: 2 })
-    expect(outputNames).toEqual(['gate', 'reset'])
+    expect(outputPorts).toEqual(single('gate', 'reset'))
     expect(params.map(({ name }) => name)).toEqual(['sync', 'noteLength', 'rateHz', 'swing', 'width', 'view'])
     expect(params.find(({ name }) => name === 'noteLength')!.choices).toEqual(Object.keys(lengths))
   })
@@ -1190,10 +1194,10 @@ describe('the shift register', () => {
   const getNewest = (values: readonly number[]) => values.map((value) => Number(value >= 0.5))
 
   test('is silent by itself, and shows the value and the gate', () => {
-    const { channels, inputNames, outputNames, params } = build(code)
+    const { channels, inputPorts, outputPorts, params } = build(code)
     expect(channels).toEqual({ inputs: 2, outputs: 0, cv: 2, scopes: 2 })
-    expect(inputNames).toEqual(['clock', 'reset'])
-    expect(outputNames).toEqual(['value', 'gate'])
+    expect(inputPorts).toEqual(single('clock', 'reset'))
+    expect(outputPorts).toEqual(single('value', 'gate'))
     expect(params.map(({ name }) => name)).toEqual(['length', 'chance', 'seed', 'view'])
   })
 
@@ -1435,10 +1439,10 @@ describe('the quantizer', () => {
   const fill = (values: readonly number[], length = blockSize) => Float32Array.from({ length: values.length * length }, (_, i) => values[Math.floor(i / length)]!)
 
   test('is silent by itself, and has all scales of the lib', () => {
-    const { channels, inputNames, outputNames, params } = build(code)
+    const { channels, inputPorts, outputPorts, params } = build(code)
     expect(channels).toEqual({ inputs: 2, outputs: 0, cv: 1, scopes: 1 })
-    expect(inputNames).toEqual(['value', 'gate'])
-    expect(outputNames).toEqual(['note'])
+    expect(inputPorts).toEqual(single('value', 'gate'))
+    expect(outputPorts).toEqual(single('note'))
     expect(params.map(({ name }) => name)).toEqual(['scale', 'root', 'range', 'view'])
     expect(scales.size).toBe(22)
     expect(params[0]!.choices).toEqual([...scales.keys()])
@@ -1618,10 +1622,10 @@ describe('the envelope', () => {
   }
 
   test('is silent by itself, and shows the end and the level', () => {
-    const { channels, inputNames, outputNames, params } = build(code)
+    const { channels, inputPorts, outputPorts, params } = build(code)
     expect(channels).toEqual({ inputs: 1, outputs: 0, cv: 2, scopes: 2 })
-    expect(inputNames).toEqual(['gate'])
-    expect(outputNames).toEqual(['level', 'end'])
+    expect(inputPorts).toEqual(single('gate'))
+    expect(outputPorts).toEqual(single('level', 'end'))
     expect(params.map(({ name }) => name)).toEqual(['attackMs', 'decayMs', 'attackBend', 'decayBend', 'loop', 'view'])
   })
 
@@ -1843,10 +1847,10 @@ describe('the lowpass gate', () => {
   const toDb = (value: number) => 20 * Math.log10(value)
 
   test('has a sound and how far it is open as its outputs, and shows the latter', () => {
-    const { channels, inputNames, outputNames, params } = build(code)
+    const { channels, inputPorts, outputPorts, params } = build(code)
     expect(channels).toEqual({ inputs: 2, outputs: 1, cv: 1, scopes: 1 })
-    expect(inputNames).toEqual(['signal', 'level'])
-    expect(outputNames).toEqual(['signal', 'open'])
+    expect(inputPorts).toEqual(single('signal', 'level'))
+    expect(outputPorts).toEqual(single('signal', 'open'))
     expect(params.map(({ name }) => name)).toEqual(['pluck', 'decayMs', 'resonance', 'mode', 'view'])
     expect(params.find(({ name }) => name === 'mode')!.choices).toEqual([...modes])
   })

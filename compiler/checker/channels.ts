@@ -3,14 +3,17 @@ import { evaluateConstant } from '../constants'
 import type { Span } from '../diagnostics'
 import { combine, type IrExpression, type IrStatement } from '../ir'
 import type { Block, LocalExpression, PatchBuilder, Steps } from '../patch-builder'
-import type { Assignment, NamedOutput, Reference, Statement } from '../syntax'
+import type { Assignment, Expression, NamedOutput, Reference, Statement } from '../syntax'
+import { countChannels, getSize, type Port } from '../ports'
 import type { Branch, CodeChecker, Place } from './context'
-import { findInputNames, findOutputs, type NamedInput } from './declarations'
+import { findInputPorts, findOutputs, type NamedInput } from './declarations'
 import { describeScope } from './messages'
 import { operations } from './operations'
+import { findItemExpression } from './params'
 import type { Reporter } from './reporter'
 import type { SignalTracker } from './signals'
 import type { ValueTracker } from './value-tracker'
+import type { Value } from './values'
 
 /** As many as Web Audio guarantees for a connection. */
 const maxChannels = 32
@@ -19,17 +22,24 @@ const useNamesOrNumbers = 'Use either names or numbers for all of them'
 
 export const silence: IrExpression = { kind: 'constant', type: 'sample', value: 0 }
 
+/** An output with a name, where the code first assigns it. */
+interface NamedOutputPort {
+  target: NamedOutput
+  /** Null until a value tells. A list in brackets does so from the start, wherever it stands. */
+  isPair: boolean | null
+}
+
 /** What is known about the channels of the patch, or of a machine. */
 interface Channels {
   /** As many as it uses. */
   counts: ChannelCounts
   /** In the order of the channels. Null if the inputs have numbers, or if there are none. */
-  inputNames: readonly string[] | null
+  inputPorts: readonly Port[] | null
   /**
-   * Where the code first assigns each name, in the order of the channels. That is the order of the code, but with those
-   * of `cv` behind the others. Null if the outputs have numbers, or if there are none.
+   * In the order of the channels. That is the order of the code, but with those of `cv` behind the others. Null if the
+   * outputs have numbers, or if there are none.
    */
-  namedOutputs: readonly NamedOutput[] | null
+  outputPorts: readonly NamedOutputPort[] | null
   /** What a machine is given. Null for the patch. */
   inputs: readonly IrExpression[] | null
   /** Only what goes into this one counts. The others are for code that is checked, but left out of the patch. */
@@ -42,11 +52,15 @@ interface Channels {
   block: Block
   body: IrStatement[]
   start: number
+  /**
+   * These sets and the map tell the outputs apart by their numbers. For those with names, which channels they have is
+   * only known at the end, so each name has two numbers, and the second one is only used for a pair, see `listOutputs`.
+   */
   assignedOutputs: Set<number>
   /** Those that a branch or an `oversample` was the first to assign, so that they need a value from the start. */
   branchOutputs: Set<number>
   /**
-   * The locals of the outputs that a statement changes, or a branch or an `oversample` assigns, by channel. The others are
+   * The locals of the outputs that a statement changes, or a branch or an `oversample` assigns. The others are
    * set directly. For a machine, those of all outputs.
    */
   outputLocals: Map<number, number>
@@ -57,45 +71,44 @@ export interface MachineChannels {
   inputCount: number
   outputs: IrExpression[]
   /** Null if the outputs have numbers, or if there are none. */
-  outputNames: string[] | null
+  outputPorts: Port[] | null
 }
 
 export type ChannelChecker = ReturnType<typeof createChannelChecker>
 
 /** Creates what checks the uses of `in`, `out` and `cv`, in the patch and in its machines, which each have channels of their own. */
-export function createChannelChecker(current: Place, { report, reportValue }: Reporter, { isUndecided }: ValueTracker, { getTarget }: SignalTracker, { checkExpression }: CodeChecker) {
+export function createChannelChecker(current: Place, { report, reportValue, reportMismatch }: Reporter, { isUndecided, findUnknown, requireNumber, shareValue, nameInput }: ValueTracker, { getTarget }: SignalTracker, { checkExpression, checkValue }: CodeChecker) {
   const patchBody = current.builder.block.body
   /** Those of the patch, or of the machine whose code is being checked. */
   let channels = createChannels(current.source.statements, null)
-  const { counts, inputNames } = channels
-  const outputNames = listNames(channels)
+  const { counts, inputPorts } = channels
 
   /** For these statements, which are those of a machine if there are inputs. */
   function createChannels(statements: readonly Statement[], inputs: readonly IrExpression[] | null): Channels {
     const { builder, branch } = current
     const { block } = builder
     const { steps, body } = block
-    const inputNames = findInputNames(statements)
-    const namedOutputs = findNamedOutputs(statements)
-    const cv = namedOutputs?.filter(({ owner }) => owner === 'cv').length ?? 0
-    const counts = { inputs: inputNames?.length ?? 0, outputs: (namedOutputs?.length ?? 0) - cv, ...(cv > 0 && { cv }) }
-    return { counts, inputNames, namedOutputs, inputs, builder, branch, steps, block, body, start: body.length, assignedOutputs: new Set(), branchOutputs: new Set(), outputLocals: new Map() }
+    const inputPorts = findInputPorts(statements)
+    const counts = { inputs: countChannels(inputPorts ?? []), outputs: 0 }
+    return { counts, inputPorts, outputPorts: findOutputPorts(statements), inputs, builder, branch, steps, block, body, start: body.length, assignedOutputs: new Set(), branchOutputs: new Set(), outputLocals: new Map() }
   }
 
   /**
-   * Goes on with the channels of a machine with these statements, which is given these inputs. They have to keep their values until
-   * its end. Returns what goes back to those from before, and gives the values of its outputs. The number of
-   * inputs is how many it reads, whatever it is given. Those with names are given in the order of their channels.
+   * Goes on with the channels of a machine with these statements, which is given these inputs, one for each channel. They
+   * have to keep their values until its end. What it returns is called there, while the code of the machine is still
+   * the current one. That goes back to the channels from before, and gives the values of the outputs. The number of
+   * inputs is how many the machine reads, whatever it is given.
    */
   function enterMachine(statements: readonly Statement[], inputs: readonly IrExpression[]): () => MachineChannels {
     const outer = channels
     const own = createChannels(statements, inputs)
     channels = own
     return () => {
+      countNamedOutputs(own)
       channels = outer
       own.body.splice(own.start, 0, ...silenceBranchOutputs(own))
-      const outputs = Array.from({ length: countOutputs(own.counts) }, (_, channel) => readOutput(own, channel))
-      return { inputCount: own.counts.inputs, outputs, outputNames: listNames(own) }
+      const outputs = listOutputs(own).map((output) => readOutput(own, output))
+      return { inputCount: own.counts.inputs, outputs, outputPorts: listPorts(own) }
     }
   }
 
@@ -122,57 +135,59 @@ export function createChannelChecker(current: Place, { report, reportValue }: Re
     return Math.abs(channel)
   }
 
-  /** The channel that an assignment to `out` or `cv` selects. Null if there was an error. */
-  function checkOutput(target: Reference | NamedOutput): number | null {
-    const { namedOutputs, counts } = channels
+  /** The output with a name that an assignment to `out` or `cv` selects, by its position. Null if there was an error. */
+  function findNamedOutput(ports: readonly NamedOutputPort[], target: Reference | NamedOutput): number | null {
     if (target.kind === 'reference') {
-      if (!namedOutputs || !target.index) return checkChannel(target)
-      if (counts.cv) report('Next to "cv", the outputs of "out" need names too, as in "out.level"', target.span)
+      if (ports.some((port) => port.target.owner === 'cv')) report('Next to "cv", the outputs of "out" need names too, as in "out.level"', target.span)
       else report(`The outputs above have names, so this one cannot have a number. ${useNamesOrNumbers}`, target.span)
       return null
     }
-    if (!namedOutputs) {
-      report(`The outputs above have numbers, so this one cannot have a name. ${useNamesOrNumbers}`, target.span)
-      return null
-    }
     const { owner, name } = target
-    const channel = namedOutputs.findIndex((output) => output.name === name)
-    const other = namedOutputs[channel]!.owner
-    if (other !== owner) {
-      report(`"${name}" is an output of "${other}" already, so "${owner}" needs another name for this one`, target.span)
-      return null
-    }
-    if (channel < maxChannels) return channel
-    report(`There can be at most ${maxChannels} outputs in all, and "${owner}.${name}" is one more`, target.span)
+    const position = ports.findIndex((port) => port.target.name === name)
+    const other = ports[position]!.target.owner
+    if (other === owner) return position
+    report(`"${name}" is an output of "${other}" already, so "${owner}" needs another name for this one`, target.span)
     return null
   }
 
-  /** The channel that a use of `in` selects. Null if there was an error. */
-  function checkInput(expression: Reference | NamedInput): number | null {
-    const { inputNames } = channels
+  /** The channel that an assignment to `out` selects by its number. Null if there was an error. */
+  function checkNumberedOutput(target: Reference | NamedOutput): number | null {
+    if (target.kind === 'reference') return checkChannel(target)
+    report(`The outputs above have numbers, so this one cannot have a name. ${useNamesOrNumbers}`, target.span)
+    return null
+  }
+
+  /** The channels that a use of `in` selects: one, or two for a pair. Null if there was an error. */
+  function checkInput(expression: Reference | NamedInput): number[] | null {
+    const { inputPorts } = channels
     if (expression.kind === 'reference') {
-      if (!inputNames || !expression.index) return checkChannel(expression)
+      if (!inputPorts || !expression.index) {
+        const channel = checkChannel(expression)
+        return channel === null ? null : [channel]
+      }
       report(`The inputs above have names, so this one cannot have a number. ${useNamesOrNumbers}`, expression.span)
       return null
     }
     const { name, span } = expression
-    if (!inputNames) {
+    if (!inputPorts) {
       report(`The inputs above have numbers, so this one cannot have a name. ${useNamesOrNumbers}`, span)
       return null
     }
-    const channel = inputNames.indexOf(name)
-    if (channel < maxChannels) return channel
-    report(`There can be at most ${maxChannels} inputs, and "in.${name}" is one more`, span)
+    const position = inputPorts.findIndex((port) => port.name === name)
+    const first = countChannels(inputPorts.slice(0, position))
+    const selected = Array.from({ length: getSize(inputPorts[position]!) }, (_, side) => first + side)
+    if (selected.at(-1)! < maxChannels) return selected
+    report(`There can be at most ${maxChannels} inputs${describePairs(inputPorts)}, and "in.${name}" is one more`, span)
     return null
   }
 
   /** Reports a param with the name of an input, because the call of a machine sets both in the same braces. */
   function checkParamName(name: string, nameSpan: Span): void {
-    if (channels.inputNames?.includes(name)) report(`"${name}" is also an input, as "in.${name}". The call of a machine sets both by their names, so one of them needs another name`, nameSpan)
+    if (channels.inputPorts?.some((port) => port.name === name)) report(`"${name}" is also an input, as "in.${name}". The call of a machine sets both by their names, so one of them needs another name`, nameSpan)
   }
 
-  /** Null if there was an error. */
-  function checkInputRead(expression: Reference | NamedInput): IrExpression | null {
+  /** A pair is a list of its two sides. Null if there was an error. */
+  function checkInputRead(expression: Reference | NamedInput): Value | null {
     const { span } = expression
     if (current.scope.declaration) {
       report(`A function cannot use "in". Give it an argument for the input, and pass "${expression.kind === 'member' ? `in.${expression.name}` : 'in[0]'}" in where ${describeScope(current.scope)} is called`, span)
@@ -182,12 +197,15 @@ export function createChannelChecker(current: Place, { report, reportValue }: Re
       report('A lib has no inputs. Pass the value to a function as an argument instead', span)
       return null
     }
-    const channel = checkInput(expression)
-    if (channel === null) return null
+    const selected = checkInput(expression)
+    if (!selected) return null
     const { counts, inputs } = channels
-    counts.inputs = Math.max(counts.inputs, channel + 1)
+    counts.inputs = Math.max(counts.inputs, selected.at(-1)! + 1)
     // Too few inputs are an error of the call, once it is known how many the machine reads.
-    return inputs ? (inputs[channel] ?? silence) : { kind: 'input', type: 'sample', channel }
+    const values = selected.map((channel): IrExpression => (inputs ? (inputs[channel] ?? silence) : { kind: 'input', type: 'sample', channel }))
+    if (values.length > 1) return { kind: 'list', items: values, isComplete: true }
+    if (expression.kind === 'member') nameInput(values[0]!, `in.${expression.name}`)
+    return values[0]!
   }
 
   function checkOutputAssignment({ target, operator, value }: Assignment): void {
@@ -198,95 +216,164 @@ export function createChannelChecker(current: Place, { report, reportValue }: Re
       checkExpression(value)
       return
     }
-    const channel = checkOutput(target)
+    const { outputPorts } = channels
+    if (outputPorts) return assignNamedOutput(outputPorts, target, operator, value)
+    const channel = checkNumberedOutput(target)
     const checkedValue = checkExpression(value)
     if (channel === null || !checkedValue || current.builder !== channels.builder) return
-    // Those with names are counted already.
-    if (!channels.namedOutputs) channels.counts.outputs = Math.max(channels.counts.outputs, channel + 1)
-    if (current.builder.block.steps !== channels.steps) return assignFromSteps(channel, operator, checkedValue)
-    assignOutput(channel, operator ? combine(operations[operator], keepOutput(channel), checkedValue) : checkedValue)
+    channels.counts.outputs = Math.max(channels.counts.outputs, channel + 1)
+    changeOutput(channel, operator, checkedValue)
+  }
+
+  function assignNamedOutput(ports: readonly NamedOutputPort[], target: Reference | NamedOutput, operator: Assignment['operator'], expression: Expression): void {
+    const position = findNamedOutput(ports, target)
+    const sound = checkSound(checkValue(expression), expression)
+    if (position === null || !sound) return
+    const port = ports[position]!
+    const name = `${port.target.owner}.${port.target.name}`
+    const isList = Array.isArray(sound)
+    if (isList && sound.length !== 2) {
+      reportMismatch(`"${name}" takes a number, or a list of two for the left and the right side, as in "${name} = [left, right];", not a list of ${sound.length}`, expression.span)
+      return
+    }
+    // The pass of a loop without any does not tell what the value is.
+    if (isList || !isUndecided(sound)) port.isPair ??= isList
+    if (isList && !port.isPair) {
+      reportMismatch(`"${name}" is a single number above, so it cannot be a pair here. Give it both sides there too, as in "${name} = [0, 0];"`, expression.span)
+      return
+    }
+    if (current.builder !== channels.builder) return
+    // Computed only once if it goes to both sides.
+    const shared = isList || !port.isPair ? sound : shareValue(sound)
+    const values = Array.isArray(shared) ? shared : port.isPair ? [shared, shared] : [shared]
+    for (const [side, value] of values.entries()) changeOutput(position * 2 + side, operator, value)
+  }
+
+  /** The number that an output is assigned, or the numbers of a list. Null if there was an error. */
+  function checkSound(value: Value | null, expression: Expression): IrExpression | IrExpression[] | null {
+    // Stands for a list in a loop without any passes, where it does not matter.
+    if (value && findUnknown(value)?.use === 'list') return null
+    if (value?.kind !== 'list') return requireNumber(value, expression)
+    const numbers = value.items.map((item, i) => requireNumber(item, findItemExpression(expression, i)))
+    return numbers.every((number) => number !== null) ? numbers : null
+  }
+
+  function changeOutput(output: number, operator: Assignment['operator'], value: IrExpression): void {
+    if (current.builder.block.steps !== channels.steps) assignFromSteps(output, operator, value)
+    else assignOutput(output, operator ? combine(operations[operator], keepOutput(output), value) : value)
   }
 
   /** In an `oversample`, an output is like a variable from outside. */
-  function assignFromSteps(channel: number, operator: Assignment['operator'], value: IrExpression): void {
+  function assignFromSteps(output: number, operator: Assignment['operator'], value: IrExpression): void {
     const { assignedOutputs, branchOutputs } = channels
-    keepOutput(channel)
-    if (!assignedOutputs.has(channel)) branchOutputs.add(channel)
-    assignedOutputs.add(channel)
-    const target = getTarget(readOutput(channels, channel) as LocalExpression)
+    keepOutput(output)
+    if (!assignedOutputs.has(output)) branchOutputs.add(output)
+    assignedOutputs.add(output)
+    const target = getTarget(readOutput(channels, output) as LocalExpression)
     current.builder.setLocal(target.local, operator ? combine(operations[operator], target, value) : value)
   }
 
-  function assignOutput(channel: number, value: IrExpression): void {
+  function assignOutput(output: number, value: IrExpression): void {
     const { inputs, branch, assignedOutputs, branchOutputs, outputLocals } = channels
-    if (inputs) keepOutput(channel)
+    if (inputs) keepOutput(output)
     if (current.branch !== branch) {
-      keepOutput(channel)
-      if (!assignedOutputs.has(channel)) branchOutputs.add(channel)
+      keepOutput(output)
+      if (!assignedOutputs.has(output)) branchOutputs.add(output)
     }
-    const local = outputLocals.get(channel)
-    if (local === undefined) current.builder.block.body.push({ kind: 'setOutput', channel, value })
+    const local = outputLocals.get(output)
+    if (local === undefined) current.builder.block.body.push({ kind: 'setOutput', channel: output, value })
     else current.builder.setLocal(local, value)
-    assignedOutputs.add(channel)
+    assignedOutputs.add(output)
   }
 
   /**
    * What an output was assigned so far, or 0. To give that, the output is kept in a local, by the
    * assignments before this one too, and only set at the end of the sample.
    */
-  function keepOutput(channel: number): IrExpression {
+  function keepOutput(output: number): IrExpression {
     const { inputs, outputLocals, block } = channels
-    if (!outputLocals.has(channel)) {
+    if (!outputLocals.has(output)) {
       const local = current.builder.addLocal(block)
-      outputLocals.set(channel, local)
+      outputLocals.set(output, local)
       // None of them is in a branch, because those use the local from the start, as all of those in a machine do.
       for (const [i, statement] of inputs ? [] : patchBody.entries()) {
-        if (statement.kind === 'setOutput' && statement.channel === channel) {
+        if (statement.kind === 'setOutput' && statement.channel === output) {
           patchBody[i] = { kind: 'setLocal', local, value: statement.value }
           current.builder.noteValue(local, statement.value, block)
         }
       }
     }
-    return readOutput(channels, channel)
+    return readOutput(channels, output)
   }
 
-  /** Sets the outputs that were kept in locals, and those that nothing was assigned to. */
-  function finishOutputs(): void {
-    for (let channel = 0; channel < countOutputs(counts); channel++) {
-      if (channels.outputLocals.has(channel) || !channels.assignedOutputs.has(channel)) {
-        patchBody.push({ kind: 'setOutput', channel, value: readOutput(channels, channel) })
+  /** Sets the outputs that were kept in locals, and those that nothing was assigned to. Returns those with names, or null if there are none. */
+  function finishOutputs(): Port[] | null {
+    countNamedOutputs(channels)
+    const outputs = listOutputs(channels)
+    for (const [i, statement] of patchBody.entries()) if (statement.kind === 'setOutput') patchBody[i] = { ...statement, channel: outputs.indexOf(statement.channel) }
+    for (const [channel, output] of outputs.entries()) {
+      if (channels.outputLocals.has(output) || !channels.assignedOutputs.has(output)) {
+        patchBody.push({ kind: 'setOutput', channel, value: readOutput(channels, output) })
       }
     }
     patchBody.unshift(...silenceBranchOutputs(channels))
+    return listPorts(channels)
   }
 
-  return { counts, inputNames, outputNames, checkParamName, checkInputRead, checkOutputAssignment, enterMachine, finishOutputs }
+  /** Counts the channels of the outputs with names, once it is known which of them are pairs, and reports those that are too many. */
+  function countNamedOutputs(own: Channels): void {
+    const { counts, outputPorts } = own
+    if (!outputPorts) return
+    const ports = listPorts(own)!
+    const cv = countChannels(ports.filter((_, i) => outputPorts[i]!.target.owner === 'cv'))
+    const total = countChannels(ports)
+    counts.outputs = total - cv
+    if (cv > 0) counts.cv = cv
+    if (total <= maxChannels) return
+    for (const [i, { target }] of outputPorts.entries()) {
+      if (countChannels(ports.slice(0, i + 1)) > maxChannels) report(`There can be at most ${maxChannels} outputs in all${describePairs(ports)}, and "${target.owner}.${target.name}" is one more`, target.span)
+    }
+  }
+
+  return { counts, inputPorts, checkParamName, checkInputRead, checkOutputAssignment, enterMachine, finishOutputs }
 }
 
-/** Finds the `namedOutputs`. The first output tells whether they have names, unless there are any of `cv`. */
-function findNamedOutputs(statements: readonly Statement[]): NamedOutput[] | null {
-  const outputs = findOutputs(statements)
-  const named = outputs.filter((output) => output.kind === 'namedOutput')
-  if (outputs[0]?.kind !== 'namedOutput' && !named.some(({ owner }) => owner === 'cv')) return null
-  const firsts = named.filter(({ name }, i) => named.findIndex((output) => output.name === name) === i)
-  return [...firsts.filter(({ owner }) => owner === 'out'), ...firsts.filter(({ owner }) => owner === 'cv')]
+/** Finds the `outputPorts`. The first output tells whether they have names, unless there are any of `cv`. */
+function findOutputPorts(statements: readonly Statement[]): NamedOutputPort[] | null {
+  const assignments = findOutputs(statements)
+  const ports = new Map<string, NamedOutputPort>()
+  for (const { target, value } of assignments) {
+    if (target.kind !== 'namedOutput') continue
+    const port = ports.get(target.name) ?? { target, isPair: null }
+    if (value.kind === 'list') port.isPair = true
+    ports.set(target.name, port)
+  }
+  const [out, cv] = ['out', 'cv'].map((owner) => [...ports.values()].filter(({ target }) => target.owner === owner))
+  const hasCv = assignments.some(({ target }) => target.kind === 'namedOutput' && target.owner === 'cv')
+  return assignments[0]?.target.kind === 'namedOutput' || hasCv ? [...out!, ...cv!] : null
 }
 
-function listNames({ namedOutputs }: Channels): string[] | null {
-  return namedOutputs?.map(({ name }) => name) ?? null
+function listPorts({ outputPorts }: Channels): Port[] | null {
+  return outputPorts?.map(({ target, isPair }) => ({ name: target.name, isPair: isPair ?? false })) ?? null
 }
 
-/** Also those that cannot be heard. */
-function countOutputs({ outputs, cv = 0 }: ChannelCounts): number {
-  return outputs + cv
+/** The numbers of the outputs by which `Channels` tells them apart, in the order of the channels. */
+function listOutputs({ outputPorts, counts }: Channels): number[] {
+  if (outputPorts) return outputPorts.flatMap(({ isPair }, i) => (isPair ? [i * 2, i * 2 + 1] : [i * 2]))
+  return Array.from({ length: counts.outputs }, (_, channel) => channel)
+}
+
+/** Tells in messages about too many channels how pairs count, if there are any. */
+function describePairs(ports: readonly Port[]): string {
+  return ports.some(({ isPair }) => isPair) ? ', where a pair counts as two' : ''
 }
 
 /** What an output that is kept in a local was assigned so far, or 0. */
-function readOutput({ assignedOutputs, outputLocals }: Channels, channel: number): IrExpression {
-  return assignedOutputs.has(channel) ? { kind: 'local', type: 'sample', local: outputLocals.get(channel)! } : silence
+function readOutput({ assignedOutputs, outputLocals }: Channels, output: number): IrExpression {
+  return assignedOutputs.has(output) ? { kind: 'local', type: 'sample', local: outputLocals.get(output)! } : silence
 }
 
 /** The statements for the start of the code, for the samples in which no branch assigns an output. */
 function silenceBranchOutputs({ branchOutputs, outputLocals }: Channels): IrStatement[] {
-  return Array.from(branchOutputs, (channel) => ({ kind: 'setLocal', local: outputLocals.get(channel)!, value: silence }))
+  return Array.from(branchOutputs, (output) => ({ kind: 'setLocal', local: outputLocals.get(output)!, value: silence }))
 }

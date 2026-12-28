@@ -1,4 +1,5 @@
-import type { Assignment, Call, DeclaredName, FunctionNode, MemberExpression, Reference, Statement } from '../syntax'
+import type { Port } from '../ports'
+import type { Assignment, Call, DeclaredName, FunctionNode, ItemExpression, MemberExpression, Reference, Statement } from '../syntax'
 
 export function findDeclaredNames(statements: Statement[]): Set<string> {
   return new Set(statements.flatMap(getDeclarations).map(({ name }) => name))
@@ -17,12 +18,12 @@ export function getDeclarations(statement: Statement): DeclaredName[] {
   }
 }
 
-/** What statements assign that belongs to `out` or has a name in `cv`, in the order of the code. Also in branches that never run, but not in functions, where it is an error. */
-export function findOutputs(statements: readonly Statement[]): Assignment['target'][] {
+/** The assignments to `out` and to the names of `cv`, in the order of the code. Also in branches that never run, but not in functions, where it is an error. */
+export function findOutputs(statements: readonly Statement[]): Assignment[] {
   return statements.flatMap((statement) => {
     switch (statement.kind) {
       case 'assignment':
-        return statement.target.kind === 'namedOutput' || statement.target.name === 'out' ? [statement.target] : []
+        return statement.target.kind === 'namedOutput' || statement.target.name === 'out' ? [statement] : []
       case 'if':
         return findOutputs([...statement.whenTrue.statements, ...(statement.whenFalse?.statements ?? [])])
       case 'loop':
@@ -47,19 +48,22 @@ export function isNamedInput(node: object): node is NamedInput {
 }
 
 /**
- * The names of the inputs that statements read, in the order of the channels, which is that of the code. The first
+ * The inputs with names that statements read, in the order of the channels, which is that of the code. The first
  * input tells whether they have names. Null if they have numbers, or if there are none. As with the outputs, those in
- * branches that never run count, but not those in functions.
+ * branches that never run count, but not those in functions. One is a pair if an index follows it anywhere.
  */
-export function findInputNames(statements: readonly Statement[]): string[] | null {
-  const inputs = findInputs(statements).sort((a, b) => a.span.start - b.span.start)
+export function findInputPorts(statements: readonly Statement[]): Port[] | null {
+  const { inputs, pairs } = findInputs(statements)
+  inputs.sort((a, b) => a.span.start - b.span.start)
   if (inputs[0]?.kind !== 'member') return null
-  return [...new Set(inputs.flatMap((input) => (input.kind === 'member' ? input.name : [])))]
+  const names = new Set(inputs.flatMap((input) => (input.kind === 'member' ? input.name : [])))
+  return Array.from(names, (name) => ({ name, isPair: pairs.has(name) }))
 }
 
 /** In no particular order. Without recursion, because the stack of a browser is too small for how deep expressions can be nested. */
-function findInputs(statements: readonly Statement[]): (Reference | NamedInput)[] {
+function findInputs(statements: readonly Statement[]): { inputs: (Reference | NamedInput)[]; pairs: Set<string> } {
   const inputs: (Reference | NamedInput)[] = []
+  const pairs = new Set<string>()
   const nodes: object[] = [...statements]
   // Also goes through those that are added on the way.
   for (const node of nodes) {
@@ -67,10 +71,15 @@ function findInputs(statements: readonly Statement[]): (Reference | NamedInput)[
       inputs.push(node)
       continue
     }
+    if (isItem(node) && isNamedInput(node.receiver)) pairs.add(node.receiver.name)
     if (isNumberedInput(node)) inputs.push(node)
     if (!isFunctionNode(node)) for (const child of Object.values(node)) if (typeof child === 'object' && child !== null) nodes.push(child)
   }
-  return inputs
+  return { inputs, pairs }
+}
+
+function isItem(node: object): node is ItemExpression {
+  return 'kind' in node && node.kind === 'item'
 }
 
 function isNumberedInput(node: object): node is Reference {

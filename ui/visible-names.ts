@@ -1,5 +1,6 @@
 import { findArgumentNames, getDeclarations } from '../compiler/checker/declarations'
 import { writers } from '../compiler/checker/messages'
+import type { Port } from '../compiler/ports'
 import type { Argument, Branch, Call, Expression, FunctionNode, IfStatement, Loop, MemberDeclaration, OversampleStatement, Program, Statement } from '../compiler/syntax'
 import { binMembers, otherBinMembers, type BinMember } from './bin-members'
 
@@ -27,14 +28,16 @@ export interface VisibleName {
   lib: string | null
   /** Only there for a member of a bin, also under its name as a variable. */
   binMember?: BinMember
+  /** Only there for an output of a machine that is a pair. */
+  isPair?: boolean
 }
 
 /** Finds what the code can use of others by their names. */
 export interface Finders {
   /** What a lib exports. Empty if there is no such lib. */
   findExports: (lib: string) => readonly VisibleName[]
-  /** The names of the outputs of a machine. Empty if they have numbers, or if there is no such machine. */
-  findOutputs: (machine: string) => readonly string[]
+  /** The outputs of a machine that have names. Empty if they have numbers, or if there is no such machine. */
+  findOutputs: (machine: string) => readonly Port[]
 }
 
 /** What contains a point of the code. */
@@ -193,8 +196,8 @@ export function findMachineName(scope: Scope, path: readonly string[]): string |
 /** The outputs with names that the call of a machine gives, by the path to the machine. Null if it is none, or if it has no such outputs. */
 function findOutputMembers(scope: Scope, path: readonly string[]): Map<string, VisibleName> | null {
   const machine = findMachineName(scope, path)
-  const names = machine === null ? [] : scope.finders.findOutputs(machine)
-  return names.length === 0 ? null : new Map(names.map((name) => [name, { name, kind: 'const', value: null, scope: null, lib: null }]))
+  const ports = machine === null ? [] : scope.finders.findOutputs(machine)
+  return ports.length === 0 ? null : new Map(ports.map(({ name, isPair }) => [name, { name, kind: 'const', value: null, scope: null, lib: null, ...(isPair && { isPair }) }]))
 }
 
 function findByPath(scope: Scope, [first, ...path]: readonly string[]): VisibleName | undefined {

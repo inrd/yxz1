@@ -2034,6 +2034,35 @@ An input takes any number, which can change with every sample. Unlike a param, i
 
 Only braces in the call itself can set inputs. With `amp(riff())`, the gate of one would go into the gate of the other just because their names are equal, so that is an error. An input and a param of the same machine cannot have the same name, so one that [modulates](libs.md#modulate) a param needs a name of its own. The inputs have either names or numbers, not both, whatever the outputs have.
 
+### Pairs
+
+<!-- search: stereo, left, right, both sides, chain -->
+
+An input or an output with a name can be a pair, for a stereo sound under a single name. An output is one if it is assigned a [list](#lists) of two, the left side and the right one. An input is one if an index follows it, as in `in.signal[0]`. This machine is called `Spread`, and has a pair as its input and as its output:
+
+```c machine Spread
+const width = createParam(0, 2, 1);
+
+const mid = (in.signal[0] + in.signal[1]) * 0.5;
+const side = (in.signal[0] - in.signal[1]) * 0.5 * width;
+out.signal = [mid + side, mid - side];
+```
+
+Its call gives an object as with any name, whose `signal` is a list of two. So one machine goes into the next in the same way as with a single number:
+
+```c
+const spread = useMachine('Spread');
+const wider = useMachine('Spread');
+
+const { signal } = wider({ signal: spread({ signal: [in[0], in[1]] }).signal, width: 2 });
+out[0] = signal[0];
+out[1] = signal[1];
+```
+
+A single number given to a pair goes to both sides, as in `spread({ signal: in[0] })`. The other way around, a list given to an input for a single number is an error, because there is no telling which side is meant. Give it one of them, as in `signal[0]`, or the sum of both.
+
+Without an index, `in.signal` is the whole list, for example to pass it to a function. That alone does not make it a pair, so if the code never needs one side, write out both, as in `[in.signal[0], in.signal[1]]`. An output is always assigned as a whole. `+=` and the like change both sides, each by its item of a list, or both by the same number. The outputs of `cv` can be pairs too.
+
 ### Several instances
 
 Each `useMachine` is an instance of its own, with its own memory and its own params, and can only be called once. One that is never called makes no sound and has no params, and there is a warning. To play the same machine twice, declare two:

@@ -30,6 +30,9 @@ const playAlone = (source: string) => startPatch(compile(source, libs).patch!).p
 
 const getNames = (source: string, others?: Record<string, string>) => getPatch(source, others).params.map(({ name }) => name)
 
+/** Ports that are no pairs. */
+const single = (...names: string[]) => names.map((name) => ({ name, isPair: false }))
+
 describe('a machine', () => {
   test('gives a number for a single output, and takes one for a single input', () => {
     expect(play("const half = useMachine('Half'); out[0] = half(in[0]) + 1;")).toEqual(playAlone('out[0] = in[0] * 0.5 + 1;'))
@@ -152,9 +155,9 @@ describe('outputs with names', () => {
   })
 
   test('are channels in the order of the code, with the names next to them', () => {
-    const { channels, outputNames } = getPatch('for (let i = 0; i < 2; i++) { if (i == 1) out.b = 1; else out.a = 2; } if (in[0] > 0) { oversample (2) out.c = 3; } out.a += 1;')
-    expect([channels, outputNames]).toEqual([{ inputs: 1, outputs: 3 }, ['b', 'a', 'c']])
-    expect(getPatch('out[1] = 1;').outputNames).toBeNull()
+    const { channels, outputPorts } = getPatch('for (let i = 0; i < 2; i++) { if (i == 1) out.b = 1; else out.a = 2; } if (in[0] > 0) { oversample (2) out.c = 3; } out.a += 1;')
+    expect([channels, outputPorts]).toEqual([{ inputs: 1, outputs: 3 }, single('b', 'a', 'c')])
+    expect(getPatch('out[1] = 1;').outputPorts).toBeNull()
   })
 
   test('are there also if the code that assigns them never runs', () => {
@@ -214,7 +217,7 @@ describe('outputs of cv', () => {
 
   test('are channels behind those that are heard, and play nothing', () => {
     const patch = getPatch(both.Both)
-    expect([patch.channels, patch.outputNames]).toEqual([{ inputs: 1, outputs: 2, cv: 2 }, ['left', 'right', 'gate', 'note']])
+    expect([patch.channels, patch.outputPorts]).toEqual([{ inputs: 1, outputs: 2, cv: 2 }, single('left', 'right', 'gate', 'note')])
     expect(startPatch(patch).play()).toEqual(playAlone('out[0] = in[0]; out[1] = 2;'))
     expect(getPatch('cv.a = 1; out.b = 2;').channels).toEqual({ inputs: 0, outputs: 1, cv: 1 })
     expect(startPatch(getPatch('cv.a = 100;')).play()).toEqual([])
@@ -267,10 +270,10 @@ describe('inputs with names', () => {
   })
 
   test('are channels in the order of the code, with the names next to them', () => {
-    const { channels, inputNames } = getPatch('if (0) out[0] = in.b; else out[0] = in.a; oversample (2) out[0] += [in.b, in.c * 2][0];')
-    expect([channels, inputNames]).toEqual([{ inputs: 3, outputs: 1 }, ['b', 'a', 'c']])
-    expect(getPatch('out[0] = in[1];').inputNames).toBeNull()
-    expect(getPatch('out[0] = 1;').inputNames).toBeNull()
+    const { channels, inputPorts } = getPatch('if (0) out[0] = in.b; else out[0] = in.a; oversample (2) out[0] += [in.b, in.c * 2][0];')
+    expect([channels, inputPorts]).toEqual([{ inputs: 3, outputs: 1 }, single('b', 'a', 'c')])
+    expect(getPatch('out[0] = in[1];').inputPorts).toBeNull()
+    expect(getPatch('out[0] = 1;').inputPorts).toBeNull()
   })
 
   test.each([
@@ -329,7 +332,7 @@ describe('inputs with names', () => {
     ['vca(seq())', `[seq()] ${onlyBraces} Declare a const for the object, such as "values", and write out what each input gets, as in "vca({ signal: values.signal })"`],
     ['vca(some)', `[some] ${onlyBraces} Write out what each input gets, as in "vca({ signal: some.signal })"`],
     ['vca({ signal: seq() })', '[seq()] "seq(...)" is an object, not a number. Use one of its members, as in "seq(...).gate"'],
-    ['vca({ signal: [1, 2] })', '[[1, 2]] This is a list, not a number'],
+    ['vca({ signal: [1, 2] })', '[[1, 2]] "signal" of "vca" takes a single number, not a list'],
     ['vca({ sinal: 1 })', '[sinal] "vca" has no input or param "sinal". It has "signal", "offset" and "level"'],
     ['vca({ signal: 1, level: 2 })', '[2] "level" of "vca" goes from 0 to 1, so it cannot be 2'],
   ])('report the right error for the call %s', (call, expected) => {
@@ -340,6 +343,106 @@ describe('inputs with names', () => {
 
   test('with numbers stay as they are', () => {
     expect(check("const half = useMachine('Half'); out[0] = half({ signal: 1 });")).toEqual(['error 1:50 [signal] "half" has no param "signal". It has none'])
+  })
+})
+
+describe('pairs', () => {
+  const stereo = {
+    Swap2: 'out.signal = [in.signal[1], in.signal[0]];',
+    Half2: 'const half = fn(x) => [x[0] * 0.5, x[1] * 0.5]; cv.sum = in.signal[0] + in.signal[1]; out.signal = half(in.signal);',
+    Mono: 'out.signal = in.signal * 2;',
+  }
+  const uses = "const swap = useMachine('Swap2'); const half = useMachine('Half2'); const mono = useMachine('Mono');"
+  const unused = (used: string) => uses.split(/(?<=;) /).filter((use) => used.includes(`${use.split(' ')[1]}(`)).join(' ')
+  const playPair = (value: string) => play(`${unused(value)} const y = ${value}; out[0] = y[0]; out[1] = y[1];`, stereo)
+
+  test('chain under the same name as single numbers, which go to both sides', () => {
+    expect(playPair('swap({ signal: [in[0], in[1]] }).signal')).toEqual(playAlone('out[0] = in[1]; out[1] = in[0];'))
+    expect(playPair('half({ signal: swap({ signal: [in[0], in[1]] }).signal }).signal')).toEqual(playAlone('out[0] = in[1] * 0.5; out[1] = in[0] * 0.5;'))
+    expect(playPair('half({ signal: mono({ signal: in[1] }).signal }).signal')).toEqual(playAlone('const y = in[1] * 2 * 0.5; out[0] = y; out[1] = y;'))
+    expect(playPair('swap().signal')).toEqual(playAlone('out[0] = 0; out[1] = 0;'))
+  })
+
+  test('are two channels each, in the order of the code', () => {
+    const { channels, inputPorts, outputPorts } = getPatch('cv.b = [1, 2]; out.a = in.x; cv.c = in.y; out.signal = [in.y, in.signal[1]]; out.d = 3;')
+    expect(channels).toEqual({ inputs: 4, outputs: 4, cv: 3 })
+    expect(inputPorts).toEqual([...single('x', 'y'), { name: 'signal', isPair: true }])
+    expect(outputPorts).toEqual([...single('a'), { name: 'signal', isPair: true }, ...single('d'), { name: 'b', isPair: true }, ...single('c')])
+    expect(playAlone('out.b = 1; out.a = [2, 3]; out.c = 4; out.b += 5;').map(([first]) => first)).toEqual([6, 2, 3, 4])
+  })
+
+  test('can be of cv, next to those of out', () => {
+    const code = "const m = useMachine('M'); const y = m(); out[0] = y.sides[0]; out[1] = y.sides[1]; out[2] = y.mix; out[3] = y.signal[1];"
+    expect(play(code, { M: 'cv.sides = [1, 2]; out.mix = 3; out.signal = [4, 5];' }).map(([first]) => first)).toEqual([1, 2, 3, 5])
+  })
+
+  test.each([
+    ['out.a = [in[0], in[1]]; out.b = in[0];', 'out[0] = in[0]; out[1] = in[1]; out[2] = in[0];'],
+    ['out.b = 1; out.a += [in[1], in[0]]; out.a -= in[0]; out.a *= [2, 3]; out.a++;', 'out[2] = 1; out[0] = (in[1] - in[0]) * 2 + 1; out[1] = (in[0] - in[0]) * 3 + 1;'],
+    ['if (in[0] > 0) out.a = [1, in[1]]; else out.b = in[1];', 'if (in[0] > 0) { out[0] = 1; out[1] = in[1]; } else out[2] = in[1];'],
+    ['if (in[0] > 0) out.a = in[1] * 2; else out.a = [3, 4]; out.b = 0;', 'if (in[0] > 0) { out[0] = in[1] * 2; out[1] = in[1] * 2; } else { out[0] = 3; out[1] = 4; } out[2] = 0;'],
+    ['out.b = 0; out.a = [1, 2]; if (in[0] > 0) out.a += in[1];', 'out[2] = 0; out[0] = 1; out[1] = 2; if (in[0] > 0) { out[0] += in[1]; out[1] += in[1]; }'],
+    [
+      'let sum = 0; out.a = 1; oversample (4) { sum += in[0]; out.b = sum; out.a += [in[1], sum]; }',
+      'let sum = 0; out[0] = 1; out[1] = 1; oversample (4) { sum += in[0]; out[2] = sum; out[0] += in[1]; out[1] += sum; }',
+    ],
+    ['const x = [in[1], in[0]]; for (let i = 0; i < 2; i++) { out.a += x; out.b += x[i]; }', 'out[0] = in[1] + in[1]; out[1] = in[0] + in[0]; out[2] = in[1] + in[0];'],
+    ['let x = in[0]; const y = in[1] > 0 ? [x, 1] : [2, x]; x = 5; out.a = y; out.b = x; out.a += [x, 1];', 'const isUp = in[1] > 0; out[0] = (isUp ? in[0] : 2) + 5; out[1] = (isUp ? 1 : in[0]) + 1; out[2] = 5;'],
+  ])('play the same as two numbers, also in a machine in a machine: %s', (code, numbered) => {
+    const expected = playAlone(numbered)
+    expect(play("const m = useMachine('M'); const y = m([in[0], in[1]]); out[0] = y.a[0]; out[1] = y.a[1]; out[2] = y.b;", { M: code })).toEqual(expected)
+    const outer = "const m = useMachine('M'); const y = m([in.x[0], in.x[1]]); out.a = y.a; out.b = y.b;"
+    expect(play("const o = useMachine('O'); const y = o({ x: [in[0], in[1]] }); out[0] = y.a[0]; out[1] = y.a[1]; out[2] = y.b;", { M: code, O: outer })).toEqual(expected)
+  })
+
+  test('compute a number for both sides only once', () => {
+    const [left, right] = playAlone('out.a = [0, 0]; out.a += noise();')
+    expect(left).toEqual(right!)
+  })
+
+  test('as inputs can be read whole, or on one side only', () => {
+    expect(playAlone('for (const x of in.signal) out[0] += x; out[1] = in.signal[1]; out[2] = in.signal.length;')).toEqual(playAlone('out[0] = in[0] + in[1]; out[1] = in[1]; out[2] = 2;'))
+    expect(playAlone('out[0] = in.signal[1];')).toEqual(playAlone('out[0] = in[1];'))
+    expect(playAlone('for (let i = 0; i < 2; i++) out[i] = in.signal[1 - i];')).toEqual(playAlone('out[0] = in[1]; out[1] = in[0];'))
+    expect(playAlone('oversample (2) out[0] = tanh(in.signal[1]); out[1] = in.signal[0];')).toEqual(playAlone('oversample (2) out[0] = tanh(in[1]); out[1] = in[0];'))
+  })
+
+  test('count as two of the channels', () => {
+    const pairs = (count: number) => Array.from({ length: count }, (_, i) => `out.n${i} = [in.n${i}[0], in.n${i}[1]];`).join(' ')
+    expect(getPatch(pairs(16)).channels).toEqual({ inputs: 32, outputs: 32 })
+    const errors = check(`${pairs(16)} cv.last = in.last;`)
+    expect(errors).toEqual([
+      expect.stringMatching(/\[in\.last\] There can be at most 32 inputs, where a pair counts as two, and "in\.last" is one more$/),
+      expect.stringMatching(/\[cv\.last\] There can be at most 32 outputs in all, where a pair counts as two, and "cv\.last" is one more$/),
+    ])
+    expect(check("const m = useMachine('M'); out[0] = m({}).n0[0];", { M: `${pairs(16)}\nout.last = 1;` })).toEqual([expect.stringContaining('The machine "M" has an error in line 2: There can be at most 32 outputs in all')])
+  })
+
+  const readSides = '"in.a" is only a pair if its sides are read somewhere, as in "[in.a[0], in.a[1]]"'
+  const wholeOnly = 'One side of a pair cannot be assigned by itself. Assign both at once, as in'
+  test.each([
+    ['out.a = 1; const x = [1, 2]; out.a = x;', 'error 1:38 [x] "out.a" is a single number above, so it cannot be a pair here. Give it both sides there too, as in "out.a = [0, 0];"'],
+    ['cv.a = [1, 2, 3];', 'error 1:8 [[1, 2, 3]] "cv.a" takes a number, or a list of two for the left and the right side, as in "cv.a = [left, right];", not a list of 3'],
+    ["out.a = [1, 'b'];", "error 1:13 ['b'] 'b' is a symbol, not a number. It can be compared, as in \"mode == 'b'\""],
+    ['out.a[0] = 1;', `error 1:1 [out.a[0]] ${wholeOnly} "out.a = [left, right];"`],
+    ['cv.a[1]++;', `error 1:1 [cv.a[1]] ${wholeOnly} "cv.a = [left, right];"`],
+    ['out[0] = in.a[0] + in.a;', 'error 1:20 [in.a] "in.a" is a list, not a number. Use one of its items, as in "in.a[0]"'],
+    ['out[0] = in.a[2];', 'error 1:15 [2] "in.a" has 2 items, so the index has to be a whole number from 0 to 1, not 2'],
+    ['fn f(x) => x[0] + x[1]; out[0] = f(in.a);', `error 1:34 [f(in.a)] This call does not fit "f". "x" is a number, not a list, so it has no items. ${readSides}`],
+    ['for (const x of in.a) out[0] += x;', `error 1:17 [in.a] "in.a" is a number, not a list, so a loop cannot go through it. ${readSides}`],
+    ['fn f(x) { out.a = x; return x; } out.a = [f(1), 1];', 'error 1:11 [out.a] A function cannot use "out". Return the value instead, and assign it where "f" is called, as in "out.a = f(...);"'],
+  ])('report the right error for %j', (source, expected) => {
+    expect(check(source)).toEqual([expected])
+  })
+
+  test.each([
+    ['mono({ signal: pair })', '[pair] "signal" of "mono" takes a single number, not a list. Give it one of the items, as in "pair[0]"'],
+    ['swap({ signal: [1, 2, 3] })', '[[1, 2, 3]] "signal" of "swap" takes a number, or a list of two for the left and the right side, not a list of 3'],
+    ['swap({ signal: half() })', '[half()] "half(...)" is an object, not a number. Use one of its members, as in "half(...).sum"'],
+    ['swap(pair)', '[swap(pair)] "swap" takes its inputs by their names, in the same braces as its params, as in "swap({ signal: [in[0], in[1]] })"'],
+  ])('report the right error for the call %s', (call, expected) => {
+    const errors = check(`${uses} const pair = [1, 2]; const y = ${call};`, stereo).filter((message) => message.startsWith('error'))
+    expect(errors.map((message) => message.replace(/^error \d+:\d+ /, ''))).toEqual([expected])
   })
 })
 

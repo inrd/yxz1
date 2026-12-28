@@ -32,6 +32,9 @@ export function createValueTracker(current: Place, { reportCreation, reportCreat
   /** What reads the variables that were computed from the tempo. */
   const tempoReads = new Set<IrExpression>()
 
+  /** The inputs with a name that are single numbers, with how the code reads them. */
+  const namedInputs = new Map<IrExpression, string>()
+
   /** What stands for a value that each call of the function decides about. */
   function createUnknown(): IrExpression {
     const value: IrExpression = { kind: 'local', type: 'sample', local: current.builder.addLocal() }
@@ -113,6 +116,17 @@ export function createValueTracker(current: Place, { reportCreation, reportCreat
     const own = bringSignalIn(value)
     if (own !== value && changing.has(value)) changing.add(own)
     return own
+  }
+
+  /** Remembers what an input is called that is a single number, for the hint in `getPairHint`. */
+  function nameInput(value: IrExpression, path: string): void {
+    namedInputs.set(value, path)
+  }
+
+  /** How to make an input a pair, for the end of a message about one that is used like a list. Empty for anything else. */
+  function getPairHint(value: Value): string {
+    const path = isNumber(value) && namedInputs.get(value)
+    return path ? `. "${path}" is only a pair if its sides are read somewhere, as in "[${path}[0], ${path}[1]]"` : ''
   }
 
   /** How messages name what a value is instead of what it should be. If it is unknown, its use has to be known already. */
@@ -204,6 +218,8 @@ export function createValueTracker(current: Place, { reportCreation, reportCreat
   return {
     passConstants,
     symbolConditions,
+    nameInput,
+    getPairHint,
     createUnknown,
     findUnknown,
     useMember,

@@ -6,6 +6,7 @@ import { hasErrors, type Diagnostic } from './diagnostics'
 import { tokenize } from './lexer'
 import { moveToBlockBody } from './once-per-block'
 import { parse } from './parser'
+import type { Port } from './ports'
 import { generateWasm } from './wasm-backend'
 
 export type { MachineInstance }
@@ -14,10 +15,10 @@ export interface CompiledPatch {
   /** A WebAssembly module with the interface in `runtime/abi.ts`. */
   bytes: Uint8Array<ArrayBuffer>
   channels: ChannelCounts
-  /** In the order of the channels. Null if the inputs have numbers instead, or if there are none. */
-  inputNames: readonly string[] | null
-  /** In the order of the channels, so those of `cv` come last. Null if the outputs have numbers instead, or if there are none. */
-  outputNames: readonly string[] | null
+  /** Those with names, in the order of the channels. Null if the inputs have numbers instead, or if there are none. */
+  inputPorts: readonly Port[] | null
+  /** Those with names, in the order of the channels, so those of `cv` come last. Null if the outputs have numbers instead, or if there are none. */
+  outputPorts: readonly Port[] | null
   params: ParamInfo[]
   /** The machines that it uses, in the order of their calls, each before those that it uses itself. */
   instances: MachineInstance[]
@@ -42,7 +43,7 @@ export function isSamePatch(a: CompiledPatch, b: CompiledPatch): boolean {
   return (
     a.channels.inputs === b.channels.inputs &&
     // Decides which of them are fed when the patch plays by itself.
-    (a.inputNames === null) === (b.inputNames === null) &&
+    a.inputPorts?.[0]?.isPair === b.inputPorts?.[0]?.isPair &&
     a.channels.outputs === b.channels.outputs &&
     a.channels.cv === b.channels.cv &&
     a.bytes.length === b.bytes.length &&
@@ -83,9 +84,9 @@ export function compile(source: string, libs: Libs = new Map(), { hasEqualSeeds,
   const { program, diagnostics } = parseSource(source)
   if (!program) return { patch: null, diagnostics }
   const findMachine = createMachineFinder(machines, standardMachines)
-  const { ir, inputNames, outputNames, params, instances, delayNames, tableNames, tableDelays } = check(program, diagnostics, { findLib: createLibFinder(libs, standardLibs), findMachine, hasEqualSeeds })
+  const { ir, inputPorts, outputPorts, params, instances, delayNames, tableNames, tableDelays } = check(program, diagnostics, { findLib: createLibFinder(libs, standardLibs), findMachine, hasEqualSeeds })
   if (hasErrors(diagnostics)) return { patch: null, diagnostics }
-  return { patch: { bytes: generateWasm(moveToBlockBody(ir)), channels: ir.channels, inputNames, outputNames, params, instances, delayNames, tableNames, tableDelays }, diagnostics }
+  return { patch: { bytes: generateWasm(moveToBlockBody(ir)), channels: ir.channels, inputPorts, outputPorts, params, instances, delayNames, tableNames, tableDelays }, diagnostics }
 }
 
 export interface DiagnoseOptions extends LibOptions {

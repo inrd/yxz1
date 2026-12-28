@@ -57,6 +57,7 @@ import { combine, createConstant, createUnary, type IrExpression, type IrPatch }
 import { curveExample, curveName } from './language-functions'
 import { creators, paramCreators } from './language-names'
 import { PatchBuilder } from './patch-builder'
+import type { Port } from './ports'
 import type {
   Assignment,
   Call,
@@ -72,10 +73,10 @@ import type {
 
 interface CheckedPatch {
   ir: IrPatch
-  /** In the order of the channels. Null if the inputs have numbers instead, or if there are none. */
-  inputNames: readonly string[] | null
-  /** In the order of the channels, so those of `cv` come last. Null if the outputs have numbers instead, or if there are none. */
-  outputNames: readonly string[] | null
+  /** Those with names, in the order of the channels. Null if the inputs have numbers instead, or if there are none. */
+  inputPorts: readonly Port[] | null
+  /** Those with names, in the order of the channels, so those of `cv` come last. Null if the outputs have numbers instead, or if there are none. */
+  outputPorts: readonly Port[] | null
   /** In the order of the source, with those of a machine where it is called. */
   params: ParamInfo[]
   /** In the order of their calls, each before those that it uses. */
@@ -480,12 +481,12 @@ function createChecker(program: Program, diagnostics: Diagnostic[], { findLib = 
   function checkPatch(): CheckedPatch {
     program.statements.forEach(checkSourceStatement)
     warnAboutUnusedNames(program, patchScope, diagnostics)
-    channels.finishOutputs()
+    const outputPorts = channels.finishOutputs()
     scopes.finishScopes(channels.counts)
     const { builder } = current
     const { delayNames, tableNames } = builder
     const tableDelays = builder.tables.map(({ delays }) => delays)
-    return { ir: builder.build(channels.counts, params.irParams), inputNames: channels.inputNames, outputNames: channels.outputNames, params: params.infos, instances: machines.instances, delayNames, tableNames, tableDelays }
+    return { ir: builder.build(channels.counts, params.irParams), inputPorts: channels.inputPorts, outputPorts, params: params.infos, instances: machines.instances, delayNames, tableNames, tableDelays }
   }
 
   function checkLibAlone(lib: ParsedLib): void {

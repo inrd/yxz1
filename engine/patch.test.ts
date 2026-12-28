@@ -51,6 +51,28 @@ describe('passthrough', () => {
   })
 })
 
+describe('the first input with a name', () => {
+  const left = Float32Array.from({ length: blockSize }, (_, i) => Math.sin(i))
+  const right = Float32Array.from({ length: blockSize }, (_, i) => Math.cos(i))
+  const play = async (firstInputSize: 1 | 2 | undefined, input: Float32Array[]) => {
+    const patch = new WasmPatch({ ...(await createCopyPatch(3, [0, 1, 2])), firstInputSize }, sampleRate, blockSize)
+    return patch.process(input).map((samples) => Float32Array.from(samples))
+  }
+  const silence = new Float32Array(blockSize)
+
+  test('gets the left channel, or both if it is a pair, and the others are silent', async () => {
+    expect(await play(1, [left, right, left])).toEqual([left, silence, silence])
+    expect(await play(2, [left, right, left])).toEqual([left, right, silence])
+    expect(await play(undefined, [left, right, left])).toEqual([left, right, left])
+  })
+
+  test('gets a mono source on both sides if it is a pair', async () => {
+    expect(await play(2, [left])).toEqual([left, left, silence])
+    expect(await play(2, [])).toEqual([silence, silence, silence])
+    expect(await play(undefined, [left])).toEqual([left, silence, silence])
+  })
+})
+
 test('balance copies the left channel and turns the right one down', async () => {
   const left = Float32Array.from({ length: blockSize }, (_, i) => Math.sin(i))
   const right = Float32Array.from({ length: blockSize }, (_, i) => Math.cos(i))

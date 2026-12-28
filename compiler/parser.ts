@@ -1147,6 +1147,10 @@ function toOutput<Target extends Expression>(target: Target): Target | NamedOutp
 function getAssignmentProblem(target: Dotted | Call): string {
   const { kind } = target
   if (kind === 'member' && target.receiver.kind === 'reference' && target.receiver.name === 'in') return 'Inputs cannot be assigned'
+  if (kind === 'item' && target.receiver.kind === 'member') {
+    const output = toOutput(target.receiver)
+    if (output.kind === 'namedOutput') return `One side of a pair cannot be assigned by itself. Assign both at once, as in "${output.owner}.${output.name} = [left, right];"`
+  }
   if (kind === 'member' || (kind === 'item' && target.index.kind === 'symbol')) return 'A member cannot be assigned, because an object never changes'
   return kind === 'item' ? 'An item of a list cannot be assigned, because a list never changes' : 'A call cannot be assigned'
 }

@@ -64,8 +64,9 @@ function findMachine(code: string, offset: number, sources: CodeSources): FoundN
     const braces = place === 'member' ? findCallBraces(before) : null
     const called = braces && findCalledMachine(before, braces.callee, scope)
     if (called !== null) {
-      const { inputNames, params } = readMachine(called, sources) ?? {}
-      if (inputNames?.includes(text)) return describeMachineInput(text)
+      const { inputPorts, params } = readMachine(called, sources) ?? {}
+      const input = inputPorts?.find(({ name }) => name === text)
+      if (input) return describeMachineInput(input)
       const param = params?.find(({ name }) => name === text)
       return param ? describeMachineParam(param) : null
     }

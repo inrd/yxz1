@@ -116,8 +116,8 @@ function suggestMachineMembers(tokens: readonly Token[], following: readonly Tok
   const machine = braces && findCalledMachine(tokens, braces.callee, scope)
   if (!braces || machine === null) return null
   const names = listObjectNames([...tokens, ...following], braces.opening)
-  const { inputNames, params } = readMachine(machine, sources) ?? {}
-  const members = [...(inputNames ?? []).map((name) => ({ name, detail: 'input' })), ...(params ?? []).map(({ name, values }) => ({ name, detail: values }))]
+  const { inputPorts, params } = readMachine(machine, sources) ?? {}
+  const members = [...(inputPorts ?? []).map(({ name, isPair }) => ({ name, detail: isPair ? 'stereo input' : 'input' })), ...(params ?? []).map(({ name, values }) => ({ name, detail: values }))]
   return members.filter(({ name }) => !names.includes(name)).map((member) => ({ ...member, entry: null }))
 }
 
@@ -239,8 +239,8 @@ function suggestDeclaredMembers(tokens: readonly Token[], following: readonly To
 
 function suggestMember(member: VisibleName, entries: readonly DocName[]): Suggestion {
   if (member.binMember) return { name: member.name, detail: member.binMember.description, entry: entries.find(({ name }) => name === 'spectral') ?? null }
-  // Nothing says what the member of an object is, unless it is a function.
-  const detail = member.lib === null && member.kind !== 'function' ? '' : describe(member)
+  // Nothing says what the member of an object is, unless it is a function or a pair.
+  const detail = member.lib === null && member.kind !== 'function' && !member.isPair ? '' : describe(member)
   return { name: member.name, detail, entry: findExportEntry(member, entries) }
 }
 
@@ -272,5 +272,6 @@ function findCreator(value: VisibleName['value'], entries: readonly DocName[]): 
 
 function describe(name: VisibleName): string {
   const args = listArguments(name)
+  if (name.isPair) return 'stereo output'
   return args === null ? name.kind : `fn(${args})`
 }

@@ -1,5 +1,6 @@
 import { isSamePatch, type CompiledPatch, type MachineInstance } from '../compiler/compile'
 import type { Diagnostic } from '../compiler/diagnostics'
+import { getSize } from '../compiler/ports'
 import type { Engine } from '../engine/engine'
 import type { PatchModule } from '../engine/patch'
 import type { ButtonParam, ParamInfo } from '../runtime/abi'
@@ -122,8 +123,8 @@ export class PatchPlayer {
     const module = await WebAssembly.compile(compiled.bytes)
     // A later one may have finished first.
     if (compilation !== this.compilations) return
-    const { channels, inputNames, delayNames, tableNames, tableDelays } = compiled
-    this.module = { module, channels, hasNamedInputs: inputNames !== null, delayNames, tableNames, tableDelays }
+    const { channels, inputPorts, delayNames, tableNames, tableDelays } = compiled
+    this.module = { module, channels, firstInputSize: inputPorts?.[0] && getSize(inputPorts[0]), delayNames, tableNames, tableDelays }
     this.params = compiled.params
     this.instances = compiled.instances
     const { values } = this

@@ -2,6 +2,7 @@ import { getStepScale, isOnStep, limitValue, type Range } from '../../runtime/pa
 import { evaluateConstant } from '../constants'
 import { combine, createConstant, createUnary, type IrExpression } from '../ir'
 import type { SimpleExpression } from '../patch-builder'
+import type { Port } from '../ports'
 import type { Place } from './context'
 import { describeChoices, describeKind, describeSymbols } from './messages'
 import { findStepsAround } from './params'
@@ -12,8 +13,8 @@ import { isNumber, type ChoiceValue, type Value } from './values'
 export interface Settings {
   /** How messages name the machine. */
   path: string
-  /** The names of the inputs, which are set next to the params. Null if they have numbers, or if there are none. */
-  inputNames: readonly string[] | null
+  /** The inputs with names, which are set next to the params. Null if they have numbers, or if there are none. */
+  inputPorts: readonly Port[] | null
   /** By the names of the params. Without what the call sets inputs to. */
   values: ReadonlyMap<string, Value>
   /** The names of all params that a call can set. */
@@ -24,9 +25,9 @@ export interface Settings {
   problems: Map<string, string>
 }
 
-export function createSettings(path: string, inputNames: readonly string[] | null, members: ReadonlyMap<string, Value>): Settings {
-  const values = new Map([...members].filter(([name]) => !inputNames?.includes(name)))
-  return { path, inputNames, values, names: [], fixedNames: new Map(), problems: new Map() }
+export function createSettings(path: string, inputPorts: readonly Port[] | null, members: ReadonlyMap<string, Value>): Settings {
+  const values = new Map([...members].filter(([name]) => !inputPorts?.some((port) => port.name === name)))
+  return { path, inputPorts, values, names: [], fixedNames: new Map(), problems: new Map() }
 }
 
 export type SettingChecker = ReturnType<typeof createSettingChecker>

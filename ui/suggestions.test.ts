@@ -739,6 +739,13 @@ out[0] = play * hz * steps * levels.read(0) * routes.mix({ a: 1 }).b * beat() + 
     expect(list(`${start} out[0] = seq.|`, all)).toEqual([])
   })
 
+  test('tells pairs from single numbers', () => {
+    const all = new Map([['Echo', 'out.signal = [in.signal[0], in.signal[1] * in.duck]; cv.level = 1;']])
+    const start = "const echo = useMachine('Echo'); out[0] ="
+    expect(list(`${start} echo({ | });`, all)).toEqual(['signal: stereo input', 'duck: input'])
+    expect(list(`${start} echo().|;`, all)).toEqual(['signal: stereo output', 'level: '])
+  })
+
   test('follows the changes of its code', () => {
     const listOf = (code: string) => list("const m = useMachine('M'); out[0] = m({ | });", new Map([['M', code]]))
     expect(listOf('const a = createParam(0, 1, 0); out[0] = a;')).toEqual(['a: 0 to 1'])

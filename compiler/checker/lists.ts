@@ -24,7 +24,7 @@ export type ListChecker = ReturnType<typeof createListChecker>
 /** Creates what checks lists and their items. */
 export function createListChecker(
   { report, reportMismatch }: Reporter,
-  { createUnknown, findUnknown, findKind, requireNumber, isUndecided, useItem, settleValue, describeActual }: ValueTracker,
+  { createUnknown, findUnknown, findKind, requireNumber, isUndecided, useItem, settleValue, describeActual, getPairHint }: ValueTracker,
   { rejectMemory }: NameChecker,
   { checkPosition }: OwnerChecker,
   { selectMember, selectByNumber }: SelectorChecker,
@@ -80,7 +80,7 @@ export function createListChecker(
     if (kind !== 'list' && !(unknown && kind === null)) {
       const [expected, parts] = indexKind === 'symbol' ? ['an object', 'members'] : ['a list', 'items']
       const actual = unknown ? `also used as ${describeUse(unknown)}` : `${describeKind(owner)}, not ${expected}`
-      reportMismatch(`${subject} is ${actual}, so it has no ${parts}`, span)
+      reportMismatch(`${subject} is ${actual}, so it has no ${parts}${getPairHint(owner)}`, span)
       return null
     }
     if (unknown) unknown.use = 'list'

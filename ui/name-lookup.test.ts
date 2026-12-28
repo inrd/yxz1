@@ -249,6 +249,19 @@ describe('a machine', () => {
     expect(describeCode("const v = useMachine('Vca'); out[0] = v({ lev|el: 1 });")).toEqual(['level', '0 to 1'])
   })
 
+  test('is described with its pairs', () => {
+    const echo = 'cv.sides = [1, 2]; out.dry = 1; out.signal = [in.signal[0], in.signal[1]]; cv.gate = in.duck;'
+    const describeCode = (marked: string) => {
+      const { entry } = find(marked, standardLibs, new Map([['Echo', echo]]))!
+      return [...entry.usages, entry.description]
+    }
+    expect(describeCode("const e = useMachine('Ec|ho');")).toEqual([
+      'e({ signal: [in[0], in[1]], duck: in[1] })',
+      'Echo, a machine with 2 inputs (signal in stereo, duck), 2 outputs (dry, signal in stereo) and 2 cv outputs (sides in stereo, gate).',
+    ])
+    expect(describeCode("const e = useMachine('Echo'); const y = e({ sig|nal: 1 });")).toEqual(['signal', 'An input for a stereo sound, as in "[left, right]". A single number goes to both sides, and it is silent if it is not set.'])
+  })
+
   test('of the user counts before a standard one', () => {
     expect(describeAt("const p = useMachine('P|ad');")).toEqual(['p()', 'Pad, a machine with no inputs and 1 output.'])
   })

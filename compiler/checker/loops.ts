@@ -34,7 +34,7 @@ interface PassInfo {
 export function createLoopChecker(
   current: Place,
   { countProblems, reportMismatch, reportValue }: Reporter,
-  { createUnknown, findUnknown, isUndecided, createPassConstant }: ValueTracker,
+  { createUnknown, findUnknown, isUndecided, createPassConstant, getPairHint }: ValueTracker,
   { checkNewName }: NameChecker,
   { checkOwner, createStandIn }: OwnerChecker,
   { isTooLarge, reportRepetitionGrowth }: GrowthChecker,
@@ -183,7 +183,8 @@ export function createLoopChecker(
       return null
     }
     const kind = unknown ? `also used as ${describeUse(unknown)}` : `${describeKind(owner)}, not a list`
-    const hint = describeKind(owner) === valueNames.number ? `. To count, write "for (let i = 0; i < ${path ?? 4}; i++)"` : ''
+    const countHint = describeKind(owner) === valueNames.number ? `. To count, write "for (let i = 0; i < ${path ?? 4}; i++)"` : ''
+    const hint = getPairHint(owner) || countHint
     reportMismatch(`${describeSubject(list)} is ${kind}, so a loop cannot go through it${hint}`, list.span)
     return null
   }

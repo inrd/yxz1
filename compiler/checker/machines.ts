@@ -1,9 +1,10 @@
 import type { IrExpression } from '../ir'
 import { machineExample } from '../language-names'
+import { getSize, splitByPort, type Port } from '../ports'
 import type { AnyCall, Call, Expression, Program } from '../syntax'
 import { silence, type ChannelChecker, type MachineChannels } from './channels'
 import type { CodeChecker, Place } from './context'
-import { findDeclaredNames, findInputNames } from './declarations'
+import { findDeclaredNames, findInputPorts } from './declarations'
 import { createFailureTracker } from './failures'
 import { maxDepth } from './functions'
 import type { GrowthChecker } from './growth'
@@ -53,7 +54,7 @@ export type MachineChecker = ReturnType<typeof createMachineChecker>
 export function createMachineChecker(
   current: Place,
   reporter: Reporter,
-  { requireNumber }: ValueTracker,
+  { requireNumber, shareValue }: ValueTracker,
   { enterMachine: enterChannels }: ChannelChecker,
   { isTooLarge, reportMachineGrowth }: GrowthChecker,
   { enterMachine: enterSeeds }: SeedTracker,
@@ -91,9 +92,9 @@ export function createMachineChecker(
   function checkMachineCall(machine: Machine, call: AnyCall, path: string, isStatement: boolean): Value | null {
     const { args, span } = call
     const { program } = machine.parsed
-    const inputNames = program && findInputNames(program.statements)
+    const inputPorts = program && findInputPorts(program.statements)
     const values = args.map(checkValue)
-    const problem = findCallProblem(machine, inputNames, values, path, isStatement)
+    const problem = findCallProblem(machine, inputPorts, values, path, isStatement)
     machine.isCalled = true
     if (problem) {
       reportMismatch(problem, span)
@@ -102,30 +103,31 @@ export function createMachineChecker(
     if (!values.every(isComplete)) return null
     const last = values.at(-1)
     const options = last?.kind === 'object' ? last : null
-    const inputs = inputNames ? checkNamedInputs(inputNames, options, args[0], path) : checkInputs(values.slice(0, options ? -1 : undefined), args)
+    const inputs = inputPorts ? checkNamedInputs(inputPorts, options, args[0], path) : checkInputs(values.slice(0, options ? -1 : undefined), args)
     if (!inputs) return null
     if (isTooLarge() || current.depth > maxDepth) {
       reportMachineGrowth(span)
       return null
     }
-    const settings = createSettings(path, inputNames, (options?.members ?? new Map()) as ReadonlyMap<string, Value>)
+    const settings = createSettings(path, inputPorts, (options?.members ?? new Map()) as ReadonlyMap<string, Value>)
     const channels = insertMachine(machine, inputs, settings, call)
     if (!channels) return null
-    const { outputs, outputNames } = channels
-    if (outputNames) return { kind: 'object', members: new Map(outputNames.map((name, i) => [name, outputs[i]!])), isComplete: true }
-    return outputs.length === 1 ? outputs[0]! : { kind: 'list', items: outputs, isComplete: true }
+    const { outputs, outputPorts } = channels
+    if (!outputPorts) return createSound(outputs)
+    const sounds = splitByPort(outputPorts, outputs).map(createSound)
+    return { kind: 'object', members: new Map(outputPorts.map(({ name }, i) => [name, sounds[i]!])), isComplete: true }
   }
 
   /** Why a machine cannot be called like this. Null if it can. */
-  function findCallProblem({ title, isCalled }: Machine, inputNames: readonly string[] | null, values: (Value | null)[], path: string, isStatement: boolean): string | null {
+  function findCallProblem({ title, isCalled }: Machine, inputPorts: readonly Port[] | null, values: (Value | null)[], path: string, isStatement: boolean): string | null {
     if (current.scope.declaration || current.callSpan) return `"${path}" is a machine, which a function cannot call. Call it outside of the function, and pass what it gives in as an argument`
     if (isInLoop(current.scope)) return `"${path}" is a machine, which a loop cannot call, because it can only be called once. Declare one for each pass, and call them outside of the loop`
     if (isCalled) return `"${path}" is already called, and a machine can only be called once. For another one, write "const other = useMachine('${title}');"`
     if (isStatement) return `"${path}" has no effect as a statement, only as a value, as in "out[0] = ${path}();"`
     const [first, second] = values
-    if (inputNames) {
+    if (inputPorts) {
       if (values.length === 0 || (values.length === 1 && (!first || first.kind === 'object'))) return null
-      return `"${path}" takes its inputs by their names, in the same braces as its params, as in "${getNamedInputExample(path, inputNames)}"`
+      return `"${path}" takes its inputs by their names, in the same braces as its params, as in "${getNamedInputExample(path, inputPorts)}"`
     }
     if (values.length < 2 || (values.length === 2 && first?.kind !== 'object' && (!second || second.kind === 'object'))) return null
     return `"${path}" takes its inputs as a single value, which is a list if there are several, and after that its params in braces, as in "${getInputExample(path, 2, ', { ... }')}"`
@@ -142,12 +144,13 @@ export function createMachineChecker(
   }
 
   /**
-   * The signals for the inputs with these names, in the same order. Those that the call does not set are silent. Only
+   * The signals for the channels of the inputs with names, in the same order. Those that the call does not set are silent, and a
+   * number for a pair goes to both sides. Only
    * braces in the call itself can set them, because an object from elsewhere can have the same names by chance. Null if there was an error.
    */
-  function checkNamedInputs(names: readonly string[], options: ObjectValue | null, expression: Expression | undefined, path: string): IrExpression[] | null {
-    if (!options || !expression) return names.map(() => silence)
-    const given = names.find((name) => options.members.has(name))
+  function checkNamedInputs(ports: readonly Port[], options: ObjectValue | null, expression: Expression | undefined, path: string): IrExpression[] | null {
+    if (!options || !expression) return ports.flatMap((port) => fill(port, silence))
+    const given = ports.find(({ name }) => options.members.has(name))?.name
     if (given !== undefined && expression.kind !== 'object') {
       const isNamed = expression.kind === 'reference' || expression.kind === 'member'
       const owner = (isNamed && describePath(expression)) || 'values'
@@ -155,12 +158,34 @@ export function createMachineChecker(
       report(`Only braces in the call itself can set the inputs of "${path}", so that equal names alone connect nothing. ${advice}, as in "${path}({ ${given}: ${owner}.${given} })"`, expression.span)
       return null
     }
-    const numbers = names.map((name) => (options.members.has(name) ? requireNumber(options.members.get(name)!, findMemberExpression(expression, name)) : silence))
+    const numbers = ports.flatMap((port) => {
+      const { name } = port
+      return options.members.has(name) ? checkNamedInput(port, options.members.get(name)!, findMemberExpression(expression, name), path) : fill(port, silence)
+    })
     return numbers.every((number) => number !== null) ? numbers : null
   }
 
+  /** The signal for each channel of an input. Null if there was an error. */
+  function checkNamedInput(port: Port, value: Value, expression: Expression, path: string): (IrExpression | null)[] {
+    if (value.kind !== 'list') {
+      const number = requireNumber(value, expression)
+      return fill(port, number && port.isPair ? shareValue(number) : number)
+    }
+    const { items } = value
+    if (port.isPair && items.length === 2) return items.map((item, i) => requireNumber(item, findItemExpression(expression, i)))
+    const subject = `"${port.name}" of "${path}" takes`
+    if (port.isPair) {
+      reportMismatch(`${subject} a number, or a list of two for the left and the right side, not a list of ${items.length}`, expression.span)
+    } else {
+      const source = describePath(expression)
+      const example = source && items.length > 0 ? `. Give it one of the items, as in "${source}[0]"` : ''
+      reportMismatch(`${subject} a single number, not a list${example}`, expression.span)
+    }
+    return [null]
+  }
+
   /** Whether a call only sets params that there are, to what fits them. The code of the machine has been checked with the settings. */
-  function checkSettings({ path, inputNames, values, names, fixedNames, problems }: Settings, options: Expression): boolean {
+  function checkSettings({ path, inputPorts, values, names, fixedNames, problems }: Settings, options: Expression): boolean {
     for (const name of values.keys()) {
       const fixed = fixedNames.get(name)
       const problem = problems.get(name)
@@ -168,15 +193,15 @@ export function createMachineChecker(
         report(problem, findMemberExpression(options, name).span)
       } else if (!names.includes(name)) {
         const member = options.kind === 'object' ? options.members.find((member) => member.name === name) : undefined
-        const reason = fixed ? `"${name}" of "${path}" is ${fixed} can only be set on the page` : `"${path}" has no ${inputNames ? 'input or param' : 'param'} "${name}". ${describeMembers([...(inputNames ?? []), ...names])}`
+        const reason = fixed ? `"${name}" of "${path}" is ${fixed} can only be set on the page` : `"${path}" has no ${inputPorts ? 'input or param' : 'param'} "${name}". ${describeMembers([...(inputPorts ?? []).map(({ name }) => name), ...names])}`
         report(reason, member?.nameSpan ?? options.span)
       }
     }
     return problems.size === 0 && [...values.keys()].every((name) => names.includes(name))
   }
 
-  /** The values and the names of the outputs. Null if there was an error. */
-  function insertMachine({ name, title, parsed, span: useSpan }: Machine, inputs: IrExpression[], settings: Settings, { args, span }: AnyCall): Pick<MachineChannels, 'outputs' | 'outputNames'> | null {
+  /** The values of the outputs, and which have names. Null if there was an error. */
+  function insertMachine({ name, title, parsed, span: useSpan }: Machine, inputs: IrExpression[], settings: Settings, { args, span }: AnyCall): Pick<MachineChannels, 'outputs' | 'outputPorts'> | null {
     const { path } = settings
     const { source, program, diagnostics } = parsed
     openMachines.push({ title, isStandard: parsed.isStandard })
@@ -189,7 +214,7 @@ export function createMachineChecker(
     if (error) reportFailure(createFailure(title, source, error), useSpan)
     // An output that depends on a wrong setting is missing, so that comes first.
     if (error || !channels || !checkSettings(settings, args.at(-1)!)) return null
-    const { inputCount, outputs, outputNames } = channels
+    const { inputCount, outputs, outputPorts } = channels
     if (inputCount !== inputs.length) {
       report(`"${path}" ${describeInputs(inputCount, path, inputs.length)}`, span)
       return null
@@ -198,7 +223,7 @@ export function createMachineChecker(
       report(`"${path}" has no outputs, so it gives nothing`, span)
       return null
     }
-    return { outputs, outputNames }
+    return { outputs, outputPorts }
   }
 
   /** Checks the statements of a machine, in the place of its call. */
@@ -217,12 +242,23 @@ export function createMachineChecker(
       isLeftOut: false,
     })
     statements.forEach(checkSourceStatement)
+    const channels = leaveChannels()
     Object.assign(current, outer)
     for (const leave of leaveOthers) leave()
-    return leaveChannels()
+    return channels
   }
 
   return { instances, checkMachineUse, checkMachineCall }
+}
+
+/** What a machine gives for the channels of an output: a number for a single one, otherwise a list. */
+function createSound(channels: IrExpression[]): Value {
+  return channels.length === 1 ? channels[0]! : { kind: 'list', items: channels, isComplete: true }
+}
+
+/** The same value for each channel of an input. */
+function fill<Value>(port: Port, value: Value): Value[] {
+  return Array.from({ length: getSize(port) }, () => value)
 }
 
 function isInLoop(scope: Scope | null): boolean {
@@ -236,9 +272,9 @@ function describeInputs(count: number, path: string, given: number): string {
 }
 
 /** How to call a machine whose inputs have names. `hasMore` tells whether there are params too. */
-export function getNamedInputExample(path: string, names: readonly string[], hasMore = false): string {
-  const inputs = names.slice(0, 2).map((name, i) => `${name}: in[${i}]`)
-  return `${path}({ ${[...inputs, ...(hasMore || names.length > 2 ? ['...'] : [])].join(', ')} })`
+export function getNamedInputExample(path: string, ports: readonly Port[], hasMore = false): string {
+  const inputs = ports.slice(0, 2).map(({ name, isPair }, i) => `${name}: ${isPair ? '[in[0], in[1]]' : `in[${i}]`}`)
+  return `${path}({ ${[...inputs, ...(hasMore || ports.length > 2 ? ['...'] : [])].join(', ')} })`
 }
 
 /** How to call a machine with inputs. `options` is what follows them. */

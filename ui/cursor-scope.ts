@@ -15,7 +15,7 @@ export function findScopeAt(before: readonly Token[], after: readonly Token[], o
     const code = sources.libs.get(lib)
     return code === undefined ? [] : readExports(lib, code)
   }
-  const findOutputs = (machine: string) => readMachine(machine, sources)?.outputNames ?? []
+  const findOutputs = (machine: string) => readMachine(machine, sources)?.outputPorts ?? []
   return findScope(parse(completeTokens(before, offset), []), offset, { findExports, findOutputs }, parse(after, []))
 }
 
