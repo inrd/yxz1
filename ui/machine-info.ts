@@ -66,6 +66,15 @@ export function readMachine(name: string, sources: CodeSources): MachineInfo | n
   return info
 }
 
+let readPatch: { code: string; sources: CodeSources; info: MachineInfo } | null = null
+
+/** The same for the code of a patch, which only the last one is kept of. */
+export function readPatchCode(code: string, sources: CodeSources): MachineInfo {
+  const isKnown = readPatch?.code === code && readPatch.sources.machines === sources.machines && readPatch.sources.libs === sources.libs
+  if (!isKnown) readPatch = { code, sources, info: createInfo(code, sources) }
+  return readPatch!.info
+}
+
 /** Whether it comes with the app. A machine of the user can have the name of one that does. */
 export function isStandardMachine(name: string, code: string): boolean {
   return standardSources.machines.get(name) === code
@@ -156,6 +165,11 @@ function findAbout(code: string): string[] {
   const [comment] = code.match(/^\s*\/\/.*(\n[ \t]*\/\/.*)*/) ?? ['']
   const lines = comment.trim().split('\n').filter((line) => !isLabel(line)).map((line) => line.trim().replace(/^\/\/+ ?/, '').trim())
   return lines.join('\n').split(/\n{2,}/).map((paragraph) => paragraph.replaceAll('\n', ' ').trim()).filter((paragraph) => paragraph !== '')
+}
+
+/** The first sentence of the comment at the top, without compiling the code. Empty if there is none. */
+export function readSummary(code: string): string {
+  return findFirstSentence(findAbout(code))
 }
 
 function findFirstSentence([text = '']: readonly string[]): string {

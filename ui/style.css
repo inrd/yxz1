@@ -1201,6 +1201,55 @@ input[type='checkbox'] {
   li:hover {
     background: var(--hover);
   }
+
+  /* The selected machine. Always two lines, so that nothing moves. */
+  > p {
+    height: 41px;
+    margin: 0;
+    padding: 4px 8px;
+    overflow: hidden;
+    border-top: 1px solid var(--edge);
+    color: var(--text-dim);
+    font: 12px/16px var(--ui-font);
+  }
+}
+
+/* What a knob, a port or a machine is, next to it. */
+.help-box {
+  position: fixed;
+  z-index: 10;
+  width: max-content;
+  max-width: 280px;
+  padding: 4px 8px;
+  background: var(--chassis-dark);
+  border: 1px solid var(--edge);
+  border-radius: 3px;
+  box-shadow: 0 4px 12px var(--shadow);
+  color: var(--text);
+  font: 12px/16px var(--ui-font);
+  overflow-wrap: anywhere;
+  pointer-events: none;
+
+  > b {
+    color: var(--name);
+    font-family: var(--code-font);
+    font-weight: normal;
+  }
+
+  > p {
+    /* A comment can be of any length. */
+    max-height: 160px;
+    margin: 0;
+    overflow: hidden;
+  }
+
+  > .details {
+    color: var(--text-dim);
+  }
+
+  code {
+    font-family: var(--code-font);
+  }
 }
 
 .icon-button {
@@ -1616,7 +1665,25 @@ input[type='checkbox'] {
     margin: 0 calc(var(--inset) * -1);
     padding: 4px var(--inset);
     background: color-mix(in srgb, currentcolor 9%, transparent);
+    display: flex;
     font: inherit;
+  }
+
+  .help-button {
+    height: 20px;
+    flex: none;
+    margin: 0 -7px 0 auto;
+    padding: 0 7px;
+    background: none;
+    border: none;
+    box-shadow: none;
+    color: inherit;
+    opacity: 0.8;
+  }
+
+  .help-button:hover {
+    background: none;
+    opacity: 1;
   }
 
   > .param-grid {
@@ -1625,6 +1692,9 @@ input[type='checkbox'] {
 
   .toggle {
     color: inherit;
+    flex: 1;
+    width: auto;
+    min-width: 0;
     font-family: var(--code-font);
     white-space: nowrap;
 

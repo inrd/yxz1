@@ -43,6 +43,10 @@ export interface PatchListOptions<Content extends object> {
   onCopyLink?: (patch: Saved<Content>) => void
   /** Called to move a patch to another list, if the menu offers that. */
   onMove?: (id: string) => void
+  /** Called to show what the docs say about a patch, if the menu offers that. */
+  onHelp?: (patch: Saved<Content>) => void
+  /** A few words about a patch, for when its name is pointed at. Empty if there are none. */
+  describe?: (patch: Saved<Content>) => string
   /** Called once when the pointer moves on with a patch that was pressed, if patches can be dragged out of the list. */
   onDrag?: (id: string, event: PointerEvent) => void
   /** Called when the user is done with the list, because a patch was chosen. */
@@ -74,7 +78,7 @@ interface Deletion<Content> {
 /** Makes a list of patches work, with the actions for each and the button for a new one. */
 export function setUpPatchList<Content extends object>(
   page: HTMLElement,
-  { library, initialContent, menu, standardMenu, findGroups, getContent, getCurrentId, onOpen, onRename, onChange, onExport, onCopyLink, onMove, onDrag, onLeave, onEmpty }: PatchListOptions<Content>,
+  { library, initialContent, menu, standardMenu, findGroups, getContent, getCurrentId, onOpen, onRename, onChange, onExport, onCopyLink, onMove, onHelp, describe: describePatch, onDrag, onLeave, onEmpty }: PatchListOptions<Content>,
 ): PatchList<Content> {
   const lists = page.querySelector<HTMLElement>('.patch-lists')!
   const list = lists.querySelector<HTMLElement>('.patch-list')
@@ -166,9 +170,9 @@ export function setUpPatchList<Content extends object>(
     const groups = findGroups?.([...library.list(), ...library.standard], filter.value) ?? []
     const patches = findGroups ? [] : library.list().filter(fitsFilter)
     const standard = standardMenu && !findGroups ? library.standard.filter(fitsFilter) : []
-    const describe = (patches: ReadonlyArray<Saved<Content>>) => patches.map(({ id, name }) => [id, name])
+    const describeRows = (patches: ReadonlyArray<Saved<Content>>) => patches.map((patch) => [patch.id, patch.name, describePatch?.(patch)])
     // Other tabs can save often, which must not close the menu.
-    const next = JSON.stringify([currentId, filter.value, describe(patches), groups.map(({ name, patches }) => [name, describe(patches)])])
+    const next = JSON.stringify([currentId, filter.value, describeRows(patches), groups.map(({ name, patches }) => [name, describeRows(patches)])])
     if (next === shown) return
     shown = next
     for (const menu of menus) menu.hidePopover()
@@ -230,7 +234,8 @@ export function setUpPatchList<Content extends object>(
     return [title, rows]
   }
 
-  function createRow({ id, name }: Saved<Content>): HTMLElement {
+  function createRow(patch: Saved<Content>): HTMLElement {
+    const { id, name } = patch
     const isStandard = library.isStandard(id)
     // Otherwise a title tells which are standard.
     const isOwn = findGroups !== undefined && !isStandard
@@ -241,7 +246,7 @@ export function setUpPatchList<Content extends object>(
     nameButton.className = 'patch-name'
     nameButton.textContent = name
     // For a name that is cut off.
-    nameButton.title = isOwn ? `${name}\nYour own` : name
+    nameButton.title = [name, isOwn ? 'Your own' : '', describePatch?.(patch) ?? ''].filter((line) => line !== '').join('\n')
     if (id === getCurrentId()) nameButton.ariaCurrent = 'true'
     nameButton.addEventListener('click', () => {
       if (id !== getCurrentId()) onOpen(id)
@@ -405,6 +410,7 @@ export function setUpPatchList<Content extends object>(
     export: (id) => onExport?.(library.get(id)!),
     'copy-link': (id) => onCopyLink?.(library.get(id)!),
     move,
+    help: (id) => onHelp?.(library.get(id)!),
     delete: deletePatch,
   }
 
@@ -434,6 +440,11 @@ export function setUpPatchList<Content extends object>(
     const stops = getStops()
     const stop = stops.find((stop) => stop.contains(event.target as Node))
     if (!stop || event.target instanceof HTMLInputElement) return
+    const id = stop.closest('li')?.dataset.id
+    if (event.key === 'F1' && !event.shiftKey && onHelp && id !== undefined) {
+      event.preventDefault()
+      return onHelp(library.get(id)!)
+    }
     const next = findNext(stops, stop, event.key)
     if (!next && event.key !== 'ArrowUp') return
     event.preventDefault()

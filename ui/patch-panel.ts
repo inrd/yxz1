@@ -2,6 +2,7 @@ import { download } from './download'
 import { initialGraph, type GraphContent, type GraphLibrary, type SavedGraph } from './graph-library'
 import { initialLibCode, initialMachineCode, newPatchCode } from './initial-code'
 import { findMachines } from './machine-groups'
+import { readSummary } from './machine-info'
 import { formatGraphLink } from './graph-link'
 import { bundleGraph, bundlePatch } from './patch-bundle'
 import { exportAll, exportGraph, exportPatch, importFile, type PatchFile } from './patch-files'
@@ -31,6 +32,8 @@ export interface PatchPanelOptions {
   onOpen: (library: PatchLibrary | GraphLibrary, id: string) => void
   /** Called when a machine is dragged out of the list, with its name. */
   onDragMachine: (name: string, event: PointerEvent) => void
+  /** Called to show what the docs say about a machine or a standard lib. */
+  onHelp: (library: PatchLibrary, name: string) => void
   /** Called after something was moved to another library, with its id, which stays the same. */
   onMove: (library: PatchLibrary, id: string) => void
   /** Called to give something another name. Returns what is wrong with it, or null. */
@@ -61,7 +64,7 @@ export interface PatchPanel {
 /** Makes the panel with the lists of patches, machines, libs and graphs work. */
 export function setUpPatchPanel(
   module: HTMLElement,
-  { patches, machines, libs, graphs, getCurrentId, getSource, getTempo, getStandardValues, onOpen, onDragMachine, onMove, onRename, onChange, onLastDeleted }: PatchPanelOptions,
+  { patches, machines, libs, graphs, getCurrentId, getSource, getTempo, getStandardValues, onOpen, onDragMachine, onHelp, onMove, onRename, onChange, onLastDeleted }: PatchPanelOptions,
 ): PatchPanel {
   const toggle = module.querySelector<HTMLButtonElement>('#patches-toggle')!
   const panel = module.querySelector<HTMLElement>('#patches')!
@@ -85,12 +88,16 @@ export function setUpPatchPanel(
       return params && { code: machines.get(id)!.code, params }
     },
     onMove: (id) => move(id, machinePage, patchPage),
+    onHelp: ({ name }) => onHelp(machines, name),
+    // A tooltip has no way to show code.
+    describe: ({ code }) => readSummary(code).replaceAll('`', ''),
     onDrag: (id, event) => onDragMachine(machines.get(id)!.name, event),
     onEmpty: onLastDeleted,
   })
   const libPage = createPage(libs, 'lib', {
     initialContent: createContent(initialLibCode),
     standardMenu,
+    onHelp: ({ id, name }) => libs.isStandard(id) && onHelp(libs, name),
     onEmpty: onLastDeleted,
   })
   const graphPage = createPage(graphs, 'graph', {
@@ -105,7 +112,7 @@ export function setUpPatchPanel(
   function createPage<Library extends (PatchLibrary | GraphLibrary) & SavedLibrary<Content>, Content extends object>(
     library: Library,
     name: string,
-    options: Pick<PatchListOptions<Content>, 'initialContent' | 'standardMenu' | 'findGroups' | 'getContent' | 'onExport' | 'onCopyLink' | 'onMove' | 'onDrag' | 'onEmpty'>,
+    options: Pick<PatchListOptions<Content>, 'initialContent' | 'standardMenu' | 'findGroups' | 'getContent' | 'onExport' | 'onCopyLink' | 'onMove' | 'onHelp' | 'describe' | 'onDrag' | 'onEmpty'>,
   ): PatchPage<Library, Content> {
     const content = panel.querySelector<HTMLElement>(`#${name}-page`)!
     const list = setUpPatchList<Content>(content, {

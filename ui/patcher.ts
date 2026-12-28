@@ -21,7 +21,10 @@ import { formatCable, getCableDistance, getCableMiddle } from './cable-shape'
 import type { Display, Frame } from './display'
 import { extendTravel, getEdgeSpeed, startTravel, type Travel } from './edge-scroll'
 import type { GraphPlayer } from './graph-player'
+import { setUpHelpBox } from './help-box'
 import { openMachineField, type ListedMachine } from './machine-field'
+import type { MachineInfo } from './machine-info'
+import { listEntryItems, type EntryItem } from './machine-usage'
 import { emptyLayout, inputLayout, layOutModule, moduleWidth, outputLayout, titleHeight, type ModuleLayout } from './module-layout'
 import { findDropTarget, findLanding, findModule, findPort, findPortPlace, isAtPort, toPixels, toPlace, type Landing, type PlacedModule } from './module-places'
 import { createModule, type ModuleView } from './module-view'
@@ -38,6 +41,12 @@ export interface PatcherOptions {
   isStandardMachine: (name: string) => boolean
   /** Called to open the code of the machine that a module has, or that of a copy if it is a standard one. */
   onEdit: (instance: string) => void
+  /** What the code of a machine says about it. Null if it is gone. */
+  readMachine: (name: string) => MachineInfo | null
+  /** The same about one of its params, or of the machines in it. */
+  findParamItem: (machine: string, param: string) => EntryItem
+  /** Called to show what the docs say about a machine, or about the patcher. */
+  onHelp: (machine: string | null) => void
   /** Stands on the module of the output. */
   outputButton: HTMLElement
   onError: (error: unknown) => void
@@ -231,11 +240,52 @@ export function createPatcher(container: HTMLElement, options: PatcherOptions): 
     update()
   }
 
+  const findMachineOf = (module: string) => player.graph.instances.find(({ name }) => name === module)?.machine
+
+  /** Shows the docs about the module that is selected, or in which a control has the focus. */
+  function showHelp(focused: Element): void {
+    const module = selection && 'module' in selection ? selection.module : focused.closest<HTMLElement>('.patcher-module')?.dataset.name
+    const machine = module === undefined ? undefined : findMachineOf(module)
+    options.onHelp(machine !== undefined && findMachine(machine) ? machine : null)
+  }
+
+  setUpHelpBox(rack, {
+    findTarget(element) {
+      if (element.closest('.title-button')) return null
+      return element.closest<HTMLElement>('.amount') ?? element.closest<HTMLElement>('[data-param]') ?? element.closest<HTMLElement>('[data-port], [data-machine]')
+    },
+    describe: describePart,
+    isBusy: () => held !== null,
+  })
+
+  /** Describes a param, a port, the amount of a cable or the title of a module. */
+  function describePart(part: HTMLElement): EntryItem | null {
+    const module = part.closest<HTMLElement>('.patcher-module')!.dataset.name!
+    const machine = findMachineOf(module)
+    if (part.classList.contains('amount')) {
+      return { name: 'amount', comment: 'How far the cable moves this knob, and below 0 the other way round. At 0, it does nothing.', details: '-1 to 1, default 0' }
+    }
+    const { param, port } = part.dataset
+    if (param !== undefined) return options.findParamItem(machine!, param)
+    if (port !== undefined) {
+      const [side, name = ''] = port.split(' ')
+      const info = machine === undefined ? null : options.readMachine(machine)
+      const lists = info ? listEntryItems(info) : []
+      const items = lists.find(({ title }) => title === (side === 'in' ? 'Inputs' : 'Outputs'))?.items ?? []
+      return items.find((item) => item.name === name || item.name === `${side}[${name}]`) ?? { name, comment: '', details: '' }
+    }
+    if (machine === undefined) {
+      const comment = module === inputNode ? 'The test source, or the audio file that plays in its place.' : 'What gets here is heard, once DSP is on.'
+      return { name: module === inputNode ? 'Input' : 'Output', comment, details: '' }
+    }
+    return { name: module === machine ? module : `${module}: ${machine}`, comment: options.readMachine(machine)?.summary ?? '', details: '' }
+  }
+
   /** Opens the code of the module that is selected. */
   function edit(event: KeyboardEvent): void {
     if (!selection || !('module' in selection)) return
     const { module } = selection
-    const machine = player.graph.instances.find(({ name }) => name === module)?.machine
+    const machine = findMachineOf(module)
     if (machine === undefined || !findMachine(machine)) return
     // The editor gets the focus, and would get the letter too.
     event.preventDefault()
@@ -261,7 +311,7 @@ export function createPatcher(container: HTMLElement, options: PatcherOptions): 
   }
 
   function showNode(name: string, title: string, place: Place, layout: ModuleLayout): void {
-    show(name, place, layout, layout, () => ({ name: title, machine: '', problem: null, values: new Map(), editing: null, onDelete: null }))
+    show(name, place, layout, layout, () => ({ name: title, machine: '', problem: null, values: new Map(), editing: null, onHelp: null, onDelete: null }))
   }
 
   function showInstance({ name, machine, values, ...place }: Instance, problem: string | null): void {
@@ -275,6 +325,7 @@ export function createPatcher(container: HTMLElement, options: PatcherOptions): 
         title: options.isStandardMachine(machine) ? `Edit a copy of "${machine}"` : `Edit "${machine}"`,
         edit: () => options.onEdit(name),
       },
+      onHelp: findMachine(machine) && (() => options.onHelp(machine)),
       onDelete: () => remove({ module: name }),
     }))
   }
@@ -284,7 +335,7 @@ export function createPatcher(container: HTMLElement, options: PatcherOptions): 
     { x, y }: Place,
     source: unknown,
     layout: ModuleLayout | (() => ModuleLayout),
-    describe: () => Pick<Parameters<typeof createModule>[0], 'name' | 'machine' | 'problem' | 'values' | 'editing' | 'onDelete'>,
+    describe: () => Pick<Parameters<typeof createModule>[0], 'name' | 'machine' | 'problem' | 'values' | 'editing' | 'onHelp' | 'onDelete'>,
   ): void {
     let module = shown.get(name)
     if (module?.source !== source) {
@@ -728,13 +779,17 @@ export function createPatcher(container: HTMLElement, options: PatcherOptions): 
     const module = findModule(modules, point)
     if (module?.isTitle && !(event.target as Element).closest(controls)) return startRenaming(module.name)
     if (module || findStart(event)) return
-    openMachineField(rack, point, options.listMachines(), (machine) => addMachine(machine, point))
+    openMachineField(rack, point, options.listMachines(), { onChoose: (machine) => addMachine(machine, point), onHelp: options.onHelp })
   })
   rack.addEventListener('keydown', (event) => {
     const { key, target } = event
     // In a control, most keys belong to that.
     if ((key === 'Delete' || key === 'Backspace') && target === rack && !held) return remove(selection)
     if (key === 'F2' && selection && 'module' in selection && !held) return startRenaming(selection.module)
+    if (key === 'F1' && !(event.shiftKey || event.ctrlKey || event.metaKey || event.altKey)) {
+      event.preventDefault()
+      return showHelp(target as Element)
+    }
     const letter = key.toLowerCase()
     if (letter === 'e' && !(event.ctrlKey || event.metaKey || event.altKey) && target === rack && !held) return edit(event)
     if (!(event.ctrlKey || event.metaKey) || event.altKey || (letter !== 'z' && letter !== 'y') || (target as Element).matches(textFields)) return

@@ -20,7 +20,7 @@ export function createSwitch({ name }: RangeParam, initial: number, onChange: (v
   button.type = 'button'
   button.className = 'push switch'
   // For a name that is cut off, or without that of its instance.
-  button.title = name
+  button.dataset.param = name
   const text = document.createElement('span')
   text.textContent = getShortName(name)
   button.append(text)
@@ -96,7 +96,7 @@ export function createToggleRow({ name, items }: TableParam, initial: readonly n
   const title = document.createElement('span')
   title.className = 'name'
   title.textContent = getShortName(name)
-  title.title = name
+  title.dataset.param = name
   // Which toggle is pointed at or has the focus, and its value. Screen readers get that from the toggle.
   const readout = document.createElement('span')
   readout.ariaHidden = 'true'

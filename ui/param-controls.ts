@@ -1,3 +1,4 @@
+import type { MachineInstance } from '../compiler/compile'
 import type { ButtonParam, ChoiceParam, ParamInfo, RangeParam } from '../runtime/abi'
 import { getPosition, isToggle } from '../runtime/params'
 import { createCurvePlot } from './curve-plot'
@@ -24,6 +25,8 @@ export interface ParamControlOptions {
   /** Whether the group of an instance is open, by its path. */
   isOpen: (path: string) => boolean
   onToggle: (path: string, isOpen: boolean) => void
+  /** Called to show what the docs say about the machine of a group. */
+  onHelp?: (instance: MachineInstance) => void
   /** The selected point of each curve, by the name of the param. Kept up to date here. */
   selectedPoints: Map<string, number>
   /** What the scopes of the patch that plays are given. Null if there is nothing. */
@@ -111,7 +114,8 @@ function createParamControl(param: ParamInfo, { values, onChange, onButton, sele
 }
 
 /** The params of an instance and the groups of those that it uses, below a title that opens and closes them. */
-function createGroup({ instance: { path, machine }, ...list }: ParamGroup, options: InnerOptions): HTMLElement {
+function createGroup({ instance, ...list }: ParamGroup, options: InnerOptions): HTMLElement {
+  const { path, machine } = instance
   const content = document.createElement('div')
   content.id = `param-group-${path}`
   content.className = 'param-grid'
@@ -127,6 +131,17 @@ function createGroup({ instance: { path, machine }, ...list }: ParamGroup, optio
   title.title = `${path}: ${machine}`
   const heading = document.createElement('h3')
   heading.append(title)
+  const { onHelp } = options
+  if (onHelp) {
+    const help = document.createElement('button')
+    help.type = 'button'
+    help.className = 'help-button'
+    help.textContent = '?'
+    help.title = 'Help'
+    help.ariaLabel = `Help for ${machine}`
+    help.addEventListener('click', () => onHelp(instance))
+    heading.append(help)
+  }
 
   function show(isOpen: boolean): void {
     title.ariaExpanded = String(isOpen)
@@ -154,7 +169,7 @@ function createButton(param: ButtonParam, onChange: (isHeld: boolean) => void): 
   button.className = 'push'
   button.textContent = getShortName(param.name)
   // For a name that is cut off, or without that of its instance.
-  button.title = param.name
+  button.dataset.param = param.name
 
   setUpPush(button, onChange)
   return createControl(button)
@@ -238,7 +253,7 @@ function createLabel({ name }: ParamInfo, input: HTMLElement): HTMLElement {
   label.htmlFor = input.id
   label.textContent = getShortName(name)
   // For a name that is cut off, as with that of a choice, or without that of its instance.
-  label.title = name
+  label.dataset.param = name
   return label
 }
 

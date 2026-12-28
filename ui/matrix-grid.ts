@@ -26,7 +26,7 @@ export function createMatrixGrid(param: MatrixParam, initial: readonly number[],
   let amounts = initial
 
   const title = createText('name', getShortName(name))
-  title.title = name
+  title.dataset.param = name
   // Which cell is pointed at or has the focus, and its amount. Screen readers get that from the cell.
   // The names are cut off if they are long, but never the amount.
   const [rowName, arrow, columnName, amount] = ['cut', '', 'cut', ''].map((className) => {

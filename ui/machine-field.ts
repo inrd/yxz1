@@ -1,12 +1,20 @@
 import type { Place } from '../graph/graph'
+import { createRichText } from './machine-help'
 import { findMachines, type NamedMachine } from './machine-groups'
+import { readSummary } from './machine-info'
 
 export interface ListedMachine extends NamedMachine {
   isStandard: boolean
 }
 
-/** Opens a field at a place in the container to find a machine by its name, its group or its search words, with a list of those that fit. It closes when one is chosen or when it loses the focus. */
-export function openMachineField(container: HTMLElement, { x, y }: Place, machines: readonly ListedMachine[], onChoose: (name: string) => void): void {
+export interface MachineFieldOptions {
+  onChoose: (name: string) => void
+  /** Called to show what the docs say about the selected machine. */
+  onHelp: (name: string) => void
+}
+
+/** Opens a field at a place in the container to find a machine by its name, its group or its search words, with a list of those that fit, and a line about the selected one. It closes when one is chosen or when it loses the focus. */
+export function openMachineField(container: HTMLElement, { x, y }: Place, machines: readonly ListedMachine[], { onChoose, onHelp }: MachineFieldOptions): void {
   const field = document.createElement('input')
   field.type = 'text'
   field.placeholder = 'Machine'
@@ -15,11 +23,13 @@ export function openMachineField(container: HTMLElement, { x, y }: Place, machin
   field.spellcheck = false
   const list = document.createElement('div')
   list.role = 'listbox'
+  const summary = document.createElement('p')
+  summary.role = 'status'
   const box = document.createElement('div')
   box.className = 'machine-field'
   box.style.left = `${x}px`
   box.style.top = `${y}px`
-  box.append(field, list)
+  box.append(field, list, summary)
   /** Of all groups, from top to bottom. */
   let options: HTMLElement[] = []
   let selected = 0
@@ -59,6 +69,9 @@ export function openMachineField(container: HTMLElement, { x, y }: Place, machin
   function select(index: number): void {
     selected = index
     for (const [i, option] of options.entries()) option.ariaSelected = String(i === index)
+    const name = options[index]?.textContent
+    const code = machines.find((machine) => machine.name === name)?.code
+    summary.replaceChildren(...createRichText(code === undefined ? 'Nothing matches' : readSummary(code)))
     // The title above the first one should be in sight too.
     if (index === 0) list.scrollTop = 0
     else options[index]?.scrollIntoView({ block: 'nearest' })
@@ -84,7 +97,11 @@ export function openMachineField(container: HTMLElement, { x, y }: Place, machin
     event.stopPropagation()
     if (event.key === 'Escape') close()
     else if (event.key === 'Enter') choose(options[selected])
-    else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    else if (event.key === 'F1' && !event.shiftKey) {
+      event.preventDefault()
+      const name = options[selected]?.textContent
+      if (name) onHelp(name)
+    } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault()
       const step = event.key === 'ArrowDown' ? 1 : -1
       select(Math.max(Math.min(selected + step, options.length - 1), 0))
@@ -97,5 +114,7 @@ export function openMachineField(container: HTMLElement, { x, y }: Place, machin
 
   filter()
   container.append(box)
-  field.focus()
+  // Near the bottom, the line below the list would be out of sight.
+  box.scrollIntoView({ block: 'nearest' })
+  field.focus({ preventScroll: true })
 }

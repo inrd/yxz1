@@ -34,7 +34,7 @@ export function createScopeView(param: ScopeParam, { value, getReader, onChange,
   const title = document.createElement('span')
   title.className = 'name'
   title.textContent = getShortName(name)
-  title.title = name
+  title.dataset.param = name
   const canvas = document.createElement('canvas')
   canvas.role = 'img'
   canvas.ariaLabel = `Signals of ${name}`

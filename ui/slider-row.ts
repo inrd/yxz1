@@ -19,7 +19,7 @@ export function createSliderRow({ name, items }: TableParam, initial: readonly n
   const title = document.createElement('span')
   title.className = 'name'
   title.textContent = getShortName(name)
-  title.title = name
+  title.dataset.param = name
   // Which slider is pointed at or has the focus, and its value. Screen readers get that from the slider.
   const readout = document.createElement('span')
   readout.ariaHidden = 'true'

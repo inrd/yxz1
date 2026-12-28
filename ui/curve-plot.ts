@@ -68,7 +68,7 @@ export function createCurvePlot(param: CurveParam, options: CurvePlotOptions): C
   const title = document.createElement('span')
   title.className = 'name'
   title.textContent = getShortName(name)
-  title.title = name
+  title.dataset.param = name
   const count = document.createElement('span')
   count.role = 'status'
   count.className = 'point-count'

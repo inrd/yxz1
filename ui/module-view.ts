@@ -28,6 +28,8 @@ export interface ModuleOptions {
   getScopeChannel: (scope: string) => number | null
   /** Null if there is no code to edit. */
   editing: { title: string; edit: () => void } | null
+  /** Shows what the docs say about the machine. Null if it is not there. */
+  onHelp: (() => void) | null
   /** Null if it cannot be deleted. */
   onDelete: (() => void) | null
 }
@@ -54,7 +56,7 @@ export interface ModuleView {
 const amountParam: RangeParam = { id: 0, name: 'amount', min: -1, max: 1, default: 0 }
 
 export function createModule(options: ModuleOptions): ModuleView {
-  const { name, machine, layout, problem, editing, onDelete } = options
+  const { name, machine, layout, problem, editing, onHelp, onDelete } = options
   const values = new Map(options.values)
   const cellOptions: CellOptions = {
     ...options,
@@ -76,7 +78,8 @@ export function createModule(options: ModuleOptions): ModuleView {
   const title = document.createElement('h3')
   const label = createText('b', name)
   title.append(label, createText('span', machine))
-  title.title = machine === '' ? name : `${name}: ${machine}`
+  title.dataset.machine = machine
+  if (onHelp) title.append(createTitleButton('?', 'Help (F1)', `Help for ${name}`, onHelp))
   if (editing) title.append(createTitleButton('Edit', `${editing.title} (E)`, `${editing.title}, for ${name}`, editing.edit))
   if (onDelete) title.append(createTitleButton('×', 'Delete', `Delete ${name}`, onDelete))
   element.append(title)
@@ -124,7 +127,7 @@ function createTitleButton(text: string, title: string, label: string, onClick: 
 function createPort({ name, kind, x, y }: LayoutPort, isOutput: boolean): HTMLElement {
   const port = createText('span', name)
   port.className = `port ${isOutput ? 'output' : 'input'} carries-${kind}`
-  port.title = name
+  port.dataset.port = `${isOutput ? 'out' : 'in'} ${name}`
   placeAt(port, { x, y })
   return port
 }
@@ -149,6 +152,8 @@ function createCell(control: LayoutControl, options: CellOptions): Cell {
   placeAt(element, { x, y })
   element.style.width = `${width}px`
   element.style.height = `${height}px`
+  // The controls that need the whole width say it at their name.
+  if (kind !== 'block') element.dataset.param = param.name
   if (kind === 'block') {
     element.append(createBlock(param, options))
     return { element, showCable() {} }
@@ -156,7 +161,6 @@ function createCell(control: LayoutControl, options: CellOptions): Cell {
   const shortName = getShortName(param.name)
   const label = document.createElement('span')
   label.className = 'name'
-  label.title = param.name
   const fitted = fitName(shortName, width)
   /** What is pointed at, in the place of the name. */
   function showValue(value: number | null): void {
@@ -206,12 +210,7 @@ function createCellControl(param: ParamInfo, kind: LayoutControl['kind'], { valu
     menu.append(...param.choices.map((choice) => new Option(choice, choice)))
     menu.value = String(values.get(name))
     menu.ariaLabel = name
-    const showTitle = () => (menu.title = menu.value)
-    showTitle()
-    menu.addEventListener('input', () => {
-      showTitle()
-      onValue(name, menu.value)
-    })
+    menu.addEventListener('input', () => onValue(name, menu.value))
     return menu
   }
   const button = document.createElement('button')

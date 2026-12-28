@@ -290,6 +290,8 @@ Any other name makes a new group, below the standard ones, and machines without 
 
 The field above the list also finds the group and the search words of a machine, by how a word starts, as in "echo" or "vca". What fits best comes first. While it filters, all groups are unfolded.
 
+Point at a machine in the list to see in a sentence what it does. Help in its menu, or F1 on its row, opens its entry in the docs.
+
 The [standard machines](machines.md) stand there too, with an entry for each in the docs. They can be opened like the others, but they are read-only. Their params can be changed, but that is not saved, and Reset brings back the values that they started with. To keep a change, choose Duplicate in the menu, which makes a machine of your own with the same code and the current values.
 
 A machine of your own cannot get the name of a standard one. If you had one with exactly this name before, your patches still use yours. The standard ones themselves only use standard libs and machines.
@@ -426,7 +428,7 @@ pluck.signal > out.signal
 
 Above the code, you can switch between Code and Patcher. The patcher is a canvas on which [machines](#machines) are connected by cables instead of code. What is on it is a graph. It plays in the same way as a patch, with the knobs of its machines on the canvas. Patcher opens the last graph again, and Code what was in the editor before. The first visit starts in the patcher, with a small example that plays once DSP is on, and every later one with what was open last.
 
-- Double-click the canvas and type a part of a name to add a machine, a standard one or one of your own. The list there has the same [groups](#machines) as the Machines tab, and finds the same words, such as "echo". It starts with the values that are saved with it. "Input" is the [test source](#test-source), and only what leads to "Output" is heard, once the DSP button there or at the top is on. The other machines run too, so that their scopes show something.
+- Double-click the canvas and type a part of a name to add a machine, a standard one or one of your own. The list there has the same [groups](#machines) as the Machines tab, and finds the same words, such as "echo". A line below the list tells what the selected one does, and F1 opens its entry in the docs. It starts with the values that are saved with it. "Input" is the [test source](#test-source), and only what leads to "Output" is heard, once the DSP button there or at the top is on. The other machines run too, so that their scopes show something.
 - Or drag a machine from the [Machines tab](#machines) to its place on the canvas. Outlines show where it lands and what makes room for it, as when you move a module. Escape, or letting go outside of the canvas, adds nothing. This needs a mouse or a pen, because a finger scrolls the list.
 - Drag from an output to an input or a knob to connect them, or the other way round. Or click the one and then the other. An output can have any number of cables, but an input or a knob only takes one, and a new cable replaces it.
 - A cable to a knob adds a small second one for its amount, from -1 to 1. It starts at 0, where the cable does nothing and is thin and pale. A cable to a `note` has none, because it sets the note itself. A button or a toggle takes a cable too, and is on while the signal is above 0.
@@ -434,6 +436,7 @@ Above the code, you can switch between Code and Patcher. The patcher is a canvas
 - The slider above the canvas sets the opacity of the cables, so that you can see the knobs below them. A selected cable is always fully visible. The browser remembers this for all graphs, and it is no part of a graph. A double-click on the slider sets it back.
 - Drag the title of a module to move it. An outline shows where it lands: where you drop it, in line with its neighbors if it almost is. What is in its way moves down, which further outlines show, and one undo takes all of that back. If it only just touches a neighbor, it goes next to that instead. It never goes back to its old place by itself, unless you hardly moved it. A machine that you add makes room in the same way, and one undo takes both back.
 - Double-click the name of a module to change it, or select the module and press F2. The name is that of the variable in the code. The button in the title deletes the module with its cables, and so does Delete.
+- Point at a knob, an input, an output or a title for a moment to see what it is for. The "?" in the title opens the whole entry of the machine in the docs, and so does F1 while the module is selected.
 - The two arrows above the canvas undo the last step and bring it back. So do Ctrl+Z (Cmd+Z on a Mac) and the same with Shift. All that you turn on one knob in a row is a single step. This history is kept until you open something else.
 
 The machines play on while you change the modules and the cables, with a short crossfade each time. Restart lets them [start over](#memory-after-a-change). If cables form a loop, the newest one in it passes its signal on one sample later, like a [zbuf](language.md#zbufs).
@@ -541,6 +544,8 @@ They count for everything that you open, and the browser remembers them when you
 Point at a name of the language in the code, or tap it, to see how it is written and what it is. This also works for the members of a bin of [`spectral`](reference.md#spectral), and for what a [lib](language.md#libs) exports. For libs of your own, it shows the comment right above the function or constant.
 
 For a [machine](language.md#machines), point at its name in quotes, or at its variable where that is used. This shows how to call it, how many inputs and outputs it has, and the first sentence of the comment at the top of its code. A param in the braces of the call shows its range or choices, and the comment right above it in the machine. An input there shows its comment too.
+
+Next to the code, point at the name of a param to see the same about it. The "?" in the title of a machine there opens its entry in the docs.
 
 To open the entry of a name in the docs from the editor, press F1 with the cursor on it, or click it with Ctrl held (Cmd on a Mac). On a machine, or on an input or a param in its call, this opens the entry of the machine. For one of your own, that is [made from its comments](#help-for-a-machine-of-your-own). Shift+F1 leads to the index of all names, with the standard machines among them, and to the field that filters them.
 

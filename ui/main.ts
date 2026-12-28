@@ -1,4 +1,4 @@
-import { diagnoseLib } from '../compiler/compile'
+import { diagnoseLib, type MachineInstance } from '../compiler/compile'
 import { Engine } from '../engine/engine'
 import type { OutputStatus } from '../engine/guard'
 import type { TestSourceSettings } from '../engine/test-source'
@@ -8,6 +8,7 @@ import { isMachine, pickMachine } from '../machines'
 import { setUpAbout } from './about'
 import { compileCode as compileSource, standardSources, type CodeSources } from './code-sources'
 import { setUpCableOpacity } from './cable-opacity'
+import { docIndex } from './doc-data'
 import { setUpDocPanel } from './doc-panel'
 import { DropoutDetector } from './dropouts'
 import { createEditor } from './editor'
@@ -34,11 +35,14 @@ import { isSameGraph, parseGraphLink, type GraphLink } from './graph-link'
 import { GraphPlayer } from './graph-player'
 import { MachineCache } from './machine-cache'
 import { MachineEditing } from './machine-editing'
-import { readMachine } from './machine-info'
+import { findMachineEntry, findParamItem } from './machine-help'
+import { readMachine, readPatchCode } from './machine-info'
+import type { EntryItem } from './machine-usage'
 import { MachinePlayer } from './machine-player'
 import { listStartValues } from './machine-values'
 import { describeGraph, describeGraphMachine, describeLib, describePatch, type CheckedCode } from './messages'
 import { openNameField } from './name-field'
+import { setUpHelpBox } from './help-box'
 import { createOscilloscope } from './oscilloscope'
 import { setUpNotice } from './notice'
 import { setUpOffline } from './offline'
@@ -213,7 +217,13 @@ async function main(): Promise<void> {
     patchModule.scrollIntoView({ block: 'nearest' })
   }
   const docs = setUpDocPanel(docsSection, openRecipe, openTools, (name) => readMachine(name, getUserSources()))
+  /** Shows what the docs say about a machine that the sources have. */
+  const showMachineHelp = (name: string, sources: CodeSources) => docs.open(findMachineEntry(name, sources, docIndex.names))
   for (const section of [outputSection, paramsSection]) setUpSection(section)
+  setUpHelpBox(paramControls, {
+    findTarget: (element) => element.closest<HTMLElement>('[data-param]'),
+    describe: ({ dataset }) => describeParam(dataset.param!),
+  })
   setUpTabs(outputTabs, [
     { tab: spectrumTab, content: spectrumPlot },
     { tab: oscilloscopeTab, content: oscilloscopePlot },
@@ -257,6 +267,9 @@ async function main(): Promise<void> {
     onEdit(instance) {
       if (machineEditing.open(instance)) showMachine()
     },
+    readMachine: (name) => readMachine(name, getGraphSources()),
+    findParamItem: (machine, param) => findParamItem(param, machineCache.find(machine)?.patch?.instances ?? [], () => readMachine(machine, getGraphSources()), getGraphSources()),
+    onHelp: (machine) => (machine === null ? docs.open('doc-app-patcher') : showMachineHelp(machine, getUserSources())),
     outputButton: outputDspButton,
     onError: showError,
   })
@@ -280,6 +293,7 @@ async function main(): Promise<void> {
     getStandardValues: (id) => (id === player.id ? player.paramValues : undefined),
     onOpen: open,
     onDragMachine: patcher.dragMachine,
+    onHelp: (library, name) => (library === machines ? showMachineHelp(name, getUserSources()) : docs.open(`doc-libs-${name}`)),
     onMove: followMove,
     onRename: rename,
     onChange: followLibrary,
@@ -790,6 +804,7 @@ async function main(): Promise<void> {
       },
       isOpen: (path) => openGroups.isOpen(id, path),
       onToggle: (path, isOpen) => openGroups.setOpen(id, path, isOpen),
+      onHelp: showInstanceHelp,
       selectedPoints: selection.points,
       getScopes: () => engine?.scopes ?? null,
     })
@@ -816,10 +831,24 @@ async function main(): Promise<void> {
       onButton: (param, isHeld) => graphPlayer.setButton(instance, param.name, isHeld),
       isOpen: (path) => openGroups.isOpen(id, path),
       onToggle: (path, isOpen) => openGroups.setOpen(id, path, isOpen),
+      onHelp: showInstanceHelp,
       selectedPoints: selection.points,
       getScopes: () => engine?.scopes ?? null,
       getScopeChannel: (scope) => graphPlayer.getScopeChannel(instance, scope),
     })
+  }
+
+  function showInstanceHelp({ machine, isStandard }: MachineInstance): void {
+    showMachineHelp(machine, isStandard ? standardSources : getUserSources())
+  }
+
+  /** Describes one of the params next to the code, by its name there. */
+  function describeParam(name: string): EntryItem {
+    const { machine } = machineEditing
+    if (machine) return findParamItem(name, machineCache.find(machine.name)?.patch?.instances ?? [], () => readMachine(machine.name, getGraphSources()), getGraphSources())
+    const code = (patches.get(player.id) ?? machines.get(player.id))?.code
+    const sources = getSources(player.id)
+    return findParamItem(name, player.instances, () => (code === undefined ? null : readPatchCode(code, sources)), sources)
   }
 
   function resetParams(): void {
