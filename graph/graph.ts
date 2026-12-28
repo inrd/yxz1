@@ -111,6 +111,11 @@ export function renameInstance(graph: Graph, name: string, newName: string): Gra
   }
 }
 
+/** Lets an instance use another machine. Its name, its place, its values and its cables stay, also those that do not fit any more. */
+export function replaceMachine(graph: Graph, name: string, machine: string): Graph {
+  return { ...graph, instances: graph.instances.map((instance) => (instance.name === name ? { ...instance, machine } : instance)) }
+}
+
 /** Adds a cable, in place of the one that ends there. `findCableProblem` tells whether it can be connected. */
 export function connect(graph: Graph, from: Socket, to: Socket): Graph {
   if (graph.cables.some((cable) => isSameSocket(cable.from, from) && isSameSocket(cable.to, to))) return graph

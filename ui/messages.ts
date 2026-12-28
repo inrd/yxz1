@@ -57,6 +57,13 @@ export function describeGraph({ diagnostics, problems, startError }: CheckedGrap
   return missing.length > 0 ? { text: missing.join('\n'), severity: 'warning' } : { text: hint, severity: null }
 }
 
+/** The same for a machine whose code is open while the graph plays with it. If it has no errors itself, says what is wrong with the graph. */
+export function describeGraphMachine(machine: CheckedCode, graph: CheckedGraph): Messages {
+  const { text, severity } = describeGraph(graph)
+  if (severity === null || hasErrors(machine.diagnostics)) return describe(machine, 'Compiled')
+  return { text: ['Compiled, but the graph has problems:', text, ...listDiagnostics(machine)].join('\n'), severity }
+}
+
 function describe(code: CheckedCode, summary: string): Messages {
   const lines = listDiagnostics(code)
   if (hasErrors(code.diagnostics)) return { text: lines.join('\n'), severity: 'error' }

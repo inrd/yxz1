@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { compile, diagnoseLib } from '../compiler/compile'
-import { describeGraph, describeLib, describePatch, type CheckedCode, type CheckedPatch } from './messages'
+import { describeGraph, describeGraphMachine, describeLib, describePatch, type CheckedCode, type CheckedPatch } from './messages'
 
 const checkLib = (source: string): CheckedCode => ({ source, diagnostics: diagnoseLib(source) })
 const checkPatch = (source: string, lib = ''): CheckedPatch => ({
@@ -59,4 +59,12 @@ test('a graph lists each problem once, below what is wrong with the code', () =>
   expect(describeGraph({ diagnostics, problems, startError: null })).toEqual({ text: 'Error: Too large\nGone', severity: 'error' })
   expect(describeGraph({ diagnostics, problems, startError: 'Too long' })).toEqual({ text: 'Error: Too long', severity: 'error' })
   expect(describeGraph({ diagnostics: [], problems: [], startError: null }).severity).toBeNull()
+})
+
+test('a machine that is edited in a graph has its own messages first, and then those of the graph', () => {
+  const graph = { diagnostics: [], problems: [{ message: 'Gone', instance: 'a' }], startError: null }
+  const good = checkLib(goodLib)
+  expect(describeGraphMachine(good, { ...graph, problems: [] })).toEqual({ text: 'Compiled', severity: null })
+  expect(describeGraphMachine(good, graph)).toEqual({ text: 'Compiled, but the graph has problems:\nGone', severity: 'warning' })
+  expect(describeGraphMachine(checkLib('export const gain = ;'), graph).text).toMatch(/^Error in line 1, column 21: .*$/)
 })

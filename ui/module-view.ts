@@ -24,6 +24,8 @@ export interface ModuleOptions {
   onButton: (param: string, isHeld: boolean) => void
   getScopes: () => ScopeReader | null
   getScopeChannel: (scope: string) => number | null
+  /** Null if there is no code to edit. */
+  editing: { title: string; edit: () => void } | null
   /** Null if it cannot be deleted. */
   onDelete: (() => void) | null
 }
@@ -50,7 +52,7 @@ export interface ModuleView {
 const amountParam: RangeParam = { id: 0, name: 'amount', min: -1, max: 1, default: 0 }
 
 export function createModule(options: ModuleOptions): ModuleView {
-  const { name, machine, layout, problem, onDelete } = options
+  const { name, machine, layout, problem, editing, onDelete } = options
   const element = document.createElement('section')
   element.className = 'patcher-module'
   if (layout.outputs[0]) element.classList.add(`gives-${layout.outputs[0].kind}`)
@@ -61,16 +63,8 @@ export function createModule(options: ModuleOptions): ModuleView {
   const label = createText('b', name)
   title.append(label, createText('span', machine))
   title.title = machine === '' ? name : `${name}: ${machine}`
-  if (onDelete) {
-    const button = document.createElement('button')
-    button.type = 'button'
-    button.className = 'delete-module'
-    button.textContent = '×'
-    button.title = 'Delete'
-    button.ariaLabel = `Delete ${name}`
-    button.addEventListener('click', onDelete)
-    title.append(button)
-  }
+  if (editing) title.append(createTitleButton('Edit', `${editing.title} (E)`, `${editing.title}, for ${name}`, editing.edit))
+  if (onDelete) title.append(createTitleButton('×', 'Delete', `Delete ${name}`, onDelete))
   element.append(title)
   if (problem !== null) {
     const note = createText('p', problem)
@@ -101,6 +95,17 @@ export function createModule(options: ModuleOptions): ModuleView {
     startRenaming: (options) => openNameField(label, options),
     findElement: (port, isOutput) => (isOutput ? outputs.get(port) : (inputs.get(port) ?? cells.get(port)?.element)),
   }
+}
+
+function createTitleButton(text: string, title: string, label: string, onClick: () => void): HTMLElement {
+  const button = document.createElement('button')
+  button.type = 'button'
+  button.className = 'title-button'
+  button.textContent = text
+  button.title = title
+  button.ariaLabel = label
+  button.addEventListener('click', onClick)
+  return button
 }
 
 interface RenamingOptions {

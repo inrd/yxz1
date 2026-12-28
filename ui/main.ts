@@ -29,9 +29,10 @@ import { createLevelStrip } from './level-strip'
 import { GraphLibrary, initialGraph } from './graph-library'
 import { GraphPlayer } from './graph-player'
 import { MachineCache } from './machine-cache'
+import { MachineEditing } from './machine-editing'
 import { MachinePlayer } from './machine-player'
 import { listStartValues } from './machine-values'
-import { describeGraph, describeLib, describePatch, type CheckedCode } from './messages'
+import { describeGraph, describeGraphMachine, describeLib, describePatch, type CheckedCode } from './messages'
 import { createOscilloscope } from './oscilloscope'
 import { setUpNotice } from './notice'
 import { setUpOffline } from './offline'
@@ -118,6 +119,7 @@ const codeContainer = document.querySelector<HTMLElement>('#code')!
 const codeViewButton = document.querySelector<HTMLButtonElement>('#code-view')!
 const patcherViewButton = document.querySelector<HTMLButtonElement>('#patcher-view')!
 const graphCodeButton = document.querySelector<HTMLButtonElement>('#graph-code')!
+const useCopyButton = document.querySelector<HTMLButtonElement>('#use-copy')!
 const copyGraphButton = document.querySelector<HTMLButtonElement>('#copy-graph')!
 const patcherContainer = document.querySelector<HTMLElement>('#patcher')!
 const compileButton = document.querySelector<HTMLButtonElement>('#compile')!
@@ -228,14 +230,21 @@ async function main(): Promise<void> {
   let selection = { id: '', points: new Map<string, number>() }
   const player = new PatchPlayer({ libraries: [patches, machines], getSources, getMachineValues: (name, isStandard) => machines.find(name, isStandard)?.params, onParams: showParams })
   const getUserSources = (): CodeSources => ({ libs: libs.getCode(), machines: machines.getCode() })
-  const machineCache = new MachineCache(getUserSources)
-  const graphPlayer = new GraphPlayer({ findMachine: machineCache.find, getSources: getUserSources, onChange: saveGraph, onMessages: showMessages })
+  const getGraphSources = (): CodeSources => machineEditing.getGraphSources()
+  const machineCache = new MachineCache(getGraphSources)
+  const graphPlayer = new GraphPlayer({ findMachine: machineCache.find, getSources: getGraphSources, onChange: saveGraph, onMessages: showMessages })
+  /** The machine whose code is shown in place of the graph that is open. */
+  const machineEditing = new MachineEditing({ machines, player: graphPlayer, getSources: getUserSources })
   const patcher = createPatcher(patcherContainer, {
     player: graphPlayer,
     findMachine: machineCache.find,
     listMachines: () => machines.listUsable().map(({ id, name, code }) => ({ name, code, isStandard: machines.isStandard(id) })),
     getStartValues,
     getScopes: () => engine?.scopes ?? null,
+    isStandardMachine: (name) => machines.listUsable().some((machine) => machine.name === name && machines.isStandard(machine.id)),
+    onEdit(instance) {
+      if (machineEditing.open(instance)) showMachine()
+    },
     outputButton: outputDspButton,
     onError: showError,
   })
@@ -273,7 +282,7 @@ async function main(): Promise<void> {
     getSources: () => (graphId === null ? getSources(currentId) : getUserSources()),
     getOwner: () => ({
       libName: graphId === null && currentLibrary === libs ? (libs.get(currentId)?.name ?? '') : null,
-      machineName: graphId === null && currentLibrary === machines ? (machines.get(currentId)?.name ?? null) : null,
+      machineName: machineEditing.machine?.name ?? (graphId === null && currentLibrary === machines ? (machines.get(currentId)?.name ?? null) : null),
     }),
     onChange: handleCodeChange,
     onCompile: () => compileCode().catch(showError),
@@ -312,6 +321,7 @@ async function main(): Promise<void> {
   /** Puts the patcher in the place of the editor, and plays a graph there. */
   async function openGraph(id: string): Promise<void> {
     clearTimeout(compileTimer)
+    closeMachine()
     if (graphId === null) {
       playedBefore = player.id
       // Stops what plays, and shows no params.
@@ -334,6 +344,7 @@ async function main(): Promise<void> {
   function leaveGraph(): void {
     saveForTab('open.patcher', 'false')
     if (graphId === null) return
+    closeMachine()
     graphId = null
     showPatcher()
     showGraphCode(false)
@@ -346,7 +357,64 @@ async function main(): Promise<void> {
     codeViewButton.ariaPressed = String(!isOpen)
     patcherViewButton.ariaPressed = String(isOpen)
     patchModule.classList.toggle('patching', isOpen)
-    paramsSection.hidden = isOpen
+    patchModule.classList.toggle('editing', machineEditing.isOpen)
+    paramsSection.hidden = isOpen && !machineEditing.isOpen
+  }
+
+  /** Puts the code of the machine that is edited in the place of the canvas, and its params into the side pane. The graph plays on. */
+  function showMachine(): void {
+    clearTimeout(compileTimer)
+    keepStorage()
+    const { id, code } = machineEditing.machine!
+    isGraphCodeShown = false
+    graphCodeButton.textContent = 'Show canvas'
+    graphCodeButton.title = 'Go back to the machines and cables'
+    codeContainer.hidden = false
+    patcherContainer.hidden = true
+    editor.open(id, code, { isReadOnly: false })
+    showPatcher()
+    showPatches()
+    refreshGraph()
+    editor.focus()
+  }
+
+  /** From now on, the graph uses the machine as it is saved, also if that has errors. */
+  function closeMachine(): void {
+    if (!machineEditing.isOpen) return
+    clearTimeout(compileTimer)
+    machineEditing.close()
+    machineCache.forget()
+  }
+
+  /** Goes back from the code of a machine to its module. */
+  function leaveMachine(): void {
+    const { instance } = machineEditing
+    closeMachine()
+    showPatcher()
+    showGraphCode(false)
+    showPatches()
+    refreshGraph()
+    // The knobs may have been turned in the side pane.
+    patcher.rebuild()
+    if (instance !== null) patcher.focusModule(instance)
+  }
+
+  /** The machine that is edited may have changed elsewhere, or what it uses. */
+  function followMachine(): void {
+    const { machine } = machineEditing
+    if (!machine) return
+    if (machine.code !== editor.code) editor.follow(machine.code)
+    compileLater()
+  }
+
+  /** Shows and plays the graph with its machines as they are now. */
+  function refreshGraph(): void {
+    machineCache.forget()
+    editor.checkAgain()
+    patcher.update()
+    if (isGraphCodeShown) showGraphCode(true)
+    if (machineEditing.isOpen) showParams()
+    graphPlayer.compile(true).catch(showError)
   }
 
   /** Shows the code of the graph, or its machines. */
@@ -362,6 +430,7 @@ async function main(): Promise<void> {
 
   /** Opens the graph that was open last, or a first one. */
   async function openPatcher(): Promise<void> {
+    if (machineEditing.isOpen) return leaveMachine()
     if (graphId !== null) return
     const last = graphs.get(loadForTab('currentGraph')) ?? graphs.list()[0]
     return openGraph((last ?? graphs.create(graphs.kind.defaultName, { graph: initialGraph })).id)
@@ -387,6 +456,8 @@ async function main(): Promise<void> {
     patcher.rebuild()
     graphPlayer.compile().catch(showError)
     if (isGraphCodeShown) showGraphCode(true)
+    if (machineEditing.isStale) leaveMachine()
+    else if (machineEditing.isOpen) showParams()
   }
 
   /** Makes a patch of the graph that is open, with the values that it has now. The two do not know each other from then on. */
@@ -403,16 +474,18 @@ async function main(): Promise<void> {
 
   function showPatches(): void {
     const isGraph = graphId !== null
-    const name = (isGraph ? graphs.get(graphId) : currentLibrary.get(currentId))?.name ?? ''
+    const { machine, instance } = machineEditing
+    const name = (machine ?? (isGraph ? graphs.get(graphId) : currentLibrary.get(currentId)))?.name ?? ''
     patchName.textContent = name
-    patchName.title = name
+    patchName.title = machine ? `${name}, for ${instance} in ${graphs.get(graphId)?.name}` : name
     // A patch can have the same name as a machine or a lib.
-    patchName.classList.toggle('machine', !isGraph && currentLibrary === machines)
+    patchName.classList.toggle('machine', machine !== undefined || (!isGraph && currentLibrary === machines))
     patchName.classList.toggle('lib', !isGraph && currentLibrary === libs)
     patchName.classList.toggle('read-only', !isGraph && currentLibrary.isStandard(currentId))
     // Otherwise the patch that plays is not in sight.
-    paramsOwner.textContent = currentLibrary === libs && player.name !== undefined ? `of ${player.name}` : ''
-    paramsOwner.title = player.name ?? ''
+    if (instance !== null) paramsOwner.textContent = `of ${instance}`
+    else paramsOwner.textContent = currentLibrary === libs && player.name !== undefined ? `of ${player.name}` : ''
+    paramsOwner.title = instance ?? player.name ?? ''
     patchPanel.update()
     showStorageStatus()
   }
@@ -565,14 +638,13 @@ async function main(): Promise<void> {
 
   /** Machines or libs changed, and what plays may use them. */
   function followSources(): void {
+    if (graphId !== null) {
+      if (machineEditing.isStale) return leaveMachine()
+      refreshGraph()
+      return followMachine()
+    }
     machineCache.forget()
     editor.checkAgain()
-    if (graphId !== null) {
-      patcher.update()
-      if (isGraphCodeShown) showGraphCode(true)
-      graphPlayer.compile(true).catch(showError)
-      return
-    }
     compileLater()
   }
 
@@ -584,6 +656,7 @@ async function main(): Promise<void> {
   }
 
   function showParams(): void {
+    if (machineEditing.isOpen) return showModuleParams()
     hasOnlyCv = player.hasOnlyCv
     showOutputStatus(lastOutputStatus)
     const { id, params, instances, paramValues } = player
@@ -612,14 +685,47 @@ async function main(): Promise<void> {
     })
   }
 
+  /** Those of the module whose machine is edited. Its knobs on the canvas are not in sight. */
+  function showModuleParams(): void {
+    const instance = machineEditing.instance!
+    const { id, name } = machineEditing.machine!
+    const { params = [], instances = [] } = machineCache.find(name)?.patch ?? {}
+    const saved = graphPlayer.graph.instances.find((other) => other.name === instance)?.values ?? {}
+    const values = new Map(carryOver(params, new Map(Object.entries(saved)) as ParamValuesByName))
+    resetParamsButton.disabled = !params.some(hasValue)
+    const version = ++paramControlsVersion
+    if (id !== selection.id) selection = { id, points: new Map() }
+    scopeDisplays = showParamControls(paramControls, groupParams(params, instances), {
+      values,
+      emptyNote: 'This machine has no params',
+      onChange(param, value) {
+        if (version !== paramControlsVersion) return
+        values.set(param.name, value)
+        graphPlayer.setValue(instance, param.name, value)
+      },
+      onButton: (param, isHeld) => graphPlayer.setButton(instance, param.name, isHeld),
+      isOpen: (path) => openGroups.isOpen(id, path),
+      onToggle: (path, isOpen) => openGroups.setOpen(id, path, isOpen),
+      selectedPoints: selection.points,
+      getScopes: () => engine?.scopes ?? null,
+      getScopeChannel: (scope) => graphPlayer.getScopeChannel(instance, scope),
+    })
+  }
+
   function resetParams(): void {
+    const { instance, machine } = machineEditing
+    if (instance !== null && machine) {
+      const instances = machineCache.find(machine.name)?.patch?.instances ?? []
+      graphPlayer.setValues(instance, listStartValues(instances, (inner, isStandard) => machines.find(inner, isStandard)?.params)).catch(showError)
+      return showParams()
+    }
     player.resetParams()
     showStorageStatus()
   }
 
   /** Lists what was found in the code that was compiled last, below the code. */
   function showMessages(): void {
-    const { text, severity } = graphId !== null ? describeGraph(graphPlayer, isGraphCodeShown) : currentLibrary === libs ? describeLib(libCheck, player, libs.isStandard(currentId)) : describePatch(player, machines.isStandard(currentId))
+    const { text, severity } = machineEditing.isOpen ? describeGraphMachine(machineEditing.check, graphPlayer) : graphId !== null ? describeGraph(graphPlayer, isGraphCodeShown) : currentLibrary === libs ? describeLib(libCheck, player, libs.isStandard(currentId)) : describePatch(player, machines.isStandard(currentId))
     // Screen readers may announce even the same text again.
     if (messages.textContent !== text) messages.textContent = text
     messages.className = severity ?? ''
@@ -632,6 +738,13 @@ async function main(): Promise<void> {
   /** Compiles and plays what is in the editor, or checks the lib there and plays what played before with it. */
   async function compileCode(): Promise<void> {
     clearTimeout(compileTimer)
+    if (machineEditing.isOpen) {
+      // Otherwise the graph goes on with the last version that worked.
+      if (machineEditing.compile()) refreshGraph()
+      else showMessages()
+      // The code may name another group.
+      return patchPanel.update()
+    }
     if (graphId !== null) return graphPlayer.compile(true)
     if (currentLibrary === libs) checkLib()
     // The code may name another group.
@@ -645,7 +758,8 @@ async function main(): Promise<void> {
 
   function handleCodeChange(): void {
     keepStorage()
-    if (currentLibrary === libs) libs.update(currentId, { code: editor.code, params: new Map() })
+    if (machineEditing.isOpen) machineEditing.save(editor.code)
+    else if (currentLibrary === libs) libs.update(currentId, { code: editor.code, params: new Map() })
     else player.saveCode(editor.code)
     showStorageStatus()
     compileLater()
@@ -915,7 +1029,11 @@ async function main(): Promise<void> {
     if (graphId !== null) openLastCode().catch(showError)
   })
   patcherViewButton.addEventListener('click', () => openPatcher().catch(showError))
-  graphCodeButton.addEventListener('click', () => showGraphCode(!isGraphCodeShown))
+  graphCodeButton.addEventListener('click', () => (machineEditing.isOpen ? leaveMachine() : showGraphCode(!isGraphCodeShown)))
+  useCopyButton.addEventListener('click', () => {
+    machineEditing.useCopy()
+    showMachine()
+  })
   copyGraphButton.addEventListener('click', () => copyGraph().catch(showError))
   compileButton.addEventListener('click', () => compileCode().catch(showError))
   compileWhileTypingBox.addEventListener('change', updateCompileWhileTyping)

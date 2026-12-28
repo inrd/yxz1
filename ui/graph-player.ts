@@ -155,6 +155,14 @@ export class GraphPlayer {
     this.send(this.findParam(instance, param, false), value, previous as ParamValue | undefined)
   }
 
+  /** Sets all params of a machine at once, which is a single step. Those that are missing get their defaults. */
+  setValues(instance: string, values: ParamValuesByName): Promise<void> {
+    const instances = this.graph.instances.map((other) => (other.name === instance ? { ...other, values: Object.fromEntries(values) } : other))
+    this.replace({ ...this.graph, instances }, null)
+    this.hasOtherValues = true
+    return this.compile()
+  }
+
   /** Sets how far the cable that ends there moves the knob. */
   setAmount(to: Socket, amount: number): void {
     const cables = this.graph.cables.map((cable) => (isSameSocket(cable.to, to) ? { ...cable, amount } : cable))

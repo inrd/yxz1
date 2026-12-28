@@ -83,6 +83,7 @@ export interface Editor {
   open: (id: string, code: string, options: CodeOptions) => void
   /** Changes the text to what another tab made of it, without `onChange` and without a step in the history. */
   follow: (code: string) => void
+  focus: () => void
   /** Checks the code again, because the libs changed. */
   checkAgain: () => void
   /** Changes how every text is shown and edited. */
@@ -223,6 +224,9 @@ export function createEditor(
     follow(code) {
       const changes = findChange(view.state.doc.toString(), code)
       view.dispatch({ changes, userEvent: followEvent, annotations: Transaction.addToHistory.of(false) })
+    },
+    focus() {
+      view.focus()
     },
     checkAgain() {
       view.dispatch({ effects: checkEffect.of(null) })

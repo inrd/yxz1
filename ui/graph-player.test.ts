@@ -1,6 +1,6 @@
 import { beforeEach, expect, test } from 'bun:test'
 import { WasmPatch, type PatchModule } from '../engine/patch'
-import { addInstance, connect, disconnect, emptyGraph, renameInstance, type Graph } from '../graph/graph'
+import { addInstance, connect, disconnect, emptyGraph, renameInstance, replaceMachine, type Graph } from '../graph/graph'
 import { createGraph, parseSocket } from '../graph/test-utils'
 import { standardSources } from './code-sources'
 import { GraphPlayer } from './graph-player'
@@ -247,4 +247,28 @@ test('what goes round in a loop of cables goes on after a change', async () => {
   expect(before.states.names).toHaveLength(1)
   await change(connect(addInstance(player.graph, 'Level', { x: 0, y: 0 }).graph, parseSocket('level'), parseSocket('a.gain')))
   expect(engine.patch!.memory!.machines.find(({ path }) => path === '')).toMatchObject({ code: before.code, states: { names: before.states.names } })
+})
+
+test('a copy of a machine takes its place without a swap, because the patch is the same', async () => {
+  machines.set('Level copy', machines.get('Level')!)
+  await player.open(createGraph({ level: 'Level' }, ['level > out']))
+  player.setValue('level', 'level', 0.25)
+  engine.take()
+  await change(replaceMachine(player.graph, 'level', 'Level copy'))
+  expect(player.problems).toEqual([])
+  expect(player.code).toContain("useMachine('Level copy')")
+  expect(engine.take().filter((call) => call.startsWith('swap'))).toEqual([])
+  expect(engine.play()).toBe(0.25)
+})
+
+test('all values of a machine are set in one step, and the others get their defaults', async () => {
+  await player.open(createGraph({ level: 'Level', other: 'Level' }, ['level > out']))
+  player.setValue('other', 'level', 0.75)
+  player.setValue('level', 'level', 0.25)
+  await player.setValues('level', new Map())
+  expect(engine.play()).toBe(0.5)
+  expect(player.graph.instances.map(({ values }) => values)).toEqual([{}, { level: 0.75 }])
+  player.undo()
+  await player.compile()
+  expect(engine.play()).toBe(0.25)
 })

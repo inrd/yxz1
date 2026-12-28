@@ -1023,7 +1023,7 @@ Other pages can make such links too, as the address of the app with a `#` and th
 
 ## Patcher
 
-<!-- search: graph, graphs, modular, modules, cables, patch cords, wires, connect, canvas, nodes, visual, rename a module, undo, Copy as patch, Graphs tab, missing machine -->
+<!-- search: graph, graphs, modular, modules, cables, patch cords, wires, connect, canvas, nodes, visual, rename a module, undo, Copy as patch, Graphs tab, missing machine, edit a machine, Edit, Use a copy, own module -->
 
 Above the code, you can switch between Code and Patcher. The patcher is a canvas on which [machines](#machines) are connected by cables instead of code. What is on it is a graph. It plays in the same way as a patch, with the knobs of its machines on the canvas. Patcher opens the last graph again, and Code what was in the editor before.
 
@@ -1043,6 +1043,21 @@ If a machine is missing, or has errors, its module says so. The module and its c
 "Show code" shows the patch that the graph stands for, which cannot be changed there, and "Show canvas" leads back. "Copy as patch" makes a [patch](#saved-patches) of it with the values of all knobs, to go on with in the editor. From then on, the two have nothing to do with each other. Code never turns back into a graph.
 
 Graphs are saved like patches, in the fourth tab of the list, with their names, the places of the modules and the values of the knobs. They are renamed, duplicated and deleted there, and [Export all](#files) includes them. A graph uses the current version of a machine, like a patch, and finds it by its name.
+
+### Edit the machine of a module
+
+<!-- search: edit a copy, Edit, Use a copy, own module, change a machine, Show canvas, live coding -->
+
+"Edit" in the title of a module opens the code of its machine in the place of the canvas. So does E while the module is selected. The graph plays on, so each change is heard in its place.
+
+- A standard [machine](#machines) cannot be changed, so the module gets a copy, such as "Filter copy". The module keeps its name, its cables and its knobs, and other modules stay with the original. The copy is one of your own machines from then on, in the same group, and starts with the knobs as they are on the module.
+- One of your own machines opens itself, so a change goes to all modules, graphs and patches that use it. To change only this module, press "Use a copy" above the code.
+- The knobs of the module are under Params meanwhile. Reset sets only those of this module.
+- While the code has [errors](#errors-and-warnings), the graph goes on with the last version that worked. If you go back with errors in it, the module is left out until they are repaired.
+- With each change that makes a difference, this machine [starts over](#memory-after-a-change), such as an echo or a sequence in it. All others play on.
+- If you remove or rename an input, an output or a param, the cables there do not fit any more, and the reasons are listed below the code.
+
+"Show canvas" leads back to the module. An undo on the canvas gives it its original machine again. The copy always stays in the [Machines tab](#machines), also if you delete the module, until you delete it there.
 
 ## Loud output
 

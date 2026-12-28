@@ -27,6 +27,8 @@ export interface ParamControlOptions {
   selectedPoints: Map<string, number>
   /** What the scopes of the patch that plays are given. Null if there is nothing. */
   getScopes: () => ScopeReader | null
+  /** The first channel of a scope, by the name of its param, if that can be another one than in the param. Null if it does not play. */
+  getScopeChannel?: (scope: string) => number | null
 }
 
 interface InnerOptions extends ParamControlOptions {
@@ -65,11 +67,16 @@ function createControls({ params, groups }: ParamList, options: InnerOptions): H
   return [...params.map((param) => createParamControl(param, options)), ...groups.map((group) => createGroup(group, options))]
 }
 
-function createParamControl(param: ParamInfo, { values, onChange, onButton, selectedPoints, followers, getScopes, displays }: InnerOptions): HTMLElement {
+function createParamControl(param: ParamInfo, { values, onChange, onButton, selectedPoints, followers, getScopes, getScopeChannel, displays }: InnerOptions): HTMLElement {
   if (param.isButton) return createButton(param, (isHeld) => onButton(param, isHeld))
   if (param.isScope) {
     const value = values.get(param.name)
-    const { control, display } = createScopeView(param, { value: isScopeValue(value) ? value : {}, getReader: getScopes, onChange: (value) => onChange(param, value) })
+    const { control, display } = createScopeView(param, {
+      value: isScopeValue(value) ? value : {},
+      getReader: getScopes,
+      getChannel: getScopeChannel && (() => getScopeChannel(param.name)),
+      onChange: (value) => onChange(param, value),
+    })
     displays.push(display)
     return control
   }

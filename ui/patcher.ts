@@ -35,6 +35,9 @@ export interface PatcherOptions {
   /** What the params of a new machine are set to, where that is not the default. */
   getStartValues: (machine: string) => ParamValuesByName
   getScopes: () => ScopeReader | null
+  isStandardMachine: (name: string) => boolean
+  /** Called to open the code of the machine that a module has, or that of a copy if it is a standard one. */
+  onEdit: (instance: string) => void
   /** Stands on the module of the output. */
   outputButton: HTMLElement
   onError: (error: unknown) => void
@@ -45,6 +48,8 @@ export interface Patcher extends Display {
   update(): void
   /** The same with controls for the values that the graph has now, as after another one was opened. */
   rebuild(): void
+  /** Selects a module, for the keyboard too. */
+  focusModule(name: string): void
   /**
    * Adds a machine where the pointer lets go of it, which was pressed somewhere else on the page. Outside of the canvas, that adds nothing.
    * Does nothing while the canvas is not shown.
@@ -221,6 +226,17 @@ export function createPatcher(container: HTMLElement, options: PatcherOptions): 
     update()
   }
 
+  /** Opens the code of the module that is selected. */
+  function edit(event: KeyboardEvent): void {
+    if (!selection || !('module' in selection)) return
+    const { module } = selection
+    const machine = player.graph.instances.find(({ name }) => name === module)?.machine
+    if (machine === undefined || !findMachine(machine)) return
+    // The editor gets the focus, and would get the letter too.
+    event.preventDefault()
+    options.onEdit(module)
+  }
+
   /** Goes back by a step, or forward again. */
   function recall(isUndo: boolean): void {
     if (held || !(isUndo ? player.undo() : player.redo())) return
@@ -241,7 +257,7 @@ export function createPatcher(container: HTMLElement, options: PatcherOptions): 
   }
 
   function showNode(name: string, title: string, place: Place, layout: ModuleLayout): void {
-    show(name, place, layout, layout, () => ({ name: title, machine: '', problem: null, values: new Map(), onDelete: null }))
+    show(name, place, layout, layout, () => ({ name: title, machine: '', problem: null, values: new Map(), editing: null, onDelete: null }))
   }
 
   function showInstance({ name, machine, values, ...place }: Instance, problem: string | null): void {
@@ -251,6 +267,10 @@ export function createPatcher(container: HTMLElement, options: PatcherOptions): 
       machine,
       problem,
       values: carryOver(found?.params ?? [], new Map(Object.entries(values as Record<string, ParamValue>))),
+      editing: findMachine(machine) && {
+        title: options.isStandardMachine(machine) ? `Edit a copy of "${machine}"` : `Edit "${machine}"`,
+        edit: () => options.onEdit(name),
+      },
       onDelete: () => remove({ module: name }),
     }))
   }
@@ -260,7 +280,7 @@ export function createPatcher(container: HTMLElement, options: PatcherOptions): 
     { x, y }: Place,
     source: unknown,
     layout: ModuleLayout | (() => ModuleLayout),
-    describe: () => Pick<Parameters<typeof createModule>[0], 'name' | 'machine' | 'problem' | 'values' | 'onDelete'>,
+    describe: () => Pick<Parameters<typeof createModule>[0], 'name' | 'machine' | 'problem' | 'values' | 'editing' | 'onDelete'>,
   ): void {
     let module = shown.get(name)
     if (module?.source !== source) {
@@ -707,6 +727,7 @@ export function createPatcher(container: HTMLElement, options: PatcherOptions): 
     if ((key === 'Delete' || key === 'Backspace') && target === rack && !held) return remove(selection)
     if (key === 'F2' && selection && 'module' in selection && !held) return startRenaming(selection.module)
     const letter = key.toLowerCase()
+    if (letter === 'e' && !(event.ctrlKey || event.metaKey || event.altKey) && target === rack && !held) return edit(event)
     if (!(event.ctrlKey || event.metaKey) || event.altKey || (letter !== 'z' && letter !== 'y') || (target as Element).matches(textFields)) return
     event.preventDefault()
     recall(letter === 'z' && !event.shiftKey)
@@ -715,6 +736,11 @@ export function createPatcher(container: HTMLElement, options: PatcherOptions): 
   return {
     update,
     rebuild,
+    focusModule(name) {
+      if (!shown.has(name)) return
+      select({ module: name })
+      rack.focus({ preventScroll: true })
+    },
     dragMachine(machine, event) {
       if (container.hidden || held) return
       hold(holdMachine(machine), event)

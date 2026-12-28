@@ -517,10 +517,18 @@ input[type='checkbox'] {
 
 /* The patcher, in the place of the code. */
 
-#patch.patching > .module-header > :is(label, #compile),
-#patch.patching #patch-name::before,
-#patch:not(.patching) :is(#graph-code, #copy-graph) {
+#patch.patching:not(.editing) > .module-header > :is(label, #compile),
+#patch.patching:not(.editing) #patch-name::before,
+#patch:not(.patching) :is(#graph-code, #copy-graph),
+#patch.editing #copy-graph,
+#patch.editing #compile kbd,
+#patch:not(.editing) #use-copy {
   display: none;
+}
+
+/* With the word in front of it. Rather, the buttons go on in the next line. */
+#patch.editing #patch-name {
+  flex-basis: 176px;
 }
 
 #patcher {
@@ -694,7 +702,7 @@ input[type='checkbox'] {
   }
 }
 
-.patcher-module .delete-module {
+.patcher-module .title-button {
   height: 20px;
   padding: 0 7px;
   background: none;
@@ -703,12 +711,12 @@ input[type='checkbox'] {
   opacity: 0;
 }
 
-.patcher-module:is(:hover, .selected) .delete-module,
-.delete-module:focus-visible {
+.patcher-module:is(:hover, .selected) .title-button,
+.title-button:focus-visible {
   opacity: 0.8;
 }
 
-.patcher-module .delete-module:hover {
+.patcher-module .title-button:hover {
   background: none;
   opacity: 1;
 }
