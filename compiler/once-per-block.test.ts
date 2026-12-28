@@ -21,8 +21,10 @@ const blockSize = 128
 function translate(source: string): { ir: IrPatch; params: ParamInfo[] } {
   const diagnostics: Diagnostic[] = []
   const parseCode = (code: string) => ({ source: code, program: parse(tokenize(code, diagnostics), diagnostics), diagnostics, isStandard: true })
+  // Each only once, as in `compile`, because the checker goes through the code again for each new object.
+  const libs = new Map(Array.from(standardLibs, ([name, code]) => [name, { ...parseCode(code), name }]))
   const { ir, params } = check(parse(tokenize(source, diagnostics), diagnostics), diagnostics, {
-    findLib: (name) => (standardLibs.has(name) ? { ...parseCode(standardLibs.get(name)!), name } : null),
+    findLib: (name) => libs.get(name) ?? null,
     findMachine: (name) => (standardMachines.has(name) ? parseCode(standardMachines.get(name)!.code) : null),
   })
   expect(describeDiagnostics(source, diagnostics)).toEqual([])
