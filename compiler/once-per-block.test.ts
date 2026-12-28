@@ -20,7 +20,7 @@ const blockSize = 128
 /** What the checker makes of a patch, before anything is moved. */
 function translate(source: string): { ir: IrPatch; params: ParamInfo[] } {
   const diagnostics: Diagnostic[] = []
-  const parseCode = (code: string) => ({ source: code, program: parse(tokenize(code, diagnostics), diagnostics), diagnostics, isStandard: true })
+  const parseCode = (code: string) => ({ source: code, key: 0, program: parse(tokenize(code, diagnostics), diagnostics), diagnostics, isStandard: true })
   // Each only once, as in `compile`, because the checker goes through the code again for each new object.
   const libs = new Map(Array.from(standardLibs, ([name, code]) => [name, { ...parseCode(code), name }]))
   const { ir, params } = check(parse(tokenize(source, diagnostics), diagnostics), diagnostics, {

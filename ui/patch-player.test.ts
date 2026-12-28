@@ -10,9 +10,12 @@ class FakeEngine {
   calls: string[] = []
   /** The latest one. */
   patch: PatchModule | null = null
+  /** For each swap, whether the machines go on. */
+  keepsMemory: boolean[] = []
 
-  swap(patch: PatchModule, params: Array<[number, number]>, otherwise: string): void {
+  swap(patch: PatchModule, params: Array<[number, number]>, otherwise: string, keepsMemory: boolean): void {
     this.patch = patch
+    this.keepsMemory.push(keepsMemory)
     this.calls.push(`swap ${JSON.stringify(params)} or ${otherwise}`)
   }
 
@@ -113,6 +116,26 @@ describe('a patch', () => {
     player.saveCode(gainCode.replace('0.5', '0.75'))
     await player.compile()
     expect(engine.take()).toEqual(['swap [[0,0.5]] or previous'])
+  })
+
+  test('lets its machines go on after a change, but not those of another one', async () => {
+    await play(gainCode)
+    player.saveCode(gainCode.replace('0.5', '0.75'))
+    await player.compile()
+    await play(gainCode)
+    expect(engine.keepsMemory).toEqual([false, true, false])
+  })
+
+  test('starts over when that is asked for, with the same values', async () => {
+    player.restart()
+    expect(engine.take()).toEqual([])
+    await play(gainCode, [['gain', 0.25]])
+    const { patch } = engine
+    engine.take()
+    player.restart()
+    expect(engine.take()).toEqual(['swap [[0,0.25]] or previous'])
+    expect(engine.keepsMemory).toEqual([false, false])
+    expect(engine.patch).toBe(patch)
   })
 
   test('takes the place of the one before even with errors', async () => {

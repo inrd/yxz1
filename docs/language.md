@@ -297,7 +297,7 @@ Feedback is powerful, and easy to get wrong:
 
 - If more comes back than went in, the signal grows without end. Here, this would take a `feedback` above 1 or below -1. The output becomes too loud within moments and is [muted](app.md#loud-output).
 - Below 1 it can still get loud. Without the factor `1 - feedback`, the patch would raise low frequencies by up to 100 times.
-- An infinity or NaN that gets into the loop usually stays there, even if the input and the params are fine again. The zbuf has to start over to get rid of it, which happens with Unmute or when a [changed patch](app.md#compiling) is compiled.
+- An infinity or NaN that gets into the loop usually stays there, even if the input and the params are fine again. The zbuf has to start over to get rid of it, which happens with Unmute, with [Restart](app.md#memory-after-a-change) or when a changed patch is compiled.
 
 ### Tiny values
 
@@ -1320,7 +1320,7 @@ With `last.read(0) + swap(last, in[0])`, both would be the one of the previous s
 
 Any number of statements can write to the same table, also in [loops](#loops). If two of them write to the same position, the later one counts.
 
-What is written stays until something else is written there. It is not saved with the patch: the table [starts over](reference.md#createtable) with its first values when a changed patch is compiled.
+What is written stays until something else is written there. It is not saved with the patch: the table [starts over](reference.md#createtable) with its first values when a changed patch is compiled, unless it is in a [machine](#machines), which [plays on](app.md#memory-after-a-change).
 
 ### Positions
 
@@ -1976,6 +1976,8 @@ out[1] = wet[1] * 0.5;
 A single input or output is a number, and several are a [list](#lists), so what one machine gives fits into the next, and into [`out`](#channels) as a whole. Only [outputs](#outputs-with-names) and [inputs](#inputs-with-names) with names are different. The number of inputs has to match. For a machine with two inputs, two signals go into brackets, as in `swap([left, right])`.
 
 The params of a machine become params of the patch, with the name of the variable in front: `bass.pitch`, `bass.decay` and `wide.ms`. The page shows them in a [group for each machine](app.md#params-of-machines).
+
+When you change the patch, its machines [play on](app.md#memory-after-a-change), while the memory of the patch itself starts over.
 
 ### Setting params
 

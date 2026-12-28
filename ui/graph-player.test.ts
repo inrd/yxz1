@@ -11,9 +11,12 @@ class FakeEngine {
   calls: string[] = []
   patch: PatchModule | null = null
   settings = new Map<number, number>()
+  /** For each swap, whether the machines go on. */
+  keepsMemory: boolean[] = []
 
-  swap(patch: PatchModule, params: ReadonlyArray<readonly [number, number]>, otherwise: string): void {
+  swap(patch: PatchModule, params: ReadonlyArray<readonly [number, number]>, otherwise: string, keepsMemory: boolean): void {
     this.patch = patch
+    this.keepsMemory.push(keepsMemory)
     this.settings = new Map(params)
     this.calls.push(`swap or ${otherwise}`)
   }
@@ -221,4 +224,27 @@ test('what somebody else made of the graph is heard, and not saved again', async
   await player.compile()
   expect(engine.take()).toEqual(['set 0.3'])
   expect(saved).toEqual([])
+})
+
+test('the machines go on after a change, but not in another graph or when starting over is asked for', async () => {
+  const graph = createGraph({ level: 'Level' }, ['level > out'])
+  await player.open(graph)
+  await change(addInstance(player.graph, 'Level', { x: 0, y: 0 }).graph)
+  player.setValue('level', 'level', 0.8)
+  player.restart()
+  expect(engine.play()).toBe(0.8)
+  await player.open(graph)
+  expect(engine.keepsMemory).toEqual([false, true, false, false])
+  player.close()
+  player.restart()
+  expect(engine.keepsMemory).toHaveLength(4)
+})
+
+test('what goes round in a loop of cables goes on after a change', async () => {
+  const graph = createGraph({ a: 'Pass', b: 'Pass' }, ['a > b', 'b > a', 'b > out'])
+  await player.open(graph)
+  const before = engine.patch!.memory!.machines.find(({ path }) => path === '')!
+  expect(before.states.names).toHaveLength(1)
+  await change(connect(addInstance(player.graph, 'Level', { x: 0, y: 0 }).graph, parseSocket('level'), parseSocket('a.gain')))
+  expect(engine.patch!.memory!.machines.find(({ path }) => path === '')).toMatchObject({ code: before.code, states: { names: before.states.names } })
 })

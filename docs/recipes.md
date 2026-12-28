@@ -1062,7 +1062,7 @@ out[0] = (in[0] + played) * 0.5;
 - [`smooth`](reference.md#smooth) fades the recording in and out. Without it, each end could click in every round. While `level` is 0, the loop is written back as it is.
 - For another length, change the 4, and give the table 1.5 seconds for each beat.
 - After a change of the tempo, the loop is longer or shorter, but the recording in it is as fast as before, and can click where the loop starts again. So choose the tempo first.
-- The loop is empty again after a change of the code, and is not saved with the patch.
+- The loop is empty again after a change of the code, and is not saved with the patch. As a [machine](language.md#machines), it [plays on](app.md#memory-after-a-change) while you change the patch that uses it.
 
 ### Grains
 

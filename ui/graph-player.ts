@@ -1,6 +1,5 @@
 import { isSamePatch, type CompiledPatch } from '../compiler/compile'
 import type { Diagnostic } from '../compiler/diagnostics'
-import { getSize } from '../compiler/ports'
 import type { Engine } from '../engine/engine'
 import type { PatchModule } from '../engine/patch'
 import type { FindMachine, GraphProblem } from '../graph/connections'
@@ -10,6 +9,7 @@ import type { ParamInfo } from '../runtime/abi'
 import { compileCode, type CodeSources } from './code-sources'
 import { GraphHistory } from './graph-history'
 import { carryOver, hasValue, listSettings, type ParamValue, type ParamValuesByName } from './param-values'
+import { createModule } from './patch-module'
 
 export interface GraphPlayerOptions {
   findMachine: FindMachine
@@ -30,7 +30,10 @@ interface PlayingPatch extends Pick<GeneratedPatch, 'knobs'> {
   params: ReadonlyMap<string, ParamInfo>
 }
 
-/** Plays a graph. Its code is only compiled if it differs, and then the patch starts over. Values are set in the patch that plays. */
+/**
+ * Plays a graph. Its code is only compiled if it differs, and then the machines go on from what they keep. Values are set in the patch
+ * that plays.
+ */
 export class GraphPlayer {
   /** What the last code was, which is empty if there is nothing to play. */
   code = ''
@@ -120,18 +123,17 @@ export class GraphPlayer {
     this.code = code
     this.startError = null
     const compilation = ++this.compilations
-    const { patch: compiled, diagnostics } = code === '' ? { patch: null, diagnostics: [] } : compileCode(code, this.options.getSources())
+    const { patch: compiled, diagnostics } = code === '' ? { patch: null, diagnostics: [] } : compileCode(code, this.options.getSources(), { keepsMemory: true })
     this.diagnostics = diagnostics
     this.options.onMessages()
     if (code === '' || (!compiled && this.isOpening)) return this.silence()
     // As with a patch, the last version without errors goes on.
     if (!compiled || (this.playing && isSamePatch(compiled, this.playing.compiled))) return
-    const module = await WebAssembly.compile(compiled.bytes)
+    const module = await createModule(compiled)
     if (compilation !== this.compilations) return
-    const { channels, inputPorts, delayNames, tableNames, tableDelays } = compiled
     this.releaseButtons()
     const params = new Map(compiled.params.map((param) => [param.name, param]))
-    this.playing = { compiled, module: { module, channels, firstInputSize: inputPorts?.[0] && getSize(inputPorts[0]), delayNames, tableNames, tableDelays }, params, knobs }
+    this.playing = { compiled, module, params, knobs }
     this.play(this.isOpening ? 'silence' : 'previous')
     this.isOpening = false
   }
@@ -158,6 +160,11 @@ export class GraphPlayer {
     const cables = this.graph.cables.map((cable) => (isSameSocket(cable.to, to) ? { ...cable, amount } : cable))
     this.replace({ ...this.graph, cables }, `amount ${to.instance}.${to.port}`)
     this.send(this.findParam(to.instance, to.port, true), amount)
+  }
+
+  /** Lets all machines start over, with nothing in their memory. The values stay. */
+  restart(): void {
+    if (!this.isOpening) this.play('previous', false)
   }
 
   setButton(instance: string, param: string, isHeld: boolean): void {
@@ -202,9 +209,10 @@ export class GraphPlayer {
     return this.playing.params.get(knob?.name ?? `${instance}.${param}`)
   }
 
-  private play(otherwise: 'previous' | 'silence'): void {
+  /** Without anything before it, a graph starts fresh. */
+  private play(otherwise: 'previous' | 'silence', keepsMemory = otherwise === 'previous'): void {
     if (!this.playing) return
-    this.engine?.swap(this.playing.module, this.listAll(this.playing), otherwise)
+    this.engine?.swap(this.playing.module, this.listAll(this.playing), otherwise, keepsMemory)
   }
 
   private listAll({ compiled, knobs }: PlayingPatch): Array<[id: number, value: number]> {

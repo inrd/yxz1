@@ -37,7 +37,7 @@ class PatchHost extends AudioWorkletProcessor {
         this.hasStarted = false
         try {
           // Instantiating here keeps the allocations out of process().
-          this.player.swap(new WasmPatch(message.patch, sampleRate, blockSize, message.params, transport, message.scopes))
+          this.player.swap(new WasmPatch(message.patch, sampleRate, blockSize, message.params, transport, message.scopes), message.keepsMemory)
           this.hasStarted = true
         } catch (error) {
           const text = error instanceof Error ? error.message : String(error)

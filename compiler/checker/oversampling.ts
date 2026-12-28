@@ -101,9 +101,9 @@ export function createOversamplingChecker(
       return { variable, table }
     })
     builder.closeSteps(steps)
-    for (const { variable, table } of results) {
+    for (const [number, { variable, table }] of results.entries()) {
       const values = Array.from({ length: steps.amount }, (_, i) => builder.createLocal({ kind: 'readTable', type: 'sample', table, index: createConstant(i) }))
-      const result = downsample(steps, values)
+      const result = downsample(steps, number, values)
       builder.setLocal(getTarget(variable).local, result)
     }
   }

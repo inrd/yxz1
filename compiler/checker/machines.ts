@@ -58,7 +58,7 @@ export function createMachineChecker(
   { enterMachine: enterChannels }: ChannelChecker,
   { isTooLarge, reportMachineGrowth }: GrowthChecker,
   { enterMachine: enterSeeds }: SeedTracker,
-  { enterMachine: enterLibs }: LibChecker,
+  { enterMachine: enterLibs, listLibKeys }: LibChecker,
   findMachine: FindMachine,
   { checkValue, checkSourceStatement }: CodeChecker,
 ) {
@@ -227,12 +227,15 @@ export function createMachineChecker(
   }
 
   /** Checks the statements of a machine, in the place of its call. */
-  function checkMachine(name: string, { diagnostics, isStandard }: ParsedMachine, { statements }: Program, inputs: IrExpression[], settings: Settings) {
+  function checkMachine(name: string, { key, diagnostics, isStandard }: ParsedMachine, { statements }: Program, inputs: IrExpression[], settings: Settings) {
     const { source, scope, namePrefix, settings: outerSettings, isLeftOut } = current
     const outer = { source, scope, namePrefix, settings: outerSettings, isLeftOut }
     const ownScope: Scope = { parent: null, block: null, declaration: null, name: null, variables: new Map(), declaredNames: findDeclaredNames(statements) }
     const leaveChannels = enterChannels(statements, inputs.map((input) => current.builder.createLocal(input)))
+    const { notes, block } = current.builder
     const leaveOthers = [enterSeeds(name), enterLibs({ isStandard })]
+    // After the seeds, whose keys the names of the memory consist of.
+    const leaveNotes = notes?.enterMachine(namePrefix + name)
     Object.assign(current, {
       source: { kind: 'machine', statements, diagnostics },
       scope: ownScope,
@@ -243,6 +246,9 @@ export function createMachineChecker(
     })
     statements.forEach(checkSourceStatement)
     const channels = leaveChannels()
+    // How often it runs decides what its delays and timers count.
+    const pace = block.parent ? [block.steps?.total ?? 'branch'] : []
+    leaveNotes?.([key, ...listLibKeys(), ...pace].join(' '))
     Object.assign(current, outer)
     for (const leave of leaveOthers) leave()
     return channels

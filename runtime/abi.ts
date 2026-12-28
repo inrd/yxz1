@@ -206,6 +206,47 @@ export interface RangeParam extends ParamBase {
   step?: number
 }
 
+/**
+ * What the machines of a patch keep from one sample to the next, by which the host can hand it on to the next version
+ * of the patch. Travels next to the module as well.
+ *
+ * The memory of the patch starts with its states, one f64 for each. Behind them, `init` writes where the rest is, as
+ * i32: `delayFields` for each delay, then `tableFields` for each table. Copying what belongs together from one instance to
+ * another one that has not run yet, before both compute the next sample, lets that one go on from there.
+ */
+export interface PatchMemory {
+  /** How many states and delays the patch has, those that belong to no machine included. */
+  states: number
+  delays: number
+  /** In the order of the calls, each before those that it uses itself. */
+  machines: readonly MachineMemory[]
+}
+
+/** What a machine keeps, without what those keep that it uses itself. */
+export interface MachineMemory {
+  /** That of its instance, as in "drums.kick". */
+  path: string
+  /** The same as that of another machine if both have the same code, with the same libs. */
+  code: string
+  states: MemoryItems
+  delays: MemoryItems
+  /** Those that the patch writes. The others are constant, or their items are params. */
+  tables: MemoryItems
+}
+
+export interface MemoryItems {
+  /** Unique within the machine. In another version of the patch, what has the same name keeps the same, as long as the code is the same. */
+  names: readonly string[]
+  /** For each name, which of the states, delays or tables of the patch it is. */
+  indices: readonly number[]
+}
+
+/** The address of a delay, the number of its samples, and the address of an i32 that counts the values that it was given. Several can share that one. */
+export const delayFields = 3
+
+/** The address of a table, and the number of its items. */
+export const tableFields = 2
+
 /** In beats per minute, for a patch whose host does not tell any. */
 export const defaultTempo = 120
 

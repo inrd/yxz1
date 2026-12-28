@@ -34,16 +34,26 @@ export function createSignalTracker(current: Place) {
     const { builder } = current
     const key = findKey(value)
     if (key === null || builder.findSteps(value) === steps) return value
+    steps.sources.add(key)
     const known = steps.copies.get(key)
     if (known) return known
     const source = steps.parent ? bringInto(steps.parent, value) : value
     if (builder.isHeld(source)) return source
-    const table = createStepTable(steps)
-    builder.addTo(steps.outer, () => {
-      const values = upsample(steps, source)
-      for (const [i, value] of values.entries()) builder.block.body.push({ kind: 'writeTable', table, index: createConstant(i), value })
+    // By the position among all values, so that a param that turns into a signal leaves the names of the others as they are.
+    const table = nameMemory(`${steps.name} in ${[...steps.sources].indexOf(key)}`, () => {
+      const table = createStepTable(steps)
+      builder.addTo(steps.outer, () => {
+        const values = upsample(steps, source)
+        for (const [i, value] of values.entries()) builder.block.body.push({ kind: 'writeTable', table, index: createConstant(i), value })
+      })
+      return table
     })
     return createCopy(steps, key, { kind: 'readTable', type: 'sample', table, index: steps.index })
+  }
+
+  function nameMemory<Result>(name: string, add: () => Result): Result {
+    const { notes } = current.builder
+    return notes ? notes.namePart(name, add) : add()
   }
 
   function createCopy({ block, start, copies }: Steps, key: string, value: IrExpression): LocalExpression {
@@ -78,10 +88,12 @@ export function createSignalTracker(current: Place) {
     return filter === 'lowLatency' ? translateLowLatencyUpsample(value, amount, share, createAllpassState) : translateUpsample(value, amount, share, createLine)
   }
 
-  /** The value for this sample, from those that the steps gave, in order and shared. */
-  function downsample({ filter }: Steps, values: readonly IrExpression[]): IrExpression {
+  /** The value for this sample, from those that the steps gave, in order and shared. The number tells it from their other results. */
+  function downsample({ filter, name }: Steps, number: number, values: readonly IrExpression[]): IrExpression {
     const share = (value: IrExpression) => current.builder.share(value)
-    return filter === 'lowLatency' ? translateLowLatencyDownsample(values, share, createAllpassState) : translateDownsample(values, share, createLine)
+    return nameMemory(`${name} out ${number}`, () =>
+      filter === 'lowLatency' ? translateLowLatencyDownsample(values, share, createAllpassState) : translateDownsample(values, share, createLine),
+    )
   }
 
   /** Keeps the latest values of a signal for a filter, in the block where that is. */
@@ -142,7 +154,7 @@ function getStepTime({ parent, index, total }: Steps): IrExpression {
   return parent ? combine('add', getStepTime(parent), time) : time
 }
 
-/** What tells the values apart that can be given as they are and change with every sample. Null for all others. */
+/** What tells the values apart that can be given as they are, and that change while the patch plays. Null for all others. */
 function findKey(value: IrExpression): string | null {
   switch (value.kind) {
     case 'local':
@@ -151,6 +163,8 @@ function findKey(value: IrExpression): string | null {
       return `state ${value.state}`
     case 'input':
       return `input ${value.channel}`
+    case 'param':
+      return `param ${value.param}`
     case 'beats':
       return 'beats'
     default:

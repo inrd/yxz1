@@ -1,6 +1,5 @@
 import { isSamePatch, type CompiledPatch, type MachineInstance } from '../compiler/compile'
 import type { Diagnostic } from '../compiler/diagnostics'
-import { getSize } from '../compiler/ports'
 import type { Engine } from '../engine/engine'
 import type { PatchModule } from '../engine/patch'
 import type { ButtonParam, ParamInfo } from '../runtime/abi'
@@ -8,6 +7,7 @@ import { compileCode, type CodeSources } from './code-sources'
 import { listStartValues, type GetMachineValues } from './machine-values'
 import { carryOver, hasValue, isScopeValue, listSettings, type ParamValue, type ParamValuesByName, type ValueParam } from './param-values'
 import type { PatchLibrary, SavedPatch } from './patch-library'
+import { createModule } from './patch-module'
 
 export interface PatchPlayerOptions {
   /** Where to look for a patch by its id, which no two of them share. */
@@ -94,7 +94,7 @@ export class PatchPlayer {
 
   /**
    * Swaps in the current version. Keeps the old one if there are errors, or if the new one is the
-   * same, because a swap restarts the zbufs, delays, timers and tables. The diagnostics are there
+   * same, because a swap starts over what the patch itself keeps. The diagnostics are there
    * at once, the rest when this resolves.
    */
   async compile(): Promise<void> {
@@ -120,11 +120,10 @@ export class PatchPlayer {
     this.latest = compiled
 
     const compilation = ++this.compilations
-    const module = await WebAssembly.compile(compiled.bytes)
+    const module = await createModule(compiled)
     // A later one may have finished first.
     if (compilation !== this.compilations) return
-    const { channels, inputPorts, delayNames, tableNames, tableDelays } = compiled
-    this.module = { module, channels, firstInputSize: inputPorts?.[0] && getSize(inputPorts[0]), delayNames, tableNames, tableDelays }
+    this.module = module
     this.params = compiled.params
     this.instances = compiled.instances
     const { values } = this
@@ -190,6 +189,11 @@ export class PatchPlayer {
     this.save()
   }
 
+  /** Lets the patch start over, with nothing in its memory. The values of the params stay. */
+  restart(): void {
+    if (!this.isOpening) this.play('previous', false)
+  }
+
   /** Presses or releases a button. This is never saved. */
   setButton({ id }: ButtonParam, isHeld: boolean): void {
     if (this.heldButtons.has(id) === isHeld) return
@@ -224,9 +228,9 @@ export class PatchPlayer {
     this.saved = this.find()
   }
 
-  /** If the patch cannot start, its previous version goes on. There is none if it was just opened. */
-  private play(otherwise: 'previous' | 'silence'): void {
-    if (this.module) this.engine?.swap(this.module, this.listSettings(), otherwise)
+  /** If the patch cannot start, its previous version goes on, and otherwise the machines go on from that. There is none if the patch was just opened. */
+  private play(otherwise: 'previous' | 'silence', keepsMemory = otherwise === 'previous'): void {
+    if (this.module) this.engine?.swap(this.module, this.listSettings(), otherwise, keepsMemory)
   }
 
   private listSettings(): Array<[id: number, value: number]> {

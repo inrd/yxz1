@@ -32,9 +32,23 @@ The Tempo knob at the top goes from 40 to 240 beats per minute. A patch that use
 
 The code is compiled when you pause while typing, and the new patch takes over from the old one with a short crossfade. A pause in the middle of a number can therefore be heard: on the way to `0.25`, `0.2` is a patch too. Turn off "Compile while typing" to decide yourself when to compile, with the button or Ctrl+Enter (Cmd+Enter on a Mac). These compile at once in either case.
 
-If a change makes no difference to the patch, such as one in a comment or in the name of a variable, the patch keeps playing as it is. Its [zbufs](language.md#zbufs), [delays](language.md#delays), [timers](language.md#timers) and [tables](language.md#tables) start over only when a different patch takes over.
+If a change makes no difference to the patch, such as one in a comment or in the name of a variable, the patch keeps playing as it is.
 
 The browser remembers this setting when you close or reload the page.
+
+### Memory after a change
+
+<!-- search: restart, start over, reset, clear, keep, state, loop, echo tail, Ctrl+Shift+Enter, Cmd+Shift+Enter -->
+
+When a changed patch takes over, its [machines](language.md#machines) play on. A loop, an echo, an envelope or a random pattern goes on where it was, while you edit the code around it or connect cables in the [patcher](#patcher).
+
+- What stands in the patch itself starts over: its [zbufs](language.md#zbufs), [delays](language.md#delays), [timers](language.md#timers), [tables](language.md#tables) and [`noise`](reference.md#noise). To let something play on, make it a machine.
+- A machine is recognized by its name in the patch, which is that of the variable. With another name, it also plays on if no other one with the same code comes or goes in the same change.
+- A machine whose own code has changed, or that of a [lib](language.md#libs) it uses, starts over. The others play on.
+- A machine that keeps an infinity or NaN starts over too, and so does everything after the output was [muted](#loud-output).
+- Another patch or graph always starts from the beginning, also if its machines have the same names.
+
+Restart, next to Play, lets everything start over, including the machines. So does Ctrl+Shift+Enter (Cmd+Shift+Enter on a Mac), in the editor and in the patcher. The knobs stay as they are, and the [beats](#tempo) go on.
 
 ## Errors and warnings
 
@@ -740,7 +754,7 @@ The Patcher button above the code puts a canvas in its place, on which [machines
 - Drag the title of a module to move it. It never lands on another one. Double-click the name to change it, or select the module and press F2. The name is that of the variable in the code. The button in the title deletes the module with its cables, and so does Delete.
 - Ctrl+Z (Cmd+Z on a Mac) undoes the last step, and with Shift it comes back. All that you turn on one knob in a row is a single step. This history is kept until you open something else.
 
-Each change of the modules or the cables starts the sound over, with a short crossfade. Turning a knob does not. If cables form a loop, the newest one in it passes its signal on one sample later, like a [zbuf](language.md#zbufs).
+The machines play on while you change the modules and the cables, with a short crossfade each time. Restart lets them [start over](#memory-after-a-change). If cables form a loop, the newest one in it passes its signal on one sample later, like a [zbuf](language.md#zbufs).
 
 If a machine is missing, or has errors, its module says so. The module and its cables stay, but neither is in the sound until the machine is back under the same name. If a cable does not fit any more, for example because the machine has lost that input, it is dotted, and the mark in its middle has the reason. The reasons are listed below the canvas too.
 

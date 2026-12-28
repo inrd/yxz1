@@ -11,6 +11,8 @@ import { isComplete, isMemory, isNumber, type ObjectValue, type Scope, type Valu
 
 export interface ParsedSource {
   source: string
+  /** Stands for the code: the same as that of another source if nothing but comments and spaces differ. */
+  key: number
   /** Null if there are errors. */
   program: Program | null
   /** Those found so far, which the checker adds its own to. */
@@ -63,6 +65,11 @@ export function createLibChecker(
     usedLibs = new Map()
     openMachine = machine
     return () => void ({ usedLibs, openMachine } = outer)
+  }
+
+  /** What stands for the code of the libs that the patch or the current machine has used so far. */
+  function listLibKeys(): number[] {
+    return Array.from(usedLibs.keys(), ({ key }) => key)
   }
 
   /** The object with what a lib exports. Null if there was an error. */
@@ -192,7 +199,7 @@ export function createLibChecker(
     return states.length + delays.length + tables.filter(({ isConstant }) => !isConstant).length
   }
 
-  return { checkLib, checkLibUse, enterMachine }
+  return { checkLib, checkLibUse, listLibKeys, enterMachine }
 }
 
 /**

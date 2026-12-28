@@ -91,13 +91,14 @@ export class Engine {
 
   /**
    * Crossfades to a new instance of a patch, with these initial parameters. If it cannot start,
-   * the previous patch goes on, or there is silence.
+   * the previous patch goes on, or there is silence. With `keepsMemory`, it is another version of that one, so the
+   * machines that are the same in both go on from what they keep.
    */
-  swap(patch: PatchModule, params: ParamValues, otherwise: 'previous' | 'silence'): void {
+  swap(patch: PatchModule, params: ParamValues, otherwise: 'previous' | 'silence', keepsMemory: boolean): void {
     const count = patch.channels.scopes ?? 0
     const scopes = count > 0 ? createScopeBuffer(count) : null
     this.scopeReader = scopes && new ScopeReader(scopes)
-    this.post({ type: 'swap', number: ++this.swaps, patch, params, otherwise, scopes })
+    this.post({ type: 'swap', number: ++this.swaps, patch, params, otherwise, keepsMemory, scopes })
   }
 
   /** Fades out the patch. Nothing plays until the next one is swapped in. */

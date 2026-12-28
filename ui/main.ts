@@ -66,6 +66,7 @@ const dropoutInterval = 500
 const versionLabel = document.querySelector<HTMLElement>('#version')!
 const dspButton = document.querySelector<HTMLButtonElement>('#dsp')!
 const playButton = document.querySelector<HTMLButtonElement>('#play')!
+const restartButton = document.querySelector<HTMLButtonElement>('#restart')!
 const tempoSlider = document.querySelector<HTMLInputElement>('#tempo')!
 const tempoValue = document.querySelector<HTMLOutputElement>('#tempo-value')!
 const volumeSlider = document.querySelector<HTMLInputElement>('#volume')!
@@ -823,6 +824,12 @@ async function main(): Promise<void> {
     dropoutStatus.textContent = ''
   }
 
+  /** Empties the memory of what plays. The params and the beats stay. */
+  function restart(): void {
+    if (graphId === null) player.restart()
+    else graphPlayer.restart()
+  }
+
   async function toggle(): Promise<void> {
     errorMessage.textContent = ''
     if (playing) {
@@ -858,6 +865,12 @@ async function main(): Promise<void> {
   })
 
   playButton.addEventListener('click', togglePlay)
+  restartButton.addEventListener('click', restart)
+  window.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter' || !event.shiftKey || event.altKey || event.ctrlKey === event.metaKey) return
+    event.preventDefault()
+    if (!event.repeat) restart()
+  })
   randomizeButton.addEventListener('click', () => machinePlayer.randomize().catch(showError))
   openFileButton.addEventListener('click', () => fileInput.click())
   fileInput.addEventListener('change', () => {

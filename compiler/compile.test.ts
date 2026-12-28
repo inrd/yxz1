@@ -661,12 +661,14 @@ describe('a zbuf', () => {
   /** The exports themselves, with one input and one output of one sample. */
   function startExports(source: string) {
     const patch = new WebAssembly.Instance(new WebAssembly.Module(compile(source).patch!.bytes)).exports as unknown as PatchExports
-    patch.memory.grow(1)
+    // What the patch keeps comes before.
+    const start = patch.memory.grow(1) * 65536
     patch.init(48000)
     const step = (input: number) => {
-      new Float64Array(patch.memory.buffer)[0] = input
-      patch.process(0, 8, 1)
-      return new Float64Array(patch.memory.buffer)[1]!
+      const signals = new Float64Array(patch.memory.buffer, start, 2)
+      signals[0] = input
+      patch.process(start, start + 8, 1)
+      return signals[1]!
     }
     return { patch, step }
   }

@@ -140,10 +140,11 @@ describe('segments', () => {
     const { patch } = compile(source)
     const { memory, init, process } = new WebAssembly.Instance(new WebAssembly.Module(patch!.bytes)).exports as unknown as PatchExports
     init(48000)
-    memory.grow(1)
-    new Float64Array(memory.buffer).set([0, 1, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0])
-    process(0, 14 * 8, 14)
-    expect(Array.from(new Float64Array(memory.buffer, 14 * 8, 14))).toEqual([0, 0, 0, 0.5, 1, 0.75, 0.5, 0, 0.5, 1, 0.75, 0.5, 0.25, 0])
+    // What the patch keeps comes before.
+    const start = memory.grow(1) * 65536
+    new Float64Array(memory.buffer, start).set([0, 1, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0])
+    process(start, start + 14 * 8, 14)
+    expect(Array.from(new Float64Array(memory.buffer, start + 14 * 8, 14))).toEqual([0, 0, 0, 0.5, 1, 0.75, 0.5, 0, 0.5, 1, 0.75, 0.5, 0.25, 0])
   })
 
   test('can be very many', () => {

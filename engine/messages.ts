@@ -24,9 +24,10 @@ export type HostMessage =
   /**
    * The number counts the swaps, to tell which one a report is about. If the patch cannot start,
    * the previous one goes on, or there is silence. What the scopes show goes into memory of its own, so that a
-   * patch that fades out does not get into the way of the next one.
+   * patch that fades out does not get into the way of the next one. With `keepsMemory`, the machines go on from what
+   * they keep in the previous one, as far as they are the same.
    */
-  | { type: 'swap'; number: number; patch: PatchModule; params: ParamValues; otherwise: 'previous' | 'silence'; scopes: SharedArrayBuffer | null }
+  | { type: 'swap'; number: number; patch: PatchModule; params: ParamValues; otherwise: 'previous' | 'silence'; keepsMemory: boolean; scopes: SharedArrayBuffer | null }
   /** Fades out the patch, until the next swap. */
   | { type: 'silence' }
   /** All of them together, with no block in between, because those of a curve only make sense together. */

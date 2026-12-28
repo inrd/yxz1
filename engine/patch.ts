@@ -1,5 +1,6 @@
-import { checkPatchExports, maxDelaySamples, maxTableItems, startStatus, type ChannelCounts, type PatchExports } from '../runtime/abi'
+import { checkPatchExports, maxDelaySamples, maxTableItems, startStatus, type ChannelCounts, type PatchExports, type PatchMemory } from '../runtime/abi'
 import { ButtonQueue } from './buttons'
+import type { KeptMemory } from './memory-copy'
 import { ScopeWriter } from './scope-buffer'
 import type { TransportState } from './transport'
 
@@ -15,6 +16,8 @@ export interface PatchModule {
    * the others are rarely the same signal. Missing if they have numbers.
    */
   firstInputSize?: 1 | 2
+  /** What it can hand on to its next version, and take over from the one before. Missing if that is nothing. */
+  memory?: PatchMemory
   /** In the order of the patch, for messages about one that cannot be created. */
   delayNames?: readonly string[]
   tableNames?: readonly string[]
@@ -24,6 +27,8 @@ export interface PatchModule {
 
 /** A signal source the crossfader can run. Signals are arrays of channels. */
 export interface Patch {
+  /** What it can hand on and take over. Missing if that is nothing. */
+  readonly memory?: KeptMemory
   /**
    * Missing input channels are silent and extra ones are ignored. Returns one
    * buffer per output channel that can be heard, which the next call overwrites.
@@ -70,6 +75,7 @@ function checkStart(status: number, sampleRate: number, { delayNames = [], table
 
 /** A running instance of a compiled patch, with its I/O buffers. */
 export class WasmPatch implements Patch {
+  readonly memory?: KeptMemory
   private readonly exports: PatchExports
   private readonly inPtr: number
   private readonly outPtr: number
@@ -105,6 +111,7 @@ export class WasmPatch implements Patch {
     const bytes = (channels.inputs + channels.outputs + (channels.cv ?? 0) + (channels.scopes ?? 0)) * channelBytes
     this.inPtr = memory.grow(Math.ceil(bytes / pageSize)) * pageSize
     this.outPtr = this.inPtr + channels.inputs * channelBytes
+    if (patch.memory) this.memory = { ...patch.memory, buffer: memory.buffer }
     const createViews = (ptr: number, count: number) =>
       Array.from(
         { length: count },

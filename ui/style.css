@@ -215,7 +215,8 @@ kbd {
 }
 
 #dsp,
-#play {
+#play,
+#restart {
   height: 32px;
 }
 

@@ -1,4 +1,5 @@
 import { fadeInGains } from './fade'
+import { MemoryCopy } from './memory-copy'
 import { silentPatch, type Patch } from './patch'
 
 /**
@@ -17,6 +18,8 @@ export class Crossfader {
   private incoming: Patch | null = null
   /** The latest patch requested during a fade. Fades in once that one ends. */
   private queued: Patch | null = null
+  /** Lets the queued patch go on from what the incoming one keeps. Null if it starts fresh. */
+  private queuedCopy: MemoryCopy | null = null
   private position = 0
   /** Gains of the incoming patch. */
   private readonly gains: Float64Array
@@ -30,20 +33,33 @@ export class Crossfader {
     this.gains = fadeInGains(fadeLength)
   }
 
-  swap(patch: Patch): void {
-    if (this.incoming) this.queued = patch
-    else this.incoming = patch
+  /**
+   * With `keepsMemory`, the patch is another version of the latest one, and its machines go on from what they keep there.
+   * It takes that over when it starts to play, so that no time is lost while it is queued. From then on, both versions compute the
+   * same wherever they do not differ, and what they have in common crosses the fade unchanged.
+   */
+  swap(patch: Patch, keepsMemory = false): void {
+    if (!this.incoming) {
+      if (keepsMemory) createCopy(this.current, patch)?.run()
+      this.incoming = patch
+      return
+    }
+    // If the one that it replaces was to start fresh, so does this one.
+    const isFresh = !keepsMemory || (this.queued !== null && this.queuedCopy === null)
+    this.queuedCopy = isFresh ? null : createCopy(this.incoming, patch)
+    this.queued = patch
   }
 
   /**
    * Jumps to the latest patch and drops the others. Only for when the output is
-   * not heard. Returns whether that patch was still queued, so it has not run.
+   * not heard. Returns whether that patch was still queued, so it has not run, and starts fresh.
    */
   finish(): boolean {
     const wasQueued = this.queued !== null
     this.current = this.latest
     this.incoming = null
     this.queued = null
+    this.queuedCopy = null
     this.position = 0
     return wasQueued
   }
@@ -85,8 +101,10 @@ export class Crossfader {
     this.position += this.blockSize
     if (this.position >= this.fadeLength) {
       this.current = this.incoming
+      this.queuedCopy?.run()
       this.incoming = this.queued
       this.queued = null
+      this.queuedCopy = null
       this.position = 0
     }
   }
@@ -109,4 +127,8 @@ export class Crossfader {
       }
     }
   }
+}
+
+function createCopy(from: Patch, to: Patch): MemoryCopy | null {
+  return from.memory && to.memory ? new MemoryCopy(from.memory, to.memory) : null
 }

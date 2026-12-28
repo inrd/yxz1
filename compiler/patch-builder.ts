@@ -1,5 +1,6 @@
 import { evaluateConstant, isFixed } from './constants'
 import { findConstantTraits, findTraits, Trait } from './held-values'
+import type { MemoryNotes } from './memory-notes'
 import { choose, combine, createConstant, createUnary, type IrDelay, type IrExpression, type IrPatch, type IrState, type IrStatement, type IrTable, type IrTableParams, type IrType, type Share } from './ir'
 
 /** What gives a value without computing anything. */
@@ -41,6 +42,10 @@ export interface Steps {
   start: Block
   /** Counts the steps, from 0. */
   index: LocalExpression
+  /** Tells the steps apart in the names of the memory. */
+  name: string
+  /** The keys of the values from outside, in the order in which the steps first use them, those included that need no copy. */
+  readonly sources: Set<string>
   /** What stands in the steps for a value from outside, by the key of that. */
   copies: Map<string, LocalExpression>
   /** The variables and outputs from outside that the steps assign. */
@@ -105,6 +110,9 @@ export class PatchBuilder {
   private readonly constantTables = new Map<string, number>()
   /** What all items of each constant table have in common. */
   private readonly constantTraits = new Map<number, Trait>()
+
+  /** Notes what belongs to which machine. Null if nothing of what is added gets into a patch. */
+  notes: MemoryNotes | null = null
 
   /** With `isEvaluated`, what is added is only computed while compiling, which cannot read tables. */
   constructor(readonly isEvaluated = false) {}
@@ -175,6 +183,7 @@ export class PatchBuilder {
   addState(initial: number): number {
     const state = this.states.push({ type: 'sample', initial }) - 1
     this.stateBlocks.set(state, this.block)
+    this.notes?.add('states', state)
     return state
   }
 
@@ -233,13 +242,17 @@ export class PatchBuilder {
   /** Returns its index. */
   addDelay(name: string, maximum: IrExpression): number {
     this.delayNames.push(name)
-    return this.delays.push({ type: 'sample', maximum }) - 1
+    const delay = this.delays.push({ type: 'sample', maximum }) - 1
+    this.notes?.add('delays', delay)
+    return delay
   }
 
   /** Returns its index. */
   addTable(name: string, length: IrExpression, content: IrTable['content'], params: IrTableParams | null = null, delays: IrTable['delays'] = null): number {
     this.tableNames.push(name)
-    return this.tables.push({ type: 'sample', length, content, params, isConstant: false, delays }) - 1
+    const table = this.tables.push({ type: 'sample', length, content, params, isConstant: false, delays }) - 1
+    if (!params) this.notes?.add('tables', table)
+    return table
   }
 
   /** Returns the index of a table that always has these items, the same one for equal items. */
@@ -286,6 +299,8 @@ export class PatchBuilder {
       block: outer,
       start: outer,
       index: { kind: 'local', type: 'sample', local: index },
+      name: this.notes?.takeName('steps') ?? '',
+      sources: new Set(),
       copies: new Map(),
       assigned: new Map(),
       sampleRate: null,

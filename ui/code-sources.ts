@@ -1,4 +1,4 @@
-import { compile, type CompileResult, type Libs, type Machines } from '../compiler/compile'
+import { compile, type CompileOptions, type CompileResult, type Libs, type Machines } from '../compiler/compile'
 import { standardLibs } from '../libs'
 import { standardMachines } from '../machines'
 
@@ -15,6 +15,6 @@ export const standardSources: CodeSources = {
 }
 
 /** Compiles a patch or a machine. */
-export function compileCode(code: string, { libs, machines }: CodeSources = standardSources): CompileResult {
-  return compile(code, libs, { machines, standardLibs: standardSources.libs, standardMachines: standardSources.machines })
+export function compileCode(code: string, { libs, machines }: CodeSources = standardSources, options: Pick<CompileOptions, 'keepsMemory'> = {}): CompileResult {
+  return compile(code, libs, { ...options, machines, standardLibs: standardSources.libs, standardMachines: standardSources.machines })
 }

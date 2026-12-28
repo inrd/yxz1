@@ -1,5 +1,6 @@
-import type { ChannelCounts, ParamInfo } from '../runtime/abi'
+import type { ChannelCounts, ParamInfo, PatchMemory } from '../runtime/abi'
 import { check, checkLib } from './checker'
+import { toSeed } from './checker/seeds'
 import type { FindLib, ParsedLib, ParsedSource } from './checker/libs'
 import type { FindMachine, MachineInstance } from './checker/machines'
 import { hasErrors, type Diagnostic } from './diagnostics'
@@ -22,6 +23,8 @@ export interface CompiledPatch {
   params: ParamInfo[]
   /** The machines that it uses, in the order of their calls, each before those that it uses itself. */
   instances: MachineInstance[]
+  /** What of its memory another version of the patch can go on with. */
+  memory: PatchMemory
   /** For messages about a delay or a table that cannot be created when the patch starts. */
   delayNames: string[]
   tableNames: string[]
@@ -77,16 +80,21 @@ export interface CompileOptions extends LibOptions {
    * the call. Only to compare two patches that differ in such names.
    */
   hasEqualSeeds?: boolean
+  /**
+   * Hands on the memory of the patch itself too, and not only that of its machines, by the names of the statements that
+   * create it. For code whose statements always do the same if they have the same name.
+   */
+  keepsMemory?: boolean
 }
 
 /** Compiles the source text of a patch. Never throws because of what the source, a lib or a machine contains. */
-export function compile(source: string, libs: Libs = new Map(), { hasEqualSeeds, standardLibs, machines, standardMachines }: CompileOptions = {}): CompileResult {
+export function compile(source: string, libs: Libs = new Map(), { hasEqualSeeds, keepsMemory, standardLibs, machines, standardMachines }: CompileOptions = {}): CompileResult {
   const { program, diagnostics } = parseSource(source)
   if (!program) return { patch: null, diagnostics }
   const findMachine = createMachineFinder(machines, standardMachines)
-  const { ir, inputPorts, outputPorts, params, instances, delayNames, tableNames, tableDelays } = check(program, diagnostics, { findLib: createLibFinder(libs, standardLibs), findMachine, hasEqualSeeds })
+  const { ir, inputPorts, outputPorts, params, instances, memory, delayNames, tableNames, tableDelays } = check(program, diagnostics, { findLib: createLibFinder(libs, standardLibs), findMachine, hasEqualSeeds, keepsMemory })
   if (hasErrors(diagnostics)) return { patch: null, diagnostics }
-  return { patch: { bytes: generateWasm(moveToBlockBody(ir)), channels: ir.channels, inputPorts, outputPorts, params, instances, delayNames, tableNames, tableDelays }, diagnostics }
+  return { patch: { bytes: generateWasm(moveToBlockBody(ir)), channels: ir.channels, inputPorts, outputPorts, params, instances, memory, delayNames, tableNames, tableDelays }, diagnostics }
 }
 
 export interface DiagnoseOptions extends LibOptions {
@@ -131,5 +139,5 @@ function parseSource(source: string): ParsedSource {
   const diagnostics: Diagnostic[] = []
   const tokens = tokenize(source, diagnostics)
   const program = hasErrors(diagnostics) ? null : parse(tokens, diagnostics)
-  return { source, program: hasErrors(diagnostics) ? null : program, diagnostics }
+  return { source, key: toSeed(tokens.map(({ text }) => text).join(' ')), program: hasErrors(diagnostics) ? null : program, diagnostics }
 }

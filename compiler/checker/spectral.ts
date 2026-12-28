@@ -160,7 +160,9 @@ export function createSpectralChecker(
     const write = (table: number, index: IrExpression, value: IrExpression) => void builder.block.body.push({ kind: 'writeTable', table, index, value })
     const inputs = signals.map((signal) => ({ signal, table: createTable(size) }))
     const output = createTable(size)
-    const state = builder.addState(0)
+    const hop = size / overlap
+    // The state alone tells when the next frame is complete, so that it stays the same when the patch changes elsewhere.
+    const state = builder.addState((size - findOffset(change, size, hop)) % size)
     const position = builder.createLocal({ kind: 'state', type: 'sample', state })
     // Read before the frame is added that starts with the next sample, so that the delay is exactly the size.
     const result = builder.createLocal({ kind: 'readTable', type: 'sample', table: output, index: position })
@@ -169,9 +171,8 @@ export function createSpectralChecker(
     const next = builder.createLocal(wrapIndex(combine('add', position, createConstant(1)), size, shareValue))
     builder.block.body.push({ kind: 'setState', state, value: next })
 
-    const hop = size / overlap
     const binWidth = shareValue(combine('divide', getSampleRate(), createConstant(size)))
-    const hops = combine('divide', combine('subtract', next, createConstant(findOffset(change, size, hop))), createConstant(hop))
+    const hops = combine('divide', next, createConstant(hop))
     const isComplete = combine('equal', hops, createUnary('floor', hops))
     const outer = builder.openBlock(isComplete)
     const code: FrameCode = {

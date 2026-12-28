@@ -25,9 +25,12 @@ export class PatchPlayer {
     this.guard = new OutputGuard(channels, fadeLength, clipHoldSeconds * sampleRate, onStatus)
   }
 
-  /** Crossfades to a patch. If the output is muted, brings the sound back with it. */
-  swap(patch: Patch): void {
-    this.crossfader.swap(patch)
+  /**
+   * Crossfades to a patch. With `keepsMemory`, its machines go on from what they keep in the latest one. If the output is
+   * muted, brings the sound back with it. It starts fresh then, because what caused the mute can be in the memory.
+   */
+  swap(patch: Patch, keepsMemory = false): void {
+    this.crossfader.swap(patch, keepsMemory && !this.guard.muted)
     if (!this.guard.muted) return
     // The old patch may be what caused the mute, so it must not be mixed in.
     this.crossfader.finish()

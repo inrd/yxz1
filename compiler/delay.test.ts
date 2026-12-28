@@ -332,9 +332,9 @@ describe('a maximum that depends on the sample rate', () => {
   test('keeps the patch from starting if there is no memory', () => {
     // A module cannot be given less memory, so this one declares that it never gets any.
     const { bytes } = compile('const d = createDelay(samplerate); d.write(in[0]); out[0] = d.read(1);').patch!
-    const section = [5, 3, 1, 0, 0]
+    const section = [5, 3, 1, 0, 1]
     const index = bytes.findIndex((_, i) => section.every((byte, offset) => bytes[i + offset] === byte))
-    const limited = Uint8Array.from([...bytes.slice(0, index), 5, 4, 1, 1, 0, 5, ...bytes.slice(index + section.length)])
+    const limited = Uint8Array.from([...bytes.slice(0, index), 5, 4, 1, 1, 1, 5, ...bytes.slice(index + section.length)])
     const module = new WebAssembly.Module(limited)
     const exports = new WebAssembly.Instance(module).exports as unknown as PatchExports
     expect(exports.init(48000)).toBe(startStatus.outOfMemory)
@@ -344,13 +344,13 @@ describe('a maximum that depends on the sample rate', () => {
     )
   })
 
-  test('leaves the memory to the host otherwise, with the delays at its start', () => {
+  test('leaves the memory to the host otherwise, with the delays after a page of its own', () => {
     const exports = (source: string) =>
       new WebAssembly.Instance(new WebAssembly.Module(compile(source).patch!.bytes)).exports as unknown as PatchExports
     const withDelays = exports('const a = createDelay(samplerate); const b = createDelay(9); a.write(1); b.write(a.read(1)); out[0] = b.read(1);')
     expect(withDelays.init(48000)).toBe(startStatus.ok)
-    // 65536 and 16 samples of 8 bytes.
-    expect(withDelays.memory.buffer.byteLength).toBe(9 * 65536)
+    // A page for where the delays are, then 65536 and 16 samples of 8 bytes.
+    expect(withDelays.memory.buffer.byteLength).toBe(10 * 65536)
     const without = exports('out[0] = in[0];')
     expect(without.init(48000)).toBe(startStatus.ok)
     expect(without.memory.buffer.byteLength).toBe(0)

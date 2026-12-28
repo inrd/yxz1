@@ -1,4 +1,4 @@
-import { defaultTempo, maxDelaySamples, maxTableItems, startStatus } from '../runtime/abi'
+import { defaultTempo, delayFields, maxDelaySamples, maxTableItems, startStatus, tableFields } from '../runtime/abi'
 import { flushThreshold, type IrExpression, type IrPatch, type IrStatement, type IrTable, type IrType } from './ir'
 import {
   emptyBlock,
@@ -79,6 +79,8 @@ const pageBytes = 65536
 /** The alignment (2^3 bytes) and offset that loads and stores of samples carry. */
 const sampleAccess = [sampleShift, 0]
 
+const integerBytes = 4
+
 // The locals of `process`. The first three are its parameters. Those of the patch come last, only
 // followed by the `Globals.indexLocal`.
 const local = { in: 0, out: 1, n: 2, channelBytes: 3, flushed: 4, position: 5, firstOfPatch: 6 } as const
@@ -87,8 +89,8 @@ const local = { in: 0, out: 1, n: 2, channelBytes: 3, flushed: 4, position: 5, f
 const initLocal = { sampleRate: 0, maximum: 1, total: 2, length: 3, end: 4 } as const
 
 /**
- * The globals, which keep what outlives a call of `process`. They hold samples up to `position`,
- * and i32 from there on.
+ * The globals, which keep what outlives a call of `process`. They hold samples up to
+ * `firstOfIntegers`, and i32 from there on. The states are in the memory instead, see `Addresses`.
  */
 interface Globals {
   sampleRate: number
@@ -97,47 +99,58 @@ interface Globals {
   beats: number
   beatStep: number
   firstOfParams: number
-  firstOfStates: number
   firstOfFixed: number
-  /**
-   * Counts the samples, for the delays. It wraps around after 2^32, which does not
-   * matter, because the lengths of the buffers divide that.
-   */
-  position: number
+  /** The first one that is an i32. */
+  firstOfIntegers: number
   /**
    * Two for each delay, set once by `init`: the address of its ring buffer, and the length of that
    * in samples minus 1. A value is at the position of its sample modulo the length. That is a power
    * of two, so this mask does the modulo, and no index can lead outside of the buffer.
    */
   firstOfRings: number
-  /**
-   * For each delay that is written in a branch or a `repeat`, what it has instead of `position`: counts the
-   * values that it was given, because that is not one per sample.
-   */
-  ownPositions: ReadonlyMap<number, number>
   /** Two for each table, set once by `init`: its address, and the index of its last item. */
   firstOfTables: number
   count: number
 }
 
+/** The addresses of what stands at the start of the memory, where the host finds it, see `PatchMemory` in `runtime/abi.ts`. The states come first. */
+interface Addresses {
+  /** The table of where the delays and tables are. */
+  map: number
+  /**
+   * An i32 that counts the samples, for the delays. It wraps around after 2^32, which does not
+   * matter, because the lengths of the buffers divide that.
+   */
+  position: number
+  /**
+   * For each delay that is written in a branch or a `repeat`, what it has instead of `position`: counts the
+   * values that it was given, because that is not one per sample.
+   */
+  ownPositions: ReadonlyMap<number, number>
+  /** Where all of this ends. */
+  end: number
+}
+
 /** What the code of a patch refers to. */
-interface Layout extends Globals {
+interface Layout extends Globals, Addresses {
   /** The local of `process` for an index while it is limited to a table. Only there if the patch has any. */
   indexLocal: number
 }
 
 function layOut({ params, fixedValues, states, delays, tables, body, locals }: IrPatch): Layout {
   const firstOfParams = 4
-  const firstOfStates = firstOfParams + params.length
-  const firstOfFixed = firstOfStates + states.length
-  const position = firstOfFixed + fixedValues.length
-  const firstOfRings = position + 1
-  const firstOfOwnPositions = firstOfRings + 2 * delays.length
-  const ownPositions = new Map(findOwnDelays(body).map((delay, i) => [delay, firstOfOwnPositions + i]))
-  const firstOfTables = firstOfOwnPositions + ownPositions.size
+  const firstOfFixed = firstOfParams + params.length
+  const firstOfIntegers = firstOfFixed + fixedValues.length
+  const firstOfRings = firstOfIntegers
+  const firstOfTables = firstOfRings + 2 * delays.length
   const count = firstOfTables + 2 * tables.length
+  const map = states.length * sampleBytes
+  const position = map + (delays.length * delayFields + tables.length * tableFields) * integerBytes
+  const firstOfOwnPositions = position + (delays.length > 0 ? integerBytes : 0)
+  const ownPositions = new Map(findOwnDelays(body).map((delay, i) => [delay, firstOfOwnPositions + i * integerBytes]))
+  const end = firstOfOwnPositions + ownPositions.size * integerBytes
   const indexLocal = local.firstOfPatch + locals.length
-  return { sampleRate: 0, tempo: 1, beats: 2, beatStep: 3, firstOfParams, firstOfStates, firstOfFixed, position, firstOfRings, ownPositions, firstOfTables, count, indexLocal }
+  return { sampleRate: 0, tempo: 1, beats: 2, beatStep: 3, firstOfParams, firstOfFixed, firstOfIntegers, firstOfRings, firstOfTables, count, map, position, ownPositions, end, indexLocal }
 }
 
 /** The delays that are written in a branch or a `repeat`. */
@@ -163,10 +176,10 @@ export function generateWasm(patch: IrPatch): Uint8Array<ArrayBuffer> {
     { name: 'reset', params: [], results: [], body: encodeBody([], generateReset(patch, globals)) },
   ]
   const { valueType, encodeConstant } = types.sample
-  const sampleGlobals = Array.from({ length: globals.position }, () => encodeMutableGlobal(valueType, encodeConstant(0)))
-  const integerGlobals = Array.from({ length: globals.count - globals.position }, () => encodeMutableGlobal(i32, [opcode.i32Const, 0]))
-  // No pages of its own, and no maximum, because `init` adds those for the delays and tables, and the host those for the signals.
-  const memory = [0x00, 0]
+  const sampleGlobals = Array.from({ length: globals.firstOfIntegers }, () => encodeMutableGlobal(valueType, encodeConstant(0)))
+  const integerGlobals = Array.from({ length: globals.count - globals.firstOfIntegers }, () => encodeMutableGlobal(i32, [opcode.i32Const, 0]))
+  // No maximum, because `init` adds pages for the delays and tables, and the host those for the signals.
+  const memory = [0x00, ...encodeUnsigned(Math.ceil(globals.end / pageBytes))]
   return encodeModule([
     encodeSection('type', functions.map(({ params, results }) => encodeFunctionType(params, results))),
     encodeSection('function', functions.map((_, index) => encodeUnsigned(index))),
@@ -201,7 +214,7 @@ function generateInit(patch: IrPatch, globals: Layout): number[] {
   }
   if (patch.delays.length + patch.tables.length > 0) generateAllocation(patch, globals, code)
   generateContents(patch, globals, code)
-  generateStateReset(patch, globals, code)
+  generateStateReset(patch, code)
   code.push(opcode.i32Const, ...encodeSigned(startStatus.ok))
   return code
 }
@@ -268,6 +281,40 @@ function generateAllocation({ delays, tables }: IrPatch, globals: Layout, code: 
   code.push(...longOpcode.memorySize, opcode.i32Sub, ...longOpcode.memoryGrow)
   code.push(opcode.i32Const, ...encodeSigned(-1), opcode.i32Eq)
   returnIf(startStatus.outOfMemory)
+  generateMap(delays.length, tables.length, globals, code)
+}
+
+/** Writes where the delays and tables are, for the host. */
+function generateMap(delays: number, tables: number, globals: Layout, code: number[]): void {
+  let address = globals.map
+  const add = (value: number[]) => {
+    code.push(opcode.i32Const, 0, ...value, opcode.i32Store, ...integerAccess(address))
+    address += integerBytes
+  }
+  /** The second global holds the number of samples minus 1. */
+  const addPlace = (start: number[], last: number[]) => {
+    add([opcode.globalGet, ...start])
+    add([opcode.globalGet, ...last, opcode.i32Const, 1, opcode.i32Add])
+  }
+  for (let delay = 0; delay < delays; delay++) {
+    const { start, mask } = getRing(delay, globals)
+    addPlace(start, mask)
+    add([opcode.i32Const, ...encodeSigned(globals.ownPositions.get(delay) ?? globals.position)])
+  }
+  for (let table = 0; table < tables; table++) {
+    const { start, last } = getTable(table, globals)
+    addPlace(start, last)
+  }
+}
+
+/** The alignment (2^2 bytes) and the address of an i32, for a load or a store at 0. */
+function integerAccess(address: number): number[] {
+  return [2, ...encodeUnsigned(address)]
+}
+
+/** The same for a state. */
+function stateAccess(state: number): number[] {
+  return [sampleShift, ...encodeUnsigned(state * sampleBytes)]
 }
 
 /** The encoded indices of the globals of a delay. */
@@ -294,7 +341,7 @@ function generateContents(patch: IrPatch, globals: Globals, code: number[], isRe
 
 function generateReset(patch: IrPatch, globals: Globals): number[] {
   const code: number[] = []
-  generateStateReset(patch, globals, code)
+  generateStateReset(patch, code)
   /** The second global holds the number of samples minus 1. */
   const clear = (start: number[], last: number[]) => {
     code.push(opcode.globalGet, ...start, opcode.i32Const, 0)
@@ -313,9 +360,9 @@ function generateReset(patch: IrPatch, globals: Globals): number[] {
   return code
 }
 
-function generateStateReset({ states }: IrPatch, globals: Globals, code: number[]): void {
+function generateStateReset({ states }: IrPatch, code: number[]): void {
   for (const [state, { type, initial }] of states.entries()) {
-    code.push(...types[type].encodeConstant(initial), opcode.globalSet, ...encodeUnsigned(globals.firstOfStates + state))
+    code.push(opcode.i32Const, 0, ...types[type].encodeConstant(initial), types[type].store, ...stateAccess(state))
   }
 }
 
@@ -366,12 +413,12 @@ function generateSetParam({ params, tables }: IrPatch, globals: Globals): number
  * The statements for the whole block, and then a loop over the samples. `in` and `out` advance with it and point to the
  * current sample of channel 0, while `n` counts down.
  */
-function generateProcess({ blockBody, body }: IrPatch, globals: Layout): number[] {
-  const positionGlobal = encodeUnsigned(globals.position)
+function generateProcess({ blockBody, body, delays }: IrPatch, globals: Layout): number[] {
+  const hasDelays = delays.length > 0
   const code: number[] = []
   code.push(opcode.localGet, local.n, opcode.i32Const, ...encodeSigned(sampleBytes), opcode.i32Mul)
   code.push(opcode.localSet, local.channelBytes)
-  code.push(opcode.globalGet, ...positionGlobal, opcode.localSet, local.position)
+  if (hasDelays) code.push(opcode.i32Const, 0, opcode.i32Load, ...integerAccess(globals.position), opcode.localSet, local.position)
   for (const statement of blockBody) generateStatement(statement, globals, code)
   code.push(opcode.block, emptyBlock, opcode.loop, emptyBlock)
   code.push(opcode.localGet, local.n, opcode.i32Const, ...encodeSigned(0), opcode.i32LeS)
@@ -380,11 +427,11 @@ function generateProcess({ blockBody, body }: IrPatch, globals: Layout): number[
   generateIncrement(local.in, sampleBytes, code)
   generateIncrement(local.out, sampleBytes, code)
   generateIncrement(local.n, -1, code)
-  generateIncrement(local.position, 1, code)
+  if (hasDelays) generateIncrement(local.position, 1, code)
   const beats = encodeUnsigned(globals.beats)
   code.push(opcode.globalGet, ...beats, opcode.globalGet, ...encodeUnsigned(globals.beatStep), types.sample.add, opcode.globalSet, ...beats)
   code.push(opcode.br, 0, opcode.end, opcode.end)
-  code.push(opcode.localGet, local.position, opcode.globalSet, ...positionGlobal)
+  if (hasDelays) code.push(opcode.i32Const, 0, opcode.localGet, local.position, opcode.i32Store, ...integerAccess(globals.position))
   return code
 }
 
@@ -400,8 +447,9 @@ function generateStatement(statement: IrStatement, globals: Layout, code: number
       code.push(opcode.localSet, ...encodeUnsigned(local.firstOfPatch + statement.local))
       break
     case 'setState':
+      code.push(opcode.i32Const, 0)
       generateExpression(statement.value, globals, code)
-      code.push(opcode.globalSet, ...encodeUnsigned(globals.firstOfStates + statement.state))
+      code.push(types[statement.value.type].store, ...stateAccess(statement.state))
       break
     case 'writeDelay': {
       generatePosition(statement.delay, globals, code)
@@ -410,8 +458,9 @@ function generateStatement(statement: IrStatement, globals: Layout, code: number
       code.push(types[statement.value.type].store, ...sampleAccess)
       const ownPosition = globals.ownPositions.get(statement.delay)
       if (ownPosition === undefined) break
+      code.push(opcode.i32Const, 0)
       generatePosition(statement.delay, globals, code)
-      code.push(opcode.i32Const, 1, opcode.i32Add, opcode.globalSet, ...encodeUnsigned(ownPosition))
+      code.push(opcode.i32Const, 1, opcode.i32Add, opcode.i32Store, ...integerAccess(ownPosition))
       break
     }
     case 'writeTable':
@@ -440,10 +489,10 @@ function generateStatement(statement: IrStatement, globals: Layout, code: number
 }
 
 /** The position at which a delay gets its next value. */
-function generatePosition(delay: number, { ownPositions }: Globals, code: number[]): void {
+function generatePosition(delay: number, { ownPositions }: Layout, code: number[]): void {
   const ownPosition = ownPositions.get(delay)
   if (ownPosition === undefined) code.push(opcode.localGet, local.position)
-  else code.push(opcode.globalGet, ...encodeUnsigned(ownPosition))
+  else code.push(opcode.i32Const, 0, opcode.i32Load, ...integerAccess(ownPosition))
 }
 
 /** Turns the position on the stack into the address of its value. */
@@ -496,7 +545,7 @@ function generateExpression(expression: IrExpression, globals: Layout, code: num
       code.push(opcode.localGet, ...encodeUnsigned(local.firstOfPatch + expression.local))
       break
     case 'state':
-      code.push(opcode.globalGet, ...encodeUnsigned(globals.firstOfStates + expression.state))
+      code.push(opcode.i32Const, 0, type.load, ...stateAccess(expression.state))
       break
     case 'readDelay': {
       generatePosition(expression.delay, globals, code)

@@ -135,7 +135,7 @@ z.write(in[0]);
 - `z.read()` is a value. It gives what was written on the previous sample, even after a `write`. It can be used as often as needed.
 - `z.write(value);` is a statement. It stores a value for the next sample. Only one statement can write a zbuf in the same sample. So different branches of the same [`if`](#if) can each have one, but not [several passes](language.md#memory-of-a-pass) of a loop. If none runs, the zbuf [keeps its value](language.md#memory-and-branches).
 - The initial value is what `read` gives until the first written one arrives. It is 0 if left out, and has to be a finite [constant expression](language.md#constant-expressions).
-- The zbuf goes back to its initial value when a [changed patch](app.md#compiling) is compiled, and when the [sound comes back](app.md#loud-output) with the Unmute button.
+- The zbuf goes back to its initial value when a changed patch is compiled, except in a [machine that plays on](app.md#memory-after-a-change), and when the [sound comes back](app.md#loud-output) with the Unmute button.
 - It is not a number itself, so `z` without `.read()` is an error, except to [pass it to a function](language.md#memory-as-an-argument).
 - `read` and `write` are not taken by the language and can still be names of variables.
 - Any value between `-1e-30` and `1e-30` is stored as 0, which also goes for the initial value. That is far too quiet to hear, but [matters for speed](language.md#tiny-values). Infinities and NaN are stored as they are.
@@ -998,7 +998,7 @@ out[1] = noise() * 0.05;
 ```
 
 - Each call has memory of its own, like a [zbuf](#createzbuf). So each gives other numbers, also every call of a [function](language.md#memory-of-a-function) and every [pass](language.md#memory-of-a-pass) of a loop. In a branch that does not run, it [stands still](language.md#memory-and-branches).
-- The numbers are not really random, but [the same every time](language.md#reproducible-noise): they start over when a [changed patch](app.md#compiling) is compiled, and when the [sound comes back](app.md#loud-output) with the Unmute button. They repeat after 2147483646 samples, which is more than 6 hours at 96000 Hz.
+- The numbers are not really random, but [the same every time](language.md#reproducible-noise): they start over when a changed patch is compiled, except in a [machine that plays on](app.md#memory-after-a-change), and when the [sound comes back](app.md#loud-output) with the Unmute button. They repeat after 2147483646 samples, which is more than 6 hours at 96000 Hz.
 - In the function of a [`spectral`](#spectral), each bin has noise of its own, with a new number for each frame.
 - Where a call starts depends on what its statement declares or changes, such as `x` in `const x = ...` or `out` in `out[0] = ...`, and on how many calls of `noise` and of functions come before it in statements with the same name. Within a function, the call of the function counts too. So noise that is added under another name does not change it.
 - The generator is the one called `minstd_rand` in C++: each whole number is the one before times 48271, modulo `2^31 - 1`. If it is `n`, the result is `(2 * n - m) / m`, with `m` for the modulus. Its RMS level is about -4.8 dB.
@@ -1109,7 +1109,7 @@ out[0] = in[0] * smooth(gain, msToSamples(20));
 
 - After `time` samples, 99% of a jump is done, and after twice that 99.99%. On each sample it goes the same fraction of the way that is left, as a lowpass with one pole does.
 - `time` has to be [fixed](language.md#fixed-values), so it can depend on the sample rate, as with [`msToSamples`](#mstosamples), but not on a param. With 0 or less, the result is the value itself.
-- It starts at the first value that it is given, not at 0, also when a [changed patch](app.md#compiling) is compiled, and when the [sound comes back](app.md#loud-output) with the Unmute button.
+- It starts at the first value that it is given, not at 0. It does so again when a changed patch is compiled, except in a [machine that plays on](app.md#memory-after-a-change), and when the [sound comes back](app.md#loud-output) with the Unmute button.
 - Once it is close enough, it gets to the value exactly: when the rest is below `1e-30`, or a step would not change it any more. So a gain of 1 leaves a signal as it is, and tiny values [do not slow it down](language.md#tiny-values).
 - Each call has memory of its own, like a [zbuf](#createzbuf), also every call of a [function](language.md#memory-of-a-function) and every [pass](language.md#memory-of-a-pass) of a loop. In a branch that does not run, it [stands still](language.md#memory-and-branches).
 - A value that never changes, such as a constant, is the result as it is.

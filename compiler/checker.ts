@@ -1,4 +1,4 @@
-import type { ParamInfo } from '../runtime/abi'
+import type { ParamInfo, PatchMemory } from '../runtime/abi'
 import { createBranchChecker } from './checker/branches'
 import { createCallChecker } from './checker/calls'
 import { createChannelChecker } from './checker/channels'
@@ -56,6 +56,7 @@ import { hasErrors, type Diagnostic } from './diagnostics'
 import { combine, createConstant, createUnary, type IrExpression, type IrPatch } from './ir'
 import { curveExample, curveName } from './language-functions'
 import { creators, paramCreators } from './language-names'
+import { MemoryNotes } from './memory-notes'
 import { PatchBuilder } from './patch-builder'
 import type { Port } from './ports'
 import type {
@@ -81,6 +82,7 @@ interface CheckedPatch {
   params: ParamInfo[]
   /** In the order of their calls, each before those that it uses. */
   instances: MachineInstance[]
+  memory: PatchMemory
   /** In the order of the delays in the IR. */
   delayNames: string[]
   /** In the order of the tables in the IR. */
@@ -93,6 +95,7 @@ interface CheckOptions {
   findLib?: FindLib
   findMachine?: FindMachine
   hasEqualSeeds?: boolean
+  keepsMemory?: boolean
 }
 
 /**
@@ -108,7 +111,7 @@ export function checkLib(lib: ParsedLib, findLib: FindLib): void {
   createChecker({ statements: [] }, [], { findLib }).checkLibAlone(lib)
 }
 
-function createChecker(program: Program, diagnostics: Diagnostic[], { findLib = () => null, findMachine = () => null, hasEqualSeeds = false }: CheckOptions) {
+function createChecker(program: Program, diagnostics: Diagnostic[], { findLib = () => null, findMachine = () => null, hasEqualSeeds = false, keepsMemory = false }: CheckOptions) {
   const patchScope: Scope = {
     parent: null,
     block: null,
@@ -138,6 +141,8 @@ function createChecker(program: Program, diagnostics: Diagnostic[], { findLib = 
     seedPrefix: '',
     seedName: '',
   }
+  const notes = new MemoryNotes(current)
+  current.builder.notes = notes
   // Each part is given the ones before it that it uses.
   const reporter = createReporter(current)
   const signals = createSignalTracker(current)
@@ -479,6 +484,8 @@ function createChecker(program: Program, diagnostics: Diagnostic[], { findLib = 
   }
 
   function checkPatch(): CheckedPatch {
+    // Without a code, that of any other version counts as the same.
+    if (keepsMemory) notes.enterMachine('')
     program.statements.forEach(checkSourceStatement)
     warnAboutUnusedNames(program, patchScope, diagnostics)
     const outputPorts = channels.finishOutputs()
@@ -486,7 +493,8 @@ function createChecker(program: Program, diagnostics: Diagnostic[], { findLib = 
     const { builder } = current
     const { delayNames, tableNames } = builder
     const tableDelays = builder.tables.map(({ delays }) => delays)
-    return { ir: builder.build(channels.counts, params.irParams), inputPorts: channels.inputPorts, outputPorts, params: params.infos, instances: machines.instances, delayNames, tableNames, tableDelays }
+    const memory: PatchMemory = { states: builder.states.length, delays: builder.delays.length, machines: notes.machines }
+    return { ir: builder.build(channels.counts, params.irParams), inputPorts: channels.inputPorts, outputPorts, params: params.infos, instances: machines.instances, memory, delayNames, tableNames, tableDelays }
   }
 
   function checkLibAlone(lib: ParsedLib): void {
