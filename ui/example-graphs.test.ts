@@ -3,14 +3,18 @@ import { WasmPatch } from '../engine/patch'
 import { Transport } from '../engine/transport'
 import { listPatchValues } from '../graph/generate-code'
 import { createFinder, generate } from '../graph/test-utils'
-import { emptyLayout, gridUnit, layOutModule, moduleWidth } from '../ui/module-layout'
-import { screenshotGraph } from './screenshot-graph'
+import { screenshotGraph } from '../scripts/screenshot-graph'
+import { firstGraph } from './first-graph'
+import { gridUnit, inputLayout, layOutModule, moduleWidth, outputLayout } from './module-layout'
 
 const findMachine = createFinder()
-const { instances, input, output } = screenshotGraph
 
-describe('the graph of the screenshot', () => {
-  const { patch, knobs, problems, delayedCables } = generate(screenshotGraph)
+describe.each([
+  ['the first graph', firstGraph],
+  ['the graph of the screenshot', screenshotGraph],
+])('%s', (_, graph) => {
+  const { instances, input, output } = graph
+  const { patch, knobs, problems, delayedCables } = generate(graph)
 
   test('has only cables that fit, and values that its machines know', () => {
     expect(problems).toEqual([])
@@ -29,7 +33,8 @@ describe('the graph of the screenshot', () => {
   test('has modules that do not overlap', () => {
     const boxes = [
       ...instances.map(({ name, machine, x, y }) => ({ name, x, y, height: layOutModule(findMachine(machine)!.patch!).height / gridUnit })),
-      ...[input, output].map((place, i) => ({ name: `node ${i}`, ...place, height: emptyLayout.height / gridUnit })),
+      { name: 'the input', ...input, height: inputLayout.height / gridUnit },
+      { name: 'the output', ...output, height: outputLayout.height / gridUnit },
     ]
     const width = moduleWidth / gridUnit
     const overlaps = boxes.flatMap((a, i) => boxes.slice(i + 1).filter((b) => Math.abs(a.x - b.x) < width && a.y < b.y + b.height && b.y < a.y + a.height).map((b) => `${a.name} and ${b.name}`))
@@ -40,7 +45,7 @@ describe('the graph of the screenshot', () => {
     const { bytes, ...rest } = patch
     const transport = new Transport(48000)
     transport.set({ tempo: 120, isPlaying: true }, 0)
-    const values = listPatchValues(screenshotGraph, knobs)
+    const values = listPatchValues(graph, knobs)
     const settings = patch.params.flatMap((param) => {
       const value = values.get(param.name)
       return 'id' in param && value !== undefined ? [{ id: param.id, value: param.choices ? param.choices.indexOf(value as string) : (value as number) }] : []

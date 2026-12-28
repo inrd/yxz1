@@ -54,13 +54,14 @@ export class PatchLibrary extends SavedLibrary<PatchContent> {
 
   /**
    * Makes sure that there is a patch: one with the code from before there were several if nothing
-   * was ever saved here, or else with the initial code.
+   * was ever saved here, or else with the initial code. Returns whether nothing at all was there, as on a first visit.
    */
-  ensurePatch(initialCode: string, earlierCode: string | null): void {
-    if (this.patches.size > 0) return
+  ensurePatch(initialCode: string, earlierCode: string | null): boolean {
+    if (this.patches.size > 0) return false
     const isFirst = this.unreadable.size === 0
     const code = (isFirst ? earlierCode : null) ?? initialCode
     this.write({ id: isFirst ? firstId : createId(), name: this.kind.defaultName, code, params: new Map() })
+    return isFirst && earlierCode === null
   }
 
   /** The code of each of these by its name. */

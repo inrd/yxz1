@@ -61,6 +61,13 @@ describe('the first start', () => {
     expect(library.list()[0]!.code).toBe('initial')
   })
 
+  test('tells whether nothing was there before', () => {
+    const storage = new FakeStorage()
+    expect(new PatchLibrary(new FakeStorage()).ensurePatch('initial', 'mine')).toBe(false)
+    expect(new PatchLibrary(storage).ensurePatch('initial', null)).toBe(true)
+    expect(new PatchLibrary(storage).ensurePatch('initial', null)).toBe(false)
+  })
+
   test('creates a single patch if two tabs start at once', () => {
     const storage = new FakeStorage()
     const tabs = [new PatchLibrary(storage), new PatchLibrary(storage)]

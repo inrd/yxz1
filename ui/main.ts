@@ -26,6 +26,7 @@ import {
 import { createFileView } from './file-view'
 import { getFrequency, getFrequencyPosition } from './frequency-scale'
 import { setUpKnob } from './knob'
+import { firstGraph } from './first-graph'
 import { createLevelStrip } from './level-strip'
 import { GraphLibrary, initialGraph } from './graph-library'
 import { isSameGraph, parseGraphLink, type GraphLink } from './graph-link'
@@ -452,7 +453,13 @@ async function main(): Promise<void> {
     if (machineEditing.isOpen) return leaveMachine()
     if (graphId !== null) return
     const last = graphs.get(loadForTab('currentGraph')) ?? graphs.list()[0]
-    return openGraph((last ?? graphs.create(graphs.kind.defaultName, { graph: initialGraph })).id)
+    return last ? openGraph(last.id) : openFirstGraph()
+  }
+
+  /** Shows an example, unless there was a graph before that was deleted. */
+  function openFirstGraph(): Promise<void> {
+    const graph = loadForTab('currentGraph') === null ? firstGraph : initialGraph
+    return openGraph(graphs.create(graphs.kind.defaultName, { graph }).id)
   }
 
   /** Back to what is in the editor, unless it was deleted meanwhile. */
@@ -1191,13 +1198,14 @@ async function main(): Promise<void> {
   // For a link that is followed while the page is open. The docs take care of theirs.
   window.addEventListener('hashchange', () => openLink().catch(showError))
   // Also with a link, since it brings over what is from before there were several patches.
-  patches.ensurePatch(initialCode, load('code'))
+  const isFirstVisit = patches.ensurePatch(initialCode, load('code'))
   if (!(await openLink())) {
     const status = linkStatus.textContent
     // What is opened first is what the patcher goes back to.
     const graph = loadForTab('open.patcher') === 'true' ? graphs.get(loadForTab('currentGraph')) : undefined
     await openLast()
     if (graph) await openGraph(graph.id)
+    else if (isFirstVisit) await openPatcher()
     // Opening another patch hides why the link does not work.
     if (status) showLinkStatus(status, true)
   }
