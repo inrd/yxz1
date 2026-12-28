@@ -46,11 +46,12 @@ const single = (...names: string[]) => names.map((name) => ({ name, isPair: fals
 const getPeak = (samples: Float64Array) => samples.reduce((peak, sample) => Math.max(peak, Math.abs(sample)), 0)
 const getLevel = (samples: Float64Array) => 10 * Math.log10(samples.reduce((sum, sample) => sum + sample * sample, 0) / samples.length)
 
-test.each(Array.from(standardMachines, ([name, { code }]) => [name, code] as const))('the machine %s has names for all that connects it, and "signal" for its sound', (_, code) => {
+test.each(Array.from(standardMachines, ([name, { code }]) => [name, code] as const))('the machine %s has names for all that connects it, and "signal" for its sound', (name, code) => {
   const { channels, inputPorts, outputPorts } = compile(code, standardLibs).patch!
   expect(channels.inputs > 0).toBe(inputPorts !== null)
   expect(outputPorts).not.toBeNull()
-  if (channels.outputs > 0) expect(outputPorts![0]!.name).toBe('signal')
+  // The filter gives three sounds at once.
+  if (channels.outputs > 0) expect(outputPorts![0]!.name).toBe(name === 'Filter' ? 'low' : 'signal')
 })
 
 describe.each(Object.entries(machines))('%s', (_, source) => {
@@ -2376,6 +2377,300 @@ describe('the lowpass gate', () => {
     }
     const [stopped] = run({}, silence, silence, { patch: 'withClock' })
     expect(getPeak(stopped!)).toBe(0)
+  })
+})
+
+describe('the filter', () => {
+  const { code } = standardMachines.get('Filter')!
+  const sources = new Map([['Filter', code]])
+  const build = (source: string) => {
+    const { patch, diagnostics } = compile(source, standardLibs, { machines: sources, standardLibs, standardMachines: sources })
+    expect(describeDiagnostics(source, diagnostics)).toEqual([])
+    const { bytes, ...rest } = patch!
+    return { module: new WebAssembly.Module(bytes), ...rest }
+  }
+  const useFilter = (options: string) => `
+    const filter = useMachine('Filter');
+    const { low, band, high } = filter({ ${options} });
+    out[0] = low[0]; out[1] = low[1]; out[2] = band[0]; out[3] = band[1]; out[4] = high[0]; out[5] = high[1];`
+  const patches = {
+    stereo: build(useFilter('signal: [in[0], in[1]]')),
+    mono: build(useFilter('signal: in[0]')),
+    // The second input is the cutoff, from -1 to 1 for the whole travel of the knob.
+    moved: build(useFilter('signal: in[0], cutoffHz: 632 * pow(31.6, in[1])')),
+    // All of the numbers change with every sample, also to what is far outside of their ranges.
+    wild: build(useFilter('signal: [in[0], in[1]], cutoffHz: 60000 * noise(), resonance: 3 * noise(), drive: 50 * noise()')),
+    // Everything is NaN or infinite while the second input is above 0.
+    broken: build(`
+      const bad = in[1] > 0;
+      ${useFilter('signal: [bad ? 0 / in[2] : in[0], bad ? 1 / in[2] : in[0]], cutoffHz: bad ? 0 / in[2] : 800, resonance: bad ? 0 / in[2] : 0.4, drive: bad ? 0 / in[2] : 6')}`),
+  }
+  const circuits = ['state variable', 'transistor ladder', 'diode ladder', 'Sallen-Key'] as const
+  const names = ['low', 'band', 'high'] as const
+
+  interface Options {
+    sampleRate?: number
+    /** Which params to set while it plays, and from which block on. */
+    knobs?: Array<readonly [block: number, settings: Settings]>
+    patch?: keyof typeof patches
+    /** The block before which the patch is swapped for itself. */
+    swapAt?: number
+  }
+
+  /** The left and the right side of low, band and high, in this order. */
+  const run = (settings: Settings, inputs: readonly Float32Array[], { sampleRate = 48000, knobs = [], patch = 'stereo', swapAt }: Options = {}) => {
+    const { params, ...module } = patches[patch]
+    const toValues = (values: Settings) => applySettings(params, Object.fromEntries(Object.entries(values).map(([name, value]) => [`filter.${name}`, value])))
+    const { length } = inputs[0]!
+    const silence = new Float32Array(length)
+    let current = settings
+    let instance = new WasmPatch(module, sampleRate, blockSize, toValues(current), new Transport(sampleRate))
+    const outputs = Array.from({ length: 6 }, () => new Float64Array(length))
+    for (let i = 0; i < length; i += blockSize) {
+      for (const [block, change] of knobs) {
+        if (block * blockSize !== i) continue
+        current = { ...current, ...change }
+        for (const [id, value] of toValues(current)) instance.setParam(id, value)
+      }
+      if (swapAt !== undefined && swapAt * blockSize === i) {
+        const next = new WasmPatch(module, sampleRate, blockSize, toValues(current), new Transport(sampleRate))
+        new MemoryCopy(instance.memory!, next.memory!).run()
+        instance = next
+      }
+      const channels = Array.from({ length: module.channels.inputs }, (_, channel) => (inputs[channel] ?? silence).subarray(i, i + blockSize))
+      instance.process(channels).forEach((output, channel) => outputs[channel]!.set(output, i))
+    }
+    return outputs
+  }
+
+  const fill = (blocks: number, getValue: (i: number) => number) => Float32Array.from({ length: blocks * blockSize }, (_, i) => getValue(i))
+  const sine = (blocks: number, hz: number, gain = 0.5) => fill(blocks, (i) => gain * Math.sin((2 * Math.PI * hz * i) / 48000))
+  const saw = (blocks: number, gain = 0.5) => fill(blocks, (i) => gain * (2 * (((i * 110) / 48000) % 1) - 1))
+  /** Noise that is the same each time. */
+  const hiss = (blocks: number) => {
+    let seed = 1
+    return fill(blocks, () => (seed = (seed * 48271) % 2147483647) / 1073741823.5 - 1)
+  }
+  const toDb = (value: number) => 20 * Math.log10(value)
+  /** How far a signal is from a straight line at each sample, at most. A click shows there. */
+  const getKink = (samples: Float64Array, from: number, to: number) => {
+    let kink = 0
+    for (let i = from; i < to; i++) kink = Math.max(kink, Math.abs(samples[i]! - 2 * samples[i - 1]! + samples[i - 2]!))
+    return kink
+  }
+  /** The size of a frequency in a signal, over all of it. */
+  const measure = (samples: Float64Array, hz: number, sampleRate: number) => {
+    let re = 0
+    let im = 0
+    samples.forEach((sample, i) => {
+      const angle = (2 * Math.PI * hz * i) / sampleRate
+      re += sample * Math.cos(angle)
+      im += sample * Math.sin(angle)
+    })
+    return Math.hypot(re, im)
+  }
+
+  test('has a pair as its input, and three as its outputs', () => {
+    const { channels, inputPorts, outputPorts, params } = build(code)
+    expect(channels).toEqual({ inputs: 2, outputs: 6 })
+    expect(inputPorts).toEqual([{ name: 'signal', isPair: true }])
+    expect(outputPorts).toEqual(names.map((name) => ({ name, isPair: true })))
+    expect(params.map(({ name }) => name)).toEqual(['circuit', 'cutoffHz', 'resonance', 'drive'])
+    expect(params[0]!.choices).toEqual([...circuits])
+  })
+
+  // In dB at 125, 500, 1000, 2000 and 8000 Hz, with the cutoff at 1000 Hz.
+  test.each<[string, number, Record<(typeof names)[number], number[]>]>([
+    ['state variable', 0, { low: [-0.1, -1.9, -6, -14, -36.5], band: [-18.2, -8, -6, -8, -18.4], high: [-36.3, -14, -6, -1.9, -0.1] }],
+    ['state variable', 0.7, { low: [0.1, 1.9, 4.4, -10.2, -36.3], band: [-18, -4.2, 4.4, -4.2, -18.2], high: [-36, -10.2, 4.4, 1.9, 0.1] }],
+    ['transistor ladder', 0, { low: [-0.3, -3.9, -12, -28, -72.9], band: [-36.4, -15.9, -12, -15.9, -36.7], high: [-72.6, -28, -12, -3.9, -0.2] }],
+    ['transistor ladder', 0.7, { low: [-3.9, -1.3, 6, -20.2, -65.4], band: [-40, -13.4, 6, -8.2, -29.2], high: [-83.8, -33.1, -1.6, -3.6, -0.2] }],
+    ['diode ladder', 0, { low: [-1.3, -13.1, -22.8, -37.2, -78.5], band: [-16.3, -17, -22.8, -35.1, -75.4], high: [-36.7, -11.3, -2.6, -0.2, 0] }],
+    ['diode ladder', 0.7, { low: [-3, -0.2, 5.4, -18.7, -60.7], band: [-18, -4.1, 5.5, -16.6, -57.7], high: [-42.1, -18.1, 4.4, 0.1, 0] }],
+    ['Sallen-Key', 0, { low: [-3.3, -5.9, -10.5, -18, -39.7], band: [-18.4, -9.8, -10.4, -15.9, -36.7], high: [-18.9, -8.9, -6, -4.3, -3.2] }],
+    ['Sallen-Key', 0.7, { low: [-3, -1.3, 0.9, -13.3, -39.5], band: [-18, -5.2, 0.9, -11.2, -36.5], high: [-18.5, -4.2, 5.3, 0.3, -2.9] }],
+  ])('the %s has its response with a resonance of %d, on both sides', (circuit, resonance, expected) => {
+    // Quiet enough for the saturation to do nothing.
+    const click = fill(400, (i) => (i === 0 ? 1e-3 : 0))
+    for (const sampleRate of [44100, 48000]) {
+      const outputs = run({ circuit, resonance, cutoffHz: 1000, drive: 0 }, [click], { sampleRate, patch: 'mono' })
+      names.forEach((name, i) => {
+        const [left, right] = [outputs[2 * i]!, outputs[2 * i + 1]!]
+        expect(right).toEqual(left)
+        ;[125, 500, 1000, 2000, 8000].forEach((hz, k) => {
+          expect(Math.abs(toDb(measure(left, hz, sampleRate) / 1e-3) - expected[name][k]!), `${name}, ${hz} Hz at ${sampleRate}`).toBeLessThan(1)
+        })
+      })
+    }
+  })
+
+  test.each(circuits)('the %s keeps the two sides apart', (circuit) => {
+    const [left, right] = [saw(50), hiss(50)]
+    const both = run({ circuit }, [left, right])
+    const onlyLeft = run({ circuit }, [left, left], { patch: 'mono' })
+    const onlyRight = run({ circuit }, [right, right], { patch: 'mono' })
+    for (const i of [0, 2, 4]) {
+      expect(both[i]!).toEqual(onlyLeft[i]!)
+      expect(both[i + 1]!).toEqual(onlyRight[i]!)
+    }
+  })
+
+  test('is silent without a sound, at the ends of all knobs', () => {
+    const silence = new Float32Array(20 * blockSize)
+    for (const circuit of circuits) {
+      for (const cutoffHz of [20, 20000]) {
+        for (const resonance of [0, 1]) {
+          for (const drive of [0, 24]) for (const output of run({ circuit, cutoffHz, resonance, drive }, [silence, silence])) expect(getPeak(output)).toBe(0)
+        }
+      }
+    }
+  })
+
+  test('has about the same level with each circuit', () => {
+    const sound = saw(300)
+    for (const cutoffHz of [300, 1500]) {
+      for (const resonance of [0.4, 0.6, 0.8]) {
+        for (const drive of [0, 6, 12]) {
+          const levels = circuits.map((circuit) => getLevel(run({ circuit, cutoffHz, resonance, drive }, [sound], { patch: 'mono' })[0]!.subarray(100 * blockSize)))
+          expect(Math.max(...levels) - Math.min(...levels), `${cutoffHz} Hz, ${resonance}, ${drive} dB`).toBeLessThan(4)
+        }
+      }
+    }
+  })
+
+  test('changes its circuit without a click, and then sounds as if it had always been this one', () => {
+    const sound = sine(500, 110)
+    const change = 150 * blockSize
+    const settings = { cutoffHz: 200, resonance: 0.7 }
+    const steady = new Map(circuits.map((circuit) => [circuit, run({ ...settings, circuit }, [sound], { patch: 'mono' })]))
+    for (const from of circuits) {
+      for (const to of circuits) {
+        const outputs = run({ ...settings, circuit: from }, [sound], { patch: 'mono', knobs: [[150, { circuit: to }]] })
+        for (const i of [0, 2, 4]) {
+          const context = `${from} to ${to}, ${names[i / 2]}`
+          expect(outputs[i]!.subarray(0, change), context).toEqual(steady.get(from)![i]!.subarray(0, change))
+          expect(getKink(outputs[i]!, change, outputs[i]!.length), context).toBeLessThan(5e-4)
+          const rest = outputs[i]!.subarray(450 * blockSize).map((sample, k) => sample - steady.get(to)![i]![450 * blockSize + k]!)
+          expect(getPeak(rest), context).toBeLessThan(1e-6)
+        }
+      }
+    }
+  })
+
+  test('does not get louder when its circuit changes all the time', () => {
+    const knobs = Array.from({ length: 100 }, (_, i) => [3 * i, { circuit: circuits[(i * i + i) % 7 % 4]! }] as const)
+    for (const output of run({ resonance: 1, drive: 0 }, [saw(300)], { patch: 'mono', knobs })) expect(getPeak(output)).toBeLessThan(2.5)
+  })
+
+  test('its knobs do not click when they are turned', () => {
+    const sound = sine(300, 110)
+    // A sixth of an octave with every sixth block, as when the mouse drags the knob.
+    const turn = (getSettings: (i: number) => Settings) => Array.from({ length: 25 }, (_, i) => [100 + 6 * i, getSettings(i)] as const)
+    for (const circuit of circuits) {
+      for (const [from, knobs] of [
+        [{ cutoffHz: 200 }, turn((i) => ({ cutoffHz: 200 * 2 ** (i / 6) }))],
+        [{ resonance: 0 }, turn((i) => ({ resonance: i / 30 }))],
+        [{ drive: 0 }, turn((i) => ({ drive: i }))],
+      ] as const) {
+        const outputs = run({ circuit, resonance: 0.7, ...from }, [sound], { patch: 'mono', knobs })
+        // With much drive, the Sallen-Key circuit has corners by itself.
+        const steady = run({ circuit, resonance: 0.7, ...from, ...knobs.at(-1)![1] }, [sound], { patch: 'mono' })
+        // Without the short fade of the cutoff, the diode ladder gets to 0.02.
+        for (const i of [0, 2, 4]) {
+          const limit = Math.max(4e-3, 1.2 * getKink(steady[i]!, 100 * blockSize, steady[i]!.length))
+          expect(getKink(outputs[i]!, 100 * blockSize, outputs[i]!.length), `${circuit}, ${names[i / 2]}, ${Object.keys(from)}`).toBeLessThan(limit)
+        }
+      }
+    }
+  })
+
+  const waves: Array<[string, Float32Array]> = [
+    ['an LFO at 200 Hz', sine(200, 200, 1)],
+    ['a sound', fill(200, (i) => 2 * (((i * 1000) / 48000) % 1) - 1)],
+    ['jumps from end to end', fill(200, (i) => (i % 1000 < 500 ? -1 : 1))],
+    ['noise', hiss(200)],
+  ]
+  test.each(waves)('stays below the level that mutes the output with %s on the cutoff, a full resonance and any drive', (_, wave) => {
+    for (const sound of [saw(200, 1), hiss(200).toReversed()]) {
+      for (const circuit of circuits) {
+        for (const drive of [0, 12, 24]) {
+          for (const sampleRate of [44100, 48000]) {
+            const outputs = run({ circuit, resonance: 1, drive }, [sound, wave], { patch: 'moved', sampleRate })
+            // NaN fails this too.
+            for (const output of outputs) expect(getPeak(output), `${circuit}, ${drive} dB`).toBeWithin(0.05, 4)
+          }
+        }
+      }
+    }
+  })
+
+  test('stays bounded whatever a patch sets with every sample, also with a sound that is far too loud', () => {
+    for (const circuit of circuits) {
+      for (const output of run({ circuit }, [saw(200, 1), hiss(200)], { patch: 'wild' })) expect(getPeak(output), circuit).toBeWithin(0.05, 4)
+      const loud = hiss(200)
+      loud[5000] = 1e6
+      loud[5001] = -1e6
+      for (const output of run({ circuit, resonance: 1 }, [loud, loud])) {
+        expect(output.every(Number.isFinite), circuit).toBe(true)
+        expect(getPeak(output.subarray(-1000)), circuit).toBeLessThan(4)
+      }
+    }
+  })
+
+  test('gets over NaN and infinity in all that it is given', () => {
+    const bad = fill(800, (i) => (i >= 20000 && i < 21000 ? 1 : 0))
+    for (const circuit of circuits) {
+      const outputs = run({ circuit }, [saw(800), bad], { patch: 'broken' })
+      const expected = run({ circuit }, [saw(800)], { patch: 'mono' })
+      outputs.forEach((output, i) => {
+        expect(output.every(Number.isFinite), circuit).toBe(true)
+        const rest = output.subarray(-10000).map((sample, k) => sample - expected[i]!.at(k - 10000)!)
+        expect(getPeak(rest), circuit).toBeLessThan(1e-3)
+      })
+    }
+  })
+
+  test('goes on ringing in tune at a full resonance, except for the state variable one', () => {
+    const click = fill(700, (i) => (i < 200 ? 0.5 : 0))
+    for (const circuit of circuits) {
+      for (const drive of [0, 6, 24]) {
+        const [low] = run({ circuit, drive, resonance: 1, cutoffHz: 440 }, [click], { patch: 'mono' })
+        const rest = low!.subarray(-24000)
+        if (circuit === 'state variable') {
+          expect(getPeak(rest)).toBeLessThan(0.01)
+          continue
+        }
+        expect(getPeak(rest), `${circuit}, ${drive} dB`).toBeWithin(0.03, 1.2)
+        const starts = [...rest.keys()].filter((i) => i > 0 && rest[i]! > 0 && rest[i - 1]! <= 0)
+        const hz = (48000 * (starts.length - 1)) / (starts.at(-1)! - starts[0]!)
+        expect(Math.abs(1200 * Math.log2(hz / 440)), `${circuit}, ${drive} dB`).toBeLessThan(15)
+      }
+    }
+  })
+
+  test('has little aliasing, even with the highest drive', () => {
+    const hz = 2093
+    const sound = sine(500, hz)
+    for (const circuit of circuits) {
+      const outputs = run({ circuit, cutoffHz: 4000, resonance: 0.8, drive: 24 }, [sound], { patch: 'mono' })
+      for (const i of [0, 2, 4]) {
+        const samples = outputs[i]!.subarray(-48000)
+        const main = measure(samples, hz, 48000)
+        // The overtones that are too high for the sample rate come back between the others.
+        for (const overtone of [13, 15, 17, 19]) expect(toDb(measure(samples, 48000 - overtone * hz, 48000) / main), `${circuit}, ${names[i / 2]}, ${overtone}`).toBeLessThan(-90)
+      }
+    }
+  })
+
+  test('plays on to the bit when the patch is swapped for itself', () => {
+    const inputs = [saw(200), hiss(200)]
+    for (const circuit of circuits) {
+      const settings = { circuit, resonance: 0.9 }
+      // The first one is in the middle of a change to another circuit.
+      const options: Options = { knobs: [[50, { circuit: circuits[(circuits.indexOf(circuit) + 1) % 4]! }], [120, { circuit }]] }
+      const plain = run(settings, inputs, options)
+      for (const swapAt of [52, 90, 150]) expect(run(settings, inputs, { ...options, swapAt }), `${circuit}, block ${swapAt}`).toEqual(plain)
+    }
   })
 })
 

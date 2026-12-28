@@ -242,7 +242,7 @@ If several tabs are open, the list is the same in all of them. If two show the s
 
 ### Machines
 
-<!-- search: instrument, voice, synth, effect, module, standard machines, built-in, arpeggio, beat, pad, FM, bell, electric piano, Complex, complex oscillator, drone, wavefolder, Clock, sequencer, Shift Register, Quantizer, Envelope, LFO, Lowpass Gate, LPG, pluck, Mixer, Scope, oscilloscope, move to machines, move to patches, useMachine, Machines tab -->
+<!-- search: instrument, voice, synth, effect, module, standard machines, built-in, arpeggio, beat, pad, FM, bell, electric piano, Complex, complex oscillator, drone, wavefolder, Clock, sequencer, Shift Register, Quantizer, Envelope, LFO, Lowpass Gate, LPG, pluck, Filter, Mixer, Scope, oscilloscope, move to machines, move to patches, useMachine, Machines tab -->
 
 The list has a second tab for [machines](language.md#machines), which are patches that others can use as a part. Only what is in this tab can be used with [`useMachine`](reference.md#usemachine). A machine is written, played and saved like a patch, with the values of its params. A new one starts with a short example.
 
@@ -265,12 +265,12 @@ Below your own machines stand the standard ones:
 - `Phaser`, `Flanger` and `Chorus` move through a sound with a slow swing, and `Tremolo` lets its level swing, also from side to side. These are the [machines for modulation](#machines-for-modulation).
 - `Granular` turns a sound into a cloud of short pieces, or holds a moment of it. It is the [machine for grains](#machine-for-grains).
 - `Clock` gives the steps that sequences move on with, `Shift Register` a random loop that can change as it plays, and `Quantizer` turns such values into notes of a scale. `Envelope` rises and falls, to shape a sound, and `LFO` swings up and down, to move knobs. These are the [machines for control](#machines-for-control).
-- `Lowpass Gate` plucks a sound that goes on all the time, such as that of `Complex`. It is the [machine for shaping](#machines-for-shaping).
+- `Lowpass Gate` plucks a sound that goes on all the time, such as that of `Complex`, and `Filter` takes away its highs or its lows. These are the [machines for shaping](#machines-for-shaping).
 - `Mixer` puts up to four sounds together, each with a level and a place between left and right. It is the [machine for mixing](#machine-for-mixing).
 - `Scope` shows two signals, and passes them on.
 - `Compressor`, `Limiter`, `Noise Gate`, `Bus Compressor`, `Transient Shaper` and `Multiband Compressor` are effects that change the [dynamics](#machines-for-dynamics) of a sound.
 
-Sound goes into a machine as `signal` and comes out of it under the same name, so they all fit together, as in `echo({ signal: fm({ play }).signal }).signal`. The effects are in stereo, except for the `Lowpass Gate`, so theirs is a [pair](language.md#pairs) of the left side and the right one. It also takes a sound with a single channel, which goes to both sides. Only the `Mixer` has other names for its inputs, as it takes several sounds.
+Sound goes into a machine as `signal` and comes out of it under the same name, so they all fit together, as in `echo({ signal: fm({ play }).signal }).signal`. The effects are in stereo, except for the `Lowpass Gate`, so theirs is a [pair](language.md#pairs) of the left side and the right one. It also takes a sound with a single channel, which goes to both sides. Only the `Mixer` has other names for its inputs, as it takes several sounds, and the `Filter` for its outputs, as it gives three.
 
 They can be opened like the others, but they are read-only. Their params can be changed, but that is not saved, and Reset brings back the values that they started with. To keep a change, choose Duplicate in the menu, which makes a machine of your own with the same code and the current values.
 
@@ -446,9 +446,14 @@ None of these machines has an input to move its params, because the call can set
 
 ### Machines for shaping
 
-<!-- search: effect, sound design, timbre, brightness, filter, lowpass, Lowpass Gate, low-pass gate, LPG, vactrol, VCA, VCF, pluck, plucked, strike, struck, percussion, wood, drum, string, note, gate, trigger, accent, decay, resonance, mode, envelope, generative, modular -->
+<!-- search: effect, sound design, timbre, brightness, filter, lowpass, Lowpass Gate, low-pass gate, LPG, vactrol, VCA, VCF, pluck, plucked, strike, struck, percussion, wood, drum, string, note, gate, trigger, accent, decay, resonance, mode, envelope, generative, modular, Filter, cutoff, frequency, resonant, highpass, bandpass, low-pass, high-pass, band-pass, LPF, HPF, BPF, state variable, SVF, transistor ladder, diode ladder, Sallen-Key, circuit, topology, drive, saturation, self-oscillation, sweep, wah, squelch, acid -->
 
-These [standard machines](#machines) change the sound of what goes through them, for example right after an oscillator. So far, there is one, `Lowpass Gate`. It opens fast and closes slowly, so a sound that goes on all the time turns into notes that start bright and fade dark:
+These [standard machines](#machines) change the sound of what goes through them, for example right after an oscillator:
+
+- `Lowpass Gate` opens fast and closes slowly, so a sound that goes on all the time turns into notes that start bright and fade dark.
+- `Filter` takes away the highs, the lows or both, and can ring where it does so.
+
+A melody with the `Lowpass Gate`:
 
 ```c
 // A plucked melody that slowly changes. High values of the loop are high notes, and louder and brighter ones.
@@ -463,7 +468,7 @@ const { note } = quantizer({ value: loop.value, gate: loop.gate });
 out = lpg({ signal: complex({ note }).signal, level: loop.gate * (0.3 + 0.7 * loop.value) }).signal;
 ```
 
-It is made of [`lowpassGate`](libs.md#lowpassgate), whose entry explains how it moves. It has two inputs and two outputs:
+The `Lowpass Gate` is made of [`lowpassGate`](libs.md#lowpassgate), whose entry explains how it moves. It has two inputs and two outputs:
 
 - `signal` is the sound, as an input and as an output, with a single channel. For stereo, use two machines with the same `level`.
 - `level` opens it, from 0 for closed to 1 for open. A gate holds it open for as long as it lasts, with the full sound, and only then does it fade. So for a pluck, the gate has to be short: turn down the `width` of the `Clock`, which also makes the gates of a `Shift Register` shorter. A [trigger](language.md#triggers) works too, and so does an envelope or an LFO, which is closed below 0. A lower level is a softer and darker note.
@@ -490,7 +495,42 @@ last.write(open);
 out = signal;
 ```
 
-Its params can be moved by signals in the same way as those of the [machines for control](#machines-for-control).
+`Filter` has the circuits of four classic filters, and gives three sounds at the same time: `low` is what is below the cutoff, `high` what is above, and `band` what is around it. Its input `signal` and all three are [pairs](language.md#pairs):
+
+```c
+// A slow random wave moves the cutoff of a drone. The lows stay in the middle, and an echo gets only the highs.
+const { modulate } = useLib('std_utils');
+const complex = useMachine('Complex');
+const lfo = useMachine('LFO');
+const filter = useMachine('Filter');
+const echo = useMachine('Ping-Pong Delay');
+const cutoff = createParam(20, 20000, 500, { mid: 632 });
+const amount = createParam(-1, 1, 0.2);
+const { value } = lfo({ shape: 'smooth random', rateHz: 0.5 });
+const cutoffHz = modulate(cutoff, amount * value, { min: 20, max: 20000, mid: 632 });
+const { low, high } = filter({ signal: complex({ note: 33 }).signal, circuit: 'transistor ladder', cutoffHz, resonance: 0.7 });
+const far = echo({ signal: high }).signal;
+out = [low[0] + 0.4 * far[0], low[1] + 0.4 * far[1]];
+```
+
+These are its params:
+
+- `circuit` decides on the character:
+  - `state variable` is the clean one, made of [`svf`](libs.md#svf). `low` and `high` fall by 12 dB per octave.
+  - `transistor ladder` is round and warm, made of [`ladder`](libs.md#ladder). `low` and `high` fall by 24 dB per octave.
+  - `diode ladder` is the squelching one of acid basses, made of [`diodeLadder`](libs.md#diodeladder). `low` falls by 24 dB per octave, and starts to do so far below the cutoff if there is little resonance, so it is the darkest one.
+  - `Sallen-Key` is dirty and screams, made of [`sallenKeyLow`](libs.md#sallenkeylow) and [`sallenKeyHigh`](libs.md#sallenkeyhigh). `low` falls by 12 dB per octave, and `high` by only 6.
+- `cutoffHz` is where it splits the sound, and where it rings. The knob moves by the same number of octaves everywhere. A cable in the [patcher](#patcher) moves it by a part of its travel, which is 10 octaves, so an amount of 0.1 is one octave up and down. For the same in code, give [`modulate`](libs.md#modulate) the range as above. It follows within 1 ms, so an LFO at its fastest rate can move it, and even a sound, for rough and metallic tones.
+- `resonance` makes the sound louder around the cutoff, in about the same way for all circuits: at 0.5, `low` is about as loud there as the input, and at 0.95 about ten times as loud, as long as the `drive` does not hold it back. At 1, all but the state variable one go on ringing by themselves, as a tone at the cutoff. They need some sound to start.
+- `drive` is how far the sound goes into the saturation, in dB. It makes the filter rougher, and holds back the resonance. At 0, a sound at its normal level stays clean, but the resonance is still kept from getting far too loud.
+
+The diode ladder and the Sallen-Key circuit have no bandpass, and the first no highpass either. Their `band` is the lowpass with a gentle highpass behind it, and the `high` of the diode ladder is what its lowpass leaves of the sound. The circuits of the ladders lose most of the bass with a high resonance. Here, enough of it is brought back that it gets at most 5 dB quieter.
+
+The levels of the circuits are close to each other, and a change fades over in 20 ms, so you can try them while the sound plays. With a loud input and much resonance, the outputs can get beyond full scale, by more than 10 dB at a `resonance` of 1 and a low `drive`. Turn down what comes in then, or what comes out.
+
+Only the chosen circuit takes time. The state variable one takes the least, and the diode ladder more than four times as much.
+
+The params of both machines can be moved by signals in the same way as those of the [machines for control](#machines-for-control).
 
 ### Machines for dynamics
 
