@@ -224,7 +224,7 @@ describe('messages', () => {
   })
 
   test.each([
-    ['c.write(0, 1);', '[write] Unknown method "write". A curve only has "read"'],
+    ['c.write(0, 1);', '[write] Unknown method "write". A curve has "read" and "show"'],
     ['c.read(0);', '[c.read(0)] "c.read" has no effect as a statement, only as a value, as in "out[0] = c.read(0.5);"'],
     ['c = 1;', '[c] "c" is a curve, whose points can only be changed on the page, so a patch cannot write to it'],
     ['out[1] = c;', '[c] "c" is a curve, not a number. Read its height at a position from 0 to 1, as in "c.read(0.5)"'],

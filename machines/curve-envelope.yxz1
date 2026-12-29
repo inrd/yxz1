@@ -69,6 +69,7 @@ const position = curvePosition(isOpen, {
   restart: isGateStart,
 });
 lastPosition.write(position);
+shape.show(position);
 const drawn = shape.read(position);
 
 // A start before the end does not drop to the start of the curve, which would click. It keeps the level that it

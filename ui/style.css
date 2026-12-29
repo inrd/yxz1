@@ -2223,6 +2223,33 @@ input[type='checkbox'] {
   pointer-events: auto;
 }
 
+/* Where the patch reads the curve: a line that is not dashed, and a dot on the curve. The dot is smaller than
+   a point and lies on top of it, so that both can be seen while an envelope holds there. */
+.curve-plot .playhead {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--x) * 100%);
+  width: 1px;
+  /* Not "translate", which would keep the dot below the points together with the line. */
+  margin-left: -0.5px;
+  background: var(--playhead);
+  pointer-events: none;
+}
+
+.curve-plot .playhead::after {
+  position: absolute;
+  bottom: calc(var(--y) * 100%);
+  left: 50%;
+  z-index: 2;
+  width: 7px;
+  height: 7px;
+  background: var(--playhead);
+  border-radius: 50%;
+  content: '';
+  translate: -50% 50%;
+}
+
 /* With the label on the left of the line. */
 .curve-plot .late {
   right: calc((1 - var(--x)) * 100%);

@@ -1483,7 +1483,7 @@ To use the amounts for something other than mixing, [`makeList(routing)`](refere
 
 ## Drawn curves
 
-<!-- search: curve, breakpoints, points, envelope, function, draw, shape, lfo, waveshaper, automation, params, createParamCurve -->
+<!-- search: curve, breakpoints, points, envelope, function, draw, shape, lfo, waveshaper, automation, params, show, playhead, marker, current position, createParamCurve -->
 
 The [sliders](#sliders) of a table are evenly spaced, so a shape that changes quickly in one place needs many of them. [`createParamCurve`](reference.md#createparamcurve) creates a curve with points that can be anywhere, and that you [edit on the page](app.md#curves). It takes the minimum and the maximum of its height, and the points that it starts with, each with a position from 0 to 1 and a height:
 
@@ -1508,6 +1508,17 @@ The curve does not know what it is for. The position decides that:
 - `shape.read(phase.read())` repeats it, as above.
 - `shape.read(abs(in[0]))` distorts the input.
 - `shape.read(fract(beats / 16))` moves something over 16 [beats](#beats).
+
+With `show`, the page marks where the patch reads the curve. It takes the same position as `read`, and does not change the sound:
+
+```c
+const shape = createParamCurve(0, 1, [[0, 0], [0.1, 1], [1, 0, 4]]);
+const position = fract(beats / 2) * 2;
+shape.show(position);
+out[0] = noise() * shape.read(position) * 0.2;
+```
+
+From 1 on, the curve is over, so nothing is marked. Here, that is during every second beat.
 
 If params hold positions in the curve, such as the two ends of a loop, the [option](#options) `marks` shows them as lines on it. This only changes what the page shows:
 

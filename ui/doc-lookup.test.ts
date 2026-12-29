@@ -36,6 +36,7 @@ test.each([
   ['const m = createParamMatrix(2, 2, 0, 1, 0); a = m.len|gth;', null],
   ['const c = createParamCu|rve(0, 1, [[0, 0], [1, 1]]);', 'createParamCurve'],
   ['const c = createParamCurve(0, 1, [[0, 0], [1, 1]]); a = c.re|ad(0);', 'createParamCurve'],
+  ['const c = createParamCurve(0, 1, [[0, 0], [1, 1]]); c.sh|ow(0);', 'createParamCurve'],
   ['const c = createParamCurve(0, 1, [[0, 0], [1, 1]]); a = c.len|gth;', null],
   ['const v = createSc|ope();', 'createScope'],
   ['const v = createScope(); v.wr|ite(in[0]);', 'createScope'],

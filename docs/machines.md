@@ -641,6 +641,7 @@ Params:
 <!-- /code -->
 
 - [Draw the curve](app.md#curves) with its points. The two lines on it are `loopStart` and `hold`, and `hold` is where the release begins.
+- The yellow line on the curve shows where it is: it waits at the `hold`, goes round in the `loop`, and is gone once the curve is over.
 - It is for shapes with more than a rise and a fall, and for levels that last as long as a gate. For a quick hit with two knobs, take the [`Envelope`](#envelope).
 - A gate that closes before the `hold`, such as a short trigger, plays the whole curve without a stop. For gates that are long enough to hold it, turn up the `width` of the [`Clock`](#clock), or put a [`Gate Shaper`](#gate-shaper) in between and set its `lengthMs`.
 - With `sync` on and the `hold` at 1, the curve takes a note length however long the gate is, which suits patterns. Draw several peaks for a rhythm within the note.

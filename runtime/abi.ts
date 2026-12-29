@@ -46,8 +46,9 @@ export interface ChannelCounts {
    */
   scopes?: number
   /**
-   * How many further outputs come behind those, each with the item that plays of a table of sliders, or -1 for none.
-   * Missing if there are none. The `playhead` of a `TableParam` tells which is whose.
+   * How many further outputs come behind those, each with the item that plays of a table of sliders, or with the position
+   * from 0 to 1 at which a curve is read, or -1 for none. Missing if there are none. The `playhead` of a `TableParam` or
+   * a `CurveParam` tells which is whose.
    */
   playheads?: number
 }
@@ -131,6 +132,8 @@ export interface CurveParam {
    * `RangeParam` within 0 to 1. Only for what shows the curve: the patch reads it in the same way without them.
    */
   marks?: readonly string[]
+  /** The output with the position at which the curve is read, counted as for a `TableParam`. Missing if the patch does not show it. */
+  playhead?: number
 }
 
 /**

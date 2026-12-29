@@ -1,4 +1,5 @@
 import { maxCurveBend, maxCurvePoints, type CurveParam, type CurvePoint, type RangeParam } from '../runtime/abi'
+import { getCurveHeight } from '../runtime/param-curves'
 import {
   addPointAfter,
   addPointAt,
@@ -34,6 +35,8 @@ export interface CurvePlot {
   control: HTMLElement
   /** Shows the marks at their positions, in the order of the param. To be called at first and whenever one changes. */
   showMarks: (positions: readonly number[]) => void
+  /** Marks the position at which the curve is read, or none with null. */
+  showPlayhead: (position: number | null) => void
 }
 
 /** What is dragged: a point, or with `isBend` the segment that leads to it. */
@@ -57,7 +60,8 @@ const clearDistance = 3
  * Creates a plot of a curve, whose points are dragged with the mouse, and fields for the numbers of the selected
  * one. A press on a free place adds a point, a double click removes one, and with Alt held, a drag bends a segment.
  * Tab stops at the selected point, and the left and right arrow keys lead from point to point. `onChange` gets all
- * of the points. The marks are lines with a short label, which cannot be dragged.
+ * of the points. The marks are lines with a short label, which cannot be dragged, and so is the playhead, with a dot
+ * on the curve.
  */
 export function createCurvePlot(param: CurveParam, options: CurvePlotOptions): CurvePlot {
   const { id, name } = param
@@ -101,6 +105,12 @@ export function createCurvePlot(param: CurveParam, options: CurvePlotOptions): C
     return mark
   })
   area.append(...marks)
+  // Its line is over the marks and behind the points. It is no "div", because the colors of the marks count these.
+  const playhead = document.createElement('i')
+  playhead.className = 'playhead'
+  playhead.ariaHidden = 'true'
+  playhead.hidden = true
+  area.append(playhead)
   const plot = document.createElement('div')
   plot.className = 'curve-plot'
   plot.append(area)
@@ -265,6 +275,7 @@ export function createCurvePlot(param: CurveParam, options: CurvePlotOptions): C
     line.setAttribute('d', formatPath(places))
     filling.setAttribute('d', formatPath([{ x: 0, y: baseline }, ...places, { x: 1, y: baseline }]))
     segment.setAttribute('d', formatPath(traceSegment(param, points, selected)))
+    drawPlayhead()
     const isFull = points.length === maxCurvePoints
     const text = `${isFull ? 'full: ' : ''}${points.length} / ${maxCurvePoints}`
     // Screen readers may announce even the same text again.
@@ -350,8 +361,31 @@ export function createCurvePlot(param: CurveParam, options: CurvePlotOptions): C
     }
   }
 
+  let playheadPosition: number | null = null
+  let isVisible = true
+
+  function showPlayhead(position: number | null): void {
+    playheadPosition = position
+    // That there is none is shown anyway, because no other position may follow.
+    if (isVisible || position === null) drawPlayhead()
+  }
+
+  /** Also when the curve changes, so that the dot stays on it. */
+  function drawPlayhead(): void {
+    playhead.hidden = playheadPosition === null
+    if (playheadPosition === null) return
+    const { x, y } = getPlace(param, [playheadPosition, getCurveHeight(points, playheadPosition)])
+    playhead.style.setProperty('--x', String(x))
+    playhead.style.setProperty('--y', String(y))
+  }
+
+  new IntersectionObserver((entries) => {
+    isVisible = entries.at(-1)!.isIntersecting
+    if (isVisible) drawPlayhead()
+  }).observe(plot)
+
   draw()
-  return { control, showMarks }
+  return { control, showMarks, showPlayhead }
 }
 
 function createPart(name: 'svg' | 'path'): SVGElement {

@@ -1,5 +1,5 @@
 import type { MachineInstance } from '../compiler/compile'
-import type { ButtonParam, ChoiceParam, ParamInfo, RangeParam } from '../runtime/abi'
+import type { ButtonParam, ChoiceParam, CurveParam, ParamInfo, RangeParam, TableParam } from '../runtime/abi'
 import { getPosition, isToggle } from '../runtime/params'
 import { createCurvePlot } from './curve-plot'
 import { setUpKnob } from './knob'
@@ -9,7 +9,7 @@ import { isScopeValue, listAmounts, moveByKey, parseEntry, setAmounts, turnTo, t
 import type { ScopeReader } from '../engine/scope-buffer'
 import type { Display } from './display'
 import { setUpPush } from './push'
-import { createPlayhead } from './playhead'
+import { createItemMarker, createPlayhead } from './playhead'
 import { createScopeView } from './scope-view'
 import { createSliderRow } from './slider-row'
 import { createSwitch, createToggleRow } from './toggles'
@@ -32,7 +32,7 @@ export interface ParamControlOptions {
   selectedPoints: Map<string, number>
   /** What the scopes and the playheads of the patch that plays are given. Null if there is nothing. */
   getScopes: () => ScopeReader | null
-  /** The first channel of a scope, or the playhead of a table, by the name of its param, if that can be another one than in the param. Null if it does not play. */
+  /** The first channel of a scope, or the playhead of a table or a curve, by the name of its param, if that can be another one than in the param. Null if it does not play. */
   getScopeChannel?: (scope: string) => number | null
   /** Gets a function for each control that shows the values of other params, to call after one is set by anything but these controls. */
   followers?: Array<() => void>
@@ -75,6 +75,10 @@ function createControls({ params, groups }: ParamList, options: InnerOptions): H
 }
 
 function createParamControl(param: ParamInfo, { values, onChange, onButton, selectedPoints, followers, getScopes, getScopeChannel, displays }: InnerOptions): HTMLElement {
+  const addPlayhead = (param: TableParam | CurveParam, mark: (place: number | null) => void) => {
+    if (param.playhead === undefined) return
+    displays.push(createPlayhead(param, mark, { getReader: getScopes, getChannel: getScopeChannel && (() => getScopeChannel(param.name)) }))
+  }
   if (param.isButton) return createButton(param, (isHeld) => onButton(param, isHeld))
   if (param.isScope) {
     const value = values.get(param.name)
@@ -90,7 +94,7 @@ function createParamControl(param: ParamInfo, { values, onChange, onButton, sele
   const value = values.get(param.name)!
   if (param.rows) return createMatrixGrid(param, listAmounts(param, value), (amounts) => onChange(param, setAmounts(param, value, amounts)))
   if (param.points) {
-    const { control, showMarks } = createCurvePlot(param, {
+    const { control, showMarks, showPlayhead } = createCurvePlot(param, {
       points: value as CurveValue,
       // The first one that can have a bend.
       selected: selectedPoints.get(param.name) ?? 1,
@@ -103,14 +107,13 @@ function createParamControl(param: ParamInfo, { values, onChange, onButton, sele
       followers.push(follow)
       follow()
     }
+    addPlayhead(param, showPlayhead)
     return control
   }
   if (param.items) {
     const createRow = param.items.every(isToggle) ? createToggleRow : createSliderRow
     const { control, cells } = createRow(param, value as readonly number[], (values) => onChange(param, values))
-    if (param.playhead !== undefined) {
-      displays.push(createPlayhead(param, cells, { getReader: getScopes, getChannel: getScopeChannel && (() => getScopeChannel(param.name)) }))
-    }
+    addPlayhead(param, createItemMarker(cells))
     return control
   }
   if (param.choices) return createMenu(param, String(value), (value) => onChange(param, value))

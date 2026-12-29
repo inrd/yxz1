@@ -89,7 +89,7 @@ export function createCallChecker(
   { checkSpectral }: SpectralChecker,
   { checkMatrixCall }: MatrixChecker,
   { checkCurveRead }: CurveChecker,
-  { checkScopeWrite, rejectScopeValue, checkShow }: ScopeChecker,
+  { checkScopeWrite, rejectValue, checkShow }: ScopeChecker,
   { checkMachineCall }: MachineChecker,
   { checkValue, checkExpression }: CodeChecker,
 ) {
@@ -119,7 +119,7 @@ export function createCallChecker(
     const callee = call.kind === 'call' ? findCallee(call) : call.kind === 'resultCall' ? checkValue(call.callee) : checkReceiver(call, true)
     if (call.kind === 'methodCall' && isStore(callee)) {
       if (callee.kind === 'scope') return checkScopeWrite(callee, call)
-      if (callee.kind === 'table' && call.method === showMethod) return checkShow(callee, call)
+      if (call.method === showMethod && (callee.kind === 'table' || callee.kind === 'curve')) return checkShow(callee, call)
       return callee.kind === 'matrix' || callee.kind === 'curve' ? rejectReadStatement(callee, call) : checkStoreStatement(callee, call)
     }
     if (call.kind === 'methodCall' && !callee) return checkMethodArguments(call)
@@ -133,9 +133,9 @@ export function createCallChecker(
     const isWrite = call.kind === 'methodCall' && (call.method === showMethod || Object.values(writers).some(({ method }) => method === call.method))
     const callee = call.kind === 'call' ? findCallee(call) : call.kind === 'resultCall' ? checkValue(call.callee) : checkReceiver(call, isWrite)
     if (call.kind === 'methodCall' && isStore(callee)) {
-      if (!isWrite || callee.kind === 'matrix' || callee.kind === 'curve') return { value: checkStoreCall(callee, call), givesValue: true }
+      if (!isWrite || callee.kind === 'matrix') return { value: checkStoreCall(callee, call), givesValue: true }
       if (callee.kind === 'scope') checkScopeWrite(callee, call)
-      else if (callee.kind === 'table' && call.method === showMethod) checkShow(callee, call)
+      else if (callee.kind === 'curve' || (callee.kind === 'table' && call.method === showMethod)) checkShow(callee, call)
       else checkStoreStatement(callee, call)
       return { value: null, givesValue: false }
     }
@@ -147,8 +147,8 @@ export function createCallChecker(
 
   /** A call of a method that gives a value. Null if there was an error. */
   function checkStoreCall(store: Store, call: MethodCall): Value | null {
+    if (store.kind === 'scope' || (store.kind === 'curve' && call.method === showMethod)) return rejectValue(store, call)
     if (store.kind === 'curve') return checkCurveRead(store, call)
-    if (store.kind === 'scope') return rejectScopeValue(store, call)
     if (store.kind !== 'matrix') return checkStoreRead(store, call)
     return checkMatrixCall(store, call, memory, (time, span) => checkTiming('The time of "mix"', time, span))
   }
@@ -198,9 +198,9 @@ export function createCallChecker(
     }
     if (isStore(owner)) {
       const writer = owner.kind === 'matrix' ? 'mix' : owner.kind === 'curve' ? 'read' : writers[owner.kind].method
-      if (method === 'read' || method === writer || (method === showMethod && owner.kind === 'table' && owner.isParam)) return owner
+      if (method === 'read' || method === writer || (method === showMethod && canShow(owner))) return owner
       if (method === 'length') return findMember(owner, receiver, method, methodSpan)
-      const methods = owner.kind === 'table' && owner.isParam ? 'param table has "read" and "show"' : owner.kind === 'curve' ? 'curve only has "read"' : `${owner.kind} has "read" and "${writer}"`
+      const methods = canShow(owner) ? `${owner.kind === 'curve' ? 'curve' : 'param table'} has "read" and "show"` : `${owner.kind} has "read" and "${writer}"`
       reportUse(`Unknown method "${method}". A ${methods}`, methodSpan)
       return null
     }
@@ -403,4 +403,9 @@ export function createCallChecker(
   }
 
   return { checkCall, checkStoreCall, checkMemberCall, checkCallStatement, checkCallResult, checkReceiver, checkValueCall, callFill, checkArguments }
+}
+
+/** Whether the page can mark a position in it. */
+function canShow(store: Store): boolean {
+  return store.kind === 'curve' || (store.kind === 'table' && store.isParam)
 }

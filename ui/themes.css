@@ -48,7 +48,7 @@
   --well-lit: #2b2f34;
   --well-line: #e8ebee;
   --well-line-dim: #5b636b;
-  /* The step that plays, on top of these. */
+  /* The step that plays, or the place in a curve, on top of these. */
   --playhead: #ffd24a;
   --scrollbar: #4a5159;
   --signal-left: #5fe0c5;
@@ -110,7 +110,7 @@
   --well-lit: #43505a;
   --well-line: #ffffff;
   --well-line-dim: #909ca6;
-  /* The step that plays, on top of these. */
+  /* The step that plays, or the place in a curve, on top of these. */
   --playhead: #ffd24a;
   --scrollbar: #9aa5ae;
   --signal-left: #1f6f8b;
@@ -172,7 +172,7 @@
   --well-lit: #3c4559;
   --well-line: #fffdf8;
   --well-line-dim: #7e8699;
-  /* The step that plays, on top of these. */
+  /* The step that plays, or the place in a curve, on top of these. */
   --playhead: #ffd24a;
   --scrollbar: #b5ad9c;
   --signal-left: #1d2433;

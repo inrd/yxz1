@@ -204,10 +204,10 @@ export class GraphPlayer {
     this.engine?.setButton(button.id, isHeld)
   }
 
-  /** The first channel that a scope of a machine has in the patch that plays, or the playhead of a table. Null if it is not in there. */
+  /** The first channel that a scope of a machine has in the patch that plays, or the playhead of a table or a curve. Null if it is not in there. */
   getScopeChannel(instance: string, scope: string): number | null {
     const param = this.playing?.params.get(`${instance}.${scope}`)
-    return (param?.isScope ? param.channel : param?.items && !param.rows ? param.playhead : undefined) ?? null
+    return (param?.isScope ? param.channel : param?.points || (param?.items && !param.rows) ? param.playhead : undefined) ?? null
   }
 
   private replace(graph: Graph, control: string | null): void {

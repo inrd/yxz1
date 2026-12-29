@@ -12,7 +12,7 @@ const methodOwners: Partial<Record<string, Partial<Record<number, readonly Store
   read: { 0: ['zbuf', 'timer'], 1: ['delay', 'table', 'curve'], 2: ['matrix'] },
   write: { 1: ['zbuf', 'delay', 'scope'], 2: ['table', 'scope'] },
   restart: { 1: ['timer'] },
-  [showMethod]: { 1: ['table'] },
+  [showMethod]: { 1: ['table', 'curve'] },
   mix: { 1: ['matrix'], 2: ['matrix'] },
 }
 

@@ -120,6 +120,7 @@ test('a statement starts with a keyword, an output, or what it can change', () =
     'b: fn(t)',
     'c: fn(o)',
   ])
+  expect(listOwn('const c = createParamCurve(0, 1, [[0, 0], [1, 1]]); const m = createParamMatrix(2, 2, 0, 1, 0); |')).toEqual(['c: curve'])
   expect(listOwn('fn f(t, x) { |')).toEqual(['t: argument', 'x: argument'])
   expect(listOwn('fn f(x, { min: low, max: high = |')).toEqual(['x: argument', 'low: argument'])
   expect(listOwn('fn f(x, { a: b = x ? 1 : |')).toEqual(['x: argument'])
@@ -361,7 +362,7 @@ test.each([
   ['const m = createParamMatrix(2, 2, 0, 1, 0); const { l } = m.|', ['mix', 'read']],
   ['const m = createParamMatrix(2, 2, 0, 1, 0); m.|', []],
   ['const c = createParamCurve(0, 1, [[0, 0], [1, 1]]); a = c.|', ['read']],
-  ['const c = createParamCurve(0, 1, [[0, 0], [1, 1]]); c.|', []],
+  ['const c = createParamCurve(0, 1, [[0, 0], [1, 1]]); c.|', ['show']],
   ['const v = createScope(); v.|', ['write']],
   ['const v = createScope(); a = v.|', []],
   ['const v = createScope(); if (1) { v.|', ['write']],

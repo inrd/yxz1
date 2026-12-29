@@ -182,7 +182,7 @@ export function getCurveWriteProblem(path: string): string {
   return `"${path}" is a curve, whose points can only be changed on the page, so a patch cannot write to it`
 }
 
-/** The method of a param table that tells the page which item plays. */
+/** The method that tells the page which item of a param table plays, or where a curve is read. */
 export const showMethod = 'show'
 
 /** How messages introduce the example of a read, or for a scope, which has none, of a write. */

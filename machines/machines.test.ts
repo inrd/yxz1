@@ -4258,11 +4258,13 @@ describe('the curve envelope', () => {
     points?: readonly CurvePoint[]
     /** The block before which the patch is swapped for itself. */
     swapAt?: number
+    /** Gets the position that the page marks after each block, or -1 for none. */
+    marked?: number[]
   }
   const defaultPoints: readonly CurvePoint[] = [[0, 0], [0.01, 1], [0.3, 0.5, 4], [1, 0, 4]]
 
   /** The level and the end, without Play. */
-  const run = (gate: Float32Array, settings: Settings = {}, { sampleRate = 48000, tempo = 120, knobs = [], patch = 'single', second, points = defaultPoints, swapAt }: Options = {}) => {
+  const run = (gate: Float32Array, settings: Settings = {}, { sampleRate = 48000, tempo = 120, knobs = [], patch = 'single', second, points = defaultPoints, swapAt, marked }: Options = {}) => {
     const { params, ...module } = patches[patch]
     const toValues = (values: Settings): ParamValues => [
       ...applySettings(params, Object.fromEntries(Object.entries(values).map(([name, value]) => [`envelope.${name}`, value]))),
@@ -4272,7 +4274,9 @@ describe('the curve envelope', () => {
     transport.set({ tempo, isPlaying: false }, 0)
     const silence = new Float32Array(gate.length)
     let current = settings
-    let instance = new WasmPatch(module, sampleRate, blockSize, toValues(current), transport)
+    const buffer = createScopeBuffer(0, module.channels.playheads)
+    const reader = new ScopeReader(buffer)
+    let instance = new WasmPatch(module, sampleRate, blockSize, toValues(current), transport, buffer)
     const outputs = [new Float64Array(gate.length), new Float64Array(gate.length)] as const
     for (let i = 0; i < gate.length; i += blockSize) {
       for (const [block, change] of knobs) {
@@ -4288,6 +4292,7 @@ describe('the curve envelope', () => {
       transport.moveTo(i)
       const inputs = [gate, second ?? silence, silence].slice(0, module.channels.inputs).map((input) => input.subarray(i, i + blockSize))
       instance.process(inputs).forEach((output, channel) => outputs[channel]!.set(output, i))
+      marked?.push(reader.readPlayhead(0))
     }
     return outputs
   }
@@ -4318,7 +4323,7 @@ describe('the curve envelope', () => {
 
   test('is silent by itself, and has names for its input, its outputs and its knobs', () => {
     const { channels, inputPorts, outputPorts, params } = build(code)
-    expect(channels).toEqual({ inputs: 1, outputs: 0, cv: 2 })
+    expect(channels).toEqual({ inputs: 1, outputs: 0, cv: 2, playheads: 1 })
     expect(inputPorts).toEqual(single('gate'))
     expect(outputPorts).toEqual(single('level', 'end'))
     expect(params.map(({ name }) => name)).toEqual(['mode', 'loopStart', 'hold', 'shape', 'sync', 'noteLength', 'lengthMs'])
@@ -4337,6 +4342,35 @@ describe('the curve envelope', () => {
         expect(level.subarray(100 + length).every((value) => value === 0)).toBe(true)
       }
     }
+  })
+
+  /** The curve takes 10 blocks, so each block goes on by a tenth. The gates are given in blocks. */
+  const mark = (count: number, list: ReadonlyArray<readonly [start: number, length: number]>, settings: Settings = {}) => {
+    const marked: number[] = []
+    run(gates(blocks(count), list.map(([start, length]) => [blocks(start), blocks(length)])), { lengthMs: toMs(blocks(10)), ...settings }, { marked })
+    // The last sample of a block is one before the next tenth.
+    return marked.map((position) => (position < 0 ? null : Math.round(position * 10 * blockSize) / blockSize))
+  }
+  const late = 1 / blockSize
+
+  test('marks where it is on the curve, and nothing before the start and after the end', () => {
+    const rise = [1, 2, 3].map((tenths) => tenths - late)
+    const release = [4, 5, 6, 7, 8, 9, 10].map((tenths) => tenths - late)
+    // A short gate goes through.
+    expect(mark(14, [[2, 1]])).toEqual([null, null, ...rise, ...release, null, null])
+    // The hold is at 0.3.
+    expect(mark(16, [[1, 6]])).toEqual([null, ...rise, 3, 3, 3, ...release, null, null])
+    // A new gate starts it over at once.
+    expect(mark(16, [[0, 1], [5, 1]])).toEqual([...rise, ...release.slice(0, 2), ...rise, ...release, null])
+    // At the end of the curve, it is over, also while the gate is still open.
+    expect(mark(12, [[0, 12]], { hold: 1 })).toEqual([...rise, ...release, null, null])
+  })
+
+  test('marks the way through a loop and through a cycle', () => {
+    const looped = mark(12, [[0, 12]], { mode: 'loop', loopStart: 0.2, hold: 0.4 })
+    expect(looped).toEqual([1, 2, 3, 4, 3, 4, 3, 4, 3, 4, 3, 4].map((tenths) => tenths - late))
+    const cycled = mark(21, [], { mode: 'cycle' })
+    expect(cycled).toEqual(Array.from({ length: 21 }, (_, i) => (i % 10) + 1 - late))
   })
 
   test('nothing happens without a gate', () => {

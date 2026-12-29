@@ -34,6 +34,20 @@ test.each([NaN, Infinity, -Infinity, 1e300])('a block with %p has no range, and 
   expect([Array.from(lows), Array.from(highs)]).toEqual([[NaN, 1], [NaN, 1]])
 })
 
+test('keeps the latest value of each playhead behind the signals, also one that is no whole number', () => {
+  const buffer = createScopeBuffer(1, 2)
+  const [writer, reader] = [new ScopeWriter(buffer), new ScopeReader(buffer)]
+  const read = () => [0, 1, 2].map((i) => reader.readPlayhead(i))
+  expect(read()).toEqual([-1, -1, -1])
+  writer.write([block((i) => i)], [block((i) => i), block((i) => i / 256)])
+  expect(read()).toEqual([127, 127 / 256, -1])
+  writer.write([block((i) => i)], [block(() => -1), block(() => 0.25)])
+  expect(read()).toEqual([-1, 0.25, -1])
+  const samples = new Float32Array(2)
+  reader.readSamples(0, scopeBlockSize, samples)
+  expect(Array.from(samples)).toEqual([126, 127])
+})
+
 test('keeps what can be read after it wrapped around, also the count of the samples', () => {
   const { writer, reader, buffer } = prepare(1)
   // Close to where an i32 becomes negative.

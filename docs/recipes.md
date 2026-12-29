@@ -2002,6 +2002,8 @@ const note = createParam(24, 84, 45, { step: 1 });
 const timer = createTimer();
 timer.restart(stepTrig(beats / 2));
 const position = timer.read() / msToSamples(lengthMs);
+level.show(position);
+pitch.show(position);
 
 const phase = createZbuf();
 phase.write(fract(phase.read() + hzToPhase(noteToHz(note + pitch.read(position)))));
@@ -2009,6 +2011,7 @@ out[0] = sin(2 * pi * phase.read()) * level.read(position) * 0.3;
 ```
 
 - `position` goes from 0 to 1 within the length of the note, so [`lengthMs`](language.md#times) stretches both [curves](language.md#drawn-curves) without changing their shapes.
+- `show` [marks the position](language.md#drawn-curves) on each curve, until the note is over.
 - [Drag the points](app.md#curves) while it plays. With a low note, a short length and a deeper fall of the pitch, it becomes a drum.
 - After the length, both curves stay at their last point. Keep that of `level` at 0, or the note never ends.
 - A level that jumps can click, such as at a start above 0. Leave a little room between the points for a fade.
@@ -2034,6 +2037,8 @@ const lengthMs = createParam(100, 8000, 2000, { mid: 1500 });
 const note = createParam(24, 84, 57, { step: 1 });
 
 const position = curvePosition(play, { length: msToSamples(lengthMs), loopStart, loopEnd });
+level.show(position);
+pitch.show(position);
 
 const phase = createZbuf();
 phase.write(fract(phase.read() + hzToPhase(noteToHz(note + pitch.read(position)))));
@@ -2043,6 +2048,7 @@ out[0] = sin(2 * pi * phase.read()) * smooth(level.read(position), msToSamples(5
 
 - [`curvePosition`](libs.md#curveposition) goes from 0 to 1 within the length. While the button is held, it goes round between `loopStart` and `loopEnd`, and once you let go, it goes on to 1, which is the release.
 - Each [curve](language.md#drawn-curves) has the same height at both ends of the loop, so nothing jumps there. The option `marks` shows both ends [as lines on the curves](app.md#curves), so turn the knobs until each line is at a point. For the exact place, type the position of the point.
+- `show` [marks the position](language.md#drawn-curves) on each curve, so you see it go round in the loop.
 - Set `loopStart` and `loopEnd` to the same position to hold the note there, like the sustain of [`adsr`](libs.md#adsr).
 - Keep the last point of `level` at 0, or the note never ends.
 

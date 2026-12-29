@@ -19,7 +19,7 @@ const signalLength = sampleCapacity + 2 * blockCapacity
 
 /**
  * Creates the memory for the signals that the scopes of a patch show, to share between a writer and a reader. Behind them
- * is a number for each playhead, of which only the latest matters. Until the first one, no item plays.
+ * is a number for each playhead, of which only the latest matters. Until the first one, there is nothing to mark.
  */
 export function createScopeBuffer(signals: number, playheads = 0): SharedArrayBuffer {
   const buffer = new SharedArrayBuffer(headerBytes + (signals * signalLength + playheads) * Float32Array.BYTES_PER_ELEMENT)
@@ -93,7 +93,7 @@ export class ScopeReader {
     return Atomics.load(this.header, 0) >>> 0
   }
 
-  /** The item that plays, or -1 for none. */
+  /** The item that plays, or the position in a curve, or -1 for none. */
   readPlayhead(index: number): number {
     return this.playheads[index] ?? -1
   }

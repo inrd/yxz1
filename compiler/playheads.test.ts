@@ -18,7 +18,7 @@ function prepare(source: string, machines: Record<string, string> = {}) {
     instance.process([Float32Array.from({ length: blockSize }, () => count++)])
     return read()
   }
-  const playheads = Object.fromEntries(params.flatMap((param) => (param.items && !param.rows ? [[param.name, param.playhead]] : [])))
+  const playheads = Object.fromEntries(params.flatMap((param) => (param.points || (param.items && !param.rows) ? [[param.name, param.playhead]] : [])))
   return { instance, channels, reader, read, run, playheads }
 }
 
@@ -86,6 +86,54 @@ describe('what a param table shows', () => {
   })
 })
 
+const curve = 'const shape = createParamCurve(-12, 12, [[0, 0], [0.5, 5], [1, 0]]);'
+
+describe('what a param curve shows', () => {
+  test('is the position at the last sample of a block, and none before the first one', () => {
+    const { channels, playheads, read, run } = prepare(`${curve} shape.show((in[0] + 1) / 512); out[0] = shape.read(0);`)
+    expect(channels).toEqual({ inputs: 1, outputs: 1, playheads: 1 })
+    expect(playheads).toEqual({ shape: 0 })
+    expect(read()).toEqual([-1])
+    // From 1 on, the curve is over.
+    expect([run(), run(), run(), run(), run()]).toEqual([[0.25], [0.5], [0.75], [-1], [-1]])
+  })
+
+  test.each([
+    ['0', 0], ['-0.001', -1], ['0.999', Math.fround(0.999)], ['1', -1], ['1.5', -1],
+    ['0 / in[1]', -1], ['1 / in[1]', -1], ['-1 / in[1]', -1],
+  ])('at the position %s is %d', (position, expected) => {
+    const { run } = prepare(`${curve} shape.show(${position}); out[0] = shape.read(0) + 0 * in[0];`)
+    expect(run()).toEqual([expected])
+  })
+
+  test('stays while a branch does not run, and starts over with a reset', () => {
+    const { run, read, instance } = prepare(`${curve} if (in[0] >= 128 && in[0] < 256) shape.show(0.5); out[0] = shape.read(0);`)
+    expect([run(), run(), run()]).toEqual([[-1], [0.5], [0.5]])
+    instance.reset()
+    expect(run()).toEqual([-1])
+    expect(read()).toEqual([-1])
+  })
+
+  test('stands next to those of tables, and changes no output', () => {
+    const code = (show: string) => `${table} const first = createParam(0, 1, 0); ${curve} const other = createParamCurve(0, 1, [[0, 0.25], [1, 1]]); ${show} out[0] = shape.read(0.5) + other.read(first) + steps.read(0);`
+    const { run, instance, playheads } = prepare(code('other.show(0.75); steps.show(3); shape.show(0.5);'))
+    expect(run()).toEqual([0.75, 3, 0.5])
+    expect(playheads).toEqual({ steps: 1, shape: 2, other: 0 })
+    expect(instance.process([])[0]![0]).toBe(5.75)
+    expect(prepare(code('')).channels.playheads).toBeUndefined()
+  })
+
+  test('can be set by a function that is given the curve, in an oversample, and in each instance of a machine', () => {
+    expect(prepare(`fn mark(c, x) => c.show(x); fn play(c, x) { c.show(x); return c.read(x); } ${curve} const other = createParamCurve(0, 1, [[0, 0], [1, 1]]); mark(other, 0.25); out[0] = play(shape, 0.5) + other.read(0) + 0 * in[0];`).run()).toEqual([0.25, 0.5])
+    expect(prepare(`${curve} let y = 0; oversample (2) { shape.show(0.5); y = shape.read(0); } out[0] = y + 0 * in[0];`).run()).toEqual([0.5])
+    const { run, playheads } = prepare("const m = useMachine('Shape'); const n = useMachine('Shape'); out[0] = m({ at: 0.25 }).x + n({ at: 0.5 }).x + 0 * in[0];", {
+      Shape: `${curve} shape.show(in.at); cv.x = shape.read(0);`,
+    })
+    expect(run()).toEqual([0.25, 0.5])
+    expect(playheads).toEqual({ 'm.shape': 0, 'n.shape': 1 })
+  })
+})
+
 describe('errors', () => {
   test.each([
     [`${table} steps.show(); out[0] = steps.read(0);`, '"steps.show" takes one value, the position of the item that plays, as in "steps.show(step);"'],
@@ -94,6 +142,13 @@ describe('errors', () => {
     [`${table} out[0] = steps.show(1);`, '"steps.show" gives no value, so it has to be a statement of its own'],
     ['const t = createTable(4); t.write(0, 1); t.show(1); out[0] = t.read(0);', 'Unknown method "show". A table has "read" and "write"'],
     ["const m = createParamMatrix(2, 2, 0, 1, 0); m.show(1); out[0] = m.read(0, 0);", 'Unknown method "show"'],
+    [`${curve} shape.show(); out[0] = shape.read(0);`, '"shape.show" takes one value, the position from 0 to 1, as in "shape.show(position);"'],
+    [`${curve} shape.show(0, 1); out[0] = shape.read(0);`, '"shape.show" takes one value, the position from 0 to 1'],
+    [`${curve} shape.show(0); shape.show(1); out[0] = shape.read(0);`, '"shape" already has a "show", and a curve can only have one'],
+    [`${curve} for (let i = 0; i < 2; i++) shape.show(i); out[0] = shape.read(0);`, '"shape" is shown in every pass of the loop, but a curve can only have one "show"'],
+    [`${curve} out[0] = shape.show(1);`, '"shape.show" gives no value, so it has to be a statement of its own'],
+    [`${curve} fn f(x) { shape.show(x); return x; } out[0] = f(shape.read(0));`, '"shape" is a curve outside of the function, which cannot use it. Pass it in as an argument instead'],
+    [`${curve} fn f(c) => c.show(0); f(shape); out[0] = f(shape);`, 'gives no value'],
   ])('%s', (source, message) => {
     expect(check(source).map(String).join('\n') || JSON.stringify(check(source))).toContain(message)
   })
@@ -103,8 +158,8 @@ describe('errors', () => {
     expect(diagnostics.map(({ message }) => message).join()).toContain('Unknown method "show"')
   })
 
-  test('a table that is only shown is reported as never read', () => {
-    const { diagnostics } = compile(`${table} steps.show(1); out[0] = 0;`)
+  test.each([`${table} steps.show(1);`, `${curve} shape.show(0);`])('what is only shown is reported as never read: %s', (code) => {
+    const { diagnostics } = compile(`${code} out[0] = 0;`)
     expect(diagnostics.map(({ message }) => message).join()).toContain('never read')
   })
 })

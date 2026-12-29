@@ -1,5 +1,5 @@
 import type { ScopeReader } from '../engine/scope-buffer'
-import type { TableParam } from '../runtime/abi'
+import type { CurveParam, TableParam } from '../runtime/abi'
 import type { Display } from './display'
 
 export interface PlayheadSource {
@@ -9,17 +9,27 @@ export interface PlayheadSource {
   getChannel?: () => number | null
 }
 
-/** Marks the item of a table that plays, whose elements are given in their order. None is marked at rest. */
-export function createPlayhead(param: TableParam, elements: readonly HTMLElement[], { getReader, getChannel = () => param.playhead ?? null }: PlayheadSource): Display {
-  let shown = -1
+/** Calls `mark` with each new item of a table that plays, or position at which a curve is read. Null stands for none, as at rest. */
+export function createPlayhead(param: TableParam | CurveParam, mark: (place: number | null) => void, { getReader, getChannel = () => param.playhead ?? null }: PlayheadSource): Display {
+  let shown: number | null = null
   return {
     show(frame) {
       const channel = frame ? getChannel() : null
-      const next = (channel === null ? null : getReader()?.readPlayhead(channel)) ?? -1
+      const place = channel === null ? -1 : (getReader()?.readPlayhead(channel) ?? -1)
+      const next = place < 0 ? null : place
       if (next === shown) return
-      elements[shown]?.classList.remove('playing')
-      elements[next]?.classList.add('playing')
       shown = next
+      mark(next)
     },
+  }
+}
+
+/** Marks one of the elements of a table, which are given in the order of its items. */
+export function createItemMarker(elements: readonly HTMLElement[]): (item: number | null) => void {
+  let marked: HTMLElement | undefined
+  return (item) => {
+    marked?.classList.remove('playing')
+    marked = item === null ? undefined : elements[item]
+    marked?.classList.add('playing')
   }
 }

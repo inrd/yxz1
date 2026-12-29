@@ -55,7 +55,7 @@ function findMethodEntry(tokens: readonly Token[], index: number): string | unde
   if (method === 'length') return ownersWithoutLength.has(creator) ? undefined : creator
   // Many functions of objects and libs could have this name.
   if (method === 'mix') return creator === 'createParamMatrix' ? creator : undefined
-  if (method === 'show') return creator === 'createParamTable' ? creator : undefined
+  if (method === 'show') return creator === 'createParamTable' || creator === 'createParamCurve' ? creator : undefined
   if (creator) return creator
   // Without parentheses, it is rather the member of an object.
   if (tokens[index + 1]?.text !== '(') return undefined

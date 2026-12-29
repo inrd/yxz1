@@ -139,7 +139,7 @@ function isOwnNameFor(place: Place, name: VisibleName): boolean {
     case 'statement':
       // Only what a statement can change, and functions that give no value. An argument can be either.
       if (kind === 'function') return canGiveNothing(name)
-      return kind === 'let' || kind === 'argument' || kind === 'scope' || kind === 'param table' || isStore(kind) || isStoreList(kind)
+      return kind === 'let' || kind === 'argument' || kind === 'scope' || kind === 'param table' || kind === 'curve' || isStore(kind) || isStoreList(kind)
     case 'member':
       return !isMemory(kind)
     default:
@@ -261,8 +261,7 @@ function suggestForArgument(before: readonly Token[]): Suggestion[] {
 function listMethods(kind: StoreKind | ParamStoreKind | 'scope', before: readonly Token[]): string[] {
   if (kind === 'scope') return findPlace(before) === 'statement' ? ['write'] : []
   // What changes it gives no value, and reading it does nothing as a statement.
-  if (kind === 'param table' && findPlace(before) === 'statement') return [showMethod]
-  if (findPlace(before) === 'statement') return isParamStore(kind) ? [] : [writers[kind].method]
+  if (findPlace(before) === 'statement') return kind === 'matrix' ? [] : [isParamStore(kind) ? showMethod : writers[kind].method]
   if (kind === 'matrix') return ['mix', 'read']
   return kind === 'delay' || kind === 'table' || kind === 'param table' ? ['read', 'length'] : ['read']
 }

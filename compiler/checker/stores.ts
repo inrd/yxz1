@@ -206,7 +206,7 @@ export function createStoreChecker(
     }
     if (pass) {
       const limit = isTimer ? 'a timer can only have one "restart"' : isShow ? `${kind} can only have one "show"` : `${kind} can only be written once`
-      // No loop can create a scope or a param table.
+      // No loop can create a scope, a param table or a curve.
       const isCreatedThere = kind !== 'a scope' && !isShow && declaration !== undefined && declaration === pass.scope.declaration
       const advice = isCreatedThere ? `. Create it inside of the loop, so that every pass has ${kind} of its own` : ''
       reportRepetition(`"${name}" is ${done} in every pass of the loop, but ${limit}${advice}`, span)

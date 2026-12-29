@@ -1,5 +1,5 @@
 import { defaultScopeSeconds, maxScopes, maxScopeSeconds, minScopeSeconds, scopeViews, type ChannelCounts, type ScopeParam, type ScopeView } from '../../runtime/abi'
-import { choose, combine, createConstant } from '../ir'
+import { choose, combine, createConstant, type IrExpression } from '../ir'
 import { getRootBlock, type State } from '../patch-builder'
 import { creators } from '../language-names'
 import type { Call, Expression, MethodCall } from '../syntax'
@@ -11,15 +11,15 @@ import type { Reporter } from './reporter'
 import type { StoreChecker } from './stores'
 import { translateLimitedIndex } from './tables'
 import type { ValueTracker } from './value-tracker'
-import type { SignalScope, Table, Value } from './values'
+import type { Curve, SignalScope, Store, Table, Value } from './values'
 
 const creator = 'createScope'
 
 /** How messages name one. */
 const kind = 'scope'
 
-/** What a playhead gives while no item plays. */
-const noItem = -1
+/** What a playhead gives while there is nothing to mark. */
+const none = -1
 
 /** How many signals one can show. */
 const maxSignals = 2
@@ -44,7 +44,7 @@ export type ScopeChecker = ReturnType<typeof createScopeChecker>
 /**
  * Creates what checks `createScope` and what is written to one. The IR has no scopes: what they are given goes into
  * further output channels, behind all others, which only the display reads. So a scope cannot change the sound. The same
- * goes for `show` of a param table, with the item that the page marks.
+ * goes for `show` of a param table or a curve, with the item or the position that the page marks.
  */
 export function createScopeChecker(
   current: Place,
@@ -58,8 +58,8 @@ export function createScopeChecker(
   const patchBuilder = current.builder
   /** Those of the patch and of its machines, in the order of the code. */
   const scopes: Array<{ scope: SignalScope; info: ScopeParam }> = []
-  /** What the param tables show, in the order in which the code does that first. */
-  const playheads = new Map<Table, ScopeSignal>()
+  /** What the param tables and the curves show, in the order in which the code does that first. */
+  const playheads = new Map<Table | Curve, ScopeSignal>()
 
   /** Null if there was an error. */
   function checkScope(name: string, { args, span }: Call): SignalScope | null {
@@ -140,25 +140,38 @@ export function createScopeChecker(
     }
   }
 
-  /** A call of `show` as a statement, which tells the page which item of a param table plays. */
-  function checkShow(table: Table, call: MethodCall): void {
+  /** A call of `show` as a statement, which tells the page which item of a param table plays, or where a curve is read. */
+  function checkShow(store: Table | Curve, call: MethodCall): void {
     const { receiver, args, span } = call
-    const path = describePath(receiver) ?? table.name
+    const path = describePath(receiver) ?? store.name
     const [argument] = args
     if (!argument || args.length > 1) {
-      reportUse(`"${path}.show" takes one value, the position of the item that plays, as in "${path}.show(step);"`, span)
+      const [expected, example] = store.kind === 'curve' ? ['from 0 to 1', 'position'] : ['of the item that plays', 'step']
+      reportUse(`"${path}.show" takes one value, the position ${expected}, as in "${path}.show(${example});"`, span)
       return void args.forEach(checkExpression)
     }
-    addWrite(table, 'a param table', call)
+    addWrite(store, store.kind === 'curve' ? 'a curve' : 'a param table', call)
     const position = checkExpression(argument)
     const { builder } = current
-    if (!position || table.builder !== builder || builder !== patchBuilder) return
-    let signal = playheads.get(table)
-    if (!signal) playheads.set(table, (signal = createSignal(noItem)))
+    if (!position || store.builder !== builder || builder !== patchBuilder) return
+    let signal = playheads.get(store)
+    if (!signal) playheads.set(store, (signal = createSignal(none)))
+    builder.setLocal(signal.local, store.kind === 'curve' ? translateShownPosition(position) : translateShownItem(store, position))
+  }
+
+  function translateShownItem(table: Table, position: IrExpression): IrExpression {
     const shared = shareValue(position)
     // Neither NaN nor an infinity gives 0.
     const isFinite = combine('equal', combine('subtract', shared, shared), createConstant(0))
-    builder.setLocal(signal.local, choose(isFinite, translateLimitedIndex(table, shared, shareValue), createConstant(noItem)))
+    return choose(isFinite, translateLimitedIndex(table, shared, shareValue), createConstant(none))
+  }
+
+  /** From 1 on, the curve is over, so that an envelope at its end marks nothing. NaN fails both conditions. */
+  function translateShownPosition(position: IrExpression): IrExpression {
+    const shared = shareValue(position)
+    const isBefore = combine('lessThan', shared, createConstant(1))
+    const isAfterStart = combine('greaterOrEqual', shared, createConstant(0))
+    return choose(isBefore, choose(isAfterStart, shared, createConstant(none)), createConstant(none))
   }
 
   function createSignal(initial: number): ScopeSignal {
@@ -166,8 +179,8 @@ export function createScopeChecker(
     return { local: patchBuilder.addLocal(root), held: patchBuilder.block === root ? null : patchBuilder.createState(initial) }
   }
 
-  /** Reports a call of a method that is used as a value. */
-  function rejectScopeValue({ name }: SignalScope, { receiver, method, args, span }: MethodCall): null {
+  /** Reports a call of a method that gives no value but is used as one. */
+  function rejectValue({ name }: Store, { receiver, method, args, span }: MethodCall): null {
     const path = describePath(receiver) ?? name
     reportUse(`"${path}.${method}" gives no value, so it has to be a statement of its own`, span)
     args.forEach(checkExpression)
@@ -189,13 +202,13 @@ export function createScopeChecker(
       scope.signals.forEach(finishSignal)
     }
     if (channel > 0) counts.scopes = channel
-    for (const [i, [{ table }, signal]] of [...playheads].entries()) {
-      const { firstId } = patchBuilder.tables[table]!.params!
-      Object.assign(infos.find(({ items }) => items?.[0]!.id === firstId)!, { playhead: i })
+    for (const [i, [store, signal]] of [...playheads].entries()) {
+      const { firstId } = patchBuilder.tables[store.kind === 'curve' ? store.positions : store.table]!.params!
+      Object.assign(infos.find((info) => (info.points ? info.id : info.items?.[0]!.id) === firstId)!, { playhead: i })
       finishSignal(signal)
     }
     if (playheads.size > 0) counts.playheads = playheads.size
   }
 
-  return { checkScope, checkScopeWrite, rejectScopeValue, checkShow, finishScopes }
+  return { checkScope, checkScopeWrite, rejectValue, checkShow, finishScopes }
 }

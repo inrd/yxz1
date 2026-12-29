@@ -351,7 +351,7 @@ out[1] = right;
 
 ### `createParamCurve`
 
-<!-- search: curve, breakpoints, points, envelope, function, draw, shape, lfo, waveshaper, automation, params, read, bend, jump -->
+<!-- search: curve, breakpoints, points, envelope, function, draw, shape, lfo, waveshaper, automation, params, read, show, playhead, marker, bend, jump -->
 
 `createParamCurve(minimum, maximum, points, { marks })`
 
@@ -364,6 +364,7 @@ out[0] = in[0] * shape.read(fract(beats));
 ```
 
 - `shape.read(position)` is a value: the height of the curve at a position from 0 to 1. Below 0, it is that of the first point, and above 1 that of the last one, also if the position is an infinity. If it is NaN, so is the result, which [mutes the sound](app.md#loud-output) if it reaches an output.
+- `shape.show(position)` is a statement that [marks a position](language.md#drawn-curves) on the curve on the page, and changes nothing in the sound. It marks none if the position is below 0, not a number, or 1 and above, where the curve is over. There can be one for each curve. In a [branch](language.md#memory-and-branches) that does not run, the mark stays where it is.
 - `minimum` and `maximum` are the range of the heights. The minimum has to be less than the maximum, and both have to be [constant](language.md#constant-expressions), like all numbers of the points.
 - `points` is the default, a [list](language.md#lists) with 2 to 16 points. Each is a list with its position and its height, as in `[0.02, 1]`. They have to be in the order of their positions. The first one is always at 0, and the last one at 1.
 - A third number bends the segment that leads to the point, from the one before. It is the amount of a [`curve`](#curve), from -700 to 700: with a positive one, the segment is fast at first, with a negative one slow, and without one, it is a straight line. The first point cannot have one, because no segment leads to it.
