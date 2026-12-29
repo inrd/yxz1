@@ -8,7 +8,7 @@ No machine has an input to move one of its knobs, because each knob takes a cabl
 
 ## Sources
 
-<!-- search: instrument, voice, synth, synthesizer, oscillator, VCO, sound source, wave, waveform, sine, triangle, saw, square, pulse, PWM, hard sync, Chip, wavetable, 8-bit, chiptune, lo-fi, retro, FM, frequency modulation, bell, electric piano, bass, Complex, complex oscillator, wavefolder, fold, drone, sync, vibrato, Arpeggio, Beat, Pad, drums, chords, player -->
+<!-- search: instrument, voice, synth, synthesizer, oscillator, VCO, sound source, wave, waveform, sine, triangle, saw, square, pulse, PWM, hard sync, linear FM, Chip, wavetable, 8-bit, chiptune, lo-fi, retro, FM, frequency modulation, bell, electric piano, bass, Complex, complex oscillator, wavefolder, fold, drone, sync, vibrato, Arpeggio, Beat, Pad, drums, chords, player -->
 
 These make a sound by themselves, without an input for one. `Arpeggio`, `Beat` and `Pad` are those of the [test source](app.md#test-source) with all of their params. They play along with [Play and the tempo](app.md#tempo), and start with values that were picked for them, not with the defaults.
 
@@ -220,13 +220,14 @@ Params:
 
 <!-- code -->
 
-`oscillator({ sync, ... })`
+`oscillator({ sync, fm, ... })`
 
 A plain, steady tone with one of the basic waves, as the start of a sound for filters, folders and gates to shape.
 
 Inputs:
 
 - `sync`: Restarts the wave each time this rises through 0. Connect the sound of a second Oscillator, which then sets the pitch.
+- `fm`: Bends the pitch as fast as you like, for FM. Connect the sound of a second Oscillator, best a sine, and set the depth with `pitchMod`.
 
 Outputs:
 
@@ -238,6 +239,7 @@ Params:
 - `tune`: How far the pitch is from the `note`, in semitones. A little sets two oscillators apart for a thicker sound, and -12 makes one the sub of the other. With a cable at `sync`, it changes the timbre and not the pitch, so sweep it. *-36 to 36, default 0.*
 - `wave`: The sound: `sine` is pure, `triangle` soft and a little hollow, `saw` bright and full, and `pulse` hollow or nasal. *`sine`, `triangle`, `saw`, `pulse`, default `saw`.*
 - `width`: How uneven the wave is. At 0.5, the pulse is a square, and it gets thin and nasal towards both ends. The triangle gets brighter there, nearly a saw. Move it slowly for a wide, lively sound. The other waves ignore it. *0.05 to 0.95, default 0.5.*
+- `pitchMod`: How far the sound at `fm` bends the pitch. A little adds a few overtones, and a lot is noisy and metallic. Move it with an envelope for a bright start. Without a cable at `fm`, it does nothing. *0 to 8, default 1.*
 - `level`: The level. Above 0.5, a narrow pulse can go beyond full scale. *0 to 1, default 0.3.*
 
 <!-- /code -->
@@ -245,6 +247,8 @@ Params:
 - It has no gate and no envelope. To get notes in a patch, send it through a [`Lowpass Gate`](#lowpass-gate), or multiply it with an [`Envelope`](#envelope).
 - For a thicker sound, connect the same [`Quantizer`](#quantizer) to the `note` of two of them, set the `tune` of one to about 0.1, and put them together with a [`Mixer`](#mixer). For a sub, set it to -12 instead, with the `sine`.
 - For hard sync, connect the `signal` of one to the `sync` of another, give both the same `note`, and move the `tune` of the second one with an [`Envelope`](#envelope) or an [`LFO`](#lfo). Its own pitch should be the higher one.
+- For FM, connect the `signal` of one to the `fm` of another, and only listen to the second one. Give both the same `note`, so that the timbre stays the same for each pitch, and choose it with the `tune` of the first: 0, 12, 19.02 and 24 are 1, 2, 3 and 4 times the frequency, and most others sound like metal. The depth is the `level` of the first times `pitchMod`, so an [`Envelope`](#envelope) at `pitchMod` makes the start of a note bright.
+- `fm` bends the pitch by a number of Hz, up and down alike, so it stays in tune. A cable into `tune` bends it in semitones instead, which sounds higher the deeper it goes. What does not swing around 0, such as an envelope at `fm`, moves the pitch itself.
 - The first one sounds best at the `sync` as a `sine`, `triangle` or `saw`. A `pulse` adds a little roughness to high notes, and a gate more of it, but a slow gate is good to start each note in the same way.
 - For a brighter tone that moves by itself, use [`Complex`](#complex). The waves are those of [`std_osc`](libs.md#std_osc).
 

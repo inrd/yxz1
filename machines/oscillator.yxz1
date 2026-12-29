@@ -1,8 +1,9 @@
 // A plain, steady tone with one of the basic waves, as the start of a sound for filters, folders and gates to shape.
 // In a patch: const oscillator = useMachine('Oscillator'); out = oscillator({ note: 45, wave: 'saw' }).signal * env;
 // Group: Sources
-// Search: VCO, wave, waveform, sine, triangle, saw, sawtooth, square, pulse, PWM, hard sync, tone, drone, sub, synth
+// Search: VCO, wave, waveform, sine, triangle, saw, sawtooth, square, pulse, PWM, hard sync, FM, frequency modulation, linear FM, through-zero, tone, drone, sub, synth
 // in.sync: Restarts the wave each time this rises through 0. Connect the sound of a second Oscillator, which then sets the pitch.
+// in.fm: Bends the pitch as fast as you like, for FM. Connect the sound of a second Oscillator, best a sine, and set the depth with `pitchMod`.
 // out.signal: The sound, in mono. It goes on all the time, so send it through a Lowpass Gate for notes.
 const { dcBlocker } = useLib('std_filters');
 const osc = useLib('std_osc');
@@ -19,6 +20,10 @@ const wave = createParam({ choices: ['sine', 'triangle', 'saw', 'pulse'], defaul
 // gets brighter there, nearly a saw. Move it slowly for a wide, lively sound. The other waves ignore it.
 const width = createParam(0.05, 0.95, 0.5);
 
+// How far the sound at `fm` bends the pitch. A little adds a few overtones, and a lot is noisy and metallic. Move it with
+// an envelope for a bright start. Without a cable at `fm`, it does nothing.
+const pitchMod = createParam(0, 8, 1, { mid: 1 });
+
 // The level. Above 0.5, a narrow pulse can go beyond full scale.
 const level = createParam(0, 1, 0.3);
 
@@ -27,10 +32,12 @@ fn clean(value) => abs(value) < 1e9 ? value : 0;
 // So that a knob does not crackle. The pitch does not need it.
 fn follow(value, ms) => smooth(clean(value), msToSamples(ms));
 
-const hz = noteToHz(clean(note) + clean(tune));
+// Read first, so that it is the first input of the module.
+const syncTo = clean(in.sync);
+// In Hz and not in semitones, and backwards below 0, so the pitch stays the same on average.
+const hz = noteToHz(clean(note) + clean(tune)) * (1 + clean(pitchMod) * clean(in.fm));
 // Short, so that an LFO can still move it fast.
 const part = follow(width, 5);
-const syncTo = clean(in.sync);
 // All of them go on all the time, so that a change of the wave keeps two oscillators together.
 const waves = {
   sine: osc.sine(hz, { syncTo }),

@@ -463,8 +463,9 @@ describe('the oscillator', () => {
   }
   const toNote = (hz: number) => 69 + 12 * Math.log2(hz / 440)
 
-  test('has an input for the sync and a single output, and sounds without anything to play it', () => {
-    expect(channels).toEqual({ inputs: 1, outputs: 1 })
+  test('has inputs for the sync and for FM and a single output, and sounds without anything to play it', () => {
+    expect(channels).toEqual({ inputs: 2, outputs: 1 })
+    expect(compile(code, standardLibs).patch!.inputPorts).toEqual(single('sync', 'fm'))
     expect(getLevel(playWith({}, 1).subarray(24000))).toBeGreaterThan(-20)
   })
 
@@ -521,6 +522,35 @@ describe('the oscillator', () => {
     for (let i = 0; i < 480; i++) expect(last[i + 480]).toBeCloseTo(last[i]!, 6)
   })
 
+  test('bends its pitch in Hz with what comes in at "fm", also backwards', () => {
+    for (const pitchMod of [0.5, 1, 8]) {
+      const samples = playPatch(`
+        const { sine } = useLib('std_osc');
+        out = oscillator({ note: ${toNote(400)}, wave: 'sine', level: 1, fm: 0.5 * sine(200), pitchMod: ${pitchMod} }).signal;`)
+      // The same highpass as in the machine, so that only the pitch counts.
+      const r = 1 - (2 * Math.PI * 10) / 48000
+      let [phase, lastX, y] = [0, 0, 0]
+      const differences = samples.map((sample, i) => {
+        const x = Math.sin(2 * Math.PI * phase)
+        phase += (400 * (1 + pitchMod * 0.5 * Math.sin((2 * Math.PI * 200 * i) / 48000))) / 48000
+        y = x - lastX + r * y
+        lastX = x
+        return sample - y
+      })
+      expect(getPeak(differences), `${pitchMod}`).toBeLessThan(1e-6)
+    }
+  })
+
+  test.each(waves)('keeps its pitch with the deepest FM from another one, and aliases little, with a %s', (wave) => {
+    const samples = playPatch(`const first = oscillator({ note: ${toNote(220)}, wave: 'sine' }).signal; out = other({ note: ${toNote(220)}, wave: '${wave}', fm: first, pitchMod: 8 }).signal;`)
+    // What repeats at 220 Hz is in tune, with all of its overtones.
+    expect(measureAliasing(samples, 220)).toBeLessThan(-40)
+  })
+
+  test('gives the same with nothing at "fm", whatever its depth is', () => {
+    for (const wave of waves) expect(playWith({ wave, pitchMod: 8 }), wave).toEqual(playWith({ wave, pitchMod: 0 }))
+  })
+
   test('has no constant offset with a sync, whatever it cuts off', () => {
     for (const wave of waves) {
       const samples = playPatch(`out = other({ note: 45, tune: 7.3, wave: '${wave}', sync: oscillator({ note: 45 }).signal }).signal;`, 3).subarray(-48000)
@@ -542,7 +572,7 @@ describe('the oscillator', () => {
     const samples = playPatch(`
       const { phasor } = useLib('std_osc');
       const bad = phasor(1) > 0.1 && phasor(1) < 0.2 ? 0 / 0 : 0;
-      out = oscillator({ note: 57 + bad, tune: bad, width: 0.5 + bad, level: 0.3 + bad, sync: bad, wave: 'pulse' }).signal;`)
+      out = oscillator({ note: 57 + bad, tune: bad, width: 0.5 + bad, level: 0.3 + bad, sync: bad, fm: bad, pitchMod: 1 + bad, wave: 'pulse' }).signal;`)
     expect(findNote(samples.subarray(14400))).toBe(57)
   })
 })
