@@ -1122,6 +1122,11 @@ input[type='checkbox'] {
   overflow: auto;
 }
 
+/* It always fits, but the area to grab a point at the edge reaches a little beyond the plot. */
+.param-block:has(> .curve) {
+  overflow: visible;
+}
+
 .param-block > .control {
   width: 100%;
   max-width: none;
