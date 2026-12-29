@@ -1030,11 +1030,11 @@ input[type='checkbox'] {
 }
 
 /* The note comes from the cable alone, so its port takes the place of the knob. */
-.cell.connected:has(> [title='note']) > .knob {
+.cell.connected[data-param='note'] > .knob {
   display: none;
 }
 
-.cell.connected:has(> [title='note']) > .port {
+.cell.connected[data-param='note'] > .port {
   left: 43px;
 }
 
