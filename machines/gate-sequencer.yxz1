@@ -8,8 +8,7 @@
 // cv.gateB: Opens with each step that is on in `rowB`.
 // cv.gateC: Opens with each step that is on in `rowC`.
 // cv.gateD: Opens with each step that is on in `rowD`.
-const { randomAt } = useLib('std_random');
-const { bounce, gateTrig, hold } = useLib('std_seq');
+const { gateTrig, hold, pickStep } = useLib('std_seq');
 
 // The steps of `gateA`. Two in a row give two gates, not a long one.
 const rowA = createParamTable(16, 0, 1, [1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0], { step: 1 });
@@ -46,17 +45,10 @@ const lastCount = createZbuf(-1);
 const count = (reset ? -1 : lastCount.read()) + trig;
 lastCount.write(count);
 
-// Which step this gate plays. It only depends on the count, so equal lengths stay together whatever is turned.
-fn findStep(length, order) {
-  if (order == 1) return wrap(-count, 0, length);
-  if (order == 2) return bounce(count, length);
-  if (order == 3) return count > 0 ? floor(randomAt(count) * length) : 0;
-  return wrap(count, 0, length);
-}
-
 // What is turned or switched counts from the next gate on, so none opens or closes in between.
+// The step only depends on the count, so rows with equal lengths stay together.
 fn play(steps, length, order) {
-  const step = hold(findStep(length, order), trig);
+  const step = hold(pickStep(count, length, order), trig);
   steps.show(step);
   return isOpen && hold(steps.read(step), trig);
 }

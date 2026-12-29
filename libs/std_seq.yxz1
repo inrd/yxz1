@@ -1,3 +1,5 @@
+const { randomAt } = useLib('std_random');
+
 // A trigger whenever a time in steps passes a whole number.
 // With a count above 1, further ones follow, which divide the step evenly. With 0, there is none.
 // None comes while the time stands still, goes backwards or jumps back.
@@ -93,6 +95,18 @@ export fn bounce(step, length) {
   const last = floor(length) - 1;
   if (last <= 0) return 0;
   return last - abs(wrap(floor(step), 0, 2 * last) - last);
+}
+
+// The step of a sequence at a count, from 0 on, in one of four orders.
+// The order is 0 for forward, 1 for backward, 2 for back and forth, and 3 for random. All of them begin with step 0.
+export fn pickStep(count, length, order) {
+  const n = floor(count);
+  const size = max(floor(length), 1);
+  const kind = floor(order);
+  if (kind == 1) return wrap(-n, 0, size);
+  if (kind == 2) return bounce(n, size);
+  if (kind == 3) return n == 0 ? 0 : floor(randomAt(n) * size);
+  return wrap(n, 0, size);
 }
 
 // Keeps the value that x had at the last trigger.

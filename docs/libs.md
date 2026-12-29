@@ -2368,7 +2368,7 @@ out[0] = sine(noteToHz(note)) * 0.2;
 Triggers for sequences, and what follows from them. A [trigger](language.md#triggers) is 1 for a single sample, and 0 otherwise. It can restart a [timer](reference.md#createtimer), or be the condition of an [`if`](reference.md#if).
 
 - [`stepTrig`](#steptrig) and [`gateTrig`](#gatetrig) give triggers. [`euclid`](#euclid) and [`trigProbability`](#trigprobability) decide which of them count, and [`swing`](#swing), [`stretch`](#stretch) and [`jump`](#jump) when they come.
-- [`hold`](#hold) and [`advance`](#advance) give a value that only changes with a trigger, such as the pitch of a note.
+- [`hold`](#hold) and [`advance`](#advance) give a value that only changes with a trigger, such as the pitch of a note. [`pickStep`](#pickstep) plays the steps in another order.
 - Another time gives another sequence: `time + 1` starts one step further, `time * 2` is twice as fast, and [`bounce`](#bounce) goes back and forth. `-time` runs [backwards](recipes.md#melody-with-a-variation).
 - Triggers are conditions, so they need no functions to [combine](language.md#combining-conditions) them: `a || b` merges two, and `a && !mute` leaves some out.
 - For a timer, triggers on neighboring samples count as one, because the condition does not stop holding in between.
@@ -2584,6 +2584,35 @@ out[0] = sine(noteToHz(note)) * exp(-timer.read() / msToSamples(80)) * 0.2;
 - It gives whole positions, for a [list](language.md#lists) or a [table](language.md#tables). Fractions are rounded down.
 - With a length of 1 or below, it is always 0.
 - It follows from the step alone, so it is right wherever playback starts.
+
+### `pickStep`
+
+<!-- search: order, direction, forward, backward, reverse, back and forth, pendulum, random, sequence, position, index -->
+
+`pickStep(count, length, order)`
+
+The step at a count, in one of four orders.
+
+```c
+// Eight notes, in an order that a knob picks.
+const { hold, pickStep, stepTrig } = useLib('std_seq');
+const { sine } = useLib('std_osc');
+const order = createParam(0, 3, 0, { step: 1 });
+const time = beats * 4;
+const trig = stepTrig(time);
+const timer = createTimer();
+timer.restart(trig);
+const notes = [45, 57, 60, 52, 64, 57, 67, 62];
+const step = hold(pickStep(time, notes.length, order), trig);
+out[0] = sine(noteToHz(notes[step])) * exp(-timer.read() / msToSamples(80)) * 0.2;
+```
+
+- `order` is 0 for forward, 1 for backward, 2 for back and forth, and 3 for random. It is a number, so that a signal can change it.
+- All orders begin with step 0 at a `count` of 0. Backward then goes on with the last step, and back and forth is as with [`bounce`](#bounce).
+- The random order is that of [`randomAt`](#randomat), so it is always the same one, and any step can come twice in a row.
+- It gives whole positions from 0 up to `length`, without `length` itself. Fractions of all three are rounded down, and a length below 1 counts as 1.
+- It follows from the count alone, so it is right wherever playback starts, and two sequences with the same count and length stay together. If the length or the order changes, it jumps to where the new one would be.
+- To change them only with the next step, put it into [`hold`](#hold), as above.
 
 ### `hold`
 

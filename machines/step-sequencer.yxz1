@@ -5,8 +5,7 @@
 // in.clock: Moves on by a step each time it opens. Anything above 0 is open.
 // in.reset: Starts over, so that the next gate plays the first step.
 // cv.value: The height of the current slider, from 0 to 1, for a knob. Connect it to a Quantizer for notes.
-const { randomAt } = useLib('std_random');
-const { bounce, gateTrig, hold } = useLib('std_seq');
+const { gateTrig, hold, pickStep } = useLib('std_seq');
 
 // A slider for each step, from left to right. A change is heard at once if its step is playing.
 const steps = createParamTable(16, 0, 1, [
@@ -27,15 +26,8 @@ const lastCount = createZbuf(-1);
 const count = (reset ? -1 : lastCount.read()) + trig;
 lastCount.write(count);
 
-// Which step this gate plays. It only depends on the count, so equal lengths stay together whatever is turned.
-fn findStep(length, order) {
-  if (order == 1) return wrap(-count, 0, length);
-  if (order == 2) return bounce(count, length);
-  if (order == 3) return count > 0 ? floor(randomAt(count) * length) : 0;
-  return wrap(count, 0, length);
-}
-
-const step = hold(findStep(length, order), trig);
+// It only depends on the count, so equal lengths stay together whatever is turned.
+const step = hold(pickStep(count, length, order), trig);
 steps.show(step);
 const value = steps.read(step);
 

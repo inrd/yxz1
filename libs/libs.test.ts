@@ -6249,6 +6249,25 @@ describe('seq', () => {
     expect(steps).toEqual([...expected, ...expected, ...expected])
   })
 
+  test.each<[order: string, length: string, steps: number[]]>([
+    ['0', '4', [0, 1, 2, 3]],
+    ['1', '4', [0, 3, 2, 1]],
+    ['2', '4', [0, 1, 2, 3, 2, 1]],
+    ['1.9', '4.9', [0, 3, 2, 1]],
+    ...['0', '1', '2', '3'].flatMap((order) => ['1', '0', '-3'].map((length): [string, string, number[]] => [order, length, [0]])),
+  ])('pickStep(count, length, order) with an order of %s and a length of %s', (order, length, expected) => {
+    // Two rounds, and one before 0.
+    const steps = readSteps(`out[0] = seq.pickStep(in[0], ${length}, ${order});`, 3 * expected.length, -expected.length)
+    expect(steps).toEqual([...expected, ...expected, ...expected])
+  })
+
+  test('pickStep takes its random order from randomAt, and begins with 0', () => {
+    const steps = readSteps('out[0] = seq.pickStep(in[0], 5, 3);', 1000, -100)
+    const random = [...run("const { randomAt } = useLib('std_random'); out[0] = floor(randomAt(in[0]) * 5);", Float32Array.from({ length: 1000 }, (_, i) => i - 100))]
+    expect(steps).toEqual(random.map((step, i) => (i === 100 ? 0 : step)))
+    expect(new Set(steps)).toEqual(new Set([0, 1, 2, 3, 4]))
+  })
+
   test('hold keeps the value of the last trigger', () => {
     const counter = 'const count = createZbuf(1); count.write(count.read() + 1);'
     const values = run(`${lib} ${counter} out[0] = seq.hold(count.read(), in[0]);`, new Float32Array([0, 0, 1, 0, 0, 1, 1, 0]))
