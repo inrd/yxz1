@@ -671,7 +671,7 @@ out[0] = sine(330) * env * 0.3;
 
 <!-- search: envelope, drawn, breakpoints, multi-segment, multisegment, MSEG, sustain, hold, loop, gate, button, held note, playhead, phase, position, createParamCurve -->
 
-`curvePosition(gate, { length, loopStart, loopEnd })`
+`curvePosition(gate, { length, loopStart, loopEnd, restart })`
 
 The position to read in a curve, for a gate.
 
@@ -690,10 +690,12 @@ out[0] = sine(330) * shape.read(position) * 0.3;
 - Before the gate opens for the first time and after the end, it is exactly 1. A curve that ends at 0 is therefore silent then, and one that ends above 0 is never silent.
 - `gate` is any [condition](language.md#conditions). The position is 0 on the sample on which it opens. A trigger plays the curve once.
 - If the gate opens again before the end, the position goes back to 0. If the curve has another height there, that is a jump, which can click. To soften it, [`smooth`](reference.md#smooth) what the curve gives, as in `smooth(shape.read(position), msToSamples(5))`. [`adsr`](#adsr) does not have this problem.
+- `restart` is a trigger that goes back to 0 as well, also while the gate is open. With a gate that is always open, `loopStart: 0` and a trigger here, the whole curve repeats and still starts on time. If it is left out, only the gate starts it.
 - The loop makes a jump as well, unless the curve has the same height at both ends. A round takes exactly `(loopEnd - loopStart) * length` samples, also if that is a fraction, so it stays in time.
 - `length` can change at any time. The position then goes on from the same place, faster or slower. With 0 or below, it jumps to `loopEnd`, and to 1 once the gate closes.
 - The loop can change as well. If `loopEnd` moves back past the position, that jumps into the loop. If it moves further on, the position goes there at its normal speed.
 - Both ends are limited to the range from 0 to 1, and a `loopStart` beyond `loopEnd` counts as the same. They are positions, not points, so they stay where they are when you move a point [on the page](app.md#curves). If they are params, the option `marks` of [`createParamCurve`](reference.md#createparamcurve) shows them there.
+- The standard machine [`Curve Envelope`](machines.md#curve-envelope) has knobs for it, and starts again without a click.
 
 ## `std_filters`
 

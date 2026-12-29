@@ -2821,6 +2821,14 @@ describe('env', () => {
     expectClose(play(call, [1, 0, 1, 0, 0, 0, 0]), [0, 0.25, 0, 0.25, 0.5, 0.75, 1])
   })
 
+  test('a restart goes back to the start, whether the gate is open or not', () => {
+    const call = 'curvePosition(in[0] == 1 || in[0] == 2, { length: 4, loopStart: 0, loopEnd: 1, restart: in[0] >= 2 })'
+    expectClose(play(call, [1, 1, 1, 1, 1, 1, 2, 1, 1]), [0, 0.25, 0.5, 0.75, 0, 0.25, 0, 0.25, 0.5])
+    expectClose(play(call, [0, 3, 0, 0, 3, 0, 0, 0, 0]), [1, 0, 0.25, 0.5, 0, 0.25, 0.5, 0.75, 1])
+    // On the sample on which the gate opens or closes, it is no different.
+    expectClose(play(call, [2, 1, 3, 0, 0, 0, 0]), [0, 0.25, 0, 0.25, 0.5, 0.75, 1])
+  })
+
   test('curvePosition limits the loop to the curve', () => {
     const loop = (options: string) => play(`curvePosition(in[0], { length: 4, ${options} })`, gateAt(12, 0, 10))
     expect(loop('loopStart: -3, loopEnd: 0.5')).toEqual(loop('loopStart: 0, loopEnd: 0.5'))

@@ -1,0 +1,89 @@
+// Follows a curve that you draw once a gate opens, and can hold or repeat a part of it until the gate closes.
+// In a patch: const curveEnvelope = useMachine('Curve Envelope'); const { level } = curveEnvelope({ gate });
+// Group: Movement
+// Search: draw, drawn, breakpoints, points, multi-segment, MSEG, attack, decay, sustain, release, ADSR, hold, loop, cycle, LFO, function generator, contour, shape
+// in.gate: Starts the curve each time it opens, and holds it while it stays open. For a plain rise and fall, however long the gate is, use the Envelope.
+// cv.level: The height of the curve, from 0 to 1, for a level or any knob.
+// cv.end: Opens for a moment when the curve is over. Connect it to the gate of another one to start that.
+const { curvePosition } = useLib('std_env');
+const { gateTrig } = useLib('std_seq');
+
+// What happens while the gate is open. `hold` waits at the position `hold`, and `loop` repeats the part from
+// `loopStart` to there. `cycle` repeats the whole curve, also without a gate, as an LFO that you draw.
+const mode = createParam({ choices: ['hold', 'loop', 'cycle'], default: 'hold' });
+// Where the part begins that `loop` repeats. For a loop without a click, the curve needs the same height here and
+// at `hold`.
+const loopStart = createParam(0, 1, 0.005);
+// Where the curve waits or goes back until the gate closes. The rest of it is the release. At 1, it always plays to
+// its end.
+const hold = createParam(0, 1, 0.3);
+
+// The curve. Leave its last point at 0, or the level never falls to 0.
+const shape = createParamCurve(0, 1, [[0, 0], [0.01, 1], [0.3, 0.5, 4], [1, 0, 4]], { marks: [loopStart, hold] });
+
+// On, the whole curve takes the `noteLength`, which follows the tempo. Off, it takes `lengthMs`.
+const sync = createParam(0, 1, 0, { step: 1 });
+// How long the whole curve takes while `sync` is on, without the time that it holds. A bar has four beats.
+const noteLength = createParam({
+  choices: ['1/16', '1/8 triplet', '1/16 dotted', '1/8', '1/4 triplet', '1/8 dotted', '1/4', '1/2 triplet', '1/4 dotted', '1/2', '1 bar', '2 bars', '4 bars', '8 bars'],
+  default: '1/4',
+});
+// How long the whole curve takes while `sync` is off, in ms, without the time that it holds.
+const lengthMs = createParam(1, 20000, 500, { mid: 500 });
+
+const lengthInBeats =
+  noteLength == '1/16' ? 1 / 4
+  : noteLength == '1/8 triplet' ? 1 / 3
+  : noteLength == '1/16 dotted' ? 3 / 8
+  : noteLength == '1/8' ? 1 / 2
+  : noteLength == '1/4 triplet' ? 2 / 3
+  : noteLength == '1/8 dotted' ? 3 / 4
+  : noteLength == '1/4' ? 1
+  : noteLength == '1/2 triplet' ? 4 / 3
+  : noteLength == '1/4 dotted' ? 3 / 2
+  : noteLength == '1/2' ? 2
+  : noteLength == '1 bar' ? 4
+  : noteLength == '2 bars' ? 8
+  : noteLength == '4 bars' ? 16
+  : 32;
+// NaN from a cable must not get into the position, which would keep it.
+const length = sync ? beatsToSamples(lengthInBeats) : msToSamples(lengthMs > 0 ? lengthMs : 1);
+const holdAt = hold > 0 ? hold : 0;
+
+const isCycle = mode == 'cycle';
+const isOpen = in.gate > 0 || isCycle;
+const isGateStart = gateTrig(in.gate > 0);
+const isOpenStart = gateTrig(isOpen);
+const isStart = isGateStart || isOpenStart;
+
+// If it moves back past the position, it takes that along, so it slides there within 20 ms instead of jumping.
+const lastLoopEnd = createZbuf();
+const loopEnd = max(isCycle ? 1 : holdAt, lastLoopEnd.read() - 1 / msToSamples(20));
+lastLoopEnd.write(loopEnd);
+
+const lastPosition = createZbuf(1);
+const position = curvePosition(isOpen, {
+  length,
+  loopEnd,
+  loopStart: isCycle ? 0 : mode == 'loop' && loopStart >= 0 ? loopStart : loopEnd,
+  restart: isGateStart,
+});
+lastPosition.write(position);
+const drawn = shape.read(position);
+
+// A start before the end does not drop to the start of the curve, which would click. It keeps the level that it
+// had, which sinks to 0 within the length, until the curve gets above it. So a fast attack stays as fast as it is.
+const lastLevel = createZbuf();
+const lastKept = createZbuf();
+const lastSlope = createZbuf();
+const slope = isStart ? lastLevel.read() : lastSlope.read();
+lastSlope.write(slope);
+const sinking = isStart ? slope : lastKept.read() - slope / length;
+const kept = sinking > drawn ? sinking : 0;
+lastKept.write(kept);
+const level = max(drawn, kept);
+lastLevel.write(level);
+
+cv.level = level;
+// A cycle goes back to 0 instead of staying at 1.
+cv.end = lastPosition.read() < 1 && (position >= 1 || (isCycle && !isStart && position < lastPosition.read()));

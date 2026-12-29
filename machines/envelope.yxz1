@@ -2,7 +2,7 @@
 // In a patch: const envelope = useMachine('Envelope'); const { level } = envelope({ gate });
 // Group: Movement
 // Search: attack, decay, AD, function generator, contour, loop, cycle, VCA, trigger
-// in.gate: Starts the rise each time it opens. How long it stays open makes no difference.
+// in.gate: Starts the rise each time it opens. How long it stays open makes no difference. To hold the level while it is open, use the Curve Envelope.
 // cv.level: Rises from 0 to 1 and falls back to 0, for a level or any knob.
 // cv.end: Opens for a moment when the fall is over. Connect it to the gate of another one to start that.
 const { adWithEnd } = useLib('std_env');

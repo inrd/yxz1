@@ -7,7 +7,8 @@ import { WasmPatch, type ParamValues } from '../engine/patch'
 import { createScopeBuffer, ScopeReader } from '../engine/scope-buffer'
 import { Transport, type TransportSettings } from '../engine/transport'
 import { standardLibs } from '../libs'
-import type { ParamInfo } from '../runtime/abi'
+import type { CurvePoint, ParamInfo } from '../runtime/abi'
+import { getCurveHeight, listCurveNumbers } from '../runtime/param-curves'
 import { machines, standardMachines } from '.'
 import { pickParams } from './pick-params'
 
@@ -4222,6 +4223,292 @@ describe('the envelope', () => {
     }
     expect(getError(a, (i) => getExpected(i, 0, 48.48, 96))).toBeLessThan(1e-9)
     expect(getError(b, (i) => getExpected(i, 145, 24, 144))).toBeLessThan(1e-9)
+  })
+})
+
+describe('the curve envelope', () => {
+  const { code } = standardMachines.get('Curve Envelope')!
+  const sources = new Map(['Curve Envelope', 'Gate Shaper'].map((name) => [name, standardMachines.get(name)!.code]))
+  const build = (source: string) => {
+    const { patch, diagnostics } = compile(source, standardLibs, { machines: sources, standardLibs, standardMachines: sources })
+    expect(describeDiagnostics(source, diagnostics)).toEqual([])
+    const { bytes, ...rest } = patch!
+    return { module: new WebAssembly.Module(bytes), ...rest }
+  }
+  const use = (options: string) => `const envelope = useMachine('Curve Envelope'); const { level, end } = envelope({ ${options} }); out[0] = level; out[1] = end;`
+  const patches = {
+    single: build(use('gate: in[0]')),
+    // The second input is the length in samples at 48000 Hz.
+    moved: build(use('gate: in[0], lengthMs: in[1] / 48')),
+    scanned: build(use('gate: in[0], hold: in[1]')),
+    shaped: build(`const shaper = useMachine('Gate Shaper'); ${use('gate: shaper({ signal: in[0], lengthMs: 500 / 48 }).gate')}`),
+    // The numbers change with every sample, also to what is far outside of their ranges.
+    wild: build(use('gate: in[0], loopStart: 2 * noise(), hold: 2 * noise(), sync: in[1], lengthMs: 90 * noise()')),
+    // The knobs are NaN while the second input is above 0.
+    broken: build(`const x = in[1] > 0 ? 0 / in[2] : 0; ${use('gate: in[0], loopStart: x, hold: 0.3 + x, sync: x, lengthMs: 20 + x')}`),
+  }
+
+  interface Options {
+    sampleRate?: number
+    tempo?: number
+    /** Which params to set while it plays, and from which block on. */
+    knobs?: Array<readonly [block: number, settings: Settings]>
+    patch?: keyof typeof patches
+    second?: Float32Array
+    points?: readonly CurvePoint[]
+    /** The block before which the patch is swapped for itself. */
+    swapAt?: number
+  }
+  const defaultPoints: readonly CurvePoint[] = [[0, 0], [0.01, 1], [0.3, 0.5, 4], [1, 0, 4]]
+
+  /** The level and the end, without Play. */
+  const run = (gate: Float32Array, settings: Settings = {}, { sampleRate = 48000, tempo = 120, knobs = [], patch = 'single', second, points = defaultPoints, swapAt }: Options = {}) => {
+    const { params, ...module } = patches[patch]
+    const toValues = (values: Settings): ParamValues => [
+      ...applySettings(params, Object.fromEntries(Object.entries(values).map(([name, value]) => [`envelope.${name}`, value]))),
+      ...params.flatMap((param) => (param.points ? listCurveNumbers(param, points) : [])),
+    ]
+    const transport = new Transport(sampleRate)
+    transport.set({ tempo, isPlaying: false }, 0)
+    const silence = new Float32Array(gate.length)
+    let current = settings
+    let instance = new WasmPatch(module, sampleRate, blockSize, toValues(current), transport)
+    const outputs = [new Float64Array(gate.length), new Float64Array(gate.length)] as const
+    for (let i = 0; i < gate.length; i += blockSize) {
+      for (const [block, change] of knobs) {
+        if (block * blockSize !== i) continue
+        current = { ...current, ...change }
+        for (const [id, value] of toValues(current)) instance.setParam(id, value)
+      }
+      if (swapAt !== undefined && swapAt * blockSize === i) {
+        const next = new WasmPatch(module, sampleRate, blockSize, toValues(current), transport)
+        new MemoryCopy(instance.memory!, next.memory!).run()
+        instance = next
+      }
+      transport.moveTo(i)
+      const inputs = [gate, second ?? silence, silence].slice(0, module.channels.inputs).map((input) => input.subarray(i, i + blockSize))
+      instance.process(inputs).forEach((output, channel) => outputs[channel]!.set(output, i))
+    }
+    return outputs
+  }
+
+  const blocks = (n: number) => n * blockSize
+  const toMs = (samples: number) => samples / 48
+  /** Open at these places. Otherwise it is below 0, which is closed too. */
+  const gates = (length: number, list: ReadonlyArray<readonly [start: number, length: number]>) => {
+    const gate = new Float32Array(length).fill(-1)
+    for (const [start, open] of list) gate.fill(1e-6, start, start + open)
+    return gate
+  }
+  const findEnds = (end: Float64Array) => {
+    expect(end.every((value) => value === 0 || value === 1)).toBe(true)
+    return [...end.keys()].filter((i) => end[i])
+  }
+  /** The greatest distance from the curve at the positions that are expected, from one sample up to another. */
+  const getError = (level: Float64Array, getPosition: (i: number) => number, { points = defaultPoints, from = 0, to = level.length } = {}) => {
+    let error = 0
+    for (let i = from; i < to; i++) error = Math.max(error, Math.abs(level[i]! - getCurveHeight(points, getPosition(i))))
+    return error
+  }
+  const getGreatestStep = (level: Float64Array, from = 1) => {
+    let step = 0
+    for (let i = from; i < level.length; i++) step = Math.max(step, Math.abs(level[i]! - level[i - 1]!))
+    return step
+  }
+
+  test('is silent by itself, and has names for its input, its outputs and its knobs', () => {
+    const { channels, inputPorts, outputPorts, params } = build(code)
+    expect(channels).toEqual({ inputs: 1, outputs: 0, cv: 2 })
+    expect(inputPorts).toEqual(single('gate'))
+    expect(outputPorts).toEqual(single('level', 'end'))
+    expect(params.map(({ name }) => name)).toEqual(['mode', 'loopStart', 'hold', 'shape', 'sync', 'noteLength', 'lengthMs'])
+    expect(params.find(({ points }) => points)!.points).toEqual(defaultPoints)
+  })
+
+  test.each([22050, 48000, 96000])('a single trigger plays the whole curve as it is drawn at %d Hz, from the sample of the gate on', (sampleRate) => {
+    const others: readonly CurvePoint[] = [[0, 0.25], [0.2, 1, -5], [0.4999, 0.125], [0.4999, 0.75], [1, 0, 3]]
+    for (const points of [defaultPoints, others]) {
+      for (const mode of ['hold', 'loop']) {
+        const length = 0.02 * sampleRate
+        const [level, end] = run(gates(blocks(20), [[100, 1]]), { mode, lengthMs: 20 }, { sampleRate, points })
+        expect(level.subarray(0, 100).every((value) => value === 0)).toBe(true)
+        expect(getError(level, (i) => (i - 100) / length, { points, from: 100 })).toBeLessThan(1e-9)
+        expect(findEnds(end)).toEqual([100 + length])
+        expect(level.subarray(100 + length).every((value) => value === 0)).toBe(true)
+      }
+    }
+  })
+
+  test('nothing happens without a gate', () => {
+    const [level, end] = run(gates(blocks(20), []))
+    expect(getPeak(level)).toBe(0)
+    expect(findEnds(end)).toEqual([])
+  })
+
+  test('waits at the hold while the gate is open, and has its end after the rest', () => {
+    const [level, end] = run(gates(blocks(60), [[100, 3000]]), { lengthMs: toMs(1000) })
+    expect(getError(level, (i) => (i < 100 ? 1 : i < 3100 ? Math.min((i - 100) / 1000, 0.3) : 0.3 + (i - 3100) / 1000))).toBeLessThan(1e-9)
+    expect(level.subarray(400, 3100).every((value) => Math.abs(value - 0.5) < 1e-12)).toBe(true)
+    // It leaves the hold after the sample on which the gate closes.
+    expect(findEnds(end)).toEqual([3100 + 700])
+  })
+
+  test('a gate that closes before the hold does not stop there', () => {
+    const settings = { lengthMs: toMs(1000) }
+    const once = run(gates(blocks(20), [[100, 1]]), settings)
+    for (const length of [2, 50, 299]) expect(run(gates(blocks(20), [[100, length]]), settings)).toEqual(once)
+  })
+
+  test('with the hold at 1, it plays to its end however long the gate is open', () => {
+    const [level, end] = run(gates(blocks(40), [[100, 4000]]), { lengthMs: toMs(1000), hold: 1 })
+    expect(getError(level, (i) => (i < 100 ? 1 : (i - 100) / 1000))).toBeLessThan(1e-9)
+    expect(findEnds(end)).toEqual([1100])
+  })
+
+  test('goes round in the loop while the gate is open, without a click by default', () => {
+    const settings = { mode: 'loop', lengthMs: toMs(1000) }
+    const [level, end] = run(gates(blocks(60), [[0, 3000]]), settings)
+    const getOpenPosition = (i: number) => (i < 300 ? i / 1000 : 0.005 + ((i - 300) % 295) / 1000)
+    const last = getOpenPosition(2999)
+    expect(getError(level, (i) => (i < 3000 ? getOpenPosition(i) : last + (i - 2999) / 1000))).toBeLessThan(1e-6)
+    // The rise goes by 0.1 per sample here.
+    expect(getGreatestStep(level)).toBeLessThan(0.1 + 1e-6)
+    expect(findEnds(end)).toEqual([2999 + Math.ceil((1 - last) * 1000 - 1e-6)])
+  })
+
+  test('a cycle repeats the whole curve without a gate, and a gate starts it over on its sample', () => {
+    const settings = { mode: 'cycle', lengthMs: toMs(1000) }
+    const [level, end] = run(gates(blocks(40), []), settings)
+    expect(getError(level, (i) => (i % 1000) / 1000)).toBeLessThan(1e-6)
+    expect(findEnds(end)).toEqual([1000, 2000, 3000, 4000, 5000])
+    const [again, ends] = run(gates(blocks(40), [[1500, 600]]), settings)
+    expect(findEnds(ends)).toEqual([1000, 2500, 3500, 4500])
+    expect(getError(again, (i) => (i - 1500) / 1000, { from: 1510, to: 2500 })).toBeLessThan(1e-6)
+    // Rounds that are no whole number of samples do not get late.
+    const count = findEnds(run(gates(blocks(3750), []), { mode: 'cycle', lengthMs: toMs(100.3) })[1]).length
+    expect(Math.abs(count - blocks(3750) / 100.3)).toBeLessThan(1)
+  })
+
+  test('a gate before the end starts again without a click, and with a rise that is as fast as it is drawn', () => {
+    const settings = { lengthMs: toMs(10000) }
+    // During the rise, the fall, the hold and the release.
+    for (const [open, second] of [[1, 50], [1, 1500], [5000, 5001], [1, 4500]] as const) {
+      const [level, end] = run(gates(blocks(200), [[0, open], [second, 1]]), settings)
+      const before = level[second - 1]!
+      expect(before).toBeGreaterThan(0.1)
+      // The rise takes 100 samples.
+      expect(getGreatestStep(level)).toBeLessThan(0.01 + 1e-9)
+      expect(Math.abs(level[second]! - before)).toBeLessThan(1e-9)
+      for (let i = second; i < second + 100; i++) {
+        expect(level[i]!).toBeCloseTo(Math.max((i - second) / 100, before * (1 - (i - second) / 10000)), 9)
+      }
+      expect(getError(level, (i) => (i - second) / 10000, { from: second + 100 })).toBeLessThan(1e-9)
+      expect(findEnds(end)).toEqual([second + 10000])
+    }
+  })
+
+  test('the gates of Gate Shaper that close for a single sample start it again from the hold', () => {
+    const [level, end] = run(gates(blocks(40), [[0, 1], [400, 1], [800, 1]]), { lengthMs: toMs(1000) }, { patch: 'shaped' })
+    expect(findEnds(end)).toHaveLength(1)
+    // Each opens a sample later, and gets to the top 10 samples after that.
+    for (const start of [401, 801]) {
+      expect(level[start - 1]!).toBeGreaterThan(0.45)
+      expect(Math.min(...level.subarray(start, start + 10))).toBeGreaterThan(0.45)
+      expect(level[start + 10]!).toBeCloseTo(1, 9)
+    }
+  })
+
+  test('many gates in a row never lift the level above the curve', () => {
+    const points: readonly CurvePoint[] = [[0, 0], [0.1, 0.5], [1, 0]]
+    const list = Array.from({ length: 80 }, (_, i) => [i * 150, 1] as const)
+    const [level] = run(gates(blocks(120), list), { lengthMs: toMs(1000) }, { points })
+    expect(getPeak(level)).toBeLessThan(0.5 + 1e-9)
+    // What is kept sinks, also if the curve holds below it.
+    const [held] = run(gates(blocks(60), [[0, 1], [100, 5000]]), { hold: 0.01, lengthMs: toMs(1000) }, { points })
+    expect(held[4000]!).toBeCloseTo(0.05, 9)
+  })
+
+  test('takes its length from the tempo with sync, without Play', () => {
+    const getEnd = (noteLength: string, tempo: number) => findEnds(run(gates(blocks(1600), [[10, 1]]), { sync: 1, noteLength, lengthMs: 5 }, { tempo })[1])
+    expect(getEnd('1/4', 120)).toEqual([10 + 24000])
+    expect(getEnd('1/16', 100)).toEqual([10 + 7200])
+    expect(getEnd('1/8 triplet', 120)).toEqual([10 + 8000])
+    expect(getEnd('1 bar', 240)).toEqual([10 + 48000])
+    expect(getEnd('8 bars', 960)).toEqual([10 + 96000])
+  })
+
+  test('goes on from the same place when its length changes while it runs', () => {
+    // Half of it is done after 1920 samples. The rest then takes 240.
+    const [level, end] = run(gates(blocks(30), [[0, 1]]), { lengthMs: toMs(3840) }, { knobs: [[15, { lengthMs: toMs(480) }]] })
+    const place = 1919 / 3840
+    expect(getError(level, (i) => (i < 1920 ? i / 3840 : place + (i - 1919) / 480))).toBeLessThan(1e-9)
+    expect(findEnds(end)).toEqual([1919 + Math.ceil((1 - place) * 480)])
+    // A cable moves it with every sample.
+    const second = Float32Array.from({ length: blocks(100) }, (_, i) => 5000 + 3000 * Math.sin(i / 500))
+    const [moved, ends] = run(gates(blocks(100), [[0, 1]]), {}, { patch: 'moved', second })
+    let position = 0
+    const positions = Array.from(second, (length, i) => (i === 0 ? 0 : (position += 1 / length)))
+    expect(getError(moved, (i) => Math.min(positions[i]!, 1))).toBeLessThan(1e-6)
+    expect(findEnds(ends)).toHaveLength(1)
+  })
+
+  test('slides back when the hold moves back while it waits', () => {
+    const straight: readonly CurvePoint[] = [[0, 0], [1, 1]]
+    const gate = gates(blocks(100), [[0, blocks(100)]])
+    const [level] = run(gate, { hold: 0.75, lengthMs: toMs(1000) }, { points: straight, knobs: [[20, { hold: 0.25 }]] })
+    expect(level[blocks(20) - 1]!).toBeCloseTo(0.75, 9)
+    // Within 20 ms, 960 samples, for the whole curve.
+    expect(getGreatestStep(level, blocks(20))).toBeLessThan(1 / 960 + 1e-9)
+    expect(level[blocks(20) + 500]!).toBeCloseTo(0.25, 9)
+    // From a cycle to the hold too.
+    const [cycle] = run(gate, { mode: 'cycle', hold: 0.25, lengthMs: toMs(4000) }, { points: straight, knobs: [[25, { mode: 'hold' }]] })
+    expect(getGreatestStep(cycle.subarray(0, blocks(31)))).toBeLessThan(1 / 960 + 1e-9)
+    // A slow cable moves through the curve.
+    const second = Float32Array.from(gate, (_, i) => 0.5 + 0.25 * Math.sin(i / 2000))
+    const [scanned] = run(gate, { lengthMs: 1 }, { patch: 'scanned', points: straight, second })
+    for (let i = 100; i < second.length; i++) expect(Math.abs(scanned[i]! - second[i]!)).toBeLessThan(1e-6)
+  })
+
+  test('a cycle that is switched on starts at once, and one that is switched off still ends', () => {
+    const settings = { hold: 0.3, lengthMs: toMs(1000) }
+    const [level, end] = run(gates(blocks(40), []), settings, { knobs: [[2, { mode: 'cycle' }], [12, { mode: 'hold' }]] })
+    expect(findEnds(end)).toEqual([1256, 2256])
+    expect(getError(level, (i) => (i < 256 || i >= 2256 ? 1 : ((i - 256) % 1000) / 1000))).toBeLessThan(1e-6)
+  })
+
+  test('stays between 0 and 1 whatever a patch sets with every sample', () => {
+    const gate = gates(blocks(400), [[100, 1], [5000, 9000], [20000, 20000]])
+    const second = gate.map((_, i) => (i % 3000 < 500 ? 1 : 0))
+    for (const mode of ['hold', 'loop', 'cycle']) {
+      const [level, end] = run(gate, { mode }, { patch: 'wild', second })
+      expect(level.every((value) => value >= 0 && value <= 1 + 1e-9)).toBe(true)
+      expect(findEnds(end).length).toBeGreaterThan(0)
+    }
+  })
+
+  test('nothing stays broken after NaN and infinities in the gate or in the knobs', () => {
+    const good = gates(blocks(80), [[blocks(40), 2000]])
+    const expected = run(good, { lengthMs: 20 })[0].subarray(blocks(40))
+    for (const bad of [NaN, -Infinity, Infinity]) {
+      const [level] = run(good.map((x, i) => (i >= 110 && i < 2000 ? bad : x)), { lengthMs: 20 })
+      expect(level.every(Number.isFinite)).toBe(true)
+      expect(level.subarray(blocks(40))).toEqual(expected)
+    }
+    const gate = gates(blocks(80), [[100, 500], [blocks(40), 2000]])
+    const second = gate.map((_, i) => (i < 2000 ? 1 : 0))
+    for (const mode of ['hold', 'loop', 'cycle']) {
+      const [level] = run(gate, { mode }, { patch: 'broken', second })
+      expect(level.every(Number.isFinite)).toBe(true)
+      if (mode === 'hold') expect(level.subarray(blocks(40))).toEqual(expected)
+      else expect(getPeak(level.subarray(blocks(40)))).toBeGreaterThan(0.9)
+    }
+  })
+
+  test('goes on when the patch is swapped', () => {
+    const gate = gates(blocks(60), [[100, 1], [1000, 2000], [3500, 1]])
+    for (const mode of ['hold', 'loop', 'cycle']) {
+      for (const swapAt of [1, 5, 9, 20, 28]) expect(run(gate, { mode, lengthMs: 20 }, { swapAt })).toEqual(run(gate, { mode, lengthMs: 20 }))
+    }
   })
 })
 

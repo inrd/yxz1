@@ -486,7 +486,7 @@ Params:
 <!-- /code -->
 
 - For echoes of a hit, connect the same gate to one instrument directly and to another one through this, with `sync` on. For a second echo, put another one behind it.
-- To hold a note for as long as an envelope needs, set the `lengthMs`. Even a gate that is open for a moment only, such as the `end` of an [`Envelope`](#envelope), then lasts that long.
+- To hold a note for as long as an envelope needs, such as the [`Curve Envelope`](#curve-envelope), set the `lengthMs`. Even a gate that is open for a moment only, such as the `end` of an [`Envelope`](#envelope), then lasts that long.
 - With an [`LFO`](#lfo) as the signal, the `threshold` sets for how much of each round the gate is open. A cable can move it.
 - To play drums along with a sound, put a [`Sample and Smooth`](#sample-and-smooth) in front of it, with the `source` at `signal`, the `mode` at `follow`, `upMs` at 0 and `downMs` at about 200. It follows the level of the sound. Then raise the `threshold` until only the loud hits open the gate, and turn the `hysteresis` up to about half of that. The sound alone would open it with each of its waves.
 - A gate that comes while the last one is still open closes it for a single sample, so that it counts as a new one. During the delay, any number of them can be on their way.
@@ -593,7 +593,7 @@ Params:
 
 ## Movement
 
-<!-- search: control, voltage, cv, modular, generative, automation, modulation, modulate, Envelope, attack, decay, bend, cycle, function generator, end of cycle, loop, LFO, low frequency oscillator, sine, triangle, saw, ramp, square, pulse, random, smooth random, wander, phase, rate, Hz, clock sync, note division, Sample and Smooth, sample and hold, S&H, track and hold, T&H, noise, random voltage, glide, portamento, slew, slew limiter, lag, smooth, envelope follower, sample rate reduction, downsample -->
+<!-- search: control, voltage, cv, modular, generative, automation, modulation, modulate, Envelope, Curve Envelope, attack, decay, sustain, release, ADSR, hold, draw, breakpoints, multi-segment, MSEG, bend, cycle, function generator, end of cycle, loop, LFO, low frequency oscillator, sine, triangle, saw, ramp, square, pulse, random, smooth random, wander, phase, rate, Hz, clock sync, note division, Sample and Smooth, sample and hold, S&H, track and hold, T&H, noise, random voltage, glide, portamento, slew, slew limiter, lag, smooth, envelope follower, sample rate reduction, downsample -->
 
 These move the knobs of others, or shape a sound:
 
@@ -611,6 +611,46 @@ out = complex({ note: 38, fold: 22 * level, bias: slow.level, foldMod: 8 * slow.
 
 Their outputs are those of [`cv`](reference.md#cv), so they are silent when you open them by themselves. A [scope](app.md#scopes) then shows what they do. A knob that one of them moves stays the center of the movement: the amount of the cable in the [patcher](app.md#patcher) says how far it goes, and in code, [`modulate`](libs.md#modulate) does the same. This works for the knobs of all machines.
 
+### `Curve Envelope`
+
+<!-- code -->
+
+`curveEnvelope({ gate, ... })`
+
+Follows a curve that you draw once a gate opens, and can hold or repeat a part of it until the gate closes.
+
+Inputs:
+
+- `gate`: Starts the curve each time it opens, and holds it while it stays open. For a plain rise and fall, however long the gate is, use the Envelope.
+
+Outputs:
+
+- `level`: The height of the curve, from 0 to 1, for a level or any knob.
+- `end`: Opens for a moment when the curve is over. Connect it to the gate of another one to start that.
+
+Params:
+
+- `mode`: What happens while the gate is open. `hold` waits at the position `hold`, and `loop` repeats the part from `loopStart` to there. `cycle` repeats the whole curve, also without a gate, as an LFO that you draw. *`hold`, `loop`, `cycle`, default `hold`.*
+- `loopStart`: Where the part begins that `loop` repeats. For a loop without a click, the curve needs the same height here and at `hold`. *0 to 1, default 0.005.*
+- `hold`: Where the curve waits or goes back until the gate closes. The rest of it is the release. At 1, it always plays to its end. *0 to 1, default 0.3.*
+- `shape`: The curve. Leave its last point at 0, or the level never falls to 0. *Curve.*
+- `sync`: On, the whole curve takes the `noteLength`, which follows the tempo. Off, it takes `lengthMs`. *Off or on, default off.*
+- `noteLength`: How long the whole curve takes while `sync` is on, without the time that it holds. A bar has four beats. *`1/16`, `1/8 triplet`, `1/16 dotted`, `1/8`, `1/4 triplet`, `1/8 dotted`, `1/4`, `1/2 triplet`, `1/4 dotted`, `1/2`, `1 bar`, `2 bars`, `4 bars`, `8 bars`, default `1/4`.*
+- `lengthMs`: How long the whole curve takes while `sync` is off, in ms, without the time that it holds. *1 to 20000, default 500.*
+
+<!-- /code -->
+
+- [Draw the curve](app.md#curves) with its points. The two lines on it are `loopStart` and `hold`, and `hold` is where the release begins.
+- It is for shapes with more than a rise and a fall, and for levels that last as long as a gate. For a quick hit with two knobs, take the [`Envelope`](#envelope).
+- A gate that closes before the `hold`, such as a short trigger, plays the whole curve without a stop. For gates that are long enough to hold it, turn up the `width` of the [`Clock`](#clock), or put a [`Gate Shaper`](#gate-shaper) in between and set its `lengthMs`.
+- With `sync` on and the `hold` at 1, the curve takes a note length however long the gate is, which suits patterns. Draw several peaks for a rhythm within the note.
+- A gate that comes before the end does not click: the level stays about where it is, and sinks slowly, until the new round gets above it. Low parts at the start of the curve are therefore covered in such a round.
+- The `loop` repeats a part of the attack by default, so a long gate sounds like a hit that is struck again and again. The closer `loopStart` and `hold` are, the faster it gets.
+- As a `cycle`, it is an [`LFO`](#lfo) with a shape of its own, from 0 to 1. It runs whether [Play](app.md#tempo) is on or not. Connect a slow gate, such as one of a [`Divider`](#divider), to keep it in time.
+- A cable to `hold` moves the level through the curve while the gate is open, and one to `lengthMs` makes it go on faster or slower from where it is.
+- For a pitch or a filter that follows the same shape, connect `level` to several knobs. For another shape at the same time, give the same gate to a second one.
+- It is made of [`curvePosition`](libs.md#curveposition).
+
 ### `Envelope`
 
 <!-- code -->
@@ -621,7 +661,7 @@ Rises and falls when a gate opens, or again and again by itself, to shape a soun
 
 Inputs:
 
-- `gate`: Starts the rise each time it opens. How long it stays open makes no difference.
+- `gate`: Starts the rise each time it opens. How long it stays open makes no difference. To hold the level while it is open, use the Curve Envelope.
 
 Outputs:
 
@@ -639,6 +679,7 @@ Params:
 <!-- /code -->
 
 - For the level of a sound, multiply the two with [`Math`](#math). To let the sound get darker as well, connect it to the `fold` of a [`Complex`](#complex) or the `cutoffHz` of a [`Filter`](#filter) too.
+- For a level that holds while the gate is open, or a shape that you draw, take the [`Curve Envelope`](#curve-envelope).
 - A gate that comes before the end goes on from the current level, so it does not click.
 - A `loop` runs whether [Play](app.md#tempo) is on or not. A gate starts the round again, which keeps the loop in time with a clock. When you switch it off, the last round still ends.
 - A negative `attackBend` with a positive `decayBend` makes a sharp peak, and the opposite a round hill.

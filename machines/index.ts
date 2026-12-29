@@ -9,6 +9,7 @@ import chorus from './chorus.yxz1?raw'
 import clock from './clock.yxz1?raw'
 import complex from './complex.yxz1?raw'
 import compressor from './compressor.yxz1?raw'
+import curveEnvelope from './curve-envelope.yxz1?raw'
 import distortion from './distortion.yxz1?raw'
 import divider from './divider.yxz1?raw'
 import envelope from './envelope.yxz1?raw'
@@ -78,6 +79,7 @@ export const standardMachines: ReadonlyMap<string, StandardMachine> = new Map([
   ['Clock', { code: clock }],
   ['Complex', { code: complex }],
   ['Compressor', { code: compressor }],
+  ['Curve Envelope', { code: curveEnvelope }],
   ['Distortion', { code: distortion }],
   ['Divider', { code: divider }],
   ['Envelope', { code: envelope }],

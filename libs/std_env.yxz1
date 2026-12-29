@@ -115,14 +115,15 @@ export fn ar(gate, { attack, release, bend = 4 }) => adsr(gate, { attack, decay:
 
 // The position to read in a curve: goes from 0 to 1 once a gate opens, in a length in samples.
 // While the gate is open, it goes round between the ends of the loop, or stays there if they are the same.
-export fn curvePosition(gate, { length, loopEnd = 1, loopStart = loopEnd }) {
+// "restart" is a trigger that goes back to 0, also while the gate is open.
+export fn curvePosition(gate, { length, loopEnd = 1, loopStart = loopEnd, restart = 0 }) {
   const lastPosition = createZbuf(1);
   const lastOpen = createZbuf();
   const isOpen = gate != 0;
   const wasOpen = lastOpen.read();
   let position = lastPosition.read();
   let time = 1;
-  if (isOpen && !wasOpen) {
+  if ((isOpen && !wasOpen) || restart) {
     position = 0;
     time = 0;
   }
