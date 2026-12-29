@@ -1,5 +1,5 @@
 /** The groups of the standard machines, in the order in which they are shown. A machine of the user can also name one of its own. */
-export const machineGroups: readonly string[] = ['Sources', 'Sequencing', 'Movement', 'Shaping', 'Modulation', 'Delays', 'Reverbs', 'Glitch', 'Dynamics', 'Tools']
+export const machineGroups: readonly string[] = ['Sources', 'Sequencing', 'Movement', 'Shaping', 'Modulation', 'Delays', 'Reverbs', 'Glitch', 'Spectral', 'Dynamics', 'Tools']
 
 /** What the comments at the top of a machine say about where to find it. Nothing else depends on it, so it can change without breaking a patch. */
 export interface MachineLabels {

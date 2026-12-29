@@ -1269,6 +1269,7 @@ Params:
 <!-- /code -->
 
 - For a cloud to play on top of, turn on `freeze`, and move `timeMs` slowly through what is held. The input is still heard, as far as the `mix` lets it through.
+- To hold a single moment as a steady chord, there is [`Freeze`](#freeze).
 - With `freeze`, the `feedback` does nothing. It is limited, so it does not grow without end.
 - It is made of [`grains`](libs.md#grains).
 
@@ -1303,6 +1304,61 @@ Params:
 - With a shift of 0, `feedback` gives a hollow, ringing sound, which can get much louder than the input.
 - A stereo sound keeps its image. For echoes that climb or fall, there is the recipe [Climbing echo](recipes.md#climbing-echo).
 - It is made of [`pitchShift`](libs.md#pitchshift).
+
+## Spectral
+
+<!-- search: effect, sound design, spectral, spectrum, FFT, fourier, frequency domain, phase vocoder, freeze, hold, sustain, infinite, drone, pad, chord, blur, smear, wash, whisper, drift, gate, latch, fade, ambient, generative, latency -->
+
+These take a sound apart into its frequencies, and change each of them by itself. Here, random gates turn drums into chords, each of which goes on until the next one:
+
+```c
+const beat = useMachine('Beat');
+const chance = useMachine('Chance');
+const clock = useMachine('Clock');
+const freeze = useMachine('Freeze');
+
+const { gate, reset } = clock({ noteLength: '1/8' });
+const { gateA } = chance({ clock: gate, reset });
+out = freeze({ signal: beat().signal, gate: gateA, latch: 1, thru: 0, fadeMs: 300 }).signal;
+```
+
+### `Freeze`
+
+<!-- code -->
+
+`freeze({ signal, gate, ... })`
+
+Holds the sound of a moment, which goes on steadily as a chord or a drone, for as long as a gate is open or longer.
+
+Inputs:
+
+- `signal`: The sound that goes in, in mono or stereo. *Stereo.*
+- `gate`: Catches the sound of the moment at which it opens, and holds it for as long as it is open. A short one is enough with `latch`.
+
+Outputs:
+
+- `signal`: The sound, or the moment of it that is held. *Stereo.*
+
+Params:
+
+- `freeze`: Freezes by hand, for as long as it is held. *Button.*
+- `latch`: On, the frozen sound goes on after the gate, until the next one catches another moment. This makes a drone that never ends out of short gates. *Off or on, default off.*
+- `fadeMs`: How long it takes from one frozen sound to the next, and back to the sound at the end, in ms. Turn it up to let chords melt into each other. *0 to 10000, default 100.*
+- `blur`: Turns the clear, steady tones of the frozen sound into a soft wash. Turn it up if they sound too much like an organ. *0 to 1, default 0.*
+- `drift`: Lets the single tones in the frozen sound come and go at random, over a few seconds, so that it never stands still. *0 to 1, default 0.*
+- `thru`: On, the sound passes while nothing is frozen. Off, it is silent then, so that only the frozen sounds are heard. *Off or on, default on.*
+- `mix`: How much of the effect is heard. Below 1, the sound as it is goes on below the frozen one. *0 to 1, default 1.*
+
+<!-- /code -->
+
+- To turn anything into a drone, turn on `latch`, turn off `thru`, and connect a [`Clock`](#clock) or a [`Chance`](#chance) to the `gate`. With a long `fadeMs`, one chord melts into the next.
+- Chords and other sounds with a pitch become clear, steady tones. A drum becomes a chord out of what rings in it, and noise or a voice gets a metallic ring, which `blur` takes away.
+- With `latch` off, a short gate gives a short piece that fades out over `fadeMs`.
+- Unlike the `freeze` of [`Granular`](#granular), which goes on repeating grains of the last seconds, this holds a single moment, and nothing in it repeats.
+- The sound comes 4096 samples late, 85 ms at 48 kHz, also while it passes and whatever the `mix` is. To mix it with the sound from before it, use the `mix`, because in a [`Mixer`](#mixer) the two come one after the other.
+- For another pitch, put a [`Pitch Shifter`](#pitch-shifter) behind it.
+- The scope shows the output on top, and the sound that goes in below. A frozen sound is a set of level lines.
+- It is made of [`spectral`](reference.md#spectral). The recipe [Freeze](recipes.md#freeze) shows the idea in a few lines.
 
 ## Dynamics
 

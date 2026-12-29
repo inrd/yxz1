@@ -775,15 +775,16 @@ const toGain = (db: number) => 10 ** (db / 20)
 const createHits = (gain: number, blocks = 100) => Float32Array.from({ length: blocks * blockSize }, (_, i) => gain * Math.exp(-(i % 12000) / 2000) * Math.sin(i * i * 1.7))
 
 // The tests of the libs cover the functions that these are made of.
-test.each(['Beat Repeat', 'Bucket Brigade', 'Bus Compressor', 'Chorus', 'Compressor', 'Distortion', 'Flanger', 'Granular', 'Limiter', 'Multiband Compressor', 'Noise Gate', 'Phaser', 'Ping-Pong Delay', 'Pitch Shifter', 'Plate Reverb', 'Room Reverb', 'Shimmer Reverb', 'Spring Reverb', 'Tape Delay', 'Transient Shaper', 'Tremolo'])(
+test.each(['Beat Repeat', 'Bucket Brigade', 'Bus Compressor', 'Chorus', 'Compressor', 'Distortion', 'Flanger', 'Freeze', 'Granular', 'Limiter', 'Multiband Compressor', 'Noise Gate', 'Phaser', 'Ping-Pong Delay', 'Pitch Shifter', 'Plate Reverb', 'Room Reverb', 'Shimmer Reverb', 'Spring Reverb', 'Tape Delay', 'Transient Shaper', 'Tremolo'])(
   'the machine %s is a stereo effect that keeps silence silent and stays finite at the ends of its knobs',
   (name) => {
     const source = readEffect(name)
     const { params, channels, inputPorts, outputPorts } = compile(source, standardLibs).patch!
     const signal = [{ name: 'signal', isPair: true }]
-    // Only this one has something else to go in, after the sound.
-    const gates = name === 'Beat Repeat' ? single('gate') : []
-    expect(channels).toEqual({ inputs: 2 + gates.length, outputs: 2 })
+    // Only these have something else to go in, after the sound.
+    const gates = ['Beat Repeat', 'Freeze'].includes(name) ? single('gate') : []
+    // The two signals of its scope.
+    expect(channels).toEqual({ inputs: 2 + gates.length, outputs: 2, ...(name === 'Freeze' ? { scopes: 2 } : {}) })
     expect(inputPorts).toEqual([...signal, ...gates])
     expect(outputPorts).toEqual(signal)
     const silence = new Float32Array(20 * blockSize)
@@ -794,7 +795,7 @@ test.each(['Beat Repeat', 'Bucket Brigade', 'Bus Compressor', 'Chorus', 'Compres
       if (param.choices) return [[param.name, param.choices[0]!, param.choices.at(-1)!]]
       return 'min' in param ? [[param.name, param.min, param.max]] : []
     })
-    expect(ends).toHaveLength(params.filter((param) => !param.isButton).length)
+    expect(ends).toHaveLength(params.filter((param) => !param.isButton && !param.isScope).length)
     const [lowest, highest] = [Object.fromEntries(ends.map(([name, min]) => [name, min])), Object.fromEntries(ends.map(([name, , max]) => [name, max]))]
     const all: Settings[] = [{}, lowest, highest, ...ends.flatMap(([name, min, max]) => [{ [name]: min }, { [name]: max }])]
     for (const settings of all) {
@@ -1303,6 +1304,175 @@ describe('the distortion', () => {
       for (const output of outputs) {
         expect(output.every(Number.isFinite), `${block}`).toBe(true)
         if (block > 150) expect(getPeak(output as Float64Array)).toBeGreaterThan(0.02)
+      }
+    }
+  })
+})
+
+describe('the freeze', () => {
+  const source = readEffect('Freeze')
+  const size = 4096
+  const seconds = (count: number) => Math.ceil((count * 48000) / blockSize) * blockSize
+  const fill = (length: number, getValue: (i: number) => number) => Float32Array.from({ length }, (_, i) => getValue(i))
+  const sine = (hz: number, i: number) => Math.sin((2 * Math.PI * hz * i) / 48000)
+  /** Open between each pair of samples. */
+  const openAt = (length: number, ...ranges: Array<readonly [from: number, to: number]>) => fill(length, (i) => Number(ranges.some(([from, to]) => i >= from && i < to)))
+  const freeze = (inputs: readonly [Float32Array, Float32Array], gate: Float32Array, settings: Settings = {}, move?: (block: number) => Record<string, number>) =>
+    // It gives as many outputs as there are inputs.
+    playEffect(source, [...inputs, gate], settings, move).slice(0, 2) as [Float64Array, Float64Array]
+  const getSlice = (samples: Float64Array, from: number, to: number) => samples.subarray(Math.round(from * 48000), Math.round(to * 48000))
+  const getKink = (samples: Float64Array) => samples.reduce((most, y, i) => (i < 2 ? 0 : Math.max(most, Math.abs(y - 2 * samples[i - 1]! + samples[i - 2]!))), 0)
+  /** The strength of a frequency, in dB. A sine at full scale gives about -6. */
+  const getTone = (samples: Float64Array, hz: number) => getNoteLevel(samples, 69 + 12 * Math.log2(hz / 440))
+  const [hz, other] = [220.7, 415.3]
+  const length = seconds(3)
+  const tone = fill(length, (i) => 0.4 * sine(hz, i))
+  // Another tone after a second.
+  const change = fill(length, (i) => 0.4 * sine(i < 48000 ? hz : other, i))
+  const silence = new Float32Array(length)
+
+  test.each([0, 0.5, 1])('is the input, 4096 samples late, while the gate is closed, with a mix of %d and whatever the other knobs do', (mix) => {
+    const inputs = [createHits(0.9, 200), createHits(0.5, 200).toReversed()] as const
+    const outputs = freeze(inputs, new Float32Array(inputs[0].length), { mix, blur: 1, drift: 1 })
+    outputs.forEach((output, channel) => {
+      expect(getPeak(output.subarray(0, size))).toBeLessThan(1e-12)
+      expect(getPeak(output.subarray(size).map((y, i) => y - inputs[channel]![i]!))).toBeLessThan(1e-12)
+    })
+  })
+
+  test('without "thru", only the frozen sound is heard', () => {
+    const [output] = freeze([tone, tone], openAt(length, [48000, 96000]), { thru: 0 })
+    expect(getPeak(getSlice(output, 0, 1))).toBe(0)
+    expect(getLevel(getSlice(output, 1.3, 2))).toBeCloseTo(-11, 1)
+    expect(getPeak(getSlice(output, 2.4, 3))).toBe(0)
+  })
+
+  test('a frozen tone keeps its pitch and its level for half a minute, on each side, without the input', () => {
+    const long = seconds(30)
+    const input = [0.4, 0.1].map((gain) => fill(long, (i) => (i < 60000 ? gain * sine(hz, i) : 0)))
+    const outputs = freeze([input[0]!, input[1]!], openAt(long, [48000, long]))
+    outputs.forEach((output, channel) => {
+      const level = 20 * Math.log10([0.4, 0.1][channel]!)
+      for (const from of [2, 10, 20, 29]) {
+        const part = getSlice(output, from, from + 1)
+        expect(Math.abs(getLevel(part) - level + 3.01), `${from} s`).toBeLessThan(0.05)
+        // Nothing but the tone itself.
+        expect(Math.abs(getTone(part, hz) - level + 6.02), `${from} s`).toBeLessThan(0.05)
+      }
+    })
+  })
+
+  test('a frozen chord and noise are about as loud as they were, and stay so', () => {
+    const saw = (hz: number, i: number) => 2 * (((hz * i) / 48000) % 1) - 1
+    const long = seconds(10)
+    for (const [name, input] of Object.entries({
+      chord: fill(long, (i) => 0.17 * (saw(110, i) + saw(138.6, i) + saw(164.8, i))),
+      noise: fill(long, (i) => 0.3 * Math.sin(i * i * 1.7)),
+    })) {
+      for (const blur of [0, 1]) {
+        const [output] = freeze([input, input], openAt(long, [48000, long]), { blur })
+        for (const from of [2, 5, 8]) {
+          const difference = getLevel(getSlice(output, from, from + 2)) - getLevel(Float64Array.from(input))
+          expect(Math.abs(difference), `${name}, ${blur}, ${from} s`).toBeLessThan(2)
+        }
+      }
+    }
+  })
+
+  test('both sides keep their place, also with blur and drift', () => {
+    const long = seconds(10)
+    const input = fill(long, (i) => 0.15 * (sine(220, i) + sine(277.2, i) + sine(329.6, i)))
+    const outputs = freeze([input, input.map((x) => -0.5 * x)], openAt(long, [48000, long]), { blur: 0.7, drift: 0.7, fadeMs: 1000 })
+    expect(getLevel(getSlice(outputs[0], 5, 10))).toBeGreaterThan(-30)
+    expect(getPeak(outputs[1].map((y, i) => y + 0.5 * outputs[0][i]!))).toBeLessThan(1e-6)
+  })
+
+  test('catches the start of a drum on the same beat as the gate', () => {
+    const at = 48000
+    const drum = fill(length, (i) => (i < at ? 0 : 0.8 * Math.exp((at - i) / 3000) * sine(150, i - at)))
+    const [output] = freeze([drum, drum], openAt(length, [at, at + 1]), { latch: 1 })
+    expect(getLevel(getSlice(output, 2, 3))).toBeGreaterThan(getLevel(Float64Array.from(drum.subarray(at - size / 2, at + size / 2))) - 3)
+  })
+
+  test.each([1, 4800, 12000])('catches a new moment with each gate of %d samples, and goes on with it with "latch"', (width) => {
+    // Neither gate is at the start of a frame.
+    const gates = openAt(length, [24100, 24100 + width], [72300, 72300 + width])
+    const [output] = freeze([change, change], gates, { latch: 1 })
+    const [first, second] = [getSlice(output, 1.1, 1.5), getSlice(output, 2, 3)]
+    expect(getTone(first, hz)).toBeGreaterThan(-14.2)
+    expect(getTone(first, other)).toBeLessThan(-60)
+    expect(getTone(second, other)).toBeGreaterThan(-14.2)
+    expect(getTone(second, hz)).toBeLessThan(-60)
+  })
+
+  test('goes back to the sound when the gate closes, when "latch" is off again, or when the button is let go', () => {
+    const button = freeze([change, change], silence, {}, (block) => ({ freeze: block >= 190 && block < 560 ? 1 : 0 }))
+    const gated = freeze([change, change], openAt(length, [190 * blockSize, 560 * blockSize]))
+    expect(getPeak(button[0].map((y, i) => y - gated[0][i]!))).toBe(0)
+    const latched = freeze([change, change], openAt(length, [24000, 24001]), {}, (block) => ({ latch: block < 560 ? 1 : 0 }))
+    for (const [output] of [button, latched]) {
+      expect(getTone(getSlice(output, 1.2, 1.5), hz)).toBeGreaterThan(-14.2)
+      expect(getPeak(getSlice(output, 2, 3).map((y, i) => y - change[96000 - size + i]!))).toBeLessThan(1e-9)
+    }
+  })
+
+  test('fades over from one frozen sound to the next for as long as the knob says, at an even level', () => {
+    const [output] = freeze([change, change], openAt(length, [24000, 24001], [57600, 57601]), { latch: 1, fadeMs: 1000 })
+    // Half of the way.
+    const middle = getSlice(output, 1.65, 1.85)
+    for (const pitch of [hz, other]) expect(Math.abs(getTone(middle, pitch) + 14 + 3)).toBeLessThan(1.5)
+    for (let from = 1; from < 2.8; from += 0.1) expect(Math.abs(getLevel(getSlice(output, from, from + 0.1)) + 11), `${from}`).toBeLessThan(1)
+    expect(getTone(getSlice(output, 2.4, 2.9), hz)).toBeLessThan(-60)
+  })
+
+  test.each([0, 100])('does not click with a fade of %d ms, at a gate, between two and at the end', (fadeMs) => {
+    // A single tone, and one that has changed while the sound was held, but nothing that jumps itself.
+    const slide = fill(length, (i) => 0.4 * Math.sin((2 * Math.PI * (hz * i + (0.5 * 60 * i * i) / 48000)) / 48000))
+    const highest = 0.4 * (2 * Math.PI * (hz + 60 * 3) / 48000) ** 2
+    for (const settings of <Settings[]>[{ fadeMs }, { fadeMs, thru: 0 }, { fadeMs, latch: 1 }, { fadeMs, thru: 0, latch: 1 }]) {
+      const [output] = freeze([slide, slide], openAt(length, [40000, 52000], [60000, 60001], [61500, 61501], [80000, 95000]), settings)
+      expect(getKink(output.subarray(2 * size)), JSON.stringify(settings)).toBeLessThan(1.5 * highest)
+    }
+  })
+
+  test('freezes silence as silence, and what was frozen before is gone', () => {
+    const input = fill(length, (i) => (i < 48000 ? tone[i]! : 0))
+    const [output] = freeze([input, input], openAt(length, [24000, 24001], [72000, 72001]), { latch: 1, drift: 1, blur: 1 })
+    expect(getLevel(getSlice(output, 1.2, 1.5))).toBeGreaterThan(-20)
+    expect(getPeak(getSlice(output, 2, 3))).toBe(0)
+  })
+
+  test('changes with "drift", but only what is frozen', () => {
+    const long = seconds(12)
+    const chord = fill(long, (i) => 0.1 * (sine(220, i) + sine(277.2, i) + sine(329.6, i)))
+    const listLevels = (drift: number) => {
+      const [output] = freeze([chord, chord], openAt(long, [24000, long]), { drift })
+      return Array.from({ length: 10 }, (_, i) => getTone(getSlice(output, i + 1.5, i + 2.5), 277.2))
+    }
+    const getRange = (levels: number[]) => Math.max(...levels) - Math.min(...levels)
+    expect(getRange(listLevels(0))).toBeLessThan(0.1)
+    expect(getRange(listLevels(1))).toBeGreaterThan(6)
+  })
+
+  test('goes on after NaN and infinities, in the sound, the gate and every knob', () => {
+    const sources = new Map([['Freeze', source]])
+    const { patch, diagnostics } = compile(
+      `const freeze = useMachine('Freeze');
+      const bad = in[1] > 0 ? 0 / in[2] : 0;
+      out = freeze({ signal: [in[0] + bad, in[1] > 0 ? 1 / in[2] : in[0]], gate: in[3] + bad, latch: bad, thru: 1 + bad, fadeMs: 50 + bad, blur: 0.2 + bad, drift: 0.2 + bad, mix: 0.9 + bad }).signal;`,
+      standardLibs, { machines: sources, standardLibs, standardMachines: sources },
+    )
+    expect(diagnostics).toEqual([])
+    const { bytes, params, ...rest } = patch!
+    const instance = new WasmPatch({ module: new WebAssembly.Module(bytes), ...rest }, 48000, blockSize, applySettings(params, {}), new Transport(48000))
+    // Over more than a frame, once while the sound passes and once while it is frozen.
+    const isBad = (block: number) => (block > 100 && block < 140) || (block > 400 && block < 440)
+    for (let block = 0; block < 900; block++) {
+      const constant = (value: number) => new Float32Array(blockSize).fill(value)
+      const outputs = instance.process([tone.subarray(block * blockSize, (block + 1) * blockSize), constant(Number(isBad(block))), constant(0), constant(Number(block > 350 && block < 600))])
+      for (const output of outputs) {
+        expect(output.every(Number.isFinite), `${block}`).toBe(true)
+        if ((block > 200 && block < 390) || block > 700) expect(getPeak(output as Float64Array), `${block}`).toBeGreaterThan(0.3)
       }
     }
   })

@@ -1,0 +1,259 @@
+// Holds the sound of a moment, which goes on steadily as a chord or a drone, for as long as a gate is open or longer.
+// In a patch: const freeze = useMachine('Freeze'); out = freeze({ signal: [left, right], gate }).signal;
+// Group: Spectral
+// Search: hold, sustain, infinite, drone, pad, chord, spectral, FFT, phase vocoder, smear, blur, wash, ambient, sound on sound
+// in.signal: The sound that goes in, in mono or stereo.
+// out.signal: The sound, or the moment of it that is held.
+// in.gate: Catches the sound of the moment at which it opens, and holds it for as long as it is open. A short one is enough with `latch`.
+
+// Freezes by hand, for as long as it is held.
+const freeze = createButton();
+
+// On, the frozen sound goes on after the gate, until the next one catches another moment. This makes a drone that
+// never ends out of short gates.
+const latch = createParam(0, 1, 0, { step: 1 });
+// How long it takes from one frozen sound to the next, and back to the sound at the end, in ms. Turn it up to let
+// chords melt into each other.
+const fadeMs = createParam(0, 10000, 100, { mid: 500 });
+// Turns the clear, steady tones of the frozen sound into a soft wash. Turn it up if they sound too much like an organ.
+const blur = createParam(0, 1, 0);
+// Lets the single tones in the frozen sound come and go at random, over a few seconds, so that it never stands still.
+const drift = createParam(0, 1, 0);
+
+// On, the sound passes while nothing is frozen. Off, it is silent then, so that only the frozen sounds are heard.
+const thru = createParam(0, 1, 1, { step: 1 });
+// How much of the effect is heard. Below 1, the sound as it is goes on below the frozen one.
+const mix = createParam(0, 1, 1);
+
+// Tells the notes of a low chord apart. A new frame is complete after each quarter of it.
+const SIZE = 4096;
+const HOP = SIZE / 4;
+
+// NaN would stay forever in what is kept.
+fn clean(x, instead) => abs(x) < 1e9 ? x : instead;
+fn wait(x, time) {
+  const late = createDelay(SIZE);
+  late.write(x);
+  return late.read(time);
+}
+
+const dry = [clean(in.signal[0], 0), clean(in.signal[1], 0)];
+// Late by half a frame, so that the frame it catches has the moment of the gate in its middle, with the start of a
+// drum on the same beat.
+const gate = wait(freeze || in.gate > 0, SIZE / 2);
+
+const lastGate = createZbuf();
+const lastRest = createZbuf();
+const lastOpen = createZbuf();
+const lastChanges = createZbuf();
+const lastSince = createZbuf(1e9);
+const lastAmount = createZbuf(1);
+
+const isCatch = gate && !lastGate.read();
+// Open until the next frame at least, or a short gate could fall between two of them.
+const rest = isCatch ? HOP : max(lastRest.read() - 1, 0);
+const isOpen = gate || rest > 0 || (latch > 0 && lastOpen.read());
+const isChange = isCatch || isOpen != lastOpen.read();
+// Each frame tells from the number of changes whether there was one.
+const changes = lastChanges.read() + isChange;
+const since = isChange ? 0 : lastSince.read() + 1;
+const fade = msToSamples(clean(fadeMs, 100));
+// How far the fade is from what was heard before the last change to what is heard now.
+const amount = since < fade ? since / fade : 1;
+const was = lastAmount.read();
+const isThru = thru > 0;
+
+// The sound that fades out keeps the "blur" and the "drift" that it had. What passes has none of them.
+fn keepPast(value) {
+  const now = createZbuf();
+  const past = createZbuf();
+  const kept = isChange ? lerp(past.read(), now.read(), was) : past.read();
+  past.write(kept);
+  now.write(isOpen ? value : 0);
+  return kept;
+}
+const nowBlur = clamp(clean(blur, 0), 0, 1);
+const nowDrift = clamp(clean(drift, 0), 0, 1);
+const pastBlur = keepPast(nowBlur);
+const pastDrift = keepPast(nowDrift);
+
+lastGate.write(gate);
+lastRest.write(rest);
+lastOpen.write(isOpen);
+lastChanges.write(changes);
+lastSince.write(since);
+lastAmount.write(amount);
+
+// A bin is a complex number, whose angle is the phase.
+fn multiply(a, b) => ({ re: a.re * b.re - a.im * b.im, im: a.re * b.im + a.im * b.re });
+fn scale(a, gain) => ({ re: a.re * gain, im: a.im * gain });
+fn power(a) => a.re * a.re + a.im * a.im;
+
+// From a to b, with a level between theirs, whether the two are in phase or not.
+fn blend(a, b, amount) {
+  const x = sqrt(1 - amount);
+  const y = sqrt(amount);
+  const sum = { re: a.re * x + b.re * y, im: a.im * x + b.im * y };
+  const now = power(sum);
+  const goal = power(a) * (1 - amount) + power(b) * amount;
+  return scale(sum, now * 4 > goal ? sqrt(goal / now) : 2);
+}
+
+// The pitch of the tone that a bin belongs to, counted in bins. It is at the peak of the levels around it, or between
+// that and its louder neighbor. All bins of a tone get the same one, which keeps the tone steady for as long as it is
+// held. Both sides count, so that they stay together.
+fn findPitch(own, other) {
+  const powerAt = fn(i) => power(own.read(i)) + power(other.read(i));
+  let peak = own.index;
+  let top = powerAt(peak);
+  let below = powerAt(peak - 1);
+  let above = powerAt(peak + 1);
+  for (let i = 0; i < 4; i++) {
+    if (max(below, above) > top) {
+      if (above > below) {
+        peak += 1;
+        below = top;
+        top = above;
+        above = powerAt(peak + 1);
+      } else {
+        peak -= 1;
+        above = top;
+        top = below;
+        below = powerAt(peak - 1);
+      }
+    }
+  }
+  // This holds for the Hann window of the frames.
+  const ratio = top > 0 ? sqrt(max(below, above) / top) : 0;
+  const offset = max((2 * ratio - 1) / (ratio + 1), 0);
+  return peak + (above > below ? offset : -offset);
+}
+
+// A random number from -1 to 1 for each bin and frame. The same on both sides, unlike "noise", so that the sound keeps
+// its place between them.
+const LARGEST = 2147483647;
+fn random(index, seed) {
+  const last = createZbuf();
+  const first = 1 + floor(fract(sin(index * 12.9898 + seed * 78.233) * 43758.5453) * (LARGEST - 1));
+  const x = wrap((last.read() > 0 ? last.read() : first) * 48271, 0, LARGEST);
+  last.write(x);
+  return x / LARGEST * 2 - 1;
+}
+
+// Random phases cancel parts of each other where the frames overlap. This makes up for it.
+fn makeUp(blur) {
+  const steady = blur > 0 ? sin(pi * blur) / (pi * blur) : 1;
+  return 1 / sqrt(lerp(0.25, 1, steady * steady));
+}
+const nowGain = makeUp(nowBlur);
+const pastGain = makeUp(pastBlur);
+
+// How fast the levels follow the random numbers, and what brings them to about -2 to 2 after that.
+const pace = 1 - exp(-HOP / secToSamples(1));
+const push = sqrt(12 / pace);
+
+fn move(x, angle, gain) {
+  let re = x.re;
+  let im = x.im;
+  if (angle != 0 || gain != 1) {
+    const moved = multiply(x, { re: cos(angle) * gain, im: sin(angle) * gain });
+    re = moved.re;
+    im = moved.im;
+  }
+  return { re, im };
+}
+
+// Each bin has two sounds: the one that is heard now, and the past one that fades out. A frozen one is a single frame
+// that goes on turning at its pitch.
+fn hold(own, other) {
+  const lastChanges = createZbuf();
+  const lastAmount = createZbuf(1);
+  const wasOpen = createZbuf();
+  // The real and the imaginary part of each, and then those of how far it turns from frame to frame.
+  const now = createZbufs([0, 0, 1, 0]);
+  const past = createZbufs([0, 0, 1, 0]);
+  const levels = createZbufs(2);
+
+  const isNew = changes != lastChanges.read();
+  const passing = scale(own, isThru);
+  let re = passing.re;
+  let im = passing.im;
+
+  if (isNew || isOpen || amount < 1) {
+    const nowTurn = { re: now[2].read(), im: now[3].read() };
+    const pastTurn = { re: past[2].read(), im: past[3].read() };
+    const held = multiply({ re: now[0].read(), im: now[1].read() }, nowTurn);
+    const fading = multiply({ re: past[0].read(), im: past[1].read() }, pastTurn);
+    let newRe = held.re;
+    let newIm = held.im;
+    let oldRe = fading.re;
+    let oldIm = fading.im;
+
+    if (isNew) {
+      // From one frame to the next, a tone turns by a quarter of its periods in a frame.
+      const angle = pi / 2 * findPitch(own, other);
+      const turn = { re: cos(angle), im: sin(angle) };
+      now[2].write(turn.re);
+      now[3].write(turn.im);
+      newRe = own.re;
+      newIm = own.im;
+
+      // What was heard is the past now, also in the middle of a fade. It turns like the louder one of its two sounds.
+      const was = lastAmount.read();
+      const heard = wasOpen.read() ? held : passing;
+      const heardTurn = wasOpen.read() ? nowTurn : turn;
+      const old = blend(fading, heard, was);
+      const oldTurn = power(heard) * was > power(fading) * (1 - was) ? heardTurn : pastTurn;
+      oldRe = old.re;
+      oldIm = old.im;
+      past[2].write(oldTurn.re);
+      past[3].write(oldTurn.im);
+    }
+    now[0].write(newRe);
+    now[1].write(newIm);
+    past[0].write(oldRe);
+    past[1].write(oldIm);
+
+    let phase = 0;
+    let level = 1;
+    if (max(nowBlur, pastBlur) > 0) phase = pi * random(own.index, 1);
+    if (max(nowDrift, pastDrift) > 0) {
+      const slow = lerp(levels[0].read(), random(own.index, 2) * push, pace);
+      const slower = lerp(levels[1].read(), slow, pace);
+      levels[0].write(slow);
+      levels[1].write(slower);
+      // Starts at 1, and goes through 0 from time to time.
+      level = 1.7 * sin(1.5 * slower + 0.629);
+    }
+    if (isOpen) {
+      const moved = move({ re: newRe, im: newIm }, phase * nowBlur, lerp(1, level, nowDrift) * nowGain);
+      re = moved.re;
+      im = moved.im;
+    }
+    if (amount < 1) {
+      const moved = move({ re: oldRe, im: oldIm }, phase * pastBlur, lerp(1, level, pastDrift) * pastGain);
+      const sum = blend(moved, { re, im }, amount);
+      re = sum.re;
+      im = sum.im;
+    }
+  }
+
+  lastChanges.write(changes);
+  lastAmount.write(amount);
+  wasOpen.write(isOpen);
+  return { re, im };
+}
+const wet = [
+  spectral([dry[0], dry[1]], hold, { size: SIZE }),
+  spectral([dry[1], dry[0]], hold, { size: SIZE }),
+];
+
+// As late as the frames, so that nothing cancels out.
+const late = [wait(dry[0], SIZE), wait(dry[1], SIZE)];
+const amountWet = smooth(clean(mix, 1), msToSamples(20));
+const both = [lerp(late[0], wet[0], amountWet), lerp(late[1], wet[1], amountWet)];
+
+const view = createScope({ show: 'spectrogram', seconds: 5 });
+view.write(both[0], late[0]);
+
+out.signal = both;

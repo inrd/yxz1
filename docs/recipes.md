@@ -766,6 +766,7 @@ out[0] = spectral(in[0], freeze, { size: 4096 });
 - Only repeating the last frame would not do: its phases would start again with every frame, so all pitches would move to multiples of 47 Hz (at 48 kHz), and the sound would buzz.
 - It works best with chords and other steady sounds. Voices and noise can get a metallic ring, and the start of a drum becomes a drone.
 - A `size` of 4096 tells low notes apart. The result comes that many samples later, so press the button a little after the moment that you want.
+- With a gate, and a fade from one frozen sound to the next, there is the machine [`Freeze`](machines.md#freeze).
 
 ### Spectral delay
 
