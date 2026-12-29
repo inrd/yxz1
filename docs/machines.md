@@ -8,7 +8,7 @@ No machine has an input to move one of its knobs, because each knob takes a cabl
 
 ## Sources
 
-<!-- search: instrument, voice, synth, synthesizer, oscillator, VCO, sound source, FM, frequency modulation, bell, electric piano, bass, Complex, complex oscillator, wavefolder, fold, drone, sync, vibrato, Arpeggio, Beat, Pad, drums, chords, player -->
+<!-- search: instrument, voice, synth, synthesizer, oscillator, VCO, sound source, wave, waveform, sine, triangle, saw, square, pulse, PWM, hard sync, FM, frequency modulation, bell, electric piano, bass, Complex, complex oscillator, wavefolder, fold, drone, sync, vibrato, Arpeggio, Beat, Pad, drums, chords, player -->
 
 These make a sound by themselves, without an input for one. `Arpeggio`, `Beat` and `Pad` are those of the [test source](app.md#test-source) with all of their params. They play along with [Play and the tempo](app.md#tempo), and start with values that were picked for them, not with the defaults.
 
@@ -175,9 +175,41 @@ Params:
 <!-- /code -->
 
 - Connect the `gate` of a [`Clock`](#clock) or a [`Shift Register`](#shift-register) to play it, and a [`Quantizer`](#quantizer) to its `note`.
-- Its notes always fade out. For a tone that goes on, use [`Complex`](#complex).
+- Its notes always fade out. For a tone that goes on, use the [`Oscillator`](#oscillator) or [`Complex`](#complex).
 - For a bell, try a `ratio` such as 3.5 with a long `decayMs`. For a bass, a `ratio` of 1 and a short `depthMs`.
 - The sound is that of [`fm`](libs.md#fm).
+
+### `Oscillator`
+
+<!-- code -->
+
+`oscillator({ sync, ... })`
+
+A plain, steady tone with one of the basic waves, as the start of a sound for filters, folders and gates to shape.
+
+Inputs:
+
+- `sync`: Restarts the wave each time this rises through 0. Connect the sound of a second Oscillator, which then sets the pitch.
+
+Outputs:
+
+- `signal`: The sound, in mono. It goes on all the time, so send it through a Lowpass Gate for notes.
+
+Params:
+
+- `note`: The note number of the pitch, which glides without steps. 45 is a low A, and 12 more is an octave up. *24 to 96, default 45.*
+- `tune`: How far the pitch is from the `note`, in semitones. A little sets two oscillators apart for a thicker sound, and -12 makes one the sub of the other. With a cable at `sync`, it changes the timbre and not the pitch, so sweep it. *-36 to 36, default 0.*
+- `wave`: The sound: `sine` is pure, `triangle` soft and a little hollow, `saw` bright and full, and `pulse` hollow or nasal. *`sine`, `triangle`, `saw`, `pulse`, default `saw`.*
+- `width`: How uneven the wave is. At 0.5, the pulse is a square, and it gets thin and nasal towards both ends. The triangle gets brighter there, nearly a saw. Move it slowly for a wide, lively sound. The other waves ignore it. *0.05 to 0.95, default 0.5.*
+- `level`: The level. Above 0.5, a narrow pulse can go beyond full scale. *0 to 1, default 0.3.*
+
+<!-- /code -->
+
+- It has no gate and no envelope. To get notes in a patch, send it through a [`Lowpass Gate`](#lowpass-gate), or multiply it with an [`Envelope`](#envelope).
+- For a thicker sound, connect the same [`Quantizer`](#quantizer) to the `note` of two of them, set the `tune` of one to about 0.1, and put them together with a [`Mixer`](#mixer). For a sub, set it to -12 instead, with the `sine`.
+- For hard sync, connect the `signal` of one to the `sync` of another, give both the same `note`, and move the `tune` of the second one with an [`Envelope`](#envelope) or an [`LFO`](#lfo). Its own pitch should be the higher one.
+- The first one sounds best at the `sync` as a `sine`, `triangle` or `saw`. A `pulse` adds a little roughness to high notes, and a gate more of it, but a slow gate is good to start each note in the same way.
+- For a brighter tone that moves by itself, use [`Complex`](#complex). The waves are those of [`std_osc`](libs.md#std_osc).
 
 ### `Pad`
 

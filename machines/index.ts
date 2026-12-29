@@ -21,6 +21,7 @@ import math from './math.yxz1?raw'
 import mixer from './mixer.yxz1?raw'
 import multibandCompressor from './multiband-compressor.yxz1?raw'
 import noiseGate from './noise-gate.yxz1?raw'
+import oscillator from './oscillator.yxz1?raw'
 import pad from './pad.yxz1?raw'
 import phaser from './phaser.yxz1?raw'
 import pingPongDelay from './ping-pong-delay.yxz1?raw'
@@ -55,7 +56,7 @@ export interface StandardMachine {
 /**
  * The machines that every patch can use, by name: the same patches, with all of their params, and those that are
  * made for a patch, a clock, a divider, chance, a shift register, a quantizer, sample and smooth, an envelope, an LFO,
- * maths, a lowpass gate, a filter, an oscillator, an instrument, effects, a mixer and a scope. With the defaults in
+ * maths, a lowpass gate, a filter, oscillators, an instrument, effects, a mixer and a scope. With the defaults in
  * their code, the first ones would sound plain.
  */
 export const standardMachines: ReadonlyMap<string, StandardMachine> = new Map([
@@ -82,6 +83,7 @@ export const standardMachines: ReadonlyMap<string, StandardMachine> = new Map([
   ['Mixer', { code: mixer }],
   ['Multiband Compressor', { code: multibandCompressor }],
   ['Noise Gate', { code: noiseGate }],
+  ['Oscillator', { code: oscillator }],
   ['Pad', { code: pad, seed: 32 }],
   ['Phaser', { code: phaser }],
   ['Ping-Pong Delay', { code: pingPongDelay }],

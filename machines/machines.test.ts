@@ -430,6 +430,123 @@ describe('the complex oscillator', () => {
   })
 })
 
+describe('the oscillator', () => {
+  const { code } = standardMachines.get('Oscillator')!
+  const { params, channels, play } = prepare(code)
+  const sources = new Map([['Oscillator', code]])
+  const waves = ['sine', 'triangle', 'saw', 'pulse']
+  const playWith = (settings: Record<string, string | number>, seconds = 0.5, sampleRate = 48000) => play(applySettings(params, settings), seconds, { sampleRate })
+  /** Plays a patch in which "oscillator" and "other" are two of them. */
+  const playPatch = (source: string, seconds = 0.5) => {
+    const text = `const oscillator = useMachine('Oscillator'); ${source.includes('other(') ? "const other = useMachine('Oscillator');" : ''} ${source}`
+    const { patch, diagnostics } = compile(text, standardLibs, { machines: sources, standardLibs, standardMachines: sources })
+    expect(describeDiagnostics(text, diagnostics)).toEqual([])
+    const { bytes, params: _, ...rest } = patch!
+    const instance = new WasmPatch({ module: new WebAssembly.Module(bytes), ...rest }, 48000, blockSize, [], new Transport(48000))
+    const samples = new Float64Array(Math.ceil((seconds * 48000) / blockSize) * blockSize)
+    for (let i = 0; i < samples.length; i += blockSize) samples.set(instance.process([])[0]!, i)
+    return samples
+  }
+  /** How loud all is that is no multiple of a frequency, against all that is one, in dB. Both repeat every 9600 samples. */
+  const measureAliasing = (samples: Float64Array, hz: number) => {
+    const last = samples.subarray(-9600)
+    const powers = [0, 0]
+    for (let bin = 1; bin < 4000; bin++) {
+      // The same as a sum with a sine and a cosine, but much faster.
+      const turn = 2 * Math.cos((2 * Math.PI * bin) / 9600)
+      let one = 0
+      let two = 0
+      for (const sample of last) [one, two] = [sample + turn * one - two, one]
+      powers[Number(bin % (hz / 5) === 0)]! += one * one + two * two - turn * one * two
+    }
+    return 10 * Math.log10(powers[0]! / powers[1]!)
+  }
+  const toNote = (hz: number) => 69 + 12 * Math.log2(hz / 440)
+
+  test('has an input for the sync and a single output, and sounds without anything to play it', () => {
+    expect(channels).toEqual({ inputs: 1, outputs: 1 })
+    expect(getLevel(playWith({}, 1).subarray(24000))).toBeGreaterThan(-20)
+  })
+
+  test.each(waves)('plays the note with a %s, moved by "tune"', (wave) => {
+    for (const [note, tune] of [[45, 0], [69, 0], [57, 12], [60, -7]] as const) {
+      expect(findNote(playWith({ wave, note, tune, width: 0.3 }).subarray(4800)), `${note}, ${tune}`).toBe(note + tune)
+    }
+  })
+
+  test('follows the level, down to silence', () => {
+    for (const wave of waves) {
+      const [loud, quiet] = [0.8, 0.4].map((level) => getLevel(playWith({ wave, level }).subarray(4800))) as [number, number]
+      expect(loud - quiet, wave).toBeCloseTo(20 * Math.log10(2), 6)
+      expect(getPeak(playWith({ wave, level: 0 })), wave).toBe(0)
+    }
+  })
+
+  test('has only odd overtones as a square and as an even triangle, and the others with another width', () => {
+    for (const wave of ['triangle', 'pulse']) {
+      const measure = (width: number) => getNoteLevel(playWith({ wave, width, note: 57 }).subarray(4800), 69)
+      expect(measure(0.2) - measure(0.5), wave).toBeGreaterThan(40)
+    }
+  })
+
+  test.each([22050, 48000, 192000])('stays within full scale at %d Hz with the default level, at the ends of its knobs', (sampleRate) => {
+    for (const wave of waves) {
+      for (const width of [0.05, 0.5, 0.95]) {
+        for (const [note, tune] of [[24, -36], [24, 0], [96, 36]] as const) {
+          expect(getPeak(playWith({ wave, width, note, tune }, 0.3, sampleRate)), `${wave}, ${width}, ${note}`).toBeLessThan(0.8)
+        }
+      }
+    }
+  })
+
+  test.each([['sine', -100], ['triangle', -55], ['saw', -33], ['pulse', -36]] as const)('has little aliasing in a high note of a %s', (wave, limit) => {
+    expect(measureAliasing(playWith({ wave, note: toNote(1765) }), 1765)).toBeLessThan(limit)
+  })
+
+  // A restart on the sample is above -20 dB for all of them.
+  test.each([['sine', -42], ['triangle', -45], ['saw', -27], ['pulse', -29]] as const)('takes the pitch of the oscillator at the sync with a %s, with little aliasing', (wave, limit) => {
+    for (const master of ['sine', 'triangle', 'saw']) {
+      const play = (hz: number) => playPatch(`
+        const first = oscillator({ note: ${toNote(hz)}, wave: '${master}' }).signal;
+        out = other({ note: ${toNote(hz)}, tune: 16.5, wave: '${wave}', sync: first }).signal;`)
+      expect(findNote(play(220).subarray(4800)), master).toBe(57)
+      expect(measureAliasing(play(1765), 1765), master).toBeLessThan(limit)
+    }
+  })
+
+  test('starts over with a gate at the sync', () => {
+    // 100 Hz is no fraction of 441 Hz.
+    const samples = playPatch(`const { phasor } = useLib('std_osc'); out = oscillator({ note: ${toNote(441)}, sync: phasor(100) < 0.5 }).signal;`)
+    const last = samples.subarray(-960)
+    for (let i = 0; i < 480; i++) expect(last[i + 480]).toBeCloseTo(last[i]!, 6)
+  })
+
+  test('has no constant offset with a sync, whatever it cuts off', () => {
+    for (const wave of waves) {
+      const samples = playPatch(`out = other({ note: 45, tune: 7.3, wave: '${wave}', sync: oscillator({ note: 45 }).signal }).signal;`, 3).subarray(-48000)
+      expect(Math.abs(samples.reduce((sum, sample) => sum + sample, 0) / samples.length), wave).toBeLessThan(1e-3)
+    }
+  })
+
+  test('changes its wave, its width and its level without a click', () => {
+    // The largest step in the course of a sine or a triangle, which have no jumps of their own.
+    const measureStep = (samples: Float64Array) => samples.reduce((step, sample, i) => (i > 0 ? Math.max(step, Math.abs(sample - samples[i - 1]!)) : 0), 0)
+    const isLate = "const { phasor } = useLib('std_osc'); const isLate = phasor(5) > 0.5;"
+    const steady = measureStep(playPatch("out = oscillator({ wave: 'triangle', width: 0.2 }).signal;"))
+    for (const change of ["wave: isLate ? 'sine' : 'triangle'", "wave: 'triangle', width: isLate ? 0.2 : 0.5", "wave: 'triangle', level: isLate ? 0.3 : 0"]) {
+      expect(measureStep(playPatch(`${isLate} out = oscillator({ ${change} }).signal;`)), change).toBeLessThan(steady * 1.2)
+    }
+  })
+
+  test('goes on after a signal that is no number', () => {
+    const samples = playPatch(`
+      const { phasor } = useLib('std_osc');
+      const bad = phasor(1) > 0.1 && phasor(1) < 0.2 ? 0 / 0 : 0;
+      out = oscillator({ note: 57 + bad, tune: bad, width: 0.5 + bad, level: 0.3 + bad, sync: bad, wave: 'pulse' }).signal;`)
+    expect(findNote(samples.subarray(14400))).toBe(57)
+  })
+})
+
 /** The knobs and menus of a machine, by name. */
 type Settings = Record<string, string | number>
 
