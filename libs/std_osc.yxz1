@@ -2,7 +2,8 @@ const { gateTrig } = useLib('std_seq');
 
 // All oscillators take the same options. "phase" moves the place in the wave, as a part of a period, and can
 // change at any time. "reset" is a trigger that goes back to where the oscillator started.
-// Some also take "sync", the frequency at which a master restarts them. At 0 or below, there is none.
+// Some also take "sync", the frequency at which a master restarts them. At 0 or below, there is none. "syncTo" is a
+// signal as the master, which restarts them where it rises through 0.
 
 fn restartablePhase(hz, phase, isRestart) {
   const state = createZbuf();
@@ -14,18 +15,50 @@ fn restartablePhase(hz, phase, isRestart) {
 // Above half the sample rate, a wave would come back as a lower one.
 fn limitHz(hz) => clamp(hz, -samplerate / 2, samplerate / 2);
 
+// What "syncTo" is without a signal. All that is left out if it is this constant.
+const NONE = -1 / 0;
+fn isSynced({ sync, syncTo }) => syncTo > NONE || sync > 0;
+
 // Like restartablePhase, for the waves that can be synced: a master, sync times per second, restarts them, mostly
 // between two samples. "rounding" is what to add to the wave then. A constant sync of 0 leaves all of this out.
 // "averageAhead" gives the average of the wave from a place on, over a step, in which the start counts the most
 // and the end nothing: the integral of (1 - t) * wave(place + t * step) for t from 0 to 1. This is how polyBLEP
 // and polyBLAMP round a wave on each side of a sample. So a sync only has to exchange the part of the step behind it.
-fn syncablePhase(hz, { phase, isRestart, sync }, averageAhead) {
+fn syncablePhase(hz, { phase, isRestart, sync, syncTo }, averageAhead) {
   const state = createZbuf();
   const position = isRestart ? 0 : state.read();
   const next = hzToPhase(hz);
   let following = fract(position + next);
   let rounding = 0;
-  if (sync > 0) {
+  if (syncTo > NONE) {
+    // The same as below, but the signal says when. Where it went through 0 is only known a sample later, so all
+    // of it is late by one.
+    const lastSignal = createZbuf();
+    const lastPart = createZbuf(-1);
+    const lastEnd = createZbuf();
+    const lastWay = createZbuf();
+    const from = lastSignal.read();
+    lastSignal.write(syncTo);
+    const isSync = from <= 0 && syncTo > 0;
+    // On a straight line between the two samples. Below 0 if there is none.
+    const part = isSync ? from / (from - syncTo) : -1;
+    const end = position + part * next;
+    const start = fract(phase);
+    if (isSync) {
+      const rest = 1 - part;
+      const way = rest * next;
+      following = fract(way);
+      rounding = rest * rest * (averageAhead(start, way) - averageAhead(fract(end + phase), way));
+    }
+    const before = isRestart ? -1 : lastPart.read();
+    if (before > 0) {
+      const way = -lastWay.read();
+      rounding += before * before * (averageAhead(fract(lastEnd.read() + phase), way) - averageAhead(start, way));
+    }
+    lastPart.write(part);
+    lastEnd.write(fract(end));
+    lastWay.write(part * next);
+  } else if (sync > 0) {
     // With sync, the state is 1 higher. If it is not, what is kept here is from before a restart or a pause.
     const isRunning = position >= 1;
     const master = createZbuf();
@@ -73,12 +106,12 @@ fn sineAhead(place, step) {
 }
 
 // A sine wave from -1 to 1.
-export fn sine(hz, { phase = 0, reset = 0, sync = 0 }) {
+export fn sine(hz, { phase = 0, reset = 0, sync = 0, syncTo = NONE }) {
   let limited = hz;
-  if (sync > 0) limited = limitHz(hz);
-  const { place, rounding } = syncablePhase(limited, { phase, isRestart: gateTrig(reset), sync }, sineAhead);
+  if (isSynced({ sync, syncTo })) limited = limitHz(hz);
+  const { place, rounding } = syncablePhase(limited, { phase, isRestart: gateTrig(reset), sync, syncTo }, sineAhead);
   const wave = sin(2 * pi * place);
-  if (sync > 0) return wave + rounding;
+  if (isSynced({ sync, syncTo })) return wave + rounding;
   return wave;
 }
 
@@ -90,7 +123,7 @@ export fn table(wave, hz, { phase = 0, reset = 0 }) {
 
 // The place of saw, pulse and triangle in their wave, with the step that led to it and the one that follows.
 // The steps leave out how "phase" moves, because its next value is not known yet.
-fn steppedPhase(hz, { phase, reset, sync }, averageAhead) {
+fn steppedPhase(hz, { phase, reset, sync, syncTo }, averageAhead) {
   const limited = limitHz(hz);
   const steps = createZbuf();
   const next = hzToPhase(limited);
@@ -98,7 +131,7 @@ fn steppedPhase(hz, { phase, reset, sync }, averageAhead) {
   const isRestart = gateTrig(reset);
   // No step leads to the start, so there is no jump or corner before it to round.
   const last = isRestart ? 0 : steps.read();
-  const { place, rounding } = syncablePhase(limited, { phase, isRestart, sync }, averageAhead);
+  const { place, rounding } = syncablePhase(limited, { phase, isRestart, sync, syncTo }, averageAhead);
   return { place, last, next, rounding };
 }
 
@@ -126,21 +159,21 @@ fn sawAt(phase, last, next) {
 fn sawAhead(phase, step) => phase + roundJump(phase, -step) - roundJump(1 - phase, step);
 
 // A sawtooth wave from -1 to 1, antialiased.
-export fn saw(hz, { phase = 0, reset = 0, sync = 0 }) {
-  const { place, last, next, rounding } = steppedPhase(hz, { phase, reset, sync }, sawAhead);
+export fn saw(hz, { phase = 0, reset = 0, sync = 0, syncTo = NONE }) {
+  const { place, last, next, rounding } = steppedPhase(hz, { phase, reset, sync, syncTo }, sawAhead);
   const wave = sawAt(place, last, next);
-  if (sync > 0) return wave + rounding;
+  if (isSynced({ sync, syncTo })) return wave + rounding;
   return wave;
 }
 
 // A pulse wave without a DC offset, antialiased. "width" is the part of the time for which it is high.
 // The difference of two saws, so it always spans 2, and gets up to 2 if it is narrow.
-export fn pulse(hz, { width = 0.5, phase = 0, reset = 0, sync = 0 }) {
+export fn pulse(hz, { width = 0.5, phase = 0, reset = 0, sync = 0, syncTo = NONE }) {
   const shift = fn(place) => fract(place + 1 - clamp(width, 0, 1));
   const ahead = fn(place, step) => sawAhead(shift(place), step) - sawAhead(place, step);
-  const { place, last, next, rounding } = steppedPhase(hz, { phase, reset, sync }, ahead);
+  const { place, last, next, rounding } = steppedPhase(hz, { phase, reset, sync, syncTo }, ahead);
   const wave = sawAt(shift(place), last, next) - sawAt(place, last, next);
-  if (sync > 0) return wave + rounding;
+  if (isSynced({ sync, syncTo })) return wave + rounding;
   return wave;
 }
 
@@ -177,18 +210,18 @@ fn roundCorners(shape, last, next) {
 
 // A triangle wave from -1 to 1, antialiased. "rise" is the part of the time for which it rises.
 // With 2-point polyBLAMP, the integral of polyBLEP: it changes one sample before and one after each corner.
-export fn triangle(hz, { rise = 0.5, phase = 0, reset = 0, sync = 0 }) {
+export fn triangle(hz, { rise = 0.5, phase = 0, reset = 0, sync = 0, syncTo = NONE }) {
   const ahead = fn(place, step) {
     const shape = triangleAt(place, rise);
     return shape.wave / 2 + (roundCorners(shape, 0, step) + shape.slope * step) / 6;
   };
-  const { place, last, next, rounding } = steppedPhase(hz, { phase, reset, sync }, ahead);
+  const { place, last, next, rounding } = steppedPhase(hz, { phase, reset, sync, syncTo }, ahead);
   const shape = triangleAt(place, rise);
   // A change of hz is a corner too. On a steep side it is a sharp one, so without this, the wave could
   // go far beyond 1.
   const turn = shape.slope * (next - last);
   const wave = shape.wave + (roundCorners(shape, last, next) + turn) / 6;
-  if (sync > 0) return wave + rounding;
+  if (isSynced({ sync, syncTo })) return wave + rounding;
   return wave;
 }
 

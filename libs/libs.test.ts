@@ -4970,6 +4970,41 @@ describe('osc', () => {
       }
     })
 
+    test.each(synced)('%s follows a signal that rises through 0 as it does a frequency, one sample later', (oscillator) => {
+      // Each master goes up through 0 at the start of its period, the saw in the middle of its way.
+      for (const [master, digits] of [['osc.saw(1234, { phase: 0.5 })', 8], ['osc.triangle(1234)', 8], ['osc.sine(1234)', 2]] as const) {
+        for (const hz of ['4410', '-5000', '700']) {
+          const expected = playWith(oscillator, 'phase: 0.4, sync: 1234', trigsAt(2000), hz)
+          const values = playWith(oscillator, `phase: 0.4, syncTo: ${master}`, trigsAt(2000), hz)
+          // From the second restart on.
+          for (let i = 80; i < 1999; i++) expect(values[i + 1], `${master}, ${hz}, sample ${i}`).toBeCloseTo(expected[i]!, digits)
+        }
+      }
+    })
+
+    test.each(synced)('%s restarts right when a gate opens, and only then', (oscillator) => {
+      const gate = Array.from({ length: 600 }, (_, i) => Number(i >= 200 && i < 400))
+      const plain = playWith(oscillator, '', gate)
+      const values = playWith(oscillator, 'syncTo: in[0]', gate)
+      expect(values.slice(0, 200)).toEqual(plain.slice(0, 200))
+      // The sample of the jump is rounded.
+      values.slice(201).forEach((value, i) => expect(value).toBeCloseTo(plain[i + 1]!, 9))
+    })
+
+    test.each(synced)('%s is the same with a signal that never rises through 0 as without one', (oscillator) => {
+      for (const signal of ['0 * in[0]', '1 + 0 * in[0]', '-abs(in[0])', '0 * in[0] - 1 / 0', '0 * in[0] / 0']) {
+        const values = playWith(oscillator, `syncTo: ${signal}`, wild)
+        playWith(oscillator, '', wild).forEach((value, i) => expect(Math.abs(values[i]! - value), `${signal}, sample ${i}`).toBeLessThan(1e-9))
+      }
+    })
+
+    test.each(synced)('%s stays in its range with any signal to follow', (oscillator) => {
+      const limit = oscillator.startsWith('pulse') ? 1.4 : 1
+      for (const [hz, options] of [['3000 + 3000 * in[0]', 'syncTo: in[0]'], ['4000 * in[0]', 'syncTo: in[0] - 0.5, phase: 2 * in[0], reset: in[0] > 0.7'], ['0', 'syncTo: in[0]']] as const) {
+        expect(peak(playWith(oscillator, options, wild, hz)), hz).toBeLessThanOrEqual(limit + 0.01)
+      }
+    })
+
     test.each(synced)('%s goes on from its place when it is switched on and off', (oscillator) => {
       const isOn = Array.from({ length: 3000 }, (_, i) => Number(i % 700 >= 350))
       const plain = playWith(oscillator, '', isOn)
