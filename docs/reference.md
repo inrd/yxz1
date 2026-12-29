@@ -375,9 +375,9 @@ out[0] = in[0] * shape.read(fract(beats));
 
 ### `createScope`
 
-<!-- search: scope, oscilloscope, display, view, monitor, debug, probe, waveform, signal, show, plot, graph, meter, write -->
+<!-- search: scope, oscilloscope, display, view, monitor, debug, probe, waveform, signal, show, plot, graph, meter, write, spectrum, spectrogram, FFT, analyzer -->
 
-`createScope({ seconds, min, max })`
+`createScope({ seconds, min, max, show })`
 
 Creates a [scope](language.md#scopes) on the page. It [shows](app.md#scopes) one or two signals from inside of the patch, and never changes the sound.
 
@@ -394,7 +394,8 @@ out[0] = in[0] * level;
 - `view.write(a)` or `view.write(a, b)` is a statement that shows one signal or two. At fast times, the first one decides where the picture starts. Like a [zbuf](#createzbuf), a scope can only be written by one statement in the same sample.
 - `seconds` is the time that it covers at first, from 0.02 to 10. Without it, this is 0.05.
 - `min` and `max` are the range at first. They need each other, and the minimum has to be less than the maximum. Without them, the range follows the signals.
-- All three are [options](language.md#options), and have to be [constant](language.md#constant-expressions). The page can set another time and range, which are then saved with the patch.
+- `show` is how the page shows the signals at first: as a `'wave'`, which is the default, a `'spectrum'` or a `'spectrogram'`, as in `createScope({ show: 'spectrum' })`. The range is only for the wave, and the time for the wave and the spectrogram, which covers at least 1 second.
+- All of these are [options](language.md#options), and have to be [constant](language.md#constant-expressions). The page can set another view, time and range, which are then saved with the patch.
 - In a [branch](language.md#memory-and-branches) that does not run, it goes on with the last value, and before the first one with 0. In [`oversample`](#oversample), it shows the last step of each sample.
 - There is no `read` and no `length`, so nothing in the patch can depend on it.
 - A patch can have up to 32, those of its machines included.

@@ -1523,7 +1523,7 @@ Like the values of [params](#params), the points are saved with the patch, and t
 
 ## Scopes
 
-<!-- search: scope, oscilloscope, display, monitor, debug, probe, print, log, show, signal, waveform, createScope -->
+<!-- search: scope, oscilloscope, display, monitor, debug, probe, print, log, show, signal, waveform, spectrum, spectrogram, createScope -->
 
 The oscilloscope of the app only shows what is played. [`createScope`](reference.md#createscope) shows a signal from inside of the patch, such as an envelope or a gate, [between the knobs](app.md#scopes):
 
@@ -1538,7 +1538,7 @@ view.write(envelope);
 out[0] = in[0] * envelope;
 ```
 
-It covers two seconds here, and a range from 0 to 1. Without these, it covers a twentieth of a second, and its range follows the signal. You can set both on the page as well.
+It covers two seconds here, and a range from 0 to 1. Without these, it covers a twentieth of a second, and its range follows the signal. You can set both on the page as well. With `createScope({ show: 'spectrum' })`, it starts with the [spectrum](app.md#scopes) of the signal in place of the wave.
 
 `write` also takes two signals, as in `view.write(in[0], envelope)`, to see one next to the other. A scope only shows what it is given: the patch cannot read it, and sounds the same without it.
 

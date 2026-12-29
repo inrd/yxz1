@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { createFourierTransform, createSpectrumAnalyzer, frequencyPosition, highestLevel } from './spectrum-analysis'
+import { createFourierTransform, createSpectrumAnalyzer, frequencyPosition, highestLevel, SpectrumLevels, spectrumSize } from './spectrum-analysis'
 
 const size = 1024
 
@@ -62,6 +62,32 @@ describe('createSpectrumAnalyzer', () => {
 
   test.each([NaN, Infinity, -Infinity])('is NaN everywhere with a %p', (value) => {
     expect(measure((i) => (i === 500 ? value : 0.5)).every(Number.isNaN)).toBe(true)
+  })
+})
+
+describe('SpectrumLevels', () => {
+  const tone = (amplitude: number) => Float32Array.from({ length: spectrumSize }, (_, i) => amplitude * Math.sin((2 * Math.PI * 100 * i) / spectrumSize))
+
+  test('rise at once and fall slowly', () => {
+    const levels = new SpectrumLevels()
+    levels.update(tone(1), 0)
+    expect(levels.shown[100]).toBeCloseTo(0, 3)
+    levels.update(tone(0), 0.5)
+    expect(levels.shown[100]).toBeCloseTo(-30, 3)
+    levels.update(tone(0.5), 0)
+    expect(levels.shown[100]).toBeCloseTo(-6.02, 2)
+    levels.clear()
+    expect(levels.shown.every((level) => level === -Infinity)).toBe(true)
+  })
+
+  test('take the latest samples, and do not keep a NaN', () => {
+    const levels = new SpectrumLevels()
+    levels.update(Float32Array.of(NaN, ...tone(1)), 0)
+    expect(levels.shown[100]).toBeCloseTo(0, 3)
+    levels.update(tone(NaN), 0)
+    expect(levels.shown.every(Number.isNaN)).toBe(true)
+    levels.update(tone(1), 0)
+    expect(levels.shown[100]).toBeCloseTo(0, 3)
   })
 })
 

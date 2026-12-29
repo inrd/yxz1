@@ -1103,12 +1103,13 @@ input[type='checkbox'] {
 }
 
 .cell > .scope {
-  grid-template: 18px minmax(0, 1fr) / minmax(0, 1fr) auto auto;
+  grid-template: 18px minmax(0, 1fr) / minmax(0, 1fr) repeat(3, auto);
   height: 100%;
   max-width: none;
 
   > select {
     height: 18px;
+    margin-left: 4px;
     padding: 0 2px;
     font-size: 10px;
     line-height: 16px;
@@ -2259,7 +2260,9 @@ input[type='checkbox'] {
 /* A scope: its display below the name and the menus. */
 .scope {
   grid-column: 1 / -1;
-  grid-template: var(--control-height) 160px / minmax(0, 1fr) auto auto;
+  grid-template: var(--control-height) 160px / minmax(0, 1fr) repeat(3, auto);
+  /* The menus have the gap, because not all of them are always there. */
+  column-gap: 0;
   width: auto;
   max-width: 428px;
 }
@@ -2270,6 +2273,10 @@ input[type='checkbox'] {
 
 .scope > select {
   grid-column: auto;
+  /* Only as wide as what is picked, to leave room for the name. */
+  field-sizing: content;
+  width: auto;
+  margin-left: 8px;
 }
 
 .scope > canvas {

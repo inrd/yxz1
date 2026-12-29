@@ -24,7 +24,7 @@ const oddGraph: Graph = {
       machine: 'My "Kit" \\ > ü\u2028\n// ===== Lib: A =====',
       x: 3,
       y: 12,
-      values: { 'kick.decay': 1e-7, mode: '1/8 dotted', steps: [1, -2.5], shape: [[0, 0], [0.5, 1], [1, 0, 4]], amounts: { 'dry left': 0.5 }, view: { seconds: 1, range: 'auto' }, text: 'a=b "c" <b>&amp;</b>%20+' },
+      values: { 'kick.decay': 1e-7, mode: '1/8 dotted', steps: [1, -2.5], shape: [[0, 0], [0.5, 1], [1, 0, 4]], amounts: { 'dry left': 0.5 }, view: { show: 'spectrum', seconds: 1, range: 'auto' }, text: 'a=b "c" <b>&amp;</b>%20+' },
     },
     { name: 'b_2', machine: '1', x: 0, y: 0, values: Object.fromEntries([['__proto__', 1], ['odd name=', 2]]) },
   ],

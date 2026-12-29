@@ -179,16 +179,24 @@ When the patch is compiled again, a curve keeps all of its points, even if those
 
 ### Scopes
 
-<!-- search: scope, oscilloscope, display, monitor, signal, waveform, time, rate, range, scale, trigger, gate, envelope, red -->
+<!-- search: scope, oscilloscope, display, monitor, signal, waveform, time, rate, range, scale, trigger, gate, envelope, red, spectrum, spectrogram, frequency, FFT, analyzer, before and after -->
 
 A [scope](language.md#scopes) shows the signals that the code writes to it while the audio is on. The first one has the color of the left channel in the oscilloscope and is on top, and the second one has that of the right channel.
 
-- The first menu is the time that it covers, from 20 ms to 10 s. Up to 100 ms, each picture starts a little before the first signal rises through its middle, so a tone stands still. With longer times, the picture moves to the left, and the latest is on the right.
-- The second menu is the range. With "auto", it follows the signals: it grows at once and shrinks slowly, and starts at 0 if none of them goes below. The others stay as they are, and what is beyond them is drawn at the edge.
+The first menu is the view:
 
-Each point of the picture shows the lowest and the highest value of its time, so a [trigger](language.md#triggers) of a single sample is visible with every time. Where a signal is NaN or infinite, the scope is red over its whole height.
+- "wave" shows the signals themselves, over some time.
+- "spectrum" shows the level of each frequency, with the same scales as the spectrum of the output, from 20 Hz to 20 kHz and from −96 to 12 dB. With a sound before and after an effect, you see what the effect adds and takes away. It cannot tell apart frequencies that are less than about 20 Hz from each other, and is for sound, not for gates or envelopes.
+- "spectrogram" shows how the spectrum changes, for sounds that move, such as echoes or a filter that opens. The time goes to the right, with the latest on the right, and the frequency goes up. The stronger the color, the higher the level, and what is above full scale is red. A second signal stands below the first one.
 
-The time and the range are saved with the patch, and Reset goes back to those in the code. What is not set here follows the code. The picture itself is not saved, and starts anew when the patch is compiled again. It goes on while the output is [muted](#loud-output), which helps to find the reason.
+The other menus are there for the views that have a use for them:
+
+- The time that it covers is from 20 ms to 10 s for a wave. Up to 100 ms, each picture starts a little before the first signal rises through its middle, so a tone stands still. With longer times, the picture moves to the left, and the latest is on the right. A spectrogram always moves, and covers at least 1 s.
+- The range is only for a wave. With "auto", it follows the signals: it grows at once and shrinks slowly, and starts at 0 if none of them goes below. The others stay as they are, and what is beyond them is drawn at the edge.
+
+Each point of a wave shows the lowest and the highest value of its time, so a [trigger](language.md#triggers) of a single sample is visible with every time. Where a signal is NaN or infinite, the scope is red over its whole height, and in a spectrum over its whole width too.
+
+The view, the time and the range are saved with the patch, and Reset goes back to those in the code. What is not set here follows the code. The picture itself is not saved, and starts anew when the patch is compiled again. It goes on while the output is [muted](#loud-output), which helps to find the reason.
 
 ## Test source
 
@@ -361,7 +369,7 @@ The patches, [machines](#machines), [libs](#libs) and [graphs](#patcher) are onl
   // wave = 'hard'
   ```
 
-  The amounts of a matrix look like this: `// amounts = { dry left: 0.5, dry right: 0 }`, and the points of a [curve](language.md#drawn-curves) like this: `// shape = [[0, 0], [0.02, 1], [1, 0, 4]]`. What was set for a [scope](#scopes) looks like this: `// view = { seconds: 2, range: auto }`. The range is `auto`, `unipolar` for 0 to 1, or `bipolar` for −1 to 1.
+  The amounts of a matrix look like this: `// amounts = { dry left: 0.5, dry right: 0 }`, and the points of a [curve](language.md#drawn-curves) like this: `// shape = [[0, 0], [0.02, 1], [1, 0, 4]]`. What was set for a [scope](#scopes) looks like this: `// view = { show: spectrum, seconds: 2, range: auto }`. The view is `wave`, `spectrum` or `spectrogram`, and the range is `auto`, `unipolar` for 0 to 1, or `bipolar` for −1 to 1.
 
   If the patch uses libs of your own, the file contains what it needs of them in the place of `useLib`, between comments with the name of the lib, so that it works by itself. That includes the [libs that these use](language.md#libs-that-use-other-libs), and each stands there once, in front of what uses it. Most of their names get a prefix there, as in `osc_phasor`, so that none is the same as one of the patch. [Standard libs](libs.md) stay as `useLib`. If the patch or a lib has an error, the file contains the patch as it is, and a message says why.
 

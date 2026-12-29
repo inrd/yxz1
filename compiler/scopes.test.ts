@@ -32,10 +32,16 @@ describe('what a scope is given', () => {
     const { run, params, channels } = prepare('const a = createScope(); const b = createScope({ seconds: 2, min: -1, max: 1 }); b.write(in[0] * 2, 7); a.write(in[0]); out[0] = 0;')
     expect(channels).toEqual({ inputs: 1, outputs: 1, scopes: 3 })
     expect(params).toEqual([
-      { isScope: true, name: 'a', channel: 0, signals: 1, seconds: 0.05, range: null },
-      { isScope: true, name: 'b', channel: 1, signals: 2, seconds: 2, range: { min: -1, max: 1 } },
+      { isScope: true, name: 'a', channel: 0, signals: 1, show: 'wave', seconds: 0.05, range: null },
+      { isScope: true, name: 'b', channel: 1, signals: 2, show: 'wave', seconds: 2, range: { min: -1, max: 1 } },
     ])
     expect(run()).toEqual([counting, counting.map((i) => i * 2), counting.map(() => 7)])
+  })
+
+  test.each(['wave', 'spectrum', 'spectrogram'])('can be shown as a %s at first, which changes nothing else', (show) => {
+    const { run, params } = prepare(`const a = createScope({ show: '${show}', seconds: 4 }); a.write(in[0]);`)
+    expect(params).toMatchObject([{ show, seconds: 4, range: null }])
+    expect(run()).toEqual([counting])
   })
 
   test('comes behind the outputs and those of "cv"', () => {
@@ -120,6 +126,9 @@ describe('messages', () => {
     ['const v = createScope({ seconds: 11 }); v.write(1);', 'error 1:34 [11] A scope can show from 0.02 to 10 seconds, not 11'],
     ['const v = createScope({ min: 0 }); v.write(1);', 'error 1:23 [{ min: 0 }] The range of a scope needs both "min" and "max", as in "{ min: 0, max: 1 }". Without them, it follows the signal'],
     ['const v = createScope({ min: 1, max: 1 }); v.write(1);', 'error 1:30 [1, max: 1] The minimum of a scope has to be less than its maximum, but 1 is not less than 1'],
+    ["const v = createScope({ show: 'fft' }); v.write(1);", `error 1:31 ['fft'] The option "show" of "createScope" has to be 'wave', 'spectrum' or 'spectrogram', not 'fft'`],
+    ['const v = createScope({ show: 1 }); v.write(1);', `error 1:31 [1] The option "show" of "createScope" has to be 'wave', 'spectrum' or 'spectrogram', not a number`],
+    ["const m = createParam({ choices: ['wave', 'spectrum'] }); const v = createScope({ show: m }); v.write(m == 'wave');", `error 1:89 [m] The option "show" of "createScope" has to be 'wave', 'spectrum' or 'spectrogram', not a param with choices`],
     [`${view}v.write();`, 'error 1:26 [v.write()] "v.write" takes one or two signals, as in "v.write(in[0]);"'],
     [`${view}v.write(1, 2, 3);`, 'error 1:26 [v.write(1, 2, 3)] "v.write" takes one or two signals, as in "v.write(in[0]);"'],
     [`${view}v.write(1); v.write(2);`, 'error 1:38 [v.write(2)] "v" is already written, and a scope can only be written once'],

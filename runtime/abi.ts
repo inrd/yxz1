@@ -150,6 +150,8 @@ export interface ScopeParam {
   channel: number
   /** How many it has, which is 0 if nothing is written to it. */
   signals: number
+  /** How it shows them at first. */
+  show: ScopeView
   /** The time that it covers at first, from `minScopeSeconds` to `maxScopeSeconds`. */
   seconds: number
   /** What the height stands for at first, both finite and `min` below `max`. Null if it follows the signal. */
@@ -294,6 +296,10 @@ export const maxScopes = 32
 export const minScopeSeconds = 0.02
 export const maxScopeSeconds = 10
 export const defaultScopeSeconds = 0.05
+
+/** How a scope can show its signals, by the names that the language and all that is saved have for these. The first one is the default. */
+export const scopeViews = ['wave', 'spectrum', 'spectrogram'] as const
+export type ScopeView = (typeof scopeViews)[number]
 
 const functionNames = ['init', 'process', 'setParam', 'setTransport', 'reset'] as const
 

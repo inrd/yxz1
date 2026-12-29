@@ -1,17 +1,17 @@
-import { defaultScopeSeconds, maxScopes, maxScopeSeconds, minScopeSeconds, type ChannelCounts, type ScopeParam } from '../../runtime/abi'
+import { defaultScopeSeconds, maxScopes, maxScopeSeconds, minScopeSeconds, scopeViews, type ChannelCounts, type ScopeParam, type ScopeView } from '../../runtime/abi'
 import { choose, combine, createConstant } from '../ir'
 import { getRootBlock, type State } from '../patch-builder'
 import { creators } from '../language-names'
-import type { Call, MethodCall } from '../syntax'
+import type { Call, Expression, MethodCall } from '../syntax'
 import type { CodeChecker, Place } from './context'
-import { describePath, getReadExample } from './messages'
+import { describeKind, describePath, getReadExample } from './messages'
 import { findMemberExpression, type ObjectChecker, type OptionInfo } from './objects'
 import type { ParamChecker } from './params'
 import type { Reporter } from './reporter'
 import type { StoreChecker } from './stores'
 import { translateLimitedIndex } from './tables'
 import type { ValueTracker } from './value-tracker'
-import type { SignalScope, Table } from './values'
+import type { SignalScope, Table, Value } from './values'
 
 const creator = 'createScope'
 
@@ -28,6 +28,7 @@ const options: OptionInfo[] = [
   { name: 'seconds', isRequired: false, example: '2' },
   { name: 'min', isRequired: false, example: '0' },
   { name: 'max', isRequired: false, example: '1' },
+  { name: 'show', isRequired: false, example: "'spectrum'" },
 ]
 
 /** What a scope is given, which ends up in a channel of its own. */
@@ -77,10 +78,10 @@ export function createScopeChecker(
   }
 
   /** What the page starts with. Null if there was an error. */
-  function checkSettings(name: string, args: Call['args'], span: Call['span']): Pick<ScopeParam, 'seconds' | 'range'> | null {
+  function checkSettings(name: string, args: Call['args'], span: Call['span']): Pick<ScopeParam, 'show' | 'seconds' | 'range'> | null {
     const values = args.map(checkValue)
     const [expression] = args
-    if (!expression) return { seconds: defaultScopeSeconds, range: null }
+    if (!expression) return { show: scopeViews[0], seconds: defaultScopeSeconds, range: null }
     if (args.length > 1) {
       report(`"${creator}" takes nothing but options in braces, as in "${creators.get(creator)}"`, span)
       return null
@@ -92,8 +93,9 @@ export function createScopeChecker(
       return member === undefined ? undefined : evaluateNumber(creator, name, member, findMemberExpression(expression, option))
     }
     const [seconds, min, max] = ['seconds', 'min', 'max'].map(evaluate)
+    const show = checkView(value.members.get('show'), expression)
     // Reported where it is.
-    if (seconds === null || min === null || max === null) return null
+    if (seconds === null || min === null || max === null || show === null) return null
     if (seconds && !(seconds.value >= minScopeSeconds && seconds.value <= maxScopeSeconds)) {
       report(`A ${kind} can show from ${minScopeSeconds} to ${maxScopeSeconds} seconds, not ${seconds.value}`, seconds.span)
       return null
@@ -104,7 +106,19 @@ export function createScopeChecker(
     }
     const range = min && max ? checkRange(kind, min, max, [], new Map()) : null
     if (min && !range) return null
-    return { seconds: seconds?.value ?? defaultScopeSeconds, range: range && { min: range.min, max: range.max } }
+    return { show, seconds: seconds?.value ?? defaultScopeSeconds, range: range && { min: range.min, max: range.max } }
+  }
+
+  /** The default without a value. Null if there was an error. */
+  function checkView(value: Value | null | undefined, expression: Expression): ScopeView | null {
+    if (value === undefined) return scopeViews[0]
+    if (value === null) return null
+    const view = value.kind === 'symbol' ? scopeViews.find((view) => view === value.name) : undefined
+    if (view) return view
+    const names = scopeViews.map((view) => `'${view}'`)
+    const actual = value.kind === 'symbol' ? `'${value.name}'` : describeKind(value)
+    report(`The option "show" of "${creator}" has to be ${names.slice(0, -1).join(', ')} or ${names.at(-1)}, not ${actual}`, findMemberExpression(expression, 'show').span)
+    return null
   }
 
   /** A call of a method as a statement, which can only be `write`. */

@@ -1,5 +1,8 @@
 import { peakLevel } from './signal-analysis'
 
+/** The samples in each spectrum that is shown. More separate low frequencies better, but react later. */
+export const spectrumSize = 2 ** 13
+
 /**
  * Creates a function that measures the spectrum of a block of samples, whose
  * number is a power of 2. It fills `levels`, which holds one value more than half as many,
@@ -22,10 +25,50 @@ export function createSpectrumAnalyzer(size: number): (samples: Float32Array, le
     imaginary.fill(0)
     transform(real, imaginary)
     for (let i = 0; i < levels.length; i++) {
-      const amplitude = Math.hypot(real[i]!, imaginary[i]!)
+      const power = real[i]! ** 2 + imaginary[i]! ** 2
       // The ends have no other half.
-      levels[i] = 20 * Math.log10(i === 0 || i === size / 2 ? amplitude / 2 : amplitude)
+      levels[i] = 10 * Math.log10(i === 0 || i === size / 2 ? power / 4 : power)
     }
+  }
+}
+
+/** How fast the levels fall, in dB per second. */
+const fall = 60
+
+/** Where they fall from at most, so that a very loud moment is not seen for long. A bit above full scale, where the output is muted. */
+const highestFall = 12
+
+/** Shared by all that show a spectrum, because it keeps nothing from one to the next. */
+const analyze = createSpectrumAnalyzer(spectrumSize)
+
+/** Fills `levels` with those of the latest samples, as `createSpectrumAnalyzer` describes it. */
+export function measureSpectrum(samples: Float32Array, levels: Float32Array): void {
+  analyze(samples.subarray(-spectrumSize), levels)
+}
+
+export function createLevels(): Float32Array {
+  return new Float32Array(spectrumSize / 2 + 1).fill(-Infinity)
+}
+
+/** The levels of a signal as they are shown: they rise at once, and fall slowly. */
+export class SpectrumLevels {
+  /** In dB, for each frequency from 0 to half the sample rate. All are NaN if one of the samples is not finite. */
+  readonly shown = createLevels()
+  private readonly measured = createLevels()
+
+  /** Takes the latest samples, at least `spectrumSize`, and the time since the last ones. */
+  update(samples: Float32Array, seconds: number): void {
+    const { shown, measured } = this
+    measureSpectrum(samples, measured)
+    for (let i = 0; i < shown.length; i++) {
+      const fallen = Math.min(shown[i]!, highestFall) - fall * seconds
+      // A NaN is shown, but does not stay.
+      shown[i] = Number.isNaN(fallen) ? measured[i]! : Math.max(measured[i]!, fallen)
+    }
+  }
+
+  clear(): void {
+    this.shown.fill(-Infinity)
   }
 }
 

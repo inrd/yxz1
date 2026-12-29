@@ -1636,7 +1636,7 @@ Outputs:
 
 <!-- /code -->
 
-- It can stand between two others, and works with sound as well as with envelopes, gates and note numbers. Its [scope](app.md#scopes) has menus for the time and the range.
+- It can stand between two others, and works with sound as well as with envelopes, gates and note numbers. Its [scope](app.md#scopes) has menus for the time and the range, and can show the spectrum too: with the sound before an effect at `b` and the one after it at `a`, you see what the effect does.
 - Its outputs are those of [`cv`](reference.md#cv), so when you open it by itself, it shows the test source but is silent.
 
 ### `Switch`
