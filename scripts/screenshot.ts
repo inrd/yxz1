@@ -49,11 +49,11 @@ try {
 
   // Large enough for the whole graph, without what is next to it.
   await view.evaluate(`(() => {
-    localStorage.setItem('yxz1.graph.screenshot', ${JSON.stringify(JSON.stringify({ name: 'Two voices', graph: screenshotGraph }))})
+    localStorage.setItem('yxz1.graph.screenshot', ${JSON.stringify(JSON.stringify({ name: 'Frozen moments', graph: screenshotGraph }))})
     // Otherwise the patcher opens the one that the first visit starts with.
     sessionStorage.setItem('yxz1.currentGraph', 'screenshot')
   })()`)
-  await open(1440, 1032, '?graph')
+  await open(1440, 1048, '?graph')
   await view.click('#tools-toggle')
   await view.click('#patcher-view')
   await waitFor(`document.querySelectorAll('.patcher-module').length > ${screenshotGraph.instances.length}`)

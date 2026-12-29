@@ -3,6 +3,8 @@ import { WasmPatch } from '../engine/patch'
 import { Transport } from '../engine/transport'
 import { listPatchValues } from '../graph/generate-code'
 import { createFinder, generate } from '../graph/test-utils'
+import type { CurvePoint } from '../runtime/abi'
+import { listCurveNumbers } from '../runtime/param-curves'
 import { screenshotGraph } from '../scripts/screenshot-graph'
 import { firstGraph } from './first-graph'
 import { gridUnit, inputLayout, layOutModule, moduleWidth, outputLayout } from './module-layout'
@@ -25,7 +27,12 @@ describe.each([
         const param = params.find((param) => param.name === name)!
         expect(param, `${machine}: ${name}`).toBeDefined()
         if (param.choices) expect(param.choices, name).toContain(value as string)
-        else if ('min' in param) expect(value).toBeWithin(param.min, param.max + 1e-9)
+        else if (param.points) {
+          for (const [position, height] of value as CurvePoint[]) {
+            expect(position).toBeWithin(0, 1 + 1e-9)
+            expect(height).toBeWithin(param.min, param.max + 1e-9)
+          }
+        } else if ('min' in param) expect(value).toBeWithin(param.min, param.max + 1e-9)
       }
     }
   })
@@ -48,6 +55,8 @@ describe.each([
     const values = listPatchValues(graph, knobs)
     const settings = patch.params.flatMap((param) => {
       const value = values.get(param.name)
+      if (param.points) return listCurveNumbers(param, (value ?? param.points) as CurvePoint[]).map(([id, value]) => ({ id, value }))
+      if (param.items) return Array.isArray(value) ? param.items.map(({ id }, i) => ({ id, value: value[i] as number })) : []
       return 'id' in param && value !== undefined ? [{ id: param.id, value: param.choices ? param.choices.indexOf(value as string) : (value as number) }] : []
     })
     const instance = new WasmPatch({ module: new WebAssembly.Module(bytes), ...rest }, 48000, 128, [], transport)
