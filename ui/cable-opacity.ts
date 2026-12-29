@@ -16,7 +16,8 @@ export function setUpCableOpacity(slider: HTMLInputElement, canvas: HTMLElement)
   show()
 
   function show(): void {
-    canvas.style.setProperty('--cable-opacity', String(slider.valueAsNumber / 100))
+    // The cable in the icon next to the slider fades too.
+    for (const element of [canvas, slider.parentElement!]) element.style.setProperty('--cable-opacity', String(slider.valueAsNumber / 100))
     slider.ariaValueText = `${slider.value}%`
   }
 }

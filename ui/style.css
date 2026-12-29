@@ -653,10 +653,36 @@ input[type='checkbox'] {
   gap: 4px;
 }
 
+/* A thin line with a small handle, filled up to the value. */
 #cable-opacity {
+  /* From 0 to 1. The opacity starts at 0.1. */
+  --position: calc((var(--cable-opacity) - 0.1) / 0.9);
+
+  appearance: none;
   width: 72px;
+  height: 20px;
   margin: 0 8px 0 0;
-  accent-color: var(--accent);
+  background: none;
+  cursor: pointer;
+
+  &::-webkit-slider-runnable-track {
+    height: 2px;
+    border-radius: 1px;
+    background: linear-gradient(to right, var(--accent) calc(2px + var(--position) * (100% - 4px)), var(--text-dim) 0);
+  }
+
+  &::-webkit-slider-thumb {
+    appearance: none;
+    width: 4px;
+    height: 12px;
+    margin-top: -5px;
+    border-radius: 2px;
+    background: var(--accent);
+  }
+}
+
+#canvas-tools > label path {
+  opacity: var(--cable-opacity);
 }
 
 #patch:has(> #workspace > #patcher[hidden]) #canvas-tools {
