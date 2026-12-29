@@ -17,6 +17,7 @@ import flanger from './flanger.yxz1?raw'
 import fm from './fm.yxz1?raw'
 import freeze from './freeze.yxz1?raw'
 import gateSequencer from './gate-sequencer.yxz1?raw'
+import gateShaper from './gate-shaper.yxz1?raw'
 import granular from './granular.yxz1?raw'
 import lfo from './lfo.yxz1?raw'
 import limiter from './limiter.yxz1?raw'
@@ -85,6 +86,7 @@ export const standardMachines: ReadonlyMap<string, StandardMachine> = new Map([
   ['FM', { code: fm }],
   ['Freeze', { code: freeze }],
   ['Gate Sequencer', { code: gateSequencer }],
+  ['Gate Shaper', { code: gateShaper }],
   ['Granular', { code: granular }],
   ['LFO', { code: lfo }],
   ['Limiter', { code: limiter }],

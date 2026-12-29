@@ -288,7 +288,7 @@ Params:
 
 ## Sequencing
 
-<!-- search: control, voltage, cv, modular, generative, sequence, sequencer, Clock, metronome, gate, trigger, reset, step, tempo, sync, note length, swing, shuffle, pulse width, duty cycle, rate, Hz, play, stop, Divider, clock divider, divide, division, multiply, multiplier, ratchet, polyrhythm, polymeter, Chance, probability, Bernoulli, coin toss, skip, burst, roll, repeat, glitch, accelerate, fill, Shift Register, random, loop, bits, seed, melody, rhythm, lock, mutate, evolving, Step Sequencer, sliders, pattern, Gate Sequencer, toggles, drums, drum machine, direction, backward, reverse, Quantizer, scale, key, root, note, pitch -->
+<!-- search: control, voltage, cv, modular, generative, sequence, sequencer, Clock, metronome, gate, trigger, reset, step, tempo, sync, note length, swing, shuffle, pulse width, duty cycle, rate, Hz, play, stop, Divider, clock divider, divide, division, multiply, multiplier, ratchet, polyrhythm, polymeter, Chance, probability, Bernoulli, coin toss, skip, burst, roll, repeat, glitch, accelerate, fill, Shift Register, random, loop, bits, seed, melody, rhythm, lock, mutate, evolving, Step Sequencer, sliders, pattern, Gate Sequencer, toggles, drums, drum machine, direction, backward, reverse, Gate Shaper, threshold, comparator, hysteresis, delay, echo, length, duration, hold, one-shot, invert, Quantizer, scale, key, root, note, pitch -->
 
 These make no sound by themselves. They give the signals that decide what others play, and when:
 
@@ -456,6 +456,43 @@ Params:
 - For longer or shorter gates, turn the `width` of the [`Clock`](#clock). What you turn or switch counts from the next gate on.
 - For hits that come and go by chance, send a gate through [`Chance`](#chance).
 - It has no scope, because the toggles show the rhythm. To see a gate, connect it to a [`Scope`](#scope).
+
+### `Gate Shaper`
+
+<!-- code -->
+
+`gateShaper({ signal, ... })`
+
+Turns any signal into a gate while it is above a threshold, and sets how late the gate opens and for how long.
+
+Inputs:
+
+- `signal`: What opens the gate when it gets above the `threshold`: a gate, an LFO, an envelope or a sound.
+
+Outputs:
+
+- `gate`: Open while the signal is above the `threshold`, or for the `lengthMs`, and later by the delay.
+- `gateOff`: Open while `gate` is closed, and closed while it is open. It starts things at the end of a gate.
+
+Params:
+
+- `threshold`: How high the signal has to get to open the gate. Leave it at 0 for gates, which then pass as they are. *-1 to 1, default 0.*
+- `hysteresis`: How far below the `threshold` the signal has to fall to close the gate. Turn it up if a rough signal opens it several times. For gates, leave it at 0, or raise the `threshold` too, or they never close. *0 to 1, default 0.*
+- `sync`: On, the delay is the `noteLength`, which follows the tempo. Off, it is `delayMs`. *Off or on, default off.*
+- `noteLength`: How much later the gate opens while `sync` is on. A `1/4` is one beat. *`1/16`, `1/8 triplet`, `1/16 dotted`, `1/8`, `1/4 triplet`, `1/8 dotted`, `1/4`, `1/2 triplet`, `1/4 dotted`, `1/2`, default `1/8`.*
+- `delayMs`: How much later the gate opens while `sync` is off, in ms. At 0, it opens at once. *0 to 5000, default 0.*
+- `lengthMs`: How long the gate stays open, in ms, however long the signal is above the `threshold`. At 0, it is as long as that. *0 to 10000, default 0.*
+
+<!-- /code -->
+
+- For echoes of a hit, connect the same gate to one instrument directly and to another one through this, with `sync` on. For a second echo, put another one behind it.
+- To hold a note for as long as an envelope needs, set the `lengthMs`. Even a gate that is open for a moment only, such as the `end` of an [`Envelope`](#envelope), then lasts that long.
+- With an [`LFO`](#lfo) as the signal, the `threshold` sets for how much of each round the gate is open. A cable can move it.
+- To play drums along with a sound, put a [`Sample and Smooth`](#sample-and-smooth) in front of it, with the `source` at `signal`, the `mode` at `follow`, `upMs` at 0 and `downMs` at about 200. It follows the level of the sound. Then raise the `threshold` until only the loud hits open the gate, and turn the `hysteresis` up to about half of that. The sound alone would open it with each of its waves.
+- A gate that comes while the last one is still open closes it for a single sample, so that it counts as a new one. During the delay, any number of them can be on their way.
+- What you turn at the delay counts for the gates that go in from then on, and a new `lengthMs` for those that open from then on.
+- `gateOff` is also open before the first gate, so what is connected to it starts once with the patch.
+- Its scope shows the gate on top of the signal.
 
 ### `Quantizer`
 

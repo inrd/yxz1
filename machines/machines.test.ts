@@ -3086,6 +3086,262 @@ describe('the gate sequencer', () => {
     }
   })
 })
+describe('the gate shaper', () => {
+  const { code } = standardMachines.get('Gate Shaper')!
+  const sources = new Map(['Clock', 'Gate Shaper'].map((name) => [name, standardMachines.get(name)!.code]))
+  const build = (source: string) => {
+    const { patch, diagnostics } = compile(source, standardLibs, { machines: sources, standardLibs, standardMachines: sources })
+    expect(describeDiagnostics(source, diagnostics)).toEqual([])
+    const { bytes, ...rest } = patch!
+    return { module: new WebAssembly.Module(bytes), ...rest }
+  }
+  const use = (options: string) => `const shaper = useMachine('Gate Shaper'); const { gate, gateOff } = shaper({ ${options} }); out[0] = gate; out[1] = gateOff;`
+  const patches = {
+    single: build(use('signal: in[0]')),
+    // The second input moves the delay, in samples at 48000 Hz.
+    moved: build(use('signal: in[0], delayMs: in[1] / 48')),
+    clocked: build(`
+      const clock = useMachine('Clock');
+      const shaper = useMachine('Gate Shaper');
+      const open = clock().gate;
+      const { gate, gateOff } = shaper({ signal: open });
+      out[0] = gate; out[1] = gateOff; out[2] = open;`),
+    // All of the numbers change with every sample, also to what is far outside of their ranges.
+    wild: build(use('signal: in[0], threshold: 0.2 * noise(), hysteresis: 0.2 * noise(), sync: in[1], delayMs: 20 * noise(), lengthMs: 9 * noise()')),
+    // The knobs are NaN while the second input is above 0.
+    broken: build(`const x = in[1] > 0 ? 0 / in[2] : 0; ${use('signal: in[0], threshold: x, hysteresis: x, sync: x, delayMs: 5 + x, lengthMs: 3 + x')}`),
+  }
+
+  interface Options {
+    sampleRate?: number
+    changes?: Change[]
+    /** Which params to set while it plays, and from which block on. */
+    knobs?: Array<readonly [block: number, settings: Settings]>
+    patch?: keyof typeof patches
+    second?: Float32Array
+    /** The block before which the patch is swapped for itself. */
+    swapAt?: number
+  }
+
+  /** What the outputs give. Settings without a dot are those of the machine. */
+  const runAll = (signal: Float32Array, settings: Settings = {}, { sampleRate = 48000, changes = [], knobs = [], patch = 'single', second, swapAt }: Options = {}) => {
+    const { params, ...module } = patches[patch]
+    const toValues = (values: Settings) =>
+      applySettings(params, Object.fromEntries(Object.entries(values).map(([name, value]) => [name.includes('.') ? name : `shaper.${name}`, value])))
+    const transport = new Transport(sampleRate)
+    const { length } = signal
+    const silence = new Float32Array(length)
+    let current = settings
+    let changed = 0
+    let instance = new WasmPatch(module, sampleRate, blockSize, toValues(current), transport)
+    const outputs = Array.from({ length: module.channels.outputs }, () => new Float64Array(length))
+    for (let i = 0; i < length; i += blockSize) {
+      for (; changed < changes.length && changes[changed]![0] * sampleRate <= i; changed++) transport.set(changes[changed]![1], i)
+      for (const [block, change] of knobs) {
+        if (block * blockSize !== i) continue
+        current = { ...current, ...change }
+        for (const [id, value] of toValues(current)) instance.setParam(id, value)
+      }
+      if (swapAt !== undefined && swapAt * blockSize === i) {
+        const next = new WasmPatch(module, sampleRate, blockSize, toValues(current), transport)
+        new MemoryCopy(instance.memory!, next.memory!).run()
+        instance = next
+      }
+      transport.moveTo(i)
+      const inputs = [signal, second ?? silence, silence].slice(0, module.channels.inputs).map((input) => input.subarray(i, i + blockSize))
+      instance.process(inputs).forEach((output, channel) => outputs[channel]!.set(output, i))
+    }
+    // Whatever happens, one is always open and the other one closed.
+    const wrong = outputs[0]!.findIndex((gate, i) => (gate !== 0 && gate !== 1) || outputs[1]![i] !== 1 - gate)
+    if (wrong >= 0) expect([wrong, outputs[0]![wrong], outputs[1]![wrong]]).toEqual([wrong, 1, 0])
+    return outputs
+  }
+  const run = (...args: Parameters<typeof runAll>) => runAll(...args)[0]!
+
+  const blocks = (n: number) => n * blockSize
+  const toMs = (samples: number) => samples / 48
+  type Gate = readonly [start: number, length: number]
+  /** Open at these places. Otherwise it is below 0, which is closed too. */
+  const gates = (length: number, list: readonly Gate[]) => {
+    const signal = new Float32Array(length).fill(-1)
+    for (const [start, open] of list) signal.fill(0.5, start, start + open)
+    return signal
+  }
+  /** Where the gates start, and how long they are. */
+  const findGates = (gate: ArrayLike<number>) => {
+    const found: Array<[number, number]> = []
+    for (let i = 0; i < gate.length; i++) {
+      if (!(gate[i]! > 0)) continue
+      if (i > 0 && gate[i - 1]! > 0) found.at(-1)![1]++
+      else found.push([i, 1])
+    }
+    return found
+  }
+  const some: Gate[] = [[100, 1], [102, 1], [300, 50], [351, 200], [1000, 1], [2000, 700]]
+
+  test('is silent by itself, and has names for its input, its outputs and its knobs', () => {
+    const { channels, inputPorts, outputPorts, params } = build(code)
+    expect(channels).toEqual({ inputs: 1, outputs: 0, cv: 2, scopes: 2 })
+    expect(inputPorts).toEqual(single('signal'))
+    expect(outputPorts).toEqual(single('gate', 'gateOff'))
+    expect(params.map(({ name }) => name)).toEqual(['threshold', 'hysteresis', 'sync', 'noteLength', 'delayMs', 'lengthMs', 'view'])
+  })
+
+  test('its scope shows the gate on top of the signal', () => {
+    const { params, ...module } = build(code)
+    const buffer = createScopeBuffer(2)
+    const instance = new WasmPatch(module, 48000, blockSize, applySettings(params, { threshold: 0.25 }), null, buffer)
+    const signal = Float32Array.from({ length: blockSize }, (_, i) => i / 128)
+    expect(instance.process([signal])).toEqual([])
+    const reader = new ScopeReader(buffer)
+    const [gate, shown] = [0, 1].map((channel) => {
+      const samples = new Float32Array(blockSize)
+      reader.readSamples(channel, reader.position, samples)
+      return samples
+    })
+    expect(gate).toEqual(signal.map((x) => (x > 0.25 ? 1 : 0)))
+    expect(shown).toEqual(signal)
+  })
+
+  test('a gate comes out as it went in with the defaults, also the shortest and the closest ones', () => {
+    expect(findGates(run(gates(blocks(40), some)))).toEqual(some as Array<[number, number]>)
+    const fast = Float32Array.from({ length: blocks(10) }, (_, i) => i % 2)
+    expect(run(fast)).toEqual(Float64Array.from(fast))
+    // The gate of the clock, also over a pause of Play.
+    const [gate, , open] = runAll(new Float32Array(blocks(1500)), {}, { patch: 'clocked', changes: [playAt(140), stopAt(1.51), playAt(140, 2)] })
+    expect(findGates(open!).length).toBeGreaterThan(20)
+    expect(gate).toEqual(open!)
+  })
+
+  test('is closed without a signal, and a signal that is above the threshold from the start opens it at once', () => {
+    expect(getPeak(run(new Float32Array(blocks(10)), { lengthMs: 100 }))).toBe(0)
+    expect(findGates(run(new Float32Array(blocks(10)).fill(1)))).toEqual([[0, blocks(10)]])
+    expect(findGates(run(new Float32Array(blocks(10)).fill(1), { delayMs: toMs(70), lengthMs: toMs(90) }))).toEqual([[70, 90]])
+  })
+
+  test('opens on the sample on which the signal gets above the threshold', () => {
+    const wave = Float32Array.from({ length: blocks(100) }, (_, i) => Math.sin(i / 700))
+    for (const threshold of [-0.5, 0, 0.5, 0.9]) {
+      expect(run(wave, { threshold })).toEqual(Float64Array.from(wave, (x) => (x > threshold ? 1 : 0)))
+    }
+  })
+
+  test('with the hysteresis, a noisy signal opens it once, and it closes further down', () => {
+    let seed = 1
+    const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647
+    const noisy = Float32Array.from({ length: blocks(400) }, (_, i) => 0.8 * Math.sin((2 * Math.PI * i) / 12800) + 0.2 * (random() - 0.5))
+    expect(findGates(run(noisy, { threshold: 0.25 })).length).toBeGreaterThan(50)
+    const settings = { threshold: 0.25, hysteresis: 0.25 }
+    const gate = run(noisy, settings)
+    expect(findGates(gate).length).toBe(4)
+    let isOpen = false
+    expect(gate).toEqual(Float64Array.from(noisy, (x) => Number((isOpen = x > (isOpen ? 0 : 0.25)))))
+  })
+
+  test.each([1, 2, 47, 128, 4800, 30000])('a trigger of a single sample gives a gate of %d samples, and so does a long gate', (length) => {
+    for (const delay of [0, 1, 333]) {
+      const signal = gates(blocks(1200), [[100, 1], [40000, 1], [80000, 60000]])
+      const gate = run(signal, { delayMs: toMs(delay), lengthMs: toMs(length) })
+      expect(findGates(gate)).toEqual([100, 40000, 80000].map((start) => [start + delay, length]))
+    }
+  })
+
+  test.each([1, 5, 128, 1000, 48000, 240000])('a delay of %d samples only moves the gates, with any number of them on their way', (delay) => {
+    const signal = gates(Math.ceil((delay + 3000) / blockSize) * blockSize, some)
+    expect(findGates(run(signal, { delayMs: toMs(delay) }))).toEqual(some.map(([start, length]) => [start + delay, length]))
+  })
+
+  test('goes round in its memory without a gap', () => {
+    // Longer than the memory, which holds five seconds at this rate.
+    const signal = Float32Array.from({ length: blocks(1000) }, (_, i) => (i % 7 < 3 ? 1 : 0))
+    const gate = run(signal, { delayMs: 5000 }, { sampleRate: 8000 })
+    expect(gate).toEqual(Float64Array.from(signal, (_, i) => (i >= 40000 ? signal[i - 40000]! : 0)))
+  })
+
+  test('the delay follows the tempo with sync, without Play, and the times fit any sample rate', () => {
+    const signal = gates(blocks(800), [[10, 20]])
+    const run1 = (noteLength: string, tempo: number, sampleRate = 48000) =>
+      findGates(run(signal, { sync: 1, noteLength, delayMs: 77 }, { sampleRate, changes: [[0, { tempo, isPlaying: false }]] }))
+    expect(run1('1/8', 120)).toEqual([[10 + 12000, 20]])
+    expect(run1('1/4', 100)).toEqual([[10 + 28800, 20]])
+    expect(run1('1/8 triplet', 120)).toEqual([[10 + 8000, 20]])
+    expect(run1('1/2', 120)).toEqual([[10 + 48000, 20]])
+    expect(run1('1/8', 120, 96000)).toEqual([[10 + 24000, 20]])
+    expect(findGates(run(signal, { delayMs: 10, lengthMs: 20 }, { sampleRate: 96000 }))).toEqual([[10 + 960, 1920]])
+  })
+
+  test('a gate that comes while the last one is open closes it for a sample, and has its whole length', () => {
+    const settings = { lengthMs: toMs(500) }
+    expect(findGates(run(gates(blocks(20), [[100, 1], [300, 1], [500, 1]]), settings))).toEqual([[100, 200], [301, 199], [501, 500]])
+    // One that comes right when the last one closes is no exception, as nothing would be between them.
+    expect(findGates(run(gates(blocks(20), [[100, 1], [600, 1]]), settings))).toEqual([[100, 500], [601, 500]])
+    expect(findGates(run(gates(blocks(20), [[100, 1], [601, 1]]), settings))).toEqual([[100, 500], [601, 500]])
+    // It does not get later and later with a steady clock.
+    const steady = run(gates(blocks(100), Array.from({ length: 60 }, (_, i) => [i * 200, 1] as const)), settings)
+    expect(findGates(steady).slice(1, -1).map(([start]) => start)).toEqual(Array.from({ length: 58 }, (_, i) => (i + 1) * 200 + 1))
+  })
+
+  test('a gate keeps its delay when the knob is turned while it is on its way', () => {
+    const signal = gates(blocks(100), [[100, 40], [blocks(10) + 5, 1], [blocks(20) + 5, 30]])
+    const knobs = [[5, { delayMs: toMs(100) }], [15, { delayMs: 0 }]] as const
+    expect(findGates(run(signal, { delayMs: toMs(6000) }, { knobs: [...knobs] }))).toEqual([[blocks(10) + 105, 1], [blocks(20) + 5, 30], [6100, 40]])
+    // Also if it is turned while the gate is still open at the input.
+    expect(findGates(run(gates(blocks(100), [[100, 1000]]), { delayMs: toMs(3000) }, { knobs: [[4, { delayMs: 0 }]] }))).toEqual([[3100, 1000]])
+  })
+
+  test('a gate that is overtaken by another one closes with the later of the two', () => {
+    // The first one is open from 2100 to 3100. The second one opens in between, and closes before.
+    const signal = gates(blocks(100), [[100, 1000], [2400, 300]])
+    expect(findGates(run(signal, { delayMs: toMs(2000) }, { knobs: [[15, { delayMs: 0 }]] }))).toEqual([[2100, 300], [2401, 699]])
+  })
+
+  test('the length of a gate is the one with which it opens', () => {
+    const signal = gates(blocks(100), [[100, 1], [5000, 300]])
+    const knobs = (lengthMs: number) => [[2, { lengthMs }]] as Array<[number, Settings]>
+    expect(findGates(run(signal, { lengthMs: toMs(1000) }, { knobs: knobs(toMs(10)) }))).toEqual([[100, 1000], [5000, 10]])
+    expect(findGates(run(signal, { lengthMs: toMs(1000) }, { knobs: knobs(0) }))).toEqual([[100, 1000], [5000, 300]])
+    expect(findGates(run(gates(blocks(100), [[100, 1000], [5000, 1]]), {}, { knobs: knobs(toMs(20)) }))).toEqual([[100, 1000], [5000, 20]])
+  })
+
+  test('a cable can move the delay, and no gate gets lost', () => {
+    const list = Array.from({ length: 100 }, (_, i) => [1000 + 400 * i, 20] as const)
+    const signal = gates(blocks(400), list)
+    const delays = Float32Array.from(signal, (_, i) => Math.round(150 + 150 * Math.sin(i / 3000)))
+    expect(findGates(run(signal, {}, { patch: 'moved', second: delays }))).toEqual(list.map(([start, length]) => [start + delays[start]!, length]))
+  })
+
+  test('all gates close again, whatever its knobs do', () => {
+    let seed = 7
+    const signal = Float32Array.from({ length: blocks(400) }, (_, i) => (i < 40000 ? ((seed = (seed * 48271) % 2147483647) / 2147483647) * 2 - 1 : -1))
+    // Sync is on for a part of the time.
+    const second = signal.map((_, i) => (i % 3000 < 500 ? 1 : 0))
+    const gate = run(signal, {}, { patch: 'wild', second, changes: [[0, { tempo: 300, isPlaying: false }]] })
+    expect(findGates(gate).length).toBeGreaterThan(1000)
+    // The longest delay is an eighth, 4800 samples here, and the longest length is 9 ms.
+    expect(getPeak(gate.subarray(40000 + 4800 + 433))).toBe(0)
+  })
+
+  test('nothing stays broken after NaN and infinities in the signal or in the knobs', () => {
+    const list: Gate[] = [[100, 30], [blocks(40), 30], [blocks(60), 1]]
+    const signal = gates(blocks(100), list)
+    const good = [[blocks(40), 30], [blocks(60), 1]] as Array<[number, number]>
+    for (const bad of [NaN, -Infinity]) {
+      expect(findGates(run(signal.map((x, i) => (i >= 110 && i < 2000 ? bad : x))))).toEqual([[100, 10], ...good])
+    }
+    expect(findGates(run(signal.map((x, i) => (i >= 110 && i < 2000 ? Infinity : x))))).toEqual([[100, 1900], ...good])
+    const second = signal.map((_, i) => (i < 2000 ? 1 : 0))
+    const late = findGates(run(signal, {}, { patch: 'broken', second })).filter(([start]) => start > 2000)
+    expect(late).toEqual([[blocks(40) + 240, 144], [blocks(60) + 240, 144]])
+  })
+
+  test('goes on when the patch is swapped, with the gates that are open or on their way', () => {
+    const signal = gates(blocks(100), some)
+    for (const settings of [{}, { delayMs: toMs(3000) }, { delayMs: toMs(50), lengthMs: toMs(400) }] as Settings[]) {
+      for (const swapAt of [1, 3, 17, 24, 40]) expect(run(signal, settings, { swapAt })).toEqual(run(signal, settings))
+    }
+  })
+})
+
 describe('the switch', () => {
   const { build, run, play, createClock } = prepareSequencer('Switch', 'switch', 'out = played.signal;')
   /** Each input is a number that tells which one it is. */
