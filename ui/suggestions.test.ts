@@ -114,6 +114,7 @@ test('a statement starts with a keyword, an output, or what it can change', () =
   // One that gives no value is only there to be called.
   expect(listOwn('fn f(t, x) { t.write(0, x); if (x) return; } |')).toEqual(['f: fn(t, x)'])
   const short = 'fn a(t, x) => t.write(0, x); fn b(t) => a(t, 1); const c = fn(o) => o.restart(1);'
+  expect(listOwn('fn j(row, i) => row.show(i); |')).toEqual(['j: fn(row, i)'])
   expect(listOwn(`${short} fn d(t) => t.read(0); fn e(a, t) => a(t); fn g(t) => d(t); fn h(t) => h(t); fn i(x) => x; |`)).toEqual([
     'a: fn(t, x)',
     'b: fn(t)',
@@ -355,7 +356,7 @@ test.each([
   ['const t = createTimer(); out[0] = 1 + t.|', ['read']],
   ['const t = createTable(4); t.|', ['write']],
   ['const t = createParamTable(4, 0, 1, 0); a = t.|', ['read', 'length']],
-  ['const t = createParamTable(4, 0, 1, 0); t.|', []],
+  ['const t = createParamTable(4, 0, 1, 0); t.|', ['show']],
   ['const m = createParamMatrix(2, 2, 0, 1, 0); a = m.|', ['mix', 'read']],
   ['const m = createParamMatrix(2, 2, 0, 1, 0); const { l } = m.|', ['mix', 'read']],
   ['const m = createParamMatrix(2, 2, 0, 1, 0); m.|', []],
@@ -403,8 +404,8 @@ test.each([
   // It can be any kind of memory.
   ['fn f(x) { return x.|', ['read', 'length', 'mix']],
   ['fn f(x) { return x[0].|', ['read', 'length', 'mix']],
-  ['fn f(x) { x.|', ['write', 'restart']],
-  ['fn f(x) { x[0].wr|', ['write', 'restart']],
+  ['fn f(x) { x.|', ['write', 'restart', 'show']],
+  ['fn f(x) { x[0].wr|', ['write', 'restart', 'show']],
   ['fn f(x) { return x.a.|', []],
   // What cannot be told.
   ['const c = 1; out[0] = c.|', []],

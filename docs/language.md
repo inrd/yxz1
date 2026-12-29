@@ -1415,7 +1415,7 @@ A picked table can also be written, as in `patterns[which].write(0, 60);`, or [p
 
 ### Sliders
 
-<!-- search: param table, step sequencer, multislider, draw, curve, params, several, array -->
+<!-- search: param table, step sequencer, multislider, draw, curve, params, several, array, show, playhead, current step -->
 
 [`createParamTable`](reference.md#createparamtable) creates a table that is set from outside, by a [row of sliders](app.md#sliders). It takes their number, the minimum, the maximum and the default, which can be a [list](#lists) with one for each slider:
 
@@ -1431,6 +1431,17 @@ out[0] = sin(2 * pi * phase.read()) * 0.2;
 ```
 
 A patch reads it as any other table, with the same [positions](#positions). It cannot write to it, because only the sliders set it, as a knob does with a [param](#params). Their values are saved with the patch. For a pattern that starts with the sliders and then changes, [`follow`](libs.md#follow) copies them into a table.
+
+With `show`, the page marks the slider that plays, or the [toggle](#toggles). It takes the position, and does not change the sound:
+
+```c
+const steps = createParamTable(8, 0, 1, 0.5);
+const time = createZbuf();
+time.write(time.read() + hzToPhase(4));
+const step = floor(time.read());
+steps.show(step);
+out[0] = noise() * steps.read(step) * 0.2;
+```
 
 ## Matrices
 

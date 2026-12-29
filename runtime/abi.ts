@@ -45,6 +45,11 @@ export interface ChannelCounts {
    * A `ScopeParam` tells which are whose.
    */
   scopes?: number
+  /**
+   * How many further outputs come behind those, each with the item that plays of a table of sliders, or -1 for none.
+   * Missing if there are none. The `playhead` of a `TableParam` tells which is whose.
+   */
+  playheads?: number
 }
 
 /** A value that can be set from outside while the patch runs, or a scope between them. Travels next to the module too. */
@@ -64,6 +69,8 @@ export interface TableParam {
    * and its position in it, counted from 0, as in "steps 3".
    */
   items: readonly RangeParam[]
+  /** The output with the item that plays, counted from the first one of all playheads. Missing if the patch does not show it. */
+  playhead?: number
 }
 
 /** An amount for each pair of a row and a column, each set from outside like a param of its own. The rows are what is mixed, and the columns where it goes. */

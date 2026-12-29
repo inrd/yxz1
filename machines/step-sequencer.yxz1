@@ -35,7 +35,9 @@ fn findStep(length, order) {
   return wrap(count, 0, length);
 }
 
-const value = steps.read(hold(findStep(length, order), trig));
+const step = hold(findStep(length, order), trig);
+steps.show(step);
+const value = steps.read(step);
 
 const view = createScope({ seconds: 4, min: 0, max: 1 });
 view.write(value);

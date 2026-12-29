@@ -9,6 +9,7 @@ import { isScopeValue, listAmounts, moveByKey, parseEntry, setAmounts, turnTo, t
 import type { ScopeReader } from '../engine/scope-buffer'
 import type { Display } from './display'
 import { setUpPush } from './push'
+import { createPlayhead } from './playhead'
 import { createScopeView } from './scope-view'
 import { createSliderRow } from './slider-row'
 import { createSwitch, createToggleRow } from './toggles'
@@ -29,9 +30,9 @@ export interface ParamControlOptions {
   onHelp?: (instance: MachineInstance) => void
   /** The selected point of each curve, by the name of the param. Kept up to date here. */
   selectedPoints: Map<string, number>
-  /** What the scopes of the patch that plays are given. Null if there is nothing. */
+  /** What the scopes and the playheads of the patch that plays are given. Null if there is nothing. */
   getScopes: () => ScopeReader | null
-  /** The first channel of a scope, by the name of its param, if that can be another one than in the param. Null if it does not play. */
+  /** The first channel of a scope, or the playhead of a table, by the name of its param, if that can be another one than in the param. Null if it does not play. */
   getScopeChannel?: (scope: string) => number | null
   /** Gets a function for each control that shows the values of other params, to call after one is set by anything but these controls. */
   followers?: Array<() => void>
@@ -40,7 +41,7 @@ export interface ParamControlOptions {
 interface InnerOptions extends ParamControlOptions {
   /** Also called after each value that the user sets here. */
   followers: Array<() => void>
-  /** Those of the scopes. */
+  /** Those of the scopes and the playheads. */
   displays: Display[]
 }
 
@@ -106,7 +107,11 @@ function createParamControl(param: ParamInfo, { values, onChange, onButton, sele
   }
   if (param.items) {
     const createRow = param.items.every(isToggle) ? createToggleRow : createSliderRow
-    return createRow(param, value as readonly number[], (values) => onChange(param, values))
+    const { control, cells } = createRow(param, value as readonly number[], (values) => onChange(param, values))
+    if (param.playhead !== undefined) {
+      displays.push(createPlayhead(param, cells, { getReader: getScopes, getChannel: getScopeChannel && (() => getScopeChannel(param.name)) }))
+    }
+    return control
   }
   if (param.choices) return createMenu(param, String(value), (value) => onChange(param, value))
   if (isToggle(param)) return createControl(createSwitch(param, Number(value), (value) => onChange(param, value)))

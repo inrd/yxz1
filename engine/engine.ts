@@ -64,7 +64,7 @@ export class Engine {
     return engine
   }
 
-  /** What the scopes of the patch most recently swapped in show. Null if it has none. */
+  /** What the scopes and the playheads of the patch most recently swapped in show. Null if it has none. */
   get scopes(): ScopeReader | null {
     return this.scopeReader
   }
@@ -99,8 +99,8 @@ export class Engine {
    */
   swap(patch: PatchModule, params: ParamValues, otherwise: 'previous' | 'silence', keepsMemory: boolean): void {
     warmUp(patch, this.context.sampleRate, blockSize, params)
-    const count = patch.channels.scopes ?? 0
-    const scopes = count > 0 ? createScopeBuffer(count) : null
+    const { scopes: signals = 0, playheads = 0 } = patch.channels
+    const scopes = signals + playheads > 0 ? createScopeBuffer(signals, playheads) : null
     this.scopeReader = scopes && new ScopeReader(scopes)
     this.post({ type: 'swap', number: ++this.swaps, patch, params, otherwise, keepsMemory, scopes })
   }

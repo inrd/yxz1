@@ -6,7 +6,7 @@ import { isMemberName } from './member-names'
 /** Those among them without a length. */
 const ownersWithoutLength: ReadonlySet<string | undefined> = new Set(['createZbuf', 'createTimer', 'createParamMatrix', 'createParamCurve', 'createScope'])
 
-const methods: ReadonlySet<string> = new Set(['read', 'write', 'restart', 'mix'])
+const methods: ReadonlySet<string> = new Set(['read', 'write', 'restart', 'mix', 'show'])
 
 /** The names whose entries describe the methods of what they create. */
 const methodOwners: ReadonlySet<string> = new Set(['createZbuf', 'createZbufs', 'createDelay', 'createDelays', 'createTimer', 'createTable', 'createTables', 'createParamTable', 'createParamMatrix', 'createParamCurve', 'createScope'])
@@ -55,6 +55,7 @@ function findMethodEntry(tokens: readonly Token[], index: number): string | unde
   if (method === 'length') return ownersWithoutLength.has(creator) ? undefined : creator
   // Many functions of objects and libs could have this name.
   if (method === 'mix') return creator === 'createParamMatrix' ? creator : undefined
+  if (method === 'show') return creator === 'createParamTable' ? creator : undefined
   if (creator) return creator
   // Without parentheses, it is rather the member of an object.
   if (tokens[index + 1]?.text !== '(') return undefined

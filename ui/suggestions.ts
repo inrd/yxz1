@@ -1,5 +1,5 @@
 import { findArgumentNames } from '../compiler/checker/declarations'
-import { writers } from '../compiler/checker/messages'
+import { showMethod, writers } from '../compiler/checker/messages'
 import { givesValue } from '../compiler/checker/returns'
 import { curveName } from '../compiler/language-functions'
 import { languageNames, paramCreators } from '../compiler/language-names'
@@ -139,7 +139,7 @@ function isOwnNameFor(place: Place, name: VisibleName): boolean {
     case 'statement':
       // Only what a statement can change, and functions that give no value. An argument can be either.
       if (kind === 'function') return canGiveNothing(name)
-      return kind === 'let' || kind === 'argument' || kind === 'scope' || isStore(kind) || isStoreList(kind)
+      return kind === 'let' || kind === 'argument' || kind === 'scope' || kind === 'param table' || isStore(kind) || isStoreList(kind)
     case 'member':
       return !isMemory(kind)
     default:
@@ -153,7 +153,7 @@ function canGiveNothing({ value, scope }: VisibleName, callers: readonly Visible
   if (!givesValue(node)) return true
   const [statement] = node.body.statements
   const call = node.body.isShort && statement?.kind === 'return' ? statement.value : null
-  if (call?.kind === 'methodCall') return Object.values(writers).some(({ method }) => method === call.method)
+  if (call?.kind === 'methodCall') return call.method === showMethod || Object.values(writers).some(({ method }) => method === call.method)
   if (call?.kind !== 'call' || !scope || findArgumentNames(node).some(({ name }) => name === call.name)) return false
   const callee = listVisibleNames(scope).find(({ name }) => name === call.name)
   return callee?.kind === 'function' && !callers.includes(callee.value) && canGiveNothing(callee, [...callers, value])
@@ -253,7 +253,7 @@ function suggestForStore(kind: StoreKind | ParamStoreKind | 'scope', value: Visi
 
 /** The same for an argument, which can be any of them. */
 function suggestForArgument(before: readonly Token[]): Suggestion[] {
-  const kinds = [...(Object.keys(writers) as StoreKind[]), 'matrix' as const, 'curve' as const]
+  const kinds = [...(Object.keys(writers) as StoreKind[]), 'param table' as const, 'matrix' as const, 'curve' as const]
   const names = new Set(kinds.flatMap((kind) => listMethods(kind, before)))
   return Array.from(names, (name) => ({ name, detail: 'argument', entry: null }))
 }
@@ -261,6 +261,7 @@ function suggestForArgument(before: readonly Token[]): Suggestion[] {
 function listMethods(kind: StoreKind | ParamStoreKind | 'scope', before: readonly Token[]): string[] {
   if (kind === 'scope') return findPlace(before) === 'statement' ? ['write'] : []
   // What changes it gives no value, and reading it does nothing as a statement.
+  if (kind === 'param table' && findPlace(before) === 'statement') return [showMethod]
   if (findPlace(before) === 'statement') return isParamStore(kind) ? [] : [writers[kind].method]
   if (kind === 'matrix') return ['mix', 'read']
   return kind === 'delay' || kind === 'table' || kind === 'param table' ? ['read', 'length'] : ['read']

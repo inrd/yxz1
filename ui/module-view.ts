@@ -246,7 +246,7 @@ function createBlock(param: ParamInfo, { values, onValue, getScopes, getScopeCha
   }
   const block = document.createElement('div')
   block.className = 'param-block'
-  showParamControls(block, { params: [param], groups: [] }, {
+  const shown = showParamControls(block, { params: [param], groups: [] }, {
     values,
     emptyNote: '',
     onChange: (param, value) => onValue(param.name, value),
@@ -255,8 +255,10 @@ function createBlock(param: ParamInfo, { values, onValue, getScopes, getScopeCha
     onToggle() {},
     selectedPoints: new Map(),
     getScopes,
+    getScopeChannel,
     followers,
   })
+  displays.push(...shown)
   return block
 }
 

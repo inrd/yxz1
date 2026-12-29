@@ -29,6 +29,7 @@ test.each([
   ['const t = createParamTa|ble(4, 0, 1, 0);', 'createParamTable'],
   ['const t = createParamTable(4, 0, 1, 0); a = t.re|ad(0);', 'createParamTable'],
   ['const t = createParamTable(4, 0, 1, 0); a = t.len|gth;', 'createParamTable'],
+  ['const t = createParamTable(4, 0, 1, 0); t.sh|ow(0);', 'createParamTable'],
   ['const m = createParamMa|trix(2, 2, 0, 1, 0);', 'createParamMatrix'],
   ['const m = createParamMatrix(2, 2, 0, 1, 0); a = m.m|ix([1, 2]);', 'createParamMatrix'],
   ['const m = createParamMatrix(2, 2, 0, 1, 0); a = m.re|ad(0, 0);', 'createParamMatrix'],

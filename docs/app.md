@@ -126,9 +126,11 @@ In a row, and in a grid whose columns have numbers, every other group of four is
 
 ### Sliders
 
-<!-- search: draw, param table, multislider, sequencer, steps, arrow keys -->
+<!-- search: draw, param table, multislider, sequencer, steps, playhead, current step, arrow keys -->
 
 A [table of params](language.md#sliders) is a row of sliders. Drag across them to draw a shape: each slider that the pointer passes takes the value at its height. With Shift held, only one slider moves, for small changes. Next to the name stands the position in the table of the slider under the pointer, counted from 0, and its value.
+
+If the patch [shows which one plays](language.md#sliders), that slider or [toggle](#toggles) is yellow while DSP is on.
 
 Tab goes to the row, and the left and right arrow keys from slider to slider. The up and down arrow keys change the value.
 

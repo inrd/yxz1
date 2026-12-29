@@ -180,7 +180,7 @@ describe('messages', () => {
     ['fn put(x, v) { x.write(0, v); } fn both(x) { put(x, 1); } both(t);', `[both(t)] This call does not fit "put". "x" ${problem}`],
     ['out[1] = t;', '[t] "t" is a table, not a number. Read it at a position, as in "t.read(0)"'],
     ['out[1] = t[0];', '[t[0]] "t" is a table, not a list. Its items are read with "t.read(0)"'],
-    ['out[1] = t.peek(0);', '[peek] Unknown method "peek". A param table only has "read"'],
+    ['out[1] = t.peek(0);', '[peek] Unknown method "peek". A param table has "read" and "show"'],
     ['fn f(x) => t.read(x); out[1] = f(0);', '[t] "t" is a table outside of the function, which cannot use it. Pass it in as an argument instead'],
   ])('%s', (code, message) => {
     const errors = check(`${before} out[0] = t.read(0); ${code}`)

@@ -12,9 +12,9 @@ const maxNarrowCount = 8
  * Creates a row of vertical sliders, one for each item of a table. Dragging across them draws a shape.
  * With Shift held, only the slider under the pointer changes, and slowly. Tab stops at the row once, and
  * the left and right arrow keys lead from slider to slider. `onChange` gets the values of all of them,
- * and those behind them that `initial` has without a slider.
+ * and those behind them that `initial` has without a slider. `cells` has the element of each slider.
  */
-export function createSliderRow({ name, items }: TableParam, initial: readonly number[], onChange: (values: readonly number[]) => void): HTMLElement {
+export function createSliderRow({ name, items }: TableParam, initial: readonly number[], onChange: (values: readonly number[]) => void): { control: HTMLElement; cells: HTMLElement[] } {
   let values = initial
   const title = document.createElement('span')
   title.className = 'name'
@@ -143,5 +143,5 @@ export function createSliderRow({ name, items }: TableParam, initial: readonly n
   bars.addEventListener('pointerleave', () => show(findFocused()))
 
   for (const i of items.keys()) draw(i)
-  return control
+  return { control, cells: sliders.map((slider) => slider.parentElement!) }
 }

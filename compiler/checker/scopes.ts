@@ -1,4 +1,5 @@
 import { defaultScopeSeconds, maxScopes, maxScopeSeconds, minScopeSeconds, type ChannelCounts, type ScopeParam } from '../../runtime/abi'
+import { choose, combine, createConstant } from '../ir'
 import { getRootBlock, type State } from '../patch-builder'
 import { creators } from '../language-names'
 import type { Call, MethodCall } from '../syntax'
@@ -8,12 +9,17 @@ import { findMemberExpression, type ObjectChecker, type OptionInfo } from './obj
 import type { ParamChecker } from './params'
 import type { Reporter } from './reporter'
 import type { StoreChecker } from './stores'
-import type { SignalScope } from './values'
+import { translateLimitedIndex } from './tables'
+import type { ValueTracker } from './value-tracker'
+import type { SignalScope, Table } from './values'
 
 const creator = 'createScope'
 
 /** How messages name one. */
 const kind = 'scope'
+
+/** What a playhead gives while no item plays. */
+const noItem = -1
 
 /** How many signals one can show. */
 const maxSignals = 2
@@ -36,7 +42,8 @@ export type ScopeChecker = ReturnType<typeof createScopeChecker>
 
 /**
  * Creates what checks `createScope` and what is written to one. The IR has no scopes: what they are given goes into
- * further output channels, behind all others, which only the display reads. So a scope cannot change the sound.
+ * further output channels, behind all others, which only the display reads. So a scope cannot change the sound. The same
+ * goes for `show` of a param table, with the item that the page marks.
  */
 export function createScopeChecker(
   current: Place,
@@ -44,11 +51,14 @@ export function createScopeChecker(
   { infos, getFullName, evaluateNumber, checkRange }: ParamChecker,
   { checkOptions }: ObjectChecker,
   { createStore, addWrite }: StoreChecker,
+  { shareValue }: ValueTracker,
   { checkValue, checkExpression }: CodeChecker,
 ) {
   const patchBuilder = current.builder
   /** Those of the patch and of its machines, in the order of the code. */
   const scopes: Array<{ scope: SignalScope; info: ScopeParam }> = []
+  /** What the param tables show, in the order in which the code does that first. */
+  const playheads = new Map<Table, ScopeSignal>()
 
   /** Null if there was an error. */
   function checkScope(name: string, { args, span }: Call): SignalScope | null {
@@ -111,14 +121,35 @@ export function createScopeChecker(
     // Otherwise, only one of the two gets into the patch.
     if (scope.builder !== builder || builder !== patchBuilder) return
     for (const [i, value] of values.entries()) {
-      scope.signals[i] ??= createSignal()
+      scope.signals[i] ??= createSignal(0)
       if (value) builder.setLocal(scope.signals[i].local, value)
     }
   }
 
-  function createSignal(): ScopeSignal {
+  /** A call of `show` as a statement, which tells the page which item of a param table plays. */
+  function checkShow(table: Table, call: MethodCall): void {
+    const { receiver, args, span } = call
+    const path = describePath(receiver) ?? table.name
+    const [argument] = args
+    if (!argument || args.length > 1) {
+      reportUse(`"${path}.show" takes one value, the position of the item that plays, as in "${path}.show(step);"`, span)
+      return void args.forEach(checkExpression)
+    }
+    addWrite(table, 'a param table', call)
+    const position = checkExpression(argument)
+    const { builder } = current
+    if (!position || table.builder !== builder || builder !== patchBuilder) return
+    let signal = playheads.get(table)
+    if (!signal) playheads.set(table, (signal = createSignal(noItem)))
+    const shared = shareValue(position)
+    // Neither NaN nor an infinity gives 0.
+    const isFinite = combine('equal', combine('subtract', shared, shared), createConstant(0))
+    builder.setLocal(signal.local, choose(isFinite, translateLimitedIndex(table, shared, shareValue), createConstant(noItem)))
+  }
+
+  function createSignal(initial: number): ScopeSignal {
     const root = getRootBlock(patchBuilder.block)
-    return { local: patchBuilder.addLocal(root), held: patchBuilder.block === root ? null : patchBuilder.createState(0) }
+    return { local: patchBuilder.addLocal(root), held: patchBuilder.block === root ? null : patchBuilder.createState(initial) }
   }
 
   /** Reports a call of a method that is used as a value. */
@@ -134,17 +165,23 @@ export function createScopeChecker(
     const { body } = patchBuilder.block
     const first = counts.outputs + (counts.cv ?? 0)
     let channel = 0
+    const finishSignal = ({ local, held }: ScopeSignal): void => {
+      if (held) body.unshift({ kind: 'setLocal', local, value: held.read })
+      body.push({ kind: 'setOutput', channel: first + channel++, value: { kind: 'local', type: 'sample', local } })
+      if (held) body.push(held.write({ kind: 'local', type: 'sample', local }))
+    }
     for (const { scope, info } of scopes) {
       Object.assign(info, { channel, signals: scope.signals.length })
-      for (const { local, held } of scope.signals) {
-        if (held) body.unshift({ kind: 'setLocal', local, value: held.read })
-        body.push({ kind: 'setOutput', channel: first + channel, value: { kind: 'local', type: 'sample', local } })
-        if (held) body.push(held.write({ kind: 'local', type: 'sample', local }))
-        channel++
-      }
+      scope.signals.forEach(finishSignal)
     }
     if (channel > 0) counts.scopes = channel
+    for (const [i, [{ table }, signal]] of [...playheads].entries()) {
+      const { firstId } = patchBuilder.tables[table]!.params!
+      Object.assign(infos.find(({ items }) => items?.[0]!.id === firstId)!, { playhead: i })
+      finishSignal(signal)
+    }
+    if (playheads.size > 0) counts.playheads = playheads.size
   }
 
-  return { checkScope, checkScopeWrite, rejectScopeValue, finishScopes }
+  return { checkScope, checkScopeWrite, rejectScopeValue, checkShow, finishScopes }
 }

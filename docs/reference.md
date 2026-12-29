@@ -296,7 +296,7 @@ out[0] = in[0] * patterns[step / 4].read(step);
 
 ### `createParamTable`
 
-<!-- search: sliders, multislider, param, knobs, draw, sequencer, steps, curve, read, length, mid, step, ends, wrap, clamp, toggles, pattern -->
+<!-- search: sliders, multislider, param, knobs, draw, sequencer, steps, curve, read, show, playhead, current step, length, mid, step, ends, wrap, clamp, toggles, pattern -->
 
 `createParamTable(count, minimum, maximum, default, { mid, step, ends })`
 
@@ -311,6 +311,7 @@ out[0] = shape.read(phase.read() * shape.length) * 0.3;
 ```
 
 - `shape.read(position)` is a value. It does the same as for a [table](#createtable), also between two items.
+- `shape.show(position)` is a statement that [marks the slider](language.md#sliders) at a position on the page, and changes nothing in the sound. It marks the one that `read` starts from there, also past the ends, and none if the position is infinite or not a number. There can be one for each table. In a [branch](language.md#memory-and-branches) that does not run, the mark stays where it is.
 - `shape.length` is the number of sliders, a [constant expression](language.md#constant-expressions).
 - There is no `write`. A function that writes to its argument cannot be given a param table either.
 - `count` is the number of sliders, a whole number from 1 to 64. There can be any number of such tables.

@@ -84,8 +84,8 @@ export class WasmPatch implements Patch {
   /** Whether these are the two sides of a pair, which both get a mono source. */
   private readonly isPairFed: boolean
   private readonly outputs: readonly Float64Array[]
-  /** What the scopes show, or null if nothing does. */
-  private readonly scopes: { signals: readonly Float64Array[]; writer: ScopeWriter } | null
+  /** What the scopes and the playheads show, or null if nothing does. */
+  private readonly scopes: { signals: readonly Float64Array[]; playheads: readonly Float64Array[]; writer: ScopeWriter } | null
   private readonly buttons = new ButtonQueue((id, value) => this.setParam(id, value))
 
   /** Throws if the patch cannot start, with a message for the user. */
@@ -96,7 +96,7 @@ export class WasmPatch implements Patch {
     params: ParamValues = [],
     /** Read before each block. Without one, the patch counts the beats by itself. */
     private readonly transport: TransportState | null = null,
-    /** Where to write what the scopes show. Without one, nothing does. */
+    /** Where to write what the scopes and the playheads show. Without one, nothing does. */
     scopeBuffer: SharedArrayBuffer | null = null,
   ) {
     const { module, channels, firstInputSize } = patch
@@ -108,7 +108,7 @@ export class WasmPatch implements Patch {
     // Growing detaches existing views, so this comes after init.
     const { memory } = this.exports
     const channelBytes = blockSize * Float64Array.BYTES_PER_ELEMENT
-    const bytes = (channels.inputs + channels.outputs + (channels.cv ?? 0) + (channels.scopes ?? 0)) * channelBytes
+    const bytes = (channels.inputs + channels.outputs + (channels.cv ?? 0) + (channels.scopes ?? 0) + (channels.playheads ?? 0)) * channelBytes
     this.inPtr = memory.grow(Math.ceil(bytes / pageSize)) * pageSize
     this.outPtr = this.inPtr + channels.inputs * channelBytes
     if (patch.memory) this.memory = { ...patch.memory, buffer: memory.buffer }
@@ -120,7 +120,12 @@ export class WasmPatch implements Patch {
     this.inputs = createViews(this.inPtr, firstInputSize ?? channels.inputs)
     this.outputs = createViews(this.outPtr, channels.outputs)
     const scopesPtr = this.outPtr + (channels.outputs + (channels.cv ?? 0)) * channelBytes
-    this.scopes = scopeBuffer && { signals: createViews(scopesPtr, channels.scopes ?? 0), writer: new ScopeWriter(scopeBuffer) }
+    const playheadsPtr = scopesPtr + (channels.scopes ?? 0) * channelBytes
+    this.scopes = scopeBuffer && {
+      signals: createViews(scopesPtr, channels.scopes ?? 0),
+      playheads: createViews(playheadsPtr, channels.playheads ?? 0),
+      writer: new ScopeWriter(scopeBuffer),
+    }
   }
 
   process(input: readonly Float32Array[]): readonly Float64Array[] {
@@ -132,7 +137,7 @@ export class WasmPatch implements Patch {
     const { transport } = this
     if (transport) this.exports.setTransport(transport.tempo, transport.beats, transport.isPlaying ? 1 : 0)
     this.exports.process(this.inPtr, this.outPtr, this.blockSize)
-    if (this.scopes) this.scopes.writer.write(this.scopes.signals)
+    if (this.scopes) this.scopes.writer.write(this.scopes.signals, this.scopes.playheads)
     this.buttons.finishBlock()
     return this.outputs
   }

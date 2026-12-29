@@ -89,9 +89,9 @@ export function setUpToggles(container: HTMLElement, toggles: readonly HTMLInput
 /**
  * Creates a row of toggles, one for each item of a table. Dragging across them gives all of them the value of the
  * first. Tab stops at the row once, and the arrow keys lead from toggle to toggle. `onChange` gets the values of all of
- * them, and those behind them that `initial` has without a toggle.
+ * them, and those behind them that `initial` has without a toggle. `cells` has the element of each toggle.
  */
-export function createToggleRow({ name, items }: TableParam, initial: readonly number[], onChange: (values: readonly number[]) => void): HTMLElement {
+export function createToggleRow({ name, items }: TableParam, initial: readonly number[], onChange: (values: readonly number[]) => void): { control: HTMLElement; cells: HTMLElement[] } {
   let values = initial
   const title = document.createElement('span')
   title.className = 'name'
@@ -146,5 +146,5 @@ export function createToggleRow({ name, items }: TableParam, initial: readonly n
       event.preventDefault()
     })
   }
-  return control
+  return { control, cells: toggles }
 }

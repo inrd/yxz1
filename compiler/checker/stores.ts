@@ -7,7 +7,7 @@ import { creators } from '../language-names'
 import type { Call, Expression, MethodCall } from '../syntax'
 import { canFollow } from './branches'
 import type { CodeChecker, Place } from './context'
-import { describePassed, describePath, describePlace, getParamWriteProblem, getReadExample, writers } from './messages'
+import { describePassed, describePath, describePlace, getParamWriteProblem, getReadExample, showMethod, writers } from './messages'
 import type { Reporter } from './reporter'
 import { undecided, type ValueTracker } from './value-tracker'
 import { translateTableRead, translateWriteIndex } from './tables'
@@ -117,7 +117,7 @@ export function createStoreChecker(
   function checkStoreRead(store: WritableStore, { receiver, method, args, span }: MethodCall): IrExpression | null {
     const path = describePath(receiver) ?? store.name
     const count = store.kind === 'delay' || store.kind === 'table' ? 1 : 0
-    if (method !== 'read' && isParamTable(store)) {
+    if (method !== 'read' && method !== showMethod && isParamTable(store)) {
       reportUse(getParamWriteProblem(path), span)
     } else if (method !== 'read') {
       reportUse(`"${path}.${method}" gives no value, so it has to be a statement of its own`, span)
@@ -196,6 +196,8 @@ export function createStoreChecker(
     writes.push(next)
     if (!other) return
     const isTimer = call.method === writers.timer.method
+    const isShow = call.method === showMethod
+    const done = isTimer ? 'restarted' : isShow ? 'shown' : 'written'
     const pass = isSameStatement(other, next) ? next.passes.find((pass, i) => pass !== other.passes[i]) : undefined
     if (pass && list !== null) {
       const advice = `Every pass has to write to another item, as with "${list}[i]" and "i" as the counter`
@@ -203,15 +205,15 @@ export function createStoreChecker(
       return
     }
     if (pass) {
-      const limit = isTimer ? 'a timer can only have one "restart"' : `${kind} can only be written once`
-      // No loop can create a scope.
-      const isCreatedThere = kind !== 'a scope' && declaration !== undefined && declaration === pass.scope.declaration
+      const limit = isTimer ? 'a timer can only have one "restart"' : isShow ? `${kind} can only have one "show"` : `${kind} can only be written once`
+      // No loop can create a scope or a param table.
+      const isCreatedThere = kind !== 'a scope' && !isShow && declaration !== undefined && declaration === pass.scope.declaration
       const advice = isCreatedThere ? `. Create it inside of the loop, so that every pass has ${kind} of its own` : ''
-      reportRepetition(`"${name}" is ${isTimer ? 'restarted' : 'written'} in every pass of the loop, but ${limit}${advice}`, span)
+      reportRepetition(`"${name}" is ${done} in every pass of the loop, but ${limit}${advice}`, span)
       return
     }
     // A timer restarts again and again, so "only once" would be wrong there.
-    const problem = isTimer ? 'already has a "restart", and a timer can only have one' : `is already written, and ${kind} can only be written once`
+    const problem = isTimer ? 'already has a "restart", and a timer can only have one' : isShow ? `already has a "show", and ${kind} can only have one` : `is already written, and ${kind} can only be written once`
     const exception = other.branch || next.branch ? '. More than one can only be in different branches of the same "if"' : ''
     reportMismatch(`"${name}" ${problem}${exception}`, span)
   }

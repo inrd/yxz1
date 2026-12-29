@@ -24,6 +24,7 @@ import {
   getCallExample,
   getNoCallHint,
   getReadExample,
+  showMethod,
   writers,
 } from './messages'
 import type { NameChecker } from './names'
@@ -88,7 +89,7 @@ export function createCallChecker(
   { checkSpectral }: SpectralChecker,
   { checkMatrixCall }: MatrixChecker,
   { checkCurveRead }: CurveChecker,
-  { checkScopeWrite, rejectScopeValue }: ScopeChecker,
+  { checkScopeWrite, rejectScopeValue, checkShow }: ScopeChecker,
   { checkMachineCall }: MachineChecker,
   { checkValue, checkExpression }: CodeChecker,
 ) {
@@ -118,6 +119,7 @@ export function createCallChecker(
     const callee = call.kind === 'call' ? findCallee(call) : call.kind === 'resultCall' ? checkValue(call.callee) : checkReceiver(call, true)
     if (call.kind === 'methodCall' && isStore(callee)) {
       if (callee.kind === 'scope') return checkScopeWrite(callee, call)
+      if (callee.kind === 'table' && call.method === showMethod) return checkShow(callee, call)
       return callee.kind === 'matrix' || callee.kind === 'curve' ? rejectReadStatement(callee, call) : checkStoreStatement(callee, call)
     }
     if (call.kind === 'methodCall' && !callee) return checkMethodArguments(call)
@@ -128,11 +130,12 @@ export function createCallChecker(
 
   /** A call after the arrow of a function, which can also change memory, or call a function that gives no value. */
   function checkCallResult(call: AnyCall): CallResult {
-    const isWrite = call.kind === 'methodCall' && Object.values(writers).some(({ method }) => method === call.method)
+    const isWrite = call.kind === 'methodCall' && (call.method === showMethod || Object.values(writers).some(({ method }) => method === call.method))
     const callee = call.kind === 'call' ? findCallee(call) : call.kind === 'resultCall' ? checkValue(call.callee) : checkReceiver(call, isWrite)
     if (call.kind === 'methodCall' && isStore(callee)) {
       if (!isWrite || callee.kind === 'matrix' || callee.kind === 'curve') return { value: checkStoreCall(callee, call), givesValue: true }
       if (callee.kind === 'scope') checkScopeWrite(callee, call)
+      else if (callee.kind === 'table' && call.method === showMethod) checkShow(callee, call)
       else checkStoreStatement(callee, call)
       return { value: null, givesValue: false }
     }
@@ -195,9 +198,9 @@ export function createCallChecker(
     }
     if (isStore(owner)) {
       const writer = owner.kind === 'matrix' ? 'mix' : owner.kind === 'curve' ? 'read' : writers[owner.kind].method
-      if (method === 'read' || method === writer) return owner
+      if (method === 'read' || method === writer || (method === showMethod && owner.kind === 'table' && owner.isParam)) return owner
       if (method === 'length') return findMember(owner, receiver, method, methodSpan)
-      const methods = owner.kind === 'table' && owner.isParam ? 'param table only has "read"' : owner.kind === 'curve' ? 'curve only has "read"' : `${owner.kind} has "read" and "${writer}"`
+      const methods = owner.kind === 'table' && owner.isParam ? 'param table has "read" and "show"' : owner.kind === 'curve' ? 'curve only has "read"' : `${owner.kind} has "read" and "${writer}"`
       reportUse(`Unknown method "${method}". A ${methods}`, methodSpan)
       return null
     }

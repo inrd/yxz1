@@ -2473,7 +2473,19 @@ function prepareSequencer(name: string, instance: string, outputs: string) {
   /** What each output gives at the start of each step. */
   const play = (settings: Settings, length: number, options?: Options) =>
     run(settings, createClock(length), options).map((samples) => Array.from({ length }, (_, i) => samples[i * 16]!))
-  return { build, run, play, createClock }
+  /** What the page marks after each block of 8 steps: the step of each row. */
+  const showSteps = (settings: Settings, blocks: number) => {
+    const { bytes, params, channels } = single
+    const buffer = createScopeBuffer(channels.scopes ?? 0, channels.playheads)
+    const playing = new WasmPatch({ module: new WebAssembly.Module(bytes), channels }, 48000, blockSize, toValues(params, settings), null, buffer)
+    const reader = new ScopeReader(buffer)
+    const clock = createClock(8)
+    return Array.from({ length: blocks }, () => {
+      playing.process([clock, new Float32Array(blockSize)])
+      return Array.from({ length: channels.playheads! }, (_, i) => reader.readPlayhead(i))
+    })
+  }
+  return { build, run, play, createClock, showSteps }
 }
 
 /** Forward, backward, back and forth, and random. */
@@ -2498,7 +2510,7 @@ const resets: Array<[title: string, offset: number, size: number]> = [
 const createReset = (offset: number, size: number) => new Float32Array(160 * 16).fill(-1).fill(1, 100 * 16 + offset, 100 * 16 + offset + size)
 
 describe('the step sequencer', () => {
-  const { build, run, play, createClock } = prepareSequencer('Step Sequencer', 'sequencer', 'out[0] = played.value;')
+  const { build, run, play, createClock, showSteps } = prepareSequencer('Step Sequencer', 'sequencer', 'out[0] = played.value;')
   /** A height for each slider that tells which one it is. */
   const steps = Array.from({ length: 16 }, (_, i) => i / 16)
   const playSteps = (settings: Parameters<typeof play>[0], length: number, options?: Parameters<typeof play>[2]) =>
@@ -2506,7 +2518,7 @@ describe('the step sequencer', () => {
 
   test('is silent by itself, and shows the value', () => {
     const { patch } = compile(standardMachines.get('Step Sequencer')!.code, standardLibs)
-    expect(patch!.channels).toEqual({ inputs: 2, outputs: 0, cv: 1, scopes: 1 })
+    expect(patch!.channels).toEqual({ inputs: 2, outputs: 0, cv: 1, scopes: 1, playheads: 1 })
     expect(patch!.inputPorts).toEqual(single('clock', 'reset'))
     expect(patch!.outputPorts).toEqual(single('value'))
     expect(patch!.params.map(({ name }) => name)).toEqual(['steps', 'length', 'order', 'view'])
@@ -2514,6 +2526,12 @@ describe('the step sequencer', () => {
 
   test.each(orders)('plays the steps in direction %d with a length of %d', (direction, length, expected) => {
     expect(playSteps({ order: direction, length }, 16).slice(0, expected.length)).toEqual(expected)
+  })
+
+  test('marks the slider that plays', () => {
+    expect(showSteps({}, 4)).toEqual([[7], [15], [7], [15]])
+    expect(showSteps({ length: 5 }, 4)).toEqual([[2], [0], [3], [1]])
+    expect(showSteps({ order: 1 }, 2)).toEqual([[9], [1]])
   })
 
   test('plays all 16 steps', () => {
@@ -2594,7 +2612,7 @@ describe('the step sequencer', () => {
 
 describe('the gate sequencer', () => {
   const letters = ['A', 'B', 'C', 'D']
-  const { build, run, play, createClock } = prepareSequencer('Gate Sequencer', 'sequencer', letters.map((letter, i) => `out[${i}] = played.gate${letter};`).join(' '))
+  const { build, run, play, createClock, showSteps } = prepareSequencer('Gate Sequencer', 'sequencer', letters.map((letter, i) => `out[${i}] = played.gate${letter};`).join(' '))
   const createRow = (...on: number[]) => Array.from({ length: 16 }, (_, i) => Number(on.includes(i)))
   const rows = { rowA: createRow(0), rowB: createRow(1, 2), rowC: createRow(3), rowD: createRow(0, 4, 15) }
   const turnAll = (direction: number) => Object.fromEntries(letters.map((letter) => [`order${letter}`, direction]))
@@ -2607,7 +2625,7 @@ describe('the gate sequencer', () => {
 
   test('is silent by itself, with a gate for each row', () => {
     const { patch } = compile(standardMachines.get('Gate Sequencer')!.code, standardLibs)
-    expect(patch!.channels).toEqual({ inputs: 2, outputs: 0, cv: 4 })
+    expect(patch!.channels).toEqual({ inputs: 2, outputs: 0, cv: 4, playheads: 4 })
     expect(patch!.inputPorts).toEqual(single('clock', 'reset'))
     expect(patch!.outputPorts).toEqual(single('gateA', 'gateB', 'gateC', 'gateD'))
   })
@@ -2620,6 +2638,10 @@ describe('the gate sequencer', () => {
     const lengths = [3, 5, 7, 16]
     const played = play({ ...rows, lengthA: 3, lengthB: 5, lengthC: 7, lengthD: 16 }, 240)
     Object.values(rows).forEach((row, i) => expect(played[i]).toEqual(Array.from({ length: 240 }, (_, step) => row[step % lengths[i]!]!)))
+  })
+
+  test('marks the toggle that plays in each row, also one that is off', () => {
+    expect(showSteps({ ...rows, lengthA: 3, lengthB: 5, orderC: 1 }, 2)).toEqual([[1, 2, 9, 7], [0, 0, 1, 15]])
   })
 
   test('plays each row in its own direction', () => {

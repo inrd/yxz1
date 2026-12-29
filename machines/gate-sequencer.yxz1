@@ -55,7 +55,11 @@ fn findStep(length, order) {
 }
 
 // What is turned or switched counts from the next gate on, so none opens or closes in between.
-fn play(steps, length, order) => isOpen && hold(steps.read(findStep(length, order)), trig);
+fn play(steps, length, order) {
+  const step = hold(findStep(length, order), trig);
+  steps.show(step);
+  return isOpen && hold(steps.read(step), trig);
+}
 
 cv.gateA = play(rowA, lengthA, orderA);
 cv.gateB = play(rowB, lengthB, orderB);

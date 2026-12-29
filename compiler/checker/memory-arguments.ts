@@ -1,7 +1,7 @@
 import { describeCount } from '../language-functions'
 import type { MethodCall } from '../syntax'
 import type { Place } from './context'
-import { describePassed, describePath, describeStores, describeUse, getReadExample, readHints } from './messages'
+import { describePassed, describePath, describeStores, describeUse, getReadExample, readHints, showMethod } from './messages'
 import type { Reporter } from './reporter'
 import type { StoreChecker } from './stores'
 import type { ValueTracker } from './value-tracker'
@@ -12,6 +12,7 @@ const methodOwners: Partial<Record<string, Partial<Record<number, readonly Store
   read: { 0: ['zbuf', 'timer'], 1: ['delay', 'table', 'curve'], 2: ['matrix'] },
   write: { 1: ['zbuf', 'delay', 'scope'], 2: ['table', 'scope'] },
   restart: { 1: ['timer'] },
+  [showMethod]: { 1: ['table'] },
   mix: { 1: ['matrix'], 2: ['matrix'] },
 }
 

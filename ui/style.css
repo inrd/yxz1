@@ -2021,6 +2021,15 @@ input[type='checkbox'] {
   background: var(--ring-current);
 }
 
+/* The step that plays, also if it is empty. */
+.bars > .playing {
+  background: color-mix(in srgb, var(--playhead) 35%, var(--well));
+}
+
+.bars > .playing::before {
+  background: var(--playhead);
+}
+
 /* Only for the keyboard and screen readers. The row takes the pointer. */
 .bars input {
   position: absolute;
@@ -2076,6 +2085,15 @@ input[type='checkbox'] {
 
 .toggles > input:checked:hover {
   background: var(--ring-current);
+}
+
+/* The step that plays, brighter if it is on. */
+.toggles > input.playing {
+  background: color-mix(in srgb, var(--playhead) 35%, var(--well));
+}
+
+.toggles > input.playing:checked {
+  background: var(--playhead);
 }
 
 .toggles > input:focus-visible {
