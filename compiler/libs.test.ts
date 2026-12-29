@@ -404,3 +404,27 @@ describe('a lib that uses other libs', () => {
     })
   })
 })
+
+describe('checking the functions of a lib', () => {
+  /** Each one after the first calls the one before twice, so that the last one contains the first 2 ** count times. */
+  const doubling = (count: number) =>
+    ['fn f0(x) => x;', ...Array.from({ length: count }, (_, i) => `fn f${i + 1}(x) => f${i}(x) + f${i}(x);`)].join('\n')
+  const large = `${doubling(12)}\nexport fn small(x) => x * 2;\nexport fn big(x) => f12(x);`
+
+  test('takes no space from the patch', () => {
+    const libs = { A: large, B: `${large}\n`, C: `${large}\n\n` }
+    const uses = Object.keys(libs).map((name) => `const ${name.toLowerCase()} = useLib('${name}');`).join(' ')
+    expect(check(`${uses} out[0] = a.small(1) + b.small(1) + c.big(1);`, libs)).toEqual([])
+  })
+
+  test('leaves the limit for what is called', () => {
+    const calls = Array.from({ length: 20 }, () => 'big(in[0])').join(' + ')
+    expect(check(`const { big } = useLib('A'); out[0] = ${calls};`, { A: large })).toEqual([expect.stringContaining('The patch gets too large with this call')])
+  })
+
+  test('has a limit too', () => {
+    const before = performance.now()
+    expect(checkLib(doubling(40))).toEqual([expect.stringContaining('The patch gets too large with this call')])
+    expect(performance.now() - before).toBeLessThan(2000)
+  })
+})

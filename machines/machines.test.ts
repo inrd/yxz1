@@ -5936,3 +5936,13 @@ describe('the mixer', () => {
     }
   })
 })
+
+test('the largest machines fit into one patch, with room for more', () => {
+  const names = ['Oscillator', 'Filter', 'Granular', 'Distortion', 'Plate Reverb', 'Room Reverb', 'Shimmer Reverb', 'Spring Reverb']
+  const codes = new Map(Array.from(standardMachines, ([name, { code }]) => [name, code]))
+  const source = `${names.map((name, i) => `const m${i} = useMachine('${name}');`).join('\n')}
+out[0] = ${names.map((name, i) => `m${i}().${name === 'Filter' ? 'low' : 'signal'}[0]`).join(' + ').replace('m0().signal[0]', 'm0().signal')};`
+  const { patch, diagnostics } = compile(source, standardLibs, { standardLibs, machines: codes, standardMachines: codes })
+  expect(describeDiagnostics(source, diagnostics)).toEqual([])
+  expect(patch).not.toBeNull()
+})

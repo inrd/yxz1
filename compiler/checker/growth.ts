@@ -4,12 +4,19 @@ import { describeScope } from './messages'
 
 /**
  * How much the calls of functions, the passes of loops, the items of `makeList` and the machines can
- * insert together: how many expressions are translated for them, also to check a function by itself, and
- * how many locals a patch can have then. All of them can multiply without end, so this keeps compiling
- * fast, and the patch within what browsers accept.
+ * insert together: how many expressions are translated for them, and how many locals a patch can have
+ * then. All of them can multiply without end, so this keeps compiling fast, and the patch within what
+ * browsers accept.
  */
 const maxInsertedExpressions = 100_000
 const maxInsertedLocals = 40_000
+
+/**
+ * How many expressions can be inserted to check functions by themselves. None of that gets into the patch
+ * either, and a lib has all of its functions checked, however few of them are called. All standard libs
+ * together take about a third of this.
+ */
+const maxCheckedExpressions = 400_000
 
 /**
  * How many expressions can be translated for the functions that give the items of tables. None of that
@@ -29,10 +36,14 @@ export type GrowthChecker = ReturnType<typeof createGrowthChecker>
 export function createGrowthChecker(current: Place) {
   let isOver = false
   let fillExpressions = 0
+  let checkedExpressions = 0
+  /** Whether a function is being checked by itself. */
+  let isChecking = false
 
   /** Whether nothing more can be inserted. */
   function isTooLarge(): boolean {
-    return isOver || current.insertedExpressions > maxInsertedExpressions || current.builder.locals.length > maxInsertedLocals
+    const maxExpressions = isChecking ? maxCheckedExpressions : maxInsertedExpressions
+    return isOver || current.insertedExpressions > maxExpressions || current.builder.locals.length > maxInsertedLocals
   }
 
   function report(message: string, span: Span): void {
@@ -92,9 +103,23 @@ export function createGrowthChecker(current: Place) {
     return result
   }
 
+  /** Lets what is inserted to check a function by itself count towards that limit instead of the size of the patch. */
+  function countCheck<Result>(check: () => Result): Result {
+    // One within another counts together with it.
+    if (isChecking) return check()
+    const { insertedExpressions } = current
+    current.insertedExpressions = checkedExpressions
+    isChecking = true
+    const result = check()
+    isChecking = false
+    checkedExpressions = current.insertedExpressions
+    current.insertedExpressions = insertedExpressions
+    return result
+  }
+
   function reportFillGrowth(span: Span): void {
     report('Computing the items of the tables takes too long. Use fewer items, or a function with less to compute for each', current.callSpan ?? span)
   }
 
-  return { isTooLarge, isFillTooLarge, countFill, reportFillGrowth, reportDepth, reportCallGrowth, reportMachineGrowth, reportPickGrowth, reportRepetitionGrowth }
+  return { isTooLarge, isFillTooLarge, countFill, countCheck, reportFillGrowth, reportDepth, reportCallGrowth, reportMachineGrowth, reportPickGrowth, reportRepetitionGrowth }
 }

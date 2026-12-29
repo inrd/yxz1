@@ -42,7 +42,7 @@ export function createFunctionChecker(
   { createUnknown, findUnknown, useMember, findKind, shareValue, settleValue }: ValueTracker,
   { checkNewName, findFunctionsAround }: NameChecker,
   { findMisfit }: MemoryArgumentChecker,
-  { isTooLarge, reportDepth, reportCallGrowth }: GrowthChecker,
+  { isTooLarge, countCheck, reportDepth, reportCallGrowth }: GrowthChecker,
   { nameStatement, enterCall, enterAlone }: SeedTracker,
   { createReturns, rejectReturnedMemory, getResult, checkEnd }: ReturnChecker,
   { checkStatements }: BranchChecker,
@@ -57,7 +57,7 @@ export function createFunctionChecker(
   /** Null if there was an error. */
   function createFunction(declaration: FunctionNode): PatchFunction | null {
     // A body that is inserted only contains functions that were checked together with it.
-    const checked = checkedFunctions.get(declaration) ?? (current.callSpan ? null : checkAlone(declaration))
+    const checked = checkedFunctions.get(declaration) ?? (current.callSpan ? null : countCheck(() => checkAlone(declaration)))
     return checked && { kind: 'function', name: declaration.name, declaration, parent: current.scope, checked }
   }
 
