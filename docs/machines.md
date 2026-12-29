@@ -8,7 +8,7 @@ No machine has an input to move one of its knobs, because each knob takes a cabl
 
 ## Sources
 
-<!-- search: instrument, voice, synth, synthesizer, oscillator, VCO, sound source, wave, waveform, sine, triangle, saw, square, pulse, PWM, hard sync, FM, frequency modulation, bell, electric piano, bass, Complex, complex oscillator, wavefolder, fold, drone, sync, vibrato, Arpeggio, Beat, Pad, drums, chords, player -->
+<!-- search: instrument, voice, synth, synthesizer, oscillator, VCO, sound source, wave, waveform, sine, triangle, saw, square, pulse, PWM, hard sync, Chip, wavetable, 8-bit, chiptune, lo-fi, retro, FM, frequency modulation, bell, electric piano, bass, Complex, complex oscillator, wavefolder, fold, drone, sync, vibrato, Arpeggio, Beat, Pad, drums, chords, player -->
 
 These make a sound by themselves, without an input for one. `Arpeggio`, `Beat` and `Pad` are those of the [test source](app.md#test-source) with all of their params. They play along with [Play and the tempo](app.md#tempo), and start with values that were picked for them, not with the defaults.
 
@@ -108,6 +108,43 @@ Params:
 - `drive`: How hard the whole kit is pushed. Turn it up to glue the drums together and make them dirtier. *1 to 2.5, default 1.5.*
 
 <!-- /code -->
+
+### `Chip`
+
+<!-- code -->
+
+`chip({ sync, ... })`
+
+An oscillator from the time of small sound chips: draw its waves with sliders, and play them back in coarse steps.
+
+Inputs:
+
+- `sync`: Restarts the wave each time this rises through 0. Connect the sound of an Oscillator, which then sets the pitch.
+
+Outputs:
+
+- `signal`: The sound, in mono. It goes on all the time, so send it through a Lowpass Gate for notes.
+
+Params:
+
+- `note`: The note number of the pitch, which glides without steps. 45 is a low A, and 12 more is an octave up. *24 to 96, default 45.*
+- `tune`: How far the pitch is from the `note`, in semitones. A little sets two oscillators apart for a thicker sound, and -12 makes one the sub of the other. With a cable at `sync`, it changes the timbre and not the pitch, so sweep it. *-36 to 36, default 0.*
+- `waveA`: The first wave, drawn from left to right. Big jumps between the sliders sound bright, and gentle slopes warm. *32 values, -1 to 1.*
+- `waveB`: The second wave, which is only heard with `morph`. Draw one that differs a lot from the first for a wide sweep. *32 values, -1 to 1.*
+- `morph`: Turns the first wave into the second. Move it slowly to keep the sound alive. With few `bits`, it goes in steps. *0 to 1, default 0.*
+- `soft`: On, the wave goes in straight lines from slider to slider and not in steps, which is rounder and duller. *Off or on, default off.*
+- `bits`: How finely the height of the wave is stored. At 2, only the coarsest shape is left, harsh and buzzing. At 8, it is nearly as you drew it. *2 to 8, default 4, in steps of 1.*
+- `rateHz`: The sample rate, in Hz. Turn it down for a rough, clanging sound with tones that are out of tune with the note, and sweep it for a digital howl. High notes get rough first. *500 to 48000, default 16000.*
+- `level`: The level. Above 0.5, an uneven wave can go beyond full scale. *0 to 1, default 0.3.*
+
+<!-- /code -->
+
+- It has no gate and no envelope. To get notes in a patch, send it through a [`Lowpass Gate`](#lowpass-gate), or multiply it with an [`Envelope`](#envelope).
+- One wave alone stands still. Connect a slow [`LFO`](#lfo) or an [`Envelope`](#envelope) to `morph`, or a [`Shift Register`](#shift-register) for another timbre with each step.
+- For a cleaner tone, turn `bits` and `rateHz` all the way up and `soft` on. High notes still get a little rough. To take the edge off, put a [`Filter`](#filter) behind it.
+- For glitches, move `rateHz` with a random signal, such as that of [`Sample and Smooth`](#sample-and-smooth).
+- A drawing that repeats itself, such as the same 16 sliders twice, sounds an octave higher.
+- For a plain wave without the roughness, use the [`Oscillator`](#oscillator).
 
 ### `Complex`
 

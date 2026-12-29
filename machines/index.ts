@@ -4,6 +4,7 @@ import beatRepeat from './beat-repeat.yxz1?raw'
 import bucketBrigade from './bucket-brigade.yxz1?raw'
 import busCompressor from './bus-compressor.yxz1?raw'
 import chance from './chance.yxz1?raw'
+import chip from './chip.yxz1?raw'
 import chorus from './chorus.yxz1?raw'
 import clock from './clock.yxz1?raw'
 import complex from './complex.yxz1?raw'
@@ -66,6 +67,7 @@ export const standardMachines: ReadonlyMap<string, StandardMachine> = new Map([
   ['Bucket Brigade', { code: bucketBrigade }],
   ['Bus Compressor', { code: busCompressor }],
   ['Chance', { code: chance }],
+  ['Chip', { code: chip }],
   ['Chorus', { code: chorus }],
   ['Clock', { code: clock }],
   ['Complex', { code: complex }],

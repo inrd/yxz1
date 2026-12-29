@@ -547,6 +547,163 @@ describe('the oscillator', () => {
   })
 })
 
+describe('the chip', () => {
+  const { code } = standardMachines.get('Chip')!
+  const { params, channels, play } = prepare(code)
+  const sources = new Map(['Chip', 'Oscillator'].map((name) => [name, standardMachines.get(name)!.code]))
+  type ChipSettings = Record<string, number | readonly number[]>
+  /** Settings with a list for a wave, or a number for all of its sliders. */
+  const toValues = (settings: ChipSettings): ParamValues => {
+    const values = new Map(applySettings(params, Object.fromEntries(Object.entries(settings).filter(([, value]) => typeof value === 'number')) as Record<string, number>))
+    for (const { name, items } of params) {
+      const drawn = settings[name]
+      if (typeof drawn === 'object') items!.forEach(({ id }, i) => values.set(id, drawn[i]!))
+    }
+    return [...values]
+  }
+  const playWith = (settings: ChipSettings, seconds = 0.5, sampleRate = 48000) => play(toValues(settings), seconds, { sampleRate })
+  /** Plays a patch in which "chip" and "oscillator" are machines. */
+  const playPatch = (source: string, seconds = 0.5) => {
+    const text = `const chip = useMachine('Chip'); ${source.includes('oscillator(') ? "const oscillator = useMachine('Oscillator');" : ''} ${source}`
+    const { patch, diagnostics } = compile(text, standardLibs, { machines: sources, standardLibs, standardMachines: sources })
+    expect(describeDiagnostics(text, diagnostics)).toEqual([])
+    const { bytes, params: _, ...rest } = patch!
+    const instance = new WasmPatch({ module: new WebAssembly.Module(bytes), ...rest }, 48000, blockSize, [], new Transport(48000))
+    const samples = new Float64Array(Math.ceil((seconds * 48000) / blockSize) * blockSize)
+    for (let i = 0; i < samples.length; i += blockSize) samples.set(instance.process([])[0]!, i)
+    return samples
+  }
+  const toNote = (hz: number) => 69 + 12 * Math.log2(hz / 440)
+  /** What was there before the highpass against a constant offset. */
+  const undoHighpass = (samples: Float64Array) => {
+    const r = 1 - (2 * Math.PI * 10) / 48000
+    let sum = 0
+    return samples.map((sample, i) => (sum += sample - (i > 0 ? r * samples[i - 1]! : 0)))
+  }
+  // Each slider lasts for 10 samples at 150 Hz.
+  const slow = { note: toNote(150), level: 1, rateHz: 48000 }
+  /** The middle of each slider in the second cycle. */
+  const readSliders = (settings: ChipSettings) => {
+    const samples = undoHighpass(playWith({ ...slow, ...settings }, 0.05))
+    return Array.from({ length: 32 }, (_, i) => samples[320 + i * 10 + 5]!)
+  }
+  const expectClose = (values: readonly number[], expected: readonly number[]) => {
+    expect(values).toHaveLength(expected.length)
+    values.forEach((value, i) => expect(value, `${i}`).toBeCloseTo(expected[i]!, 9))
+  }
+  /** Any heights that 8 bits can keep, and that few bits cannot. */
+  const drawn = Array.from({ length: 32 }, (_, i) => (((i * 37) % 255) - 127) / 128)
+  const other = drawn.toReversed()
+  const round = (value: number, bits: number) => Math.floor(value * 2 ** (bits - 1) + 0.5) / 2 ** (bits - 1)
+
+  test('has an input for the sync and a single output, and sounds without anything to play it', () => {
+    expect(channels).toEqual({ inputs: 1, outputs: 1 })
+    expect(getLevel(playWith({}, 1).subarray(24000))).toBeGreaterThan(-20)
+  })
+
+  test('plays the note, moved by "tune"', () => {
+    for (const morph of [0, 1]) {
+      for (const [note, tune] of [[45, 0], [57, 0], [57, 12], [60, -7]] as const) {
+        expect(findNote(playWith({ note, tune, morph, rateHz: 48000 }).subarray(4800)), `${note}, ${tune}, ${morph}`).toBe(note + tune)
+      }
+    }
+  })
+
+  test('follows the level, down to silence', () => {
+    const [loud, quiet] = [0.8, 0.4].map((level) => getLevel(playWith({ level }).subarray(4800))) as [number, number]
+    expect(loud - quiet).toBeCloseTo(20 * Math.log10(2), 6)
+    expect(getPeak(playWith({ level: 0 }))).toBe(0)
+  })
+
+  test('plays each wave as it is drawn, and holds each slider', () => {
+    expectClose(readSliders({ waveA: drawn, waveB: other, bits: 8 }), drawn)
+    expectClose(readSliders({ waveA: drawn, waveB: other, bits: 8, morph: 1 }), other)
+    const samples = undoHighpass(playWith({ ...slow, waveA: drawn, bits: 8 }, 0.05))
+    for (let i = 0; i < 32; i++) expect(samples[320 + i * 10 + 2]).toBeCloseTo(samples[320 + i * 10 + 8]!, 9)
+  })
+
+  test('keeps the waves of the code whole with 4 bits', () => {
+    for (const [name, morph] of [['waveA', 0], ['waveB', 1]] as const) {
+      expectClose(readSliders({ morph }), params.find((param) => param.name === name)!.items!.map((item) => item.default))
+    }
+  })
+
+  test('goes in straight lines from slider to slider with "soft"', () => {
+    const next = [...drawn.slice(1), drawn[0]!]
+    // Halfway, as close as 8 bits get.
+    readSliders({ waveA: drawn, bits: 8, soft: 1 }).forEach((value, i) => expect(Math.abs(value - (drawn[i]! + next[i]!) / 2), `${i}`).toBeLessThan(1 / 256 + 1e-9))
+  })
+
+  test('rounds the heights to the bits, also those between the two waves', () => {
+    for (const bits of [2, 3, 4, 6]) {
+      expectClose(readSliders({ waveA: drawn, bits }), drawn.map((value) => round(value, bits)))
+      // 0.3 leaves no height right between two steps.
+      expectClose(readSliders({ waveA: drawn, waveB: other, bits, morph: 0.3 }), drawn.map((value, i) => round(value * 0.7 + other[i]! * 0.3, bits)))
+    }
+  })
+
+  test('only takes a new height as often as "rateHz" says', () => {
+    for (const rateHz of [500, 2000, 8000]) {
+      const samples = undoHighpass(playWith({ ...slow, note: 60, waveA: drawn, bits: 8, rateHz }))
+      const changes = samples.reduce((count, sample, i) => count + Number(i > 0 && Math.abs(sample - samples[i - 1]!) > 1e-6), 0)
+      const most = (rateHz * samples.length) / 48000
+      expect(changes, `${rateHz}`).toBeLessThanOrEqual(most)
+      expect(changes, `${rateHz}`).toBeGreaterThan(most * 0.8)
+    }
+  })
+
+  test('adds tones beside the overtones with a low "rateHz"', () => {
+    // A cycle of 480 Hz has 100 samples, so at the full rate there is nothing beside its overtones. At 3000 Hz, they come back at multiples of 120 Hz.
+    const measure = (rateHz: number) => getNoteLevel(playWith({ note: toNote(480), rateHz }).subarray(4800), toNote(360))
+    expect(measure(48000)).toBeLessThan(-80)
+    expect(measure(3000)).toBeGreaterThan(-60)
+  })
+
+  test('has no constant offset, also with a wave on one side of 0 and with a sync', () => {
+    const uneven = playWith({ waveA: drawn.map((value) => Math.abs(value)) }, 3)
+    const synced = playPatch(`out = chip({ tune: 7.3, sync: oscillator({ note: 45 }).signal }).signal;`, 3)
+    for (const samples of [uneven, synced]) {
+      const last = samples.subarray(-48000)
+      expect(Math.abs(last.reduce((sum, sample) => sum + sample, 0) / last.length)).toBeLessThan(1e-3)
+    }
+    expect(getPeak(playWith({ waveA: 1 }, 3).subarray(-4800))).toBeLessThan(1e-6)
+  })
+
+  test.each([22050, 48000, 192000])('stays within full scale at %d Hz with the default level, whatever is drawn', (sampleRate) => {
+    const narrow = drawn.map((_, i) => (i === 0 ? -1 : 1))
+    for (const waveA of [narrow, narrow.map((value) => -value), drawn]) {
+      for (const [note, tune] of [[24, -36], [24, 0], [96, 36]] as const) {
+        for (const rateHz of [500, 48000]) {
+          expect(getPeak(playWith({ waveA, note, tune, rateHz }, 0.3, sampleRate)), `${note}, ${tune}, ${rateHz}`).toBeLessThan(0.8)
+        }
+      }
+    }
+  })
+
+  test('takes the pitch of the oscillator at the sync', () => {
+    for (const wave of ['sine', 'triangle', 'saw', 'pulse']) {
+      const samples = playPatch(`out = chip({ note: 57, tune: 16.5, rateHz: 48000, sync: oscillator({ note: 57, wave: '${wave}' }).signal }).signal;`)
+      expect(findNote(samples.subarray(4800)), wave).toBe(57)
+    }
+  })
+
+  test('changes its level without a click', () => {
+    const measureStep = (samples: Float64Array) => samples.reduce((step, sample, i) => (i > 0 ? Math.max(step, Math.abs(sample - samples[i - 1]!)) : 0), 0)
+    const isLate = "const { phasor } = useLib('std_osc'); const isLate = phasor(5) > 0.5;"
+    const steady = measureStep(playPatch('out = chip({ soft: 1, bits: 8 }).signal;'))
+    expect(measureStep(playPatch(`${isLate} out = chip({ soft: 1, bits: 8, level: isLate ? 0.3 : 0 }).signal;`))).toBeLessThan(steady * 1.2)
+  })
+
+  test('goes on after a signal that is no number', () => {
+    const samples = playPatch(`
+      const { phasor } = useLib('std_osc');
+      const bad = phasor(1) > 0.1 && phasor(1) < 0.2 ? 0 / 0 : 0;
+      out = chip({ note: 57 + bad, tune: bad, morph: bad, soft: bad, bits: 4 + bad, rateHz: 48000 + bad, level: 0.3 + bad, sync: bad }).signal;`)
+    expect(samples.every(Number.isFinite)).toBe(true)
+    expect(findNote(samples.subarray(14400))).toBe(57)
+  })
+})
+
 /** The knobs and menus of a machine, by name. */
 type Settings = Record<string, string | number>
 

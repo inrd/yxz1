@@ -1,0 +1,54 @@
+// An oscillator from the time of small sound chips: draw its waves with sliders, and play them back in coarse steps.
+// In a patch: const chip = useMachine('Chip'); out = chip({ note: 45, bits: 3 }).signal * env;
+// Group: Sources
+// Search: wavetable, wave, waveform, draw, 8-bit, 4-bit, chiptune, lo-fi, lofi, retro, digital, aliasing, bitcrusher, sample rate, morph, hard sync, oscillator, VCO, synth, drone
+// in.sync: Restarts the wave each time this rises through 0. Connect the sound of an Oscillator, which then sets the pitch.
+// out.signal: The sound, in mono. It goes on all the time, so send it through a Lowpass Gate for notes.
+const { dcBlocker } = useLib('std_filters');
+const { phasor } = useLib('std_osc');
+const { bitcrush } = useLib('std_shapers');
+
+// The note number of the pitch, which glides without steps. 45 is a low A, and 12 more is an octave up.
+const note = createParam(24, 96, 45);
+// How far the pitch is from the `note`, in semitones. A little sets two oscillators apart for a thicker sound, and -12
+// makes one the sub of the other. With a cable at `sync`, it changes the timbre and not the pitch, so sweep it.
+const tune = createParam(-36, 36, 0);
+
+// The first wave, drawn from left to right. Big jumps between the sliders sound bright, and gentle slopes warm.
+const waveA = createParamTable(32, -1, 1, [
+  0.25, 0.75, 1, 1, 0.875, 0.75, 0.75, 0.625, 0.5, 0.25, 0.125, 0.125, 0.25, 0.25, 0.25, 0.125,
+  -0.125, -0.25, -0.25, -0.25, -0.125, -0.125, -0.25, -0.5, -0.625, -0.75, -0.75, -0.875, -1, -1, -0.75, -0.25,
+]);
+// The second wave, which is only heard with `morph`. Draw one that differs a lot from the first for a wide sweep.
+const waveB = createParamTable(32, -1, 1, [
+  0.5, 1, 0.625, 0.25, 0.375, 0.375, -0.125, -0.375, 0.125, 0.75, 0.75, 0.375, 0.25, 0.25, 0.125, 0,
+  0, -0.125, -0.25, -0.25, -0.375, -0.75, -0.75, -0.125, 0.375, 0.125, -0.375, -0.375, -0.25, -0.625, -1, -0.5,
+]);
+// Turns the first wave into the second. Move it slowly to keep the sound alive. With few `bits`, it goes in steps.
+const morph = createParam(0, 1, 0);
+// On, the wave goes in straight lines from slider to slider and not in steps, which is rounder and duller.
+const soft = createParam(0, 1, 0, { step: 1 });
+
+// How finely the height of the wave is stored. At 2, only the coarsest shape is left, harsh and buzzing. At 8, it is
+// nearly as you drew it.
+const bits = createParam(2, 8, 4, { step: 1 });
+// The sample rate, in Hz. Turn it down for a rough, clanging sound with tones that are out of tune with the note, and
+// sweep it for a digital howl. High notes get rough first.
+const rateHz = createParam(500, 48000, 16000, { mid: 8000 });
+
+// The level. Above 0.5, an uneven wave can go beyond full scale.
+const level = createParam(0, 1, 0.3);
+
+// NaN would stay in the wave and in what follows a knob forever.
+fn clean(value) => abs(value) < 1e9 ? value : 0;
+// So that a knob does not crackle. The pitch does not need it.
+fn follow(value, ms) => smooth(clean(value), msToSamples(ms));
+
+// Nothing here is done against aliasing, because that is a part of the sound.
+const place = phasor(noteToHz(clean(note) + clean(tune)), { reset: clean(in.sync) > 0 }) * waveA.length;
+const position = soft > 0 ? place : floor(place);
+// Short, so that an LFO can still move it fast. It comes before the rounding, so that the bits make its steps.
+const wave = lerp(waveA.read(position), waveB.read(position), follow(morph, 5));
+const crushed = bitcrush(wave, { bits: clean(bits), hz: clean(rateHz) });
+// A drawn wave is seldom as much above 0 as below.
+out.signal = dcBlocker(crushed) * follow(level, 20);
