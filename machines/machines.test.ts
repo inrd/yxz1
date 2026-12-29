@@ -2432,6 +2432,8 @@ function prepareSequencer(name: string, instance: string, outputs: string) {
   type Settings = Record<string, string | number | readonly number[]>
   interface Options {
     reset?: Float32Array
+    /** What else goes into the patch, from its third input on. */
+    signals?: readonly Float32Array[]
     changes?: Change[]
     /** Which params to set while it plays, and from which block on. */
     knobs?: ReadonlyArray<readonly [block: number, settings: Settings]>
@@ -2448,7 +2450,7 @@ function prepareSequencer(name: string, instance: string, outputs: string) {
     return [...values]
   }
 
-  const run = (settings: Settings, clock: Float32Array, { reset = new Float32Array(clock.length), changes = [], knobs = [], patch = single }: Options = {}) => {
+  const run = (settings: Settings, clock: Float32Array, { reset = new Float32Array(clock.length), signals = [], changes = [], knobs = [], patch = single }: Options = {}) => {
     const { bytes, params, ...rest } = patch
     const transport = new Transport(48000)
     const playing = new WasmPatch({ module: new WebAssembly.Module(bytes), ...rest }, 48000, blockSize, toValues(params, settings), transport)
@@ -2462,7 +2464,7 @@ function prepareSequencer(name: string, instance: string, outputs: string) {
         for (const [id, value] of toValues(params, current)) playing.setParam(id, value)
       }
       transport.moveTo(i)
-      const inputs = [clock, reset].slice(0, rest.channels.inputs).map((input) => input.subarray(i, i + blockSize))
+      const inputs = [clock, reset, ...signals].slice(0, rest.channels.inputs).map((input) => input.subarray(i, i + blockSize))
       playing.process(inputs).forEach((output, channel) => samples[channel]!.set(output, i))
     }
     return samples
@@ -2735,6 +2737,164 @@ describe('the gate sequencer', () => {
     }
   })
 })
+describe('the switch', () => {
+  const { build, run, play, createClock } = prepareSequencer('Switch', 'switch', 'out = played.signal;')
+  /** Each input is a number that tells which one it is. */
+  const numbers = build('clock: in[0], reset: in[1], a: 1, b: 2, c: 3, d: 4')
+  const playInputs = (settings: Parameters<typeof play>[0], length: number, options?: Parameters<typeof play>[2]) =>
+    play(settings, length, { patch: numbers, ...options })[0]!
+  const fill = (blocks: number, getValue: (i: number) => number) => Float32Array.from({ length: blocks * blockSize }, (_, i) => getValue(i))
+  /** The largest step from one sample to the next. */
+  const findStep = (samples: Float64Array) => samples.reduce((most, sample, i) => (i ? Math.max(most, Math.abs(sample - samples[i - 1]!)) : 0), 0)
+
+  test('has pairs for its signals, is silent by itself, and shows the number of the input', () => {
+    const { bytes, channels, inputPorts, outputPorts, params, ...rest } = compile(standardMachines.get('Switch')!.code, standardLibs).patch!
+    expect(channels).toEqual({ inputs: 10, outputs: 0, cv: 2, scopes: 1 })
+    expect(inputPorts).toEqual([...['a', 'b', 'c', 'd'].map((name) => ({ name, isPair: true })), ...single('clock', 'reset')])
+    expect(outputPorts).toEqual([{ name: 'signal', isPair: true }])
+    expect(params.map(({ name }) => name)).toEqual(['pick', 'length', 'order', 'fadeMs', 'view'])
+    const buffer = createScopeBuffer(1)
+    const instance = new WasmPatch({ module: new WebAssembly.Module(bytes), channels, ...rest }, 48000, blockSize, applySettings(params, { pick: 3 }), null, buffer)
+    expect(instance.process(Array.from({ length: 10 }, () => new Float32Array(blockSize)))).toEqual([])
+    const reader = new ScopeReader(buffer)
+    const samples = new Float32Array(blockSize)
+    reader.readSamples(0, reader.position, samples)
+    expect(samples[5]).toBe(3)
+  })
+
+  test.each([1, 2, 3, 4])('lets the input %d of the knob through as long as there is no clock', (pick) => {
+    expect(playInputs({ pick, length: 2, order: 3 }, 16, { patch: build('a: 1, b: 2, c: 3, d: 4') })).toEqual(Array(16).fill(pick))
+    expect(run({ pick }, new Float32Array(1280), { patch: numbers })[0]).toEqual(new Float64Array(1280).fill(pick))
+  })
+
+  test('goes through the inputs in each order, from that of the knob on', () => {
+    const expected: Array<[settings: Record<string, number>, inputs: number[]]> = [
+      [{}, [1, 2, 3, 4, 1, 2, 3, 4]],
+      [{ length: 2 }, [1, 2, 1, 2, 1, 2, 1, 2]],
+      [{ length: 1, pick: 2 }, [2, 2, 2, 2, 2, 2, 2, 2]],
+      [{ length: 3, pick: 3 }, [3, 4, 1, 3, 4, 1, 3, 4]],
+      [{ order: 1 }, [1, 4, 3, 2, 1, 4, 3, 2]],
+      [{ order: 1, pick: 2, length: 3 }, [2, 4, 3, 2, 4, 3, 2, 4]],
+      [{ order: 2 }, [1, 2, 3, 4, 3, 2, 1, 2]],
+    ]
+    for (const [settings, inputs] of expected) expect(playInputs(settings, 8), JSON.stringify(settings)).toEqual(inputs)
+    const random = playInputs({ order: 3, length: 3 }, 3000)
+    expect(random[0]).toBe(1)
+    for (const input of [1, 2, 3]) expect(Math.abs(random.filter((x) => x === input).length / 1000 - 1), `${input}`).toBeLessThan(0.15)
+  })
+
+  test.each(resets)('starts over with a reset %s', (_, offset, size) => {
+    for (const order of directions) {
+      const plain = playInputs({ order, length: 3 }, 160)
+      const played = playInputs({ order, length: 3 }, 160, { reset: createReset(offset, size) })
+      expect(played.slice(0, 100), `${order}`).toEqual(plain.slice(0, 100))
+      expect(played.slice(100), `${order}`).toEqual(plain.slice(0, 60))
+    }
+  })
+
+  test('follows the knob at once, and the length and the order with the next gate', () => {
+    // A step takes four blocks.
+    const clock = fill(32, (i) => (i % (4 * blockSize) < 2 * blockSize ? 1 : 0))
+    const [value] = run({}, clock, { patch: numbers, knobs: [[6, { pick: 2 }], [10, { length: 2 }], [17, { length: 4, order: 1 }]] })
+    const heard = Array.from({ length: 32 }, (_, block) => value![block * blockSize]!)
+    expect(heard).toEqual([1, 1, 1, 1, 2, 2, 3, 3, 4, 4, 4, 4, 3, 3, 3, 3, 2, 2, 2, 2, 1, 1, 1, 1, 4, 4, 4, 4, 3, 3, 3, 3])
+  })
+
+  test('passes notes and gates exactly, on the sample of the clock', () => {
+    const clock = createClock(64)
+    const notes = [1, 2].map((k) => Float32Array.from(clock, (_, i) => 36 + ((i * k) % 50)))
+    const patch = build('clock: in[0], reset: in[1], length: 2, a: in[2] / 3, b: [in[3] / 7, in[2]]')
+    const [left, right] = run({}, clock, { patch, signals: notes })
+    left!.forEach((x, i) => expect(x, `${i}`).toBe(Math.floor(i / 16) % 2 ? notes[1]![i]! / 7 : notes[0]![i]! / 3))
+    right!.forEach((x, i) => expect(x, `${i}`).toBe(Math.floor(i / 16) % 2 ? notes[0]![i]! : notes[0]![i]! / 3))
+  })
+
+  test('changes the pattern with a Divider without losing a gate or adding one', () => {
+    const sources = new Map(['Divider', 'Gate Sequencer', 'Switch'].map((name) => [name, standardMachines.get(name)!.code]))
+    const source = `
+      const divider = useMachine('Divider'); const first = useMachine('Gate Sequencer'); const second = useMachine('Gate Sequencer');
+      const switch = useMachine('Switch');
+      const clock = in[0];
+      const reset = in[1];
+      const { gateD } = divider({ clock, reset, d: 16 });
+      const a = first({ clock, reset }).gateA;
+      const b = second({ clock, reset }).gateC;
+      out = [switch({ a, b, length: 2, clock: gateD, reset }).signal[0], a, b];`
+    const { patch, diagnostics } = compile(source, standardLibs, { machines: sources, standardLibs, standardMachines: sources })
+    expect(describeDiagnostics(source, diagnostics)).toEqual([])
+    const [signal, a, b] = run({}, createClock(128), { patch: patch! })
+    signal!.forEach((x, i) => expect(x, `${i}`).toBe((Math.floor(i / 256) % 2 ? b! : a!)[i]!))
+    expect(new Set(signal)).toEqual(new Set([0, 1]))
+  })
+
+  test('is silent on an input without a cable', () => {
+    const patch = build('clock: in[0], reset: in[1], a: 1, c: 3')
+    expect(playInputs({}, 8, { patch })).toEqual([1, 0, 3, 0, 1, 0, 3, 0])
+  })
+
+  test('fades in a straight line that takes the time of the knob, for the clock as well as for the knob', () => {
+    // 10 ms are 480 samples.
+    const byKnob = run({ fadeMs: 10 }, new Float32Array(20 * blockSize), { patch: numbers, knobs: [[5, { pick: 4 }]] })[0]!
+    const byClock = run({ fadeMs: 10, length: 2, pick: 4, order: 1 }, fill(20, (i) => Number(i < 10 || (i >= 5 * blockSize && i < 5 * blockSize + 10))), { patch: numbers })[0]!
+    byKnob.forEach((x, i) => {
+      const way = Math.min(Math.max(i + 1 - 5 * blockSize, 0) / 480, 1)
+      expect(Math.abs(x - (1 + 3 * way)), `${i}`).toBeLessThan(1e-9)
+      expect(Math.abs(byClock[i]! - (4 - 3 * way)), `${i}`).toBeLessThan(1e-9)
+    })
+    // Exact again after it.
+    expect(byKnob.at(-1)).toBe(4)
+    expect(byClock.at(-1)).toBe(1)
+  })
+
+  test('keeps the sum of the amounts at 1, also if it switches again during a fade', () => {
+    const patch = build('clock: in[0], reset: in[1], a: 1, b: 1, c: 1, d: 1')
+    for (const order of directions) {
+      const [value] = run({ fadeMs: 5, order }, createClock(1000), { patch })
+      expect(value!.every((x) => Math.abs(x - 1) < 1e-9), `${order}`).toBe(true)
+    }
+    const [moving] = run({ fadeMs: 5, order: 3 }, createClock(1000), { patch: numbers })
+    expect(moving!.every((x) => x >= 1 && x <= 4)).toBe(true)
+    expect(findStep(moving!)).toBeLessThan(3 / 240 + 1e-9)
+  })
+
+  test('does not click between sounds with a fade, on both sides', () => {
+    const patch = build('clock: in[0], reset: in[1], length: 2, a: [in[2], in[3]], b: [-in[2], -in[3]]')
+    const clock = fill(400, (i) => Number(i % 6000 < 3000))
+    // At a peak whenever it switches.
+    const signals = [0.9, 0.5].map((level) => fill(400, (i) => level * Math.cos((2 * Math.PI * 40 * i) / 48000)))
+    const [hard, soft] = [0, 20].map((fadeMs) => run({ fadeMs }, clock, { patch, signals }))
+    for (const [side, level] of [0.9, 0.5].entries()) {
+      expect(findStep(hard![side]!)).toBeGreaterThan(1.9 * level)
+      expect(findStep(soft![side]!)).toBeLessThan(0.01 * level)
+    }
+  })
+
+  test('ends a long fade early if the time is turned down', () => {
+    const [value] = run({ fadeMs: 5000 }, new Float32Array(20 * blockSize), { patch: numbers, knobs: [[2, { pick: 2 }], [5, { fadeMs: 0 }]] })
+    expect(value![5 * blockSize - 1]).toBeLessThan(1.01)
+    expect(value!.subarray(5 * blockSize).every((x) => x === 2)).toBe(true)
+  })
+
+  test('keeps NaN of an input that is off away, and goes on after one on a knob', () => {
+    const isBad = (i: number) => i >= 512 && i < 640
+    const broken = fill(16, (i) => (isBad(i) ? NaN : 0))
+    const off = build('clock: in[0], reset: in[1], a: 1, b: in[2]')
+    expect(run({}, new Float32Array(16 * blockSize), { patch: off, signals: [broken] })[0]!.every((x) => x === 1)).toBe(true)
+    const knobs = build('clock: in[0], reset: in[1], a: 1, b: 2, c: 3, d: 4, pick: 2 + in[2], length: 3 + in[2], fadeMs: 0.2 + in[2]')
+    const clock = createClock(128)
+    const [value] = run({}, clock, { patch: knobs, signals: [broken] })
+    const [plain] = run({}, clock, { patch: knobs, signals: [new Float32Array(broken.length)] })
+    expect(value!.every((x) => x >= 1 && x <= 4)).toBe(true)
+    expect(value!.subarray(800)).toEqual(plain!.subarray(800))
+  })
+
+  test('takes a signal for the knob, and stays on one of the inputs whatever that is', () => {
+    const patch = build('clock: in[0], reset: in[1], a: 1, b: 2, c: 3, d: 4, pick: 10 * noise()')
+    const [value] = run({}, createClock(200), { patch })
+    expect(new Set(value)).toEqual(new Set([1, 2, 3, 4]))
+  })
+})
+
 describe('the quantizer', () => {
   const { code } = standardMachines.get('Quantizer')!
   const sources = new Map(['Clock', 'FM', 'Quantizer', 'Shift Register'].map((name) => [name, standardMachines.get(name)!.code]))

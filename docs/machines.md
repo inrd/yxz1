@@ -1462,7 +1462,7 @@ It does not delay the sound. It is made of [`transients`](libs.md#transients).
 
 ## Tools
 
-<!-- search: Math, maths, scale, attenuate, attenuverter, invert, offset, shift, add, sum, mix, subtract, difference, multiply, product, VCA, level, amplitude modulation, ring modulation, ring modulator, transpose, minimum, maximum, lower, higher, rectify, rectifier, logic, and, or, unipolar, bipolar, mixer, Mixer, combine, voices, channels, channel strip, stereo, mono, volume, gain, fader, pan, panning, balance, left, right, position, send, aux, bus, return, shared effect, solo, mute channel, output, soft clip, saturation, limiter, Scope, oscilloscope, display -->
+<!-- search: Math, maths, scale, attenuate, attenuverter, invert, offset, shift, add, sum, mix, subtract, difference, multiply, product, VCA, level, amplitude modulation, ring modulation, ring modulator, transpose, minimum, maximum, lower, higher, rectify, rectifier, logic, and, or, unipolar, bipolar, mixer, Mixer, combine, voices, channels, channel strip, stereo, mono, volume, gain, fader, pan, panning, balance, left, right, position, send, aux, bus, return, shared effect, solo, mute channel, output, soft clip, saturation, limiter, Scope, oscilloscope, display, Switch, select, selector, sequential switch, multiplexer, route, router, crossfade, chain patterns, song, arrangement -->
 
 These are for what is needed between the others:
 
@@ -1597,3 +1597,43 @@ Outputs:
 
 - It can stand between two others, and works with sound as well as with envelopes, gates and note numbers. Its [scope](app.md#scopes) has menus for the time and the range.
 - Its outputs are those of [`cv`](reference.md#cv), so when you open it by itself, it shows the test source but is silent.
+
+### `Switch`
+
+<!-- code -->
+
+`switch({ a, b, c, d, clock, reset, ... })`
+
+Lets one of four signals through.
+
+Inputs:
+
+- `a`: The first signal: a note, a gate, a sound or anything else. *Stereo.*
+- `b`: The second signal. *Stereo.*
+- `c`: The third signal. *Stereo.*
+- `d`: The fourth signal. *Stereo.*
+- `clock`: Moves on to the next input each time it opens. Anything above 0 is open. Without it, only `pick` decides.
+- `reset`: Starts over, so that the next gate of the clock gives the input of `pick` again.
+
+Outputs:
+
+- `signal`: The input that is on, exactly as it comes in, or a mix of two during a fade. *Stereo.*
+
+Params:
+
+- `pick`: Which input is on: 1 is `a`, and 4 is `d`. A clock starts from this one, and a change is heard at once. *1 to 4, default 1, in steps of 1.*
+- `length`: How many of the inputs the clock goes through, from the one of `pick` on. After `d` comes `a`. One without a cable is a pause. *1 to 4, default 4, in steps of 1.*
+- `order`: The order of the inputs: 0 is forward, 1 backward, 2 back and forth, and 3 random. All of them begin with that of `pick`. *0 to 3, default 0, in steps of 1.*
+- `fadeMs`: How long it fades from one input to the next, in ms. Turn it up for sounds, which can click without it. Leave it at 0 for notes and gates, which then change at once. *0 to 5000, default 0.*
+
+<!-- /code -->
+
+- To make a longer piece out of short patterns, connect two of them to `a` and `b`, set the `length` to 2, and move it on with a [`Divider`](#divider) at 16, which gets the same clock and reset as the patterns of 16 steps. It then changes on the first step of the next round, so no gate is lost.
+- The same signal can go into several inputs. With a pattern in `a`, `b` and `c` and another one in `d`, three rounds of the first are followed by one of the second.
+- For a melody and a rhythm that change together, use a second one with the same clock, reset, `length` and `order`. Both then go the same way, also at random. A reset starts the random order over.
+- Without a clock, a cable into `pick` chooses the input, such as a slow [`LFO`](#lfo), or a [`Sample and Smooth`](#sample-and-smooth) for a random one.
+- With a clock at audio rate, it cuts between the inputs so fast that a new sound comes out of it.
+- During a fade, the amounts of the inputs add up to 1. A note then glides to the next one, and two very different sounds get a little quieter in the middle. Two gates overlap, because anything above 0 is open.
+- A gate that is open on both inputs while it switches stays open, so what follows hears no new one. If only the new input is open, its gate begins right there.
+- Its output is one of [`cv`](reference.md#cv), as it is often no sound, so opened by itself, the machine is silent. In code, take one side for an input with a single channel, as in `switch({ a: low, b: high }).signal[0]`.
+- Its scope shows the number of the input that is on.

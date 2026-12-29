@@ -1,0 +1,68 @@
+// Lets one of four signals through. A knob picks it, or a clock goes from one to the next.
+// In a patch: const switch = useMachine('Switch'); const { signal } = switch({ a: verse, b: chorus, clock: gate, reset });
+// Group: Tools
+// Search: selector, select, sequential switch, multiplexer, router, routing, crossfade, scan, chain, patterns, song, arrangement, direction, random
+// in.a: The first signal: a note, a gate, a sound or anything else.
+// in.b: The second signal.
+// in.c: The third signal.
+// in.d: The fourth signal.
+// in.clock: Moves on to the next input each time it opens. Anything above 0 is open. Without it, only `pick` decides.
+// in.reset: Starts over, so that the next gate of the clock gives the input of `pick` again.
+// cv.signal: The input that is on, exactly as it comes in, or a mix of two during a fade.
+const { gateTrig, hold, pickStep } = useLib('std_seq');
+const { gainStereo, sumStereo } = useLib('std_utils');
+
+const a = [in.a[0], in.a[1]];
+const b = [in.b[0], in.b[1]];
+const c = [in.c[0], in.c[1]];
+const d = [in.d[0], in.d[1]];
+
+// Which input is on: 1 is `a`, and 4 is `d`. A clock starts from this one, and a change is heard at once.
+const pick = createParam(1, 4, 1, { step: 1 });
+// How many of the inputs the clock goes through, from the one of `pick` on. After `d` comes `a`. One without a cable is
+// a pause.
+const length = createParam(1, 4, 4, { step: 1 });
+// The order of the inputs: 0 is forward, 1 backward, 2 back and forth, and 3 random. All of them begin with that of `pick`.
+const order = createParam(0, 3, 0, { step: 1 });
+// How long it fades from one input to the next, in ms. Turn it up for sounds, which can click without it. Leave it at 0
+// for notes and gates, which then change at once.
+const fadeMs = createParam(0, 5000, 0, { mid: 200 });
+
+const trig = gateTrig(in.clock > 0);
+const reset = gateTrig(in.reset > 0);
+
+// The number of the gate since the last reset, from 0 on. Below 0, it waits for the first one.
+const lastCount = createZbuf(-1);
+const count = (reset ? -1 : lastCount.read()) + trig;
+lastCount.write(count);
+
+// How far the clock is from the input of the knob. Without a clock, it stays at 0.
+const step = hold(pickStep(count, length, order), trig);
+const place = wrap(pick - 1 + step, 0, 4);
+// NaN would be none of the inputs.
+const on = place >= 0 ? place : 0;
+
+// How many samples are left of a fade, with this one. A knob that is turned down also shortens the one that runs.
+const lastOn = createZbuf(-1);
+const lastRest = createZbuf();
+lastOn.write(on);
+const isNew = lastOn.read() >= 0 && on != lastOn.read();
+const rest = min(isNew ? 1e9 : lastRest.read(), msToSamples(fadeMs));
+lastRest.write(rest > 1 ? rest - 1 : 0);
+
+// All amounts do the same share of their way in each sample, so they always add up to 1, also if the next fade
+// begins before the last one is over.
+fn fade(signal, number) {
+  const target = on == number;
+  const last = createZbuf();
+  const amount = rest > 1 ? lerp(last.read(), target, 1 / rest) : target;
+  last.write(amount);
+  // What is off stays silent, also if it is NaN.
+  return amount == 0 ? [0, 0] : gainStereo(signal, amount);
+}
+
+// The number of the input that is on, as with the knob.
+const view = createScope({ seconds: 10, min: 0, max: 4 });
+view.write(on + 1);
+
+cv.signal = sumStereo([fade(a, 0), fade(b, 1), fade(c, 2), fade(d, 3)]);
