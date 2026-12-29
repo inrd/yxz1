@@ -208,12 +208,12 @@ export function createSpectralChecker(
   /**
    * After how many samples of each hop a frame is complete. Calls that do something else get another offset, so that
    * not all of the work falls into the same block. Those with the same code and size share one, so that an
-   * effect does the same to both channels. The delay does not depend on it.
+   * effect does the same to both channels, but only within the same instance of a machine. The delay does not depend on it.
    */
   function findOffset({ declaration }: PatchFunction, size: number, hop: number): number {
-    const { spectralKinds } = current.builder
+    const { namePrefix, builder: { spectralKinds } } = current
     // Each instance of a machine has a syntax tree of its own, so this goes by what is in it.
-    const key = `${size} ${JSON.stringify(declaration, (name, value) => (/span$/i.test(name) ? undefined : value))}`
+    const key = `${namePrefix} ${size} ${JSON.stringify(declaration, (name, value) => (/span$/i.test(name) ? undefined : value))}`
     const kind = spectralKinds.get(key) ?? spectralKinds.size
     spectralKinds.set(key, kind)
     return Math.floor(spread(kind) * hop)

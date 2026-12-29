@@ -568,6 +568,22 @@ describe('the moments at which frames are complete', () => {
     }
   })
 
+  test('are the same within a machine, but others for each of its instances', () => {
+    const gate = (x: string) => `spectral(${x}, fn(bin) => bin.level > 0.02 ? 1 : 0)`
+    const machines = new Map([
+      ['Gate', `out[0] = ${gate('in[0]')}; out[1] = ${gate('in[1]')};`],
+      ['Outer', "const inner = useMachine('Gate'); const y = inner([in[0], in[1]]); out[0] = y[0]; out[1] = y[1];"],
+    ])
+    const difference = (a: string, b: string) => {
+      const source = `const one = useMachine('Gate'); const two = useMachine('Gate'); const three = useMachine('Outer');
+        const x = one([in[0], in[0]]); const y = two([in[0], in[0]]); const z = three([in[0], in[0]]);
+        out[0] = ${a} - ${b}; out[1] = x[0] + y[0] + z[0];`
+      return getLargestDifference(startSource(source, undefined, { machines }).run(4096, mixture), () => 0)
+    }
+    for (const name of ['x', 'y', 'z']) expect(difference(`${name}[0]`, `${name}[1]`)).toBe(0)
+    for (const [a, b] of [['x', 'y'], ['x', 'z'], ['y', 'z']]) expect(difference(`${a}[0]`, `${b}[0]`)).toBeGreaterThan(1e-4)
+  })
+
   test('do not change the delay', () => {
     const calls = Array.from({ length: 6 }, (_, i) => `sum += spectral(in[0], fn(bin) => ${i + 1});`)
     expect(getLargestDifference(run(`let sum = 0; ${calls.join(' ')} out[0] = sum;`, 6144, mixture), (i) => 21 * mixture(i - 1024))).toBeLessThan(1e-13)
