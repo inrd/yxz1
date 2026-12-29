@@ -6,20 +6,36 @@ const { dcBlocker } = useLib('std_filters');
 // Limited, because beyond that nothing changes anymore, and an infinite gain would give NaN.
 fn applyDrive(x, drive) => x * dbToGain(min(drive, 100));
 
-// Rounds off the peaks, and stays from -1 to 1.
-// Cubic, and flat where it reaches the limit, for an input of 1.5.
-export fn softClip(x, { drive = 0 }) {
-  const y = clamp(applyDrive(x, drive), -1.5, 1.5);
-  return y - y * y * y * 4 / 27;
-}
-
-// Cuts off what is beyond -1 or 1.
-export fn hardClip(x, { drive = 0 }) => clamp(applyDrive(x, drive), -1, 1);
-
 // Moves a curve sideways without the constant offset that comes from it. "above" and "below" are the curve at
 // the input plus and minus the shift, and "center" is the curve at the shift.
 // Only the even half can have such an offset. It is 0 without a shift, which leaves exactly the curve.
 fn shiftCurve(above, below, center) => (above + below) / 2 + dcBlocker((above - below) / 2 - center);
+
+// Cubic, and flat where it reaches the limit, for an input of 1.5.
+fn softCurve(x) {
+  const y = clamp(x, -1.5, 1.5);
+  return y - y * y * y * 4 / 27;
+}
+
+// What the two clips have as their bias if it is left out. It counts as 0, and as it is a constant, the compiler leaves
+// out what moves the curve. Without that, they keep nothing, so NaN is gone with the sample that it came in.
+const NO_BIAS = -1 / 0;
+
+// Rounds off the peaks, and stays from -1 to 1. "bias" from 0 to 1 does so more on one side, which adds even harmonics.
+export fn softClip(x, { drive = 0, bias = NO_BIAS }) {
+  const y = applyDrive(x, drive);
+  if (bias == NO_BIAS) return softCurve(y);
+  const shift = clamp(bias, 0, 1);
+  return shiftCurve(softCurve(y + shift), softCurve(y - shift), softCurve(shift));
+}
+
+// Cuts off what is beyond -1 or 1. "bias" from 0 to 1 does so more on one side, which adds even harmonics.
+export fn hardClip(x, { drive = 0, bias = NO_BIAS }) {
+  const y = applyDrive(x, drive);
+  if (bias == NO_BIAS) return clamp(y, -1, 1);
+  const shift = clamp(bias, 0, 1);
+  return shiftCurve(clamp(y + shift, -1, 1), clamp(y - shift, -1, 1), shift);
+}
 
 // Presses loud signals together. "bias" from 0 to 1 does so more on one side, which adds even harmonics.
 export fn saturate(x, { drive = 0, bias = 0 }) {

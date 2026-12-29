@@ -2690,9 +2690,9 @@ out[0] = y * 0.5;
 
 ### `softClip`
 
-<!-- search: soft clipping, clipper, limit, distortion, overdrive, cubic, saturation, antialiasing -->
+<!-- search: soft clipping, clipper, limit, distortion, overdrive, cubic, saturation, even harmonics, asymmetric, bias, antialiasing -->
 
-`softClip(x, { drive })`
+`softClip(x, { drive, bias })`
 
 Rounds off the peaks, up to a limit of 1.
 
@@ -2707,12 +2707,13 @@ out[0] = y * 0.5;
 
 - It is the curve `x - x^3 * 4 / 27`. Quiet signals keep their level. From an input of 1.5 on, the result is exactly 1, and from -1.5 on exactly -1. An input of 1 gives 0.85.
 - There is no corner where it reaches the limit, so it sounds softer than [`hardClip`](#hardclip). [`saturate`](#saturate) bends more from the start, but never quite gets to its limit.
+- `bias` goes from 0 to 1, and is limited to that. It works like that of [`saturate`](#saturate): one side is bent more than the other, which adds even harmonics, and the offset that comes from it is removed. Quiet signals get quieter by 5 dB at 1. With it, the peaks can get to almost 2.
 
 ### `hardClip`
 
-<!-- search: hard clipping, clipper, limit, clamp, distortion, fuzz, digital, square, antialiasing -->
+<!-- search: hard clipping, clipper, limit, clamp, distortion, fuzz, digital, square, even harmonics, asymmetric, bias, antialiasing -->
 
-`hardClip(x, { drive })`
+`hardClip(x, { drive, bias })`
 
 Cuts off what is beyond -1 or 1.
 
@@ -2726,7 +2727,8 @@ out[0] = y * 0.3;
 ```
 
 - What is within the limits stays exactly as it is. The corners where it starts to cut make it the harshest of the shapes, and the one with the most aliasing, so it gains the most from 8 steps.
-- It is [`clamp`](reference.md#clamp) with a drive.
+- `bias` goes from 0 to 1, and is limited to that. One side is then cut off earlier than the other, which adds even harmonics, and the offset that comes from it is removed. At 1, only one half of a quiet signal is left. With it, the peaks can get to almost 2.
+- Without a `bias`, it is [`clamp`](reference.md#clamp) with a drive.
 
 ### `saturate`
 

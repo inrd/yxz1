@@ -6418,6 +6418,29 @@ describe('shapers', () => {
     expect(shape(`shapers.${name}(in[0], { drive: -100000 })`, 1)[0]).toBeCloseTo(0, 15)
   })
 
+  test.each<[string, (x: number) => number]>([
+    ['softClip', (x) => (Math.abs(x) < 1.5 ? x - (x ** 3 * 4) / 27 : Math.sign(x))],
+    ['hardClip', (x) => Math.min(Math.max(x, -1), 1)],
+  ])('%s with a bias is its curve, moved sideways, without the offset', (name, curve) => {
+    // The first sample is before the offset starts to fade.
+    for (const [x, bias] of [[0.5, 0.25], [-2, 0.5], [3, 1], [-3, 1], [0, 1]] as const) {
+      expect(shape(`shapers.${name}(in[0], { bias: ${bias} })`, x)[0]).toBeCloseTo(curve(x + bias) - curve(bias), 14)
+    }
+    for (const bias of [0.2, 0.5, 1]) {
+      const call = `shapers.${name}(in[0], { drive: 6, bias: ${bias} })`
+      expect(getMean(play(call, sine(100, 1, 2 * sampleRate)).subarray(sampleRate))).toBeCloseTo(0, 9)
+      const [first, second] = measureHarmonics(call, 1, 2)
+      expect(toDb(second! / first!)).toBeGreaterThan(-26)
+    }
+    const input = sine(100, 2, 4800)
+    expect(play(`shapers.${name}(in[0], { bias: 0 })`, input)).toEqual(play(`shapers.${name}(in[0])`, input))
+    for (const [beyond, end] of [[-1, 0], [2, 1]]) {
+      expect(play(`shapers.${name}(in[0], { bias: ${beyond} })`, input)).toEqual(play(`shapers.${name}(in[0], { bias: ${end} })`, input))
+    }
+    // Without a bias, nothing is kept, so NaN is gone at once.
+    expect(shape(`shapers.${name}(in[0])`, NaN, 0.5)[1]).toBeCloseTo(curve(0.5), 15)
+  })
+
   test('the options can move on every sample', () => {
     const input = sine(100, 1, 4800)
     const moving = 'const move = createZbuf(); move.write(move.read() + 1 / 4800); const t = move.read();'
