@@ -1,0 +1,43 @@
+// Up to 16 sliders that a clock plays one after the other, as a melody or a movement that you draw.
+// In a patch: const stepSequencer = useMachine('Step Sequencer'); const { value } = stepSequencer({ clock: gate, reset });
+// Group: Sequencing
+// Search: sequence, steps, sliders, pattern, melody, draw, direction, forward, backward, reverse, pendulum, random, Quantizer
+// in.clock: Moves on by a step each time it opens. Anything above 0 is open.
+// in.reset: Starts over, so that the next gate plays the first step.
+// cv.value: The height of the current slider, from 0 to 1, for a knob. Connect it to a Quantizer for notes.
+const { randomAt } = useLib('std_random');
+const { bounce, gateTrig, hold } = useLib('std_seq');
+
+// A slider for each step, from left to right. A change is heard at once if its step is playing.
+const steps = createParamTable(16, 0, 1, [
+  0.2, 0.2, 0.55, 0.35, 0.8, 0.2, 0.45, 0.65,
+  0.2, 0.35, 0.55, 1, 0.8, 0.45, 0.65, 0.1,
+]);
+// How many of the sliders play, from the left. One that differs from the length of the rhythm keeps the two shifting.
+const length = createParam(1, 16, 16, { step: 1 });
+// The order of the steps: 0 is forward, 1 backward, 2 back and forth, and 3 random. All of them begin with the first step.
+// Move it with a cable to turn the melody around now and then.
+const order = createParam(0, 3, 0, { step: 1 });
+
+const trig = gateTrig(in.clock > 0);
+const reset = gateTrig(in.reset > 0);
+
+// The number of the gate since the last reset, from 0 on. Below 0, it waits for the first one.
+const lastCount = createZbuf(-1);
+const count = (reset ? -1 : lastCount.read()) + trig;
+lastCount.write(count);
+
+// Which step this gate plays. It only depends on the count, so equal lengths stay together whatever is turned.
+fn findStep(length, order) {
+  if (order == 1) return wrap(-count, 0, length);
+  if (order == 2) return bounce(count, length);
+  if (order == 3) return count > 0 ? floor(randomAt(count) * length) : 0;
+  return wrap(count, 0, length);
+}
+
+const value = steps.read(hold(findStep(length, order), trig));
+
+const view = createScope({ seconds: 4, min: 0, max: 1 });
+view.write(value);
+
+cv.value = value;

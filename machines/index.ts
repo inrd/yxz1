@@ -35,6 +35,7 @@ import scope from './scope.yxz1?raw'
 import shiftRegister from './shift-register.yxz1?raw'
 import shimmerReverb from './shimmer-reverb.yxz1?raw'
 import springReverb from './spring-reverb.yxz1?raw'
+import stepSequencer from './step-sequencer.yxz1?raw'
 import tapeDelay from './tape-delay.yxz1?raw'
 import transientShaper from './transient-shaper.yxz1?raw'
 import tremolo from './tremolo.yxz1?raw'
@@ -98,6 +99,7 @@ export const standardMachines: ReadonlyMap<string, StandardMachine> = new Map([
   ['Shift Register', { code: shiftRegister }],
   ['Shimmer Reverb', { code: shimmerReverb }],
   ['Spring Reverb', { code: springReverb }],
+  ['Step Sequencer', { code: stepSequencer }],
   ['Tape Delay', { code: tapeDelay }],
   ['Transient Shaper', { code: transientShaper }],
   ['Tremolo', { code: tremolo }],

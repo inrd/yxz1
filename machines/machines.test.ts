@@ -2418,6 +2418,180 @@ describe('the shift register', () => {
   })
 })
 
+/** Plays a sequencer with a clock and a reset of its own, one block after the other. */
+function prepareSequencer(name: string, instance: string, outputs: string) {
+  const sources = new Map(['Clock', name].map((machine) => [machine, standardMachines.get(machine)!.code]))
+  const build = (inputs: string, before = '') => {
+    const source = `const ${instance} = useMachine('${name}'); ${before} const played = ${instance}({ ${inputs} }); ${outputs}`
+    const { patch, diagnostics } = compile(source, standardLibs, { machines: sources, standardLibs, standardMachines: sources })
+    expect(describeDiagnostics(source, diagnostics)).toEqual([])
+    return patch!
+  }
+  const single = build('clock: in[0], reset: in[1]')
+
+  type Settings = Record<string, string | number | readonly number[]>
+  interface Options {
+    reset?: Float32Array
+    changes?: Change[]
+    /** Which params to set while it plays, and from which block on. */
+    knobs?: ReadonlyArray<readonly [block: number, settings: Settings]>
+    patch?: typeof single
+  }
+  /** With a list for a row, or the names of the params without that of the instance. */
+  const toValues = (params: readonly ParamInfo[], settings: Settings): ParamValues => {
+    const plain = Object.entries(settings).filter((entry): entry is [string, string | number] => typeof entry[1] !== 'object')
+    const values = new Map(applySettings(params, Object.fromEntries(plain.map(([key, value]) => [`${instance}.${key}`, value]))))
+    for (const param of params) {
+      const drawn = settings[param.name.slice(instance.length + 1)]
+      if (typeof drawn === 'object') param.items!.forEach(({ id }, i) => values.set(id, drawn[i]!))
+    }
+    return [...values]
+  }
+
+  const run = (settings: Settings, clock: Float32Array, { reset = new Float32Array(clock.length), changes = [], knobs = [], patch = single }: Options = {}) => {
+    const { bytes, params, ...rest } = patch
+    const transport = new Transport(48000)
+    const playing = new WasmPatch({ module: new WebAssembly.Module(bytes), ...rest }, 48000, blockSize, toValues(params, settings), transport)
+    const samples = Array.from({ length: rest.channels.outputs }, () => new Float64Array(clock.length))
+    let current = settings
+    for (let i = 0; i < clock.length; i += blockSize) {
+      for (const [seconds, change] of changes) if (Math.ceil((seconds * 48000) / blockSize) * blockSize === i) transport.set(change, i)
+      for (const [block, change] of knobs) {
+        if (block * blockSize !== i) continue
+        current = { ...current, ...change }
+        for (const [id, value] of toValues(params, current)) playing.setParam(id, value)
+      }
+      transport.moveTo(i)
+      const inputs = [clock, reset].slice(0, rest.channels.inputs).map((input) => input.subarray(i, i + blockSize))
+      playing.process(inputs).forEach((output, channel) => samples[channel]!.set(output, i))
+    }
+    return samples
+  }
+
+  /** A clock with a step every 16 samples, open for the first half of each. A block has 8 steps. */
+  const createClock = (length: number) => Float32Array.from({ length: length * 16 }, (_, i) => (i % 16 < 8 ? 1 : 0))
+  /** What each output gives at the start of each step. */
+  const play = (settings: Settings, length: number, options?: Options) =>
+    run(settings, createClock(length), options).map((samples) => Array.from({ length }, (_, i) => samples[i * 16]!))
+  return { build, run, play, createClock }
+}
+
+/** Forward, backward, back and forth, and random. */
+const directions = [0, 1, 2, 3]
+
+/** The steps that a sequencer plays from a reset on, counted from 0. */
+const orders: Array<[direction: number, length: number, steps: number[]]> = [
+  [0, 5, [0, 1, 2, 3, 4, 0, 1, 2, 3, 4, 0, 1]],
+  [1, 5, [0, 4, 3, 2, 1, 0, 4, 3, 2, 1, 0, 4]],
+  [2, 5, [0, 1, 2, 3, 4, 3, 2, 1, 0, 1, 2, 3]],
+  [2, 2, [0, 1, 0, 1, 0, 1]],
+  ...directions.map((direction): [number, number, number[]] => [direction, 1, [0, 0, 0, 0]]),
+]
+
+/** Resets that all have to make step 100 the first one again. */
+const resets: Array<[title: string, offset: number, size: number]> = [
+  ['on the sample of the clock', 0, 1],
+  ['between two steps', -5, 1],
+  ['while the clock is open, for the next step', -12, 1],
+  ['and only once if it stays open', -5, 200],
+]
+const createReset = (offset: number, size: number) => new Float32Array(160 * 16).fill(-1).fill(1, 100 * 16 + offset, 100 * 16 + offset + size)
+
+describe('the step sequencer', () => {
+  const { build, run, play, createClock } = prepareSequencer('Step Sequencer', 'sequencer', 'out[0] = played.value;')
+  /** A height for each slider that tells which one it is. */
+  const steps = Array.from({ length: 16 }, (_, i) => i / 16)
+  const playSteps = (settings: Parameters<typeof play>[0], length: number, options?: Parameters<typeof play>[2]) =>
+    play({ steps, ...settings }, length, options)[0]!.map((value) => value * 16)
+
+  test('is silent by itself, and shows the value', () => {
+    const { patch } = compile(standardMachines.get('Step Sequencer')!.code, standardLibs)
+    expect(patch!.channels).toEqual({ inputs: 2, outputs: 0, cv: 1, scopes: 1 })
+    expect(patch!.inputPorts).toEqual(single('clock', 'reset'))
+    expect(patch!.outputPorts).toEqual(single('value'))
+    expect(patch!.params.map(({ name }) => name)).toEqual(['steps', 'length', 'order', 'view'])
+  })
+
+  test.each(orders)('plays the steps in direction %d with a length of %d', (direction, length, expected) => {
+    expect(playSteps({ order: direction, length }, 16).slice(0, expected.length)).toEqual(expected)
+  })
+
+  test('plays all 16 steps', () => {
+    const all = steps.map((_, i) => i)
+    expect(playSteps({}, 32)).toEqual([...all, ...all])
+    expect(playSteps({ order: 2 }, 32)).toEqual([...all, ...all.slice(1, -1).reverse(), 0, 1])
+  })
+
+  test('picks each step about as often at random, always in the same order', () => {
+    const played = playSteps({ order: 3, length: 6 }, 6000)
+    expect(played[0]).toBe(0)
+    for (let step = 0; step < 6; step++) expect(Math.abs(played.filter((value) => value === step).length / 1000 - 1), `${step}`).toBeLessThan(0.15)
+    expect(new Set(played).size).toBe(6)
+    expect(playSteps({ order: 3, length: 6 }, 6000)).toEqual(played)
+  })
+
+  test('stands on the first step until the clock comes, and keeps the value between the steps', () => {
+    const clock = new Float32Array(1280)
+    clock.set(createClock(40), 640)
+    const [value] = run({ steps: steps.map((x) => x + 1 / 32) }, clock)
+    value!.forEach((x, i) => expect(x, `${i}`).toBe((i < 640 ? 0 : Math.floor((i - 640) / 16) % 16) / 16 + 1 / 32))
+  })
+
+  test.each(resets)('starts over with a reset %s', (_, offset, size) => {
+    for (const direction of directions) {
+      const plain = playSteps({ order: direction, length: 7 }, 160)
+      const played = playSteps({ order: direction, length: 7 }, 160, { reset: createReset(offset, size) })
+      expect(played.slice(0, 100), `${direction}`).toEqual(plain.slice(0, 100))
+      expect(played.slice(100), `${direction}`).toEqual(plain.slice(0, 60))
+    }
+  })
+
+  test('changes the length and the direction with the next step, and is back in place after a detour', () => {
+    // A step takes four blocks.
+    const clock = Float32Array.from({ length: 64 * blockSize }, (_, i) => (i % (4 * blockSize) < 2 * blockSize ? 1 : 0))
+    const [plain] = run({ steps }, clock)
+    const [value] = run({ steps }, clock, { knobs: [[9, { length: 2 }], [17, { length: 16, order: 1 }], [25, { order: 0 }]] })
+    const heard = Array.from({ length: 16 }, (_, step) => value!.subarray(step * 4 * blockSize, (step + 1) * 4 * blockSize))
+    for (const [step, samples] of heard.entries()) expect(new Set(samples).size, `${step}`).toBe(1)
+    expect(heard.map((samples) => samples[0]! * 16)).toEqual([0, 1, 2, 1, 0, 11, 10, 7, 8, 9, 10, 11, 12, 13, 14, 15])
+    expect(value!.subarray(28 * blockSize)).toEqual(plain!.subarray(28 * blockSize))
+  })
+
+  test('follows a slider at once while its step plays', () => {
+    const [value] = run({ steps: 0.25 }, new Float32Array(4 * blockSize).fill(1), { knobs: [[2, { steps: 0.75 }]] })
+    expect(value).toEqual(Float64Array.from({ length: 4 * blockSize }, (_, i) => (i < 2 * blockSize ? 0.25 : 0.75)))
+  })
+
+  test('stays within its range whatever a patch sets with every sample', () => {
+    const patch = build('clock: in[0], length: 40 * noise()')
+    for (const direction of directions) {
+      const [value] = run({ steps, order: direction }, createClock(2000), { patch })
+      expect(value!.every((x) => steps.includes(x)), `${direction}`).toBe(true)
+      expect(new Set(value).size, `${direction}`).toBe(16)
+    }
+  })
+
+  test('goes on after a length that is NaN', () => {
+    const patch = build('clock: in[0], length: 4 + (in[1] > 0 ? 0 / (in[1] - 1) : 0)')
+    const broken = new Float32Array(32 * 16).fill(1, 5 * 16, 9 * 16)
+    expect(playSteps({}, 32, { patch, reset: broken }).slice(10)).toEqual(Array.from({ length: 22 }, (_, i) => (i + 10) % 4))
+  })
+
+  test('moves on with a clock at audio rate', () => {
+    const [value] = run({ steps, length: 5 }, Float32Array.from({ length: 1024 }, (_, i) => (i % 2 ? 0 : 1)))
+    value!.forEach((x, i) => expect(x, `${i}`).toBe((Math.floor(i / 2) % 5) / 16))
+  })
+
+  test('starts over with Play, with the clock', () => {
+    const patch = build('clock: ticks.gate, reset: ticks.reset', "const clock = useMachine('Clock'); const ticks = clock();")
+    const [value] = run({ steps }, new Float32Array(Math.ceil((3 * 48000) / blockSize) * blockSize), { patch, changes: [playAt(120), stopAt(1.3), playAt(120, 2)] })
+    const at = (seconds: number) => value![Math.round(seconds * 48000)]! * 16
+    for (let i = 0; i < 10; i++) expect(at(i * 0.125 + 0.03)).toBe(i)
+    expect(at(1.9)).toBe(10)
+    for (let i = 0; i < 7; i++) expect(at(2 + i * 0.125 + 0.03)).toBe(i)
+  })
+})
+
 describe('the quantizer', () => {
   const { code } = standardMachines.get('Quantizer')!
   const sources = new Map(['Clock', 'FM', 'Quantizer', 'Shift Register'].map((name) => [name, standardMachines.get(name)!.code]))

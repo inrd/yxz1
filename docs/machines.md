@@ -284,7 +284,7 @@ Params:
 
 ## Sequencing
 
-<!-- search: control, voltage, cv, modular, generative, sequence, sequencer, Clock, metronome, gate, trigger, reset, step, tempo, sync, note length, swing, shuffle, pulse width, duty cycle, rate, Hz, play, stop, Divider, clock divider, divide, division, multiply, multiplier, ratchet, polyrhythm, polymeter, Chance, probability, Bernoulli, coin toss, skip, burst, roll, repeat, glitch, accelerate, fill, Shift Register, random, loop, bits, seed, melody, rhythm, lock, mutate, evolving, Quantizer, scale, key, root, note, pitch -->
+<!-- search: control, voltage, cv, modular, generative, sequence, sequencer, Clock, metronome, gate, trigger, reset, step, tempo, sync, note length, swing, shuffle, pulse width, duty cycle, rate, Hz, play, stop, Divider, clock divider, divide, division, multiply, multiplier, ratchet, polyrhythm, polymeter, Chance, probability, Bernoulli, coin toss, skip, burst, roll, repeat, glitch, accelerate, fill, Shift Register, random, loop, bits, seed, melody, rhythm, lock, mutate, evolving, Step Sequencer, sliders, pattern, direction, backward, reverse, Quantizer, scale, key, root, note, pitch -->
 
 These make no sound by themselves. They give the signals that decide what others play, and when:
 
@@ -470,6 +470,39 @@ Params:
 - `value` also moves on in the steps without a gate. If a note still rings there, the `Quantizer` keeps its pitch.
 - For something else to move along, such as a filter, use a second one with another `seed`.
 - It is made of [`shiftReg`](libs.md#shiftreg). Its scope shows the value on top of the gate.
+
+### `Step Sequencer`
+
+<!-- code -->
+
+`stepSequencer({ clock, reset, ... })`
+
+Up to 16 sliders that a clock plays one after the other, as a melody or a movement that you draw.
+
+Inputs:
+
+- `clock`: Moves on by a step each time it opens. Anything above 0 is open.
+- `reset`: Starts over, so that the next gate plays the first step.
+
+Outputs:
+
+- `value`: The height of the current slider, from 0 to 1, for a knob. Connect it to a Quantizer for notes.
+
+Params:
+
+- `steps`: A slider for each step, from left to right. A change is heard at once if its step is playing. *16 values, 0 to 1.*
+- `length`: How many of the sliders play, from the left. One that differs from the length of the rhythm keeps the two shifting. *1 to 16, default 16, in steps of 1.*
+- `order`: The order of the steps: 0 is forward, 1 backward, 2 back and forth, and 3 random. All of them begin with the first step. Move it with a cable to turn the melody around now and then. *0 to 3, default 0, in steps of 1.*
+
+<!-- /code -->
+
+- For a melody, connect `value` to a [`Quantizer`](#quantizer), and the gate of the rhythm to the `gate` of the `Quantizer` and of the instrument. Each hit then takes the note of its step, and keeps it while it rings.
+- Give the two different lengths, such as 7 steps here and 16 there, and the same few notes fall on other beats each time.
+- The value jumps from step to step. To let it glide, send it through [`Sample and Smooth`](#sample-and-smooth).
+- With a clock at audio rate, it is an oscillator with the sliders as its wave.
+- What you turn at `length` and `order` counts from the next gate on. All steps count from the last reset, so turning a knob back also brings the old place back.
+- A reset also starts the random order over, so a regular one repeats the same few random steps.
+- Its scope shows the value.
 
 ## Movement
 
