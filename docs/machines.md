@@ -284,7 +284,7 @@ Params:
 
 ## Sequencing
 
-<!-- search: control, voltage, cv, modular, generative, sequence, sequencer, Clock, metronome, gate, trigger, reset, step, tempo, sync, note length, swing, shuffle, pulse width, duty cycle, rate, Hz, play, stop, Divider, clock divider, divide, division, multiply, multiplier, ratchet, polyrhythm, polymeter, Chance, probability, Bernoulli, coin toss, skip, burst, roll, repeat, glitch, accelerate, fill, Shift Register, random, loop, bits, seed, melody, rhythm, lock, mutate, evolving, Step Sequencer, sliders, pattern, direction, backward, reverse, Quantizer, scale, key, root, note, pitch -->
+<!-- search: control, voltage, cv, modular, generative, sequence, sequencer, Clock, metronome, gate, trigger, reset, step, tempo, sync, note length, swing, shuffle, pulse width, duty cycle, rate, Hz, play, stop, Divider, clock divider, divide, division, multiply, multiplier, ratchet, polyrhythm, polymeter, Chance, probability, Bernoulli, coin toss, skip, burst, roll, repeat, glitch, accelerate, fill, Shift Register, random, loop, bits, seed, melody, rhythm, lock, mutate, evolving, Step Sequencer, sliders, pattern, Gate Sequencer, toggles, drums, drum machine, direction, backward, reverse, Quantizer, scale, key, root, note, pitch -->
 
 These make no sound by themselves. They give the signals that decide what others play, and when:
 
@@ -407,6 +407,52 @@ Params:
 - With a sound as the clock, the outputs are square waves at a fraction of its frequency.
 - Its scopes show `a` above `b`, and `c` above `d`. To see `gateFast`, connect it to a [`Scope`](#scope).
 
+### `Gate Sequencer`
+
+<!-- code -->
+
+`gateSequencer({ clock, reset, ... })`
+
+Four rows of toggles that a clock plays as gates, each with a length and a direction of its own.
+
+Inputs:
+
+- `clock`: Moves all rows on by a step each time it opens. Anything above 0 is open.
+- `reset`: Starts all rows over, so that the next gate plays the first step of each.
+
+Outputs:
+
+- `gateA`: Opens with each step that is on in `rowA`, for as long as the clock.
+- `gateB`: Opens with each step that is on in `rowB`.
+- `gateC`: Opens with each step that is on in `rowC`.
+- `gateD`: Opens with each step that is on in `rowD`.
+
+Params:
+
+- `rowA`: The steps of `gateA`. Two in a row give two gates, not a long one. *16 values, 0 to 1, step 1.*
+- `rowB`: The steps of `gateB`. *16 values, 0 to 1, step 1.*
+- `rowC`: The steps of `gateC`. *16 values, 0 to 1, step 1.*
+- `rowD`: The steps of `gateD`. *16 values, 0 to 1, step 1.*
+- `lengthA`: How many steps of `rowA` play, from the left. Rows with different lengths shift against each other. *1 to 16, default 16, in steps of 1.*
+- `lengthB`: How many steps of `rowB` play. *1 to 16, default 16, in steps of 1.*
+- `lengthC`: How many steps of `rowC` play. *1 to 16, default 16, in steps of 1.*
+- `lengthD`: How many steps of `rowD` play. *1 to 16, default 16, in steps of 1.*
+- `orderA`: The order of the steps in `rowA`: 0 is forward, 1 backward, 2 back and forth, and 3 random. All of them begin with the first step. Move it with a cable to turn the row around now and then. *0 to 3, default 0, in steps of 1.*
+- `orderB`: The order of the steps in `rowB`, with the same numbers. *0 to 3, default 0, in steps of 1.*
+- `orderC`: The order of the steps in `rowC`, with the same numbers. *0 to 3, default 0, in steps of 1.*
+- `orderD`: The order of the steps in `rowD`, with the same numbers. *0 to 3, default 0, in steps of 1.*
+
+<!-- /code -->
+
+- Drag across the [toggles](app.md#toggles) to switch several at once. Each row can play a drum, start an [`Envelope`](#envelope) or pluck a [`Lowpass Gate`](#lowpass-gate).
+- Rows of 16, 12, 7 and 5 steps only meet again after 1680 gates. For a pattern that shifts but comes back in time, connect a gate of a [`Divider`](#divider) to `reset`.
+- All rows count from the last reset, so a row whose length you turn back is in step with the others again.
+- With the same clock, reset, length and order, a [`Step Sequencer`](#step-sequencer) plays the same steps as a row, also at random. A reset starts the random order over.
+- For a rhythm that varies, connect a slow [`LFO`](#lfo) or a [`Sample and Smooth`](#sample-and-smooth) to an order or a length. It counts from the next gate on.
+- For longer or shorter gates, turn the `width` of the [`Clock`](#clock). What you turn or switch counts from the next gate on.
+- For hits that come and go by chance, send a gate through [`Chance`](#chance).
+- It has no scope, because the toggles show the rhythm. To see a gate, connect it to a [`Scope`](#scope).
+
 ### `Quantizer`
 
 <!-- code -->
@@ -496,7 +542,7 @@ Params:
 
 <!-- /code -->
 
-- For a melody, connect `value` to a [`Quantizer`](#quantizer), and the gate of the rhythm to the `gate` of the `Quantizer` and of the instrument. Each hit then takes the note of its step, and keeps it while it rings.
+- For a melody, connect `value` to a [`Quantizer`](#quantizer), and a gate of a [`Gate Sequencer`](#gate-sequencer) to the `gate` of the `Quantizer` and of the instrument. Each hit then takes the note of its step, and keeps it while it rings.
 - Give the two different lengths, such as 7 steps here and 16 there, and the same few notes fall on other beats each time.
 - The value jumps from step to step. To let it glide, send it through [`Sample and Smooth`](#sample-and-smooth).
 - With a clock at audio rate, it is an oscillator with the sliders as its wave.

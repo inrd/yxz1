@@ -2592,6 +2592,127 @@ describe('the step sequencer', () => {
   })
 })
 
+describe('the gate sequencer', () => {
+  const letters = ['A', 'B', 'C', 'D']
+  const { build, run, play, createClock } = prepareSequencer('Gate Sequencer', 'sequencer', letters.map((letter, i) => `out[${i}] = played.gate${letter};`).join(' '))
+  const createRow = (...on: number[]) => Array.from({ length: 16 }, (_, i) => Number(on.includes(i)))
+  const rows = { rowA: createRow(0), rowB: createRow(1, 2), rowC: createRow(3), rowD: createRow(0, 4, 15) }
+  const turnAll = (direction: number) => Object.fromEntries(letters.map((letter) => [`order${letter}`, direction]))
+  /** Which step a row plays, found with a single toggle that is on. */
+  const findSteps = (settings: Parameters<typeof play>[0], length: number, options?: Parameters<typeof play>[2]) => {
+    const found = Array.from({ length }, () => [] as number[])
+    for (let step = 0; step < 16; step++) play({ rowA: createRow(step), ...settings }, length, options)[0]!.forEach((gate, i) => gate && found[i]!.push(step))
+    return found.map((list) => (expect(list).toHaveLength(1), list[0]!))
+  }
+
+  test('is silent by itself, with a gate for each row', () => {
+    const { patch } = compile(standardMachines.get('Gate Sequencer')!.code, standardLibs)
+    expect(patch!.channels).toEqual({ inputs: 2, outputs: 0, cv: 4 })
+    expect(patch!.inputPorts).toEqual(single('clock', 'reset'))
+    expect(patch!.outputPorts).toEqual(single('gateA', 'gateB', 'gateC', 'gateD'))
+  })
+
+  test.each(orders)('plays the steps in direction %d with a length of %d', (direction, length, expected) => {
+    expect(findSteps({ orderA: direction, lengthA: length }, 16).slice(0, expected.length)).toEqual(expected)
+  })
+
+  test('plays each row with its own length', () => {
+    const lengths = [3, 5, 7, 16]
+    const played = play({ ...rows, lengthA: 3, lengthB: 5, lengthC: 7, lengthD: 16 }, 240)
+    Object.values(rows).forEach((row, i) => expect(played[i]).toEqual(Array.from({ length: 240 }, (_, step) => row[step % lengths[i]!]!)))
+  })
+
+  test('plays each row in its own direction', () => {
+    const steps = createRow(1)
+    const played = play({ rowA: steps, rowB: steps, rowC: steps, lengthA: 5, lengthB: 5, lengthC: 5, orderB: 1, orderC: 2 }, 16)
+    const findHits = (gates: readonly number[]) => [...gates.keys()].filter((i) => gates[i])
+    expect(played.slice(0, 3).map(findHits)).toEqual([[1, 6, 11], [4, 9, 14], [1, 7, 9, 15]])
+  })
+
+  test('takes a signal for a direction, with the next gate', () => {
+    const patch = build('clock: in[0], orderA: in[1]')
+    const turned = new Float32Array(32 * 16).fill(1, 8 * 16 + 3, 16 * 16 + 3)
+    const settings = { rowA: createRow(0, 3, 4), lengthA: 7 }
+    const [forward, backward] = [0, 1].map((orderA) => play({ ...settings, orderA }, 32)[0]!)
+    expect(play(settings, 32, { patch, reset: turned })[0]).toEqual(forward!.map((gate, i) => (i > 8 && i <= 16 ? backward![i]! : gate)))
+  })
+
+  test('opens for as long as the clock, also for two hits in a row', () => {
+    const clock = createClock(64)
+    const [all, none, alternating] = run({ rowA: 1, rowB: 0, rowC: [...createRow(0, 2, 4, 6, 8, 10, 12, 14)] }, clock)
+    expect(all).toEqual(Float64Array.from(clock))
+    expect(none!.every((gate) => gate === 0)).toBe(true)
+    expect(alternating).toEqual(Float64Array.from(clock, (gate, i) => (Math.floor(i / 16) % 2 ? 0 : gate)))
+  })
+
+  test.each(resets)('starts all rows over with a reset %s', (_, offset, size) => {
+    for (const direction of directions) {
+      const settings = { ...rows, lengthA: 3, lengthB: 5, lengthC: 7, ...turnAll(direction) }
+      const plain = play(settings, 160)
+      play(settings, 160, { reset: createReset(offset, size) }).forEach((played, i) => {
+        expect(played.slice(0, 100), `${direction}`).toEqual(plain[i]!.slice(0, 100))
+        expect(played.slice(100), `${direction}`).toEqual(plain[i]!.slice(0, 60))
+      })
+    }
+  })
+
+  test('neither opens nor closes within a step when anything is turned', () => {
+    const clock = Float32Array.from({ length: 80 * blockSize }, (_, i) => (i % (4 * blockSize) < 3 * blockSize ? 1 : 0))
+    const knobs = Array.from({ length: 80 }, (_, i) => [i, {
+      rowA: createRow(i % 16, (i * 5) % 16, (i * 7) % 16), rowB: i % 2, lengthA: 1 + ((i * 7) % 16), orderA: directions[i % 4]!,
+    }] as const)
+    const played = run({ ...rows, rowB: 0 }, clock, { knobs })
+    for (const gate of played) gate.forEach((value, i) => expect(value).toBe(clock[i] ? gate[i - (i % (4 * blockSize))]! : 0))
+    expect(new Set(played[0]).size).toBe(2)
+  })
+
+  test('has its rows in step again after a detour of one of them', () => {
+    const [a, b] = play({ rowA: createRow(0, 3, 7), rowB: createRow(0, 3, 7) }, 160, { knobs: [[4, { lengthA: 5 }], [9, { lengthA: 16 }]] })
+    expect(a!.slice(32, 72)).not.toEqual(b!.slice(32, 72))
+    expect(a!.slice(72)).toEqual(b!.slice(72))
+  })
+
+  test('gives nothing but gates whatever a patch sets with every sample, also with NaN', () => {
+    const patch = build('clock: in[0], lengthA: 40 * noise(), lengthB: 4 + (in[1] > 0 ? 0 / (in[1] - 1) : 0)')
+    const broken = new Float32Array(2000 * 16).fill(1, 5 * 16, 9 * 16)
+    for (const direction of directions) {
+      const played = run({ ...rows, rowA: createRow(0, 5, 10), ...turnAll(direction) }, createClock(2000), { patch, reset: broken })
+      for (const gate of played) expect(gate.every((value) => value === 0 || value === 1), `${direction}`).toBe(true)
+      expect(played[1]!.subarray(160)).toEqual(run({ ...rows, lengthB: 4, ...turnAll(direction) }, createClock(2000))[1]!.subarray(160))
+    }
+  })
+
+  test('changes on the same sample as the step sequencer, in the same order', () => {
+    const sources = new Map(['Clock', 'Gate Sequencer', 'Step Sequencer'].map((name) => [name, standardMachines.get(name)!.code]))
+    const source = `
+      const clock = useMachine('Clock');
+      const values = useMachine('Step Sequencer');
+      const gates = useMachine('Gate Sequencer');
+      const { gate, reset } = clock();
+      out[0] = values({ clock: gate, reset }).value; out[1] = gates({ clock: gate, reset }).gateA;`
+    const { patch, diagnostics } = compile(source, standardLibs, { machines: sources, standardLibs, standardMachines: sources })
+    expect(describeDiagnostics(source, diagnostics)).toEqual([])
+    const { bytes, params, ...rest } = patch!
+    const module = new WebAssembly.Module(bytes)
+    for (const direction of directions) {
+      const transport = new Transport(48000)
+      transport.set({ tempo: 120, isPlaying: true }, 0)
+      const values = new Map(applySettings(params, { 'values.order': direction, 'gates.orderA': direction, 'values.length': 7, 'gates.lengthA': 7, 'gates.rowA': 1 }))
+      params.find(({ name }) => name === 'values.steps')!.items!.forEach(({ id }, i) => values.set(id, (i + 1) / 16))
+      const instance = new WasmPatch({ module, ...rest }, 48000, blockSize, [...values], transport)
+      const [value, gate] = [new Float64Array(750 * blockSize), new Float64Array(750 * blockSize)]
+      for (let i = 0; i < value.length; i += blockSize) {
+        transport.moveTo(i)
+        instance.process([]).forEach((output, channel) => [value, gate][channel]!.set(output, i))
+      }
+      const opened = [...gate.keys()].filter((i) => gate[i]! > (gate[i - 1] ?? 0))
+      const changed = [...value.keys()].filter((i) => i > 0 && value[i] !== value[i - 1])
+      expect(opened).toHaveLength(16)
+      expect(changed.length, `${direction}`).toBeGreaterThan(8)
+      for (const i of changed) expect(opened, `${direction}`).toContain(i)
+    }
+  })
+})
 describe('the quantizer', () => {
   const { code } = standardMachines.get('Quantizer')!
   const sources = new Map(['Clock', 'FM', 'Quantizer', 'Shift Register'].map((name) => [name, standardMachines.get(name)!.code]))

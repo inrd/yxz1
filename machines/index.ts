@@ -14,6 +14,7 @@ import envelope from './envelope.yxz1?raw'
 import filter from './filter.yxz1?raw'
 import flanger from './flanger.yxz1?raw'
 import fm from './fm.yxz1?raw'
+import gateSequencer from './gate-sequencer.yxz1?raw'
 import granular from './granular.yxz1?raw'
 import lfo from './lfo.yxz1?raw'
 import limiter from './limiter.yxz1?raw'
@@ -78,6 +79,7 @@ export const standardMachines: ReadonlyMap<string, StandardMachine> = new Map([
   ['Filter', { code: filter }],
   ['Flanger', { code: flanger }],
   ['FM', { code: fm }],
+  ['Gate Sequencer', { code: gateSequencer }],
   ['Granular', { code: granular }],
   ['LFO', { code: lfo }],
   ['Limiter', { code: limiter }],

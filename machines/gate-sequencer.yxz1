@@ -1,0 +1,63 @@
+// Four rows of toggles that a clock plays as gates, each with a length and a direction of its own.
+// In a patch: const gateSequencer = useMachine('Gate Sequencer'); const { gateA, gateB } = gateSequencer({ clock: gate, reset });
+// Group: Sequencing
+// Search: step sequencer, trigger, drums, drum machine, pattern, rhythm, beat, grid, toggles, polymeter, direction, backward, random
+// in.clock: Moves all rows on by a step each time it opens. Anything above 0 is open.
+// in.reset: Starts all rows over, so that the next gate plays the first step of each.
+// cv.gateA: Opens with each step that is on in `rowA`, for as long as the clock.
+// cv.gateB: Opens with each step that is on in `rowB`.
+// cv.gateC: Opens with each step that is on in `rowC`.
+// cv.gateD: Opens with each step that is on in `rowD`.
+const { randomAt } = useLib('std_random');
+const { bounce, gateTrig, hold } = useLib('std_seq');
+
+// The steps of `gateA`. Two in a row give two gates, not a long one.
+const rowA = createParamTable(16, 0, 1, [1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0], { step: 1 });
+// The steps of `gateB`.
+const rowB = createParamTable(16, 0, 1, [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1], { step: 1 });
+// The steps of `gateC`.
+const rowC = createParamTable(16, 0, 1, [1, 0, 1, 0, 1, 0, 1, 1, 1, 0, 1, 0, 1, 0, 1, 0], { step: 1 });
+// The steps of `gateD`.
+const rowD = createParamTable(16, 0, 1, [0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0], { step: 1 });
+// How many steps of `rowA` play, from the left. Rows with different lengths shift against each other.
+const lengthA = createParam(1, 16, 16, { step: 1 });
+// How many steps of `rowB` play.
+const lengthB = createParam(1, 16, 16, { step: 1 });
+// How many steps of `rowC` play.
+const lengthC = createParam(1, 16, 16, { step: 1 });
+// How many steps of `rowD` play.
+const lengthD = createParam(1, 16, 16, { step: 1 });
+// The order of the steps in `rowA`: 0 is forward, 1 backward, 2 back and forth, and 3 random. All of them begin with the
+// first step. Move it with a cable to turn the row around now and then.
+const orderA = createParam(0, 3, 0, { step: 1 });
+// The order of the steps in `rowB`, with the same numbers.
+const orderB = createParam(0, 3, 0, { step: 1 });
+// The order of the steps in `rowC`, with the same numbers.
+const orderC = createParam(0, 3, 0, { step: 1 });
+// The order of the steps in `rowD`, with the same numbers.
+const orderD = createParam(0, 3, 0, { step: 1 });
+
+const isOpen = in.clock > 0;
+const trig = gateTrig(isOpen);
+const reset = gateTrig(in.reset > 0);
+
+// The number of the gate since the last reset, from 0 on. Below 0, it waits for the first one.
+const lastCount = createZbuf(-1);
+const count = (reset ? -1 : lastCount.read()) + trig;
+lastCount.write(count);
+
+// Which step this gate plays. It only depends on the count, so equal lengths stay together whatever is turned.
+fn findStep(length, order) {
+  if (order == 1) return wrap(-count, 0, length);
+  if (order == 2) return bounce(count, length);
+  if (order == 3) return count > 0 ? floor(randomAt(count) * length) : 0;
+  return wrap(count, 0, length);
+}
+
+// What is turned or switched counts from the next gate on, so none opens or closes in between.
+fn play(steps, length, order) => isOpen && hold(steps.read(findStep(length, order)), trig);
+
+cv.gateA = play(rowA, lengthA, orderA);
+cv.gateB = play(rowB, lengthB, orderB);
+cv.gateC = play(rowC, lengthC, orderC);
+cv.gateD = play(rowD, lengthD, orderD);
