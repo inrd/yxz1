@@ -1,0 +1,103 @@
+// Makes a sound rougher and fuller: it clips it, saturates it or folds it back, and can crush the result.
+// In a patch: const distortion = useMachine('Distortion'); out = distortion({ signal: [left, right] }).signal;
+// Group: Shaping
+// Search: overdrive, fuzz, clipper, clipping, soft clip, hard clip, saturation, saturator, tanh, tube, tape, warmth, wavefolder, fold, waveshaper, bitcrusher, bit crusher, crush, sample rate reduction, decimator, downsample, lo-fi, 8-bit, harmonics, overtones, grit
+// in.signal: The sound to distort, in mono or stereo.
+// out.signal: The sound with the effect.
+const { lpf1 } = useLib('std_filters');
+const { bitcrush, hardClip, saturate, softClip, wavefold } = useLib('std_shapers');
+const { gainStereo, mixStereo, sumStereo } = useLib('std_utils');
+
+// What happens to loud sounds: `soft clip` rounds off the peaks, `hard clip` cuts them off, and `saturation` presses
+// them together, like a tape. `sine fold` and `triangle fold` turn them around, which is bright and metallic.
+const kind = createParam({ choices: ['soft clip', 'hard clip', 'saturation', 'sine fold', 'triangle fold'] });
+// How hard the sound is pushed into it, in dB. This is the knob for more overtones. The level stays about the same.
+const drive = createParam(0, 36, 18);
+// Bends one side of the wave more than the other. Turn it up for a fuller, less hollow sound. It makes quiet sounds
+// quieter, above all with a low `drive`.
+const bias = createParam(0, 1, 0);
+
+// Rounds the distorted sound to fewer steps, for the noise and the buzz of old samplers. At 16, it is off.
+const bits = createParam(1, 16, 16, { step: 1 });
+// Lowers the sample rate of the distorted sound, in Hz, which adds harsh, false tones. At the top, it is off.
+const rateHz = createParam(500, 48000, 48000, { mid: 8000 });
+
+// Takes highs away from the distorted sound, above this many Hz. Turn it down if it is too sharp. At the top, it is off.
+const toneHz = createParam(200, 20000, 20000, { mid: 3000 });
+// How much of the distortion is heard. Below 1, some of the sound as it is comes back, which keeps its bass and its
+// attacks.
+const mix = createParam(0, 1, 1);
+
+// NaN would stay forever in the filters, and in what a knob follows.
+fn clean(x, instead) => abs(x) < 1e9 ? x : instead;
+fn follow(value) => smooth(value, msToSamples(20));
+
+const dry = [clean(in.signal[0], 0), clean(in.signal[1], 0)];
+const gain = dbToGain(follow(clean(drive, 0)));
+const pushed = gainStereo(dry, gain);
+const biasGoal = clean(bias, 0);
+
+// How much of a kind is heard, from 0 to 1. It gets there in 20 ms, so that a change does not click. Below 0, it runs
+// already but is not heard yet, until the filters of "oversample" have let go of what was in them when it last ran.
+fn fade(isOn) {
+  const last = createZbuf();
+  const hasStarted = createZbuf();
+  hasStarted.write(1);
+  const step = 1 / msToSamples(20);
+  // Half a step more, so that it never stops at 0 on its way.
+  const from = last.read() == 0 ? -64.5 * step : last.read();
+  const level = hasStarted.read() ? (isOn ? min(from + step, 1) : max(last.read() - step, 0)) : isOn;
+  last.write(level);
+  return level;
+}
+
+// Both sides, bent by the curve, and what brings them back to about the level of the input. This only knows the drive,
+// so the sound keeps its dynamics. "loudness" is what a usual sound has left of its level when it is far too loud.
+// Only a kind that is heard runs.
+fn shape(isOn, steps, loudness, bend) {
+  const level = fade(isOn);
+  let left = 0;
+  let right = 0;
+  if (level != 0) {
+    oversample (steps) {
+      const amount = smooth(biasGoal, msToSamples(20));
+      left = bend(pushed[0], amount);
+      right = bend(pushed[1], amount);
+    }
+  }
+  const amount = max(level, 0);
+  const push = gain * loudness;
+  const makeup = sqrt((1 + push * push) / (1 + loudness * loudness)) / gain;
+  return { signal: [left * amount, right * amount], makeup: makeup * amount };
+}
+
+// Those with corners need more steps against aliasing. All of them are 32 samples late.
+const soft = shape(kind == 'soft clip', 4, 0.25, fn(x, bias) => softClip(x, { bias }));
+const hard = shape(kind == 'hard clip', 8, 0.25, fn(x, bias) => hardClip(x, { bias }));
+const pressed = shape(kind == 'saturation', 4, 0.25, fn(x, bias) => saturate(x, { bias }));
+const round = shape(kind == 'sine fold', 4, 0.32, fn(x, bias) => wavefold(x, { bias }));
+const sharp = shape(kind == 'triangle fold', 8, 0.36, fn(x, bias) => wavefold(x, { bias, type: 'triangle' }));
+const shaped = sumStereo([soft.signal, hard.signal, pressed.signal, round.signal, sharp.signal]);
+const makeup = soft.makeup + hard.makeup + pressed.makeup + round.makeup + sharp.makeup;
+
+// Outside of "oversample", because its aliasing is wanted. It comes before the level is brought back, so that a loud
+// sound uses all of the steps.
+const crush = {
+  bits: clean(bits, 16) < 16 ? bits : 24,
+  hz: clean(rateHz, 48000) < 48000 ? rateHz : samplerate,
+};
+const crushed = [bitcrush(shaped[0], crush), bitcrush(shaped[1], crush)];
+
+// The lowpass fades out over the last part of the knob, so that nothing is left of it at the top.
+const hz = follow(clean(toneHz, 20000));
+const open = clamp((hz - 15000) / 5000, 0, 1);
+fn tone(x) => lerp(lpf1(x, hz), x, open);
+const wet = [tone(crushed[0] * makeup), tone(crushed[1] * makeup)];
+
+// As late as the distortion, so that nothing cancels out.
+fn wait(x) {
+  const late = createDelay(32);
+  late.write(x);
+  return late.read(32);
+}
+out.signal = mixStereo([wait(dry[0]), wait(dry[1])], wet, follow(clean(mix, 1)));

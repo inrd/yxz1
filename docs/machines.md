@@ -685,7 +685,7 @@ A cable to `signal` does nothing until the `source` is `signal`. With both times
 
 ## Shaping
 
-<!-- search: effect, sound design, timbre, brightness, filter, lowpass, Lowpass Gate, low-pass gate, LPG, vactrol, VCA, VCF, pluck, plucked, strike, struck, percussion, wood, drum, string, note, gate, trigger, accent, decay, resonance, mode, envelope, generative, modular, Filter, cutoff, frequency, resonant, highpass, bandpass, low-pass, high-pass, band-pass, LPF, HPF, BPF, state variable, SVF, transistor ladder, diode ladder, Sallen-Key, circuit, topology, drive, saturation, self-oscillation, sweep, wah, squelch, acid -->
+<!-- search: effect, sound design, timbre, brightness, filter, lowpass, Lowpass Gate, low-pass gate, LPG, vactrol, VCA, VCF, pluck, plucked, strike, struck, percussion, wood, drum, string, note, gate, trigger, accent, decay, resonance, mode, envelope, generative, modular, Filter, cutoff, frequency, resonant, highpass, bandpass, low-pass, high-pass, band-pass, LPF, HPF, BPF, state variable, SVF, transistor ladder, diode ladder, Sallen-Key, circuit, topology, drive, saturation, self-oscillation, sweep, wah, squelch, acid, Distortion, distort, overdrive, fuzz, soft clip, hard clip, clipping, clipper, saturator, tape, tube, wavefolder, fold, waveshaper, bias, even harmonics, bitcrusher, crush, bits, sample rate reduction, lo-fi -->
 
 These change the sound of what goes through them, for example right after an oscillator:
 
@@ -701,6 +701,43 @@ const loop = shiftRegister({ clock: gate, reset, chance: 0.1 });
 const { note } = quantizer({ value: loop.value, gate: loop.gate });
 out = lpg({ signal: complex({ note }).signal, level: loop.gate * (0.3 + 0.7 * loop.value) }).signal;
 ```
+
+### `Distortion`
+
+<!-- code -->
+
+`distortion({ signal, ... })`
+
+Makes a sound rougher and fuller: it clips it, saturates it or folds it back, and can crush the result.
+
+Inputs:
+
+- `signal`: The sound to distort, in mono or stereo. *Stereo.*
+
+Outputs:
+
+- `signal`: The sound with the effect. *Stereo.*
+
+Params:
+
+- `kind`: What happens to loud sounds: `soft clip` rounds off the peaks, `hard clip` cuts them off, and `saturation` presses them together, like a tape. `sine fold` and `triangle fold` turn them around, which is bright and metallic. *`soft clip`, `hard clip`, `saturation`, `sine fold`, `triangle fold`, default `soft clip`.*
+- `drive`: How hard the sound is pushed into it, in dB. This is the knob for more overtones. The level stays about the same. *0 to 36, default 18.*
+- `bias`: Bends one side of the wave more than the other. Turn it up for a fuller, less hollow sound. It makes quiet sounds quieter, above all with a low `drive`. *0 to 1, default 0.*
+- `bits`: Rounds the distorted sound to fewer steps, for the noise and the buzz of old samplers. At 16, it is off. *1 to 16, default 16, in steps of 1.*
+- `rateHz`: Lowers the sample rate of the distorted sound, in Hz, which adds harsh, false tones. At the top, it is off. *500 to 48000, default 48000.*
+- `toneHz`: Takes highs away from the distorted sound, above this many Hz. Turn it down if it is too sharp. At the top, it is off. *200 to 20000, default 20000.*
+- `mix`: How much of the distortion is heard. Below 1, some of the sound as it is comes back, which keeps its bass and its attacks. *0 to 1, default 1.*
+
+<!-- /code -->
+
+- What a `drive` does depends on how loud the sound is. The clips and `saturation` start to work close to full scale, and the folds turn around for the first time there. A quiet sound needs more of it, so if nothing seems to happen, turn it up.
+- With the folds, the `drive` works like a knob for the brightness, best with a simple sound such as a sine or a triangle. Move it with an [`Envelope`](#envelope) or an [`LFO`](#lfo).
+- The level only follows the `drive`, not the sound, so loud parts stay louder than quiet ones. Drums still get louder with much of it, because it brings up what is between the hits.
+- With a `bias` of 1, `sine fold` turns a tone into one an octave higher, and leaves almost nothing of a quiet one.
+- `bits` and `rateHz` come after the `kind`. To use them alone, take `hard clip` with a `drive` of 0, which changes nothing up to full scale. More `drive` makes `bits` finer for a quiet sound, which can otherwise become silent at 1 or 2.
+- For one distortion per note, let a [`Switch`](#switch) go between two of these. A change of the `kind` fades over in 20 ms, and only the chosen one takes time.
+- It delays the sound by 32 samples, less than a millisecond, whatever the `mix` is. To mix it with the sound from before it, use the `mix`, because in a [`Mixer`](#mixer) the two cancel parts of each other.
+- The kinds are [`softClip`](libs.md#softclip), [`hardClip`](libs.md#hardclip), [`saturate`](libs.md#saturate) and both types of [`wavefold`](libs.md#wavefold), and behind them comes [`bitcrush`](libs.md#bitcrush).
 
 ### `Filter`
 

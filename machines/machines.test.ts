@@ -745,7 +745,7 @@ const toGain = (db: number) => 10 ** (db / 20)
 const createHits = (gain: number, blocks = 100) => Float32Array.from({ length: blocks * blockSize }, (_, i) => gain * Math.exp(-(i % 12000) / 2000) * Math.sin(i * i * 1.7))
 
 // The tests of the libs cover the functions that these are made of.
-test.each(['Beat Repeat', 'Bucket Brigade', 'Bus Compressor', 'Chorus', 'Compressor', 'Flanger', 'Granular', 'Limiter', 'Multiband Compressor', 'Noise Gate', 'Phaser', 'Ping-Pong Delay', 'Pitch Shifter', 'Plate Reverb', 'Room Reverb', 'Shimmer Reverb', 'Spring Reverb', 'Tape Delay', 'Transient Shaper', 'Tremolo'])(
+test.each(['Beat Repeat', 'Bucket Brigade', 'Bus Compressor', 'Chorus', 'Compressor', 'Distortion', 'Flanger', 'Granular', 'Limiter', 'Multiband Compressor', 'Noise Gate', 'Phaser', 'Ping-Pong Delay', 'Pitch Shifter', 'Plate Reverb', 'Room Reverb', 'Shimmer Reverb', 'Spring Reverb', 'Tape Delay', 'Transient Shaper', 'Tremolo'])(
   'the machine %s is a stereo effect that keeps silence silent and stays finite at the ends of its knobs',
   (name) => {
     const source = readEffect(name)
@@ -1124,6 +1124,155 @@ describe('the saturation of the bus compressor', () => {
         const [output] = playEffect(source, [input, input], { drive, mix, makeup: 0 })
         const differences = output.subarray(4800).map((y, i) => y - input[4800 + i - 32]!)
         expect(getPeak(differences), `drive ${drive}, mix ${mix}`).toBeLessThan(1e-7)
+      }
+    }
+  })
+})
+
+describe('the distortion', () => {
+  const source = readEffect('Distortion')
+  const kinds = ['soft clip', 'hard clip', 'saturation', 'sine fold', 'triangle fold'] as const
+  const fill = (blocks: number, getValue: (i: number) => number) => Float32Array.from({ length: blocks * blockSize }, (_, i) => getValue(i))
+  const sine = (blocks: number, hz: number, gain: number) => fill(blocks, (i) => gain * Math.sin((2 * Math.PI * hz * i) / 48000))
+  const saw = (hz: number, i: number) => 2 * (((hz * i) / 48000) % 1) - 1
+  const playOne = (input: Float32Array, settings: Settings, move?: (block: number) => Record<string, number>) => playEffect(source, [input, input], settings, move)[0]
+  /** How far the output is from the input 32 samples before, at most, from one sample on. */
+  const getDifference = (output: Float64Array, input: Float32Array, from = 32) => getPeak(output.subarray(from).map((y, i) => y - input[from + i - 32]!))
+  /** How far a signal is from a straight line at each sample, at most. A click shows there. */
+  const getKink = (samples: Float64Array) => samples.reduce((most, y, i) => (i < 2 ? 0 : Math.max(most, Math.abs(y - 2 * samples[i - 1]! + samples[i - 2]!))), 0)
+
+  test.each(kinds)('%s keeps about the level of a tone, a chord and hits, whatever the drive is', (kind) => {
+    const tone = sine(150, 110, 0.4)
+    const chord = fill(150, (i) => 0.17 * (saw(110, i) + saw(138.6, i) + saw(164.8, i)))
+    for (const drive of [0, 6, 12, 18, 24, 36]) {
+      for (const [name, input] of Object.entries({ tone, chord, hits: createHits(0.6, 150) })) {
+        const change = getLevel(playOne(input, { kind, drive }).subarray(4800)) - getLevel(Float64Array.from(input.subarray(4800)))
+        expect(Math.abs(change), `${name} with ${drive} dB`).toBeLessThan(name === 'hits' && drive > 18 ? 7 : 5.5)
+      }
+    }
+  })
+
+  test.each<[string, string, string, number]>([
+    ['soft clip', 'softClip', '', 4],
+    ['hard clip', 'hardClip', '', 8],
+    ['saturation', 'saturate', '', 4],
+    ['sine fold', 'wavefold', '', 4],
+    ['triangle fold', 'wavefold', ", type: 'triangle'", 8],
+  ])('%s is %s of the lib, apart from the level, on each side by itself', (kind, name, options, steps) => {
+    const inputs = [createHits(0.5), createHits(0.3).toReversed()]
+    const plain = `const { ${name} } = useLib('std_shapers');
+      let left = 0; let right = 0;
+      oversample (${steps}) { left = ${name}(in[0], { drive: 12, bias: 0.4${options} }); right = ${name}(in[1], { drive: 12, bias: 0.4${options} }); }
+      out[0] = left; out[1] = right;`
+    const expected = playEffect(plain, inputs)
+    playEffect(source, inputs, { kind, drive: 12, bias: 0.4 }).forEach((output, channel) => {
+      const makeup = getPeak(output) / getPeak(expected[channel]!)
+      expect(makeup).toBeGreaterThan(0.2)
+      expect(getPeak(output.map((y, i) => y - expected[channel]![i]! * makeup))).toBeLessThan(1e-9)
+    })
+  })
+
+  test('is the input, 32 samples late, with a mix of 0, and with a hard clip that has nothing to do', () => {
+    const input = createHits(0.9)
+    for (const kind of kinds) expect(getDifference(playOne(input, { kind, drive: 36, bias: 1, bits: 1, toneHz: 200, mix: 0 }), input)).toBe(0)
+    // Below 20 kHz, where the filters are flat.
+    const tones = fill(100, (i) => [50, 440, 3000, 15000].reduce((sum, hz) => sum + 0.1 * Math.sin((2 * Math.PI * hz * i) / 48000), 0))
+    for (const mix of [0.5, 1]) expect(getDifference(playOne(tones, { kind: 'hard clip', drive: 0, mix }), tones, 4800)).toBeLessThan(1e-4)
+  })
+
+  test.each(kinds)('%s cancels nothing with a mix of 0.5', (kind) => {
+    // Too quiet for a curve to bend it, so anything missing would be a comb.
+    const tones = fill(100, (i) => [50, 440, 3000, 15000].reduce((sum, hz) => sum + 1e-4 * Math.sin((2 * Math.PI * hz * i) / 48000), 0))
+    for (const mix of [0.5, 1]) expect(getDifference(playOne(tones, { kind, drive: 0, mix }), tones, 4800), `${mix}`).toBeLessThan(1e-7)
+  })
+
+  /** What is below 20 kHz and no harmonic, relative to the harmonics, in dB, for a sine of about 5 kHz. */
+  const measureAliasing = (settings: Settings) => {
+    const [length, periods] = [2048, 213]
+    const values = playOne(sine(80, (48000 * periods) / length, 0.5), settings).subarray(-length)
+    let [harmonics, others] = [0, 0]
+    for (let k = 1; k < (20000 * length) / 48000; k++) {
+      let [re, im] = [0, 0]
+      values.forEach((value, i) => {
+        const angle = (2 * Math.PI * ((k * i) % length)) / length
+        re += value * Math.cos(angle)
+        im += value * Math.sin(angle)
+      })
+      if (k % periods === 0) harmonics += re * re + im * im
+      else others += re * re + im * im
+    }
+    return 10 * Math.log10(others / harmonics)
+  }
+
+  test.each<[kind: string, limit: number]>([['soft clip', -65], ['hard clip', -55], ['saturation', -85], ['sine fold', -90], ['triangle fold', -40]])(
+    '%s has little aliasing, unless the sample rate is lowered',
+    (kind, limit) => {
+      expect(measureAliasing({ kind, drive: 18 })).toBeLessThan(limit)
+      expect(measureAliasing({ kind, drive: 18, rateHz: 7000 })).toBeGreaterThan(-10)
+    },
+  )
+
+  test('crushes to steps of the curve, and holds samples', () => {
+    const input = sine(100, 100, 0.9)
+    // Without a drive, nothing makes up for a level. 3 bits are steps of 0.25.
+    const rounded = playOne(input, { kind: 'hard clip', drive: 0, bits: 3 })
+    expect(rounded.every((y) => Math.abs(y * 4 - Math.round(y * 4)) < 1e-9)).toBe(true)
+    expect(new Set(Array.from(rounded, (y) => Math.round(y * 4))).size).toBe(9)
+    const held = playOne(input, { kind: 'hard clip', drive: 0, rateHz: 4800 })
+    expect(held.filter((y, i) => i > 4800 && y !== held[i - 1]).length).toBeLessThanOrEqual(Math.ceil((held.length - 4800) / 10))
+  })
+
+  test('the tone takes highs away, and nothing at the top', () => {
+    const settings = { kind: 'hard clip', drive: 0 }
+    const [low, high] = [sine(100, 100, 0.5), sine(100, 6000, 0.5)]
+    const getChange = (input: Float32Array, toneHz: number) => getLevel(playOne(input, { ...settings, toneHz }).subarray(4800)) - getLevel(playOne(input, settings).subarray(4800))
+    expect(getChange(high, 1000)).toBeLessThan(-14)
+    expect(Math.abs(getChange(low, 1000))).toBeLessThan(0.1)
+    expect(getDifference(playOne(high, { ...settings, toneHz: 20000 }), high, 4800)).toBeLessThan(1e-3)
+  })
+
+  test('does not click when a knob or the kind changes', () => {
+    const input = sine(150, 110, 0.4)
+    /** The kinks around a change, against those of the sound before and after it, or the corners of a fade. */
+    const compare = (from: Settings, to: Record<string, number>, after: Settings) => {
+      const changed = getKink(playOne(input, from, (block) => (block < 75 ? {} : to)).subarray(4800))
+      return changed / Math.max(1e-3, getKink(playOne(input, from).subarray(4800)), getKink(playOne(input, after).subarray(4800)))
+    }
+    for (const from of kinds) {
+      for (const to of kinds) {
+        if (from !== to) expect(compare({ kind: from, drive: 12 }, { kind: kinds.indexOf(to) }, { kind: to, drive: 12 }), `${from} to ${to}`).toBeLessThan(1.3)
+      }
+    }
+    const plain: Settings = { kind: 'saturation', drive: 12 }
+    for (const [name, value] of Object.entries({ drive: 24, bias: 1, toneHz: 500, mix: 0 })) {
+      expect(compare(plain, { [name]: value }, { ...plain, [name]: value }), name).toBeLessThan(1.5)
+    }
+  })
+
+  test('a kind that comes back brings nothing of what it played before', () => {
+    // A loud sound, and then silence while another kind plays.
+    const input = fill(120, (i) => (i < 40 * blockSize ? 0.9 * Math.sin(i / 20) : 0))
+    const output = playOne(input, { kind: 'hard clip' }, (block) => (block < 35 || block >= 80 ? { kind: 1 } : { kind: 0 }))
+    expect(getPeak(output.subarray(78 * blockSize))).toBeLessThan(1e-6)
+  })
+
+  test('goes on after NaN and infinities, in the sound and in every knob', () => {
+    const sources = new Map([['Distortion', source]])
+    const { patch, diagnostics } = compile(
+      `const distortion = useMachine('Distortion');
+      const bad = in[1] > 0 ? 0 / in[2] : 0;
+      out = distortion({ signal: [in[0] + bad, in[1] > 0 ? 1 / in[2] : in[0]], drive: 12 + bad, bias: 0.3 + bad, bits: 6 + bad, rateHz: 9000 + bad, toneHz: 4000 + bad, mix: 0.9 + bad }).signal;`,
+      standardLibs, { machines: sources, standardLibs, standardMachines: sources },
+    )
+    expect(diagnostics).toEqual([])
+    const { bytes, params, ...rest } = patch!
+    const instance = new WasmPatch({ module: new WebAssembly.Module(bytes), ...rest }, 48000, blockSize, applySettings(params, {}), new Transport(48000))
+    const input = sine(200, 110, 0.4)
+    for (let block = 0; block < 200; block++) {
+      const outputs = instance.process([input.subarray(block * blockSize, (block + 1) * blockSize), new Float32Array(blockSize).fill(Number(block === 50)), new Float32Array(blockSize)])
+      for (const output of outputs) {
+        expect(output.every(Number.isFinite), `${block}`).toBe(true)
+        if (block > 150) expect(getPeak(output as Float64Array)).toBeGreaterThan(0.02)
       }
     }
   })
