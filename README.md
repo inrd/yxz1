@@ -2,15 +2,35 @@
 
 An environment for making sound, in the browser. Write instruments, effects and sequencers in a language made for audio, or patch finished ones together with cables.
 
-Try it at [nobodys.club/yxz1/app](https://nobodys.club/yxz1/app/), without installing anything.
+Try it at [nobodys.club/yxz1/app](https://nobodys.club/yxz1/app/), without installing anything. It runs offline after the first visit, can be installed, and keeps everything you make in your browser.
 
 ![The patcher, with eleven machines that are connected by cables: two sequencers play an oscillator with drawn waves and a bell, a drawn envelope shapes the notes, and a machine that freezes moments of the sound shows its spectrogram](screenshot-graph.png)
 
-In the patcher, machines such as oscillators, filters, sequencers and reverbs are connected by cables, and play on while you change them.
+In the patcher, machines such as oscillators, sequencers, filters, reverbs and spectral effects are connected by cables, and play on while you change them.
 
 ![The editor, with the code of a bassline, and next to it the index of the docs, the spectrum of the output, three knobs, and rows of sliders for the pitches and accents of the steps](screenshot-code.png)
 
 Each machine is a patch in the yxz1 language, down to the single sample. The standard ones can be read and copied, and your own appear in the patcher next to them. Code is compiled to WebAssembly on each edit and runs in realtime in an AudioWorklet, and a graph turns into code of the same kind, to go on with by hand.
+
+Some of what is built in:
+
+- The sound goes on while you edit. A new version fades in, and loops, echoes and sequences in the machines that stayed the same play on.
+- Feedback works down to a single sample, in code with a [`zbuf`](docs/language.md#zbufs) and in the patcher with a cable.
+- One line of code makes a knob, a row of sliders, a matrix or a [curve to draw](docs/language.md#drawn-curves).
+- [`oversample`](docs/language.md#oversampling) runs a block of statements several times per sample, with the filters around it, so that a distortion hardly aliases.
+- [`spectral`](docs/language.md#spectrum) takes a sound apart into its frequencies and lets a function change each of them. A spectral gate, a freeze or a vocoder is a few lines of code.
+
+```c
+const drive = createParam(1, 20, 8);
+const threshold = createParam(0, 0.05, 0.005);
+
+let y = 0;
+oversample (4) {
+  y = tanh(in[0] * drive);
+}
+// Only the frequencies above the threshold get through.
+out[0] = spectral(y, fn(bin) => bin.level > threshold ? 1 : 0) * 0.5;
+```
 
 The docs tell how [the app](docs/app.md) works, with the [patcher](docs/app.md#patcher) and the [standard machines](docs/machines.md), explain [the language](docs/language.md) as far as the compiler supports it, collect [recipes](docs/recipes.md) to start from, and describe [each name](docs/reference.md) of the language and of the [standard libs](docs/libs.md).
 
