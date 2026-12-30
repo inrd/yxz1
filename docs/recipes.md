@@ -801,6 +801,7 @@ out[0] = in[0] + spectral(in[0], echo) * mix;
 - The times count frames, which [`msToSamples`](reference.md#mstosamples) takes into account in the function. [`floor`](reference.md#floor) makes them whole, since a blend of two frames can cancel the sound.
 - With `lowMs` and `highMs` alike, it is a usual echo. If the highs come first, the sweep goes down.
 - Each echo comes 1024 samples later than its time says, which is 21 ms at 48 kHz, because the frame has to be complete first.
+- In stereo, in time with the beats and with a knob for the cloud, there is the machine [`Spectral Delay`](machines.md#spectral-delay).
 
 ### Spectral shift
 

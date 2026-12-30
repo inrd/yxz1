@@ -1,0 +1,94 @@
+// An echo with one time for the lows and another for the highs, so that each repeat is a sweep, or a cloud.
+// In a patch: const echo = useMachine('Spectral Delay'); out = echo({ signal: [left, right] }).signal;
+// Group: Spectral
+// Search: echo, repeats, sweep, chirp, dispersion, smear, scatter, cloud, spectral, FFT, frequency dependent, sync, stereo
+// in.signal: The sound that goes in, in mono or stereo.
+// out.signal: The sound with the effect.
+
+// On, the times are `lowLength` and `highLength`, which follow the tempo. Off, they are `lowMs` and `highMs`.
+const sync = createParam(0, 1, 1, { step: 1 });
+// The time between the repeats of the lows, up to 100 Hz, while `sync` is on. From there up to the highs, it goes evenly
+// from one time to the other. A `1/4` is one beat.
+const lowLength = createParam({
+  choices: ['1/16', '1/8 triplet', '1/16 dotted', '1/8', '1/4 triplet', '1/8 dotted', '1/4', '1/2 triplet', '1/4 dotted', '1/2'],
+  default: '1/8',
+});
+// The time between the repeats of the highs, from 10000 Hz on, while `sync` is on. Longer than that of the lows, each
+// repeat sweeps up. Shorter, it sweeps down.
+const highLength = createParam({
+  choices: ['1/16', '1/8 triplet', '1/16 dotted', '1/8', '1/4 triplet', '1/8 dotted', '1/4', '1/2 triplet', '1/4 dotted', '1/2'],
+  default: '1/4',
+});
+// The time between the repeats of the lows in ms while `sync` is off.
+const lowMs = createParam(10, 3000, 100, { mid: 300 });
+// The time between the repeats of the highs in ms while `sync` is off.
+const highMs = createParam(10, 3000, 500, { mid: 300 });
+// Gives each narrow range of frequencies a time of its own, at random around the one that is set. A little blurs the
+// repeats, and a lot tears them apart into a cloud, more with each repeat.
+const scatter = createParam(0, 1, 0);
+
+// How much of each repeat is left in the next one. Turn it up for a longer echo.
+const feedback = createParam(0, 0.95, 0.5);
+// How much of the echo is heard: only the sound as it is at 0, and only the repeats at 1.
+const mix = createParam(0, 1, 0.5);
+
+// Keeps chords clear, and hits are still hits. A new frame is complete after each quarter of it.
+const SIZE = 2048;
+
+// NaN would stay forever in what is kept.
+fn clean(x, instead) => abs(x) < 1e9 ? x : instead;
+fn follow(value) => smooth(value, msToSamples(20));
+
+fn getBeats(length) =>
+  length == '1/16' ? 1 / 4
+  : length == '1/8 triplet' ? 1 / 3
+  : length == '1/16 dotted' ? 3 / 8
+  : length == '1/8' ? 1 / 2
+  : length == '1/4 triplet' ? 2 / 3
+  : length == '1/8 dotted' ? 3 / 4
+  : length == '1/4' ? 1
+  : length == '1/2 triplet' ? 4 / 3
+  : length == '1/4 dotted' ? 3 / 2
+  : 2;
+
+// In samples, and further down in frames.
+const lowTime = sync > 0 ? beatsToSamples(getBeats(lowLength)) : msToSamples(clean(lowMs, 100));
+const highTime = sync > 0 ? beatsToSamples(getBeats(highLength)) : msToSamples(clean(highMs, 500));
+const spread = clamp(clean(scatter, 0), 0, 1);
+const keep = follow(clamp(clean(feedback, 0), 0, 0.95));
+
+// Each bin is an echo of its own, which only feeds itself. So nothing can build up between them.
+fn echo(bin) {
+  // From 0 at 100 Hz to 1 at 10 kHz, with equal steps for each octave.
+  const position = clamp(log(max(bin.frequency, 1) / 100) / log(100), 0, 1);
+  // From -1 to 1. Always the same for a bin, on both sides, so that a stereo sound keeps its image.
+  const random = 2 * fract(sin(bin.index * 12.9898 + 78.233) * 43758.5453) - 1;
+  const time = lerp(lowTime, highTime, position) * (1 + spread * random) / (SIZE / 4);
+
+  const re = createDelay(secToSamples(3));
+  const im = createDelay(secToSamples(3));
+  // Only whole frames, because a blend of two can cancel the sound.
+  const place = floor(time + 0.5);
+  const late = { re: re.read(place), im: im.read(place) };
+  re.write(bin.re + late.re * keep);
+  im.write(bin.im + late.im * keep);
+  return late;
+}
+
+fn wait(x) {
+  const late = createDelay(SIZE);
+  late.write(x);
+  return late.read(SIZE);
+}
+
+const dry = [clean(in.signal[0], 0), clean(in.signal[1], 0)];
+const wet = [spectral(dry[0], echo, { size: SIZE }), spectral(dry[1], echo, { size: SIZE })];
+// As late as the frames, so that the repeats come at their time after it.
+const late = [wait(dry[0]), wait(dry[1])];
+const amount = follow(clamp(clean(mix, 0.5), 0, 1));
+const both = [lerp(late[0], wet[0], amount), lerp(late[1], wet[1], amount)];
+
+const view = createScope({ show: 'spectrogram', seconds: 5 });
+view.write(both[0], late[0]);
+
+out.signal = both;

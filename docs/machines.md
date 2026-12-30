@@ -1491,7 +1491,7 @@ Params:
 
 ## Spectral
 
-<!-- search: effect, sound design, spectral, spectrum, FFT, fourier, frequency domain, phase vocoder, freeze, hold, sustain, infinite, drone, pad, chord, blur, smear, wash, whisper, drift, gate, latch, fade, ambient, generative, latency -->
+<!-- search: effect, sound design, spectral, spectrum, FFT, fourier, frequency domain, phase vocoder, freeze, hold, sustain, infinite, drone, pad, chord, blur, smear, wash, whisper, drift, gate, latch, fade, ambient, generative, latency, delay, echo, sweep, chirp, dispersion, scatter, cloud -->
 
 These take a sound apart into its frequencies, and change each of them by itself. Here, random gates turn drums into chords, each of which goes on until the next one:
 
@@ -1543,6 +1543,45 @@ Params:
 - For another pitch, put a [`Pitch Shifter`](#pitch-shifter) behind it.
 - The scope shows the output on top, and the sound that goes in below. A frozen sound is a set of level lines.
 - It is made of [`spectral`](reference.md#spectral). The recipe [Freeze](recipes.md#freeze) shows the idea in a few lines.
+
+### `Spectral Delay`
+
+<!-- code -->
+
+`spectralDelay({ signal, ... })`
+
+An echo with one time for the lows and another for the highs, so that each repeat is a sweep, or a cloud.
+
+Inputs:
+
+- `signal`: The sound that goes in, in mono or stereo. *Stereo.*
+
+Outputs:
+
+- `signal`: The sound with the effect. *Stereo.*
+
+Params:
+
+- `sync`: On, the times are `lowLength` and `highLength`, which follow the tempo. Off, they are `lowMs` and `highMs`. *Off or on, default on.*
+- `lowLength`: The time between the repeats of the lows, up to 100 Hz, while `sync` is on. From there up to the highs, it goes evenly from one time to the other. A `1/4` is one beat. *`1/16`, `1/8 triplet`, `1/16 dotted`, `1/8`, `1/4 triplet`, `1/8 dotted`, `1/4`, `1/2 triplet`, `1/4 dotted`, `1/2`, default `1/8`.*
+- `highLength`: The time between the repeats of the highs, from 10000 Hz on, while `sync` is on. Longer than that of the lows, each repeat sweeps up. Shorter, it sweeps down. *`1/16`, `1/8 triplet`, `1/16 dotted`, `1/8`, `1/4 triplet`, `1/8 dotted`, `1/4`, `1/2 triplet`, `1/4 dotted`, `1/2`, default `1/4`.*
+- `lowMs`: The time between the repeats of the lows in ms while `sync` is off. *10 to 3000, default 100.*
+- `highMs`: The time between the repeats of the highs in ms while `sync` is off. *10 to 3000, default 500.*
+- `scatter`: Gives each narrow range of frequencies a time of its own, at random around the one that is set. A little blurs the repeats, and a lot tears them apart into a cloud, more with each repeat. *0 to 1, default 0.*
+- `feedback`: How much of each repeat is left in the next one. Turn it up for a longer echo. *0 to 0.95, default 0.5.*
+- `mix`: How much of the echo is heard: only the sound as it is at 0, and only the repeats at 1. *0 to 1, default 0.5.*
+
+<!-- /code -->
+
+- With both times alike, it is a usual echo. The further they are apart, the longer the sweep, and it gets longer with each repeat, because the lows and the highs go on in their own time. Hits and other short sounds show it best.
+- With `sync` on, the two times can make a rhythm of their own, such as the lows of a drum on each beat and its highs in triplets.
+- A little `scatter`, such as 0.1, softens the repeats. A high one with a lot of `feedback` turns drums into a cloud of single tones, much like a reverb. It takes each time from between nothing and twice the one that is set, up to 3 seconds.
+- A steady tone can come back quieter than it was, by a different amount for each pitch, because its parts come at different times and cancel each other. This only happens with two different times or with `scatter`.
+- Cables can move `lowMs` and `highMs` while `sync` is off. The sound then jumps from one time to the next without a bend of the pitch.
+- The sound comes 2048 samples late, 43 ms at 48 kHz, whatever the `mix` is. The repeats keep their time after it, to within 5 ms for each one. To mix it with the sound from before it, use the `mix`, because in a [`Mixer`](#mixer) the two come one after the other.
+- It takes a lot of memory: at 48 kHz about an eighth of what [all delays of a patch](reference.md#createdelay) can have together. At 192 kHz, it is nearly half, so a patch can only have two of them.
+- The scope shows the output on top, and the sound that goes in below. A hit comes back as a slanted line, and with `scatter` as a cloud.
+- It is made of [`spectral`](reference.md#spectral). The recipe [Spectral delay](recipes.md#spectral-delay) shows the idea in a few lines.
 
 ## Dynamics
 

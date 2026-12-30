@@ -1080,7 +1080,7 @@ const toGain = (db: number) => 10 ** (db / 20)
 const createHits = (gain: number, blocks = 100) => Float32Array.from({ length: blocks * blockSize }, (_, i) => gain * Math.exp(-(i % 12000) / 2000) * Math.sin(i * i * 1.7))
 
 // The tests of the libs cover the functions that these are made of.
-test.each(['Beat Repeat', 'Bucket Brigade', 'Bus Compressor', 'Chorus', 'Compressor', 'Distortion', 'Flanger', 'Freeze', 'Granular', 'Limiter', 'Multiband Compressor', 'Noise Gate', 'Phaser', 'Ping-Pong Delay', 'Pitch Shifter', 'Plate Reverb', 'Resonator', 'Room Reverb', 'Shimmer Reverb', 'Spring Reverb', 'Tape Delay', 'Transient Shaper', 'Tremolo'])(
+test.each(['Beat Repeat', 'Bucket Brigade', 'Bus Compressor', 'Chorus', 'Compressor', 'Distortion', 'Flanger', 'Freeze', 'Granular', 'Limiter', 'Multiband Compressor', 'Noise Gate', 'Phaser', 'Ping-Pong Delay', 'Pitch Shifter', 'Plate Reverb', 'Resonator', 'Room Reverb', 'Shimmer Reverb', 'Spectral Delay', 'Spring Reverb', 'Tape Delay', 'Transient Shaper', 'Tremolo'])(
   'the machine %s is a stereo effect that keeps silence silent and stays finite at the ends of its knobs',
   (name) => {
     const source = readEffect(name)
@@ -1088,8 +1088,8 @@ test.each(['Beat Repeat', 'Bucket Brigade', 'Bus Compressor', 'Chorus', 'Compres
     const signal = [{ name: 'signal', isPair: true }]
     // Only these have something else to go in, after the sound.
     const gates = ['Beat Repeat', 'Freeze'].includes(name) ? single('gate') : []
-    // The two signals of its scope.
-    expect(channels).toEqual({ inputs: 2 + gates.length, outputs: 2, ...(name === 'Freeze' ? { scopes: 2 } : {}) })
+    // The two signals of their scopes.
+    expect(channels).toEqual({ inputs: 2 + gates.length, outputs: 2, ...(['Freeze', 'Spectral Delay'].includes(name) ? { scopes: 2 } : {}) })
     expect(inputPorts).toEqual([...signal, ...gates])
     expect(outputPorts).toEqual(signal)
     const silence = new Float32Array(20 * blockSize)
@@ -1906,6 +1906,201 @@ describe('the freeze', () => {
       for (const output of outputs) {
         expect(output.every(Number.isFinite), `${block}`).toBe(true)
         if ((block > 200 && block < 390) || block > 700) expect(getPeak(output as Float64Array), `${block}`).toBeGreaterThan(0.3)
+      }
+    }
+  })
+})
+
+describe('the spectral delay', () => {
+  const source = readEffect('Spectral Delay')
+  const size = 2048
+  const hop = size / 4
+  const seconds = (count: number) => Math.ceil((count * 48000) / blockSize) * blockSize
+  const fill = (length: number, getValue: (i: number) => number) => Float32Array.from({ length }, (_, i) => getValue(i))
+  const sine = (hz: number, i: number) => Math.sin((2 * Math.PI * hz * i) / 48000)
+  /** A tone that swells and fades within 100 ms, around this sample. */
+  const createBurst = (length: number, hz: number, middle: number) =>
+    fill(length, (i) => (Math.abs(i - middle) < 2400 ? 0.25 * (1 + Math.cos((Math.PI * (i - middle)) / 2400)) * sine(hz, i) : 0))
+  const getEnergy = (samples: Float64Array) => samples.reduce((sum, y) => sum + y * y, 0)
+  /** The middle of the energy between two samples, and how far it reaches around that. */
+  const findMiddle = (samples: Float64Array, from: number, to: number) => {
+    const part = samples.subarray(from, to)
+    const energy = getEnergy(part)
+    const middle = part.reduce((sum, y, i) => sum + i * y * y, 0) / energy
+    const width = Math.sqrt(part.reduce((sum, y, i) => sum + (i - middle) ** 2 * y * y, 0) / energy)
+    return { middle: from + middle, width, energy }
+  }
+  const even: Settings = { sync: 0, lowMs: 300, highMs: 300, mix: 1 }
+
+  test('with a mix of 0, is the input, 2048 samples late, whatever the other knobs do', () => {
+    const inputs = [createHits(0.9, 200), createHits(0.5, 200).toReversed()]
+    playEffect(source, inputs, { mix: 0, scatter: 1, feedback: 0.95 }).forEach((output, channel) => {
+      expect(getPeak(output.subarray(0, size))).toBeLessThan(1e-12)
+      expect(getPeak(output.subarray(size).map((y, i) => y - inputs[channel]![i]!))).toBeLessThan(1e-12)
+    })
+  })
+
+  test('with the same time for all, each repeat is the input again, only quieter', () => {
+    const input = createHits(0.9, 600).map((x, i) => (i < 9600 ? x : 0))
+    const [output] = playEffect(source, [input, input], { ...even, feedback: 0.5 })
+    // The nearest number of whole frames.
+    const time = Math.round(14400 / hop) * hop
+    for (let repeat = 1; repeat < 4; repeat++) {
+      const part = output.subarray(size + repeat * time, size + (repeat + 1) * time)
+      expect(getPeak(part.map((y, i) => y - input[i]! * 0.5 ** (repeat - 1))), `${repeat}`).toBeLessThan(1e-9)
+    }
+  })
+
+  // The beats go at 120 bpm.
+  test.each<{ hz: number; settings: Settings; expected: number }>([
+    { hz: 60, settings: { sync: 0, lowMs: 200, highMs: 600 }, expected: 9600 },
+    { hz: 12000, settings: { sync: 0, lowMs: 200, highMs: 600 }, expected: 28800 },
+    { hz: 1000, settings: { sync: 0, lowMs: 200, highMs: 600 }, expected: 19200 },
+    { hz: 60, settings: { sync: 0, lowMs: 600, highMs: 200 }, expected: 28800 },
+    { hz: 12000, settings: { sync: 0, lowMs: 600, highMs: 200 }, expected: 9600 },
+    { hz: 60, settings: { sync: 1, lowLength: '1/8', highLength: '1/4 dotted' }, expected: 12000 },
+    { hz: 12000, settings: { sync: 1, lowLength: '1/8', highLength: '1/4 dotted' }, expected: 36000 },
+    { hz: 12000, settings: { sync: 1, lowLength: '1/2', highLength: '1/8 triplet' }, expected: 8000 },
+    { hz: 60, settings: { sync: 1, lowLength: '1/2', highLength: '1/8 triplet' }, expected: 48000 },
+  ])('repeats $hz Hz after $expected samples with $settings', ({ hz, settings, expected }) => {
+    const at = 6000
+    const burst = createBurst(seconds(3), hz, at)
+    const [output] = playEffect(source, [burst, burst], { ...settings, feedback: 0.5, mix: 1 }, undefined, true)
+    for (const repeat of [1, 2]) {
+      const goal = at + size + repeat * expected
+      const { middle, energy } = findMiddle(output, goal - 3900, goal + 3900)
+      // Within half a frame step for each repeat, and a little for the bins around the tone, whose times differ.
+      expect(Math.abs(middle - goal), `${repeat}`).toBeLessThanOrEqual((repeat * hop) / 2 + 100)
+      // Between the two ends, neighboring bins have different times, so parts of a tone cancel each other.
+      const loss = hz === 1000 ? 6 : 1.5
+      expect(10 * Math.log10(energy / getEnergy(Float64Array.from(burst))), `${repeat}`).toBeGreaterThan(-loss - 6.02 * (repeat - 1))
+    }
+  })
+
+  test('never repeats later than after 3 seconds', () => {
+    const { patch } = compile(source, standardLibs)
+    const { bytes, params, ...rest } = patch!
+    const transport = new Transport(48000)
+    transport.set({ tempo: 40, isPlaying: true }, 0)
+    const settings = applySettings(params, { lowLength: '1/2', highLength: '1/2', scatter: 1, feedback: 0, mix: 1 })
+    const instance = new WasmPatch({ module: new WebAssembly.Module(bytes), ...rest }, 48000, blockSize, settings, transport)
+    const input = createHits(0.9, 1400).map((x, i) => (i < 9600 ? x : 0))
+    const output = new Float64Array(input.length)
+    for (let i = 0; i < input.length; i += blockSize) {
+      transport.moveTo(i)
+      const block = input.subarray(i, i + blockSize)
+      output.set(instance.process([block, block])[0]!, i)
+    }
+    expect(getPeak(output.subarray(2.5 * 48000, 3.2 * 48000))).toBeGreaterThan(0.01)
+    // The last frame of the input can start right before its end.
+    expect(getPeak(output.subarray(3 * 48000 + 9600 + 2 * size))).toBe(0)
+  })
+
+  test.each([0, 1])('each repeat is quieter by the feedback, also at the top of its knob, with a scatter of %d', (scatter) => {
+    const length = seconds(12)
+    const input = fill(length, (i) => (i < 9600 ? 0.5 * Math.sin(i * i * 1.7) : 0))
+    const listLevels = (feedback: number) => {
+      const [output] = playEffect(source, [input, input], { ...even, scatter, feedback })
+      return Array.from({ length: 11 }, (_, i) => getLevel(output.subarray((i + 1) * 48000, (i + 2) * 48000)))
+    }
+    const slow = listLevels(0.95)
+    slow.forEach((level, i) => {
+      if (i > 0) expect(level, `${i}`).toBeLessThan(slow[i - 1]!)
+    })
+    expect(slow.at(-1)!).toBeGreaterThan(-60)
+    if (scatter === 0) expect(slow[0]! - slow[9]!).toBeCloseTo((-20 * Math.log10(0.95) * 9 * 48000) / (Math.round(14400 / hop) * hop), -1)
+    expect(listLevels(0.5).at(-1)!).toBeLessThan(slow.at(-1)! - 20)
+  })
+
+  test('a loud sound that goes on gets no louder than the feedback allows', () => {
+    const length = seconds(20)
+    const tone = fill(length, (i) => 0.5 * sine(500, i))
+    // 48 repeats of 100 ms in a row, all in phase at worst.
+    for (const scatter of [0, 1]) {
+      const [output] = playEffect(source, [tone, tone], { sync: 0, lowMs: 100, highMs: 100, feedback: 0.95, scatter, mix: 1 })
+      expect(getPeak(output)).toBeLessThan(0.5 / (1 - 0.95) + 0.01)
+      const [middle, last] = [getLevel(output.subarray(10 * 48000, 11 * 48000)), getLevel(output.subarray(19 * 48000))]
+      expect(Math.abs(last - middle), `${scatter}`).toBeLessThan(0.5)
+    }
+  })
+
+  test('both sides keep their place, whatever the knobs do', () => {
+    const input = createHits(0.8, 600)
+    for (const gain of [1, -0.5]) {
+      const outputs = playEffect(source, [input, input.map((x) => gain * x)], { scatter: 1, feedback: 0.9, mix: 0.7 }, (block) => ({ lowMs: 100 + block, highMs: 900 - block, sync: 0 }))
+      expect(getLevel(outputs[0])).toBeGreaterThan(-30)
+      expect(getPeak(outputs[1].map((y, i) => y - gain * outputs[0][i]!))).toBeLessThan(1e-9)
+    }
+  })
+
+  test('"scatter" spreads a hit over more and more time, and keeps most of it', () => {
+    const length = seconds(2)
+    const at = 4800
+    const click = fill(length, (i) => (i >= at && i < at + 480 ? 0.5 * Math.sin(i * i * 1.7) : 0))
+    const spreads = [0, 0.3, 1].map((scatter) => {
+      const [output] = playEffect(source, [click, click], { ...even, scatter, feedback: 0 })
+      const { width, energy } = findMiddle(output, 0, length)
+      expect(Math.abs(10 * Math.log10(energy / getEnergy(Float64Array.from(click)))), `${scatter}`).toBeLessThan(5)
+      return width
+    })
+    // Even numbers from 0 to twice the time reach about 0.58 of it to each side.
+    expect(spreads[0]).toBeLessThan(500)
+    expect(Math.abs(spreads[1]! - 0.3 * 0.58 * 14400)).toBeLessThan(800)
+    expect(Math.abs(spreads[2]! - 0.58 * 14400)).toBeLessThan(1600)
+  })
+
+  test('does not click when a knob changes', () => {
+    const hz = 220.7
+    const tone = fill(seconds(4), (i) => 0.4 * sine(hz, i))
+    const getKink = (samples: Float64Array) => samples.reduce((most, y, i) => (i < 2 ? 0 : Math.max(most, Math.abs(y - 2 * samples[i - 1]! + samples[i - 2]!))), 0)
+    // The bends of the tone itself, with the most that its repeats can add up to.
+    const highest = 0.4 * ((2 * Math.PI * hz) / 48000) ** 2 * 2
+    const from = 2.5 * 48000
+    for (const [name, first, second] of [['lowMs', 300, 1000], ['highMs', 300, 50], ['scatter', 0, 1], ['feedback', 0, 0.5], ['mix', 0, 1], ['sync', 0, 1]] as const) {
+      const [output] = playEffect(source, [tone, tone], { ...even, feedback: 0.5, [name]: first }, (block) => ({ [name]: block * blockSize < from ? first : second }), true)
+      // The last part is for the start of a knob that moves smoothly within 20 ms. A jump would be far more.
+      expect(getKink(output.subarray(from - size)), name).toBeLessThan(1.5 * highest + 0.8 / 960)
+    }
+  })
+
+  test.each([22050, 44100, 96000, 192000])('stays finite at the ends of its knobs at %d Hz, and comes at the right time', (sampleRate) => {
+    const { patch } = compile(source, standardLibs)
+    const { bytes, params, ...rest } = patch!
+    const module = { module: new WebAssembly.Module(bytes), ...rest }
+    const [low, high] = [{ sync: 0, lowMs: 10, highMs: 3000, scatter: 1, feedback: 0.95, mix: 1 }, { sync: 0, lowMs: 3000, highMs: 10, scatter: 1, feedback: 0.95, mix: 1 }]
+    for (const settings of [{ ...even, feedback: 0 }, low, high]) {
+      const instance = new WasmPatch(module, sampleRate, blockSize, applySettings(params, settings), new Transport(sampleRate))
+      const output = new Float64Array(Math.ceil(sampleRate / blockSize) * blockSize)
+      for (let i = 0; i < output.length; i += blockSize) {
+        const block = Float32Array.from({ length: blockSize }, (_, k) => (i + k < 1000 ? 0.9 * Math.sin((i + k) ** 2 * 1.7) : 0))
+        output.set(instance.process([block, block])[0]!, i)
+      }
+      expect(output.every(Number.isFinite)).toBe(true)
+      expect(getPeak(output)).toBeGreaterThan(0.01)
+      if (settings === low || settings === high) continue
+      expect(Math.abs(findMiddle(output, 0, output.length).middle - 500 - size - 0.3 * sampleRate)).toBeLessThanOrEqual(hop / 2 + 50)
+    }
+  })
+
+  test('goes on after NaN and infinities, in the sound and in every knob', () => {
+    const sources = new Map([['Spectral Delay', source]])
+    for (const bad of ['0 / in[2]', '1 / in[2]', '-1 / in[2]']) {
+      const { patch, diagnostics } = compile(
+        `const echo = useMachine('Spectral Delay');
+        const bad = in[1] > 0 ? ${bad} : 0;
+        out = echo({ signal: [in[0] + bad, in[0] - bad], sync: bad, lowMs: 200 + bad, highMs: 300 + bad, scatter: 0.2 + bad, feedback: 0.8 + bad, mix: 0.9 + bad }).signal;`,
+        standardLibs, { machines: sources, standardLibs, standardMachines: sources },
+      )
+      expect(diagnostics).toEqual([])
+      const { bytes, params, ...rest } = patch!
+      const instance = new WasmPatch({ module: new WebAssembly.Module(bytes), ...rest }, 48000, blockSize, applySettings(params, {}), new Transport(48000))
+      for (let block = 0; block < 900; block++) {
+        const constant = (value: number) => new Float32Array(blockSize).fill(value)
+        const tone = Float32Array.from({ length: blockSize }, (_, i) => 0.3 * sine(500, block * blockSize + i))
+        for (const output of instance.process([tone, constant(Number(block > 300 && block < 340)), constant(0)])) {
+          expect(output.every(Number.isFinite), `${bad}, ${block}`).toBe(true)
+          if (block > 600) expect(getPeak(output as Float64Array), `${bad}, ${block}`).toBeGreaterThan(0.05)
+        }
       }
     }
   })

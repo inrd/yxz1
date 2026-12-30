@@ -41,6 +41,7 @@ import sampleAndSmooth from './sample-and-smooth.yxz1?raw'
 import scope from './scope.yxz1?raw'
 import shiftRegister from './shift-register.yxz1?raw'
 import shimmerReverb from './shimmer-reverb.yxz1?raw'
+import spectralDelay from './spectral-delay.yxz1?raw'
 import springReverb from './spring-reverb.yxz1?raw'
 import stepSequencer from './step-sequencer.yxz1?raw'
 import strike from './strike.yxz1?raw'
@@ -114,6 +115,7 @@ export const standardMachines: ReadonlyMap<string, StandardMachine> = new Map([
   ['Scope', { code: scope }],
   ['Shift Register', { code: shiftRegister }],
   ['Shimmer Reverb', { code: shimmerReverb }],
+  ['Spectral Delay', { code: spectralDelay }],
   ['Spring Reverb', { code: springReverb }],
   ['Step Sequencer', { code: stepSequencer }],
   ['Strike', { code: strike }],
