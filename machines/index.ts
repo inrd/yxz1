@@ -14,6 +14,7 @@ import distortion from './distortion.yxz1?raw'
 import divider from './divider.yxz1?raw'
 import envelope from './envelope.yxz1?raw'
 import eq from './eq.yxz1?raw'
+import euclidean from './euclidean.yxz1?raw'
 import filter from './filter.yxz1?raw'
 import flanger from './flanger.yxz1?raw'
 import fm from './fm.yxz1?raw'
@@ -91,6 +92,7 @@ export const standardMachines: ReadonlyMap<string, StandardMachine> = new Map([
   ['Divider', { code: divider }],
   ['Envelope', { code: envelope }],
   ['EQ', { code: eq }],
+  ['Euclidean', { code: euclidean }],
   ['Filter', { code: filter }],
   ['Flanger', { code: flanger }],
   ['FM', { code: fm }],

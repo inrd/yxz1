@@ -1,0 +1,65 @@
+// Four rhythms that a clock plays as gates, each with a number of hits spread evenly over a length.
+// In a patch: const euclidean = useMachine('Euclidean'); const { gateA, gateB } = euclidean({ clock: gate, reset, hitsA: 5 });
+// Group: Sequencing
+// Search: euclid, bjorklund, even, spread, hits, pulses, rotate, rotation, offset, trigger, drums, drum machine, pattern, rhythm, beat, tresillo, polymeter, polyrhythm, generative
+// in.clock: Moves all rows on by a step each time it opens. Anything above 0 is open.
+// in.reset: Starts all rows over, so that the next gate plays the first step of each.
+// cv.gateA: Opens with each hit of the first row, for as long as the clock.
+// cv.gateB: Opens with each hit of the second row.
+// cv.gateC: Opens with each hit of the third row.
+// cv.gateD: Opens with each hit of the fourth row.
+const { euclid, gateTrig, hold } = useLib('std_seq');
+
+// How many steps of `gateA` have a hit. Turn it up for a busier rhythm. At 0 it is silent, and from `lengthA` on, every step has one.
+const hitsA = createParam(0, 16, 3, { step: 1 });
+// After how many steps the rhythm of `gateA` repeats. Rows with different lengths shift against each other.
+const lengthA = createParam(1, 16, 8, { step: 1 });
+// How many steps later the rhythm of `gateA` comes. At 0, the first step has a hit.
+const shiftA = createParam(0, 15, 0, { step: 1 });
+// How many steps of `gateB` have a hit.
+const hitsB = createParam(0, 16, 2, { step: 1 });
+// After how many steps the rhythm of `gateB` repeats.
+const lengthB = createParam(1, 16, 16, { step: 1 });
+// How many steps later the rhythm of `gateB` comes.
+const shiftB = createParam(0, 15, 4, { step: 1 });
+// How many steps of `gateC` have a hit.
+const hitsC = createParam(0, 16, 7, { step: 1 });
+// After how many steps the rhythm of `gateC` repeats.
+const lengthC = createParam(1, 16, 16, { step: 1 });
+// How many steps later the rhythm of `gateC` comes.
+const shiftC = createParam(0, 15, 0, { step: 1 });
+// How many steps of `gateD` have a hit.
+const hitsD = createParam(0, 16, 5, { step: 1 });
+// After how many steps the rhythm of `gateD` repeats.
+const lengthD = createParam(1, 16, 12, { step: 1 });
+// How many steps later the rhythm of `gateD` comes.
+const shiftD = createParam(0, 15, 0, { step: 1 });
+
+const isOpen = in.clock > 0;
+const trig = gateTrig(isOpen);
+const reset = gateTrig(in.reset > 0);
+
+// The number of the gate since the last reset, from 0 on. Below 0, it waits for the first one.
+const lastCount = createZbuf(-1);
+const count = (reset ? -1 : lastCount.read()) + trig;
+lastCount.write(count);
+
+// What is turned counts from the next gate on, so none opens or closes in between.
+// The step only depends on the count, so rows with equal lengths stay together.
+fn play(hits, length, shift) => isOpen && hold(euclid(count, hits, length, { shift }), trig);
+
+const gateA = play(hitsA, lengthA, shiftA);
+const gateB = play(hitsB, lengthB, shiftB);
+const gateC = play(hitsC, lengthC, shiftC);
+const gateD = play(hitsD, lengthD, shiftD);
+
+// The first row of each pair on top of the second one.
+const ab = createScope({ seconds: 4, min: 0, max: 1 });
+ab.write(0.55 + 0.45 * gateA, 0.45 * gateB);
+const cd = createScope({ seconds: 4, min: 0, max: 1 });
+cd.write(0.55 + 0.45 * gateC, 0.45 * gateD);
+
+cv.gateA = gateA;
+cv.gateB = gateB;
+cv.gateC = gateC;
+cv.gateD = gateD;

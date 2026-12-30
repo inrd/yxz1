@@ -4075,6 +4075,130 @@ describe('the gate sequencer', () => {
     }
   })
 })
+describe('the Euclidean machine', () => {
+  const letters = ['A', 'B', 'C', 'D']
+  const { build, run, play, createClock } = prepareSequencer('Euclidean', 'rhythm', letters.map((letter, i) => `out[${i}] = played.gate${letter};`).join(' '))
+  const describeSteps = (gates: readonly number[]) => gates.map((gate) => (gate ? 'x' : '.')).join('')
+  const setRow = (letter: string, hits: number, length: number, shift = 0) => ({ [`hits${letter}`]: hits, [`length${letter}`]: length, [`shift${letter}`]: shift })
+  const drifting = { ...setRow('A', 2, 3), ...setRow('B', 3, 5, 1), ...setRow('C', 4, 7), ...setRow('D', 5, 16, 3) }
+
+  test('is silent by itself, with a gate for each row', () => {
+    const { patch } = compile(standardMachines.get('Euclidean')!.code, standardLibs)
+    expect(patch!.channels).toEqual({ inputs: 2, outputs: 0, cv: 4, scopes: 4 })
+    expect(patch!.inputPorts).toEqual(single('clock', 'reset'))
+    expect(patch!.outputPorts).toEqual(single('gateA', 'gateB', 'gateC', 'gateD'))
+  })
+
+  test.each<[hits: number, length: number, shift: number, expected: string]>([
+    [3, 8, 0, 'x..x..x.'],
+    [5, 8, 0, 'x.x.xx.x'],
+    [4, 16, 0, 'x...x...x...x...'],
+    [5, 16, 0, 'x...x..x..x..x..'],
+    [7, 16, 0, 'x..x.x.x..x.x.x.'],
+    [3, 8, 1, '.x..x..x'],
+    [3, 8, 2, 'x.x..x..'],
+    [2, 16, 4, '....x.......x...'],
+    // The shift goes round.
+    [3, 8, 8, 'x..x..x.'],
+    [3, 8, 15, '..x..x.x'],
+    [1, 16, 15, '...............x'],
+    [0, 8, 0, '........'],
+    [8, 8, 0, 'xxxxxxxx'],
+    [16, 8, 3, 'xxxxxxxx'],
+    [0, 1, 0, '.'],
+    [1, 1, 15, 'x'],
+    [16, 16, 0, 'xxxxxxxxxxxxxxxx'],
+  ])('plays %d hits in %d steps, %d later, as %s in each row', (hits, length, shift, expected) => {
+    const settings = Object.assign({}, ...letters.map((letter) => setRow(letter, hits, length, shift)))
+    for (const gates of play(settings, 48)) expect(describeSteps(gates)).toBe(expected.repeat(48).slice(0, 48))
+  })
+
+  test('plays each row by itself, so that different lengths drift apart', () => {
+    const [a, b] = play({ ...setRow('A', 2, 3), ...setRow('B', 2, 5, 1) }, 240)
+    expect(describeSteps(a!)).toBe('x.x'.repeat(80))
+    expect(describeSteps(b!)).toBe('.x..x'.repeat(48))
+  })
+
+  test('opens for as long as the clock, also for two hits in a row', () => {
+    const clock = createClock(64)
+    const [all, none] = run({ ...setRow('A', 16, 16), ...setRow('B', 0, 16) }, clock)
+    expect(all).toEqual(Float64Array.from(clock))
+    expect(none!.every((gate) => gate === 0)).toBe(true)
+  })
+
+  test.each(resets)('starts all rows over with a reset %s', (_, offset, size) => {
+    const plain = play(drifting, 160)
+    play(drifting, 160, { reset: createReset(offset, size) }).forEach((played, i) => {
+      expect(played.slice(0, 100)).toEqual(plain[i]!.slice(0, 100))
+      expect(played.slice(100)).toEqual(plain[i]!.slice(0, 60))
+    })
+  })
+
+  test('neither opens nor closes within a step when anything is turned', () => {
+    const clock = Float32Array.from({ length: 80 * blockSize }, (_, i) => (i % (4 * blockSize) < 3 * blockSize ? 1 : 0))
+    const knobs = Array.from({ length: 80 }, (_, i) => [i, { ...setRow('A', (i * 5) % 17, 1 + ((i * 7) % 16), i % 16), hitsB: i % 2 ? 16 : 0 }] as const)
+    const played = run(drifting, clock, { knobs })
+    for (const gate of played) gate.forEach((value, i) => expect(value).toBe(clock[i] ? gate[i - (i % (4 * blockSize))]! : 0))
+    expect(new Set(played[0]).size).toBe(2)
+  })
+
+  test('takes signals for the hits, the length and the shift, with the next gate', () => {
+    const turned = new Float32Array(32 * 16).fill(1, 8 * 16 + 3, 16 * 16 + 3)
+    const [plain] = play(setRow('A', 3, 8), 32)
+    for (const [name, before, after] of [['hits', 3, 5], ['length', 8, 7], ['shift', 0, 2]] as const) {
+      const patch = build(`clock: in[0], ${name}A: in[1] > 0 ? ${after} : ${before}`)
+      const [changed] = play({ ...setRow('A', 3, 8), [`${name}A`]: after }, 32)
+      expect(changed, name).not.toEqual(plain)
+      expect(play(setRow('A', 3, 8), 32, { patch, reset: turned })[0], name).toEqual(plain!.map((gate, i) => (i > 8 && i <= 16 ? changed![i]! : gate)))
+    }
+  })
+
+  test('has its rows in step again after a detour of one of them', () => {
+    const [a, b] = play({ ...setRow('A', 7, 16), ...setRow('B', 7, 16) }, 160, { knobs: [[4, setRow('A', 4, 5, 2)], [9, setRow('A', 7, 16)]] })
+    expect(a!.slice(32, 72)).not.toEqual(b!.slice(32, 72))
+    expect(a!.slice(72)).toEqual(b!.slice(72))
+  })
+
+  test('gives nothing but gates whatever a patch sets with every sample, and goes on after NaN', () => {
+    const patch = build('clock: in[0], hitsA: 40 * noise(), lengthA: 40 * noise(), shiftA: 40 * noise(), hitsB: 3 + bad, lengthC: 7 + bad, shiftD: 3 + bad', 'const bad = in[1] > 0 ? 0 / (in[1] - 1) : 0;')
+    const broken = new Float32Array(2000 * 16).fill(1, 5 * 16, 9 * 16)
+    const played = run(drifting, createClock(2000), { patch, reset: broken })
+    const plain = run(drifting, createClock(2000))
+    for (const gate of played) expect(gate.every((value) => value === 0 || value === 1)).toBe(true)
+    expect(new Set(played[0]).size).toBe(2)
+    for (const i of [1, 2, 3]) expect(played[i]!.subarray(160)).toEqual(plain[i]!.subarray(160))
+  })
+
+  test('plays on the same samples as a gate sequencer with the same pattern', () => {
+    const sources = new Map(['Clock', 'Divider', 'Euclidean', 'Gate Sequencer'].map((name) => [name, standardMachines.get(name)!.code]))
+    // Both start over in the middle of their patterns.
+    const source = `
+      const clock = useMachine('Clock');
+      const divider = useMachine('Divider');
+      const even = useMachine('Euclidean');
+      const drawn = useMachine('Gate Sequencer');
+      const { gate, reset } = clock();
+      const { gateD } = divider({ clock: gate, reset, d: 11 });
+      out[0] = even({ clock: gate, reset: gateD, hitsA: 5, lengthA: 8, shiftA: 1 }).gateA;
+      out[1] = drawn({ clock: gate, reset: gateD, lengthA: 8 }).gateA;`
+    const { patch, diagnostics } = compile(source, standardLibs, { machines: sources, standardLibs, standardMachines: sources })
+    expect(describeDiagnostics(source, diagnostics)).toEqual([])
+    const { bytes, params, ...rest } = patch!
+    const transport = new Transport(48000)
+    transport.set({ tempo: 120, isPlaying: true }, 0)
+    const values = new Map(applySettings(params, { 'clock.swing': 0.2 }))
+    params.find(({ name }) => name === 'drawn.rowA')!.items!.forEach(({ id }, i) => values.set(id, Number('xx.x.xx.'[i] === 'x')))
+    const instance = new WasmPatch({ module: new WebAssembly.Module(bytes), ...rest }, 48000, blockSize, [...values], transport)
+    const played = [new Float64Array(1500 * blockSize), new Float64Array(1500 * blockSize)] as const
+    for (let i = 0; i < played[0].length; i += blockSize) {
+      transport.moveTo(i)
+      instance.process([]).forEach((output, channel) => played[channel]!.set(output, i))
+    }
+    expect(played[0]).toEqual(played[1])
+    expect([...played[0].keys()].filter((i) => played[0][i]! > (played[0][i - 1] ?? 0)).length).toBeGreaterThan(15)
+  })
+})
+
 describe('the gate shaper', () => {
   const { code } = standardMachines.get('Gate Shaper')!
   const sources = new Map(['Clock', 'Gate Shaper'].map((name) => [name, standardMachines.get(name)!.code]))

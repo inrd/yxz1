@@ -356,7 +356,7 @@ Params:
 
 ## Sequencing
 
-<!-- search: control, voltage, cv, modular, generative, sequence, sequencer, Clock, metronome, gate, trigger, reset, step, tempo, sync, note length, swing, shuffle, pulse width, duty cycle, rate, Hz, play, stop, Divider, clock divider, divide, division, multiply, multiplier, ratchet, polyrhythm, polymeter, Chance, probability, Bernoulli, coin toss, skip, burst, roll, repeat, glitch, accelerate, fill, Shift Register, random, loop, bits, seed, melody, rhythm, lock, mutate, evolving, Step Sequencer, sliders, pattern, Gate Sequencer, toggles, drums, drum machine, direction, backward, reverse, Gate Shaper, threshold, comparator, hysteresis, delay, echo, length, duration, hold, one-shot, invert, Quantizer, scale, key, root, note, pitch -->
+<!-- search: control, voltage, cv, modular, generative, sequence, sequencer, Clock, metronome, gate, trigger, reset, step, tempo, sync, note length, swing, shuffle, pulse width, duty cycle, rate, Hz, play, stop, Divider, clock divider, divide, division, multiply, multiplier, ratchet, polyrhythm, polymeter, Chance, probability, Bernoulli, coin toss, skip, burst, roll, repeat, glitch, accelerate, fill, Euclidean, bjorklund, even, spread, hits, pulses, rotate, tresillo, Shift Register, random, loop, bits, seed, melody, rhythm, lock, mutate, evolving, Step Sequencer, sliders, pattern, Gate Sequencer, toggles, drums, drum machine, direction, backward, reverse, Gate Shaper, threshold, comparator, hysteresis, delay, echo, length, duration, hold, one-shot, invert, Quantizer, scale, key, root, note, pitch -->
 
 These make no sound by themselves. They give the signals that decide what others play, and when:
 
@@ -479,6 +479,56 @@ Params:
 - With a sound as the clock, the outputs are square waves at a fraction of its frequency.
 - Its scopes show `a` above `b`, and `c` above `d`. To see `gateFast`, connect it to a [`Scope`](#scope).
 
+### `Euclidean`
+
+<!-- code -->
+
+`euclidean({ clock, reset, ... })`
+
+Four rhythms that a clock plays as gates, each with a number of hits spread evenly over a length.
+
+Inputs:
+
+- `clock`: Moves all rows on by a step each time it opens. Anything above 0 is open.
+- `reset`: Starts all rows over, so that the next gate plays the first step of each.
+
+Outputs:
+
+- `gateA`: Opens with each hit of the first row, for as long as the clock.
+- `gateB`: Opens with each hit of the second row.
+- `gateC`: Opens with each hit of the third row.
+- `gateD`: Opens with each hit of the fourth row.
+
+Params:
+
+- `hitsA`: How many steps of `gateA` have a hit. Turn it up for a busier rhythm. At 0 it is silent, and from `lengthA` on, every step has one. *0 to 16, default 3, in steps of 1.*
+- `lengthA`: After how many steps the rhythm of `gateA` repeats. Rows with different lengths shift against each other. *1 to 16, default 8, in steps of 1.*
+- `shiftA`: How many steps later the rhythm of `gateA` comes. At 0, the first step has a hit. *0 to 15, default 0, in steps of 1.*
+- `hitsB`: How many steps of `gateB` have a hit. *0 to 16, default 2, in steps of 1.*
+- `lengthB`: After how many steps the rhythm of `gateB` repeats. *1 to 16, default 16, in steps of 1.*
+- `shiftB`: How many steps later the rhythm of `gateB` comes. *0 to 15, default 4, in steps of 1.*
+- `hitsC`: How many steps of `gateC` have a hit. *0 to 16, default 7, in steps of 1.*
+- `lengthC`: After how many steps the rhythm of `gateC` repeats. *1 to 16, default 16, in steps of 1.*
+- `shiftC`: How many steps later the rhythm of `gateC` comes. *0 to 15, default 0, in steps of 1.*
+- `hitsD`: How many steps of `gateD` have a hit. *0 to 16, default 5, in steps of 1.*
+- `lengthD`: After how many steps the rhythm of `gateD` repeats. *1 to 16, default 12, in steps of 1.*
+- `shiftD`: How many steps later the rhythm of `gateD` comes. *0 to 15, default 0, in steps of 1.*
+
+<!-- /code -->
+
+- Some well-known rhythms, for a clock with sixteenth notes:
+  - 4 hits in 16 are a steady kick, and with a shift of 2, the hi-hat between its hits.
+  - 2 in 16 with a shift of 4 are a snare on the second and the fourth beat.
+  - 3 in 8 are the tresillo of Latin music, `x..x..x.`, and 5 in 8 with a shift of 6 the cinquillo, `x.xx.xx.`.
+  - 5 in 16 with a shift of 6 are the clave of the bossa nova, `x..x..x...x..x..`.
+  - 7 in 12 with a shift of 5 are a bell pattern of West Africa, `x.x.xx.x.x.x`.
+- Hits that divide the length evenly give a steady pulse. Numbers such as 5 in 16 or 7 in 12 give a rhythm with a groove.
+- Connect a slow [`LFO`](#lfo) or a [`Sample and Smooth`](#sample-and-smooth) to `hitsA` for a rhythm that gets busier and calmer, and to `shiftA` for one that moves around. What changes counts from the next gate on.
+- All rows count from the last reset. A row that you turn back is therefore in step with the others again, and rows with different lengths drift apart. For a pattern that comes back in time, connect a gate of a [`Divider`](#divider) to `reset`.
+- Take a [`Gate Sequencer`](#gate-sequencer) for a rhythm that is not even, or to place each hit by hand. With the same clock and reset, both play the same steps, so they go well together. A cable cannot switch its toggles, but it can move the knobs here.
+- For hits that come and go by chance, send a gate through [`Chance`](#chance). For longer or shorter gates, turn the `width` of the [`Clock`](#clock).
+- Its scopes show `gateA` above `gateB`, and `gateC` above `gateD`.
+
 ### `Gate Sequencer`
 
 <!-- code -->
@@ -522,7 +572,7 @@ Params:
 - With the same clock, reset, length and order, a [`Step Sequencer`](#step-sequencer) plays the same steps as a row, also at random. A reset starts the random order over.
 - For a rhythm that varies, connect a slow [`LFO`](#lfo) or a [`Sample and Smooth`](#sample-and-smooth) to an order or a length. It counts from the next gate on.
 - For longer or shorter gates, turn the `width` of the [`Clock`](#clock). What you turn or switch counts from the next gate on.
-- For hits that come and go by chance, send a gate through [`Chance`](#chance).
+- For hits that come and go by chance, send a gate through [`Chance`](#chance). For hits that are spread evenly, with knobs that a cable can move, take [`Euclidean`](#euclidean).
 - It has no scope, because the toggles show the rhythm. To see a gate, connect it to a [`Scope`](#scope).
 
 ### `Gate Shaper`
