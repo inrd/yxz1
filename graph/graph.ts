@@ -201,7 +201,7 @@ function isReserved(name: string): boolean {
 }
 
 /** A name for an instance that comes from any text. */
-function findFreeName({ instances }: Pick<Graph, 'instances'>, text: string): string {
+export function findFreeName({ instances }: Pick<Graph, 'instances'>, text: string): string {
   const name = toVariableName(text)
   if (findNameProblem({ instances }, name) === null) return name
   const [, base = name, number = isReserved(name) ? '0' : '1'] = /^(.*\D)(\d{1,9})$/.exec(name) ?? []

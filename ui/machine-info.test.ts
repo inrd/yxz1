@@ -57,5 +57,7 @@ test('says what it can about a machine with errors', () => {
   const info = read('// Broken.\nout[0] = ;')
   expect(info.about).toEqual(['Broken.'])
   expect(describeUsage('My Echo', info)).toBe('myEcho')
+  // A variable cannot be called like this function of the language.
+  expect(describeUsage('Noise', info)).toBe('noise1')
   expect(listEntryItems(info)).toEqual([])
 })

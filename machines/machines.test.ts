@@ -889,6 +889,159 @@ describe('the chip', () => {
 /** The knobs and menus of a machine, by name. */
 type Settings = Record<string, string | number>
 
+describe('the noise', () => {
+  const { code } = standardMachines.get('Noise')!
+  const { params, channels, play } = prepare(code)
+  const sources = new Map([['Noise', code]])
+  const colors = ['white', 'pink', 'brown']
+  const sounds = [...colors, 'crackle']
+  const playWith = (settings: Record<string, string | number>, seconds = 0.5, sampleRate = 48000) => play(applySettings(params, settings), seconds, { sampleRate })
+  /** Plays a patch in which "hiss" is one of them, and gives all of its channels. It always has the same numbers. */
+  const playPatch = (source: string, seconds = 0.5) => {
+    const text = `const hiss = useMachine('Noise'); ${source}`
+    const { patch, diagnostics } = compile(text, standardLibs, { machines: sources, standardLibs, standardMachines: sources })
+    expect(describeDiagnostics(text, diagnostics)).toEqual([])
+    const { bytes, params: _, ...rest } = patch!
+    const instance = new WasmPatch({ module: new WebAssembly.Module(bytes), ...rest }, 48000, blockSize, [], new Transport(48000))
+    const outputs = Array.from({ length: patch!.channels.outputs }, () => new Float64Array(Math.ceil((seconds * 48000) / blockSize) * blockSize))
+    for (let i = 0; i < outputs[0]!.length; i += blockSize) instance.process([]).forEach((samples, channel) => outputs[channel]!.set(samples, i))
+    return outputs
+  }
+  /** How loud it is around a frequency, in dB: the mean of eleven bins of 10 Hz, over the whole time. */
+  const measureAt = (samples: Float64Array, hz: number, sampleRate = 48000) => {
+    const size = sampleRate / 10
+    const window = Float64Array.from({ length: size }, (_, i) => 1 - Math.cos((2 * Math.PI * i) / size))
+    let power = 0
+    for (let bin = hz / 10 - 5; bin <= hz / 10 + 5; bin++) {
+      const turn = 2 * Math.cos((2 * Math.PI * bin) / size)
+      for (let start = 0; start + size <= samples.length; start += size) {
+        let [one, two] = [0, 0]
+        for (let i = 0; i < size; i++) [one, two] = [samples[start + i]! * window[i]! + turn * one - two, one]
+        power += one * one + two * two - turn * one * two
+      }
+    }
+    return 10 * Math.log10(power / (samples.length * size))
+  }
+  /** Where the clicks start: anywhere but in the fading of the last one. */
+  const findClicks = (samples: Float64Array, sampleRate = 48000) => {
+    const keep = Math.exp((-2 * Math.PI * 2000) / sampleRate)
+    return Array.from(samples.keys()).filter((i) => i > 0 && Math.abs(samples[i]! - samples[i - 1]! * keep) > 1e-6)
+  }
+
+  test('has no inputs and a single output, and sounds without anything to play it', () => {
+    expect(channels).toEqual({ inputs: 0, outputs: 1 })
+    expect(getLevel(playWith({}))).toBeGreaterThan(-20)
+  })
+
+  test.each([['white', 0], ['pink', 3], ['brown', 6]] as const)('falls with %s by %d dB per octave', (color, slope) => {
+    const samples = playWith({ color }, 10)
+    const [low, middle, high] = [200, 1600, 6400].map((hz) => measureAt(samples, hz)) as [number, number, number]
+    expect(Math.abs(low - middle - 3 * slope)).toBeLessThan(1)
+    expect(Math.abs(middle - high - 2 * slope)).toBeLessThan(1)
+  })
+
+  test.each([22050, 48000, 192000])('has about the same level with each color at %d Hz, that of the oscillator, and stays within full scale', (sampleRate) => {
+    const oscillator = getLevel(prepare(standardMachines.get('Oscillator')!.code).play([], 1).subarray(4800))
+    for (const color of colors) {
+      expect(Math.abs(getLevel(playWith({ color }, 10, sampleRate)) - oscillator), color).toBeLessThan(1)
+      expect(getPeak(playWith({ color, level: 1 }, 10, sampleRate)), color).toBeLessThanOrEqual(1)
+    }
+    for (const density of [0.5, 5000]) expect(getPeak(playWith({ color: 'crackle', density, level: 1 }, 10, sampleRate)), `${density}`).toBeLessThanOrEqual(1)
+  })
+
+  test('has no constant offset', () => {
+    // The lowest part of pink noise is so slow that its mean over this time still wanders a little.
+    for (const color of sounds) {
+      const samples = playWith({ color, density: 5000 }, 20)
+      expect(Math.abs(samples.reduce((sum, sample) => sum + sample, 0) / samples.length), color).toBeLessThan(0.01)
+    }
+  })
+
+  test('crackles as often as "density" says, at random times, up and down, and is silent in between', () => {
+    for (const density of [5, 100, 1000]) {
+      const samples = playWith({ color: 'crackle', density }, 20)
+      const clicks = findClicks(samples)
+      const count = density * 20
+      // Four times the usual deviation of random events.
+      expect(Math.abs(clicks.length - count), `${density}`).toBeLessThan(4 * Math.sqrt(count))
+      expect(Math.abs(clicks.filter((i) => samples[i]! > 0).length - clicks.length / 2), `${density}`).toBeLessThan(2 * Math.sqrt(count))
+      // Gaps between random events are spread as widely as they are long.
+      const gaps = clicks.slice(1).map((click, i) => click - clicks[i]!)
+      const mean = gaps.reduce((sum, gap) => sum + gap, 0) / gaps.length
+      const deviation = Math.sqrt(gaps.reduce((sum, gap) => sum + (gap - mean) ** 2, 0) / gaps.length)
+      expect(Math.abs(deviation / mean - 1), `${density}`).toBeLessThan(0.25)
+    }
+    const quiet = playWith({ color: 'crackle', density: 5 }, 20)
+    expect(quiet.filter((sample) => Math.abs(sample) < 1e-4).length / quiet.length).toBeGreaterThan(0.98)
+  })
+
+  test('a crackle sounds the same at any sample rate', () => {
+    const measure = (sampleRate: number) => {
+      const samples = playWith({ color: 'crackle', density: 1000 }, 10, sampleRate)
+      return [200, 1600, 6400].map((hz) => measureAt(samples, hz, sampleRate))
+    }
+    const [one, two] = [measure(48000), measure(192000)]
+    one.forEach((level, i) => expect(Math.abs(level - two[i]!)).toBeLessThan(1.5))
+  })
+
+  test('the colors ignore "density"', () => {
+    for (const color of colors) expect(playWith({ color, density: 5000 }), color).toEqual(playWith({ color, density: 0.5 }))
+  })
+
+  test('follows the level, down to silence', () => {
+    for (const color of sounds) {
+      const [loud, quiet] = [0.8, 0.4].map((level) => getLevel(playWith({ color, level, density: 1000 }))) as [number, number]
+      expect(loud - quiet, color).toBeCloseTo(20 * Math.log10(2), 6)
+      expect(getPeak(playWith({ color, level: 0 })), color).toBe(0)
+    }
+  })
+
+  test('fades from one color to another, and to another level', () => {
+    const [from, to] = ['white', 'brown'].map((color) => playPatch(`out = hiss({ color: '${color}' }).signal;`)[0]!) as [Float64Array, Float64Array]
+    const isLate = "const { phasor } = useLib('std_osc'); const isLate = phasor(5) > 0.5;"
+    const change = playPatch(`${isLate} out = hiss({ color: isLate ? 'brown' : 'white' }).signal;`)[0]!
+    const level = playPatch(`${isLate} out = hiss({ color: 'white', level: isLate ? 0.7 : 0.1 }).signal;`)[0]!
+    /** The largest step from one sample to the next of the amount by which something has changed. Skips what is too small to tell. */
+    const measureStep = (amounts: number[]) => {
+      let [step, last] = [0, amounts.findIndex((amount) => !Number.isNaN(amount))]
+      for (let i = last + 1; i < amounts.length; i++) {
+        if (Number.isNaN(amounts[i]!)) continue
+        step = Math.max(step, Math.abs(amounts[i]! - amounts[last]!) / (i - last))
+        last = i
+      }
+      return step
+    }
+    const amounts = Array.from(change, (sample, i) => (Math.abs(to[i]! - from[i]!) < 0.01 ? NaN : (sample - from[i]!) / (to[i]! - from[i]!)))
+    const gains = Array.from(level, (sample, i) => (Math.abs(from[i]!) < 0.01 ? NaN : sample / from[i]!))
+    // All the way there and back, in steps that take many samples.
+    for (const values of [amounts, gains]) {
+      const known = values.filter((value) => !Number.isNaN(value))
+      expect(Math.max(...known) - Math.min(...known)).toBeGreaterThan(0.8)
+      expect(measureStep(values)).toBeLessThan(0.01)
+    }
+  })
+
+  test('two of them play noises of their own', () => {
+    for (const color of sounds) {
+      const [left, right] = playPatch(`const other = useMachine('Noise'); const a = hiss({ color: '${color}', density: 1000 }).signal; const b = other({ color: '${color}', density: 1000 }).signal; out = [a, b];`, 10) as [Float64Array, Float64Array]
+      const both = left.reduce((sum, sample, i) => sum + sample * right[i]!, 0)
+      const power = left.reduce((sum, sample) => sum + sample * sample, 0)
+      expect(Math.abs(both / power), color).toBeLessThan(0.1)
+    }
+  })
+
+  test('goes on after NaN and infinities in every knob', () => {
+    for (const color of sounds) {
+      for (const bad of ['0 / 0', '1 / 0', '-1 / 0']) {
+        const [samples] = playPatch(`const { phasor } = useLib('std_osc'); const bad = phasor(1) > 0.1 && phasor(1) < 0.2 ? ${bad} : 0; out = hiss({ color: '${color}', density: 1000 + bad, level: 0.7 + bad }).signal;`, 1)
+        const last = samples!.subarray(-24000)
+        expect(getPeak(last), `${color}, ${bad}`).toBeLessThanOrEqual(0.7)
+        expect(getLevel(last), `${color}, ${bad}`).toBeGreaterThan(-30)
+      }
+    }
+  })
+})
+
 const effects = new Map<string, ReturnType<typeof compileEffect>>()
 
 function compileEffect(source: string) {

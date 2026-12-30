@@ -1,0 +1,40 @@
+// A steady hiss, rush or rumble, or single clicks at random times: for drums, wind and rain, and to make a Resonator ring.
+// In a patch: const hiss = useMachine('Noise'); out = hiss({ color: 'pink' }).signal * env;
+// Group: Sources
+// Search: white noise, pink noise, brown noise, red noise, colored noise, colour, hiss, rumble, wind, rain, sea, waves, crackle, dust, vinyl, clicks, impulses, random, snare, hi-hat, percussion, exciter, drone, synth
+// out.signal: The sound, in mono. It goes on all the time, so send it through a Lowpass Gate for single hits.
+const colors = useLib('std_noise');
+
+// The sound: `white` is a bright hiss, `pink` a softer rush like a waterfall, and `brown` a deep rumble like far thunder.
+// `crackle` is single clicks at random times, some loud and some quiet, like dust on a record.
+const color = createParam({ choices: ['white', 'pink', 'brown', 'crackle'] });
+// How many clicks the `crackle` has per second, on average. A few make a Resonator ring in single notes, hundreds are
+// rain, and thousands run together into noise. The other sounds ignore it.
+const density = createParam(0.5, 5000, 20, { mid: 100 });
+
+// The level. All colors are about equally strong, but `white` sounds the loudest and `brown` the softest.
+const level = createParam(0, 1, 0.7);
+
+// NaN would stay in what follows the knob forever.
+fn clean(value) => abs(value) < 1e9 ? value : 0;
+
+// Clicks that jump up or down and fade within a fraction of a ms, which keeps their sound at any sample rate.
+fn crackle() {
+  const last = createZbuf();
+  const isDue = noise() * 0.5 + 0.5 < density / samplerate;
+  const height = noise();
+  // A new one takes the place of the last, so they never add up beyond full scale.
+  const y = isDue ? height : last.read() * exp(-hzToRadians(2000));
+  last.write(y);
+  return y;
+}
+
+// All of them go on all the time, so that a change of the color fades over.
+const sounds = {
+  // As loud as the others, with an RMS level of -12 dB.
+  white: noise() * 0.25 * sqrt(3),
+  pink: colors.pink(),
+  brown: colors.brown(),
+  crackle: crackle(),
+};
+out.signal = crossfade(sounds, color, msToSamples(20)) * smooth(clean(level), msToSamples(20));

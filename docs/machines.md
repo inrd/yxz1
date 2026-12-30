@@ -8,7 +8,7 @@ No machine has an input to move one of its knobs, because each knob takes a cabl
 
 ## Sources
 
-<!-- search: instrument, voice, synth, synthesizer, oscillator, VCO, sound source, wave, waveform, sine, triangle, saw, square, pulse, PWM, hard sync, linear FM, Chip, wavetable, 8-bit, chiptune, lo-fi, retro, FM, frequency modulation, bell, electric piano, bass, Strike, percussion, mallet, marimba, glass, wood, metal, skin, plucked string, physical model, Complex, complex oscillator, wavefolder, fold, drone, sync, vibrato, Arpeggio, Beat, Pad, drums, chords, player -->
+<!-- search: instrument, voice, synth, synthesizer, oscillator, VCO, sound source, wave, waveform, sine, triangle, saw, square, pulse, PWM, hard sync, linear FM, Chip, wavetable, 8-bit, chiptune, lo-fi, retro, FM, frequency modulation, bell, electric piano, bass, Strike, percussion, mallet, marimba, glass, wood, metal, skin, plucked string, physical model, Complex, complex oscillator, wavefolder, fold, drone, sync, vibrato, Noise, white noise, pink noise, brown noise, hiss, crackle, wind, rain, Arpeggio, Beat, Pad, drums, chords, player -->
 
 These make a sound by themselves, without an input for one. `Arpeggio`, `Beat` and `Pad` are those of the [test source](app.md#test-source) with all of their params. They play along with [Play and the tempo](app.md#tempo), and start with values that were picked for them, not with the defaults.
 
@@ -215,6 +215,35 @@ Params:
 - Its notes always fade out. For a tone that goes on, use the [`Oscillator`](#oscillator) or [`Complex`](#complex).
 - For a bell, try a `ratio` such as 3.5 with a long `decayMs`. For a bass, a `ratio` of 1 and a short `depthMs`.
 - The sound is that of [`fm`](libs.md#fm).
+
+### `Noise`
+
+<!-- code -->
+
+`noise1({ ... })`
+
+A steady hiss, rush or rumble, or single clicks at random times: for drums, wind and rain, and to make a Resonator ring.
+
+Outputs:
+
+- `signal`: The sound, in mono. It goes on all the time, so send it through a Lowpass Gate for single hits.
+
+Params:
+
+- `color`: The sound: `white` is a bright hiss, `pink` a softer rush like a waterfall, and `brown` a deep rumble like far thunder. `crackle` is single clicks at random times, some loud and some quiet, like dust on a record. *`white`, `pink`, `brown`, `crackle`, default `white`.*
+- `density`: How many clicks the `crackle` has per second, on average. A few make a Resonator ring in single notes, hundreds are rain, and thousands run together into noise. The other sounds ignore it. *0.5 to 5000, default 20.*
+- `level`: The level. All colors are about equally strong, but `white` sounds the loudest and `brown` the softest. *0 to 1, default 0.7.*
+
+<!-- /code -->
+
+- It has no gate and no envelope. For a snare or a hi-hat, send it through a [`Lowpass Gate`](#lowpass-gate) with a short `decayMs`, and open that with a [`Clock`](#clock) or a sequencer.
+- For wind, take `pink` or `brown`, send it through a [`Filter`](#filter) with some resonance, and move its `cutoffHz` slowly with an [`LFO`](#lfo).
+- A [`Resonator`](#resonator) behind it turns steady noise into a drone with a pitch, as if someone blew on it. With `crackle` and a low `density`, it plays single notes at random times, each as loud as its click.
+- Connect something slow to `density`, so that the clicks come in showers.
+- Single clicks are quiet, because each is so short. They get louder as the `density` goes up.
+- For a wide sound, take two of them, and pan one to the left and one to the right in a [`Mixer`](#mixer). Each plays a noise of its own.
+- To take the noise out of a sound, use the [`Noise Gate`](#noise-gate) instead.
+- `pink` and `brown` are those of [`std_noise`](libs.md#std_noise), and `white` is [`noise`](reference.md#noise), at the same level.
 
 ### `Oscillator`
 

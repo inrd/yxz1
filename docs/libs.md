@@ -1481,6 +1481,8 @@ Noises that are darker than [`noise`](reference.md#noise), which is white and ha
 
 Both have an RMS level of -12 dB at any sample rate, about 7 dB below that of `noise`. They stay between -1 and 1: the rare peaks beyond that are cut off, which cannot be heard.
 
+The machine [`Noise`](machines.md#noise) has both of them with a level knob, next to white noise at the same level and a crackle.
+
 ### `pink`
 
 <!-- search: pink noise, 1/f, rain, surf, wind, test signal, -3 dB per octave -->

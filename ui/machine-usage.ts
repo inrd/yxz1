@@ -1,4 +1,4 @@
-import { toVariableName } from '../graph/graph'
+import { emptyGraph, findFreeName } from '../graph/graph'
 import type { MachineInfo, MachineParam, MachinePort } from './machine-info'
 
 /** What a list in the entry of a machine says about a port or a param. */
@@ -16,7 +16,8 @@ export interface EntryList {
 
 /** How a machine is called, as in "quantizer({ value, gate, ... })". */
 export function describeUsage(name: string, { channels, inputPorts, params }: MachineInfo): string {
-  const variable = toVariableName(name)
+  // As the patcher names it, because a variable cannot be called like a function of the language, such as `noise`.
+  const variable = findFreeName(emptyGraph, name)
   if (!channels) return variable
   if (inputPorts) return `${variable}({ ${[...inputPorts.map(({ name }) => name), ...(params.length > 0 ? ['...'] : [])].join(', ')} })`
   const inputs = channels.inputs === 0 ? [] : [`[${Array.from({ length: channels.inputs }, (_, i) => `in[${i}]`).join(', ')}]`]
