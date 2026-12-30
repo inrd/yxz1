@@ -2106,6 +2106,210 @@ describe('the spectral delay', () => {
   })
 })
 
+describe('the vocoder', () => {
+  const source = readEffect('Vocoder')
+  const size = 1024
+  const seconds = (count: number) => Math.ceil((count * 48000) / blockSize) * blockSize
+  const fill = (length: number, getValue: (i: number) => number) => Float32Array.from({ length }, (_, i) => getValue(i))
+  const sine = (hz: number, i: number) => Math.sin((2 * Math.PI * hz * i) / 48000)
+  const createNoise = (length: number, gain: number, seed = 1) => {
+    let x = seed
+    return fill(length, () => gain * (((x = (x * 48271) % 2147483647) / 2147483647) * 2 - 1))
+  }
+  const createSaw = (length: number, hz: number, gain: number) => fill(length, (i) => gain * (2 * ((hz * i / 48000) % 1) - 1))
+  const silence = (length: number) => new Float32Array(length)
+  /** Where most of the energy is, in Hz, for a sound within a narrow range. */
+  const findFrequency = (samples: Float64Array) => {
+    const steps = samples.subarray(1).map((y, i) => y - samples[i]!)
+    return (48000 / Math.PI) * Math.asin(10 ** ((getLevel(steps) - getLevel(samples)) / 20) / 2)
+  }
+
+  test('takes two sounds in stereo, first the one that is heard', () => {
+    const { channels, inputPorts, outputPorts } = compile(source, standardLibs).patch!
+    expect(channels).toEqual({ inputs: 4, outputs: 2, scopes: 2 })
+    expect(inputPorts).toEqual([{ name: 'signal', isPair: true }, { name: 'shape', isPair: true }])
+    expect(outputPorts).toEqual([{ name: 'signal', isPair: true }])
+  })
+
+  test('is silent if either sound is', () => {
+    const [hits, none] = [createHits(0.9, 200), silence(200 * blockSize)]
+    for (const inputs of [[hits, hits, none, none], [none, none, hits, hits]]) {
+      for (const settings of [{}, { width: 0, shift: 24, releaseMs: 3000 }, { width: 1000, shift: -24 }] as Settings[]) {
+        for (const output of playEffect(source, inputs, settings).slice(0, 2)) expect(getPeak(output)).toBe(0)
+      }
+    }
+  })
+
+  test('with a mix of 0, is the first sound, 1024 samples late, whatever the other knobs do', () => {
+    const inputs = [createHits(0.9, 200), createHits(0.5, 200).toReversed(), createHits(1, 200), createHits(1, 200)]
+    playEffect(source, inputs, { mix: 0, shift: 12, releaseMs: 1000 }).slice(0, 2).forEach((output, channel) => {
+      expect(getPeak(output.subarray(0, size))).toBeLessThan(1e-12)
+      expect(getPeak(output.subarray(size).map((y, i) => y - inputs[channel]![i]!))).toBeLessThan(1e-12)
+    })
+  })
+
+  test.each([
+    { hz: 400, shift: 0 }, { hz: 2000, shift: 0 }, { hz: 8000, shift: 0 },
+    { hz: 2000, shift: 12 }, { hz: 2000, shift: 24 }, { hz: 2000, shift: -12 }, { hz: 4000, shift: -24 },
+  ])('noise gets the place of a tone at $hz Hz, moved by $shift semitones', ({ hz, shift }) => {
+    const length = seconds(1.5)
+    const [noise, tone] = [createNoise(length, 0.3), fill(length, (i) => 0.3 * sine(hz, i))]
+    const output = playEffect(source, [noise, noise, tone, tone], { width: 0, shift })[0].subarray(24000)
+    expect(Math.abs(findFrequency(output) / (hz * 2 ** (shift / 12)) - 1)).toBeLessThan(0.05)
+    expect(Math.abs(getLevel(output) - getLevel(Float64Array.from(tone)))).toBeLessThan(3)
+  })
+
+  test('the pitch of the first sound stays, whatever the other one plays', () => {
+    const length = seconds(1.5)
+    const [tone, noise] = [fill(length, (i) => 0.3 * sine(1000, i)), createNoise(length, 0.3)]
+    for (const shift of [-24, 0, 24]) {
+      const output = playEffect(source, [tone, tone, noise, noise], { shift, width: 1000 })[0].subarray(24000)
+      expect(Math.abs(findFrequency(output) - 1000), `${shift}`).toBeLessThan(40)
+    }
+  })
+
+  test('a wide spectrum hides the overtones of the shaping sound, and a narrow one shows them', () => {
+    const length = seconds(3)
+    const [noise, saw] = [createNoise(length, 0.3), createSaw(length, 300, 0.3)]
+    // How much louder the overtones from the 3rd to the 8th are than what lies between them.
+    const [narrow, wide] = [0, 700].map((width) => {
+      const output = playEffect(source, [noise, noise, saw, saw], { width })[0].subarray(48000)
+      const getMean = (offset: number) => {
+        let sum = 0
+        for (let k = 3; k < 9; k++) for (let near = -20; near <= 20; near += 2) sum += 10 ** (getNoteLevel(output, 69 + 12 * Math.log2(((k + offset) * 300 + near) / 440)) / 10)
+        return 10 * Math.log10(sum)
+      }
+      return getMean(0) - getMean(0.5)
+    })
+    expect(narrow!).toBeGreaterThan(15)
+    expect(Math.abs(wide!)).toBeLessThan(3)
+  })
+
+  const length = seconds(2)
+  const sounds: Record<string, Float32Array> = {
+    noise: createNoise(length, 0.3),
+    saw: createSaw(length, 110, 0.3),
+    highSaw: createSaw(length, 880, 0.3),
+    hits: createHits(0.8, length / blockSize),
+  }
+  test.each(['noise', 'saw', 'highSaw'])('is about as loud as the shaping sound, with %s to be heard', (name) => {
+    const signal = sounds[name]!
+    for (const shape of [sounds.hits!, sounds.saw!, sounds.noise!]) {
+      const goal = getLevel(Float64Array.from(shape))
+      const levels = [1, 0.01].map((gain) => getLevel(playEffect(source, [signal, signal, ...[shape, shape].map((x) => x.map((v) => v * gain))])[0]))
+      expect(Math.abs(levels[0]! - goal)).toBeLessThan(6)
+      // It follows exactly. How loud the first sound is hardly matters, unless it is nearly silent.
+      expect(levels[0]! - levels[1]!).toBeCloseTo(40, 1)
+      const quiet = signal.map((x) => x * 0.25)
+      expect(Math.abs(getLevel(playEffect(source, [quiet, quiet, shape, shape])[0]) - levels[0]!)).toBeLessThan(3)
+    }
+  })
+
+  test('does not lift the hiss of a silent sound to the level of a loud one', () => {
+    const [hiss, loud] = [createNoise(length, 0.0001), sounds.noise!]
+    const [asSignal] = playEffect(source, [hiss, hiss, loud, loud])
+    const [asShape] = playEffect(source, [loud, loud, hiss, hiss])
+    expect(getLevel(asSignal)).toBeLessThan(getLevel(Float64Array.from(loud)) - 30)
+    expect(getLevel(asShape)).toBeLessThan(-80)
+  })
+
+  test.each([100, 500, 2000])('fades by 8.7 dB within a "releaseMs" of %d', (releaseMs) => {
+    const length = seconds(3)
+    const saw = createSaw(length, 110, 0.3)
+    const shape = createNoise(length, 0.3).map((x, i) => (i < 48000 ? x : 0))
+    const [output] = playEffect(source, [saw, saw, shape, shape], { releaseMs })
+    const [first, second] = [54000, 54000 + releaseMs * 24].map((from) => getLevel(output.subarray(from, from + 4800)))
+    expect(first! - second!).toBeGreaterThan(4.34 - 0.5)
+    expect(first! - second!).toBeLessThan(4.34 + 0.5)
+  })
+
+  test('a hit stays a hit without a release', () => {
+    const at = 48000
+    const noise = createNoise(length, 0.3)
+    const hit = fill(length, (i) => (i >= at && i < at + 200 ? 0.5 * Math.sin(i * i * 1.7) : 0))
+    const [output] = playEffect(source, [noise, noise, hit, hit], { releaseMs: 0 })
+    const energy = (from: number, to: number) => output.subarray(from, to).reduce((sum, y) => sum + y * y, 0)
+    // Within 10 ms to each side of its place.
+    expect(energy(at + size - 480, at + size + 680) / energy(0, length)).toBeGreaterThan(0.95)
+  })
+
+  test('a mono shape keeps the image of the sound, and one in stereo shapes each side by itself', () => {
+    const [left, hits] = [createNoise(length, 0.3), sounds.hits!]
+    for (const gain of [1, -0.3]) {
+      const outputs = playEffect(source, [left, left.map((x) => x * gain), hits, hits], { shift: 5 }, (block) => ({ width: block }))
+      expect(getLevel(outputs[0])).toBeGreaterThan(-30)
+      expect(getPeak(outputs[1].map((y, i) => y - Math.fround(gain) * outputs[0][i]!))).toBeLessThan(1e-6)
+    }
+    const [one, other] = playEffect(source, [left, left, hits, silence(length)])
+    expect(getLevel(one)).toBeGreaterThan(-30)
+    expect(getPeak(other)).toBe(0)
+  })
+
+  test('does not click when a knob changes', () => {
+    const hz = 1000
+    const tone = fill(seconds(3), (i) => 0.3 * sine(hz, i))
+    const getKink = (samples: Float64Array) => samples.reduce((most, y, i) => (i < 2 ? 0 : Math.max(most, Math.abs(y - 2 * samples[i - 1]! + samples[i - 2]!))), 0)
+    const from = 1.5 * 48000
+    for (const [name, first, second] of [['width', 0, 1000], ['shift', 0, 7], ['shift', -12, 12], ['releaseMs', 0, 3000], ['mix', 0, 1]] as const) {
+      const [output] = playEffect(source, [tone, tone, tone, tone], { [name]: first }, (block) => ({ [name]: block * blockSize < from ? first : second }))
+      const [before, change, after] = [output.subarray(48000, from - size), output.subarray(from - size, from + 2 * size), output.subarray(from + 48000)].map(getKink)
+      // The last part is for the start of the "mix", which moves smoothly within 20 ms. A jump would be far more.
+      expect(change!, `${name} ${second}`).toBeLessThan(1.2 * Math.max(before!, after!) + 0.6 / 960)
+    }
+  })
+
+  test.each([22050, 44100, 48000, 96000, 192000])('stays finite and at a sensible level at the ends of its knobs at %d Hz', (sampleRate) => {
+    const { params, module } = compileEffect(source)
+    const ends: Settings[] = [{}, ...[0, 1000].flatMap((width) => [-24, 24].flatMap((shift) => [0, 3000].map((releaseMs) => ({ width, shift, releaseMs }))))]
+    const [saw, noise] = [createSaw(sampleRate, 220, 0.5), createNoise(sampleRate, 0.5)]
+    for (const settings of ends) {
+      const instance = new WasmPatch(module, sampleRate, blockSize, applySettings(params, settings), new Transport(sampleRate))
+      const output = new Float64Array(Math.floor(sampleRate / 2 / blockSize) * blockSize)
+      for (let i = 0; i < output.length; i += blockSize) {
+        const [signal, shape] = [saw, noise].map((x) => x.subarray(i, i + blockSize))
+        output.set(instance.process([signal!, signal!, shape!, shape!])[0]!, i)
+      }
+      const context = JSON.stringify(settings)
+      expect(output.every(Number.isFinite), context).toBe(true)
+      const difference = getLevel(output.subarray(output.length / 2)) - getLevel(Float64Array.from(noise))
+      expect(Math.abs(difference), context).toBeLessThan(12)
+    }
+  })
+
+  test('stays finite with sounds far beyond full scale', () => {
+    const loud = createHits(1, 100)
+    loud[2000] = 1e6
+    for (const inputs of [[loud, loud, sounds.hits!, sounds.hits!], [sounds.saw!, sounds.saw!, loud, loud], [loud, loud, loud, loud]]) {
+      const outputs = playEffect(source, inputs.map((x) => x.subarray(0, 100 * blockSize)), { releaseMs: 3000 })
+      for (const output of outputs) expect(output.every(Number.isFinite)).toBe(true)
+    }
+  })
+
+  test('goes on after NaN and infinities, in both sounds and in every knob', () => {
+    const sources = new Map([['Vocoder', source]])
+    for (const bad of ['0 / in[2]', '1 / in[2]', '-1 / in[2]']) {
+      const { patch, diagnostics } = compile(
+        `const vocoder = useMachine('Vocoder');
+        const bad = in[1] > 0 ? ${bad} : 0;
+        const x = [in[0] + bad, in[0] - bad];
+        out = vocoder({ signal: x, shape: [in[0] - bad, in[0] + bad], width: 300 + bad, shift: bad, releaseMs: 30 + bad, mix: 0.9 + bad }).signal;`,
+        standardLibs, { machines: sources, standardLibs, standardMachines: sources },
+      )
+      expect(diagnostics).toEqual([])
+      const { bytes, params, ...rest } = patch!
+      const instance = new WasmPatch({ module: new WebAssembly.Module(bytes), ...rest }, 48000, blockSize, applySettings(params, {}), new Transport(48000))
+      for (let block = 0; block < 600; block++) {
+        const constant = (value: number) => new Float32Array(blockSize).fill(value)
+        const tone = Float32Array.from({ length: blockSize }, (_, i) => 0.3 * sine(500, block * blockSize + i))
+        for (const output of instance.process([tone, constant(Number(block > 200 && block < 240)), constant(0)])) {
+          expect(output.every(Number.isFinite), `${bad}, ${block}`).toBe(true)
+          if (block > 400) expect(getPeak(output as Float64Array), `${bad}, ${block}`).toBeGreaterThan(0.05)
+        }
+      }
+    }
+  })
+})
+
 /** How loud a note is within the samples, in dB. */
 function getNoteLevel(samples: Float64Array, note: number): number {
   const w = (2 * Math.PI * 440 * 2 ** ((note - 69) / 12)) / 48000

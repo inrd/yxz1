@@ -49,6 +49,7 @@ import switcher from './switch.yxz1?raw'
 import tapeDelay from './tape-delay.yxz1?raw'
 import transientShaper from './transient-shaper.yxz1?raw'
 import tremolo from './tremolo.yxz1?raw'
+import vocoder from './vocoder.yxz1?raw'
 
 /**
  * Patches that play something by themselves, as sources for the patch of the user. They have no inputs. Their
@@ -123,6 +124,7 @@ export const standardMachines: ReadonlyMap<string, StandardMachine> = new Map([
   ['Tape Delay', { code: tapeDelay }],
   ['Transient Shaper', { code: transientShaper }],
   ['Tremolo', { code: tremolo }],
+  ['Vocoder', { code: vocoder }],
 ])
 
 export function pickMachine(): MachineName {

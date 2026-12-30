@@ -864,6 +864,7 @@ out[0] = spectral([carrier, in[0]], fn(own, voice) {
 - `breath` adds [`noise`](reference.md#noise) to the chord. An "s" is noise too, and without it, consonants are hard to understand.
 - [`smooth`](reference.md#smooth) makes the changes softer. A longer time blurs the words into a pad.
 - Any sound can be the carrier, as long as it has many overtones. To use a recording, put it on one channel of a stereo file and the voice on the other, and take `in[0]` and `in[1]`.
+- With an input for each sound, in stereo, and with knobs for the width, the release and a shift, there is the machine [`Vocoder`](machines.md#vocoder).
 
 ## Routing
 

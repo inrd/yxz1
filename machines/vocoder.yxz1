@@ -1,0 +1,91 @@
+// Gives one sound the spectrum of another, so that a voice makes a chord speak, or drums play on a drone.
+// In a patch: const vocoder = useMachine('Vocoder'); out = vocoder({ signal: [left, right], shape }).signal;
+// Group: Spectral
+// Search: voice, speech, robot, talk, talkbox, sing, carrier, modulator, formant, cross synthesis, spectral, FFT, sidechain, drums, morph, imprint
+// in.signal: The sound that is heard, in mono or stereo. Bright ones with many overtones or with noise work best.
+// out.signal: The sound with the spectrum of the other one, and about as loud as that.
+// in.shape: The sound whose spectrum it gets, such as drums or a voice. It is not heard itself. In stereo, each side shapes its own.
+
+// How smooth the spectrum of the shaping sound is, in Hz. Wide, only its color is left, as in the vowels of a voice.
+// Narrow, its own pitches show through as well.
+const width = createParam(0, 1000, 300);
+// Moves the spectrum of the shaping sound up or down in semitones, while the pitch of what is heard stays. It makes a
+// voice small or huge, and drums lighter or heavier.
+const shift = createParam(-24, 24, 0);
+// How slowly each frequency fades once the shaping sound gets quieter, in ms. Turn it up to let hits ring on, or to blur
+// words into a pad.
+const releaseMs = createParam(0, 3000, 30, { mid: 300 });
+// How much of the effect is heard: only the sound as it is at 0, and only the shaped one at 1.
+const mix = createParam(0, 1, 1);
+
+// Keeps hits sharp, and is not very late. A new frame is complete after each quarter of it.
+const SIZE = 1024;
+// How many bins to each side count for the spectrum of the sound, and at most for that of the shaping one.
+const OWN_REACH = 8;
+const SHAPE_REACH = 10;
+
+// NaN would stay forever in what is kept.
+fn clean(x, instead) => abs(x) < 1e9 ? x : instead;
+fn wait(x) {
+  const late = createDelay(SIZE);
+  late.write(x);
+  return late.read(SIZE);
+}
+fn power(a) => a.re * a.re + a.im * a.im;
+
+const dry = [clean(in.signal[0], 0), clean(in.signal[1], 0)];
+const shape = [clean(in.shape[0], 0), clean(in.shape[1], 0)];
+
+// How many bins of the shaping sound a bin of the result stands for.
+const ratio = pow(2, -clamp(clean(shift, 0), -24, 24) / 12);
+const reach = clamp(clean(width, 300) * SIZE / samplerate / 2 + 1, max(ratio, 1), SHAPE_REACH + 1);
+// For the power, so twice as fast as the level.
+const keep = exp(-2 * (SIZE / 4) / max(msToSamples(clean(releaseMs, 30)), 1));
+
+const lastLoudness = createZbuf();
+const loudness = lerp(lastLoudness.read(), (dry[0] * dry[0] + dry[1] * dry[1]) / 2, 1 / msToSamples(50));
+lastLoudness.write(loudness);
+// Bins that are far quieter than the sound as a whole, or nearly silent, are not lifted all the way, or its hiss would
+// get as loud as the rest.
+const least = loudness * 0.00002 + 0.0000001;
+
+// The gain is the same for both sides if their shapes are, so that a stereo sound keeps its image.
+fn imprint(own, other, shaping) {
+  let ownSum = 0;
+  for (let i = -OWN_REACH; i <= OWN_REACH; i++) {
+    ownSum += power(own.read(own.index + i)) + power(other.read(own.index + i));
+  }
+  const ownPower = ownSum / (2 * (2 * OWN_REACH + 1));
+
+  const place = own.index * ratio;
+  const middle = floor(place + 0.5);
+  let shapeSum = 0;
+  let weights = 0;
+  for (let i = -SHAPE_REACH; i <= SHAPE_REACH; i++) {
+    const weight = max(1 - abs(middle + i - place) / reach, 0);
+    shapeSum += power(shaping.read(middle + i)) * weight;
+    weights += weight;
+  }
+  // A shifted spectrum is wider or narrower. The ratio keeps it as loud as it was.
+  const goal = shapeSum / weights * ratio;
+
+  // Rises at once, and falls slowly.
+  const last = createZbuf();
+  const now = max(goal, last.read() * keep);
+  last.write(now);
+  return sqrt(now / (ownPower + least));
+}
+const wet = [
+  spectral([dry[0], dry[1], shape[0]], imprint, { size: SIZE }),
+  spectral([dry[1], dry[0], shape[1]], imprint, { size: SIZE }),
+];
+
+// As late as the frames, so that nothing cancels out.
+const late = [wait(dry[0]), wait(dry[1])];
+const amount = smooth(clamp(clean(mix, 1), 0, 1), msToSamples(20));
+const both = [lerp(late[0], wet[0], amount), lerp(late[1], wet[1], amount)];
+
+const view = createScope({ show: 'spectrogram', seconds: 5 });
+view.write(both[0], wait(shape[0]));
+
+out.signal = both;

@@ -1491,7 +1491,7 @@ Params:
 
 ## Spectral
 
-<!-- search: effect, sound design, spectral, spectrum, FFT, fourier, frequency domain, phase vocoder, freeze, hold, sustain, infinite, drone, pad, chord, blur, smear, wash, whisper, drift, gate, latch, fade, ambient, generative, latency, delay, echo, sweep, chirp, dispersion, scatter, cloud -->
+<!-- search: effect, sound design, spectral, spectrum, FFT, fourier, frequency domain, phase vocoder, freeze, hold, sustain, infinite, drone, pad, chord, blur, smear, wash, whisper, drift, gate, latch, fade, ambient, generative, latency, delay, echo, sweep, chirp, dispersion, scatter, cloud, vocoder, voice, speech, robot, talkbox, carrier, modulator, formant, cross synthesis -->
 
 These take a sound apart into its frequencies, and change each of them by itself. Here, random gates turn drums into chords, each of which goes on until the next one:
 
@@ -1582,6 +1582,42 @@ Params:
 - It takes a lot of memory: at 48 kHz about an eighth of what [all delays of a patch](reference.md#createdelay) can have together. At 192 kHz, it is nearly half, so a patch can only have two of them.
 - The scope shows the output on top, and the sound that goes in below. A hit comes back as a slanted line, and with `scatter` as a cloud.
 - It is made of [`spectral`](reference.md#spectral). The recipe [Spectral delay](recipes.md#spectral-delay) shows the idea in a few lines.
+
+### `Vocoder`
+
+<!-- code -->
+
+`vocoder({ signal, shape, ... })`
+
+Gives one sound the spectrum of another, so that a voice makes a chord speak, or drums play on a drone.
+
+Inputs:
+
+- `signal`: The sound that is heard, in mono or stereo. Bright ones with many overtones or with noise work best. *Stereo.*
+- `shape`: The sound whose spectrum it gets, such as drums or a voice. It is not heard itself. In stereo, each side shapes its own. *Stereo.*
+
+Outputs:
+
+- `signal`: The sound with the spectrum of the other one, and about as loud as that. *Stereo.*
+
+Params:
+
+- `width`: How smooth the spectrum of the shaping sound is, in Hz. Wide, only its color is left, as in the vowels of a voice. Narrow, its own pitches show through as well. *0 to 1000, default 300.*
+- `shift`: Moves the spectrum of the shaping sound up or down in semitones, while the pitch of what is heard stays. It makes a voice small or huge, and drums lighter or heavier. *-24 to 24, default 0.*
+- `releaseMs`: How slowly each frequency fades once the shaping sound gets quieter, in ms. Turn it up to let hits ring on, or to blur words into a pad. *0 to 3000, default 30.*
+- `mix`: How much of the effect is heard: only the sound as it is at 0, and only the shaped one at 1. *0 to 1, default 1.*
+
+<!-- /code -->
+
+- Connect what you want to hear to `signal`, such as `Chip`, `Complex` or a chord, and what should shape it to `shape`, such as drums or a voice. It is silent until both play.
+- The level follows the `shape`, however loud the `signal` is. So a quiet `shape` gives a quiet result, and a rest is silent. What is nearly silent in the `signal` is not lifted all the way, or its hiss would get loud.
+- The spectrum of the `signal` is evened out first, so a dull sound gets brighter. It can only play what it has, though: a sine stays a sine, and the hiss of a hi-hat or an "s" needs highs. If these are missing, mix some [`Noise`](#noise) into it with a [`Mixer`](#mixer).
+- A `releaseMs` of 1000 or more turns drums into swelling drones, each with the color of the last hit. It is the time in which a frequency fades to about a third, so all of it takes several times as long. Rises are always fast.
+- With a `width` of 0, single tones of the `shape` show in the `signal`, most clearly if that is noise or a dense chord.
+- A clean saw with a noisy `shape` can get sharp peaks, because all of its overtones become equally loud. A [`Limiter`](#limiter) behind it catches them.
+- The sound comes 1024 samples late, 21 ms at 48 kHz, whatever the `mix` is. To hear the `shape` as well, mix it in with a [`Mixer`](#mixer): it then comes that much earlier than the result.
+- The scope shows the output on top, and the `shape` below.
+- It is made of [`spectral`](reference.md#spectral). The recipe [Vocoder](recipes.md#vocoder) shows the idea in a few lines.
 
 ## Dynamics
 
