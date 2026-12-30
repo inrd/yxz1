@@ -8,7 +8,7 @@ No machine has an input to move one of its knobs, because each knob takes a cabl
 
 ## Sources
 
-<!-- search: instrument, voice, synth, synthesizer, oscillator, VCO, sound source, wave, waveform, sine, triangle, saw, square, pulse, PWM, hard sync, linear FM, Chip, wavetable, 8-bit, chiptune, lo-fi, retro, FM, frequency modulation, bell, electric piano, bass, Complex, complex oscillator, wavefolder, fold, drone, sync, vibrato, Arpeggio, Beat, Pad, drums, chords, player -->
+<!-- search: instrument, voice, synth, synthesizer, oscillator, VCO, sound source, wave, waveform, sine, triangle, saw, square, pulse, PWM, hard sync, linear FM, Chip, wavetable, 8-bit, chiptune, lo-fi, retro, FM, frequency modulation, bell, electric piano, bass, Strike, percussion, mallet, marimba, glass, wood, metal, skin, plucked string, physical model, Complex, complex oscillator, wavefolder, fold, drone, sync, vibrato, Arpeggio, Beat, Pad, drums, chords, player -->
 
 These make a sound by themselves, without an input for one. `Arpeggio`, `Beat` and `Pad` are those of the [test source](app.md#test-source) with all of their params. They play along with [Play and the tempo](app.md#tempo), and start with values that were picked for them, not with the defaults.
 
@@ -285,6 +285,44 @@ Params:
 - `motion`: How far it opens and closes. *0.1 to 0.6, default 0.3.*
 
 <!-- /code -->
+
+### `Strike`
+
+<!-- code -->
+
+`strike({ gate, ... })`
+
+Strikes wood, metal, glass, a bell or a drum, or plucks a string, each time its gate opens.
+
+Inputs:
+
+- `gate`: Plays a note each time it opens. How long it stays open makes no difference.
+
+Outputs:
+
+- `signal`: The notes, in mono. Up to four of them ring at the same time, and one more stops the oldest.
+
+Params:
+
+- `play`: Plays the note by hand. *Button.*
+- `note`: The note number of the pitch, which a note keeps until it has faded out. 57 is an A, and 12 more is an octave up. *24 to 96, default 57.*
+- `tune`: How far the pitch is from the `note`, in semitones. Turn it down for a skin or a deep bell, while a cable plays the notes. *-36 to 36, default 0.*
+- `material`: What is played: `wood` is a marimba, `metal` a glockenspiel, `glass` a bowl, `bell` a church bell and `skin` a drum. They are struck, and the `string` is plucked. *`wood`, `metal`, `glass`, `bell`, `skin`, `string`, default `wood`.*
+- `strength`: How hard each note is played. A softer one is quieter and darker too, so connect something random for a livelier rhythm. At 0, there is no note. *0 to 1, default 0.7.*
+- `hardness`: What strikes it, from soft felt at 0 to metal at 1. Turn it up for a brighter note with a click. The `string` ignores it. *0 to 1, default 0.5.*
+- `position`: Where it is played, from the edge to the middle at 0.5. Near the edge, it is thin and bright, and in the middle hollow. *0.01 to 0.5, default 0.15.*
+- `decay`: How long a note rings, compared to what is natural for the material, which is 1. Turn it down for short, dry notes. *0.05 to 4, default 1.*
+- `damping`: How fast a note gets dark. Below 0, it stays bright for longer than is natural, like metal, and above 0 it soon sounds dull, as with a hand on it. *-1 to 1, default 0.*
+- `level`: The level. Above the default, long notes that ring together can go beyond full scale. *0 to 1, default 0.4.*
+
+<!-- /code -->
+
+- It needs only a gate and a note, such as those of a [`Shift Register`](#shift-register) with a [`Quantizer`](#quantizer), or of a [`Step Sequencer`](#step-sequencer).
+- `strength` and `hardness` are what makes a pattern sound played. Connect something that changes with each note to them, such as the `value` of the [`Shift Register`](#shift-register) or a random one from [`Sample and Smooth`](#sample-and-smooth).
+- A note takes its pitch, its `material` and all other knobs except the `level` with it when the gate opens. Turning them only changes the next one.
+- The `bell` hums an octave below its note, for a long time. For a church bell, turn the `tune` down.
+- For percussion, take the `skin` or the `wood` with a low `decay`. For a bright wire, take the `string` with the `damping` below 0 and a small `position`.
+- The sounds are those of [`strike`](libs.md#strike) and [`pluck`](libs.md#pluck).
 
 ## Sequencing
 

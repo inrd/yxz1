@@ -1731,7 +1731,7 @@ out[0] = fm(330, { ratio, depth: 4 * env }) * env * 0.3;
 
 <!-- search: standard library, physical modeling, physical modelling, waveguide, acoustic, instrument -->
 
-Models of things that sound, such as a string or a bell. [`pluck`](#pluck) and [`strike`](#strike) are finished instruments that need only a trigger. [`string`](#string) and [`modes`](#modes) are what rings in them, and any signal can make them sound.
+Models of things that sound, such as a string or a bell. [`pluck`](#pluck) and [`strike`](#strike) are finished instruments that need only a trigger. [`string`](#string) and [`modes`](#modes) are what rings in them, and any signal can make them sound. The machine [`Strike`](machines.md#strike) has both instruments with knobs, and lets their notes ring together.
 
 - `decay` is the time in samples in which the sound falls by 60 dB, so [`msToSamples`](reference.md#mstosamples) and [`beatsToSamples`](reference.md#beatstosamples) both work. It counts for the note itself, at `hz`, is the same for low and high notes, and is limited to at least one sample and at most 100 seconds.
 - `damping` is how much faster the overtones fade, from 0 to 1, and is limited to this range. With 0, all of them last as long as the lowest one, like on a wire. With 1, only that one is left after a moment, which is dull and soft. It does not change how long the note itself lasts.

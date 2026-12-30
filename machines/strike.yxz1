@@ -1,0 +1,76 @@
+// Strikes wood, metal, glass, a bell or a drum, or plucks a string, each time its gate opens. The notes ring into each other.
+// In a patch: const strike = useMachine('Strike'); out = strike({ note: 57, gate: stepTrig(beats), material: 'bell' }).signal;
+// Group: Sources
+// Search: instrument, voice, physical model, modal, percussion, mallet, marimba, xylophone, vibraphone, glockenspiel, kalimba, chime, bell, bowl, tom, pluck, plucked, guitar, harp, koto, Karplus-Strong, note
+// in.gate: Plays a note each time it opens. How long it stays open makes no difference.
+// out.signal: The notes, in mono. Up to four of them ring at the same time, and one more stops the oldest.
+const { pluck, strike } = useLib('std_physical');
+const { gateTrig } = useLib('std_seq');
+
+// Plays the note by hand.
+const play = createButton();
+// The note number of the pitch, which a note keeps until it has faded out. 57 is an A, and 12 more is an octave up.
+const note = createParam(24, 96, 57);
+// How far the pitch is from the `note`, in semitones. Turn it down for a skin or a deep bell, while a cable plays the notes.
+const tune = createParam(-36, 36, 0);
+
+// What is played: `wood` is a marimba, `metal` a glockenspiel, `glass` a bowl, `bell` a church bell and `skin` a drum. They
+// are struck, and the `string` is plucked.
+const material = createParam({ choices: ['wood', 'metal', 'glass', 'bell', 'skin', 'string'], default: 'wood' });
+// How hard each note is played. A softer one is quieter and darker too, so connect something random for a livelier
+// rhythm. At 0, there is no note.
+const strength = createParam(0, 1, 0.7);
+// What strikes it, from soft felt at 0 to metal at 1. Turn it up for a brighter note with a click. The `string` ignores it.
+const hardness = createParam(0, 1, 0.5);
+// Where it is played, from the edge to the middle at 0.5. Near the edge, it is thin and bright, and in the middle hollow.
+const position = createParam(0.01, 0.5, 0.15);
+
+// How long a note rings, compared to what is natural for the material, which is 1. Turn it down for short, dry notes.
+const decay = createParam(0.05, 4, 1, { mid: 1 });
+// How fast a note gets dark. Below 0, it stays bright for longer than is natural, like metal, and above 0 it soon sounds
+// dull, as with a hand on it.
+const damping = createParam(-1, 1, 0);
+
+// The level. Above the default, long notes that ring together can go beyond full scale.
+const level = createParam(0, 1, 0.4);
+
+// The decay in seconds and the damping that suit each material. A string has no body, so any one will do there.
+const MATERIALS = {
+  wood: { body: 'wood', seconds: 0.6, dull: 0.5 },
+  metal: { body: 'metal', seconds: 4, dull: 0.25 },
+  glass: { body: 'glass', seconds: 1.5, dull: 0.3 },
+  bell: { body: 'bell', seconds: 5, dull: 0.5 },
+  skin: { body: 'skin', seconds: 0.8, dull: 0.6 },
+  string: { body: 'wood', seconds: 3, dull: 0.4 },
+};
+
+// NaN would stay in a note until its end, and in what follows a knob forever.
+fn clean(value) => abs(value) < 1e9 ? value : 0;
+
+const { body, seconds, dull } = MATERIALS[material];
+const isString = material == 'string';
+const hz = noteToHz(clean(note) + clean(tune));
+const time = secToSamples(seconds * clean(decay));
+const moreDull = clean(damping);
+const dullness = lerp(dull, moreDull > 0 ? 1 : 0, min(abs(moreDull), 1));
+const place = clean(position);
+const force = clean(strength);
+
+const isOpen = gateTrig(play || in.gate > 0);
+const isStart = isOpen && force > 0;
+// The notes take turns, so a new one stops the oldest.
+const VOICES = 4;
+const turns = createZbuf(VOICES - 1);
+const turn = wrap(turns.read() + isStart, 0, VOICES);
+turns.write(turn);
+
+let sum = 0;
+for (let i = 0; i < VOICES; i++) {
+  const isMine = isStart && turn == i;
+  // A trigger below 0 is a silent note, which stops the last one if that was of the other kind.
+  const struck = isMine ? (isString ? -1 : force) : 0;
+  const plucked = isMine ? (isString ? force : -1) : 0;
+  sum += strike(struck, hz, { material: body, decay: time, damping: dullness, position: place, hardness: clean(hardness) });
+  sum += pluck(plucked, hz, { decay: time, damping: dullness, position: place });
+}
+out.signal = sum * smooth(clean(level), msToSamples(20));

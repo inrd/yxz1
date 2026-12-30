@@ -41,6 +41,7 @@ import shiftRegister from './shift-register.yxz1?raw'
 import shimmerReverb from './shimmer-reverb.yxz1?raw'
 import springReverb from './spring-reverb.yxz1?raw'
 import stepSequencer from './step-sequencer.yxz1?raw'
+import strike from './strike.yxz1?raw'
 import switcher from './switch.yxz1?raw'
 import tapeDelay from './tape-delay.yxz1?raw'
 import transientShaper from './transient-shaper.yxz1?raw'
@@ -64,7 +65,7 @@ export interface StandardMachine {
 /**
  * The machines that every patch can use, by name: the same patches, with all of their params, and those that are
  * made for a patch, a clock, a divider, chance, a shift register, a quantizer, sample and smooth, an envelope, an LFO,
- * maths, a lowpass gate, a filter, a distortion, oscillators, an instrument, effects, a mixer and a scope. With the
+ * maths, a lowpass gate, a filter, a distortion, oscillators, instruments, effects, a mixer and a scope. With the
  * defaults in their code, the first ones would sound plain.
  */
 export const standardMachines: ReadonlyMap<string, StandardMachine> = new Map([
@@ -111,6 +112,7 @@ export const standardMachines: ReadonlyMap<string, StandardMachine> = new Map([
   ['Shimmer Reverb', { code: shimmerReverb }],
   ['Spring Reverb', { code: springReverb }],
   ['Step Sequencer', { code: stepSequencer }],
+  ['Strike', { code: strike }],
   ['Switch', { code: switcher }],
   ['Tape Delay', { code: tapeDelay }],
   ['Transient Shaper', { code: transientShaper }],

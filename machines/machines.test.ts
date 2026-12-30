@@ -331,6 +331,157 @@ describe('the FM machine', () => {
   })
 })
 
+describe('the machine Strike', () => {
+  const { code } = standardMachines.get('Strike')!
+  const { params, play } = prepare(code)
+  const buttons = params.flatMap((param): Array<[number, number]> => (param.isButton ? [[param.id, 1]] : []))
+  const sources = new Map([['Strike', code]])
+  const materials = ['wood', 'metal', 'glass', 'bell', 'skin', 'string']
+  /** What a patch plays, in which "strike" is the machine. At 120 bpm, a beat is half a second. */
+  const playPatch = (source: string, seconds: number, sampleRate = 48000) => {
+    const text = `const strike = useMachine('Strike'); ${source}`
+    const { patch, diagnostics } = compile(text, standardLibs, { machines: sources, standardLibs, standardMachines: sources })
+    expect(describeDiagnostics(text, diagnostics)).toEqual([])
+    const { bytes, ...rest } = patch!
+    const transport = new Transport(sampleRate)
+    transport.set({ tempo: 120, isPlaying: true }, 0)
+    const instance = new WasmPatch({ module: new WebAssembly.Module(bytes), ...rest }, sampleRate, blockSize, [], transport)
+    const samples = new Float64Array(Math.ceil((seconds * sampleRate) / blockSize) * blockSize)
+    for (let i = 0; i < samples.length; i += blockSize) {
+      transport.moveTo(i)
+      samples.set(instance.process([])[0]!, i)
+    }
+    return samples
+  }
+  const playStrike = (settings: string, seconds: number, sampleRate?: number) => playPatch(`out = strike({ ${settings} }).signal;`, seconds, sampleRate)
+  const getDifference = (samples: Float64Array, others: Float64Array) => getPeak(samples.map((sample, i) => sample - others[i]!))
+
+  test('is silent until it is played, and once the note has faded out', () => {
+    expect(getPeak(playStrike('', 0.5))).toBe(0)
+    for (const material of materials) {
+      const samples = playStrike(`play: beats >= 0.5 && beats < 0.6, material: '${material}', decay: 0.1`, 3)
+      expect(getPeak(samples.subarray(0, 12000)), material).toBe(0)
+      expect(getPeak(samples.subarray(12000, 16800)), material).toBeGreaterThan(0.05)
+      expect(getPeak(samples.subarray(120000)), material).toBe(0)
+    }
+  })
+
+  test('a gate plays it like the button, and both together are one', () => {
+    const expected = playStrike('play: fract(beats) < 0.1', 1)
+    expect(getPeak(expected)).toBeGreaterThan(0.1)
+    expect(playStrike('gate: fract(beats) < 0.6 ? 0.3 : -1', 1)).toEqual(expected)
+    expect(playStrike('gate: fract(beats) < 0.1, play: fract(beats) < 0.05', 1)).toEqual(expected)
+    expect(getPeak(playStrike('gate: 0 / 0', 0.5))).toBe(0)
+  })
+
+  test('sounds like the functions of the lib, with the decay and the damping that suit each material', () => {
+    for (const material of materials) {
+      const call = material === 'string' ? 'pluck(trig, 220)' : `strike(trig, 220, { material: '${material}' })`
+      const source = `const { ${call.split('(')[0]} } = useLib('std_physical'); const { gateTrig } = useLib('std_seq'); const trig = gateTrig(beats < 0.1); out.signal = ${call} * 0.5;`
+      const samples = playStrike(`play: beats < 0.1, note: 57, strength: 1, level: 0.5, material: '${material}'`, 0.5)
+      expect(getPeak(samples), material).toBeGreaterThan(0.1)
+      expect(getDifference(samples, prepare(source).play([], 0.5)), material).toBeLessThan(1e-12)
+    }
+  })
+
+  test('plays the note, moved by "tune"', () => {
+    for (const material of ['wood', 'metal', 'string']) {
+      for (const [note, tune] of [[45, 0], [57, 0], [57, 12], [60, -7]] as const) {
+        const samples = playStrike(`play: 1, material: '${material}', note: ${note}, tune: ${tune}, hardness: 0`, 0.5)
+        expect(findNote(samples.subarray(4800)), `${material}, ${note}, ${tune}`).toBe(note + tune)
+      }
+    }
+  })
+
+  test('a softer note is quieter and darker, and one without strength is none', () => {
+    // How much of the sound changes from sample to sample.
+    const getBrightness = (samples: Float64Array) => getLevel(samples.subarray(1).map((sample, i) => sample - samples[i]!)) - getLevel(samples)
+    for (const material of materials) {
+      const [soft, hard] = [0.3, 1].map((strength) => playStrike(`play: 1, material: '${material}', strength: ${strength}`, 0.1)) as [Float64Array, Float64Array]
+      expect(getLevel(hard) - getLevel(soft), material).toBeGreaterThan(8)
+      expect(getBrightness(hard) - getBrightness(soft), material).toBeGreaterThan(0.5)
+    }
+    expect(getPeak(playStrike('play: 1, strength: 0', 0.2))).toBe(0)
+  })
+
+  test('takes the strength, the pitch and the material when the gate opens, and keeps them', () => {
+    const moving = "play: 1, note: beats < 0.01 ? 57 : 80, strength: beats < 0.01 ? 0.8 : 0.1, material: beats < 0.01 ? 'glass' : 'string'"
+    expect(playStrike(moving, 0.5)).toEqual(playStrike("play: 1, note: 57, strength: 0.8, material: 'glass'", 0.5))
+  })
+
+  test('four notes ring together, and one more stops the oldest', () => {
+    // The notes of a patch, a quarter of a beat apart, which is 6000 samples. A note without strength does not count.
+    const playNotes = (strengths: readonly number[]) => playPatch(
+      `const step = floor(beats * 4); const notes = [45, 52, 57, 64, 69]; const strengths = [${strengths}, 0];
+      out = strike({ note: notes[min(step, 4)], material: step == 1 ? 'string' : 'metal', strength: strengths[min(step, ${strengths.length})], gate: fract(beats * 4) < 0.5 }).signal;`,
+      1,
+    )
+    const add = (all: Float64Array[]) => all[0]!.map((_, i) => all.reduce((sum, samples) => sum + samples[i]!, 0))
+    const alone = [0, 1, 2, 3, 4].map((step) => playNotes([0, 0, 0, 0, 0].map((_, i) => (i === step ? 0.7 : 0))))
+    for (const samples of alone) expect(getPeak(samples)).toBeGreaterThan(0.1)
+    expect(getDifference(playNotes([0.7, 0.7, 0.7, 0.7, 0]), add(alone.slice(0, 4)))).toBeLessThan(1e-12)
+    const all = playNotes([0.7, 0.7, 0.7, 0.7, 0.7])
+    expect(getDifference(all.subarray(0, 24000), add(alone.slice(0, 4)).subarray(0, 24000))).toBeLessThan(1e-12)
+    // What is left of the first one has faded out after 20 ms.
+    expect(getDifference(all.subarray(24960), add(alone.slice(1)).subarray(24960))).toBeLessThan(1e-7)
+  })
+
+  test('does not click when a note stops another, also one of another material', () => {
+    // Low and soft, so that a jump stands out.
+    const settings = 'note: 24, hardness: 0, position: 0.5, strength: 1, decay: 4'
+    const getStep = (samples: Float64Array) => getPeak(samples.subarray(1).map((sample, i) => sample - samples[i]!))
+    for (const [material, next] of [['skin', 'skin'], ['skin', 'string'], ['string', 'wood']]) {
+      const alone = getStep(playStrike(`play: 1, material: '${material}', ${settings}`, 0.5)) + getStep(playStrike(`play: 1, material: '${next}', ${settings}`, 0.5))
+      // The first four ring on, and each further one stops one of them.
+      const samples = playStrike(`play: fract(beats * 8) < 0.5, material: beats < 0.5 ? '${material}' : '${next}', ${settings}`, 0.5)
+      expect(getStep(samples), `${material}, ${next}`).toBeLessThan(alone * 2.5)
+    }
+  })
+
+  test.each([22050, 48000, 192000].flatMap((sampleRate) => materials.map((material) => [sampleRate, material] as const)))(
+    'a note stays within full scale at %d Hz, at the ends of the knobs, with %s',
+    (sampleRate, material) => {
+      for (const [note, tune] of [[24, -36], [24, 0], [96, 0], [96, 36]] as const) {
+        for (const hardness of [0, 1]) {
+          for (const [position, decay, damping] of [[0.01, 4, -1], [0.5, 0.05, 1], [0.15, 4, 1]] as const) {
+            const settings = { material, note, tune, hardness, position, decay, damping, strength: 1, level: 1 }
+            const samples = play([...applySettings(params, settings), ...buttons], 0.1, { sampleRate })
+            const context = JSON.stringify(settings)
+            expect(getPeak(samples), context).toBeGreaterThan(0.01)
+            expect(getPeak(samples), context).toBeLessThanOrEqual(1)
+          }
+        }
+      }
+    },
+  )
+
+  test.each(materials)('fast notes stay within full scale with the default strength and level, with %s', (material) => {
+    for (const note of [45, 69, 96]) {
+      for (const rate of [4, 40]) {
+        const settings = `material: '${material}', note: ${note}, decay: 4, gate: fract(beats * ${rate}) < 0.5`
+        expect(getPeak(playStrike(settings, 1)), settings).toBeLessThanOrEqual(1)
+      }
+    }
+  })
+
+  test('goes on after NaN and infinities in every knob', () => {
+    const knobs = { note: 57, tune: 0, strength: 0.7, hardness: 0.5, position: 0.15, decay: 0.1, damping: 0, level: 0.4 }
+    const expected = playStrike('play: beats >= 1, decay: 0.1', 1)
+    expect(getPeak(expected)).toBeGreaterThan(0.1)
+    for (const [name, usual] of Object.entries(knobs)) {
+      for (const bad of ['0 / 0', '1 / 0', '-1 / 0']) {
+        const settings = `${name === 'decay' ? '' : 'decay: 0.1, '}${name}: beats < 0.2 ? ${bad} : ${usual}`
+        const samples = playStrike(`play: beats < 0.1 || beats >= 1, ${settings}`, 1)
+        expect(samples.every(Number.isFinite), settings).toBe(true)
+        expect(getPeak(samples), settings).toBeLessThanOrEqual(1)
+        // The second note starts after a beat, while the first one may still ring.
+        const first = playStrike(`play: beats < 0.1, ${settings}`, 1)
+        expect(getDifference(samples.map((sample, i) => sample - first[i]!).subarray(24000), expected.subarray(24000)), settings).toBeLessThan(1e-6)
+      }
+    }
+  })
+})
+
 describe('the complex oscillator', () => {
   const { code } = standardMachines.get('Complex')!
   const { params, channels, play } = prepare(code)
