@@ -132,6 +132,7 @@ const patchName = document.querySelector<HTMLElement>('#patch-name')!
 const codeContainer = document.querySelector<HTMLElement>('#code')!
 const codeViewButton = document.querySelector<HTMLButtonElement>('#code-view')!
 const patcherViewButton = document.querySelector<HTMLButtonElement>('#patcher-view')!
+const tidyUpButton = document.querySelector<HTMLButtonElement>('#tidy-up')!
 const randomizePatchButton = document.querySelector<HTMLButtonElement>('#randomize-patch')!
 const undoButton = document.querySelector<HTMLButtonElement>('#undo')!
 const redoButton = document.querySelector<HTMLButtonElement>('#redo')!
@@ -1172,6 +1173,7 @@ async function main(): Promise<void> {
     if (graphId !== null) openLastCode().catch(showError)
   })
   patcherViewButton.addEventListener('click', () => openPatcher().catch(showError))
+  tidyUpButton.addEventListener('click', patcher.tidyUp)
   randomizePatchButton.addEventListener('click', patcher.randomizeAll)
   for (const button of [undoButton, redoButton]) {
     button.addEventListener('click', ({ detail }) => {

@@ -5,7 +5,7 @@ import { cellPlaces, gridUnit, moduleWidth, titleHeight, type LayoutBox, type Mo
 const canvasMargin = 8
 
 /** Between neighbors, in steps of the grid. */
-const gap = 1
+export const gap = 1
 
 /** How close an edge has to be to where a neighbor wants it, in pixels. More than half a step, to which it is rounded anyway. */
 const attraction = 14
@@ -82,7 +82,7 @@ export function findLanding(others: readonly PlacedModule[], layout: ModuleLayou
   return isClose && other.moved.size > 0 ? landing : other
 }
 
-function isSamePlace(a: Place, b: Place): boolean {
+export function isSamePlace(a: Place, b: Place): boolean {
   return a.x === b.x && a.y === b.y
 }
 

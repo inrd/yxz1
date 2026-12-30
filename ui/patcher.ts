@@ -26,10 +26,11 @@ import { openMachineField, type ListedMachine } from './machine-field'
 import type { MachineInfo } from './machine-info'
 import { listEntryItems, type EntryItem } from './machine-usage'
 import { emptyLayout, inputLayout, layOutModule, moduleWidth, outputLayout, titleHeight, type ModuleLayout } from './module-layout'
-import { findDropTarget, findLanding, findModule, findPort, findPortPlace, isAtPort, toPixels, toPlace, type Landing, type PlacedModule } from './module-places'
+import { findDropTarget, findLanding, findModule, findPort, findPortPlace, isAtPort, isSamePlace, toPixels, toPlace, type Landing, type PlacedModule } from './module-places'
 import { createModule, type ModuleView } from './module-view'
 import { carryOver, type ParamValue, type ParamValuesByName } from './param-values'
 import { canRandomize, isRandomized, setRandomized } from './randomize'
+import { tidyModules } from './tidy-modules'
 
 export interface PatcherOptions {
   player: GraphPlayer
@@ -67,6 +68,8 @@ export interface Patcher extends Display {
   dragMachine(machine: string, event: PointerEvent): void
   /** Gives all modules random values, each by its own toggles. */
   randomizeAll(): void
+  /** Lines all modules up, about where they are, in a single step. */
+  tidyUp(): void
   /** Goes back by a step, or forward again, and lets the canvas have the focus. */
   recall(isUndo: boolean): void
 }
@@ -320,6 +323,13 @@ export function createPatcher(container: HTMLElement, options: PatcherOptions): 
       const buttons = shown.get(focusedModule!)!.view.element.querySelectorAll<HTMLElement>('.title-button')
       Array.from(buttons).find(({ ariaLabel }) => ariaLabel === focused.ariaLabel)?.focus({ preventScroll: true })
     }
+  }
+
+  function tidyUp(): void {
+    if (held) return
+    const places = tidyModules(modules)
+    // Otherwise it would be a step that changes nothing.
+    if (modules.some(({ name, place }) => !isSamePlace(places.get(name)!, place))) change(placeInstances(player.graph, places))
   }
 
   function startRenaming(name: string): void {
@@ -834,6 +844,7 @@ export function createPatcher(container: HTMLElement, options: PatcherOptions): 
     rebuild,
     recall,
     randomizeAll: () => randomize(player.graph.instances.map(({ name }) => name)),
+    tidyUp,
     focusModule(name) {
       if (!shown.has(name)) return
       select({ module: name })
