@@ -836,7 +836,7 @@ A cable to `signal` does nothing until the `source` is `signal`. With both times
 
 ## Shaping
 
-<!-- search: effect, sound design, timbre, brightness, filter, lowpass, Lowpass Gate, low-pass gate, LPG, vactrol, VCA, VCF, pluck, plucked, strike, struck, percussion, wood, drum, string, note, gate, trigger, accent, decay, resonance, mode, envelope, generative, modular, Filter, cutoff, frequency, resonant, highpass, bandpass, low-pass, high-pass, band-pass, LPF, HPF, BPF, state variable, SVF, transistor ladder, diode ladder, Sallen-Key, circuit, topology, drive, saturation, self-oscillation, sweep, wah, squelch, acid, Distortion, distort, overdrive, fuzz, soft clip, hard clip, clipping, clipper, saturator, tape, tube, wavefolder, fold, waveshaper, bias, even harmonics, bitcrusher, crush, bits, sample rate reduction, lo-fi, Resonator, resonate, ring, modal, physical model, sympathetic, metal, glass, bell, skin, drone -->
+<!-- search: effect, sound design, timbre, brightness, filter, lowpass, Lowpass Gate, low-pass gate, LPG, vactrol, VCA, VCF, pluck, plucked, strike, struck, percussion, wood, drum, string, note, gate, trigger, accent, decay, resonance, mode, envelope, generative, modular, Filter, cutoff, frequency, resonant, highpass, bandpass, low-pass, high-pass, band-pass, LPF, HPF, BPF, state variable, SVF, transistor ladder, diode ladder, Sallen-Key, circuit, topology, drive, saturation, self-oscillation, sweep, wah, squelch, acid, EQ, equalizer, equaliser, parametric, tone, bass, treble, presence, mud, shelf, bell, low cut, rumble, Distortion, distort, overdrive, fuzz, soft clip, hard clip, clipping, clipper, saturator, tape, tube, wavefolder, fold, waveshaper, bias, even harmonics, bitcrusher, crush, bits, sample rate reduction, lo-fi, Resonator, resonate, ring, modal, physical model, sympathetic, metal, glass, bell, skin, drone -->
 
 These change the sound of what goes through them, for example right after an oscillator:
 
@@ -889,6 +889,49 @@ Params:
 - For one distortion per note, let a [`Switch`](#switch) go between two of these. A change of the `kind` fades over in 20 ms, and only the chosen one takes time.
 - It delays the sound by 32 samples, less than a millisecond, whatever the `mix` is. To mix it with the sound from before it, use the `mix`, because in a [`Mixer`](#mixer) the two cancel parts of each other.
 - The kinds are [`softClip`](libs.md#softclip), [`hardClip`](libs.md#hardclip), [`saturate`](libs.md#saturate) and both types of [`wavefold`](libs.md#wavefold), and behind them comes [`bitcrush`](libs.md#bitcrush).
+
+### `EQ`
+
+<!-- code -->
+
+`eq({ signal, ... })`
+
+Corrects the balance of a sound: turns its lows, its highs and two ranges in the middle up or down.
+
+Inputs:
+
+- `signal`: The sound to correct, in mono or stereo. *Stereo.*
+
+Outputs:
+
+- `signal`: The sound with the effect. *Stereo.*
+
+Params:
+
+- `lowCutHz`: Takes away what is below this many Hz, such as rumble, or the bass of a sound that gets in the way of a kick. At 0, it is off. *0 to 500, default 0.*
+- `lowHz`: Where the lows end, in Hz. *20 to 500, default 100.*
+- `lowGain`: Turns the lows up or down, in dB. Turn it up for more weight, and down if the sound booms. *-12 to 12, default 0.*
+- `lowMidHz`: The middle of the lower range, in Hz. *50 to 2000, default 400.*
+- `lowMidGain`: Turns this range up or down, in dB. Turn it down if the sound is muddy or boxy, and up if it is thin. *-12 to 12, default 0.*
+- `lowMidWidth`: How wide this range is, in octaves. A narrow one can take a single ringing tone away, and a wide one sounds more natural. *0.2 to 4, default 1.5.*
+- `highMidHz`: The middle of the upper range, in Hz. *500 to 10000, default 3000.*
+- `highMidGain`: Turns this range up or down, in dB. Turn it up to bring a sound to the front, and down if it is harsh. *-12 to 12, default 0.*
+- `highMidWidth`: How wide this range is, in octaves. *0.2 to 4, default 1.5.*
+- `highHz`: Where the highs start, in Hz. *2000 to 16000, default 8000.*
+- `highGain`: Turns the highs up or down, in dB. Turn it up for more air, and down if the sound is sharp or hisses. *-12 to 12, default 0.*
+- `output`: The level of the result, in dB. Turn it down if the sound got louder, to hear what the EQ really does. *-24 to 24, default 0.*
+
+<!-- /code -->
+
+- The [`Filter`](#filter) shapes a sound: it takes whole parts of it away, rings, and is made to be swept. The EQ corrects one that is already there, by a few dB, and changes nothing until you turn up a gain.
+- To find what is wrong, turn a gain in the middle all the way up, move its frequency until the bad part sticks out, and then turn the gain below 0. For a tone that rings, do this with a narrow width.
+- Its scope shows the spectrum of the sound after and before it, the average of both sides. Something that sticks out there is a good place to start.
+- At `lowHz` and `highHz`, the lows and the highs have half of their gain, and an octave or two further out nearly all of it. A band in the middle has half of its gain at the two ends of its width.
+- `lowCutHz` takes 12 dB per octave away. Use it for what should be gone, and `lowGain` for what should only be weaker.
+- The two bands in the middle can overlap, and their gains then add up. For more than 12 dB or more bands, put two EQs in a row.
+- A cable can move any of its knobs without a click. Each change takes about 20 ms, so an [`Envelope`](#envelope) or an [`LFO`](#lfo) works well, but a sound does not. Move a band in the middle with much gain for a gentle wah.
+- It does not delay the sound, but turns its phase where it changes something, so parts of it can cancel out if you mix the result with the sound from before it. For less of it, use smaller gains.
+- It is made of [`biquad`](libs.md#biquad).
 
 ### `Filter`
 

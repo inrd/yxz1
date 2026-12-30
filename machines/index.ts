@@ -13,6 +13,7 @@ import curveEnvelope from './curve-envelope.yxz1?raw'
 import distortion from './distortion.yxz1?raw'
 import divider from './divider.yxz1?raw'
 import envelope from './envelope.yxz1?raw'
+import eq from './eq.yxz1?raw'
 import filter from './filter.yxz1?raw'
 import flanger from './flanger.yxz1?raw'
 import fm from './fm.yxz1?raw'
@@ -70,7 +71,7 @@ export interface StandardMachine {
 /**
  * The machines that every patch can use, by name: the same patches, with all of their params, and those that are
  * made for a patch, a clock, a divider, chance, a shift register, a quantizer, sample and smooth, an envelope, an LFO,
- * maths, a lowpass gate, a filter, a distortion, a resonator, oscillators, noise, instruments, effects, a mixer and a scope.
+ * maths, a lowpass gate, a filter, an EQ, a distortion, a resonator, oscillators, noise, instruments, effects, a mixer and a scope.
  * With the defaults in their code, the first ones would sound plain.
  */
 export const standardMachines: ReadonlyMap<string, StandardMachine> = new Map([
@@ -89,6 +90,7 @@ export const standardMachines: ReadonlyMap<string, StandardMachine> = new Map([
   ['Distortion', { code: distortion }],
   ['Divider', { code: divider }],
   ['Envelope', { code: envelope }],
+  ['EQ', { code: eq }],
   ['Filter', { code: filter }],
   ['Flanger', { code: flanger }],
   ['FM', { code: fm }],

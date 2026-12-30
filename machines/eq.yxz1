@@ -1,0 +1,85 @@
+// Corrects the balance of a sound: turns its lows, its highs and two ranges in the middle up or down.
+// In a patch: const eq = useMachine('EQ'); out = eq({ signal: [left, right], lowGain: 3 }).signal;
+// Group: Shaping
+// Search: equalizer, equaliser, parametric, tone, tone control, bass, treble, mids, presence, air, mud, shelf, low shelf, high shelf, bell, peak, notch, boost, low cut, highpass, rumble, mix, mastering
+// in.signal: The sound to correct, in mono or stereo.
+// out.signal: The sound with the effect.
+const { biquad } = useLib('std_filters');
+const { gainStereo, toMono } = useLib('std_utils');
+
+// Takes away what is below this many Hz, such as rumble, or the bass of a sound that gets in the way of a kick. At 0,
+// it is off.
+const lowCutHz = createParam(0, 500, 0, { mid: 100 });
+
+// Where the lows end, in Hz.
+const lowHz = createParam(20, 500, 100, { mid: 100 });
+// Turns the lows up or down, in dB. Turn it up for more weight, and down if the sound booms.
+const lowGain = createParam(-12, 12, 0);
+
+// The middle of the lower range, in Hz.
+const lowMidHz = createParam(50, 2000, 400, { mid: 316 });
+// Turns this range up or down, in dB. Turn it down if the sound is muddy or boxy, and up if it is thin.
+const lowMidGain = createParam(-12, 12, 0);
+// How wide this range is, in octaves. A narrow one can take a single ringing tone away, and a wide one sounds more
+// natural.
+const lowMidWidth = createParam(0.2, 4, 1.5, { mid: 1 });
+
+// The middle of the upper range, in Hz.
+const highMidHz = createParam(500, 10000, 3000, { mid: 2236 });
+// Turns this range up or down, in dB. Turn it up to bring a sound to the front, and down if it is harsh.
+const highMidGain = createParam(-12, 12, 0);
+// How wide this range is, in octaves.
+const highMidWidth = createParam(0.2, 4, 1.5, { mid: 1 });
+
+// Where the highs start, in Hz.
+const highHz = createParam(2000, 16000, 8000, { mid: 5657 });
+// Turns the highs up or down, in dB. Turn it up for more air, and down if the sound is sharp or hisses.
+const highGain = createParam(-12, 12, 0);
+
+// The level of the result, in dB. Turn it down if the sound got louder, to hear what the EQ really does.
+const output = createParam(-24, 24, 0);
+
+// NaN would stay forever in the filters, and in what a knob follows.
+fn clean(x, instead) => abs(x) < 1e9 ? x : instead;
+
+// So that neither a knob nor a cable clicks. In two steps, because a single one starts to move at full speed, which a
+// jump of many dB makes audible. A frequency moves by octaves, or it would rush through the lows.
+fn follow(value) => smooth(smooth(value, msToSamples(10)), msToSamples(10));
+fn followGain(gain) => follow(clamp(clean(gain, 0), -24, 24));
+fn followHz(hz, instead) => exp(follow(log(max(clean(hz, instead), 20))));
+
+// The settings of a range in the middle.
+fn followBell(hz, instead, gain, width) {
+  const a = dbToGain(followGain(gain) / 2);
+  // The ends of the range, as multiples of its middle, are "1 / edge" and "edge".
+  const edge = exp(follow(clamp(clean(width, 1.5), 0.2, 4)) * log(2) / 2);
+  return { hz: followHz(hz, instead), boost: a * a - 1, damping: (edge - 1 / edge) / a };
+}
+
+// The same as the "bell" of "biquad", but the damping stands before the filter instead of behind it. What rings in a
+// narrow range then does not get louder when that gets wide at once.
+fn bell(x, { hz, boost, damping }) =>
+  x + boost * biquad(damping * x, hz, { type: 'band', q: 1 / damping }) / damping;
+
+const cut = { hz: followHz(lowCutHz, 0), amount: follow(clamp(clean(lowCutHz, 0) / 20, 0, 1)) };
+const low = { hz: followHz(lowHz, 100), gain: followGain(lowGain) };
+const lowMid = followBell(lowMidHz, 400, lowMidGain, lowMidWidth);
+const highMid = followBell(highMidHz, 3000, highMidGain, highMidWidth);
+const high = { hz: followHz(highHz, 8000), gain: followGain(highGain) };
+
+// One side of the sound.
+fn correct(x) {
+  const withCut = lerp(x, biquad(x, cut.hz, { type: 'high' }), cut.amount);
+  const withLow = biquad(withCut, low.hz, { type: 'lowShelf', gain: low.gain });
+  const withMids = bell(bell(withLow, lowMid), highMid);
+  return biquad(withMids, high.hz, { type: 'highShelf', gain: high.gain });
+}
+
+const before = [clean(in.signal[0], 0), clean(in.signal[1], 0)];
+const after = gainStereo([correct(before[0]), correct(before[1])], dbToGain(followGain(output)));
+
+// The sound after and before it.
+const view = createScope({ show: 'spectrum' });
+view.write(toMono(after), toMono(before));
+
+out.signal = after;

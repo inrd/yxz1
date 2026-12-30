@@ -1118,6 +1118,7 @@ out[0] = biquad(y, 6000, { type: 'highShelf', gain: treble });
 - `gain` is in dB, from -100 to 100, and has no effect on the other types. If it is left out, it is 0.
 - `q` goes from 0.1 to 100. The higher it is, the narrower are `'band'`, `'notch'` and `'bell'`. `'low'` and `'high'` are `q` times as loud as the input at `hz`. If it is left out, it is 0.707, with which these two and the shelves have no bump.
 - The response is that of the Audio EQ Cookbook by Robert Bristow-Johnson. It stays stable however fast `hz`, `q` and `gain` move, as does [`svf`](#svf). Take that one for a drive, or for several outputs at once.
+- The standard machine [`EQ`](machines.md#eq) has knobs for a low cut, two shelves and two bells.
 
 ### `rawBiquad`
 

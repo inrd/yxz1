@@ -1080,7 +1080,7 @@ const toGain = (db: number) => 10 ** (db / 20)
 const createHits = (gain: number, blocks = 100) => Float32Array.from({ length: blocks * blockSize }, (_, i) => gain * Math.exp(-(i % 12000) / 2000) * Math.sin(i * i * 1.7))
 
 // The tests of the libs cover the functions that these are made of.
-test.each(['Beat Repeat', 'Bucket Brigade', 'Bus Compressor', 'Chorus', 'Compressor', 'Distortion', 'Flanger', 'Freeze', 'Granular', 'Limiter', 'Multiband Compressor', 'Noise Gate', 'Phaser', 'Ping-Pong Delay', 'Pitch Shifter', 'Plate Reverb', 'Resonator', 'Room Reverb', 'Shimmer Reverb', 'Spectral Delay', 'Spectral Shaper', 'Spring Reverb', 'Tape Delay', 'Transient Shaper', 'Tremolo'])(
+test.each(['Beat Repeat', 'Bucket Brigade', 'Bus Compressor', 'Chorus', 'Compressor', 'Distortion', 'EQ', 'Flanger', 'Freeze', 'Granular', 'Limiter', 'Multiband Compressor', 'Noise Gate', 'Phaser', 'Ping-Pong Delay', 'Pitch Shifter', 'Plate Reverb', 'Resonator', 'Room Reverb', 'Shimmer Reverb', 'Spectral Delay', 'Spectral Shaper', 'Spring Reverb', 'Tape Delay', 'Transient Shaper', 'Tremolo'])(
   'the machine %s is a stereo effect that keeps silence silent and stays finite at the ends of its knobs',
   (name) => {
     const source = readEffect(name)
@@ -1089,7 +1089,7 @@ test.each(['Beat Repeat', 'Bucket Brigade', 'Bus Compressor', 'Chorus', 'Compres
     // Only these have something else to go in, after the sound.
     const gates = ['Beat Repeat', 'Freeze'].includes(name) ? single('gate') : []
     // The two signals of their scopes.
-    expect(channels).toEqual({ inputs: 2 + gates.length, outputs: 2, ...(['Freeze', 'Spectral Delay', 'Spectral Shaper'].includes(name) ? { scopes: 2 } : {}) })
+    expect(channels).toEqual({ inputs: 2 + gates.length, outputs: 2, ...(['EQ', 'Freeze', 'Spectral Delay', 'Spectral Shaper'].includes(name) ? { scopes: 2 } : {}) })
     expect(inputPorts).toEqual([...signal, ...gates])
     expect(outputPorts).toEqual(signal)
     const silence = new Float32Array(20 * blockSize)
@@ -6532,6 +6532,190 @@ describe('the filter', () => {
       const plain = run(settings, inputs, options)
       for (const swapAt of [52, 90, 150]) expect(run(settings, inputs, { ...options, swapAt }), `${circuit}, block ${swapAt}`).toEqual(plain)
     }
+  })
+})
+
+describe('the EQ', () => {
+  const sources = new Map([['EQ', readEffect('EQ')]])
+  const build = (source: string) => {
+    const { patch, diagnostics } = compile(source, standardLibs, { machines: sources, standardLibs, standardMachines: sources })
+    expect(describeDiagnostics(source, diagnostics)).toEqual([])
+    const { bytes, ...rest } = patch!
+    return { module: new WebAssembly.Module(bytes), ...rest }
+  }
+  const usePatch = (options: string) => build(`const eq = useMachine('EQ'); out = eq({ ${options} }).signal;`)
+  const patches = {
+    plain: usePatch('signal: [in[0], in[1]]'),
+    // Each number changes with every sample, also to what is far outside of its range.
+    wild: usePatch(`signal: [in[0], in[1]], lowCutHz: 2000 * noise(), lowHz: 60000 * noise(), lowGain: 50 * noise(), lowMidHz: 60000 * noise(), lowMidGain: 50 * noise(),
+      lowMidWidth: 9 * noise(), highMidHz: 60000 * noise(), highMidGain: 50 * noise(), highMidWidth: 9 * noise(), highHz: 60000 * noise(), highGain: 50 * noise(), output: 20 * noise()`),
+    // Everything is NaN or infinite while the second input is above 0.
+    broken: build(`
+      const bad = in[1] > 0 ? 0 / in[2] : 0;
+      const eq = useMachine('EQ');
+      out = eq({ signal: [in[0] + bad, in[1] > 0 ? 1 / in[2] : in[0]], lowCutHz: bad, lowHz: 100 + bad, lowGain: 3 + bad, lowMidHz: 400 + bad, lowMidGain: 3 + bad, lowMidWidth: 1 + bad,
+        highMidHz: 3000 + bad, highMidGain: 3 + bad, highMidWidth: 1 + bad, highHz: 8000 + bad, highGain: 3 + bad, output: bad }).signal;`),
+  }
+
+  interface Options {
+    sampleRate?: number
+    patch?: keyof typeof patches
+    /** The knobs to turn before a block. */
+    move?: (block: number) => Record<string, number>
+  }
+
+  const play = (inputs: readonly Float32Array[], settings: Record<string, number> = {}, { sampleRate = 48000, patch = 'plain', move }: Options = {}) => {
+    const { params, ...module } = patches[patch]
+    const toName = (values: Record<string, number>) => Object.fromEntries(Object.entries(values).map(([name, value]) => [`eq.${name}`, value]))
+    const instance = new WasmPatch(module, sampleRate, blockSize, applySettings(params, toName(settings)), new Transport(sampleRate))
+    const outputs = [0, 1].map(() => new Float64Array(inputs[0]!.length))
+    for (let i = 0; i < inputs[0]!.length; i += blockSize) {
+      const moved = toName(move?.(i / blockSize) ?? {})
+      for (const param of params) if ('id' in param && param.name in moved) instance.setParam(param.id, moved[param.name]!)
+      instance.process(inputs.map((input) => input.subarray(i, i + blockSize))).forEach((output, channel) => outputs[channel]!.set(output, i))
+    }
+    return outputs as [Float64Array, Float64Array]
+  }
+  const fill = (blocks: number, getValue: (i: number) => number) => Float32Array.from({ length: blocks * blockSize }, (_, i) => getValue(i))
+  const sine = (blocks: number, hz: number, gain: number) => fill(blocks, (i) => gain * Math.sin((2 * Math.PI * hz * i) / 48000))
+
+  /** The gain in dB at some frequencies, from what is left of a click. */
+  const getGains = (settings: Record<string, number>, frequencies: readonly number[], sampleRate = 48000) => {
+    const click = Float32Array.from({ length: Math.ceil(sampleRate / 2 / blockSize) * blockSize }, (_, i) => Number(i === 0))
+    const [response] = play([click, click], settings, { sampleRate })
+    return frequencies.map((hz) => {
+      let [re, im] = [0, 0]
+      response.forEach((y, i) => {
+        re += y * Math.cos((2 * Math.PI * hz * i) / sampleRate)
+        im += y * Math.sin((2 * Math.PI * hz * i) / sampleRate)
+      })
+      return 10 * Math.log10(re * re + im * im)
+    })
+  }
+
+  test('leaves the sound as it is with its defaults, whatever the frequencies and the widths are', () => {
+    const inputs = [createHits(0.9), createHits(0.5).toReversed()]
+    const all: Array<Record<string, number>> = [{}, { lowHz: 500, lowMidHz: 1000, highMidHz: 1000, highHz: 2000, lowMidWidth: 0.2, highMidWidth: 4 }]
+    for (const settings of all) {
+      play(inputs, settings).forEach((output, channel) => expect(getPeak(output.map((y, i) => y - inputs[channel]![i]!))).toBeLessThan(1e-15))
+    }
+  })
+
+  test.each([22050, 48000, 192000])('each band raises and lowers its own range by its gain at %d Hz', (sampleRate) => {
+    for (const gain of [12, 5, -12]) {
+      const context = `${gain} dB`
+      const [low, lowHalf, lowRest] = getGains({ lowGain: gain, lowHz: 200 }, [10, 200, 4000], sampleRate)
+      expect(low!, context).toBeCloseTo(gain, 1)
+      expect(lowHalf!, context).toBeCloseTo(gain / 2, 1)
+      expect(lowRest!, context).toBeCloseTo(0, 1)
+      const [high, highHalf, highRest] = getGains({ highGain: gain, highHz: 3000 }, [10900, 3000, 150], sampleRate)
+      expect(Math.abs(high! - gain), context).toBeLessThan(0.2)
+      expect(highHalf!, context).toBeCloseTo(gain / 2, 1)
+      expect(highRest!, context).toBeCloseTo(0, 1)
+      for (const [name, hz] of [['lowMid', 400], ['highMid', 1500]] as const) {
+        // At the ends of its width, a band has half of its gain.
+        const edge = 2 ** 0.75
+        const [below, start, middle, end, above] = getGains({ [`${name}Gain`]: gain, [`${name}Hz`]: hz }, [hz / 40, hz / edge, hz, hz * edge, hz * 6.5], sampleRate)
+        expect(middle!, `${name}, ${context}`).toBeCloseTo(gain, 1)
+        for (const half of [start!, end!]) expect(Math.abs(half - gain / 2), `${name}, ${context}`).toBeLessThan(0.35)
+        for (const rest of [below!, above!]) expect(Math.abs(rest), `${name}, ${context}`).toBeLessThan(0.7)
+      }
+    }
+  })
+
+  test('the width of a band is in octaves, and the bands add up', () => {
+    for (const width of [0.2, 1, 4]) {
+      const edges = [2 ** (-width / 2), 2 ** (width / 2)]
+      for (const gain of getGains({ lowMidGain: 12, lowMidWidth: width }, edges.map((edge) => 400 * edge))) expect(gain).toBeCloseTo(6, 1)
+      for (const gain of getGains({ highMidGain: -12, highMidHz: 1000, highMidWidth: width }, edges.map((edge) => 1000 * edge))) expect(Math.abs(gain + 6)).toBeLessThan(0.2)
+    }
+    const [all] = getGains({ lowMidHz: 1000, lowMidGain: 5, highMidHz: 1000, highMidGain: 4, output: -3 }, [1000])
+    expect(all!).toBeCloseTo(6, 1)
+  })
+
+  test.each([22050, 48000, 192000])('the low cut takes 12 dB per octave away, and nothing at 0, at %d Hz', (sampleRate) => {
+    const [low, octave, cutoff, rest] = getGains({ lowCutHz: 200 }, [25, 50, 200, 3000], sampleRate)
+    expect(cutoff!).toBeCloseTo(-3, 1)
+    expect(octave!).toBeCloseTo(-24.1, 0)
+    expect(octave! - low!).toBeCloseTo(12, 0)
+    expect(rest!).toBeCloseTo(0, 1)
+    for (const gain of getGains({ lowCutHz: 0 }, [5, 30], sampleRate)) expect(gain).toBeCloseTo(0, 6)
+  })
+
+  test('does the same to both sides, each by itself', () => {
+    const settings = { lowCutHz: 60, lowGain: 6, lowMidGain: -8, highMidGain: 7, highGain: -5, output: 2 }
+    const [a, b, silence] = [createHits(0.9), createHits(0.5).toReversed(), new Float32Array(100 * blockSize)]
+    const [left, right] = play([a, b], settings)
+    expect(play([b, a], settings)).toEqual([right, left])
+    const [alone, other] = play([a, silence], settings)
+    expect(alone).toEqual(left)
+    expect(getPeak(other)).toBe(0)
+  })
+
+  test('the level of the result is in dB', () => {
+    const input = createHits(0.5)
+    expect(getLevel(play([input, input], { output: -6 })[0]) - getLevel(Float64Array.from(input))).toBeCloseTo(-6, 6)
+  })
+
+  /** How far a signal is from a straight line at each sample, at most. A click shows there. */
+  const getKink = (samples: Float64Array) => samples.reduce((most, y, i) => (i < 2 ? 0 : Math.max(most, Math.abs(y - 2 * samples[i - 1]! + samples[i - 2]!))), 0)
+
+  test('does not click when a knob jumps from one end to the other', () => {
+    const input = sine(250, 110, 0.4)
+    const knobs: Array<[name: string, low: number, high: number, others?: Record<string, number>]> = [
+      ['lowCutHz', 0, 500], ['lowHz', 20, 500, { lowGain: 12 }], ['lowGain', -12, 12], ['lowMidHz', 50, 2000, { lowMidGain: 12 }], ['lowMidHz', 50, 2000, { lowMidGain: -12 }],
+      ['lowMidGain', -12, 12, { lowMidHz: 110 }], ['lowMidWidth', 0.2, 4, { lowMidHz: 200, lowMidGain: 12 }], ['highMidHz', 500, 10000, { highMidGain: 12 }], ['highMidGain', -12, 12],
+      ['highMidWidth', 0.2, 4, { highMidHz: 500, highMidGain: 12 }], ['highHz', 2000, 16000, { highGain: 12 }], ['highGain', -12, 12], ['output', -24, 12],
+    ]
+    for (const [name, low, high, others] of knobs) {
+      for (const [from, to] of [[low, high], [high, low]] as const) {
+        const [before, after] = [from, to].map((value) => getKink(play([input, input], { ...others, [name]: value })[0].subarray(100 * blockSize)))
+        const [changed] = play([input, input], { ...others, [name]: from }, { move: (block) => (block < 150 ? {} : { [name]: to }) })
+        expect(getKink(changed.subarray(100 * blockSize)), `${name} to ${to}`).toBeLessThan(1.1 * Math.max(before!, after!) + 0.0015)
+      }
+    }
+  })
+
+  test.each([22050, 48000, 192000])('stays at a sensible level when a band moves fast between its ends, at %d Hz', (sampleRate) => {
+    const inputs = [createHits(0.9, 300), sine(300, 60, 0.9)]
+    const bands = [
+      { lowCutHz: [0, 500] },
+      { lowHz: [20, 500], lowGain: [-12, 12] },
+      { lowMidHz: [50, 2000], lowMidGain: [-12, 12], lowMidWidth: [0.2, 4] },
+      { highMidHz: [500, 10000], highMidGain: [-12, 12], highMidWidth: [0.2, 4] },
+      { highHz: [2000, 16000], highGain: [-12, 12] },
+    ]
+    for (const band of bands) {
+      for (const every of [1, 7]) {
+        let x = 1
+        const pick = (ends: number[]) => ends[(x = (x * 48271) % 2147483647) % 2]!
+        const outputs = play(inputs, {}, { sampleRate, move: (block) => (block % every ? {} : Object.fromEntries(Object.entries(band).map(([name, ends]) => [name, pick(ends)]))) })
+        // 12 dB more than the input, and a little for the turns of the phase.
+        for (const output of outputs) expect(getPeak(output), `${Object.keys(band)[0]} every ${every}`).toBeLessThan(0.9 * toGain(12) * 1.3)
+      }
+    }
+  })
+
+  test.each([22050, 48000, 192000])('stays finite while every knob changes with each sample, at %d Hz', (sampleRate) => {
+    const inputs = [createHits(0.9, 300), createHits(0.9, 300).toReversed()]
+    for (const output of play(inputs, {}, { sampleRate, patch: 'wild' })) expect(getPeak(output)).toBeLessThan(200)
+  })
+
+  test('goes on after NaN and infinities, in the sound and in every knob', () => {
+    const input = sine(200, 110, 0.4)
+    const isBad = fill(200, (i) => Number(Math.floor(i / blockSize) === 50))
+    const none = new Float32Array(input.length)
+    const expected = play([input, none, none], {}, { patch: 'broken' })
+    play([input, isBad, none], {}, { patch: 'broken' }).forEach((output, channel) => {
+      expect(output.every(Number.isFinite)).toBe(true)
+      expect(getPeak(output.subarray(150 * blockSize).map((y, i) => y - expected[channel]![150 * blockSize + i]!))).toBeLessThan(1e-6)
+    })
+  })
+
+  test('shows the spectrum of the sound after and before it', () => {
+    const { channels, params } = compile(readEffect('EQ'), standardLibs).patch!
+    expect(channels).toEqual({ inputs: 2, outputs: 2, scopes: 2 })
+    expect(params.find((param) => param.isScope)).toMatchObject({ show: 'spectrum' })
   })
 })
 
