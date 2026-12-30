@@ -10,7 +10,7 @@ const { stepTrig } = useLib('std_seq');
 const { mixStereo } = useLib('std_utils');
 
 // On, a grain starts with each `noteLength`, and none while Play is off. Off, they have a `rateHz` of their own.
-const sync = createParam(0, 1, 0, { step: 1 });
+const sync = createParam(0, 1, 0, { step: 1, randomize: 0 });
 // The time between two grains while `sync` is on. A bar has four beats.
 const noteLength = createParam({
   choices: ['1/64', '1/32', '1/16 triplet', '1/16', '1/8 triplet', '1/16 dotted', '1/8', '1/4 triplet', '1/8 dotted', '1/4', '1/2', '1 bar'],
@@ -33,18 +33,18 @@ const window = createParam({ choices: ['hann', 'sine', 'triangle', 'tukey', 'bla
 // How far the grains are shifted up or down, in semitones.
 const semitones = createParam(-24, 24, 0, { step: 1 });
 // Fine tuning of the shift, in hundredths of a semitone.
-const cents = createParam(-100, 100, 0);
+const cents = createParam(-100, 100, 0, { randomize: 0 });
 // How far off each grain can be at random, in semitones. A little is lush, and a lot scatters notes.
 const detune = createParam(0, 12, 0, { mid: 1 });
 
 // On, it holds the last 6 seconds, and the grains go on with these.
-const freeze = createParam(0, 1, 0, { step: 1 });
+const freeze = createParam(0, 1, 0, { step: 1, randomize: 0 });
 // How much of the grains goes in again, for clouds that take long to fade. If they are shifted, they climb or fall.
 const feedback = createParam(0, 0.95, 0);
 // From both sides as they are at 0 to grains anywhere between them at 1.
 const width = createParam(0, 1, 1);
 // How much of the grains is heard: only the sound as it is at 0, and only the grains at 1.
-const mix = createParam(0, 1, 0.5);
+const mix = createParam(0, 1, 0.5, { randomize: 0 });
 
 // So that a knob does not crackle. A grain keeps the other settings that it starts with.
 fn follow(value) => smooth(value, msToSamples(20));

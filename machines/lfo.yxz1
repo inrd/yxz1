@@ -22,7 +22,7 @@ const width = createParam(0, 1, 0.5);
 const phase = createParam(0, 1, 0);
 
 // What sets the speed: `rateHz` with `free`, the `noteLength` with `beats`, or the gates at the input with `clock`.
-const sync = createParam({ choices: ['free', 'beats', 'clock'], default: 'free' });
+const sync = createParam({ choices: ['free', 'beats', 'clock'], default: 'free', randomize: 0 });
 // How many cycles there are per second while `sync` is `free`. Low for a slow drift, high for a buzz.
 const rateHz = createParam(0.005, 200, 1, { mid: 1 });
 // How long a cycle takes while `sync` is `beats`. A bar has four beats.

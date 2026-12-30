@@ -28,6 +28,36 @@ describe('the options of a param', () => {
     }
   })
 
+  test('randomize is only in the metadata if it is 0, and changes nothing in the patch', () => {
+    const list = (value: string) => `
+      const a = createParam(0, 1, 0, { ${value} });
+      const b = createParam({ choices: ['x', 'y'], ${value} });
+      const c = createParamTable(2, 0, 1, 0, { ${value} });
+      const d = createParamMatrix(1, 1, 0, 1, 0, { ${value} });
+      out[0] = a + (b == 'x') + c.read(0) + d.read(0, 0);`
+    const [off, on, none] = ['randomize: 0', 'randomize: 1', ''].map(list).map((source) => ({ params: getParams(source), bytes: compile(source).patch!.bytes }))
+    expect(off!.params.map((param) => 'isRandomizeOff' in param && param.isRandomizeOff)).toEqual([true, true, true, true])
+    expect(on).toStrictEqual(none!)
+    expect(off!.bytes).toEqual(none!.bytes)
+    expect(JSON.stringify(none!.params)).not.toContain('isRandomizeOff')
+  })
+
+  test('randomize of a param in a machine goes along with it', () => {
+    const machines = new Map([['Tone', 'const level = createParam(0, 1, 0, { randomize: 0 }); const hz = createParam(0, 1, 0); out[0] = level + hz;']])
+    const { params } = compile("const tone = useMachine('Tone'); out[0] = tone();", undefined, { machines }).patch!
+    expect(params).toMatchObject([{ name: 'tone.level', isRandomizeOff: true }, { name: 'tone.hz' }])
+    expect(params[1]).not.toHaveProperty('isRandomizeOff')
+  })
+
+  test.each([
+    ['createParam(0, 1, 0, { randomize: 2 })', 'error 1:45 [2]'],
+    ["createParam({ choices: ['x', 'y'], randomize: 0.5 })", 'error 1:57 [0.5]'],
+  ])('randomize has to be 0 or 1 in %s', (call, start) => {
+    const [message, ...others] = check(`const a = ${call}; out[0] = 1;`).filter((message) => message.startsWith('error'))
+    expect(message).toStartWith(`${start} "randomize" has to be 0, so that Randomize leaves the param alone at first, or 1, not `)
+    expect(others).toEqual([])
+  })
+
   test('can be given together, in any order', () => {
     const [a, b] = getParams('const a = createParam(1, 8, 4, { step: 1, mid: 3 }); const b = createParam(1, 8, 4, { step: 1 }); out[0] = a + b;')
     expect(a).toStrictEqual({ id: 0, name: 'a', min: 1, max: 8, default: 4, mid: 3, step: 1 })
@@ -58,7 +88,7 @@ describe('the options of a param', () => {
   const constantHint = 'has to be constant, so it cannot depend on inputs, params, zbufs, delays, timers, tables, matrices, curves, the sample rate, the tempo or "let" variables'
 
   test.each([
-    ['0, 1, 0, { mdi: 0.1 }', ['error 1:34 [mdi] "createParam" has no option "mdi". It has "mid" and "step"']],
+    ['0, 1, 0, { mdi: 0.1 }', ['error 1:34 [mdi] "createParam" has no option "mdi". It has "mid", "step" and "randomize"']],
     ['0, 1, 0, 0.1', ['error 1:32 [0.1] The options of "createParam" have to be in braces, as in "{ mid: 1 }"']],
     ['0, 1, 0, 0.1, 1', ['error 1:11 [createParam(0, 1, 0, 0.1, 1)] "createParam" takes the minimum, the maximum and the default, as in "const gain = createParam(0, 1, 0.5);". Options can follow in braces, as in "{ mid: 0.1 }"']],
     ['0, 1, { mid: 0.1 }', ['error 1:29 [{ mid: 0.1 }] This is an object, not a number']],
@@ -96,7 +126,7 @@ describe('the options of a param', () => {
     ['{ mid: 2 }', 'The mid of a param has to be between its minimum and its maximum, so above 0 and below 1, not 2'],
     ['{ mid: samplerate }', `A value for "createParam" ${constantHint}`],
     ['{ mid: {} }', '"o.mid" is an object, not a number'],
-    ['{ mid: 0.1, size: 2 }', '"createParam" has no option "size". It has "mid" and "step"'],
+    ['{ mid: 0.1, size: 2 }', '"createParam" has no option "size". It has "mid", "step" and "randomize"'],
   ])('are checked in a variable with %s', (object, message) => {
     expect(check(`const o = ${object};\nconst a = createParam(0, 1, 0, o); out[0] = a;`)).toEqual([`error 2:32 [o] ${message}`])
   })

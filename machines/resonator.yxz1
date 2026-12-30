@@ -10,9 +10,9 @@ const { hold } = useLib('std_seq');
 const { mixStereo } = useLib('std_utils');
 
 // The note number at which it rings. 57 is an A, and 12 more is an octave up. What still rings slides along to a new note.
-const note = createParam(24, 96, 57);
+const note = createParam(24, 96, 57, { randomize: 0 });
 // How far the pitch is from the `note`, in semitones. Turn it down for a skin or a deep bell, while a cable plays the notes.
-const tune = createParam(-36, 36, 0);
+const tune = createParam(-36, 36, 0, { randomize: 0 });
 
 // What rings: `wood` is a marimba, `metal` a glockenspiel, `glass` a bowl, `bell` a church bell, `skin` a drum and
 // `string` a guitar string.
@@ -29,9 +29,9 @@ const decay = createParam(0.05, 4, 1, { mid: 1 });
 const damping = createParam(-1, 1, 0);
 
 // How much of the ringing is heard. Turn it down to bring back the sound as it is.
-const mix = createParam(0, 1, 1);
+const mix = createParam(0, 1, 1, { randomize: 0 });
 // The level of the ringing.
-const level = createParam(0, 1, 0.7);
+const level = createParam(0, 1, 0.7, { randomize: 0 });
 
 // The decay in seconds and the damping that suit each material. A string has no body, so any one will do there.
 const MATERIALS = {

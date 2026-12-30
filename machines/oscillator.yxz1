@@ -9,10 +9,10 @@ const { dcBlocker } = useLib('std_filters');
 const osc = useLib('std_osc');
 
 // The note number of the pitch, which glides without steps. 45 is a low A, and 12 more is an octave up.
-const note = createParam(24, 96, 45);
+const note = createParam(24, 96, 45, { randomize: 0 });
 // How far the pitch is from the `note`, in semitones. A little sets two oscillators apart for a thicker sound, and -12
 // makes one the sub of the other. With a cable at `sync`, it changes the timbre and not the pitch, so sweep it.
-const tune = createParam(-36, 36, 0);
+const tune = createParam(-36, 36, 0, { randomize: 0 });
 
 // The sound: `sine` is pure, `triangle` soft and a little hollow, `saw` bright and full, and `pulse` hollow or nasal.
 const wave = createParam({ choices: ['sine', 'triangle', 'saw', 'pulse'], default: 'saw' });
@@ -25,7 +25,7 @@ const width = createParam(0.05, 0.95, 0.5);
 const pitchMod = createParam(0, 8, 1, { mid: 1 });
 
 // The level. Above 0.5, a narrow pulse can go beyond full scale.
-const level = createParam(0, 1, 0.3);
+const level = createParam(0, 1, 0.3, { randomize: 0 });
 
 // NaN would stay in the waves and in what follows a knob forever.
 fn clean(value) => abs(value) < 1e9 ? value : 0;

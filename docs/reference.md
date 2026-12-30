@@ -77,9 +77,9 @@ Names that start with `create` stand for what happens once, when the patch start
 
 ### `createParam`
 
-<!-- search: parameter, slider, control, dropdown, choices, options, mid, step, toggle, switch, on, off -->
+<!-- search: parameter, slider, control, dropdown, choices, options, mid, step, toggle, switch, on, off, randomize -->
 
-`createParam(minimum, maximum, default, { mid, step })` or `createParam({ choices, default })`
+`createParam(minimum, maximum, default, { mid, step, randomize })` or `createParam({ choices, default, randomize })`
 
 Creates a [param](language.md#params), a value with a knob or a menu. It can be changed from outside while the patch plays.
 
@@ -98,6 +98,7 @@ out[0] = in[0] * gain;
 - Without the numbers, the braces contain the names that the param [chooses from](language.md#choices):
   - `choices` is a [list](language.md#lists) of at least two different [symbols](language.md#symbols), such as `['sine', 'saw']`.
   - `default` is the one that it starts with. Without it, that is the first one.
+- `randomize` goes with both. With 0, [Randomize](language.md#params-that-randomize-leaves-alone) leaves the param alone until its toggle on the module is turned on. With 1, the toggle is on from the start, as without this option. It changes nothing in the sound of the patch.
 
 ### `createButton`
 
@@ -298,7 +299,7 @@ out[0] = in[0] * patterns[step / 4].read(step);
 
 <!-- search: sliders, multislider, param, knobs, draw, sequencer, steps, curve, read, show, playhead, current step, length, mid, step, ends, wrap, clamp, toggles, pattern -->
 
-`createParamTable(count, minimum, maximum, default, { mid, step, ends })`
+`createParamTable(count, minimum, maximum, default, { mid, step, randomize, ends })`
 
 Creates a [table set by sliders](language.md#sliders). They can be changed while the patch plays, and the patch only reads them.
 
@@ -317,7 +318,7 @@ out[0] = shape.read(phase.read() * shape.length) * 0.3;
 - `count` is the number of sliders, a whole number from 1 to 64. There can be any number of such tables.
 - `minimum` and `maximum` are the same for all of the sliders. What is said about [params](#createparam) goes for them and the default too.
 - `default` is a number for all of the sliders, or a [list](language.md#lists) with one for each. The list has to have as many items as there are sliders.
-- `mid` and `step` are [options](language.md#options) that do the same as for a [param](#createparam).
+- `mid`, `step` and `randomize` are [options](language.md#options) that do the same as for a [param](#createparam). `randomize` goes for the whole row.
 - `ends` is an option too, and tells what a position [past the ends](language.md#positions) stands for, as for a [table](#createtable): `'wrap'`, which is the default, or `'clamp'`.
 - It takes the name of the variable, and has to be created where a [param](#createparam) can be: outside of functions, loops and branches. A function only reads it as an [argument](language.md#memory-as-an-argument).
 
@@ -325,7 +326,7 @@ out[0] = shape.read(phase.read() * shape.length) * 0.3;
 
 <!-- search: matrix, mixer, routing, route, sends, amounts, modulation matrix, patchbay, params, read, rows, columns, grid, mid, step, toggles, pattern, drums -->
 
-`createParamMatrix(rows, columns, minimum, maximum, default, { mid, step })`
+`createParamMatrix(rows, columns, minimum, maximum, default, { mid, step, randomize })`
 
 Creates a [matrix](language.md#matrices) to mix signals. It has an amount for each pair of a signal and a destination. They can be changed while the patch plays, and the patch only reads them.
 
@@ -345,7 +346,7 @@ out[1] = right;
 - `amounts.read(row, column)` is a value too. It gives a single amount, as in `amounts.read('dry', 'left')`, or `amounts.read(0, 1)` with numbers, which count from 0. In the place of a name can stand a param with [choices](language.md#choices) or another [symbol that changes](language.md#symbols-that-change), if all of them are names there, and a number that changes follows the rules for the [index of a list](language.md#picking-by-number).
 - `minimum` and `maximum` are the same for all of the amounts. What is said about [params](#createparam) goes for them and the default too.
 - `default` is a number for all of the amounts, or a list with a list for each row, which has a number for each column.
-- `mid` and `step` are [options](language.md#options) that do the same as for a [param](#createparam).
+- `mid`, `step` and `randomize` are [options](language.md#options) that do the same as for a [param](#createparam). `randomize` goes for the whole matrix.
 - There is no `write` and no `length`. [`makeList(amounts)`](#makelist) gives all of the amounts as a list of rows, also for a matrix with names.
 - It takes the name of the variable, and has to be created where a [param](#createparam) can be: outside of functions, loops and branches. A function only uses it as an [argument](language.md#memory-as-an-argument).
 

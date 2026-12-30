@@ -7,7 +7,7 @@
 const { pingPong } = useLib('std_delays');
 
 // On, the time between the repeats is the `noteLength`, which follows the tempo. Off, it is `timeMs`.
-const sync = createParam(0, 1, 1, { step: 1 });
+const sync = createParam(0, 1, 1, { step: 1, randomize: 0 });
 // The time between the repeats while `sync` is on. A `1/4` is one beat.
 const noteLength = createParam({
   choices: ['1/16', '1/8 triplet', '1/16 dotted', '1/8', '1/4 triplet', '1/8 dotted', '1/4', '1/2 triplet', '1/4 dotted', '1/2'],
@@ -30,7 +30,7 @@ const highCut = createParam(500, 20000, 6000, { mid: 4000 });
 // From repeats in the middle at 0 to each on one side only at 1.
 const width = createParam(0, 1, 1);
 // How much of the echo is heard: only the sound as it is at 0, and only the repeats at 1.
-const mix = createParam(0, 1, 0.5);
+const mix = createParam(0, 1, 0.5, { randomize: 0 });
 
 // So that a knob does not crackle. The time and the cuts are smooth by themselves.
 fn follow(value) => smooth(value, msToSamples(20));

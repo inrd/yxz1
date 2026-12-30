@@ -5,11 +5,13 @@ import type { PatchModule } from '../engine/patch'
 import type { FindMachine, GraphProblem } from '../graph/connections'
 import { generateCode, listPatchValues, type GeneratedPatch } from '../graph/generate-code'
 import { emptyGraph, isSameSocket, renameMachines, type Graph, type Socket } from '../graph/graph'
+import { createSeed } from '../machines/pick-params'
 import type { ParamInfo } from '../runtime/abi'
 import { compileCode, type CodeSources } from './code-sources'
 import { GraphHistory } from './graph-history'
 import { carryOver, hasValue, listSettings, type ParamValue, type ParamValuesByName } from './param-values'
 import { createModule } from './patch-module'
+import { randomizeInstance } from './randomize'
 
 export interface GraphPlayerOptions {
   findMachine: FindMachine
@@ -182,6 +184,18 @@ export class GraphPlayer {
     this.replace({ ...this.graph, instances }, null)
     this.hasOtherValues = true
     return this.compile()
+  }
+
+  /** Gives a machine other values at random, as its toggles say, in a single step. Returns whether there was something to change. */
+  randomize(instance: string): boolean {
+    const machine = this.graph.instances.find(({ name }) => name === instance)?.machine
+    const params = machine === undefined ? undefined : this.options.findMachine(machine)?.patch?.params
+    const graph = params ? randomizeInstance(this.graph, instance, params, createSeed()) : this.graph
+    if (graph === this.graph) return false
+    this.replace(graph, null)
+    // The code has no values, so the next call of `compile` only sends them.
+    this.hasOtherValues = true
+    return true
   }
 
   /** Sets how far the cable that ends there moves the knob. */

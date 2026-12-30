@@ -21,13 +21,13 @@ const releaseMs = createParam({ choices: ['auto', '100', '300', '600', '1200'] }
 const lowCut = createParam(0, 500, 60, { mid: 100 });
 
 // Makes up for the level that the compression takes away, in dB.
-const makeup = createParam(0, 24, 4);
+const makeup = createParam(0, 24, 4, { randomize: 0 });
 // Some warmth after the compression, in dB. It rounds off the peaks, but does not make the sound louder. At 0, it
 // is off.
 const drive = createParam(0, 18, 6);
 // How much of the compression is heard. Below 1, some of the sound as it is comes back, which keeps more of its
 // attacks.
-const mix = createParam(0, 1, 1);
+const mix = createParam(0, 1, 1, { randomize: 0 });
 
 // So that a knob does not crackle.
 fn follow(value) => smooth(value, msToSamples(20));

@@ -17,9 +17,10 @@ const scale = createParam({
     'pyramidHexatonic', 'kung', 'hiraJoshi', 'ritsu', 'melaCitrambari', 'ragaBilwadala', 'maqamHijaz', 'gnossiennes',
   ],
   default: 'minorPentatonic',
+  randomize: 0,
 });
 // The note number on which the scale starts. Turn it to move the whole melody.
-const root = createParam(24, 72, 45, { step: 1 });
+const root = createParam(24, 72, 45, { step: 1, randomize: 0 });
 // How many notes of the scale a value from 0 to 1 is spread over. Low for a melody that stays close to the root,
 // high for wide jumps.
 const range = createParam(1, 21, 14, { step: 1 });

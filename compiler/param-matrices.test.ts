@@ -235,7 +235,7 @@ describe('messages', () => {
     ["createParamMatrix(['a', 'b'], 2, 0, 1, [[0, 1], [0]])", "[[0]] The list for the row 'b' has to have one default for each column, but it has only one item for 2 columns"],
     ['createParamMatrix(2, 2, 0, 1, [[0, 1], [0, 2]])', '[2] The default of a matrix has to be from 0 to 1, not 2'],
     ['createParamMatrix(2, 2, 1, 1, 1)', '[1, 1] The minimum of a matrix has to be less than its maximum, but 1 is not less than 1'],
-    ["createParamMatrix(2, 2, 0, 1, 0, { ends: 'wrap' })", '[ends] "createParamMatrix" has no option "ends". It has "mid" and "step"'],
+    ["createParamMatrix(2, 2, 0, 1, 0, { ends: 'wrap' })", '[ends] "createParamMatrix" has no option "ends". It has "mid", "step" and "randomize"'],
   ])('%s', (creation, message) => {
     expect(getMessages(`const m = ${creation}; out[0] = m.read(0, 0);`)).toEqual([message])
   })

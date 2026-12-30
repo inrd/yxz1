@@ -5,7 +5,7 @@ import { keywords } from '../lexer'
 import type { Call, Expression } from '../syntax'
 import type { CodeChecker, Place } from './context'
 import { describeItemCount, describeKind } from './messages'
-import { findItemExpression, noOptions, type ParamChecker, type ParamNumber } from './params'
+import { describeRandomize, findItemExpression, noOptions, type ParamChecker, type ParamNumber } from './params'
 import type { Reporter } from './reporter'
 import type { TableChecker } from './tables'
 import { isNumber, type Matrix, type MatrixSide, type Value } from './values'
@@ -47,7 +47,7 @@ export function createParamMatrixChecker(
     current.settings?.fixedNames.set(name, 'a matrix, whose amounts')
     const fullName = getFullName(name)
     const items = pairs.map((pair, i): RangeParam => ({ id: firstId + i, name: `${fullName} ${pair}`, min: low, max: high, default: numbers[i]!, ...curve }))
-    infos.push({ name: fullName, rows: rows.names, columns: columns.names, items })
+    infos.push({ name: fullName, rows: rows.names, columns: columns.names, items, ...describeRandomize(optionValues) })
     const start = { length: createConstant(pairs.length), content: numbers, isUndecided: false }
     const table = createTable(name, start, 'clamp', span, { firstId, min: low, max: high })
     return table && { ...table, kind: 'matrix', rows, columns }

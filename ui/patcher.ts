@@ -29,6 +29,7 @@ import { emptyLayout, inputLayout, layOutModule, moduleWidth, outputLayout, titl
 import { findDropTarget, findLanding, findModule, findPort, findPortPlace, isAtPort, toPixels, toPlace, type Landing, type PlacedModule } from './module-places'
 import { createModule, type ModuleView } from './module-view'
 import { carryOver, type ParamValue, type ParamValuesByName } from './param-values'
+import { canRandomize, isRandomized, setRandomized } from './randomize'
 
 export interface PatcherOptions {
   player: GraphPlayer
@@ -251,7 +252,7 @@ export function createPatcher(container: HTMLElement, options: PatcherOptions): 
 
   setUpHelpBox(rack, {
     findTarget(element) {
-      if (element.closest('.title-button')) return null
+      if (element.closest('.title-button, .randomize-menu')) return null
       return element.closest<HTMLElement>('.amount') ?? element.closest<HTMLElement>('[data-param]') ?? element.closest<HTMLElement>('[data-port], [data-machine]')
     },
     describe: describePart,
@@ -299,6 +300,20 @@ export function createPatcher(container: HTMLElement, options: PatcherOptions): 
     rack.focus({ preventScroll: true })
   }
 
+  /** Gives a module other values, and controls that show them. */
+  function randomize(name: string): void {
+    if (held || !player.randomize(name)) return
+    const focused = document.activeElement
+    const { element } = shown.get(name)!.view
+    const index = Array.from(element.querySelectorAll('.title-button')).findIndex((button) => button === focused)
+    element.remove()
+    shown.delete(name)
+    update()
+    compileSoon()
+    // For pressing it again with the keyboard.
+    if (index >= 0) shown.get(name)!.view.element.querySelectorAll<HTMLElement>('.title-button')[index]?.focus({ preventScroll: true })
+  }
+
   function startRenaming(name: string): void {
     if (name === inputNode || name === outputNode) return
     shown.get(name)?.view.startRenaming({
@@ -311,11 +326,12 @@ export function createPatcher(container: HTMLElement, options: PatcherOptions): 
   }
 
   function showNode(name: string, title: string, place: Place, layout: ModuleLayout): void {
-    show(name, place, layout, layout, () => ({ name: title, machine: '', problem: null, values: new Map(), editing: null, onHelp: null, onDelete: null }))
+    show(name, place, layout, layout, () => ({ name: title, machine: '', problem: null, values: new Map(), editing: null, onHelp: null, randomizing: null, onDelete: null }))
   }
 
   function showInstance({ name, machine, values, ...place }: Instance, problem: string | null): void {
     const found = problem === null ? findMachine(machine)!.patch : null
+    const randomParams = (found?.params ?? []).filter(canRandomize)
     show(name, place, found ?? problem, () => (found ? layOutModule(found) : emptyLayout), () => ({
       name,
       machine,
@@ -326,6 +342,13 @@ export function createPatcher(container: HTMLElement, options: PatcherOptions): 
         edit: () => options.onEdit(name),
       },
       onHelp: findMachine(machine) && (() => options.onHelp(machine)),
+      randomizing: randomParams.length === 0 ? null : {
+        params: randomParams,
+        isOn: (param) => isRandomized(player.graph.instances.find((instance) => instance.name === name)!, param),
+        // Nothing of it is in the code, and the menu shows it already.
+        onChange: (params, isOn) => player.change(setRandomized(player.graph, name, params, isOn)),
+        randomize: () => randomize(name),
+      },
       onDelete: () => remove({ module: name }),
     }))
   }
@@ -335,7 +358,7 @@ export function createPatcher(container: HTMLElement, options: PatcherOptions): 
     { x, y }: Place,
     source: unknown,
     layout: ModuleLayout | (() => ModuleLayout),
-    describe: () => Pick<Parameters<typeof createModule>[0], 'name' | 'machine' | 'problem' | 'values' | 'editing' | 'onHelp' | 'onDelete'>,
+    describe: () => Pick<Parameters<typeof createModule>[0], 'name' | 'machine' | 'problem' | 'values' | 'editing' | 'onHelp' | 'randomizing' | 'onDelete'>,
   ): void {
     let module = shown.get(name)
     if (module?.source !== source) {
@@ -792,6 +815,7 @@ export function createPatcher(container: HTMLElement, options: PatcherOptions): 
     }
     const letter = key.toLowerCase()
     if (letter === 'e' && !(event.ctrlKey || event.metaKey || event.altKey) && target === rack && !held) return edit(event)
+    if (letter === 'r' && !(event.ctrlKey || event.metaKey || event.altKey) && target === rack && selection && 'module' in selection) return randomize(selection.module)
     if (!(event.ctrlKey || event.metaKey) || event.altKey || (letter !== 'z' && letter !== 'y') || (target as Element).matches(textFields)) return
     event.preventDefault()
     recall(letter === 'z' && !event.shiftKey)

@@ -16,7 +16,7 @@ const amount = createParam(-1, 1, 0.5);
 // Lets each frequency fade slowly as a soft wash, in ms. Turn it up to let hits ring on, or to melt notes together.
 const blurMs = createParam(0, 5000, 0, { mid: 500 });
 // How much of the effect is heard: only the sound as it is at 0, and only the changed one at 1.
-const mix = createParam(0, 1, 1);
+const mix = createParam(0, 1, 1, { randomize: 0 });
 
 // Keeps chords clear, and hits are still hits. A new frame is complete after each quarter of it.
 const SIZE = 2048;

@@ -12,7 +12,7 @@ const attack = createParam(-24, 24, 6);
 const sustain = createParam(-24, 24, -6);
 
 // The level of the result, in dB. Turn it down if much `attack` makes high peaks.
-const output = createParam(-24, 24, 0);
+const output = createParam(-24, 24, 0, { randomize: 0 });
 
 // So that a knob does not crackle.
 fn follow(value) => smooth(value, msToSamples(20));

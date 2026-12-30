@@ -7,9 +7,9 @@
 const { limit } = useLib('std_dynamics');
 
 // How much louder the sound gets before the limit, in dB. The more, the denser it is.
-const gain = createParam(0, 36, 12);
+const gain = createParam(0, 36, 12, { randomize: 0 });
 // The level in dB that no peak goes beyond. For the end of a patch, set it to about -1.
-const ceiling = createParam(-24, 0, -15);
+const ceiling = createParam(-24, 0, -15, { randomize: 0 });
 // How long it takes to let go after a peak, in ms. Short is louder, but can distort a bass.
 const releaseMs = createParam(10, 1000, 100, { mid: 100 });
 

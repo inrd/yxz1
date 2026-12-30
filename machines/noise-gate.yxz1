@@ -7,7 +7,7 @@
 const { noiseGate } = useLib('std_dynamics');
 
 // The level in dB at which it opens. Turn it up until only what you want gets through.
-const threshold = createParam(-80, 0, -30);
+const threshold = createParam(-80, 0, -30, { randomize: 0 });
 // How far below the threshold it closes again, in dB. Turn it up if it flutters.
 const hysteresis = createParam(0, 24, 6);
 

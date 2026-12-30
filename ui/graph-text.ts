@@ -14,12 +14,13 @@ const valuePattern = new RegExp(`^(${quoted}|[^\\s"=]+)=(.+)$`, 's')
  * A graph as text for a link: a line for each module, for the two nodes and for each cable. It is much shorter
  * there than JSON, whose quotes and braces take three characters each.
  *
- *     clock Clock 0 0 noteLength="1/8" swing=0.15
+ *     clock Clock 0 0 noteLength="1/8" swing=0.15 +swing -width
  *     pluck "Lowpass Gate" 34 0
  *     in 0 66
  *     out 68 0
  *     clock.gate > pluck.level 0.5
  *
+ * A `+` or a `-` in front of a param tells that Randomize changes it or not, where that is not as in the code of the machine.
  * Links are out there for good, so this form can only grow.
  */
 export function formatGraphText({ instances, cables, input, output }: Graph): string {
@@ -31,10 +32,11 @@ export function formatGraphText({ instances, cables, input, output }: Graph): st
   ].join('\n')
 }
 
-function formatInstance({ name, machine, x, y, values }: Instance): string {
+function formatInstance({ name, machine, x, y, values, randomize = {} }: Instance): string {
   // JSON without spaces outside of quotes, so that a value is a single part.
   const settings = Object.entries(values).map(([param, value]) => ` ${formatWord(param)}=${JSON.stringify(value)}`)
-  return `${name} ${formatWord(machine)} ${x} ${y}${settings.join('')}`
+  const toggles = Object.entries(randomize).map(([param, isOn]) => ` ${isOn ? '+' : '-'}${formatWord(param)}`)
+  return `${name} ${formatWord(machine)} ${x} ${y}${settings.join('')}${toggles.join('')}`
 }
 
 const formatNode = (name: string, { x, y }: Place) => `${name} ${x} ${y}`
@@ -68,9 +70,14 @@ export function parseGraphText(text: string): { graph: Graph; isWhole: boolean }
     } else {
       const machine = parseWord(second)
       const place = parsePlace(third, fourth)
-      const values = parts.slice(4).map(parseValue)
-      if (machine !== null && place) instances.push({ name: first, machine, ...place, values: Object.fromEntries(values.filter((value) => value !== null)) })
-      isRead &&= machine !== null && place !== null && !values.includes(null)
+      const [toggleParts = [], valueParts = []] = [true, false].map((isToggle) => parts.slice(4).filter((part) => /^[+-]/.test(part) === isToggle))
+      const values = valueParts.map(parseValue)
+      const toggles = toggleParts.map(parseToggle)
+      if (machine !== null && place) {
+        const randomize = Object.fromEntries(toggles.filter((toggle) => toggle !== null))
+        instances.push({ name: first, machine, ...place, values: Object.fromEntries(values.filter((value) => value !== null)), ...(toggles.length > 0 && { randomize }) })
+      }
+      isRead &&= machine !== null && place !== null && !values.includes(null) && !toggles.includes(null)
     }
     isWhole &&= isRead
   }
@@ -95,6 +102,11 @@ function parseValue(text: string): [name: string, value: unknown] | null {
   const name = parseWord(word)
   const value = parseJson(json)
   return name === null || value === undefined ? null : [name, value]
+}
+
+function parseToggle(text: string): [name: string, isOn: boolean] | null {
+  const name = parseWord(text.slice(1))
+  return name === null ? null : [name, text.startsWith('+')]
 }
 
 /** Null if it is neither a word nor text in quotes. */

@@ -6,7 +6,7 @@
 // out.signal: The sound with the effect.
 
 // On, the times are `lowLength` and `highLength`, which follow the tempo. Off, they are `lowMs` and `highMs`.
-const sync = createParam(0, 1, 1, { step: 1 });
+const sync = createParam(0, 1, 1, { step: 1, randomize: 0 });
 // The time between the repeats of the lows, up to 100 Hz, while `sync` is on. From there up to the highs, it goes evenly
 // from one time to the other. A `1/4` is one beat.
 const lowLength = createParam({
@@ -30,7 +30,7 @@ const scatter = createParam(0, 1, 0);
 // How much of each repeat is left in the next one. Turn it up for a longer echo.
 const feedback = createParam(0, 0.95, 0.5);
 // How much of the echo is heard: only the sound as it is at 0, and only the repeats at 1.
-const mix = createParam(0, 1, 0.5);
+const mix = createParam(0, 1, 0.5, { randomize: 0 });
 
 // Keeps chords clear, and hits are still hits. A new frame is complete after each quarter of it.
 const SIZE = 2048;

@@ -26,7 +26,7 @@ const rateHz = createParam(500, 48000, 48000, { mid: 8000 });
 const toneHz = createParam(200, 20000, 20000, { mid: 3000 });
 // How much of the distortion is heard. Below 1, some of the sound as it is comes back, which keeps its bass and its
 // attacks.
-const mix = createParam(0, 1, 1);
+const mix = createParam(0, 1, 1, { randomize: 0 });
 
 // NaN would stay forever in the filters, and in what a knob follows.
 fn clean(x, instead) => abs(x) < 1e9 ? x : instead;

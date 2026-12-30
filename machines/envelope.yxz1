@@ -20,7 +20,7 @@ const decayBend = createParam(-10, 10, 4);
 
 // On, it starts again after each end, also without a gate, as a slow movement or a rhythm. Very short times become
 // a tone.
-const loop = createParam(0, 1, 0, { step: 1 });
+const loop = createParam(0, 1, 0, { step: 1, randomize: 0 });
 
 const { level, end } = adWithEnd(in.gate > 0, {
   attack: msToSamples(attackMs),

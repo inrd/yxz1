@@ -25,12 +25,12 @@ const drive = createParam(0, 30, 18);
 // The time in ms before the reverb starts. Some of it keeps the attack of a sound clear.
 const predelayMs = createParam(0, 250, 0, { mid: 50 });
 // On, it holds the tail forever and lets nothing new in, as a pad to play on top of.
-const freeze = createParam(0, 1, 0, { step: 1 });
+const freeze = createParam(0, 1, 0, { step: 1, randomize: 0 });
 
 // From a reverb in the middle at 0 to one on both sides at 1.
 const width = createParam(0, 1, 1);
 // How much of the reverb is heard: only the sound as it is at 0, and only the reverb at 1.
-const mix = createParam(0, 1, 0.3);
+const mix = createParam(0, 1, 0.3, { randomize: 0 });
 
 // So that a knob does not crackle. The others are smooth by themselves.
 fn follow(value) => smooth(value, msToSamples(20));

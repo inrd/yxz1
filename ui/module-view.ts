@@ -10,6 +10,7 @@ import { showParamControls } from './param-controls'
 import { getShortName } from './param-groups'
 import { isScopeValue, type ParamValue, type ParamValuesByName } from './param-values'
 import { setUpPush } from './push'
+import { createRandomizeMenu, type RandomizeMenuOptions } from './randomize-menu'
 import { createScopeView } from './scope-view'
 
 export interface ModuleOptions {
@@ -30,6 +31,8 @@ export interface ModuleOptions {
   editing: { title: string; edit: () => void } | null
   /** Shows what the docs say about the machine. Null if it is not there. */
   onHelp: (() => void) | null
+  /** Null if it has no params that this can change. */
+  randomizing: (Omit<RandomizeMenuOptions, 'name'> & { randomize: () => void }) | null
   /** Null if it cannot be deleted. */
   onDelete: (() => void) | null
 }
@@ -55,8 +58,11 @@ export interface ModuleView {
 
 const amountParam: RangeParam = { id: 0, name: 'amount', min: -1, max: 1, default: 0 }
 
+const diceIcon = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><rect x="2" y="2" width="12" height="12" rx="2.5" /><path d="M5.25 5.25h0M8 8h0M10.75 10.75h0" /></svg>'
+const slidersIcon = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M2 4h5.5M11.5 4H14M2 12h2.5M8.5 12H14" /><circle cx="9.5" cy="4" r="2" /><circle cx="6.5" cy="12" r="2" /></svg>'
+
 export function createModule(options: ModuleOptions): ModuleView {
-  const { name, machine, layout, problem, editing, onHelp, onDelete } = options
+  const { name, machine, layout, problem, randomizing, editing, onHelp, onDelete } = options
   const values = new Map(options.values)
   const cellOptions: CellOptions = {
     ...options,
@@ -79,9 +85,19 @@ export function createModule(options: ModuleOptions): ModuleView {
   const label = createText('b', name)
   title.append(label, createText('span', machine))
   title.dataset.machine = machine
-  if (onHelp) title.append(createTitleButton('?', 'Help (F1)', `Help for ${name}`, onHelp))
-  if (editing) title.append(createTitleButton('Edit', `${editing.title} (E)`, `${editing.title}, for ${name}`, editing.edit))
-  if (onDelete) title.append(createTitleButton('×', 'Delete', `Delete ${name}`, onDelete))
+  const buttons = document.createElement('span')
+  buttons.className = 'title-buttons'
+  if (randomizing) {
+    const menu = createRandomizeMenu(element, { name, ...randomizing })
+    const menuButton = createTitleButton(slidersIcon, 'What Randomize changes', `What Randomize changes in ${name}`, () => {})
+    menuButton.popoverTargetElement = menu
+    buttons.append(createTitleButton(diceIcon, 'Randomize (R)', `Randomize ${name}`, randomizing.randomize), menuButton)
+    element.append(menu)
+  }
+  if (onHelp) buttons.append(createTitleButton('?', 'Help (F1)', `Help for ${name}`, onHelp))
+  if (editing) buttons.append(createTitleButton('Edit', `${editing.title} (E)`, `${editing.title}, for ${name}`, editing.edit))
+  if (onDelete) buttons.append(createTitleButton('×', 'Delete', `Delete ${name}`, onDelete))
+  if (buttons.hasChildNodes()) title.append(buttons)
   element.append(title)
   if (problem !== null) {
     const note = createText('p', problem)
@@ -113,11 +129,13 @@ export function createModule(options: ModuleOptions): ModuleView {
   }
 }
 
-function createTitleButton(text: string, title: string, label: string, onClick: () => void): HTMLElement {
+/** `content` is a text or an icon. */
+function createTitleButton(content: string, title: string, label: string, onClick: () => void): HTMLButtonElement {
   const button = document.createElement('button')
   button.type = 'button'
   button.className = 'title-button'
-  button.textContent = text
+  if (content.startsWith('<svg')) button.innerHTML = content
+  else button.textContent = content
   button.title = title
   button.ariaLabel = label
   button.addEventListener('click', onClick)

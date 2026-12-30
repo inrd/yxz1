@@ -11,7 +11,7 @@ const freeze = createButton();
 
 // On, the frozen sound goes on after the gate, until the next one catches another moment. This makes a drone that
 // never ends out of short gates.
-const latch = createParam(0, 1, 0, { step: 1 });
+const latch = createParam(0, 1, 0, { step: 1, randomize: 0 });
 // How long it takes from one frozen sound to the next, and back to the sound at the end, in ms. Turn it up to let
 // chords melt into each other.
 const fadeMs = createParam(0, 10000, 100, { mid: 500 });
@@ -21,9 +21,9 @@ const blur = createParam(0, 1, 0);
 const drift = createParam(0, 1, 0);
 
 // On, the sound passes while nothing is frozen. Off, it is silent then, so that only the frozen sounds are heard.
-const thru = createParam(0, 1, 1, { step: 1 });
+const thru = createParam(0, 1, 1, { step: 1, randomize: 0 });
 // How much of the effect is heard. Below 1, the sound as it is goes on below the frozen one.
-const mix = createParam(0, 1, 1);
+const mix = createParam(0, 1, 1, { randomize: 0 });
 
 // Tells the notes of a low chord apart. A new frame is complete after each quarter of it.
 const SIZE = 4096;

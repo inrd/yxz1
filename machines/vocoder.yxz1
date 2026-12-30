@@ -16,7 +16,7 @@ const shift = createParam(-24, 24, 0);
 // words into a pad.
 const releaseMs = createParam(0, 3000, 30, { mid: 300 });
 // How much of the effect is heard: only the sound as it is at 0, and only the shaped one at 1.
-const mix = createParam(0, 1, 1);
+const mix = createParam(0, 1, 1, { randomize: 0 });
 
 // Keeps hits sharp, and is not very late. A new frame is complete after each quarter of it.
 const SIZE = 1024;

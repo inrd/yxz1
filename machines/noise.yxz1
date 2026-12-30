@@ -13,7 +13,7 @@ const color = createParam({ choices: ['white', 'pink', 'brown', 'crackle'] });
 const density = createParam(0.5, 5000, 20, { mid: 100 });
 
 // The level. All colors are about equally strong, but `white` sounds the loudest and `brown` the softest.
-const level = createParam(0, 1, 0.7);
+const level = createParam(0, 1, 0.7, { randomize: 0 });
 
 // NaN would stay in what follows the knob forever.
 fn clean(value) => abs(value) < 1e9 ? value : 0;

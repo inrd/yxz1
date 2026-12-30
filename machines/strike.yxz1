@@ -10,9 +10,9 @@ const { gateTrig } = useLib('std_seq');
 // Plays the note by hand.
 const play = createButton();
 // The note number of the pitch, which a note keeps until it has faded out. 57 is an A, and 12 more is an octave up.
-const note = createParam(24, 96, 57);
+const note = createParam(24, 96, 57, { randomize: 0 });
 // How far the pitch is from the `note`, in semitones. Turn it down for a skin or a deep bell, while a cable plays the notes.
-const tune = createParam(-36, 36, 0);
+const tune = createParam(-36, 36, 0, { randomize: 0 });
 
 // What is played: `wood` is a marimba, `metal` a glockenspiel, `glass` a bowl, `bell` a church bell and `skin` a drum. They
 // are struck, and the `string` is plucked.
@@ -32,7 +32,7 @@ const decay = createParam(0.05, 4, 1, { mid: 1 });
 const damping = createParam(-1, 1, 0);
 
 // The level. Above the default, long notes that ring together can go beyond full scale.
-const level = createParam(0, 1, 0.4);
+const level = createParam(0, 1, 0.4, { randomize: 0 });
 
 // The decay in seconds and the damping that suit each material. A string has no body, so any one will do there.
 const MATERIALS = {

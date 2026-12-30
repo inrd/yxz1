@@ -9,10 +9,10 @@ const { phasor } = useLib('std_osc');
 const { bitcrush } = useLib('std_shapers');
 
 // The note number of the pitch, which glides without steps. 45 is a low A, and 12 more is an octave up.
-const note = createParam(24, 96, 45);
+const note = createParam(24, 96, 45, { randomize: 0 });
 // How far the pitch is from the `note`, in semitones. A little sets two oscillators apart for a thicker sound, and -12
 // makes one the sub of the other. With a cable at `sync`, it changes the timbre and not the pitch, so sweep it.
-const tune = createParam(-36, 36, 0);
+const tune = createParam(-36, 36, 0, { randomize: 0 });
 
 // The first wave, drawn from left to right. Big jumps between the sliders sound bright, and gentle slopes warm.
 const waveA = createParamTable(32, -1, 1, [
@@ -37,7 +37,7 @@ const bits = createParam(2, 8, 4, { step: 1 });
 const rateHz = createParam(500, 48000, 16000, { mid: 8000 });
 
 // The level. Above 0.5, an uneven wave can go beyond full scale.
-const level = createParam(0, 1, 0.3);
+const level = createParam(0, 1, 0.3, { randomize: 0 });
 
 // NaN would stay in the wave and in what follows a knob forever.
 fn clean(value) => abs(value) < 1e9 ? value : 0;

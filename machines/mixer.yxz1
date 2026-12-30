@@ -12,42 +12,42 @@ const shapers = useLib('std_shapers');
 const { balanceStereo, gainStereo, mixStereo, sumStereo } = useLib('std_utils');
 
 // The level of `a`, from silent at 0 to unchanged at 1.
-const levelA = createParam(0, 1, 1);
+const levelA = createParam(0, 1, 1, { randomize: 0 });
 // Moves `a` to the left below 0, and to the right above.
 const panA = createParam(-1, 1, 0);
 // How much of `a` goes to the `send`, after its level.
 const sendA = createParam(0, 1, 0);
 // Silences `a`, and keeps its level for later.
-const muteA = createParam(0, 1, 0, { step: 1 });
+const muteA = createParam(0, 1, 0, { step: 1, randomize: 0 });
 // The level of `b`, from silent at 0 to unchanged at 1.
-const levelB = createParam(0, 1, 1);
+const levelB = createParam(0, 1, 1, { randomize: 0 });
 // Moves `b` to the left below 0, and to the right above.
 const panB = createParam(-1, 1, 0);
 // How much of `b` goes to the `send`, after its level.
 const sendB = createParam(0, 1, 0);
 // Silences `b`, and keeps its level for later.
-const muteB = createParam(0, 1, 0, { step: 1 });
+const muteB = createParam(0, 1, 0, { step: 1, randomize: 0 });
 // The level of `c`, from silent at 0 to unchanged at 1.
-const levelC = createParam(0, 1, 1);
+const levelC = createParam(0, 1, 1, { randomize: 0 });
 // Moves `c` to the left below 0, and to the right above.
 const panC = createParam(-1, 1, 0);
 // How much of `c` goes to the `send`, after its level.
 const sendC = createParam(0, 1, 0);
 // Silences `c`, and keeps its level for later.
-const muteC = createParam(0, 1, 0, { step: 1 });
+const muteC = createParam(0, 1, 0, { step: 1, randomize: 0 });
 // The level of `d`, from silent at 0 to unchanged at 1.
-const levelD = createParam(0, 1, 1);
+const levelD = createParam(0, 1, 1, { randomize: 0 });
 // Moves `d` to the left below 0, and to the right above.
 const panD = createParam(-1, 1, 0);
 // How much of `d` goes to the `send`, after its level.
 const sendD = createParam(0, 1, 0);
 // Silences `d`, and keeps its level for later.
-const muteD = createParam(0, 1, 0, { step: 1 });
+const muteD = createParam(0, 1, 0, { step: 1, randomize: 0 });
 
 // The level of the mix in dB. Turn it down if several loud sounds add up.
-const output = createParam(-24, 24, 0);
+const output = createParam(-24, 24, 0, { randomize: 0 });
 // On, it rounds off the peaks, so that the mix never goes beyond full scale. A loud mix gets warmer.
-const softClip = createParam(0, 1, 0, { step: 1 });
+const softClip = createParam(0, 1, 0, { step: 1, randomize: 0 });
 
 // So that neither a knob nor a signal clicks.
 fn follow(value) => smooth(value, msToSamples(20));

@@ -448,7 +448,9 @@ Above the code, you can switch between Code and Patcher. The patcher is a canvas
 - The slider above the canvas sets the opacity of the cables, so that you can see the knobs below them. A selected cable is always fully visible. The browser remembers this for all graphs, and it is no part of a graph. A double-click on the slider sets it back.
 - Drag the title of a module to move it. An outline shows where it lands: where you drop it, in line with its neighbors if it almost is. What is in its way moves down, which further outlines show, and one undo takes all of that back. If it only just touches a neighbor, it goes next to that instead. It never goes back to its old place by itself, unless you hardly moved it. A machine that you add makes room in the same way, and one undo takes both back.
 - Double-click the name of a module to change it, or select the module and press F2. The name is that of the variable in the code. The button in the title deletes the module with its cables, and so does Delete.
+- The buttons in the title show when you point at the module or select it.
 - Point at a knob, an input, an output or a title for a moment to see what it is for. The "?" in the title opens the whole entry of the machine in the docs, and so does F1 while the module is selected.
+- The dice in the title of a module, or R while it is selected, [gives it random values](#randomize-a-module).
 - The two arrows above the canvas undo the last step and bring it back. So do Ctrl+Z (Cmd+Z on a Mac) and the same with Shift. All that you turn on one knob in a row is a single step. This history is kept until you open something else.
 
 The machines play on while you change the modules and the cables, with a short crossfade each time. Restart lets them [start over](#memory-after-a-change). If cables form a loop, the newest one in it passes its signal on one sample later, like a [zbuf](language.md#zbufs).
@@ -458,6 +460,19 @@ If a machine is missing, or has errors, its module says so. The module and its c
 "Show code" shows the patch that the graph stands for, which cannot be changed there, and "Show canvas" leads back. "Copy as patch" makes a [patch](#saved-patches) of it with the values of all knobs, to go on with in the editor. From then on, the two have nothing to do with each other. Code never turns back into a graph.
 
 Graphs are saved like patches, in the fourth tab of the list, with their names, the places of the modules and the values of the knobs. They are renamed, duplicated and deleted there, and [Export all](#files) includes them. Export in the menu of a graph saves only that one as a [file](#files), and "Copy link" makes a [link](#links) that opens it. Both contain the machines and libs of your own that it needs. A graph uses the current version of a machine, like a patch, and finds it by its name. If you [rename the machine](#machines), all graphs follow. That is no step for the undo on the canvas: the earlier steps get the new name too.
+
+### Randomize a module
+
+<!-- search: random, dice, surprise, generate, variation, lock, protect, toggle, All, None, R -->
+
+The dice in the title of a module gives its params random values. So does R while the module is selected. Each knob has the same chance to land anywhere on its travel, and a row of sliders or a matrix gets a new value for each item. One press is a single step for the undo, so press it until you like the result, and go back if an earlier one was better.
+
+The button next to the dice opens a list of all params, each with a toggle. Randomize leaves alone those that are off, exactly as they are. "All" and "None" set all toggles at once.
+
+- Some start with their toggle off, such as levels, a `mix`, a `note` and the settings of the Clock. For a machine of your own, [its code decides](language.md#params-that-randomize-leaves-alone).
+- The toggles belong to the module, so two with the same machine can have different ones. They are saved with the graph, and changing them is a step for the undo too.
+- A knob with a cable gets a new value, and the cable moves it from there. A `note` or a toggle with a cable stays as it is, because only the cable counts there.
+- Buttons, drawn curves, scopes, the cables and their amounts never change.
 
 ### Edit the machine of a module
 

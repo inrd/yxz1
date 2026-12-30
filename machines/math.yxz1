@@ -14,9 +14,9 @@ const amountA = createParam(-1, 1, 1);
 // How much of `b` there is. At 1, it stays as it is, and below 0, it is upside down.
 const amountB = createParam(-1, 1, 1);
 // Moves the result up or down. In the `product`, it keeps `a` from going all the way to silence.
-const offset = createParam(-1, 1, 0);
+const offset = createParam(-1, 1, 0, { randomize: 0 });
 // How far the `offset` goes. Choose `12` to move a note by up to an octave.
-const offsetRange = createParam({ choices: ['1', '12', '100'] });
+const offsetRange = createParam({ choices: ['1', '12', '100'], randomize: 0 });
 
 // So that the knobs do not crackle. NaN would stay forever.
 fn follow(value) => smooth(abs(value) < 1e9 ? value : 0, msToSamples(20));

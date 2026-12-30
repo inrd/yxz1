@@ -72,6 +72,8 @@ export interface TableParam {
   items: readonly RangeParam[]
   /** The output with the item that plays, counted from the first one of all playheads. Missing if the patch does not show it. */
   playhead?: number
+  /** Whether Randomize leaves it alone until somebody turns that on. Only for the page. Missing if not. */
+  isRandomizeOff?: true
 }
 
 /** An amount for each pair of a row and a column, each set from outside like a param of its own. The rows are what is mixed, and the columns where it goes. */
@@ -94,6 +96,8 @@ export interface MatrixParam {
    * is that of the matrix with those of its row and its column, as in "amounts dry left".
    */
   items: readonly RangeParam[]
+  /** Whether Randomize leaves it alone until somebody turns that on. Only for the page. Missing if not. */
+  isRandomizeOff?: true
 }
 
 /**
@@ -185,6 +189,8 @@ export interface ChoiceParam extends ParamBase {
    * and with any other, the patch acts as if none of the choices were set.
    */
   default: number
+  /** Whether Randomize leaves it alone until somebody turns that on. Only for the page. Missing if not. */
+  isRandomizeOff?: true
 }
 
 /**
@@ -216,6 +222,8 @@ export interface RangeParam extends ParamBase {
    * apart from rounding errors. `setParam` does not check this, so the host has to set such values only.
    */
   step?: number
+  /** Whether Randomize leaves it alone until somebody turns that on. Only for the page. Missing if not. */
+  isRandomizeOff?: true
 }
 
 /**

@@ -19,10 +19,14 @@ const rangeOptions: OptionInfo[] = [
   { name: 'step', isRequired: false, example: '1' },
 ]
 
+/** What all of them can take there too, also with choices. */
+const randomizeOption: OptionInfo = { name: 'randomize', isRequired: false, example: '0' }
+
 /** What `createParam` can take in braces instead of its other values. */
 const choiceOptions: OptionInfo[] = [
   { name: 'choices', isRequired: true, example: "['sine', 'saw']" },
   { name: 'default', isRequired: false, example: "'saw'" },
+  randomizeOption,
 ]
 
 export const choiceExample = "const wave = createParam({ choices: ['sine', 'saw'] });"
@@ -34,6 +38,9 @@ export interface ParamNumber {
   /** For the end of messages about it, if the span does not tell which number it is. */
   hint?: string
 }
+
+/** What all params with a range can take in braces. */
+const numberOptions = [...rangeOptions, randomizeOption]
 
 /** The options that are numbers, by name. */
 type ParamNumbers = ReadonlyMap<string, ParamNumber>
@@ -104,7 +111,7 @@ export function createParamChecker(
     const range = checkRange('param', minValue, maxValue, [defaultValue], optionValues)
     if (!range) return null
     const { min: low, max: high, ...curve } = range
-    const info = { name: getFullName(name), min: low, max: high, default: defaultValue.value, ...curve }
+    const info = { name: getFullName(name), min: low, max: high, default: defaultValue.value, ...curve, ...describeRandomize(optionValues) }
     const setting = findSetting(name)
     if (setting) return setRange(name, info, setting)
     const id = takeIds(1)
@@ -150,16 +157,23 @@ export function createParamChecker(
     return names
   }
 
-  /** The values of `mid` and `step` that are given in the options. Null if there was an error. Leaves out the other options, of which `others` tells what they can be. */
+  /** The values of `mid`, `step` and `randomize` that are given in the options. Null if there was an error. Leaves out the other options, of which `others` tells what they can be. */
   function checkRangeOptions(creator: string, name: string, options: Value | null, expression: Expression, others: OptionInfo[] = []): ParamNumbers | null {
-    if (!options || !checkOptions(creator, [...rangeOptions, ...others], options, expression) || options.kind !== 'object') return null
+    if (!options || !checkOptions(creator, [...numberOptions, ...others], options, expression) || options.kind !== 'object') return null
     const values = new Map<string, ParamNumber>()
-    const members = [...options.members].filter(([option]) => rangeOptions.some(({ name }) => name === option))
+    const members = [...options.members].filter(([option]) => numberOptions.some(({ name }) => name === option))
     for (const [option, member] of members) {
       const value = evaluateNumber(creator, name, member, findMemberExpression(expression, option))
-      if (value) values.set(option, value)
+      if (value && (option !== randomizeOption.name || checkRandomize(value))) values.set(option, value)
     }
     return values.size === members.length ? values : null
+  }
+
+  /** Whether the value of `randomize` is one that it can have. */
+  function checkRandomize({ value, span }: ParamNumber): boolean {
+    if (value === 0 || value === 1) return true
+    report(`"randomize" has to be 0, so that Randomize leaves the param alone at first, or 1, not ${value}`, span)
+    return false
   }
 
   /** Checks whether all numbers of a param fit together. `kind` is how messages name it. Null if there was an error, also if the options had one. */
@@ -235,14 +249,22 @@ export function createParamChecker(
       report(`The default of a param with choices has to be one of them, not ${actual}. ${describeChoices(choices)}`, span)
       return null
     }
+    const randomize = options.members.get(randomizeOption.name)
+    const randomizeValue = randomize && evaluateNumber('createParam', name, randomize, findMemberExpression(expression, randomizeOption.name))
+    if (randomizeValue === null || (randomizeValue && !checkRandomize(randomizeValue))) return null
     const setting = findSetting(name)
     if (setting) return setChoice(name, choices, setting)
     const id = takeIds(1)
-    infos.push({ id, name: getFullName(name), choices, default: number })
+    infos.push({ id, name: getFullName(name), choices, default: number, ...describeRandomize(new Map(randomizeValue && [[randomizeOption.name, randomizeValue]])) })
     return { kind: 'choice', name, choices, number: addIrParam({ id, min: 0, max: choices.length - 1, default: number }) }
   }
 
   return { infos, irParams, getFullName, checkParam, checkButton, findParam, evaluateNumber, evaluateNumbers, checkNames, checkRangeOptions, checkRange, takeIds }
+}
+
+/** What the page gets to know about `randomize`, which is nothing if it is left out or 1. */
+export function describeRandomize(options: ParamNumbers | null): Pick<RangeParam, 'isRandomizeOff'> {
+  return options?.get(randomizeOption.name)?.value === 0 ? { isRandomizeOff: true } : {}
 }
 
 /** What gives an item of a list: its own expression if that is there in brackets, otherwise one that reads it. */

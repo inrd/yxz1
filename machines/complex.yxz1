@@ -8,7 +8,7 @@ const { pulse, sine, triangle } = useLib('std_osc');
 const { wavefold } = useLib('std_shapers');
 
 // The note number of the pitch, which glides without steps. 45 is a low A, and 12 more is an octave up.
-const note = createParam(24, 96, 45);
+const note = createParam(24, 96, 45, { randomize: 0 });
 
 // What the second oscillator follows, which is only heard through what it does. With `ratio`, it follows the note,
 // and the timbre stays the same. With `hz`, it stays at `modHz`.
@@ -36,7 +36,7 @@ const fold = createParam(0, 24, 10);
 const bias = createParam(0, 1, 0.2);
 
 // The level. Above the default, much `bias` can go beyond full scale.
-const level = createParam(0, 1, 0.3);
+const level = createParam(0, 1, 0.3, { randomize: 0 });
 
 // So that a knob does not crackle. The pitches do not need it.
 fn follow(value) => smooth(value, msToSamples(20));

@@ -37,7 +37,7 @@ const highHz = createParam(2000, 16000, 8000, { mid: 5657 });
 const highGain = createParam(-12, 12, 0);
 
 // The level of the result, in dB. Turn it down if the sound got louder, to hear what the EQ really does.
-const output = createParam(-24, 24, 0);
+const output = createParam(-24, 24, 0, { randomize: 0 });
 
 // NaN would stay forever in the filters, and in what a knob follows.
 fn clean(x, instead) => abs(x) < 1e9 ? x : instead;

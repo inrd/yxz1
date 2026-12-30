@@ -237,6 +237,20 @@ out[0] = in[0] * smooth(isOn, msToSamples(10));
 
 The same range and step make a row of toggles of the [sliders](#sliders) of a table, and a grid of the amounts of a [matrix](#matrices). Both suit patterns, with a toggle for each step.
 
+### Params that Randomize leaves alone
+
+<!-- search: randomize, random, dice, toggle, protect, lock, level, mix -->
+
+In the patcher, a module has a button that gives its params [random values](app.md#randomize-a-module). For some params, that is rarely wanted, such as a level, a `mix` or a note that is tuned by hand. The option `randomize: 0` leaves such a param alone:
+
+```c
+const drive = createParam(1, 20, 4);
+const level = createParam(0, 1, 0.3, { randomize: 0 });
+out[0] = tanh(in[0] * drive) * level;
+```
+
+This is only how a new module starts. Each one has a toggle for every param, which can turn it on there. The patch itself sounds the same with and without this option. It also works for [choices](#choices), [sliders](#sliders) and [matrices](#matrices).
+
 ## Zbufs
 
 <!-- search: unit delay, z-1, state, history, memory -->

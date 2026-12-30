@@ -10,7 +10,7 @@ const { randomAt } = useLib('std_random');
 const { gateTrig, hold } = useLib('std_seq');
 
 // What it takes its values from: random numbers from 0 to 1 with `noise`, or its input with `signal`.
-const source = createParam({ choices: ['noise', 'signal'] });
+const source = createParam({ choices: ['noise', 'signal'], randomize: 0 });
 // When it takes a value: once as the gate opens with `sample`, all the time while it is open with `track`, or
 // always with `follow`.
 const mode = createParam({ choices: ['sample', 'track', 'follow'] });

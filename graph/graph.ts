@@ -35,6 +35,8 @@ export interface Instance extends Place {
   readonly machine: string
   /** What its params are set to, by their names in the machine. Without those that have never been changed. What the values can be is up to the page. */
   readonly values: Readonly<Record<string, unknown>>
+  /** Whether Randomize changes a param, by its name in the machine. Only has those for which that is not as the code of the machine says, and is missing if there are none. */
+  readonly randomize?: Readonly<Record<string, boolean>>
 }
 
 export interface Cable {
@@ -111,7 +113,7 @@ export function renameInstance(graph: Graph, name: string, newName: string): Gra
   }
 }
 
-/** Lets an instance use another machine. Its name, its place, its values and its cables stay, also those that do not fit any more. */
+/** Lets an instance use another machine. Its name, its place, its values, its toggles for Randomize and its cables stay, also those that do not fit any more. */
 export function replaceMachine(graph: Graph, name: string, machine: string): Graph {
   return { ...graph, instances: graph.instances.map((instance) => (instance.name === name ? { ...instance, machine } : instance)) }
 }
@@ -156,7 +158,7 @@ export function parseGraph(data: unknown): Graph | null {
     const given = typeof entry.name === 'string' ? entry.name : ''
     const name = findNameProblem({ instances }, given) === null ? given : findFreeName({ instances }, given === '' ? machine : given)
     if (!names.has(given)) names.set(given, name)
-    instances.push({ name, machine, ...parsePlace(entry), values: isRecord(entry.values) ? entry.values : {} })
+    instances.push({ name, machine, ...parsePlace(entry), values: isRecord(entry.values) ? entry.values : {}, ...parseRandomize(entry.randomize) })
   }
   const cables = Array.isArray(data.cables) ? data.cables.map((entry) => parseCable(entry, names)).filter((cable) => cable !== null) : []
   return {
@@ -166,6 +168,11 @@ export function parseGraph(data: unknown): Graph | null {
     input: parsePlace(data.input),
     output: parsePlace(data.output),
   }
+}
+
+function parseRandomize(data: unknown): Pick<Instance, 'randomize'> {
+  const toggles = Object.entries(isRecord(data) ? data : {}).filter((entry): entry is [string, boolean] => typeof entry[1] === 'boolean')
+  return toggles.length === 0 ? {} : { randomize: Object.fromEntries(toggles) }
 }
 
 function parseCable(data: unknown, names: ReadonlyMap<string, string>): Cable | null {

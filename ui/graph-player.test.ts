@@ -275,6 +275,35 @@ test('all values of a machine are set in one step, and the others get their defa
   expect(engine.play()).toBe(0.25)
 })
 
+test('Randomize is one step for each press, and is heard without a swap', async () => {
+  await player.open(createGraph({ level: 'Level', other: 'Level' }, ['level > out']))
+  const { graph } = player
+  engine.take()
+  const levels: unknown[] = []
+  for (let i = 0; i < 2; i++) {
+    expect(player.randomize('level')).toBe(true)
+    await player.compile()
+    levels.push(player.graph.instances[0]!.values.level)
+    expect(engine.play()).toBe(levels[i] as number)
+  }
+  expect(engine.take().every((call) => call.startsWith('set'))).toBe(true)
+  expect(player.graph.instances[1]).toBe(graph.instances[1]!)
+  expect(saved.at(-1)).toBe(player.graph)
+  player.undo()
+  expect(player.graph.instances[0]!.values.level).toBe(levels[0])
+  player.undo()
+  expect(player.graph).toBe(graph)
+  await player.compile()
+  expect(engine.play()).toBe(0.5)
+})
+
+test('Randomize without anything to change is no step', async () => {
+  const graph = createGraph({ level: 'Level', gone: 'Gone' }, ['level > out'])
+  await player.open({ ...graph, instances: graph.instances.map((instance) => ({ ...instance, randomize: { level: false } })) })
+  expect([player.randomize('level'), player.randomize('gone'), player.randomize('nothing')]).toEqual([false, false, false])
+  expect(player.canUndo).toBe(false)
+})
+
 test('a machine gets another name in all steps, and what plays goes on', async () => {
   const names = new Map([['Level', 'Bass']])
   await player.open(createGraph({ level: 'Level' }, ['level > out']))

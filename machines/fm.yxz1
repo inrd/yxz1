@@ -10,7 +10,7 @@ const osc = useLib('std_osc');
 // Plays the note by hand.
 const play = createButton();
 // The note number of the pitch. 48 is a low C, and 12 more is an octave up.
-const note = createParam(24, 96, 48);
+const note = createParam(24, 96, 48, { randomize: 0 });
 
 // The character of the sound. Whole numbers are in tune, and others sound like bells and metal.
 const ratio = createParam(0.25, 12, 2, { mid: 3 });
@@ -27,7 +27,7 @@ const decayMs = createParam(50, 8000, 1500, { mid: 1000 });
 const depthMs = createParam(10, 8000, 600, { mid: 500 });
 
 // The level.
-const level = createParam(0, 1, 0.4);
+const level = createParam(0, 1, 0.4, { randomize: 0 });
 
 const isOpen = play || in.gate > 0;
 const attack = msToSamples(attackMs);

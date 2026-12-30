@@ -8,7 +8,7 @@ const { svf, hpf1 } = useLib('std_filters');
 const { mixStereo } = useLib('std_utils');
 
 // On, the time between the repeats is the `noteLength`, which follows the tempo. Off, it is `timeMs`.
-const sync = createParam(0, 1, 1, { step: 1 });
+const sync = createParam(0, 1, 1, { step: 1, randomize: 0 });
 // The time between the repeats while `sync` is on. A `1/4` is one beat.
 const noteLength = createParam({
   choices: ['1/16', '1/8 triplet', '1/16 dotted', '1/8', '1/4 triplet', '1/8 dotted', '1/4', '1/2 triplet', '1/4 dotted', '1/2'],
@@ -19,14 +19,14 @@ const timeMs = createParam(1, 3000, 250, { mid: 300 });
 
 // How much of each repeat is left in the next one. Above about 1, the echo swells and goes on by itself, until you
 // turn it down.
-const feedback = createParam(0, 1.2, 0.5);
+const feedback = createParam(0, 1.2, 0.5, { randomize: 0 });
 // Takes away what is below this many Hz, a bit more with each repeat. Turn it up if the echo gets muddy. At 0, it
 // is off.
 const lowCut = createParam(0, 2000, 150, { mid: 300 });
 // The noise of the chips. It comes and goes with the sound, and at 0, it is off.
 const hiss = createParam(0, 1, 0.5);
 // How much of the echo is heard: only the sound as it is at 0, and only the repeats at 1.
-const mix = createParam(0, 1, 0.5);
+const mix = createParam(0, 1, 0.5, { randomize: 0 });
 
 // So that a knob does not crackle. The time is smooth by itself.
 fn follow(value) => smooth(value, msToSamples(20));

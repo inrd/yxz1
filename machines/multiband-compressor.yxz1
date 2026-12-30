@@ -16,21 +16,21 @@ const lowThreshold = createParam(-60, 0, -32);
 // How strongly the lows are turned down. At 1, they stay as they are.
 const lowRatio = createParam(1, 20, 3, { mid: 4 });
 // The level of the lows after that, in dB.
-const lowMakeup = createParam(-12, 12, 0);
+const lowMakeup = createParam(-12, 12, 0, { randomize: 0 });
 
 // The level in dB above which the mids are turned down.
 const midThreshold = createParam(-60, 0, -35);
 // How strongly the mids are turned down. At 1, they stay as they are.
 const midRatio = createParam(1, 20, 3, { mid: 4 });
 // The level of the mids after that, in dB.
-const midMakeup = createParam(-12, 12, 0);
+const midMakeup = createParam(-12, 12, 0, { randomize: 0 });
 
 // The level in dB above which the highs are turned down.
 const highThreshold = createParam(-60, 0, -38);
 // How strongly the highs are turned down. At 1, they stay as they are.
 const highRatio = createParam(1, 20, 3, { mid: 4 });
 // The level of the highs after that, in dB.
-const highMakeup = createParam(-12, 12, 0);
+const highMakeup = createParam(-12, 12, 0, { randomize: 0 });
 
 // How long it takes to turn the mids down, in ms. The lows take twice as long, and the highs half as long.
 const attackMs = createParam(0.1, 100, 10, { mid: 10 });
@@ -38,10 +38,10 @@ const attackMs = createParam(0.1, 100, 10, { mid: 10 });
 const releaseMs = createParam(10, 1000, 100, { mid: 150 });
 
 // The level of all bands together after the compression, in dB.
-const makeup = createParam(0, 24, 4);
+const makeup = createParam(0, 24, 4, { randomize: 0 });
 // How much of the compression is heard. Below 1, some of the sound as it is comes back, which keeps more of its
 // attacks.
-const mix = createParam(0, 1, 1);
+const mix = createParam(0, 1, 1, { randomize: 0 });
 
 // So that a knob does not crackle.
 fn follow(value) => smooth(value, msToSamples(20));

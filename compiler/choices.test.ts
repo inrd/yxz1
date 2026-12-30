@@ -97,7 +97,7 @@ describe('errors', () => {
     ["{ choices: ['a', 'b'], default: 'c' }", [`error 1:55 ['c'] The default of a param with choices has to be one of them, not 'c'. It has 'a' and 'b'`]],
     ["{ choices: ['a', 'b'], default: 1 }", [`error 1:55 [1] The default of a param with choices has to be one of them, not a number. It has 'a' and 'b'`]],
     ["{ choices: ['a', 'b'], default: {} }", [`error 1:55 [{}] The default of a param with choices has to be one of them, not an object. It has 'a' and 'b'`]],
-    ["{ choices: ['a', 'b'], initial: 'a' }", ['error 1:46 [initial] "createParam" has no option "initial". It has "choices" and "default"']],
+    ["{ choices: ['a', 'b'], initial: 'a' }", ['error 1:46 [initial] "createParam" has no option "initial". It has "choices", "default" and "randomize"']],
     ["{ choices: ['a', 'b'], mid: 1 }", ['error 1:51 [1] "mid" is only for params with a range of numbers, not for choices']],
     ["{ choices: ['a', 'b'], step: 1 }", ['error 1:52 [1] "step" is only for params with a range of numbers, not for choices']],
     ["{ default: 'a' }", [`error 1:11 [createParam({ default: 'a' })] "createParam" takes either a range of numbers, as in "const gain = createParam(0, 1, 0.5);", or choices, as in "${choiceExample}"`]],

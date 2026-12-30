@@ -7,18 +7,19 @@
 const seq = useLib('std_seq');
 
 // On, a step takes the `noteLength` and follows the tempo. Off, the steps have a `rateHz` of their own.
-const sync = createParam(0, 1, 1, { step: 1 });
+const sync = createParam(0, 1, 1, { step: 1, randomize: 0 });
 // How long a step takes while `sync` is on. A bar has four beats.
 const noteLength = createParam({
   choices: ['1/16', '1/8 triplet', '1/16 dotted', '1/8', '1/4 triplet', '1/8 dotted', '1/4', '1/2 triplet', '1/4 dotted', '1/2', '1 bar', '2 bars', '4 bars', '8 bars'],
   default: '1/16',
+  randomize: 0,
 });
 // How many steps there are per second while `sync` is off. Fast ones become a tone.
-const rateHz = createParam(0.1, 1000, 8, { mid: 10 });
+const rateHz = createParam(0.1, 1000, 8, { mid: 10, randomize: 0 });
 // How much later every other step comes, for a groove. At 0, the steps are even.
-const swing = createParam(0, 0.5, 0);
+const swing = createParam(0, 0.5, 0, { randomize: 0 });
 // For which part of a step the gate is open. Turn it down for short plucks, and up for notes that are held.
-const width = createParam(0.05, 0.95, 0.5);
+const width = createParam(0.05, 0.95, 0.5, { randomize: 0 });
 
 const lengthInBeats =
   noteLength == '1/16' ? 1 / 4

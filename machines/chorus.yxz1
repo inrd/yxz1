@@ -9,7 +9,7 @@ const { phasor } = useLib('std_osc');
 
 // On, a swing takes the `noteLength`, in time with the beats, and stands still while Play is off. Off, it has a
 // `rateHz` of its own.
-const sync = createParam(0, 1, 0, { step: 1 });
+const sync = createParam(0, 1, 0, { step: 1, randomize: 0 });
 // How long a swing takes while `sync` is on. A bar has four beats.
 const noteLength = createParam({
   choices: ['1/16', '1/8 triplet', '1/16 dotted', '1/8', '1/4 triplet', '1/8 dotted', '1/4', '1/2 triplet', '1/4 dotted', '1/2', '1 bar', '2 bars', '4 bars', '8 bars'],
@@ -26,7 +26,7 @@ const timeMs = createParam(1, 50, 7, { mid: 10 });
 // How far out of tune the copy goes. Turn it up for a seasick one.
 const depth = createParam(0, 1, 0.3);
 // How much of the copy is heard. At 1, with a `spread` of 0, it is a vibrato.
-const mix = createParam(0, 1, 0.5);
+const mix = createParam(0, 1, 0.5, { randomize: 0 });
 
 // So that a knob does not crackle. The others are smooth by themselves.
 fn follow(value) => smooth(value, msToSamples(20));

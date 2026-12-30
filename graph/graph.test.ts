@@ -74,6 +74,7 @@ test('a graph stays the same when it is saved as JSON and read again', () => {
   graph = connect(connect(graph, patchInput, parseSocket('tapeDelay.signal')), parseSocket('tapeDelay.signal'), patchOutput)
   graph = connect(graph, parseSocket('clock.gate'), parseSocket('tapeDelay.feedback'))
   graph = { ...graph, cables: graph.cables.map((cable, i) => (i === 2 ? { ...cable, amount: -0.25 } : cable)) }
+  graph = { ...graph, instances: graph.instances.map((instance, i) => (i === 1 ? { ...instance, randomize: { mix: true, wow: false } } : instance)) }
   expect(parseGraph(JSON.parse(JSON.stringify(graph)))).toEqual(graph)
 })
 
@@ -89,7 +90,7 @@ test('what is missing in the data gets a default', () => {
 test('what makes no sense in the data is left out', () => {
   const socket = (instance: unknown, port: unknown = 'signal') => ({ instance, port })
   const graph = parseGraph({
-    instances: [null, 3, {}, { name: 'a', machine: 7 }, { name: 'a', machine: 'Clock', x: '1', y: null, values: [1] }, { name: 'b', machine: 'Complex', x: Infinity, y: 3 }],
+    instances: [null, 3, {}, { name: 'a', machine: 7 }, { name: 'a', machine: 'Clock', x: '1', y: null, values: [1], randomize: { width: 0, swing: 'on' } }, { name: 'b', machine: 'Complex', x: Infinity, y: 3, randomize: { fold: false, level: null } }],
     cables: [
       null,
       'a > b',
@@ -107,7 +108,7 @@ test('what makes no sense in the data is left out', () => {
   })!
   expect(graph.instances).toEqual([
     { name: 'a', machine: 'Clock', x: 0, y: 0, values: {} },
-    { name: 'b', machine: 'Complex', x: 0, y: 3, values: {} },
+    { name: 'b', machine: 'Complex', x: 0, y: 3, values: {}, randomize: { fold: false } },
   ])
   expect(graph.cables).toEqual([
     { from: socket('a', 'gate'), to: socket('b', 'fold') },

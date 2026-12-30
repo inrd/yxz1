@@ -4,7 +4,7 @@ import { creators } from '../language-names'
 import type { Call, Expression } from '../syntax'
 import type { CodeChecker, Place } from './context'
 import { describeItemCount, describeKind } from './messages'
-import { noOptions, type ParamChecker, type ParamNumber } from './params'
+import { describeRandomize, noOptions, type ParamChecker, type ParamNumber } from './params'
 import type { Reporter } from './reporter'
 import { endsOption, type TableChecker } from './tables'
 import { isNumber, type Table, type Value } from './values'
@@ -49,7 +49,7 @@ export function createParamTableChecker(
     current.settings?.fixedNames.set(name, 'a param table, whose sliders')
     const fullName = getFullName(name)
     const items = numbers.map((value, i): RangeParam => ({ id: firstId + i, name: `${fullName} ${i}`, min: low, max: high, default: value, ...curve }))
-    infos.push({ name: fullName, items })
+    infos.push({ name: fullName, items, ...describeRandomize(optionValues) })
     return createTable(name, { length: createConstant(length), content: numbers, isUndecided: false }, ends, span, { firstId, min: low, max: high })
   }
 

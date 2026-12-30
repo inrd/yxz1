@@ -10,7 +10,7 @@ const { gateTrig } = useLib('std_seq');
 
 // What happens while the gate is open. `hold` waits at the position `hold`, and `loop` repeats the part from
 // `loopStart` to there. `cycle` repeats the whole curve, also without a gate, as an LFO that you draw.
-const mode = createParam({ choices: ['hold', 'loop', 'cycle'], default: 'hold' });
+const mode = createParam({ choices: ['hold', 'loop', 'cycle'], default: 'hold', randomize: 0 });
 // Where the part begins that `loop` repeats. For a loop without a click, the curve needs the same height here and
 // at `hold`.
 const loopStart = createParam(0, 1, 0.005);
@@ -22,7 +22,7 @@ const hold = createParam(0, 1, 0.3);
 const shape = createParamCurve(0, 1, [[0, 0], [0.01, 1], [0.3, 0.5, 4], [1, 0, 4]], { marks: [loopStart, hold] });
 
 // On, the whole curve takes the `noteLength`, which follows the tempo. Off, it takes `lengthMs`.
-const sync = createParam(0, 1, 0, { step: 1 });
+const sync = createParam(0, 1, 0, { step: 1, randomize: 0 });
 // How long the whole curve takes while `sync` is on, without the time that it holds. A bar has four beats.
 const noteLength = createParam({
   choices: ['1/16', '1/8 triplet', '1/16 dotted', '1/8', '1/4 triplet', '1/8 dotted', '1/4', '1/2 triplet', '1/4 dotted', '1/2', '1 bar', '2 bars', '4 bars', '8 bars'],
