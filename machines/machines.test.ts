@@ -927,7 +927,7 @@ const toGain = (db: number) => 10 ** (db / 20)
 const createHits = (gain: number, blocks = 100) => Float32Array.from({ length: blocks * blockSize }, (_, i) => gain * Math.exp(-(i % 12000) / 2000) * Math.sin(i * i * 1.7))
 
 // The tests of the libs cover the functions that these are made of.
-test.each(['Beat Repeat', 'Bucket Brigade', 'Bus Compressor', 'Chorus', 'Compressor', 'Distortion', 'Flanger', 'Freeze', 'Granular', 'Limiter', 'Multiband Compressor', 'Noise Gate', 'Phaser', 'Ping-Pong Delay', 'Pitch Shifter', 'Plate Reverb', 'Room Reverb', 'Shimmer Reverb', 'Spring Reverb', 'Tape Delay', 'Transient Shaper', 'Tremolo'])(
+test.each(['Beat Repeat', 'Bucket Brigade', 'Bus Compressor', 'Chorus', 'Compressor', 'Distortion', 'Flanger', 'Freeze', 'Granular', 'Limiter', 'Multiband Compressor', 'Noise Gate', 'Phaser', 'Ping-Pong Delay', 'Pitch Shifter', 'Plate Reverb', 'Resonator', 'Room Reverb', 'Shimmer Reverb', 'Spring Reverb', 'Tape Delay', 'Transient Shaper', 'Tremolo'])(
   'the machine %s is a stereo effect that keeps silence silent and stays finite at the ends of its knobs',
   (name) => {
     const source = readEffect(name)
@@ -1456,6 +1456,134 @@ describe('the distortion', () => {
       for (const output of outputs) {
         expect(output.every(Number.isFinite), `${block}`).toBe(true)
         if (block > 150) expect(getPeak(output as Float64Array)).toBeGreaterThan(0.02)
+      }
+    }
+  })
+})
+
+describe('the resonator', () => {
+  const { code } = standardMachines.get('Resonator')!
+  const sources = new Map([['Resonator', code]])
+  const materials = ['wood', 'metal', 'glass', 'bell', 'skin', 'string']
+  const hits = 'fract(beats * 2) < 0.02 ? noise() * 0.8 : 0'
+  const sine = (hz: number) => `sin(2 * pi * ${hz} * beats / 2) * 0.5`
+  /** What a patch plays, in which "resonator" is the machine. At 120 bpm, a beat is half a second. */
+  const playPatch = (source: string, seconds: number, sampleRate = 48000): [Float64Array, Float64Array] => {
+    const text = source.includes('resonator') ? `const resonator = useMachine('Resonator'); ${source}` : source
+    const { patch, diagnostics } = compile(text, standardLibs, { machines: sources, standardLibs, standardMachines: sources })
+    expect(describeDiagnostics(text, diagnostics)).toEqual([])
+    const { bytes, ...rest } = patch!
+    const transport = new Transport(sampleRate)
+    transport.set({ tempo: 120, isPlaying: true }, 0)
+    const instance = new WasmPatch({ module: new WebAssembly.Module(bytes), ...rest }, sampleRate, blockSize, [], transport)
+    const outputs = [0, 1].map(() => new Float64Array(Math.ceil((seconds * sampleRate) / blockSize) * blockSize)) as [Float64Array, Float64Array]
+    for (let i = 0; i < outputs[0].length; i += blockSize) {
+      transport.moveTo(i)
+      instance.process([]).forEach((block, side) => outputs[side]?.set(block, i))
+    }
+    return outputs
+  }
+  const ring = (signal: string, settings: string, seconds: number, sampleRate?: number) =>
+    playPatch(`const x = ${signal}; out = resonator({ signal: x, ${settings} }).signal;`, seconds, sampleRate)[0]
+  /** The largest second difference, which is small for a low tone without a click. */
+  const getBend = (samples: Float64Array) => getPeak(samples.subarray(2).map((y, i) => y - 2 * samples[i + 1]! + samples[i]!))
+
+  test('rings at the note, moved by "tune"', () => {
+    for (const material of materials) {
+      for (const [note, tune] of [[45, 0], [57, 0], [57, 12], [60, -7]] as const) {
+        // Above the clang of the bell and the skin, which are louder than the note at first.
+        const samples = ring('beats < 0.02 ? noise() : 0', `material: '${material}', note: ${note}, tune: ${tune}, damping: 1, position: 0.3`, 0.6).subarray(9600)
+        const levels = [-3, -2, -1, 0, 1, 2, 3].map((step) => getNoteLevel(samples, note + tune + step))
+        expect(levels.indexOf(Math.max(...levels)) - 3, `${material}, ${note}, ${tune}`).toBe(0)
+      }
+    }
+  })
+
+  test.each([22050, 48000, 192000].flatMap((sampleRate) => materials.map((material) => [sampleRate, material] as const)))(
+    'stays at a sensible level at %d Hz with noise and with a tone at the resonance, at the ends of its knobs, with %s',
+    (sampleRate, material) => {
+      for (const [note, tune] of [[24, -36], [57, 0], [96, 36]] as const) {
+        const hz = Math.max(20, 440 * 2 ** ((note + tune - 69) / 12))
+        for (const [position, decay, damping] of [[0.01, 4, -1], [0.5, 0.05, 1], [0.15, 1, 0]] as const) {
+          const settings = `material: '${material}', note: ${note}, tune: ${tune}, position: ${position}, decay: ${decay}, damping: ${damping}, level: 1`
+          for (const signal of ['noise()', sine(hz)]) {
+            const samples = ring(signal, settings, 0.5, sampleRate)
+            const context = `${settings}, ${signal}`
+            expect(getPeak(samples), context).toBeGreaterThan(0.005)
+            expect(getPeak(samples), context).toBeLessThan(2)
+          }
+        }
+      }
+    },
+  )
+
+  test('a steady sound does not pile up, and what rings then fades as it does after a short one', () => {
+    for (const material of materials) {
+      const samples = ring(`beats < 4 ? ${sine(220)} : 0`, `material: '${material}', level: 1`, 3)
+      expect(getPeak(samples.subarray(0, 96000)), material).toBeGreaterThan(0.5)
+      expect(getPeak(samples.subarray(0, 96000)), material).toBeLessThan(1.5)
+      expect(getLevel(samples.subarray(120000)), material).toBeLessThan(getLevel(samples.subarray(72000, 96000)) - 5)
+    }
+  })
+
+  test('hits keep their dynamics', () => {
+    for (const material of materials) {
+      const [soft, loud] = [0.1, 0.5].map((gain) => getLevel(ring(`beats < 0.04 ? noise() * ${gain} : 0`, `material: '${material}'`, 0.5))) as [number, number]
+      expect(loud - soft, material).toBeGreaterThan(material === 'string' ? 12 : 13)
+      expect(loud - soft, material).toBeLessThan(14)
+    }
+  })
+
+  test('each side rings by itself', () => {
+    const [left, right] = playPatch(`const x = ${hits}; out = resonator({ signal: [x, 0] }).signal;`, 0.5)
+    expect(getPeak(left)).toBeGreaterThan(0.05)
+    expect(getPeak(right)).toBe(0)
+  })
+
+  test('the mix brings back the sound as it is', () => {
+    const play = (mix: number) => ring(hits, `mix: ${mix}, material: 'string'`, 0.5)
+    const dry = playPatch(`const x = ${hits}; out = [x, x];`, 0.5)[0]
+    const [off, half, full] = [0, 0.5, 1].map(play) as [Float64Array, Float64Array, Float64Array]
+    expect(off).toEqual(dry)
+    expect(getPeak(half.map((y, i) => y - (dry[i]! + full[i]!) / 2))).toBeLessThan(1e-12)
+  })
+
+  const still = [{ note: 'beats < 2 ? 33 : 40' }, { note: 'beats < 2 ? 33 : 28' }, { position: 'beats < 2 ? 0.5 : 0.1' }, { decay: 'beats < 2 ? 1 : 0.05' },
+    { damping: 'beats < 2 ? 1 : -1' }, { level: 'beats < 2 ? 0.7 : 0' }, { mix: 'beats < 2 ? 1 : 0' }] as Array<Record<string, string>>
+  test.each(['metal', 'string'].flatMap((from) => [
+    { from, title: 'the note or a knob', changes: still },
+    { from, title: 'the material', changes: materials.map((material): Record<string, string> => ({ material: `beats < 2 ? '${from}' : '${material}'` })) },
+  ]))('does not click when $title changes, with $from', ({ from, changes }) => {
+    // A low note without overtones, so that a jump would stand out, also while it is held.
+    const base = { note: '33', position: '0.5', damping: '1', material: `'${from}'` }
+    for (const signal of [`beats < 1 ? ${sine(55)} : 0`, sine(55)]) {
+      const play = (settings: Record<string, string>) => ring(signal, Object.entries({ ...base, ...settings }).map(([name, value]) => `${name}: ${value}`).join(', '), 1.5).subarray(36000)
+      expect(getPeak(play({}))).toBeGreaterThan(0.3)
+      for (const change of changes) expect(getBend(play(change)), `${signal}, ${JSON.stringify(change)}`).toBeLessThan(0.006)
+    }
+  })
+
+  test('has nothing old in it when a material comes back', () => {
+    // The string rings, then the bell for a second without anything going in, and then the string again.
+    const samples = ring("beats < 0.5 ? noise() : 0", "material: beats < 1 || beats >= 3 ? 'string' : 'bell'", 2)
+    expect(getPeak(samples.subarray(12000, 24000))).toBeGreaterThan(0.1)
+    expect(getPeak(samples.subarray(72000))).toBeLessThan(1e-6)
+  })
+
+  test('goes on after NaN and infinities in every knob and in the sound', () => {
+    const knobs = { note: 57, tune: 0, position: 0.15, decay: 0.1, damping: 0, mix: 1, level: 0.7 }
+    for (const material of ['wood', 'string']) {
+      const late = (sound: string, settings: string) => ring(sound, `material: '${material}', ${settings}`, 2)
+      const expected = late(hits, 'decay: 0.1').subarray(48000)
+      expect(getPeak(expected)).toBeGreaterThan(0.05)
+      const all = [
+        ...['0 / 0', '1 / 0', '-1 / 0'].map((bad) => [`beats < 0.2 ? ${bad} : ${hits}`, 'decay: 0.1'] as const),
+        ...Object.entries(knobs).flatMap(([name, usual]) => ['0 / 0', '1 / 0'].map((bad) => [hits, `${name === 'decay' ? '' : 'decay: 0.1, '}${name}: beats < 0.2 ? ${bad} : ${usual}`] as const)),
+      ]
+      for (const [sound, settings] of all) {
+        const samples = late(sound, settings)
+        expect(samples.every(Number.isFinite), `${sound}, ${settings}`).toBe(true)
+        expect(getLevel(samples.subarray(48000)), `${sound}, ${settings}`).toBeCloseTo(getLevel(expected), 0)
       }
     }
   })

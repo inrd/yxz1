@@ -322,6 +322,7 @@ Params:
 - A note takes its pitch, its `material` and all other knobs except the `level` with it when the gate opens. Turning them only changes the next one.
 - The `bell` hums an octave below its note, for a long time. For a church bell, turn the `tune` down.
 - For percussion, take the `skin` or the `wood` with a low `decay`. For a bright wire, take the `string` with the `damping` below 0 and a small `position`.
+- To let any other sound ring like these materials, take the [`Resonator`](#resonator).
 - The sounds are those of [`strike`](libs.md#strike) and [`pluck`](libs.md#pluck).
 
 ## Sequencing
@@ -806,7 +807,7 @@ A cable to `signal` does nothing until the `source` is `signal`. With both times
 
 ## Shaping
 
-<!-- search: effect, sound design, timbre, brightness, filter, lowpass, Lowpass Gate, low-pass gate, LPG, vactrol, VCA, VCF, pluck, plucked, strike, struck, percussion, wood, drum, string, note, gate, trigger, accent, decay, resonance, mode, envelope, generative, modular, Filter, cutoff, frequency, resonant, highpass, bandpass, low-pass, high-pass, band-pass, LPF, HPF, BPF, state variable, SVF, transistor ladder, diode ladder, Sallen-Key, circuit, topology, drive, saturation, self-oscillation, sweep, wah, squelch, acid, Distortion, distort, overdrive, fuzz, soft clip, hard clip, clipping, clipper, saturator, tape, tube, wavefolder, fold, waveshaper, bias, even harmonics, bitcrusher, crush, bits, sample rate reduction, lo-fi -->
+<!-- search: effect, sound design, timbre, brightness, filter, lowpass, Lowpass Gate, low-pass gate, LPG, vactrol, VCA, VCF, pluck, plucked, strike, struck, percussion, wood, drum, string, note, gate, trigger, accent, decay, resonance, mode, envelope, generative, modular, Filter, cutoff, frequency, resonant, highpass, bandpass, low-pass, high-pass, band-pass, LPF, HPF, BPF, state variable, SVF, transistor ladder, diode ladder, Sallen-Key, circuit, topology, drive, saturation, self-oscillation, sweep, wah, squelch, acid, Distortion, distort, overdrive, fuzz, soft clip, hard clip, clipping, clipper, saturator, tape, tube, wavefolder, fold, waveshaper, bias, even harmonics, bitcrusher, crush, bits, sample rate reduction, lo-fi, Resonator, resonate, ring, modal, physical model, sympathetic, metal, glass, bell, skin, drone -->
 
 These change the sound of what goes through them, for example right after an oscillator:
 
@@ -928,6 +929,43 @@ Params:
 - For stereo, use two of them with the same `level`.
 - When you open it by itself, only the button opens it, so press `pluck` to hear the [test source](app.md#test-source).
 - It is made of [`lowpassGate`](libs.md#lowpassgate), whose entry explains how it moves. Its scope shows how far it is open.
+
+### `Resonator`
+
+<!-- code -->
+
+`resonator({ signal, ... })`
+
+Lets any sound ring like wood, metal, glass, a bell, a drum or a string.
+
+Inputs:
+
+- `signal`: The sound that makes it ring, in mono or stereo. Each side rings by itself. *Stereo.*
+
+Outputs:
+
+- `signal`: What rings, and with a lower `mix`, the sound as it is too. *Stereo.*
+
+Params:
+
+- `note`: The note number at which it rings. 57 is an A, and 12 more is an octave up. What still rings slides along to a new note. *24 to 96, default 57.*
+- `tune`: How far the pitch is from the `note`, in semitones. Turn it down for a skin or a deep bell, while a cable plays the notes. *-36 to 36, default 0.*
+- `material`: What rings: `wood` is a marimba, `metal` a glockenspiel, `glass` a bowl, `bell` a church bell, `skin` a drum and `string` a guitar string. *`wood`, `metal`, `glass`, `bell`, `skin`, `string`, default `metal`.*
+- `position`: Where the sound goes in, from the edge to the middle at 0.5. Near the edge, it is thin and bright, and in the middle hollow. *0.01 to 0.5, default 0.15.*
+- `decay`: How long it rings, compared to what is natural for the material, which is 1. Turn it down for a short, dry sound that follows the drums, and up for a drone. *0.05 to 4, default 1.*
+- `damping`: How fast it gets dark. Below 0, it stays bright for longer than is natural, like metal, and above 0 it soon sounds dull, as with a hand on it. *-1 to 1, default 0.*
+- `mix`: How much of the ringing is heard. Turn it down to bring back the sound as it is. *0 to 1, default 1.*
+- `level`: The level of the ringing. *0 to 1, default 0.7.*
+
+<!-- /code -->
+
+- [`Strike`](#strike) has the same materials, but it plays notes from a gate. Here, a sound takes the place of the mallet, so its rhythm and its color are what you hear in the material. Take `Strike` for a melody, and this for drums, noise, crackles or a whole mix.
+- It rings most with sounds that have all frequencies in them, such as noise, drums and clicks. A tone only makes it ring if it is close to one of the resonances.
+- The louder it already rings, the less of the sound gets in, so a drone or a chord cannot pile up. Single hits keep their dynamics. With a long `decay`, the ringing covers the differences between them, so turn it down for a rhythm.
+- It has a single note. To play it, connect the `note` of a [`Quantizer`](#quantizer): each change bends what still rings. For a chord, send the sound to several of them with different notes, and put these together with a [`Mixer`](#mixer).
+- With the `mix` at about a half, it adds a tuned ring to drums. With a low `decay` too, it is like the body of an instrument around them.
+- When you open it by itself, the [test source](app.md#test-source) makes it ring.
+- The sounds are those of [`modes`](libs.md#modes) and [`string`](libs.md#string).
 
 ## Modulation
 

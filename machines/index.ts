@@ -34,6 +34,7 @@ import pingPongDelay from './ping-pong-delay.yxz1?raw'
 import pitchShifter from './pitch-shifter.yxz1?raw'
 import plateReverb from './plate-reverb.yxz1?raw'
 import quantizer from './quantizer.yxz1?raw'
+import resonator from './resonator.yxz1?raw'
 import roomReverb from './room-reverb.yxz1?raw'
 import sampleAndSmooth from './sample-and-smooth.yxz1?raw'
 import scope from './scope.yxz1?raw'
@@ -65,8 +66,8 @@ export interface StandardMachine {
 /**
  * The machines that every patch can use, by name: the same patches, with all of their params, and those that are
  * made for a patch, a clock, a divider, chance, a shift register, a quantizer, sample and smooth, an envelope, an LFO,
- * maths, a lowpass gate, a filter, a distortion, oscillators, instruments, effects, a mixer and a scope. With the
- * defaults in their code, the first ones would sound plain.
+ * maths, a lowpass gate, a filter, a distortion, a resonator, oscillators, instruments, effects, a mixer and a scope.
+ * With the defaults in their code, the first ones would sound plain.
  */
 export const standardMachines: ReadonlyMap<string, StandardMachine> = new Map([
   ['Arpeggio', { code: arpeggio, seed: 4 }],
@@ -105,6 +106,7 @@ export const standardMachines: ReadonlyMap<string, StandardMachine> = new Map([
   ['Pitch Shifter', { code: pitchShifter }],
   ['Plate Reverb', { code: plateReverb }],
   ['Quantizer', { code: quantizer }],
+  ['Resonator', { code: resonator }],
   ['Room Reverb', { code: roomReverb }],
   ['Sample and Smooth', { code: sampleAndSmooth }],
   ['Scope', { code: scope }],

@@ -1,0 +1,118 @@
+// Lets any sound ring like wood, metal, glass, a bell, a drum or a string. Drums, noise and clicks bring out the material best.
+// In a patch: const resonator = useMachine('Resonator'); out = resonator({ signal: [left, right], note: 57, material: 'glass' }).signal;
+// Group: Shaping
+// Search: resonance, resonant, resonator bank, modal, physical model, sympathetic, comb filter, Karplus-Strong, exciter, tuned, body, marimba, bar, bowl, chime, drumhead, membrane, metallic, drone, note
+// in.signal: The sound that makes it ring, in mono or stereo. Each side rings by itself.
+// out.signal: What rings, and with a lower `mix`, the sound as it is too.
+const { followLevel } = useLib('std_dynamics');
+const { modes, string } = useLib('std_physical');
+const { hold } = useLib('std_seq');
+const { mixStereo } = useLib('std_utils');
+
+// The note number at which it rings. 57 is an A, and 12 more is an octave up. What still rings slides along to a new note.
+const note = createParam(24, 96, 57);
+// How far the pitch is from the `note`, in semitones. Turn it down for a skin or a deep bell, while a cable plays the notes.
+const tune = createParam(-36, 36, 0);
+
+// What rings: `wood` is a marimba, `metal` a glockenspiel, `glass` a bowl, `bell` a church bell, `skin` a drum and
+// `string` a guitar string.
+const material = createParam({ choices: ['wood', 'metal', 'glass', 'bell', 'skin', 'string'], default: 'metal' });
+// Where the sound goes in, from the edge to the middle at 0.5. Near the edge, it is thin and bright, and in the middle
+// hollow.
+const position = createParam(0.01, 0.5, 0.15);
+
+// How long it rings, compared to what is natural for the material, which is 1. Turn it down for a short, dry sound that
+// follows the drums, and up for a drone.
+const decay = createParam(0.05, 4, 1, { mid: 1 });
+// How fast it gets dark. Below 0, it stays bright for longer than is natural, like metal, and above 0 it soon sounds
+// dull, as with a hand on it.
+const damping = createParam(-1, 1, 0);
+
+// How much of the ringing is heard. Turn it down to bring back the sound as it is.
+const mix = createParam(0, 1, 1);
+// The level of the ringing.
+const level = createParam(0, 1, 0.7);
+
+// The decay in seconds and the damping that suit each material. A string has no body, so any one will do there.
+const MATERIALS = {
+  wood: { body: 'wood', seconds: 0.6, dull: 0.5 },
+  metal: { body: 'metal', seconds: 4, dull: 0.25 },
+  glass: { body: 'glass', seconds: 1.5, dull: 0.3 },
+  bell: { body: 'bell', seconds: 5, dull: 0.5 },
+  skin: { body: 'skin', seconds: 0.8, dull: 0.6 },
+  string: { body: 'wood', seconds: 3, dull: 0.4 },
+};
+
+// NaN would stay forever in what rings, and in what a knob follows.
+fn clean(x, instead) => abs(x) < 1e9 ? x : instead;
+fn follow(value) => smooth(value, msToSamples(20));
+// Gets all the way there once it is close, because what rings is only computed again while something changes.
+fn settle(value, time, close) {
+  const near = smooth(value, time);
+  return abs(near - value) < close ? value : near;
+}
+
+const dry = [clean(in.signal[0], 0), clean(in.signal[1], 0)];
+const { body, seconds, dull } = MATERIALS[material];
+const isString = material == 'string';
+// A jump would crackle in the string. 5 ms are too short to be heard as a slide.
+const hz = noteToHz(settle(clean(note, 57) + clean(tune, 0), msToSamples(5), 0.001));
+const time = secToSamples(seconds * settle(clean(decay, 1), msToSamples(20), 0.0001));
+const moreDull = settle(clean(damping, 0), msToSamples(20), 0.0001);
+const dullness = lerp(dull, moreDull > 0 ? 1 : 0, min(abs(moreDull), 1));
+const place = settle(clean(position, 0.15), msToSamples(20), 0.0001);
+
+// How much of a model is heard, from 0 to 1. It gets there in 20 ms, so that a change does not click. Then it runs on
+// for a while, unheard and with a short decay, so that nothing old is left in it for the next time.
+fn fade(isOn) {
+  const last = createZbuf();
+  const rests = createZbuf();
+  const hasStarted = createZbuf();
+  hasStarted.write(1);
+  const step = 1 / msToSamples(20);
+  const amount = hasStarted.read() ? clamp(last.read() + (isOn ? step : -step), 0, 1) : isOn;
+  last.write(amount);
+  const rest = amount > 0 ? msToSamples(500) : max(rests.read() - 1, 0);
+  rests.write(rest);
+  return { amount, runs: rest > 0, decay: amount > 0 ? time : msToSamples(50), damping: amount > 0 ? dullness : 0 };
+}
+
+// The louder it already rings, the less gets in. So a steady sound cannot pile up, single hits keep their dynamics, and
+// what rings fades by itself. Both sides share this, so that the sound stays in its place. The height falls as fast as
+// the ringing does, because a faster one would let more in between two peaks of a wave, which buzzes.
+const heights = createZbuf();
+const height = min(heights.read(), 1);
+const room = 1 - height * height;
+
+let left = 0;
+let right = 0;
+const bodyFade = fade(!isString);
+if (bodyFade.runs) {
+  const push = room * bodyFade.amount;
+  // Every eighth sample is often enough for a pitch that moves, and takes far less time.
+  const counts = createZbuf();
+  const isTurn = counts.read() == 0;
+  counts.write(wrap(counts.read() + 1, 0, 8));
+  const pitch = hold(hz, isTurn);
+  const options = {
+    material: body,
+    decay: hold(bodyFade.decay, isTurn),
+    damping: hold(bodyFade.damping, isTurn),
+    position: hold(place, isTurn),
+  };
+  left += bodyFade.amount * modes(dry[0] * push, pitch, options);
+  right += bodyFade.amount * modes(dry[1] * push, pitch, options);
+}
+const stringFade = fade(isString);
+if (stringFade.runs) {
+  // The string is louder than the others.
+  const push = 0.6 * room * stringFade.amount;
+  const options = { decay: stringFade.decay, damping: stringFade.damping, position: place };
+  // It passes on what goes in, which is only wanted from the mix.
+  left += stringFade.amount * (string(dry[0] * push, hz, options) - dry[0] * push);
+  right += stringFade.amount * (string(dry[1] * push, hz, options) - dry[1] * push);
+}
+heights.write(followLevel([left, right], { attack: 0, release: max(time / log(1000), msToSamples(20)) }));
+
+const gain = follow(clean(level, 0.7));
+out.signal = mixStereo(dry, [left * gain, right * gain], follow(clean(mix, 1)));
