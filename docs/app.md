@@ -254,7 +254,7 @@ Without Sync, the knobs are where you left them.
 
 <!-- search: save, open, rename, delete, undo, presets, filter, find a patch -->
 
-The browser keeps every patch under a name, with its code and the values of its [params](#knobs-and-menus). What a patch has recorded into a [table](language.md#tables) is not saved. It saves each change at once, so there is no button for it. The name of the current patch stands above the code, and the Patches button next to it shows or hides the list of all of them.
+The browser keeps every patch under a name, with its code and the values of its [params](#knobs-and-menus). What a patch has recorded into a [table](language.md#tables) is not saved. It saves each change at once, so there is no button for it. The name of the current patch stands above the code, and the button with the panel at the far left of that row shows or hides the list of all of them.
 
 - Click a patch to open it. It is compiled at once, even if "Compile while typing" is off, and its params take the values that were saved with it, or else their defaults.
 - New adds a patch that plays its input as it is, and opens it. To start from a patch that is there, choose Duplicate in its menu instead.

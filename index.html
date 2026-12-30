@@ -69,7 +69,13 @@
     <main>
       <section id="patch" class="module" aria-label="Patch">
         <div class="module-header">
-          <button id="patches-toggle" aria-expanded="false" aria-controls="patches">Patches</button>
+          <button id="patches-toggle" class="icon-button" aria-expanded="false" aria-controls="patches" title="Hide or show your patches, machines, libs and graphs" aria-label="Patches, machines, libs and graphs">
+            <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+              <rect x="1.5" y="2.5" width="13" height="11" rx="1" />
+              <path class="pane" d="M2 3h4v10H2z" />
+              <path d="M6 3v10" />
+            </svg>
+          </button>
           <div id="views" role="group" aria-label="Ways to work">
             <button id="code-view" aria-pressed="true" title="Write a patch, a machine or a lib">Code</button>
             <button id="patcher-view" aria-pressed="false" title="Connect machines with cables">Patcher</button>
@@ -121,7 +127,7 @@
           </button>
         </div>
         <div id="workspace">
-          <section id="patches" aria-label="Patches" hidden>
+          <section id="patches" aria-label="Patches, machines, libs and graphs" hidden>
             <div id="patches-tabs" role="tablist" aria-label="Saved code">
               <button id="patch-tab" role="tab" aria-controls="patch-page">Patches</button>
               <button id="machine-tab" role="tab" aria-controls="machine-page">Machines</button>

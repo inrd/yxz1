@@ -223,10 +223,6 @@ button:hover:enabled {
 button:active:enabled,
 button.held:enabled,
 button[aria-pressed='true']:enabled,
-#patches-toggle[aria-expanded='true'] {
-  background: var(--button-pressed);
-}
-
 button:disabled {
   color: color-mix(in srgb, var(--text) 50%, transparent);
   cursor: default;
@@ -1376,7 +1372,7 @@ input[type='checkbox'] {
 }
 
 /* Filled while the pane is open. */
-#tools-toggle[aria-expanded='true'] .pane {
+:is(#patches-toggle, #tools-toggle)[aria-expanded='true'] .pane {
   fill: currentcolor;
 }
 
