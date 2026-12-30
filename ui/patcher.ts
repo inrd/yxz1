@@ -65,6 +65,8 @@ export interface Patcher extends Display {
    * Does nothing while the canvas is not shown.
    */
   dragMachine(machine: string, event: PointerEvent): void
+  /** Gives all modules random values, each by its own toggles. */
+  randomizeAll(): void
   /** Goes back by a step, or forward again, and lets the canvas have the focus. */
   recall(isUndo: boolean): void
 }
@@ -300,18 +302,24 @@ export function createPatcher(container: HTMLElement, options: PatcherOptions): 
     rack.focus({ preventScroll: true })
   }
 
-  /** Gives a module other values, and controls that show them. */
-  function randomize(name: string): void {
-    if (held || !player.randomize(name)) return
-    const focused = document.activeElement
-    const { element } = shown.get(name)!.view
-    const index = Array.from(element.querySelectorAll('.title-button')).findIndex((button) => button === focused)
-    element.remove()
-    shown.delete(name)
+  /** Gives modules other values, and those that change controls that show them. */
+  function randomize(names: readonly string[]): void {
+    const before = new Set(player.graph.instances)
+    if (held || !player.randomize(names)) return
+    const focused = document.activeElement?.closest<HTMLElement>('.title-button')
+    const focusedModule = focused?.closest<HTMLElement>('.patcher-module')?.dataset.name
+    for (const instance of player.graph.instances) {
+      if (before.has(instance)) continue
+      shown.get(instance.name)!.view.element.remove()
+      shown.delete(instance.name)
+    }
     update()
     compileSoon()
     // For pressing it again with the keyboard.
-    if (index >= 0) shown.get(name)!.view.element.querySelectorAll<HTMLElement>('.title-button')[index]?.focus({ preventScroll: true })
+    if (focused && !focused.isConnected) {
+      const buttons = shown.get(focusedModule!)!.view.element.querySelectorAll<HTMLElement>('.title-button')
+      Array.from(buttons).find(({ ariaLabel }) => ariaLabel === focused.ariaLabel)?.focus({ preventScroll: true })
+    }
   }
 
   function startRenaming(name: string): void {
@@ -347,7 +355,7 @@ export function createPatcher(container: HTMLElement, options: PatcherOptions): 
         isOn: (param) => isRandomized(player.graph.instances.find((instance) => instance.name === name)!, param),
         // Nothing of it is in the code, and the menu shows it already.
         onChange: (params, isOn) => player.change(setRandomized(player.graph, name, params, isOn)),
-        randomize: () => randomize(name),
+        randomize: () => randomize([name]),
       },
       onDelete: () => remove({ module: name }),
     }))
@@ -815,7 +823,7 @@ export function createPatcher(container: HTMLElement, options: PatcherOptions): 
     }
     const letter = key.toLowerCase()
     if (letter === 'e' && !(event.ctrlKey || event.metaKey || event.altKey) && target === rack && !held) return edit(event)
-    if (letter === 'r' && !(event.ctrlKey || event.metaKey || event.altKey) && target === rack && selection && 'module' in selection) return randomize(selection.module)
+    if (letter === 'r' && !(event.ctrlKey || event.metaKey || event.altKey) && target === rack && selection && 'module' in selection) return randomize([selection.module])
     if (!(event.ctrlKey || event.metaKey) || event.altKey || (letter !== 'z' && letter !== 'y') || (target as Element).matches(textFields)) return
     event.preventDefault()
     recall(letter === 'z' && !event.shiftKey)
@@ -825,6 +833,7 @@ export function createPatcher(container: HTMLElement, options: PatcherOptions): 
     update,
     rebuild,
     recall,
+    randomizeAll: () => randomize(player.graph.instances.map(({ name }) => name)),
     focusModule(name) {
       if (!shown.has(name)) return
       select({ module: name })

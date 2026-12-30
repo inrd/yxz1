@@ -281,7 +281,7 @@ test('Randomize is one step for each press, and is heard without a swap', async 
   engine.take()
   const levels: unknown[] = []
   for (let i = 0; i < 2; i++) {
-    expect(player.randomize('level')).toBe(true)
+    expect(player.randomize(['level'])).toBe(true)
     await player.compile()
     levels.push(player.graph.instances[0]!.values.level)
     expect(engine.play()).toBe(levels[i] as number)
@@ -297,10 +297,27 @@ test('Randomize is one step for each press, and is heard without a swap', async 
   expect(engine.play()).toBe(0.5)
 })
 
+test('Randomize for all machines is a single step, by the toggles of each', async () => {
+  const graph = createGraph({ level: 'Level', other: 'Level', kept: 'Level', gone: 'Gone' }, ['level > out', 'other > kept.level'])
+  await player.open({ ...graph, instances: graph.instances.map((instance) => (instance.name === 'kept' ? { ...instance, randomize: { level: false } } : instance)) })
+  const before = player.graph
+  expect(player.randomize(before.instances.map(({ name }) => name))).toBe(true)
+  await player.compile()
+  const [level, other, kept, gone] = player.graph.instances
+  expect(level!.values.level).not.toBe(other!.values.level)
+  expect([kept, gone]).toEqual(before.instances.slice(2))
+  expect(player.graph.cables).toBe(before.cables)
+  expect(engine.play()).toBe(level!.values.level as number)
+  expect(saved).toHaveLength(1)
+  player.undo()
+  expect(player.graph).toBe(before)
+  expect(player.canUndo).toBe(false)
+})
+
 test('Randomize without anything to change is no step', async () => {
   const graph = createGraph({ level: 'Level', gone: 'Gone' }, ['level > out'])
   await player.open({ ...graph, instances: graph.instances.map((instance) => ({ ...instance, randomize: { level: false } })) })
-  expect([player.randomize('level'), player.randomize('gone'), player.randomize('nothing')]).toEqual([false, false, false])
+  expect([player.randomize(['level', 'gone', 'nothing']), player.randomize([])]).toEqual([false, false])
   expect(player.canUndo).toBe(false)
 })
 

@@ -463,7 +463,7 @@ Graphs are saved like patches, in the fourth tab of the list, with their names, 
 
 ### Randomize a module
 
-<!-- search: random, dice, surprise, generate, variation, lock, protect, toggle, All, None, R -->
+<!-- search: random, dice, surprise, generate, variation, lock, protect, toggle, All, None, R, whole patch, all modules -->
 
 The dice in the title of a module gives its params random values. So does R while the module is selected. Each knob has the same chance to land anywhere on its travel, and a row of sliders or a matrix gets a new value for each item. One press is a single step for the undo, so press it until you like the result, and go back if an earlier one was better.
 
@@ -473,6 +473,8 @@ The button next to the dice opens a list of all params, each with a toggle. Rand
 - The toggles belong to the module, so two with the same machine can have different ones. They are saved with the graph, and changing them is a step for the undo too.
 - A knob with a cable gets a new value, and the cable moves it from there. A `note` or a toggle with a cable stays as it is, because only the cable counts there.
 - Buttons, drawn curves, scopes, the cables and their amounts never change.
+
+The dice above the canvas does this for all modules at once, each by its own toggles. That is a single step for the undo too. To keep a module as it is meanwhile, set its toggles to "None".
 
 ### Edit the machine of a module
 

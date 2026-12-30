@@ -186,11 +186,13 @@ export class GraphPlayer {
     return this.compile()
   }
 
-  /** Gives a machine other values at random, as its toggles say, in a single step. Returns whether there was something to change. */
-  randomize(instance: string): boolean {
-    const machine = this.graph.instances.find(({ name }) => name === instance)?.machine
-    const params = machine === undefined ? undefined : this.options.findMachine(machine)?.patch?.params
-    const graph = params ? randomizeInstance(this.graph, instance, params, createSeed()) : this.graph
+  /** Gives machines other values at random, each as its toggles say, in a single step for all of them. Returns whether there was something to change. */
+  randomize(names: readonly string[]): boolean {
+    let { graph } = this
+    for (const { name, machine } of graph.instances.filter(({ name }) => names.includes(name))) {
+      // Each with a seed of its own, or two of the same machine would get the same values.
+      graph = randomizeInstance(graph, name, this.options.findMachine(machine)?.patch?.params ?? [], createSeed())
+    }
     if (graph === this.graph) return false
     this.replace(graph, null)
     // The code has no values, so the next call of `compile` only sends them.
