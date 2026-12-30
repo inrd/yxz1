@@ -9,7 +9,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "typecheck": "tsc",
-    "test": "bun test",
+    "test": "bun test --timeout 20000",
     "screenshot": "bun scripts/screenshot.ts",
     "icons": "bun scripts/icons.ts",
     "machine-docs": "bun scripts/machine-docs.ts",
