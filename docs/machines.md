@@ -1491,7 +1491,7 @@ Params:
 
 ## Spectral
 
-<!-- search: effect, sound design, spectral, spectrum, FFT, fourier, frequency domain, phase vocoder, freeze, hold, sustain, infinite, drone, pad, chord, blur, smear, wash, whisper, drift, gate, latch, fade, ambient, generative, latency, delay, echo, sweep, chirp, dispersion, scatter, cloud, vocoder, voice, speech, robot, talkbox, carrier, modulator, formant, cross synthesis -->
+<!-- search: effect, sound design, spectral, spectrum, FFT, fourier, frequency domain, phase vocoder, freeze, hold, sustain, infinite, drone, pad, chord, blur, smear, wash, whisper, drift, gate, latch, fade, ambient, generative, latency, delay, echo, sweep, chirp, dispersion, scatter, cloud, vocoder, voice, speech, robot, talkbox, carrier, modulator, formant, cross synthesis, shift, frequency shifter, inharmonic, metallic, stretch, scramble, shuffle, denoise, residual -->
 
 These take a sound apart into its frequencies, and change each of them by itself. Here, random gates turn drums into chords, each of which goes on until the next one:
 
@@ -1582,6 +1582,41 @@ Params:
 - It takes a lot of memory: at 48 kHz about an eighth of what [all delays of a patch](reference.md#createdelay) can have together. At 192 kHz, it is nearly half, so a patch can only have two of them.
 - The scope shows the output on top, and the sound that goes in below. A hit comes back as a slanted line, and with `scatter` as a cloud.
 - It is made of [`spectral`](reference.md#spectral). The recipe [Spectral delay](recipes.md#spectral-delay) shows the idea in a few lines.
+
+### `Spectral Shaper`
+
+<!-- code -->
+
+`spectralShaper({ signal, ... })`
+
+Takes a sound apart into its frequencies, and picks, moves or shuffles them, for metallic, hollow or broken sounds.
+
+Inputs:
+
+- `signal`: The sound that goes in, in mono or stereo. *Stereo.*
+
+Outputs:
+
+- `signal`: The sound with the effect. *Stereo.*
+
+Params:
+
+- `kind`: What happens to the frequencies. `tones` tells clear tones from the noise between them. `shift` moves all by the same number of Hz, which makes chords sound like bells. `stretch` moves the highs further than the lows. `scramble` lets narrow ranges swap their places. *`tones`, `shift`, `stretch`, `scramble`, default `tones`.*
+- `amount`: How far it goes, in two directions. At 0, nothing changes. To the right, `tones` keeps only the clear tones, and `shift` and `stretch` move up. To the left, only breath, hiss and hits are kept, or it moves down. `scramble` has other patterns on each side. *-1 to 1, default 0.5.*
+- `blurMs`: Lets each frequency fade slowly as a soft wash, in ms. Turn it up to let hits ring on, or to melt notes together. *0 to 5000, default 0.*
+- `mix`: How much of the effect is heard: only the sound as it is at 0, and only the changed one at 1. *0 to 1, default 1.*
+
+<!-- /code -->
+
+- It moves on its own as soon as `amount` does: connect an [`LFO`](#lfo), or [`Sample and Smooth`](#sample-and-smooth) for a new place with each gate. Since 0 changes nothing, the sound passes through itself on the way from one side to the other.
+- `tones` compares each frequency with those around it, not with the whole sound. So it works in the same way for loud and quiet sounds, and does not lose the highs. To the left, the rest is made louder, because there is little of it. Noise alone gets thinner on both sides.
+- `shift` goes up to 2000 Hz, in finer steps near 0. Below 0.1, it is less than 20 Hz: with a `mix` of 0.5, the sound then beats against itself, slower the closer to 0. Downwards, what would get below 0 Hz is gone, so a bass can disappear.
+- `stretch` leaves everything up to 100 Hz as it is. From there on it goes further and further, up to an octave at 10000 Hz, so the bass of a loop stays while its highs drift away. To move all of a sound by the same interval, take the [`Pitch Shifter`](#pitch-shifter).
+- `scramble` is always the same for the same `amount`, and another one gives another pattern. Each range of about 90 Hz takes its sound from somewhere else, up to two octaves away. A sound with few tones can get much louder or quieter, as some of them end up in several places and some in none.
+- `blurMs` works for each of them. With an `amount` of 0, it is the only effect. It is the time in which a frequency fades to about a third. On drums, one of several seconds makes the sound about 6 dB louder.
+- The sound comes 2048 samples late, 43 ms at 48 kHz, whatever the `mix` is.
+- The scope shows the output on top, and the sound that goes in below.
+- It is made of [`spectral`](reference.md#spectral). The recipes [Spectral gate](recipes.md#spectral-gate) and [Spectral shift](recipes.md#spectral-shift) show two of its ideas in a few lines.
 
 ### `Vocoder`
 

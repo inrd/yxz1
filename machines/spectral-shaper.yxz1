@@ -1,0 +1,133 @@
+// Takes a sound apart into its frequencies, and picks, moves or shuffles them, for metallic, hollow or broken sounds.
+// In a patch: const shaper = useMachine('Spectral Shaper'); out = shaper({ signal: [left, right] }).signal;
+// Group: Spectral
+// Search: spectral filter, FFT, gate, denoise, noise removal, residual, frequency shifter, inharmonic, metallic, bell, stretch, scramble, shuffle, smear, blur, wash, glitch, robot, warp
+// in.signal: The sound that goes in, in mono or stereo.
+// out.signal: The sound with the effect.
+
+// What happens to the frequencies. `tones` tells clear tones from the noise between them. `shift` moves all by the same
+// number of Hz, which makes chords sound like bells. `stretch` moves the highs further than the lows. `scramble` lets
+// narrow ranges swap their places.
+const kind = createParam({ choices: ['tones', 'shift', 'stretch', 'scramble'], default: 'tones' });
+// How far it goes, in two directions. At 0, nothing changes. To the right, `tones` keeps only the clear tones, and
+// `shift` and `stretch` move up. To the left, only breath, hiss and hits are kept, or it moves down. `scramble` has
+// other patterns on each side.
+const amount = createParam(-1, 1, 0.5);
+// Lets each frequency fade slowly as a soft wash, in ms. Turn it up to let hits ring on, or to melt notes together.
+const blurMs = createParam(0, 5000, 0, { mid: 500 });
+// How much of the effect is heard: only the sound as it is at 0, and only the changed one at 1.
+const mix = createParam(0, 1, 1);
+
+// Keeps chords clear, and hits are still hits. A new frame is complete after each quarter of it.
+const SIZE = 2048;
+// How many bins to each side a bin is compared with.
+const REACH = 8;
+
+// NaN would stay forever in what is kept.
+fn clean(x, instead) => abs(x) < 1e9 ? x : instead;
+fn wait(x) {
+  const late = createDelay(SIZE);
+  late.write(x);
+  return late.read(SIZE);
+}
+fn power(a) => a.re * a.re + a.im * a.im;
+
+// From -1 to 1. Always the same for a number.
+fn scatter(index) => 2 * fract(sin(index * 12.9898 + 78.233) * 43758.5453) - 1;
+
+// A random number from -1 to 1 for each bin and frame. The same on both sides, unlike "noise", so that the sound keeps
+// its place between them.
+const LARGEST = 2147483647;
+fn random(index) {
+  const last = createZbuf();
+  const first = 1 + floor((scatter(index) + 1) / 2 * (LARGEST - 1));
+  const x = wrap((last.read() > 0 ? last.read() : first) * 48271, 0, LARGEST);
+  last.write(x);
+  return x / LARGEST * 2 - 1;
+}
+
+const dry = [clean(in.signal[0], 0), clean(in.signal[1], 0)];
+const far = clamp(clean(amount, 0), -1, 1);
+const depth = abs(far);
+
+// How far above the mean of the bins around it the power of a bin has to be for a clear tone.
+const threshold = far > 0 ? 5 * depth * depth * depth : 0.25 + 3 * (1 - depth) / max(depth, 0.000001);
+// What is left between the tones is quiet.
+const makeUp = far < 0 ? dbToGain(12 * depth * depth) : 1;
+// In bins, which need not be a whole number.
+const shift = far * depth * 2000 * SIZE / samplerate;
+// Upwards, bins that move together keep their tones steadier. Downwards, tones would get lost between such groups.
+const group = far > 0 ? 8 : 1;
+const binWidth = samplerate / SIZE;
+// For the power, so twice as fast as the level.
+const blur = clamp(clean(blurMs, 0), 0, 5000);
+const keep = blur > 0 ? exp(-2 * (SIZE / 4) / msToSamples(blur)) : 0;
+
+fn change(own, other) {
+  // In quarters of a full turn. A bin that moves by one place has to turn by one more with each frame, or the frames
+  // would cancel each other where they overlap.
+  const lastTurn = createZbuf();
+  const lastFrame = createZbuf();
+  const frame = wrap(lastFrame.read() + 1, 0, 4);
+  lastFrame.write(frame);
+
+  let from = own.index;
+  let gain = 1;
+  let turn = 0;
+  if (depth > 0) {
+    if (kind == 'tones') {
+      let sum = 0;
+      for (let i = -REACH; i <= REACH; i++) sum += power(own.read(own.index + i)) + power(other.read(own.index + i));
+      const ratio = (power(own) + power(other)) / (sum / (2 * REACH + 1) * threshold + 1e-20);
+      const open = ratio < 1000 ? ratio * ratio / (1 + ratio * ratio) : 1;
+      gain = far > 0 ? open : (1 - open) * makeUp;
+    } else if (kind == 'shift') {
+      from = own.index - floor(shift + 0.5);
+      turn = wrap(lastTurn.read() + shift, 0, 4);
+    } else if (kind == 'stretch') {
+      const middle = (floor(own.index / group) + 0.5) * group;
+      // From 0 at 100 Hz to 1 at 10 kHz, with equal steps for each octave. That is how many octaves they move.
+      const position = clamp(log(middle * binWidth / 100) / log(100), 0, 1);
+      from = own.index + floor(middle * (pow(2, -far * position) - 1) + 0.5);
+      turn = (own.index - from) * frame;
+    } else {
+      // Four bins at a time, which need no turn. They come from up to two octaves away.
+      const block = floor(own.index / 4);
+      from = own.index + (floor(block * pow(2, scatter(block) * far * 2) + 0.5) - block) * 4;
+    }
+  }
+  lastTurn.write(turn);
+
+  const picked = own.read(from);
+  const c = cos(turn * pi / 2) * gain;
+  const s = sin(turn * pi / 2) * gain;
+  let re = picked.re * c - picked.im * s;
+  let im = picked.re * s + picked.im * c;
+
+  if (keep > 0) {
+    // Rises at once and falls slowly. What it holds beyond the sound itself gets random phases, so it has no pulse.
+    const last = createZbuf();
+    const now = re * re + im * im;
+    const held = max(now, last.read() * keep);
+    last.write(held);
+    const rest = sqrt(held - now);
+    const angle = pi * random(own.index);
+    re += rest * cos(angle);
+    im += rest * sin(angle);
+  }
+  return { re, im };
+}
+const wet = [
+  spectral([dry[0], dry[1]], change, { size: SIZE }),
+  spectral([dry[1], dry[0]], change, { size: SIZE }),
+];
+
+// As late as the frames, so that nothing cancels out.
+const late = [wait(dry[0]), wait(dry[1])];
+const amountWet = smooth(clamp(clean(mix, 1), 0, 1), msToSamples(20));
+const both = [lerp(late[0], wet[0], amountWet), lerp(late[1], wet[1], amountWet)];
+
+const view = createScope({ show: 'spectrogram', seconds: 5 });
+view.write(both[0], late[0]);
+
+out.signal = both;

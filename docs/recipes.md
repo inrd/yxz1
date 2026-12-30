@@ -721,6 +721,7 @@ out[0] = spectral(in[0], fn(bin) {
 - `restDb` is how loud the rest stays. With a little of it left, the result sounds less artificial.
 - Without [`smooth`](reference.md#smooth), single bins would open for a moment again and again, which sounds like chirping. A longer time makes this rarer, but softens the start of each sound.
 - The result comes 2048 samples later, which is 43 ms at 48 kHz.
+- To keep the clear tones or only the noise, whatever the level is and in stereo, there is the machine [`Spectral Shaper`](machines.md#spectral-shaper).
 
 ### Freeze
 
@@ -831,6 +832,7 @@ out[0] = spectral(in[0], fn(bin) {
 - A new frame starts every quarter of its length. Within that time, a tone that is moved by one bin gains a quarter of a turn, which the frame itself does not know about. Without `angle`, the overlapping frames would therefore partly cancel each other.
 - What is moved below 0 Hz or above half the sample rate is gone.
 - With a smaller `size`, the result comes earlier, but each step of `shift` is larger.
+- In stereo, and with shifts between the bins as well, it is one of the kinds of the machine [`Spectral Shaper`](machines.md#spectral-shaper).
 
 ### Vocoder
 

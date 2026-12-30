@@ -1080,7 +1080,7 @@ const toGain = (db: number) => 10 ** (db / 20)
 const createHits = (gain: number, blocks = 100) => Float32Array.from({ length: blocks * blockSize }, (_, i) => gain * Math.exp(-(i % 12000) / 2000) * Math.sin(i * i * 1.7))
 
 // The tests of the libs cover the functions that these are made of.
-test.each(['Beat Repeat', 'Bucket Brigade', 'Bus Compressor', 'Chorus', 'Compressor', 'Distortion', 'Flanger', 'Freeze', 'Granular', 'Limiter', 'Multiband Compressor', 'Noise Gate', 'Phaser', 'Ping-Pong Delay', 'Pitch Shifter', 'Plate Reverb', 'Resonator', 'Room Reverb', 'Shimmer Reverb', 'Spectral Delay', 'Spring Reverb', 'Tape Delay', 'Transient Shaper', 'Tremolo'])(
+test.each(['Beat Repeat', 'Bucket Brigade', 'Bus Compressor', 'Chorus', 'Compressor', 'Distortion', 'Flanger', 'Freeze', 'Granular', 'Limiter', 'Multiband Compressor', 'Noise Gate', 'Phaser', 'Ping-Pong Delay', 'Pitch Shifter', 'Plate Reverb', 'Resonator', 'Room Reverb', 'Shimmer Reverb', 'Spectral Delay', 'Spectral Shaper', 'Spring Reverb', 'Tape Delay', 'Transient Shaper', 'Tremolo'])(
   'the machine %s is a stereo effect that keeps silence silent and stays finite at the ends of its knobs',
   (name) => {
     const source = readEffect(name)
@@ -1089,7 +1089,7 @@ test.each(['Beat Repeat', 'Bucket Brigade', 'Bus Compressor', 'Chorus', 'Compres
     // Only these have something else to go in, after the sound.
     const gates = ['Beat Repeat', 'Freeze'].includes(name) ? single('gate') : []
     // The two signals of their scopes.
-    expect(channels).toEqual({ inputs: 2 + gates.length, outputs: 2, ...(['Freeze', 'Spectral Delay'].includes(name) ? { scopes: 2 } : {}) })
+    expect(channels).toEqual({ inputs: 2 + gates.length, outputs: 2, ...(['Freeze', 'Spectral Delay', 'Spectral Shaper'].includes(name) ? { scopes: 2 } : {}) })
     expect(inputPorts).toEqual([...signal, ...gates])
     expect(outputPorts).toEqual(signal)
     const silence = new Float32Array(20 * blockSize)
@@ -2304,6 +2304,163 @@ describe('the vocoder', () => {
         for (const output of instance.process([tone, constant(Number(block > 200 && block < 240)), constant(0)])) {
           expect(output.every(Number.isFinite), `${bad}, ${block}`).toBe(true)
           if (block > 400) expect(getPeak(output as Float64Array), `${bad}, ${block}`).toBeGreaterThan(0.05)
+        }
+      }
+    }
+  })
+})
+
+describe('the spectral shaper', () => {
+  const source = readEffect('Spectral Shaper')
+  const size = 2048
+  const kinds = ['tones', 'shift', 'stretch', 'scramble']
+  const seconds = (count: number) => Math.ceil((count * 48000) / blockSize) * blockSize
+  const fill = (length: number, getValue: (i: number) => number) => Float32Array.from({ length }, (_, i) => getValue(i))
+  const sine = (hz: number, i: number) => Math.sin((2 * Math.PI * hz * i) / 48000)
+  const createNoise = (length: number, gain: number) => {
+    let x = 1
+    return fill(length, () => gain * (((x = (x * 48271) % 2147483647) / 2147483647) * 2 - 1))
+  }
+  const createSaw = (length: number, hz: number, gain: number) => fill(length, (i) => gain * (2 * ((hz * i / 48000) % 1) - 1))
+  const getLevelAt = (samples: Float64Array, hz: number) => getNoteLevel(samples, 69 + 12 * Math.log2(hz / 440))
+  const length = seconds(1.5)
+
+  test.each(kinds)('with an amount or a mix of 0, "%s" passes the sound on, 2048 samples late', (kind) => {
+    const inputs = [createHits(0.9, 200), createHits(0.5, 200).toReversed()]
+    for (const settings of [{ kind, amount: 0 }, { kind, amount: 0.7, blurMs: 1000, mix: 0 }] as Settings[]) {
+      playEffect(source, inputs, settings).forEach((output, channel) => {
+        expect(getPeak(output.subarray(0, size))).toBeLessThan(1e-12)
+        expect(getPeak(output.subarray(size).map((y, i) => y - inputs[channel]![i]!))).toBeLessThan(1e-12)
+      })
+    }
+  })
+
+  test('"tones" tells a tone from noise, to either side', () => {
+    const noise = createNoise(length, 0.2)
+    const both = noise.map((x, i) => x + 0.2 * sine(1000, i))
+    const [dry, tone, rest] = [0, 0.9, -0.9].map((amount) => playEffect(source, [both, both], { kind: 'tones', amount })[0].subarray(24000))
+    const getNoise = (samples: Float64Array) => 10 * Math.log10([300, 600, 2500, 5000, 9000].flatMap((hz) => [0, 7, 13, 29].map((step) => 10 ** (getLevelAt(samples, hz + step) / 10))).reduce((sum, x) => sum + x))
+    const [clear, noisy] = [tone!, rest!].map((samples) => (getLevelAt(samples, 1000) - getLevelAt(dry!, 1000)) - (getNoise(samples) - getNoise(dry!)))
+    expect(clear!).toBeGreaterThan(8)
+    expect(noisy!).toBeLessThan(-15)
+    expect(getLevelAt(tone!, 1000) - getLevelAt(dry!, 1000)).toBeGreaterThan(-3)
+  })
+
+  test('works alike at any level', () => {
+    const sound = createHits(0.8, 300).map((x, i) => x + 0.2 * sine(700, i))
+    const quiet = sound.map((x) => x * 0.001)
+    for (const kind of kinds) for (const amount of [-0.8, 0.8]) {
+      const levels = [sound, quiet].map((x) => getLevel(playEffect(source, [x, x], { kind, amount, blurMs: 200 })[0]))
+      expect(levels[0]! - levels[1]!, `${kind} ${amount}`).toBeCloseTo(60, 1)
+    }
+  })
+
+  test.each([-0.6, -0.31, -0.05, 0.05, 0.1, 0.31, 0.6, 1])('"shift" by %d moves all tones by the same number of Hz', (amount) => {
+    const hz = amount * Math.abs(amount) * 2000
+    for (const from of [1000, 3333]) {
+      const [output] = playEffect(source, [fill(length, (i) => 0.3 * sine(from, i)), new Float32Array(length)], { kind: 'shift', amount })
+      const steady = output.subarray(24000)
+      expect(Math.abs(getLevelAt(steady, from + hz) - 20 * Math.log10(0.3 / 2)), `${from}`).toBeLessThan(1.5)
+      // Hardly anything else is there.
+      expect(Math.abs(getLevelAt(steady, from + hz) + 20 * Math.log10(Math.SQRT2) - getLevel(steady)), `${from}`).toBeLessThan(0.2)
+    }
+  })
+
+  test.each([-0.5, 0.2, 0.5, 1])('"stretch" by %d moves the highs further than the lows', (amount) => {
+    for (const [from, octaves] of [[60, 0], [1000, 0.5], [6000, Math.log(60) / Math.log(100)]] as const) {
+      const [output] = playEffect(source, [fill(length, (i) => 0.3 * sine(from, i)), new Float32Array(length)], { kind: 'stretch', amount })
+      const steady = output.subarray(24000)
+      // Where the middle of its energy is.
+      const goal = from * 2 ** (octaves * amount)
+      const steps = steady.subarray(1).map((y, i) => y - steady[i]!)
+      const found = (48000 / Math.PI) * Math.asin(10 ** ((getLevel(steps) - getLevel(steady)) / 20) / 2)
+      expect(Math.abs(found / goal - 1), `${from}`).toBeLessThan(from === 60 ? 0.02 : 0.1)
+    }
+  })
+
+  test('"scramble" moves narrow ranges, always in the same way for an amount', () => {
+    const saw = createSaw(length, 220, 0.3)
+    const play = (amount: number) => playEffect(source, [saw, saw], { kind: 'scramble', amount })[0].subarray(24000)
+    const [dry, right, again, left, more] = [0, 0.5, 0.5, -0.5, 1].map(play)
+    expect(again).toEqual(right!)
+    for (const [one, other] of [[dry, right], [dry, left], [right, left], [right, more]]) {
+      expect(getLevel(one!.map((y, i) => y - other![i]!))).toBeGreaterThan(getLevel(dry!) - 6)
+      expect(Math.abs(getLevel(one!) - getLevel(other!))).toBeLessThan(5)
+    }
+  })
+
+  test.each([100, 500, 2000])('fades by 8.7 dB within a "blurMs" of %d', (blurMs) => {
+    const noise = createNoise(seconds(3), 0.3).map((x, i) => (i < 48000 ? x : 0))
+    for (const kind of kinds) {
+      const [output] = playEffect(source, [noise, noise], { kind, amount: 0.5, blurMs })
+      const [first, second] = [54000, 54000 + blurMs * 24].map((from) => getLevel(output.subarray(from, from + 4800)))
+      expect(Math.abs(first! - second! - 4.34), kind).toBeLessThan(0.6)
+    }
+    expect(getPeak(playEffect(source, [noise, noise])[0].subarray(48000 + 2 * size))).toBeLessThan(1e-12)
+  })
+
+  test('keeps the image of a sound, whatever it does', () => {
+    const hits = createHits(0.8, 300)
+    for (const kind of kinds) for (const blurMs of [0, 500]) for (const gain of [1, 0.3, 0]) {
+      const outputs = playEffect(source, [hits, hits.map((x) => x * gain)], { kind, blurMs }, (block) => ({ amount: Math.sin(block / 40) }))
+      expect(getLevel(outputs[0])).toBeGreaterThan(-40)
+      expect(getPeak(outputs[1].map((y, i) => y - gain * outputs[0][i]!)), `${kind} ${blurMs} ${gain}`).toBeLessThan(1e-6)
+    }
+  })
+
+  test('does not click when a knob or the kind changes', () => {
+    const tone = fill(seconds(2), (i) => 0.3 * sine(1000, i))
+    const from = 48000
+    const getKink = (samples: Float64Array) => samples.reduce((most, y, i) => (i < 2 ? 0 : Math.max(most, Math.abs(y - 2 * samples[i - 1]! + samples[i - 2]!))), 0)
+    const changes: Array<[Record<string, number>, Record<string, number>]> = [
+      ...kinds.flatMap((_, kind) => [[{ kind, amount: -0.3 }, { kind, amount: 0.3 }], [{ kind, amount: 0 }, { kind, amount: 0.5 }]] as Array<[Record<string, number>, Record<string, number>]>),
+      ...kinds.map((_, kind): [Record<string, number>, Record<string, number>] => [{ kind, amount: 0.3 }, { kind: (kind + 1) % kinds.length, amount: 0.3 }]),
+      [{ blurMs: 0 }, { blurMs: 2000 }],
+      [{ mix: 0 }, { mix: 1 }],
+    ]
+    for (const [first, second] of changes) {
+      const [output] = playEffect(source, [tone, tone], {}, (block) => (block * blockSize < from ? first : second))
+      const [before, change, after] = [output.subarray(24000, from - size), output.subarray(from - size, from + 2 * size), output.subarray(from + 24000)].map(getKink)
+      expect(change!, JSON.stringify([first, second])).toBeLessThan(1.5 * Math.max(before!, after!) + 0.6 / 960)
+    }
+  })
+
+  test.each([22050, 44100, 48000, 96000, 192000])('stays finite and at a sensible level at the ends of its knobs at %d Hz', (sampleRate) => {
+    const { params, module } = compileEffect(source)
+    const sound = createHits(0.8, Math.floor(sampleRate / blockSize)).map((x, i) => x * 0.5 + 0.3 * Math.sin((2 * Math.PI * 500 * i) / sampleRate))
+    for (const kind of kinds) for (const amount of [-1, 1]) for (const blurMs of [0, 5000]) {
+      const instance = new WasmPatch(module, sampleRate, blockSize, applySettings(params, { kind, amount, blurMs }), new Transport(sampleRate))
+      const output = new Float64Array(sound.length)
+      for (let i = 0; i < output.length; i += blockSize) {
+        const input = sound.subarray(i, i + blockSize)
+        output.set(instance.process([input, input])[0]!, i)
+      }
+      const context = JSON.stringify({ kind, amount, blurMs })
+      expect(output.every(Number.isFinite), context).toBe(true)
+      const difference = getLevel(output.subarray(output.length / 2)) - getLevel(Float64Array.from(sound))
+      expect(difference, context).toBeLessThan(9)
+      expect(difference, context).toBeGreaterThan(-24)
+    }
+  })
+
+  test('goes on after NaN and infinities, in the sound and in every knob', () => {
+    const sources = new Map([['Spectral Shaper', source]])
+    for (const kind of kinds) for (const bad of ['0 / in[2]', '1 / in[2]', '-1 / in[2]']) {
+      const { patch, diagnostics } = compile(
+        `const shaper = useMachine('Spectral Shaper');
+        const bad = in[1] > 0 ? ${bad} : 0;
+        out = shaper({ signal: [in[0] + bad, in[0] - bad], kind: '${kind}', amount: 0.3 + bad, blurMs: 30 + bad, mix: 0.9 + bad }).signal;`,
+        standardLibs, { machines: sources, standardLibs, standardMachines: sources },
+      )
+      expect(diagnostics).toEqual([])
+      const { bytes, params, ...rest } = patch!
+      const instance = new WasmPatch({ module: new WebAssembly.Module(bytes), ...rest }, 48000, blockSize, applySettings(params, {}), new Transport(48000))
+      for (let block = 0; block < 500; block++) {
+        const constant = (value: number) => new Float32Array(blockSize).fill(value)
+        const tone = Float32Array.from({ length: blockSize }, (_, i) => 0.3 * sine(500, block * blockSize + i))
+        for (const output of instance.process([tone, constant(Number(block > 200 && block < 240)), constant(0)])) {
+          expect(output.every(Number.isFinite), `${kind}, ${bad}, ${block}`).toBe(true)
+          if (block > 400) expect(getPeak(output as Float64Array), `${kind}, ${bad}, ${block}`).toBeGreaterThan(0.02)
         }
       }
     }
