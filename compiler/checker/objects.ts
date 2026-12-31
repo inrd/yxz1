@@ -2,12 +2,12 @@ import type { Span } from '../diagnostics'
 import { languageFunctions } from '../language-functions'
 import type { Expression, MemberExpression, ObjectExpression, Option } from '../syntax'
 import type { CodeChecker } from './context'
-import { describeKind, describeMembers, describePath, describeStoreItem, describeStores, describeSubject, describeUse, getReadExample, getTableWriteProblem, readHints, writers } from './messages'
+import { describeKind, describeMembers, describePath, describeStoreItem, describeStores, describeSubject, describeUse, getFileExample, getReadExample, getTableWriteProblem, readHints, writers } from './messages'
 import type { NameChecker } from './names'
 import type { OwnerChecker } from './owners'
 import type { Reporter } from './reporter'
 import type { ValueTracker } from './value-tracker'
-import { isComplete, isFromFile, isMemory, isStore, type ObjectValue, type PassedValue, type Store, type StoreList, type Value } from './values'
+import { isComplete, isFromFile, isMemory, isStore, type AudioFileList, type ObjectValue, type PassedValue, type Store, type StoreList, type Value } from './values'
 
 /** An option that a function takes. */
 export interface OptionInfo {
@@ -57,6 +57,7 @@ export function createObjectChecker(
       else if (member === undefined) reportMismatch(`${subject} has no member "${name}". ${describeMembers(owner.members.keys())}`, span)
       return member ?? null
     }
+    if (owner.kind === 'fileList') return findFileListMember(owner, subject, name, span)
     if (owner.kind === 'storeList') return findStoreListMember(owner, subject, name, span)
     if (owner.kind === 'list') {
       if (name === 'length') return createPassConstant(owner.items.length)
@@ -84,6 +85,13 @@ export function createObjectChecker(
     else if (kind === 'delay') return store.maximum
     else if (kind === 'table') return store.length
     else reportUse(`"${path}" is a ${kind}, so it has no "length", which only delays, tables and lists have. ${readHints[kind]} "${getReadExample(kind, path)}"`, span)
+    return null
+  }
+
+  /** Null if there was an error. */
+  function findFileListMember({ name: path, length }: AudioFileList, subject: string, name: string, span: Span): Value | null {
+    if (name === 'length') return length
+    reportUse(name === writers.table.method ? getTableWriteProblem({ setBy: 'file' }, path) : `${subject} is a list of audio files, so it has no "${name}"${name === 'read' ? `. Read a side of one of them, as in "${getFileExample(path)}"` : ', only "length"'}`, span)
     return null
   }
 

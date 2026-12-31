@@ -92,11 +92,11 @@ export interface IrTable {
    */
   delays: number | null
   /**
-   * Null for an ordinary table. Otherwise, the number of an audio file, counted from 0, and the items are its samples
-   * as f32, as the host has them: first all of the left side, then all of the right side. `length` is then that of both,
-   * at least 2. No statement writes them, `reset` leaves them as they are, and they do not count towards any limit.
+   * Null for an ordinary table. Otherwise, the number of the first of its audio files, counted from 0, and how many there
+   * can be. The items are their samples as f32, as the host has them, one file after the other: first all of the left side,
+   * then all of the right side. `length` is then that of all together, at least 2 for each file. No statement writes them, `reset` leaves them as they are, and they do not count towards any limit.
    */
-  file: number | null
+  file: { first: number; count: number } | null
 }
 
 /** What turns the items of a table into params. The first one has the id `firstId`, and each of the others the next one. */
@@ -146,8 +146,13 @@ export type IrExpression =
   | { kind: 'beats'; type: IrType }
   /** How far each sample moves `beats` on, which is 0 while it stands still. Keeps its value during a call of `process`. */
   | { kind: 'beatStep'; type: IrType }
-  /** How many items one side has of a table with an audio file, at least 1. Known once the patch starts, and then fixed. */
-  | { kind: 'fileLength'; type: IrType; table: number }
+  /**
+   * Something about a file of a table with audio files. The operand is its number in that table, a whole one from 0 to
+   * below the `count` of the table. `length` is how many items each of its sides has, at least 1, `start` the index of its
+   * first item in the table, and `count` how many files are picked, at least 1, which only that with the number 0 tells.
+   * Fixed once the patch starts, for each number.
+   */
+  | { kind: 'fileInfo'; type: IrType; table: number; info: 'length' | 'start' | 'count'; operand: IrExpression }
   /** One of the `fixedValues`. */
   | { kind: 'fixed'; type: IrType; fixed: number }
   /** Keeps its value during a call of `process`. */

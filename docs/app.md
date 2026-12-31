@@ -181,7 +181,7 @@ When the patch is compiled again, a curve keeps all of its points, even if those
 
 ### Audio files of a patch
 
-<!-- search: sample, sampler, createAudioFile, pick a file, load, drop, wav, mp3, missing file, waveform -->
+<!-- search: sample, sampler, createAudioFile, createAudioFiles, list, kit, order, playhead, pick a file, load, drop, wav, mp3, missing file, waveform -->
 
 An [audio file](language.md#audio-files) has a menu with all files that the browser [keeps](#kept-audio-files), and the waveform of the one that was picked. On a module of the [patcher](#patcher), it is the same.
 
@@ -191,7 +191,14 @@ An [audio file](language.md#audio-files) has a menu with all files that the brow
 - The patch only remembers which file it is, not the sound. You can rename the file in the Audio tab. If you delete it, the patch is silent there and says which one is missing. It plays again once you add the same file anywhere on the page, under any name.
 - "No file" makes it silent. Reset leaves the file as it is.
 - [Links](#links) and plain [exports](#files) do not contain the sound, only the name of the file, and a message says so. Whoever opens one has to add the same file. "Export with audio" makes a [zip](#exports-with-audio) that has it.
+- A line in the waveform shows where the file plays, if the patch [marks the place](reference.md#createaudiofile).
 - A patch can have about 10 minutes of audio in total. If there is more, all of its files are silent and a message says why.
+
+A [list of files](reference.md#createaudiofiles) has a single control with a row for each file, and one waveform. It belongs to the file that plays, or else to the one that you select:
+
+- Drop several files at once, or add them one after the other: with Open, from the menu, or by dragging them from the Audio tab. They go to the end of the list, up to as many as the code allows.
+- Drag a row up or down to change the order, or hold Alt and press the up or down arrow key.
+- The cross next to a row removes it, and so do Delete and Backspace. The file stays in the Audio tab.
 
 ### Scopes
 

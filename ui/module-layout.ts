@@ -187,6 +187,8 @@ function findKind(param: ParamInfo): ControlKind {
 
 /** As high as the controls are that the page has for them. A matrix scrolls if it needs more. */
 function findBlockHeight(param: ParamInfo): number {
+  // A list has rows above the waveform.
+  if (param.isFile && param.count !== undefined) return 200
   if (param.isScope || param.isFile) return 104
   if (param.points || param.rows) return 180
   return param.items?.every(isToggle) ? 44 : 100

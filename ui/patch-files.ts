@@ -1,4 +1,4 @@
-import { isCurveValue, isFileValue, isMatrixValue, isScopeValue, type CurveValue, type FileValue, type MatrixValue, type ParamValue, type ParamValuesByName, type ScopeValue } from './param-values'
+import { isCurveValue, isFileListValue, isFileValue, isMatrixValue, isScopeValue, type CurveValue, type FileListValue, type FileValue, type MatrixValue, type ParamValue, type ParamValuesByName, type ScopeValue } from './param-values'
 import { fileNameReplacements, replaceChars, restoreChars } from './download'
 import { isWholeGraph, parseGraphData, type SavedGraph } from './graph-library'
 import { parsePatchData, type PatchContent, type SavedPatch } from './patch-library'
@@ -130,6 +130,8 @@ function formatValue(value: ParamValue): string {
   if (typeof value === 'number') return String(value)
   // The pattern above ends at the first brace.
   if (isFileValue(value)) return `{ audio: "${value.audio}", name: ${JSON.stringify(value.name).replaceAll('}', '\\u007d')} }`
+  // Each as a single text, with the id in front.
+  if (isFileListValue(value)) return `{ files: ${JSON.stringify(value.files.map(({ audio, name }) => `${audio} ${name}`)).replaceAll('}', '\\u007d')} }`
   return `[${value.map((item) => (typeof item === 'number' ? item : `[${item.join(', ')}]`)).join(', ')}]`
 }
 
@@ -155,7 +157,7 @@ function findValues(text: string): { before: string; params: ParamValuesByName; 
   for (const line of end < 0 ? rest : rest.slice(0, end)) {
     const [, name, single, double, list, amounts, number] = valuePattern.exec(line) ?? []
     if (name === undefined) continue
-    const value = single ?? double ?? (list !== undefined ? (list.includes('[') ? parsePoints(list) : parseNumbers(list)) : amounts !== undefined ? (parseFileValue(amounts) ?? parseScopeValue(amounts) ?? parseAmounts(amounts)) : parseNumber(number!))
+    const value = single ?? double ?? (list !== undefined ? (list.includes('[') ? parsePoints(list) : parseNumbers(list)) : amounts !== undefined ? (parseFileValue(amounts) ?? parseFileListValue(amounts) ?? parseScopeValue(amounts) ?? parseAmounts(amounts)) : parseNumber(number!))
     if (value !== null) params.set(name, value)
   }
   return { before: lines.slice(0, start).join('\n'), params, isLast: end < 0 }
@@ -186,6 +188,20 @@ function parseFileValue(text: string): FileValue | null {
   try {
     const value: unknown = name === undefined ? null : { audio, name: JSON.parse(name) }
     return isFileValue(value) ? value : null
+  } catch {
+    return null
+  }
+}
+
+/** The audio files of a list, without the braces. Null if they make no sense. */
+function parseFileListValue(text: string): FileListValue | null {
+  const [, list] = /^\s*files\s*:\s*(\[.*\])\s*,?\s*$/.exec(text) ?? []
+  try {
+    const items: unknown = list === undefined ? null : JSON.parse(list)
+    if (!Array.isArray(items)) return null
+    const files = items.map((item) => /^(\w+) (.*)$/s.exec(String(item)) ?? []).map(([, audio, name]) => ({ audio, name }))
+    const value: unknown = { files }
+    return isFileListValue(value) ? value : null
   } catch {
     return null
   }

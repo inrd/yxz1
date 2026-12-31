@@ -18,9 +18,10 @@ export function areFilesTooLong(files: readonly (AudioFileData | null)[]): boole
 
 /**
  * Creates the memory from which a patch reads its audio files, as described at `fileFields`. Null stands for one that is
- * missing. It is shared, so posting it to the audio thread copies nothing. Throws if the files are too long.
+ * missing. `counts` tells for the first file of each list how many of them are picked. The memory is shared, so posting it to
+ * the audio thread copies nothing. Throws if the files are too long.
  */
-export function createFileMemory(files: readonly (AudioFileData | null)[]): WebAssembly.Memory {
+export function createFileMemory(files: readonly (AudioFileData | null)[], counts: ReadonlyMap<number, number> = new Map()): WebAssembly.Memory {
   if (areFilesTooLong(files)) throw new Error(`The audio files of a patch can have up to ${maxFileSamples} samples together, and these have more`)
   const headerBytes = files.length * fileFields * integerBytes
   const pages = Math.max(1, Math.ceil((headerBytes + countSamples(files) * sampleBytes) / pageBytes))
@@ -29,7 +30,7 @@ export function createFileMemory(files: readonly (AudioFileData | null)[]): WebA
   let address = headerBytes
   for (const [i, file] of files.entries()) {
     const length = getLength(file)
-    header.set([address, length], i * fileFields)
+    header.set([address, length, Math.max(1, counts.get(i) ?? 1)], i * fileFields)
     if (file && file.left.length > 0) {
       new Float32Array(memory.buffer, address, length).set(file.left)
       new Float32Array(memory.buffer, address + length * sampleBytes, length).set(file.right)

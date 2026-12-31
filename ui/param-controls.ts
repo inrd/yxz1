@@ -1,13 +1,14 @@
 import type { MachineInstance } from '../compiler/compile'
-import type { ButtonParam, ChoiceParam, CurveParam, ParamInfo, RangeParam, TableParam } from '../runtime/abi'
+import type { ButtonParam, ChoiceParam, CurveParam, FileParam, ParamInfo, RangeParam, TableParam } from '../runtime/abi'
 import { getPosition, isToggle } from '../runtime/params'
 import type { AudioFiles } from './audio-files'
 import { createCurvePlot } from './curve-plot'
 import { createFileControl } from './file-control'
+import { createFileListControl } from './file-list-control'
 import { setUpKnob } from './knob'
 import { createMatrixGrid } from './matrix-grid'
 import { getShortName, type ParamGroup, type ParamList } from './param-groups'
-import { isFileValue, isScopeValue, listAmounts, moveByKey, noFile, parseEntry, setAmounts, turnTo, type CurveValue, type ParamValue, type ParamValuesByName, type ValueParam } from './param-values'
+import { isFileListValue, isFileValue, isScopeValue, listAmounts, moveByKey, noFile, parseEntry, setAmounts, turnTo, type CurveValue, type ParamValue, type ParamValuesByName, type ValueParam } from './param-values'
 import type { ScopeReader } from '../engine/scope-buffer'
 import type { Display } from './display'
 import { setUpPush } from './push'
@@ -79,7 +80,7 @@ function createControls({ params, groups }: ParamList, options: InnerOptions): H
 }
 
 function createParamControl(param: ParamInfo, { values, onChange, onButton, selectedPoints, followers, getScopes, getScopeChannel, displays, audio }: InnerOptions): HTMLElement {
-  const addPlayhead = (param: TableParam | CurveParam, mark: (place: number | null) => void) => {
+  const addPlayhead = (param: TableParam | CurveParam | FileParam, mark: (place: number | null) => void) => {
     if (param.playhead === undefined) return
     displays.push(createPlayhead(param, mark, { getReader: getScopes, getChannel: getScopeChannel && (() => getScopeChannel(param.name)) }))
   }
@@ -97,7 +98,13 @@ function createParamControl(param: ParamInfo, { values, onChange, onButton, sele
   }
   if (param.isFile) {
     const value = values.get(param.name)
-    return createFileControl(param, { value: isFileValue(value) ? value : noFile, audio, onChange: (value) => onChange(param, value) })
+    const change = (value: ParamValue) => onChange(param, value)
+    const { control, markPlace } =
+      param.count === undefined
+        ? createFileControl(param, { value: isFileValue(value) ? value : noFile, audio, onChange: change })
+        : createFileListControl(param, { value: isFileListValue(value) ? value : { files: [] }, audio, onChange: change })
+    addPlayhead(param, markPlace)
+    return control
   }
   const value = values.get(param.name)!
   if (param.rows) return createMatrixGrid(param, listAmounts(param, value), (amounts) => onChange(param, setAmounts(param, value, amounts)))

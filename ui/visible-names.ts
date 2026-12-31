@@ -7,8 +7,8 @@ import { binMembers, otherBinMembers, type BinMember } from './bin-members'
 /** A zbuf, a delay, a timer or a table. */
 export type StoreKind = keyof typeof writers
 
-/** A list of zbufs, of delays or of tables. */
-export type StoreListKind = 'zbufs' | 'delays' | 'tables'
+/** A list of zbufs, of delays, of tables or of audio files, each of which is a list of tables itself. */
+export type StoreListKind = 'zbufs' | 'delays' | 'tables' | 'audio files'
 
 /** What is set on the page and only read here, but has methods: a table of sliders, a matrix or a curve. */
 export type ParamStoreKind = 'param table' | 'matrix' | 'curve'
@@ -69,10 +69,11 @@ const createdKinds = new Map<string, VisibleKind>([
   ['createTable', 'table'],
   ['createTables', 'tables'],
   ['createAudioFile', 'tables'],
+  ['createAudioFiles', 'audio files'],
   ['useMachine', 'machine'],
 ])
 
-const itemKinds: Record<StoreListKind, StoreKind> = { zbufs: 'zbuf', delays: 'delay', tables: 'table' }
+const itemKinds: Record<StoreListKind, StoreKind | StoreListKind> = { zbufs: 'zbuf', delays: 'delay', tables: 'table', 'audio files': 'tables' }
 
 /**
  * Finds the innermost scope around an offset, with what is declared before it. The program has to end there.
@@ -145,12 +146,17 @@ export function canChange(scope: Scope, { name }: VisibleName): boolean {
   }
   const { kind, value } = owner?.names.get(name) ?? {}
   // Only the page changes an audio file.
-  if (value?.kind === 'call' && value.name === 'createAudioFile') return false
+  if (isAudioFile(value)) return false
   return !kind || !isTable(kind) || !isOversampled
 }
 
+/** Whether this creates an audio file or a list of them. */
+export function isAudioFile(value: VisibleName['value'] | undefined): boolean {
+  return value?.kind === 'call' && (value.name === 'createAudioFile' || value.name === 'createAudioFiles')
+}
+
 function isTable(kind: VisibleKind): boolean {
-  return kind === 'table' || kind === 'tables'
+  return kind === 'table' || kind === 'tables' || kind === 'audio files'
 }
 
 export function isStore(kind: VisibleKind): kind is StoreKind {
@@ -170,8 +176,8 @@ export function isMemory(kind: VisibleKind): boolean {
   return isStore(kind) || isStoreList(kind) || isParamStore(kind) || kind === 'scope'
 }
 
-/** What an item of a list of zbufs, delays or tables is. Undefined if the name stands for anything else. */
-export function findItem({ kind, value }: VisibleName): { kind: StoreKind; value: VisibleName['value'] } | undefined {
+/** What an item of a list of zbufs, delays, tables or audio files is. Undefined if the name stands for anything else. */
+export function findItem({ kind, value }: Pick<VisibleName, 'kind' | 'value'>): { kind: StoreKind | StoreListKind; value: VisibleName['value'] } | undefined {
   return isStoreList(kind) ? { kind: itemKinds[kind], value } : undefined
 }
 

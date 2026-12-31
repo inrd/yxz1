@@ -1,3 +1,4 @@
+import { countFiles } from '../runtime/abi'
 import { describe, expect, test } from 'bun:test'
 import { join } from 'node:path'
 import { createFileMemory } from '../engine/file-memory'
@@ -39,7 +40,7 @@ function translate(source: string): { ir: IrPatch; params: ParamInfo[] } {
 function play(ir: IrPatch, params: ParamInfo[], blocks: number): Float64Array {
   const { channels } = ir
   const transport = new Transport(48000)
-  const fileCount = params.filter(({ isFile }) => isFile).length
+  const fileCount = countFiles(params)
   const files = createFileMemory(Array.from({ length: fileCount }, () => noiseFile))
   const instance = new WasmPatch({ module: new WebAssembly.Module(generateWasm(ir)), channels, fileCount, files }, 48000, blockSize, [], transport)
   const samples = new Float64Array(blocks * channels.outputs * blockSize)

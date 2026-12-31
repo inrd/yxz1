@@ -2007,6 +2007,81 @@ input[type='checkbox'] {
   }
 }
 
+/* With the rows in between. */
+.control.file-list {
+  grid-template-rows: var(--control-height) 96px 60px;
+}
+
+.file-rows {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  background: var(--well);
+  border-radius: 3px;
+  list-style: none;
+  touch-action: none;
+
+  > li {
+    display: flex;
+    height: 24px;
+  }
+
+  > li.playing {
+    background: color-mix(in srgb, var(--playhead) 25%, var(--well));
+  }
+
+  button:enabled {
+    height: 24px;
+    background: none;
+    border: none;
+    box-shadow: none;
+  }
+
+  button:focus-visible {
+    outline-offset: -2px;
+  }
+}
+
+.file-row {
+  flex: 1;
+  min-width: 0;
+  padding: 0 8px;
+  overflow: hidden;
+  color: var(--text-dim);
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: pre;
+}
+
+.file-row[aria-current] {
+  color: var(--text);
+}
+
+.file-remove {
+  position: relative;
+  flex: none;
+  width: 24px;
+  padding: 0;
+}
+
+/* A cross. */
+.file-remove::before,
+.file-remove::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 9px;
+  height: 1px;
+  background: var(--text-dim);
+  transform: translate(-50%, -50%) rotate(45deg);
+}
+
+.file-remove::after {
+  transform: translate(-50%, -50%) rotate(-45deg);
+}
+
 /* Over the waveform, which would hide an outline. */
 .file-control.dropping {
   position: relative;
@@ -2032,6 +2107,14 @@ input[type='checkbox'] {
     position: absolute;
     width: 100%;
     height: 100%;
+  }
+
+  > .playhead {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 1px;
+    background: var(--playhead);
   }
 
   /* Over the waveform, if there is one. */

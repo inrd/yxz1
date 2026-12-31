@@ -77,7 +77,7 @@ export function createTableChecker(
   }
 
   /** Null if there was an error. */
-  function checkTableOptions(creator: Creator | 'createAudioFile', options: Value, expression: Expression): Table['ends'] | null {
+  function checkTableOptions(creator: Creator | 'createAudioFile' | 'createAudioFiles', options: Value, expression: Expression): Table['ends'] | null {
     return checkOptions(creator, [endsOption], options, expression) ? checkEnds(creator, options, expression) : null
   }
 
@@ -287,11 +287,9 @@ export function createTableChecker(
     return { ...base, writes: [], table, length, hasContent: content !== null }
   }
 
-  /** One in the IR for all sides of an audio file, with the number of items that each side has. */
-  function createFileTable(name: string, file: number, sides: number): { table: number; length: IrExpression } {
-    const { builder } = current
-    const table = builder.addFileTable(describePlace(current, name), file, sides)
-    return { table, length: builder.createFixed({ kind: 'fileLength', type: 'sample', table })! }
+  /** One in the IR for all sides of one or more audio files. Returns its index. */
+  function createFileTable(name: string, first: number, count: number, sides: number): number {
+    return current.builder.addFileTable(describePlace(current, name), first, count, sides)
   }
 
   return { checkTable, checkTableOptions, checkItems, checkFill, checkLengthAndFill, checkEnds, createTable, createFileTable }

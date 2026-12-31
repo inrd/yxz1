@@ -141,7 +141,7 @@ export function takesCable(param: ParamInfo): param is RangeParam | ButtonParam 
 
 function describeKind(param: ParamInfo): string {
   if (param.isScope) return 'a scope'
-  if (param.isFile) return 'an audio file'
+  if (param.isFile) return param.count === undefined ? 'an audio file' : 'a list of audio files'
   if (param.choices) return 'a menu'
   return param.points ? 'a curve' : param.rows ? 'a matrix' : 'a table'
 }

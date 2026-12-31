@@ -170,7 +170,7 @@ export interface ScopeParam {
 }
 
 /**
- * An audio file that is picked from outside, which the patch reads as two tables, one for each side. It has no id,
+ * An audio file that is picked from outside, which the patch reads as two tables, one for each side, or a list of them. It has no id,
  * because `setParam` cannot set it: its samples are there when the patch starts, see `fileFields`.
  */
 export interface FileParam {
@@ -183,8 +183,15 @@ export interface FileParam {
   points?: undefined
   /** Unique within the patch. */
   name: string
-  /** Counts the files of the patch from 0. */
+  /** Counts the files of the patch from 0. That of the first one for a list. */
   file: number
+  /**
+   * The output with the place that plays, counted from the first one of all playheads: the position in the file, from 0 to
+   * below 1, plus the number of the file in its list. Missing if the patch does not show it.
+   */
+  playhead?: number
+  /** How many files a list can have, each of which has a number of its own. Missing for a single file. */
+  count?: number
 }
 
 interface ParamBase {
@@ -294,10 +301,19 @@ export const tableFields = 2
  * A patch with audio files imports the memory `memory` from `files`, which is shared, so that all of its instances and
  * versions can read the same samples. The host fills it before it creates the instance, and never changes it again.
  * It starts with these fields for each file, as i32: the address of its first sample, and the number of samples that
- * each side has, at least 1. The samples are f32, first all of the left side, then all of the right side. Where there
+ * each side has, at least 1, and how many files are picked from this one on, if it is the first one of a list, at least 1.
+ * The files are in their order, without anything in between. The samples are f32, first all of the left side, then all of the right side. Where there
  * is no file, each side is a single 0.
  */
-export const fileFields = 2
+export const fileFields = 3
+
+/** How many audio files one list can have. */
+export const maxListedFiles = 64
+
+/** How many audio files a patch with these params reads, with all that its lists have room for. */
+export function countFiles(params: readonly ParamInfo[]): number {
+  return params.reduce((sum, param) => sum + (param.isFile ? (param.count ?? 1) : 0), 0)
+}
 
 /** How many samples the audio files of a patch can have together, both sides counted. Takes 240 MB. At 48000 Hz it is about 10 minutes. */
 export const maxFileSamples = 60_000_000

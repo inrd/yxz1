@@ -219,11 +219,18 @@ export function splitMemberDeclaration(before: readonly Token[], after: readonly
   return { names, tokens }
 }
 
-/** Where a name with an index starts that ends the tokens, as in "name[...]". Null if they end with anything else. */
+/** Where a name with an index starts that ends the tokens, as in "name[...]", or with several. Null if they end with anything else. */
 export function findItemStart(tokens: readonly Token[]): number | null {
   const opening = findOpening(tokens)
   if (opening === null || tokens[opening]!.text !== '[') return null
+  if (tokens[opening - 1]?.text === ']') return findItemStart(tokens.slice(0, opening))
   return tokens[opening - 1]?.kind === 'name' && tokens[opening - 2]?.text !== '.' ? opening - 1 : null
+}
+
+/** How many indices the tokens end with, one right after the other. */
+export function countIndices(tokens: readonly Token[]): number {
+  const opening = findOpening(tokens)
+  return opening === null || tokens[opening]!.text !== '[' ? 0 : 1 + countIndices(tokens.slice(0, opening))
 }
 
 /** The position of the bracket or the parenthesis that the last token closes. Null if it closes none. */

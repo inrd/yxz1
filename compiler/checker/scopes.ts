@@ -1,4 +1,4 @@
-import { defaultScopeSeconds, maxScopes, maxScopeSeconds, minScopeSeconds, scopeViews, type ChannelCounts, type ScopeParam, type ScopeView } from '../../runtime/abi'
+import { defaultScopeSeconds, maxScopes, maxScopeSeconds, minScopeSeconds, scopeViews, type ChannelCounts, type FileParam, type ScopeParam, type ScopeView } from '../../runtime/abi'
 import { choose, combine, createConstant, type IrExpression } from '../ir'
 import { getRootBlock, type State } from '../patch-builder'
 import { creators } from '../language-names'
@@ -58,8 +58,8 @@ export function createScopeChecker(
   const patchBuilder = current.builder
   /** Those of the patch and of its machines, in the order of the code. */
   const scopes: Array<{ scope: SignalScope; info: ScopeParam }> = []
-  /** What the param tables and the curves show, in the order in which the code does that first. */
-  const playheads = new Map<Table | Curve, ScopeSignal>()
+  /** What the param tables, the curves and the audio files show, in the order in which the code does that first. */
+  const playheads = new Map<Table | Curve | FileParam, ScopeSignal>()
 
   /** Null if there was an error. */
   function checkScope(name: string, { args, span }: Call): SignalScope | null {
@@ -154,9 +154,23 @@ export function createScopeChecker(
     const position = checkExpression(argument)
     const { builder } = current
     if (!position || store.builder !== builder || builder !== patchBuilder) return
-    let signal = playheads.get(store)
-    if (!signal) playheads.set(store, (signal = createSignal(none)))
-    builder.setLocal(signal.local, store.kind === 'curve' ? translateShownPosition(position) : translateShownItem(store, position))
+    showPlace(store, store.kind === 'curve' ? translateShownPosition(position) : translateShownItem(store, position))
+  }
+
+  /** Gives the playhead of something a place, or `none`. */
+  function showPlace(shown: Table | Curve | FileParam, place: IrExpression): void {
+    let signal = playheads.get(shown)
+    if (!signal) playheads.set(shown, (signal = createSignal(none)))
+    current.builder.setLocal(signal.local, place)
+  }
+
+  /** For the position in an audio file as a part of its length, with the number of the file in its list. */
+  function showFilePlace(param: FileParam, item: IrExpression, position: IrExpression): void {
+    if (current.builder !== patchBuilder) return
+    const shown = shareValue(translateShownPosition(position))
+    // Rounding to f32 must not turn the end of a file into the start of the next one.
+    const place = combine('add', item, combine('min', shown, createConstant(0.9999)))
+    showPlace(param, choose(combine('lessThan', shown, createConstant(0)), shown, place))
   }
 
   function translateShownItem(table: Table, position: IrExpression): IrExpression {
@@ -203,12 +217,16 @@ export function createScopeChecker(
     }
     if (channel > 0) counts.scopes = channel
     for (const [i, [store, signal]] of [...playheads].entries()) {
+      finishSignal(signal)
+      if ('isFile' in store) {
+        store.playhead = i
+        continue
+      }
       const { firstId } = patchBuilder.tables[store.kind === 'curve' ? store.positions : store.table]!.params!
       Object.assign(infos.find((info) => (info.points ? info.id : info.items?.[0]!.id) === firstId)!, { playhead: i })
-      finishSignal(signal)
     }
     if (playheads.size > 0) counts.playheads = playheads.size
   }
 
-  return { checkScope, checkScopeWrite, rejectValue, checkShow, finishScopes }
+  return { checkScope, checkScopeWrite, rejectValue, checkShow, showFilePlace, finishScopes }
 }

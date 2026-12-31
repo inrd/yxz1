@@ -1,13 +1,13 @@
 import { evaluateConstant } from '../constants'
 import { createConstant } from '../ir'
 import type { DelayLine, State } from '../patch-builder'
-import type { Expression, Reference } from '../syntax'
+import type { Expression } from '../syntax'
 import type { CodeChecker } from './context'
-import { describeItemCount } from './messages'
+import { describeItemCount, describePath } from './messages'
 import type { NameChecker } from './names'
 import type { Reporter } from './reporter'
 import type { ValueTracker } from './value-tracker'
-import { isMemory, isStoreList, type PassedValue, type Delay, type Store, type StoreList, type Table, type Zbuf } from './values'
+import { isFileList, isMemory, isStoreList, type PassedValue, type Delay, type Store, type StoreList, type Table, type Zbuf } from './values'
 
 /** For what stands for a zbuf that is not known yet. */
 const unknownState: State = { read: createConstant(0), write: (value) => ({ kind: 'setState', state: NaN, value }) }
@@ -23,24 +23,35 @@ export function createOwnerChecker(
   { reportMismatch, reportValue }: Reporter,
   { createUnknown, findUnknown, isUndecided }: ValueTracker,
   { findVariable, checkVariable }: NameChecker,
-  { checkValue, checkExpression, pickTable }: CodeChecker,
+  { checkValue, checkExpression, pickTable, pickFile }: CodeChecker,
 ) {
   /** What an expression stands for in front of a dot, as the list of a loop or in a call. Null if there was an error. */
   function checkOwner(expression: Expression): PassedValue | null {
+    // One of the sides of a file of a list.
+    if (expression.kind === 'item' && isFileItem(expression.receiver)) {
+      const sides = checkOwner(expression.receiver)
+      return sides && isStoreList(sides) ? checkStoreItem(sides, describePath(expression.receiver) ?? sides.name, expression.index) : null
+    }
     if (expression.kind !== 'reference') return checkValue(expression)
     const content = findVariable(expression.name).variable?.content
     if (!isMemory(content)) return checkValue(expression)
     const variable = checkVariable(expression)
     if (!variable) return null
     variable.isUsed = true
-    return isStoreList(content) && expression.index ? checkStoreItem(content, { ...expression, index: null }, expression.index) : content
+    if (!expression.index) return content
+    return isFileList(content) ? pickFile(content, expression.name, expression.index) : isStoreList(content) ? checkStoreItem(content, expression.name, expression.index) : content
+  }
+
+  /** Whether an expression stands for a file of a list, as in "samples[2]". */
+  function isFileItem(expression: Expression): boolean {
+    return expression.kind === 'reference' && expression.index !== null && isFileList(findVariable(expression.name).variable?.content)
   }
 
   /** Null if there was an error. */
-  function checkStoreItem(list: StoreList, expression: Reference, index: Expression): Store | null {
+  function checkStoreItem(list: StoreList, name: string, index: Expression): Store | null {
     if (list.itemKind === 'table') {
       const value = checkValue(index)
-      return value && pickTable(list, expression, index, value)
+      return value && pickTable(list, name, index, value)
     }
     const checkedIndex = checkExpression(index)
     if (!checkedIndex) return null
@@ -53,7 +64,7 @@ export function createOwnerChecker(
       )
       return null
     }
-    const position = checkPosition(list.items?.length ?? null, expression.name, index, value)
+    const position = checkPosition(list.items?.length ?? null, name, index, value)
     if (position === null) return null
     return list.items ? list.items[position]! : createStandIn(list)
   }
@@ -92,5 +103,5 @@ export function createOwnerChecker(
     return null
   }
 
-  return { checkOwner, createStandIn, checkPosition }
+  return { checkOwner, isFileItem, createStandIn, checkPosition }
 }

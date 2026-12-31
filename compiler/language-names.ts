@@ -16,6 +16,7 @@ export const creators = new Map([
   ['createParamCurve', 'const shape = createParamCurve(0, 1, [[0, 0], [0.1, 1], [1, 0, 4]]);'],
   ['createScope', 'const view = createScope({ seconds: 2, min: 0, max: 1 });'],
   ['createAudioFile', 'const kick = createAudioFile();'],
+  ['createAudioFiles', 'const samples = createAudioFiles(16);'],
   ['createZbuf', 'const z = createZbuf();'],
   ['createZbufs', 'const zs = createZbufs(4);'],
   ['createDelay', 'const echo = createDelay(secToSamples(1));'],
@@ -36,6 +37,7 @@ export const paramCreators = new Map([
   ['createParamCurve', 'a curve'],
   ['createScope', 'a scope'],
   ['createAudioFile', 'an audio file'],
+  ['createAudioFiles', 'a list of audio files'],
 ])
 
 /** The names that read as a number without being declared. */

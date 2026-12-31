@@ -189,7 +189,7 @@ describe.each(Object.entries(patches))('%s patch', (_, patch) => {
         case 'state':
         case 'readDelay':
         case 'readTable':
-        case 'fileLength':
+        case 'fileInfo':
           throw new Error('Not in these patches')
         case 'flush': {
           const operand = evaluate(expression.operand, i)

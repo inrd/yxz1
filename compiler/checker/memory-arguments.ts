@@ -5,7 +5,7 @@ import { describePassed, describePath, describeStores, describeUse, getReadExamp
 import type { Reporter } from './reporter'
 import type { StoreChecker } from './stores'
 import type { ValueTracker } from './value-tracker'
-import { isMemory, isStore, isStoreList, valueNames, type PassedValue, type Store, type UnknownValue } from './values'
+import { isFileList, isMemory, isStore, isStoreList, valueNames, type PassedValue, type Store, type UnknownValue } from './values'
 
 /** The kinds of memory that have a method, by the number of values that it takes. */
 const methodOwners: Partial<Record<string, Partial<Record<number, readonly Store['kind'][]>>>> = {
@@ -71,7 +71,7 @@ export function createMemoryArgumentChecker(
       return `"${name}" has to be ${describeStores(stores)}, not ${passed ? describeUse(passed) : describePassed(value)}`
     }
     if (use === 'object') return null
-    const isFitting = isStoreList(value) ? use === null || use === 'list' : (use === null || use === 'memory') && stores.includes(value.kind)
+    const isFitting = isStoreList(value) || isFileList(value) ? use === null || use === 'list' : (use === null || use === 'memory') && stores.includes(value.kind)
     if (isFitting) return null
     const expected = use === null ? describeStores(stores, 'a list') : use === 'memory' ? describeStores(stores) : valueNames[use]
     const hint = use === 'number' && isStore(value) ? `. ${readHints[value.kind]} "${getReadExample(value.kind, value.name)}"` : ''

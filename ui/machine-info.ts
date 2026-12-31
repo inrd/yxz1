@@ -129,7 +129,7 @@ function describeValues(param: ParamInfo): string {
   if (param.rows) return `matrix of ${param.rows.length} by ${param.columns.length}`
   if (param.items) return `${describeCount(param.items.length, 'value')}, ${describeValues(param.items[0]!)}`
   if (param.points) return 'curve'
-  if (param.isFile) return 'audio file'
+  if (param.isFile) return param.count === undefined ? 'audio file' : `up to ${param.count} audio files`
   if (param.isScope) return 'scope'
   if (param.isButton) return 'button'
   if (param.choices) return param.choices.map((choice) => `'${choice}'`).join(', ')

@@ -1,7 +1,7 @@
 import { evaluateConstant } from '../constants'
 import { createConstant, type IrExpression } from '../ir'
 import { creators } from '../language-names'
-import type { Call, Expression, Reference } from '../syntax'
+import type { Call, Expression } from '../syntax'
 import type { CodeChecker, Place } from './context'
 import { describeChoices, describeItemCount, describeKind, describePath, describeUse } from './messages'
 import { findItemExpression } from './params'
@@ -175,17 +175,17 @@ export function createTableListChecker(
   }
 
   /** The table that an index with a value stands for. Null if there was an error. */
-  function pickTable(list: StoreList, expression: Reference, index: Expression, value: Value): Store | null {
-    if (list.names) return pickByName(list, list.names, expression, index, value)
+  function pickTable(list: StoreList, name: string, index: Expression, value: Value): Store | null {
+    if (list.names) return pickByName(list, list.names, name, index, value)
     const kind = findKind(value)
     // Each call decides whether the tables have names.
     if (!list.items && (kind === null || kind === 'symbol')) return createStandIn(list)
     const number = requireNumber(value, index)
-    return number && pickByNumber(list, expression, index, number)
+    return number && pickByNumber(list, name, index, number)
   }
 
-  function pickByName(list: StoreList, names: readonly string[], expression: Reference, index: Expression, value: Value): Store | null {
-    const subject = `"${expression.name}"`
+  function pickByName(list: StoreList, names: readonly string[], name: string, index: Expression, value: Value): Store | null {
+    const subject = `"${name}"`
     const unknown = findUnknown(value)
     if (unknown && (unknown.use === null || unknown.use === 'symbol')) {
       unknown.use = 'symbol'
@@ -206,16 +206,16 @@ export function createTableListChecker(
   }
 
   /** Follows the rules for the index of a list of values. */
-  function pickByNumber(list: StoreList, expression: Reference, index: Expression, number: IrExpression): Store | null {
+  function pickByNumber(list: StoreList, name: string, index: Expression, number: IrExpression): Store | null {
     if (isUndecided(number)) return createStandIn(list)
     const count = list.items?.length ?? null
     const constant = evaluateConstant(number)
     if (constant !== null) {
-      const position = checkPosition(count, expression.name, index, constant)
+      const position = checkPosition(count, name, index, constant)
       return position === null ? null : list.items ? list.items[position]! : createStandIn(list)
     }
     if (count === null) return createStandIn(list)
-    if (!checkParamRange(`"${expression.name}" has ${describeItemCount(count)}, so`, 'index', count, index, number)) return null
+    if (!checkParamRange(`"${name}" has ${describeItemCount(count)}, so`, 'index', count, index, number)) return null
     return createPicked(list, translateLimitedIndex({ length: createConstant(count), ends: 'wrap' }, number, shareValue))
   }
 

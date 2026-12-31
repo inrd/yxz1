@@ -9,7 +9,7 @@ import type { NameChecker } from './names'
 import type { OwnerChecker } from './owners'
 import type { Reporter } from './reporter'
 import { undecided, type ValueTracker } from './value-tracker'
-import { isStore, isStoreList, nameValue, valueNames, type Scope, type Variable } from './values'
+import { isFileList, isStore, isStoreList, nameValue, valueNames, type Scope, type Variable } from './values'
 
 const comparisons: Record<OrderOperator, (counter: number, end: number) => boolean> = {
   '<': (counter, end) => counter < end,
@@ -165,6 +165,10 @@ export function createLoopChecker(
   /** The passes of a loop that goes through a list. Null if there was an error, or if the list is not known yet. */
   function findItems({ name, list }: ListHeader, owner: NonNullable<Content>): Iterable<PassInfo> | null {
     const path = describePath(list)
+    if (isFileList(owner)) {
+      reportMismatch(`How many files ${describeSubject(list)} has is only known once the patch starts, so a loop cannot go through it`, list.span)
+      return null
+    }
     if (isStoreList(owner)) return owner.items?.map((item, i) => ({ content: item, label: `${name} = ${describeStoreItem(owner, path!, i)}` })) ?? null
     if (isStore(owner)) {
       reportMismatch(`${describeSubject(list)} is a ${owner.kind}, not a list, so a loop cannot go through it${owner.kind === 'table' ? `. To count through its items, write "for (let i = 0; i < ${path}.length; i++)"` : ''}`, list.span)

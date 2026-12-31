@@ -317,11 +317,40 @@ out[1] = loop[1].read(position.read());
 - `loop[0].read(position)` is a value. It does the same as for a [table](#createtable), also between two samples. The file is converted to the [sample rate](#samplerate) first, so it has one item for each sample.
 - `loop[0].length` is the number of samples of a side. It is [fixed](language.md#fixed-values), and at least 1.
 - There is no `write`. A function that writes to its argument cannot be given one of the tables either.
+- `loop.show(position)` is a statement that marks a position, in samples, with a line in the waveform on the page. It has no effect on the sound. Outside of the file, as at -1, there is no line. Only one statement can do this, and not in a function.
 - `ends` is an [option](language.md#options), and tells what a position [past the ends](language.md#positions) stands for, as for a [table](#createtable): `'wrap'`, which is the default, or `'clamp'`.
 - Without a file, each side has a single item, which is 0.
 - The files of a patch can have 60000000 samples together, both sides counted, which is about 10 minutes at 48000 Hz. They do not count towards the limit for tables.
 - With another file, the patch starts over, but its [machines](language.md#machines) play on.
 - It takes the name of the variable, and has to be created where a [param](#createparam) can be: outside of functions, loops and branches, and not in a [lib](language.md#libs). A function only reads it as an [argument](language.md#memory-as-an-argument), either both sides or one of them. In a machine, only the page can pick the file, not the call.
+
+### `createAudioFiles`
+
+<!-- search: samples, sample bank, kit, drum kit, sampler, multisample, several files, list of files, pick, switch, playlist, load, read, length, show, playhead, ends, wrap, clamp -->
+
+`createAudioFiles(count, { ends })`
+
+Creates a list of [audio files](#createaudiofile). They are picked in a single control on the page, in any order.
+
+```c
+// Plays another file on each beat.
+const kit = createAudioFiles(16);
+const timer = createTimer();
+timer.restart(fract(beats) < 0.5);
+const which = floor(beats);
+const position = timer.read();
+const isOver = position >= kit[which][0].length;
+kit.show(which, isOver ? -1 : position);
+for (const side of [0, 1]) out[side] = isOver ? 0 : kit[which][side].read(position);
+```
+
+- `count` is how many files there can be, from 1 to 64. It has to be known while compiling.
+- `kit[which]` is one of the files, and `kit[which][0]` and `kit[which][1]` are its sides, with `read` and `length` as for [`createAudioFile`](#createaudiofile). The index can change at any time, also in the middle of a sound.
+- `kit.length` is the number of files that are picked, and at least 1. It is [fixed](language.md#fixed-values). An index goes round within these, so after the last file comes the first one again. One that is missing on this computer still counts, and is silent.
+- `kit[which][0].length` belongs to that file, so it changes with the index.
+- `kit.show(which, position)` is a statement that marks which file plays, and a position in it, in samples. Outside of the file, as at -1, nothing is marked.
+- A [loop](#for) can go through the sides of a file, but not through the list, because its length is not known while compiling.
+- `ends`, the limit for all files together and where it can be created are as for [`createAudioFile`](#createaudiofile).
 
 ### `createParamTable`
 

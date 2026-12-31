@@ -1,7 +1,7 @@
 import type { FileParam } from '../runtime/abi'
 import type { AudioFiles } from './audio-files'
 import { setUpAudioDrop } from './file-drop'
-import { createFileView } from './file-view'
+import { createFileView, type FileView } from './file-view'
 import { getShortName } from './param-groups'
 import { noFile, type FileValue } from './param-values'
 
@@ -23,14 +23,87 @@ export function announceAudioChange(): void {
   for (const control of document.querySelectorAll(`.${controlClass}`)) control.dispatchEvent(new Event(audioChange))
 }
 
-export interface FileControlOptions {
-  value: FileValue
+export interface FileSource {
   audio: AudioFiles
+}
+
+export interface FileControl {
+  control: HTMLElement
+  /** Shows what plays: the position in the file, from 0 to below 1, plus the number of the file in its list. Null if nothing does. */
+  markPlace: (place: number | null) => void
+}
+
+/** Creates what shows the waveform of a file, with a text over it. */
+export function createFileScreen(): { screen: HTMLElement; note: HTMLElement; view: FileView } {
+  const screen = document.createElement('div')
+  screen.className = 'file-screen'
+  const playhead = document.createElement('div')
+  playhead.className = 'playhead'
+  playhead.hidden = true
+  const note = document.createElement('p')
+  note.role = 'status'
+  screen.append(document.createElement('canvas'), playhead, note)
+  return { screen, note, view: createFileView(screen, 0) }
+}
+
+/** Creates a button that opens files, with the field that this needs. */
+export function createOpenButton(title: string, isMultiple: boolean, onOpen: (files: readonly File[]) => void): { button: HTMLButtonElement; input: HTMLInputElement } {
+  const button = document.createElement('button')
+  button.type = 'button'
+  button.textContent = 'Open'
+  button.title = title
+  const input = document.createElement('input')
+  input.type = 'file'
+  input.accept = 'audio/*,video/*'
+  input.multiple = isMultiple
+  input.hidden = true
+  button.addEventListener('click', () => input.click())
+  input.addEventListener('change', () => {
+    const files = Array.from(input.files ?? [])
+    input.value = ''
+    if (files.length > 0) onOpen(files)
+  })
+  return { button, input }
+}
+
+/** Keeps files in the browser. Gives their ids, and what went wrong. */
+export async function keepFiles(audio: AudioFiles, files: readonly File[]): Promise<{ ids: string[]; problems: string[] }> {
+  const ids: string[] = []
+  const problems: string[] = []
+  for (const file of files) {
+    try {
+      const { saved, isKept } = await audio.add(file)
+      ids.push(saved.id)
+      if (!isKept) problems.push(`There is no room to keep ${file.name}, so it is gone after a reload`)
+    } catch (error) {
+      problems.push(error instanceof Error ? error.message : String(error))
+    }
+  }
+  return { ids, problems }
+}
+
+interface ControlEvents {
+  onDrop: (files: readonly File[]) => void
+  onAudioChange: () => void
+  /** Called with the id of a file that the browser keeps. */
+  onPick: (id: string) => void
+}
+
+/** Lets a control take files, and tells it when the kept ones have changed. */
+export function joinControl(control: HTMLElement, { onDrop, onAudioChange, onPick }: ControlEvents): void {
+  control.classList.add(controlClass)
+  setUpAudioDrop(control, onDrop)
+  control.addEventListener(audioChange, onAudioChange)
+  control.addEventListener(filePick, (event) => onPick((event as CustomEvent<string>).detail))
+}
+
+export interface FileControlOptions extends FileSource {
+  value: FileValue
   onChange: (value: FileValue) => void
 }
 
 /** Creates a menu of the audio files that the browser keeps, above the waveform of the picked one. A file can also be dropped on it. */
-export function createFileControl({ name }: FileParam, { value: initial, audio, onChange }: FileControlOptions): HTMLElement {
+export function createFileControl({ name }: FileParam, { value: initial, audio, onChange }: FileControlOptions): FileControl {
   let value = initial
   /** The file whose waveform is shown, or null. */
   let shown: string | null = null
@@ -42,28 +115,15 @@ export function createFileControl({ name }: FileParam, { value: initial, audio, 
   title.dataset.param = name
   const menu = document.createElement('select')
   menu.ariaLabel = `File of ${name}`
-  const open = document.createElement('button')
-  open.type = 'button'
-  open.textContent = 'Open'
-  open.title = 'Open an audio file. You can also drop it here'
-  const input = document.createElement('input')
-  input.type = 'file'
-  input.accept = 'audio/*,video/*'
-  input.hidden = true
-  const screen = document.createElement('div')
-  screen.className = 'file-screen'
-  const playhead = document.createElement('div')
-  playhead.className = 'playhead'
-  playhead.hidden = true
-  const note = document.createElement('p')
-  note.role = 'status'
-  screen.append(document.createElement('canvas'), playhead, note)
-  const view = createFileView(screen)
+  const { button, input } = createOpenButton('Open an audio file. You can also drop it here', false, (files) => void add(files))
+  const { screen, note, view } = createFileScreen()
+  /** In seconds. */
+  let duration = 0
   const control = document.createElement('div')
-  control.className = `control ${controlClass}`
+  control.className = 'control'
   control.role = 'group'
   control.ariaLabel = name
-  control.append(title, menu, open, input, screen)
+  control.append(title, menu, button, input, screen)
 
   function show(): void {
     const files = audio.library.list()
@@ -85,6 +145,7 @@ export function createFileControl({ name }: FileParam, { value: initial, audio, 
     if (!buffer) view.clear()
     else if (shown !== id) view.show(buffer)
     shown = buffer && id
+    duration = buffer?.duration ?? 0
   }
 
   function pick(id: string): void {
@@ -98,32 +159,14 @@ export function createFileControl({ name }: FileParam, { value: initial, audio, 
 
   /** Keeps files, and picks the first one. */
   async function add(files: readonly File[]): Promise<void> {
-    const ids: string[] = []
-    const problems: string[] = []
-    for (const file of files) {
-      try {
-        const { saved, isKept } = await audio.add(file)
-        ids.push(saved.id)
-        if (!isKept) problems.push(`There is no room to keep ${file.name}, so it is gone after a reload`)
-      } catch (error) {
-        problems.push(error instanceof Error ? error.message : String(error))
-      }
-    }
+    const { ids, problems } = await keepFiles(audio, files)
     if (ids[0] !== undefined) pick(ids[0])
     await showWaveform()
     if (problems.length > 0) note.textContent = problems.join('. ')
   }
 
   menu.addEventListener('input', () => pick(menu.value))
-  open.addEventListener('click', () => input.click())
-  input.addEventListener('change', () => {
-    const files = Array.from(input.files ?? [])
-    input.value = ''
-    if (files.length > 0) void add(files)
-  })
-  setUpAudioDrop(control, (files) => void add(files))
-  control.addEventListener(audioChange, show)
-  control.addEventListener(filePick, (event) => pick((event as CustomEvent<string>).detail))
+  joinControl(control, { onDrop: (files) => void add(files), onAudioChange: show, onPick: pick })
   show()
-  return control
+  return { control, markPlace: (place) => view.movePlayhead(place === null ? null : place * duration) }
 }

@@ -1,5 +1,5 @@
 import type { ScopeReader } from '../engine/scope-buffer'
-import type { CurveParam, TableParam } from '../runtime/abi'
+import type { CurveParam, FileParam, TableParam } from '../runtime/abi'
 import type { Display } from './display'
 
 export interface PlayheadSource {
@@ -9,8 +9,8 @@ export interface PlayheadSource {
   getChannel?: () => number | null
 }
 
-/** Calls `mark` with each new item of a table that plays, or position at which a curve is read. Null stands for none, as at rest. */
-export function createPlayhead(param: TableParam | CurveParam, mark: (place: number | null) => void, { getReader, getChannel = () => param.playhead ?? null }: PlayheadSource): Display {
+/** Calls `mark` with each new item of a table that plays, position at which a curve is read, or place in the audio files that plays. Null stands for none, as at rest. */
+export function createPlayhead(param: TableParam | CurveParam | FileParam, mark: (place: number | null) => void, { getReader, getChannel = () => param.playhead ?? null }: PlayheadSource): Display {
   let shown: number | null = null
   return {
     show(frame) {

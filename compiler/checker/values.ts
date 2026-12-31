@@ -156,7 +156,7 @@ export interface PatchFunction {
 }
 
 /** What a function can be called with: besides a value, also memory, which it then uses as if it stood there. */
-export type PassedValue = Value | Store | StoreList
+export type PassedValue = Value | Store | StoreList | AudioFileList
 
 /** What is known about a function from checking it once by itself, for any arguments. */
 export interface CheckedFunction {
@@ -285,7 +285,7 @@ export interface Variable {
    * otherwise its fixed value, param or local, or for an argument also an input or state.
    * Null if the value has an error.
    */
-  content: Value | Store | StoreList | null
+  content: Value | Store | StoreList | AudioFileList | null
   /** Whether its value is read, its function is called or used as a value, or the store that it stands for is used. */
   isUsed: boolean
 }
@@ -329,6 +329,23 @@ export function isNumber(value: Value): value is IrExpression {
   return !Object.hasOwn(valueNames, value.kind)
 }
 
+/** Audio files that were picked together, each of which is a list with the two sides. */
+export interface AudioFileList {
+  kind: 'fileList'
+  name: string
+  /** How many there can be. */
+  count: number
+  /** How many are picked, at least 1. Fixed once the patch starts. */
+  length: IrExpression
+  /** The table in the IR with all of them. */
+  table: number
+  ends: Table['ends']
+  /** What each index picked, to tell whether any of it is read. */
+  picked: StoreList[]
+  isPassedOn: boolean
+  oversampling: Oversampling | null
+}
+
 export function isFunction(content: Variable['content'] | undefined): content is FunctionValue {
   return content?.kind === 'function' || content?.kind === 'languageFunction'
 }
@@ -341,9 +358,13 @@ export function isStoreList(content: Variable['content'] | undefined): content i
   return content?.kind === 'storeList'
 }
 
+export function isFileList(content: Variable['content'] | undefined): content is AudioFileList {
+  return content?.kind === 'fileList'
+}
+
 /** Whether it is memory and not a value. */
-export function isMemory(content: Variable['content'] | undefined): content is Store | StoreList {
-  return isStore(content) || isStoreList(content)
+export function isMemory(content: Variable['content'] | undefined): content is Store | StoreList | AudioFileList {
+  return isStore(content) || isStoreList(content) || isFileList(content)
 }
 
 /** Whether these are the sides of an audio file, which a patch can only read. */

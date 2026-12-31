@@ -17,7 +17,7 @@ export function evaluateConstant(expression: IrExpression, findLocal = findNoLoc
       return expression.value
     case 'input':
     case 'sampleRate':
-    case 'fileLength':
+    case 'fileInfo':
     case 'tempo':
     case 'beats':
     case 'beatStep':
@@ -106,7 +106,6 @@ export function isFixed(expression: IrExpression, assumed = noExpressions): bool
   switch (expression.kind) {
     case 'constant':
     case 'sampleRate':
-    case 'fileLength':
     case 'fixed':
       return true
     case 'input':

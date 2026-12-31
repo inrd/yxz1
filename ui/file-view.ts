@@ -24,8 +24,21 @@ export interface FileView {
   movePlayhead(position: number | null): void
 }
 
-/** The waveform of an audio file, in an element that is hidden until there is one. */
-export function createFileView(element: HTMLElement): FileView {
+/** The overviews of files that were shown, so that going back and forth between some is quick. */
+const overviews = new WeakMap<AudioBuffer, readonly Overview[]>()
+
+function getOverviews(audio: AudioBuffer): readonly Overview[] {
+  const known = overviews.get(audio)
+  if (known) return known
+  // Any other channels are mixed into these.
+  const count = Math.min(audio.numberOfChannels, hostChannels)
+  const created = Array.from({ length: count }, (_, i) => createOverview(audio.getChannelData(i), maxParts))
+  overviews.set(audio, created)
+  return created
+}
+
+/** The waveform of an audio file, in an element that is hidden until there is one. A shorter one than `minDuration` shows no playhead. */
+export function createFileView(element: HTMLElement, minDuration = minPlayheadDuration): FileView {
   const playhead = element.querySelector<HTMLElement>('.playhead')!
   let channels: readonly Overview[] = []
   let duration = 0
@@ -41,9 +54,7 @@ export function createFileView(element: HTMLElement): FileView {
 
   return {
     show(audio) {
-      // Any others are mixed into these.
-      const count = Math.min(audio.numberOfChannels, hostChannels)
-      channels = Array.from({ length: count }, (_, i) => createOverview(audio.getChannelData(i), maxParts))
+      channels = getOverviews(audio)
       duration = audio.duration
       element.hidden = false
       display.show()
@@ -54,7 +65,7 @@ export function createFileView(element: HTMLElement): FileView {
       display.show()
     },
     movePlayhead(position) {
-      playhead.hidden = position === null || duration < minPlayheadDuration
+      playhead.hidden = position === null || duration < minDuration || duration === 0
       // An element of its own, so that the waveform is not drawn again each time.
       if (position !== null) playhead.style.left = `${(100 * position) / duration}%`
     },

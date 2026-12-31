@@ -1,10 +1,10 @@
 import type { Diagnostic, Span } from '../diagnostics'
 import type { IrExpression } from '../ir'
 import { PatchBuilder } from '../patch-builder'
-import type { Expression, Reference, Statement } from '../syntax'
+import type { AnyCall, Expression, Statement } from '../syntax'
 import type { Returns } from './returns'
 import type { Settings } from './settings'
-import type { CallResult, Scope, Store, StoreList, Value } from './values'
+import type { AudioFileList, CallResult, Scope, Store, StoreList, Value } from './values'
 
 /** One time that the body of a loop is written out, or the function of a `makeList` is called for an item. */
 export interface Pass {
@@ -114,5 +114,9 @@ export interface CodeChecker {
   /** Like `checkStatement`, for one that a patch or a machine itself consists of. */
   checkSourceStatement: (statement: Statement) => void
   /** The table of a list that an index stands for, which can change while the patch plays. Null if there was an error. */
-  pickTable: (list: StoreList, expression: Reference, index: Expression, value: Value) => Store | null
+  pickTable: (list: StoreList, name: string, index: Expression, value: Value) => Store | null
+  /** Whether a call shows which place of an audio file plays, which it then checks. */
+  showFile: (call: AnyCall) => boolean
+  /** The two sides of the file of a list that an index stands for, which can change too. Null if there was an error. */
+  pickFile: (list: AudioFileList, name: string, index: Expression) => StoreList | null
 }

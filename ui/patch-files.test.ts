@@ -60,6 +60,14 @@ describe('the file of a patch', () => {
     }
   })
 
+  test('names the files of a list in their order', () => {
+    const files = ['Kick', 'a, ] } "b" // c\\', '', '日本'].map((name, i) => ({ audio: `${i}a`.repeat(16), name }))
+    for (const value of [{ files }, { files: files.slice(0, 1) }, { files: [] }]) {
+      const params = new Map<string, ParamValue>([['kit', value]])
+      expect(parsePatchText(formatPatchText({ code: 'out[0] = 0;', params }))).toEqual({ code: 'out[0] = 0;', params })
+    }
+  })
+
   test('can be edited', () => {
     const text = [
       'a;',

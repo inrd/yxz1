@@ -27,6 +27,7 @@ export function describeKind(value: Value): string {
 
 /** How messages name what a call passes in. */
 export function describePassed(value: PassedValue): string {
+  if (value.kind === 'fileList') return 'a list of audio files'
   if (value.kind === 'storeList') return describeStoreList(value)
   return isStore(value) ? `a ${value.kind}` : describeKind(value)
 }
@@ -167,6 +168,9 @@ export const writers = {
   timer: { method: 'restart', done: 'restarted', expected: 'one value, the condition', example: 'in[0] > 0.5' },
   table: { method: 'write', done: 'written', expected: 'two values, the position and the value', example: '0, 1' },
 } as const satisfies Record<WritableStore['kind'], unknown>
+
+/** How code reads a file of a list, of which messages name the list with `path`. */
+export const getFileExample = (path: string) => `${path}[0][0].read(0)`
 
 /** What messages say about a statement that writes a table which the patch can only read. */
 export function getTableWriteProblem({ setBy }: Pick<Table, 'setBy'>, path: string): string {

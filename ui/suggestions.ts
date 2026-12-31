@@ -7,7 +7,7 @@ import { tokenize, type Token } from '../compiler/lexer'
 import type { FunctionNode } from '../compiler/syntax'
 import { standardLibs } from '../libs'
 import { standardSources, type CodeSources } from './code-sources'
-import { findCallBraces, findItemStart, findPlace, findQuotes, findTypedName, isExported, listObjectNames, type Place } from './cursor-place'
+import { countIndices, findCallBraces, findItemStart, findPlace, findQuotes, findTypedName, isExported, listObjectNames, type Place } from './cursor-place'
 import { findCalledMachine, findDeclarableMembers, findPath, findScopeAt, listMembersAfterDot } from './cursor-scope'
 import type { DocName } from './doc-index'
 import { findExportEntry, listValidEntries } from './lib-exports'
@@ -16,6 +16,7 @@ import {
   canChange,
   canFollowElse,
   findItem,
+  isAudioFile,
   isInFunction,
   isMemory,
   isParamStore,
@@ -125,8 +126,8 @@ function suggestNames(place: Place, scope: Scope, entries: readonly DocName[], i
   // Outside of its functions, a lib only declares.
   const canUse = !isLib || place !== 'statement' || scope.body !== null
   const own = listVisibleNames(scope)
-    // Declaring one that the language has is an error.
-    .filter((name) => canUse && !languageNames.has(name.name) && isOwnNameFor(place, name) && (place !== 'statement' || canChange(scope, name)))
+    // Declaring one that the language has is an error. A statement can show the place in an audio file, but not change it.
+    .filter((name) => canUse && !languageNames.has(name.name) && isOwnNameFor(place, name) && (place !== 'statement' || canChange(scope, name) || (isAudioFile(name.value) && isStoreList(name.kind))))
     .map((name) => ({ name: name.name, detail: describe(name), entry: findExportEntry(name, entries) }))
   const others = entries.filter((entry) => isEntryFor(place, scope, entry) && (!isLib || isEntryForLib(scope, entry, isExported)))
   if (isLib) others.push(...entries.filter((entry) => isEntryOnlyForLib(place, scope, entry)))
@@ -214,9 +215,13 @@ function suggestAfterDot(tokens: readonly Token[], scope: Scope, entries: readon
   if (itemStart !== null) {
     const list = find(tokens[itemStart]!.text)
     if (list?.kind === 'argument') return suggestForArgument(tokens.slice(0, itemStart))
-    const item = list && findItem(list)
-    if (list && findPlace(tokens.slice(0, itemStart)) === 'statement' && !canChange(scope, list)) return []
-    return item ? suggestForStore(item.kind, item.value, tokens.slice(0, itemStart), entries) : []
+    // An index of a list of audio files gives a file, and another one its side.
+    let item: Pick<VisibleName, 'kind' | 'value'> | undefined = list
+    for (let i = countIndices(tokens.slice(0, -1)); i > 0; i--) item = item && findItem(item)
+    const isStatement = findPlace(tokens.slice(0, itemStart)) === 'statement'
+    if (!list || !item || (isStatement && (isStoreList(item.kind) || !canChange(scope, list)))) return []
+    if (isStoreList(item.kind)) return suggestForList(item, tokens.slice(0, itemStart), entries)
+    return isStore(item.kind) ? suggestForStore(item.kind, item.value, tokens.slice(0, itemStart), entries) : []
   }
   const found = findPath(tokens)
   if (!found) return listMembersAfterDot(tokens, scope).map((member) => suggestMember(member, entries))
@@ -224,9 +229,9 @@ function suggestAfterDot(tokens: readonly Token[], scope: Scope, entries: readon
   const owner = path.length === 1 ? find(path[0]) : undefined
   if (owner?.kind === 'argument') return suggestForArgument(tokens.slice(0, position))
   const isStatement = findPlace(tokens.slice(0, position)) === 'statement'
+  if (owner && isStoreList(owner.kind)) return suggestForList(owner, tokens.slice(0, position), entries)
   if (owner && isStatement && !canChange(scope, owner)) return []
   if (owner && (isStore(owner.kind) || isParamStore(owner.kind) || owner.kind === 'scope')) return suggestForStore(owner.kind, owner.value, tokens.slice(0, position), entries)
-  if (owner && isStoreList(owner.kind)) return [{ name: 'length', detail: owner.kind, entry: findCreator(owner.value, entries) }]
   // Nothing changes a bin.
   if (owner?.kind === 'bin' && isStatement) return []
   return listMembersAfterDot(tokens, scope).map((member) => suggestMember(member, entries))
@@ -249,6 +254,13 @@ function suggestMember(member: VisibleName, entries: readonly DocName[]): Sugges
 function suggestForStore(kind: StoreKind | ParamStoreKind | 'scope', value: VisibleName['value'], before: readonly Token[], entries: readonly DocName[]): Suggestion[] {
   const entry = findCreator(value, entries)
   return listMethods(kind, before).map((name) => ({ name, detail: kind, entry }))
+}
+
+/** What a list has itself. An audio file, which is a list of its sides, can show where it plays. */
+function suggestForList({ kind, value }: Pick<VisibleName, 'kind' | 'value'>, before: readonly Token[], entries: readonly DocName[]): Suggestion[] {
+  const isStatement = findPlace(before) === 'statement'
+  if (isStatement && !isAudioFile(value)) return []
+  return [{ name: isStatement ? showMethod : 'length', detail: isAudioFile(value) && kind === 'tables' ? 'audio file' : kind, entry: findCreator(value, entries) }]
 }
 
 /** The same for an argument, which can be any of them. */

@@ -9,9 +9,9 @@ import { createTestAudio } from './test-audio'
 const machines = listStandardMachines()
 
 describe.each(machines)('the standard machine $name', (machine) => {
-  test('has a value for each param but scopes, which is not changed when it is opened', () => {
+  test('has a value for each param but scopes and audio files, which is not changed when it is opened', () => {
     const { params } = compileCode(machine.code).patch!
-    expect([...machine.params.keys()]).toEqual(params.filter(({ isButton, isScope }) => !isButton && !isScope).map(({ name }) => name))
+    expect([...machine.params.keys()]).toEqual(params.filter(({ isButton, isScope, isFile }) => !isButton && !isScope && !isFile).map(({ name }) => name))
     expect(carryOver(params, machine.params)).toEqual(new Map(machine.params))
   })
 

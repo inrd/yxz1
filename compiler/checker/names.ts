@@ -2,9 +2,9 @@ import type { Span } from '../diagnostics'
 import { languageNames } from '../language-names'
 import type { Assignment, Expression, Reference } from '../syntax'
 import type { Place } from './context'
-import { describeIndex, describeKind, describePassed, describePath, describeStoreItem, describeStoreList, getCurveWriteProblem, getMatrixWriteProblem, getTableWriteProblem, getReadExample, readHints, writers } from './messages'
+import { getFileExample, describeIndex, describeKind, describePassed, describePath, describeStoreItem, describeStoreList, getCurveWriteProblem, getMatrixWriteProblem, getTableWriteProblem, getReadExample, readHints, writers } from './messages'
 import type { Reporter } from './reporter'
-import { isFromFile, isMemory, isNumber, isParam, isStore, isStoreList, type Scope, type Store, type StoreList, type Value, type Variable } from './values'
+import { type AudioFileList, isFileList, isFromFile, isMemory, isNumber, isParam, isStore, isStoreList, type Scope, type Store, type StoreList, type Value, type Variable } from './values'
 
 /** Well below the number of locals that browsers accept in a function, which is 50000. */
 const maxVariables = 10000
@@ -62,7 +62,7 @@ export function createNameChecker(current: Place, { report, reportUse }: Reporte
       return null
     }
     const { content, role } = variable
-    if (index && !isStoreList(content)) {
+    if (index && !isStoreList(content) && !isFileList(content)) {
       // What an argument stands for can be a list as well.
       const canBeList = content?.kind === 'list' || (role === 'argument' && content !== null && !isStore(content) && isNumber(content))
       if (content?.kind === 'table') {
@@ -84,7 +84,7 @@ export function createNameChecker(current: Place, { report, reportUse }: Reporte
       return null
     }
     if (isMemory(content) && content.oversampling !== current.oversampling && !isReadable(content)) {
-      const [subject, advice] = isStoreList(content) ? ['them', 'Read them'] : ['it', 'Read it']
+      const [subject, advice] = isStoreList(content) || isFileList(content) ? ['them', 'Read them'] : ['it', 'Read it']
       reportUse(
         `"${name}" is ${describePassed(content)} outside of the "oversample", which runs several times per sample and cannot use ${subject}. ${advice} above, into a variable, or create ${subject} inside`,
         span,
@@ -100,7 +100,8 @@ export function createNameChecker(current: Place, { report, reportUse }: Reporte
   }
 
   /** Whether memory from outside of an `oversample` can be used there, because its value does not depend on when that happens. */
-  function isReadable(memory: Store | StoreList): boolean {
+  function isReadable(memory: Store | StoreList | AudioFileList): boolean {
+    if (isFileList(memory)) return true
     const kind = isStoreList(memory) ? memory.itemKind : memory.kind
     // Of what a scope is given there, it shows the last step.
     return kind === 'scope' || kind === 'table' || kind === 'matrix' || kind === 'curve'
@@ -115,6 +116,7 @@ export function createNameChecker(current: Place, { report, reportUse }: Reporte
     if (content?.kind === 'function' && !current.callSpan) content.checked.isPassed = true
     if (isStore(content)) reportStoreValue(content.kind, reference.name, reference.span)
     else if (isStoreList(content)) reportStoreListValue(content, reference)
+    else if (isFileList(content)) reportFileListValue(reference)
     else return content
     return null
   }
@@ -129,6 +131,11 @@ export function createNameChecker(current: Place, { report, reportUse }: Reporte
     reportUse(`"${name}" is ${describeStoreList(list)}, which can only be used through its items, as in "${getReadExample(list.itemKind, describeStoreItem(list, name))}"`, span)
   }
 
+  /** The same for a list of audio files, or for one of them. */
+  function reportFileListValue({ name, index, span }: Reference): void {
+    reportUse(`"${index ? `${name}[${describeIndex(index)}]` : name}" is ${index ? 'an audio file' : 'a list of audio files'}, which can only be used through its sides, as in "${getFileExample(name)}"`, span)
+  }
+
   /**
    * Whether an expression stands for memory where that cannot be used, which is reported then. The
    * message gets how to name it, and an example of a value that is read from it.
@@ -141,6 +148,7 @@ export function createNameChecker(current: Place, { report, reportUse }: Reporte
     if (isOutside || !isMemory(content) || (isStore(content) && expression.index)) return false
     const path = describePath(expression)!
     if (content.kind === 'scope') reportUse(`"${path}" is a scope, which can only be written, or passed to a function as an argument of its own`, expression.span)
+    else if (isFileList(content)) reportUse(getMessage(expression.index ? 'an audio file' : 'a list of audio files', getFileExample(expression.name)), expression.span)
     else if (isStore(content)) reportUse(getMessage(`a ${content.kind}`, getReadExample(content.kind, path)), expression.span)
     else if (expression.index) reportUse(getMessage(`a ${content.itemKind}`, getReadExample(content.itemKind, path)), expression.span)
     else reportUse(getMessage(describeStoreList(content), getReadExample(content.itemKind, describeStoreItem(content, path))), expression.span)
@@ -167,7 +175,7 @@ export function createNameChecker(current: Place, { report, reportUse }: Reporte
       return null
     }
     const content = variable?.content
-    if (isStoreList(content) && isFromFile(content)) {
+    if (isFileList(content) || (isStoreList(content) && isFromFile(content))) {
       report(getTableWriteProblem({ setBy: 'file' }, target.name), target.span)
       return null
     }
@@ -212,5 +220,5 @@ export function createNameChecker(current: Place, { report, reportUse }: Reporte
     return variable
   }
 
-  return { findVariable, findFunctionsAround, isFunctionAround, checkNewName, checkVariable, checkVariableRead, reportStoreValue, rejectMemory, checkAssignedVariable }
+  return { findVariable, findFunctionsAround, isFunctionAround, checkNewName, checkVariable, checkVariableRead, reportStoreValue, reportFileListValue, rejectMemory, checkAssignedVariable }
 }

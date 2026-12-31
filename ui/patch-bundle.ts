@@ -2,7 +2,7 @@ import { inlineLibs } from './inline-libs'
 import { findLibUses, findMachineUses, sortByUse } from './lib-uses'
 import { noSources, type FileSources } from './patch-files'
 import type { Graph } from '../graph/graph'
-import { isFileValue, type FileValue, type ParamValuesByName } from './param-values'
+import { listFiles, type FileValue, type ParamValuesByName } from './param-values'
 import type { PatchContent, PatchLibrary, SavedPatch } from './patch-library'
 
 /** A patch with all that it needs of the user's own machines and libs, for a file or a link. */
@@ -44,7 +44,7 @@ function bundleSources(usedMachines: readonly SavedPatch[], codes: readonly stri
 
 /** The audio files that the values of params need, each once. */
 export function listAudio(values: readonly ParamValuesByName[]): FileValue[] {
-  const picked = values.flatMap((values) => Array.from(values.values())).filter(isFileValue).filter(({ audio }) => audio !== '')
+  const picked = values.flatMap((values) => Array.from(values.values())).flatMap(listFiles)
   return Array.from(new Map(picked.map((value) => [value.audio, value])).values())
 }
 

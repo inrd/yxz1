@@ -255,12 +255,13 @@ export class PatchBuilder {
     return table
   }
 
-  /** Returns the index of a table with an audio file. The host keeps its items, so it is no memory that could be handed on. */
-  addFileTable(name: string, file: number, sides: number): number {
+  /** Returns the index of a table with `count` audio files, of which this is the first one. The host keeps its items, so it is no memory that could be handed on. */
+  addFileTable(name: string, first: number, count: number, sides: number): number {
     this.tableNames.push(name)
     const table = this.tables.length
-    const length = combine('multiply', createConstant(sides), { kind: 'fileLength', type: 'sample', table })
-    this.tables.push({ type: 'sample', length, content: null, params: null, isConstant: false, delays: null, file })
+    const getInfo = (info: 'start' | 'length'): IrExpression => ({ kind: 'fileInfo', type: 'sample', table, info, operand: createConstant(count - 1) })
+    const length = combine('add', getInfo('start'), combine('multiply', createConstant(sides), getInfo('length')))
+    this.tables.push({ type: 'sample', length, content: null, params: null, isConstant: false, delays: null, file: { first, count } })
     return table
   }
 

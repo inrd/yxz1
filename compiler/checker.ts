@@ -149,7 +149,7 @@ function createChecker(program: Program, diagnostics: Diagnostic[], { findLib = 
   const signals = createSignalTracker(current)
   const tracker = createValueTracker(current, reporter, signals)
   const names = createNameChecker(current, reporter)
-  const code: CodeChecker = { checkValue, checkExpression, checkResult, checkStatement, checkSourceStatement, pickTable }
+  const code: CodeChecker = { checkValue, checkExpression, checkResult, checkStatement, checkSourceStatement, pickTable, pickFile, showFile }
   const channels = createChannelChecker(current, reporter, tracker, signals, code)
   const owners = createOwnerChecker(reporter, tracker, names, code)
   const objects = createObjectChecker(reporter, tracker, names, owners, code)
@@ -181,14 +181,14 @@ function createChecker(program: Program, diagnostics: Diagnostic[], { findLib = 
   const tables = createTableChecker(current, reporter, tracker, objects, calls, growth, code)
   const tableLists = createTableListChecker(current, reporter, tracker, owners, storeLists, selectors, tables, code)
   const paramTables = createParamTableChecker(current, reporter, params, tables, code)
-  const audioFiles = createAudioFileChecker(current, reporter, params, tables, storeLists, code)
+  const audioFiles = createAudioFileChecker(current, reporter, tracker, names, stores, scopes, params, tables, storeLists, selectors, code)
   const paramMatrices = createParamMatrixChecker(current, reporter, params, tables, code)
   const paramCurves = createParamCurveChecker(current, reporter, params, objects, tables, code)
   const { report, reportMismatch } = reporter
   const { findUnknown, requireNumber, createContent, combineConditions, combinePassConstants } = tracker
-  const { findVariable, checkNewName, checkVariableRead, reportStoreValue, checkAssignedVariable } = names
+  const { findVariable, checkNewName, checkVariableRead, reportStoreValue, reportFileListValue, checkAssignedVariable } = names
   const { checkParamName, checkInputRead, checkOutputAssignment } = channels
-  const { checkOwner } = owners
+  const { checkOwner, isFileItem } = owners
   const { checkObject, checkMember, findMember } = objects
   const { checkList, checkItem } = lists
   const { checkEquality, checkConditional } = conditions
@@ -198,7 +198,7 @@ function createChecker(program: Program, diagnostics: Diagnostic[], { findLib = 
   const { checkTable } = tables
   const { checkTables } = tableLists
   const { checkParamTable } = paramTables
-  const { checkAudioFile } = audioFiles
+  const { checkAudioFile, checkAudioFiles } = audioFiles
   const { checkParamMatrix } = paramMatrices
   const { checkParamCurve } = paramCurves
   const { checkScope } = scopes
@@ -263,6 +263,7 @@ function createChecker(program: Program, diagnostics: Diagnostic[], { findLib = 
       if (value.name === 'createButton') return checkButton(name, value)
       if (value.name === 'createScope') return checkScope(name, value)
       if (value.name === 'createAudioFile') return checkAudioFile(name, value)
+      if (value.name === 'createAudioFiles') return checkAudioFiles(name, value)
       if (value.name === 'createParamTable') return checkParamTable(name, value)
       return value.name === 'createParamMatrix' ? checkParamMatrix(name, value) : checkParamCurve(name, value)
     }
@@ -393,6 +394,12 @@ function createChecker(program: Program, diagnostics: Diagnostic[], { findLib = 
       case 'list':
         return checkList(expression)
       case 'item':
+        // Reports how to read it.
+        if (isFileItem(expression.receiver)) {
+          const side = checkOwner(expression)
+          if (isStore(side)) reportStoreValue(side.kind, describePath(expression)!, expression.span)
+          return null
+        }
         return checkItem(checkValue(expression.receiver), expression.receiver, expression.index, expression.span)
       case 'member':
         return isNamedInput(expression) ? checkInputRead(expression) : checkMember(expression)
@@ -418,6 +425,10 @@ function createChecker(program: Program, diagnostics: Diagnostic[], { findLib = 
 
   /** The item of the list with a name, or the member of an object. Null if there was an error. */
   function checkNamedItem(reference: Reference, index: Expression): Value | null {
+    if (isFileItem(reference)) {
+      if (checkOwner(reference)) reportFileListValue(reference)
+      return null
+    }
     if (isStoreList(findVariable(reference.name).variable?.content)) {
       const item = checkOwner(reference)
       if (isStore(item)) reportStoreValue(item.kind, describePath(reference)!, reference.span)
@@ -444,6 +455,15 @@ function createChecker(program: Program, diagnostics: Diagnostic[], { findLib = 
       return null
     }
     return findLanguageValue(reference.name) ?? findLanguageFunction(reference.name) ?? checkVariableRead(reference)
+  }
+
+  /** What `CodeChecker` has for audio files. */
+  function pickFile(...args: Parameters<CodeChecker['pickFile']>): ReturnType<CodeChecker['pickFile']> {
+    return audioFiles.pickFile(...args)
+  }
+
+  function showFile(...args: Parameters<CodeChecker['showFile']>): boolean {
+    return audioFiles.checkShow(...args)
   }
 
   /** What `CodeChecker` has for a list of tables. */

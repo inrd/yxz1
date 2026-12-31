@@ -43,6 +43,7 @@ import {
   canBeFunction,
   findLanguageFunction,
   isComplete,
+  isFileList,
   isMemory,
   isStore,
   isStoreList,
@@ -91,7 +92,7 @@ export function createCallChecker(
   { checkCurveRead }: CurveChecker,
   { checkScopeWrite, rejectValue, checkShow }: ScopeChecker,
   { checkMachineCall }: MachineChecker,
-  { checkValue, checkExpression }: CodeChecker,
+  { checkValue, checkExpression, showFile }: CodeChecker,
 ) {
   /** A call that is used as a value. Null if there was an error. */
   function checkCall(call: Call): Value | null {
@@ -116,6 +117,7 @@ export function createCallChecker(
   }
 
   function checkCallStatement(call: AnyCall): void {
+    if (showFile(call)) return
     const callee = call.kind === 'call' ? findCallee(call) : call.kind === 'resultCall' ? checkValue(call.callee) : checkReceiver(call, true)
     if (call.kind === 'methodCall' && isStore(callee)) {
       if (callee.kind === 'scope') return checkScopeWrite(callee, call)
@@ -130,6 +132,7 @@ export function createCallChecker(
 
   /** A call after the arrow of a function, which can also change memory, or call a function that gives no value. */
   function checkCallResult(call: AnyCall): CallResult {
+    if (showFile(call)) return { value: null, givesValue: false }
     const isWrite = call.kind === 'methodCall' && (call.method === showMethod || Object.values(writers).some(({ method }) => method === call.method))
     const callee = call.kind === 'call' ? findCallee(call) : call.kind === 'resultCall' ? checkValue(call.callee) : checkReceiver(call, isWrite)
     if (call.kind === 'methodCall' && isStore(callee)) {
@@ -204,7 +207,7 @@ export function createCallChecker(
       reportUse(`Unknown method "${method}". A ${methods}`, methodSpan)
       return null
     }
-    if (isStoreList(owner)) return findMember(owner, receiver, method, methodSpan)
+    if (isStoreList(owner) || isFileList(owner)) return findMember(owner, receiver, method, methodSpan)
     const unknown = findUnknown(owner)
     if (unknown && !checkMethod(unknown, call, isStatement)) return null
     if (unknown?.use === 'memory') return useMethod(unknown, method)

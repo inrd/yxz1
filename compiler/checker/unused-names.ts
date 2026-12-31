@@ -3,7 +3,7 @@ import type { Branch, DeclaredName, FunctionNode, Loop, Program } from '../synta
 import { findArgumentNames, getDeclarations } from './declarations'
 import { isExported } from './libs'
 import { getInitialValue, getInitialValues, writers } from './messages'
-import { isFromFile, isFunction, isStore, isStoreList, type CheckedFunction, type Scope, type StoreList, type Variable } from './values'
+import { isFileList, isFromFile, isFunction, isStore, isStoreList, type CheckedFunction, type Scope, type StoreList, type Variable } from './values'
 
 /**
  * A warning for each name that is never used, in the order of the source. Only for a patch or a lib without errors.
@@ -53,6 +53,7 @@ function findRoot(scope: Scope): Scope {
 
 function findMissingUse({ content, isUsed }: Variable): string | null {
   if (isStoreList(content)) return findMissingUseOfList(content)
+  if (isFileList(content)) return content.isPassedOn || content.picked.some((sides) => findMissingUseOfList(sides) === null) ? null : 'never read'
   // All variables with an instance share its call.
   if (content?.kind === 'machine') return content.isCalled ? null : 'never called'
   if (!isStore(content)) return isUsed ? null : isFunction(content) ? 'never called' : 'never read'

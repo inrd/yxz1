@@ -1459,7 +1459,7 @@ out[0] = noise() * steps.read(step) * 0.2;
 
 ### Audio files
 
-<!-- search: sample, sampler, sound file, wav, mp3, load, import, one-shot, loop, break, player, drum, recording, createAudioFile -->
+<!-- search: sample, sampler, sound file, wav, mp3, load, import, one-shot, loop, break, player, drum, recording, several files, kit, createAudioFile, createAudioFiles, show -->
 
 [`createAudioFile`](reference.md#createaudiofile) gives a patch the sound of an audio file, which you pick on the page. It is a pair of tables, one for each side:
 
@@ -1482,6 +1482,23 @@ out[1] = isOver ? 0 : hit[1].read(position);
 The two tables work as any others, with the same [positions](#positions), so a file repeats unless something stops it, as `isOver` does here. A patch can only read them. `hit[0].length` is the number of samples. It is [fixed](#fixed-values), but not known while the code is compiled, so a [loop](#loops) cannot go through all of them.
 
 Until a file is picked, the tables have a single item, which is 0, so the patch is silent.
+
+For several files, [`createAudioFiles`](reference.md#createaudiofiles) creates a list, with one control for all of them. An index picks the file, and a second one its side. It can change at any time, so a signal can switch between the files while they play:
+
+```c
+// Holds a random file for each beat, and reads all of them at the same position.
+const loops = createAudioFiles(8);
+const position = createZbuf();
+position.write(position.read() + 1);
+
+const { hold, stepTrig } = useLib('std_seq');
+const which = floor(hold(noise(), stepTrig(beats)) * loops.length);
+loops.show(which, wrap(position.read(), 0, loops[which][0].length));
+out[0] = loops[which][0].read(position.read());
+out[1] = loops[which][1].read(position.read());
+```
+
+`loops.length` is the number of files that are picked, so `which` reaches all of them, however many there are. `show` marks the one that plays, and the place in it, in the waveform on the page.
 
 ## Matrices
 

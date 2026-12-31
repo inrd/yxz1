@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { compile } from '../compiler/compile'
 import type { ChoiceParam, CurveParam, CurvePoint, MatrixParam, ParamInfo, RangeParam, TableParam } from '../runtime/abi'
 import { getPosition } from '../runtime/params'
-import { carryOver, hasValue, haveSameValues, isCurveValue, isFileValue, listAmounts, listSettings, moveByKey, moveValue, noFile, parseEntry, readSettings, roundValue, setAmounts, turnTo, type ParamValue } from './param-values'
+import { carryOver, hasValue, haveSameValues, isCurveValue, isFileValue, listFiles, listAmounts, listSettings, moveByKey, moveValue, noFile, parseEntry, readSettings, roundValue, setAmounts, turnTo, type ParamValue } from './param-values'
 
 const param = (name: string, min: number, max: number, initial: number, id = 0): RangeParam => ({
   id,
@@ -375,6 +375,18 @@ describe('audio files', () => {
   test('are told apart from other values', () => {
     expect([picked, noFile].every(isFileValue)).toBe(true)
     expect([undefined, 1, 'x', [1], { 'a b': 1 }, { audio: '../x', name: 'x' }, { audio: '' }].some(isFileValue)).toBe(false)
+  })
+
+  test('of a list are kept in their order, and turn from one into several and back', () => {
+    const [list] = compile('const a = createAudioFiles(2); out[0] = a[0][0].read(0);').patch!.params
+    const [snare, hat] = ['cd', 'ef'].map((digits) => ({ audio: digits.repeat(16), name: digits }))
+    const carry = (param: typeof file, value: ParamValue) => carryOver([param!], new Map([['a', value]])).get('a')
+    expect(carry(list, { files: [snare!, picked] })).toEqual({ files: [snare!, picked] })
+    // Those that are too many are only left out where they are played, so that they are still there if the count goes up again.
+    expect(carry(list, { files: [snare!, picked, hat!] })).toEqual({ files: [snare!, picked, hat!] })
+    expect(carry(list, picked)).toEqual({ files: [picked] })
+    expect(carry(file, { files: [snare!, picked] })).toEqual(snare!)
+    expect([listFiles({ files: [snare!, picked] }), listFiles(picked), listFiles(noFile), listFiles(1)]).toEqual([[snare!, picked], [picked], [], []])
   })
 
   test('are nothing that the engine sets', () => {

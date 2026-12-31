@@ -1,3 +1,4 @@
+import { countFiles } from '../runtime/abi'
 import { expect } from 'bun:test'
 import { createFileMemory, type AudioFileData } from '../engine/file-memory'
 import { WasmPatch } from '../engine/patch'
@@ -45,8 +46,8 @@ export function start(source: string, transport: TransportState | null = null, f
 }
 
 export function startPatch({ bytes, channels, delayNames, tableNames, tableDelays, params }: CompiledPatch, transport: TransportState | null = null, files: readonly (AudioFileData | null)[] = []) {
-  const fileCount = params.filter(({ isFile }) => isFile).length
-  const instance = new WasmPatch({ module: new WebAssembly.Module(bytes), channels, delayNames, tableNames, tableDelays, fileCount, files: files.length > 0 ? createFileMemory(files) : undefined }, 48000, blockSize, [], transport)
+  const fileCount = countFiles(params)
+  const instance = new WasmPatch({ module: new WebAssembly.Module(bytes), channels, delayNames, tableNames, tableDelays, fileCount, files: files.length > 0 ? createFileMemory(files, new Map(params.flatMap((param) => (param.isFile && param.count ? [[param.file, files.length - param.file]] : [])))) : undefined }, 48000, blockSize, [], transport)
   /** The outputs of several blocks, one array per channel. */
   const play = (blocks = 4) => {
     const outputs = Array.from({ length: channels.outputs }, () => [] as number[])
