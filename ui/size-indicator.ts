@@ -23,7 +23,7 @@ export function createSizeIndicator({ button, menu, onSelect }: SizeIndicatorOpt
   const machineList = document.createElement('div')
   machineList.className = 'machines'
   const note = document.createElement('p')
-  note.textContent = 'This is about size only. Whether the computer keeps up is another matter.'
+  note.textContent = 'This does not show the CPU load.'
   menu.append(limitList, machineList, note)
   let shown = ''
 

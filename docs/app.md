@@ -580,7 +580,7 @@ Below that are the machines with the most code. In a graph, a click on one leads
 
 Values make no difference, so the size stays the same while you turn a knob, except for another audio file. If a patch is over a limit, a message says so, and what played before goes on.
 
-The bar does not tell whether the computer keeps up. A patch can be far from all limits and still have too much to compute, see [Dropouts](#dropouts).
+The bar does not show the CPU load. A patch can be far from all limits and still have too much to compute, see [Dropouts](#dropouts).
 
 ## Room for the code
 
