@@ -41,6 +41,7 @@ describe('a text', () => {
     ['sample and hold', 'Sample and Smooth'],
     ['VCA', 'VCA'],
     ['crossfade', 'Crossfader'],
+    ['merge', 'Merger'],
     ['echo', 'Bucket Brigade'],
     ['dub echo', 'Tape Delay'],
     ['stutter', 'Beat Repeat'],

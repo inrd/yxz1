@@ -1,0 +1,39 @@
+// Merges up to eight signals into one, for an input or a knob that takes a single cable.
+// In a patch: const merger = useMachine('Merger'); const { signal } = merger({ a: kicks, b: fills, c: rolls });
+// Group: Tools
+// Search: merge, sum, add, average, mean, mix, mixer, combine, join, or, clip, adder, bus, several cables
+// in.a: The first signal: a sound, a gate, an envelope or anything else.
+// in.b: The second signal.
+// in.c: The third signal.
+// in.d: The fourth signal.
+// in.e: The fifth signal.
+// in.f: The sixth signal.
+// in.g: The seventh signal.
+// in.h: The eighth signal.
+// cv.signal: All of them in one.
+const { gainStereo, sumStereo } = useLib('std_utils');
+
+// How they are merged. `sum` adds them up, however high that gets. `clip` does so too, but cuts off what is beyond -1 and
+// 1, which suits gates. `average` divides the sum by the `count`, so it stays in the range of the signals.
+const mode = createParam({ choices: ['sum', 'clip', 'average'], randomize: 0 });
+// By how much `average` divides. Set it to how many inputs have a cable.
+const count = createParam(1, 8, 2, { step: 1, randomize: 0 });
+
+const sum = sumStereo([
+  [in.a[0], in.a[1]],
+  [in.b[0], in.b[1]],
+  [in.c[0], in.c[1]],
+  [in.d[0], in.d[1]],
+  [in.e[0], in.e[1]],
+  [in.f[0], in.f[1]],
+  [in.g[0], in.g[1]],
+  [in.h[0], in.h[1]],
+]);
+// So that the knob does not click. Less than 1, or NaN, would not be a number of inputs.
+const share = smooth(1 / (count >= 1 ? min(count, 8) : 1), msToSamples(20));
+
+cv.signal = crossfade({
+  sum,
+  clip: [clamp(sum[0], -1, 1), clamp(sum[1], -1, 1)],
+  average: gainStereo(sum, share),
+}, mode, msToSamples(20));

@@ -7282,6 +7282,7 @@ describe('the small tools', () => {
   test.each([
     { name: 'VCA', inputs: [{ name: 'signal', isPair: true }, { name: 'level', isPair: false }], channels: { inputs: 3, outputs: 2 }, own: ['bias', 'amount', 'shape', 'declick'] },
     { name: 'Crossfader', inputs: ['a', 'b'].map((name) => ({ name, isPair: true })), channels: { inputs: 4, outputs: 2 }, own: ['fade', 'mode'] },
+    { name: 'Merger', inputs: [...'abcdefgh'].map((name) => ({ name, isPair: true })), channels: { inputs: 16, outputs: 0, cv: 2 }, own: ['mode', 'count'] },
   ])('$name has its inputs, a pair as its output, and its params', ({ name, inputs, channels, own }) => {
     const { patch } = compile(standardMachines.get(name)!.code, standardLibs)
     expect(patch!.channels).toEqual(channels)
@@ -7381,6 +7382,53 @@ describe('the small tools', () => {
       expect(run('Crossfader', 'a: in[1], b: in[0]', [left, broken], { fade: 1 })[0]).toEqual(Float64Array.from(left))
       const moving = fill(20, (i) => (i > 500 && i < 600 ? NaN : 1))
       expect(run('Crossfader', 'a: in[0], b: in[0], fade: in[1]', [left, moving])[0].every(Number.isFinite)).toBe(true)
+    })
+  })
+
+  describe('the merger', () => {
+    const letters = [...'abcdefgh']
+    const inputs = letters.map((_, i) => sine(20, 100 + 70 * i, 0.3 + 0.1 * i))
+    const all = letters.map((letter, i) => `${letter}: [in[${i}], in[${7 - i}]]`).join(', ')
+    const getSum = (i: number, side: number) => (side === 0 ? inputs : inputs.toReversed()).reduce((sum, input) => sum + input[i]!, 0)
+
+    test.each([
+      { mode: 'sum', count: 2, finish: (sum: number) => sum },
+      { mode: 'clip', count: 2, finish: (sum: number) => Math.min(Math.max(sum, -1), 1) },
+      { mode: 'average', count: 8, finish: (sum: number) => sum / 8 },
+      { mode: 'average', count: 3, finish: (sum: number) => sum / 3 },
+    ])('merges all eight on both sides with $mode and a count of $count', ({ mode, count, finish }) => {
+      for (const sampleRate of [44100, 48000]) {
+        run('Merger', all, inputs, { mode, count }, { sampleRate }).forEach((output, side) => expect(isClose(output, (i) => finish(getSum(i, side)), 1e-12)).toBe(true))
+      }
+    })
+
+    test.each(letters)('passes a single signal in %s on to the bit, on both sides', (letter) => {
+      for (const mode of ['sum', 'clip']) {
+        const expected = Float64Array.from(left)
+        expect(run('Merger', `${letter}: in[0]`, [left], { mode })).toEqual([expected, expected])
+      }
+    })
+
+    test('keeps gates at 1 with clip, and gives the note between two with average', () => {
+      const gates = [7, 3].map((steps) => fill(8, (i) => (i % steps === 0 ? 1 : 0)))
+      expect(isSame(run('Merger', 'a: in[0], b: in[1]', gates, { mode: 'clip' })[0], (i) => (i % 7 === 0 || i % 3 === 0 ? 1 : 0))).toBe(true)
+      expect(isSame(run('Merger', 'c: in[0] + 48, h: 55', [fill(8, () => 0)], { mode: 'average' })[0], () => 51.5)).toBe(true)
+    })
+
+    test('does not click when its menu or its count jumps, and gets to the new values exactly', () => {
+      for (const [from, to] of [[{ mode: 'sum' }, { mode: 'average' }], [{ mode: 'sum' }, { mode: 'clip' }], [{ mode: 'average', count: 1 }, { mode: 'average', count: 8 }]] as Array<[Settings, Settings]>) {
+        for (const [before, after] of [[from, to], [to, from]] as const) {
+          const [output] = run('Merger', 'a: in[0]', [tone], before, { knobs: [[100, after]] })
+          const context = JSON.stringify([before, after])
+          expect(getBend(output), context).toBeLessThan(0.02)
+          expect(output.subarray(-50 * blockSize), context).toEqual(run('Merger', 'a: in[0]', [tone], after)[0].subarray(-50 * blockSize))
+        }
+      }
+    })
+
+    test('goes on after a count of NaN', () => {
+      const counts = fill(200, (i) => (i > 500 && i < 600 ? NaN : 4))
+      expect(run('Merger', 'a: 1, count: in[0]', [counts], { mode: 'average' })[0].at(-1)).toBe(0.25)
     })
   })
 })

@@ -2064,7 +2064,7 @@ It does not delay the sound. It is made of [`transients`](libs.md#transients).
 
 ## Tools
 
-<!-- search: Math, maths, scale, attenuate, attenuverter, invert, offset, shift, add, sum, mix, subtract, difference, multiply, product, VCA, level, amplitude modulation, ring modulation, ring modulator, transpose, minimum, maximum, lower, higher, rectify, rectifier, logic, and, or, unipolar, bipolar, mixer, Mixer, combine, voices, channels, channel strip, stereo, mono, volume, gain, fader, pan, panning, balance, left, right, position, send, aux, bus, return, shared effect, solo, mute channel, output, soft clip, saturation, limiter, Scope, oscilloscope, display, Switch, select, selector, sequential switch, multiplexer, route, router, crossfade, chain patterns, song, arrangement, Crossfader, fade, blend, morph, dry wet, equal power, transition -->
+<!-- search: Math, maths, scale, attenuate, attenuverter, invert, offset, shift, add, sum, mix, subtract, difference, multiply, product, VCA, level, amplitude modulation, ring modulation, ring modulator, transpose, minimum, maximum, lower, higher, rectify, rectifier, logic, and, or, unipolar, bipolar, mixer, Mixer, combine, voices, channels, channel strip, stereo, mono, volume, gain, fader, pan, panning, balance, left, right, position, send, aux, bus, return, shared effect, solo, mute channel, output, soft clip, saturation, limiter, Scope, oscilloscope, display, Switch, select, selector, sequential switch, multiplexer, route, router, crossfade, chain patterns, song, arrangement, Crossfader, fade, blend, morph, dry wet, equal power, transition, Merger, merge, average, mean, join, adder, clip, several cables -->
 
 These are for what is needed between the others:
 
@@ -2156,6 +2156,43 @@ Each signal is first multiplied with its amount. `sum` is `a * amountA + b * amo
 The signals pass without any delay, and a note stays exactly the same. The knobs follow within 20 ms, so put what has to arrive at once into `a` or `b`, and not into a knob.
 
 The outputs are those of [`cv`](reference.md#cv), as they are often no sound, so opened by itself, the machine is silent. In code, take one side of the result for an input with a single channel, as in `math({ a: note, offset: 1 }).sum[0]`. Its scope shows the left side of the `sum` on top of that of the `product`. Nothing is limited, so the sum of two loud sounds can go beyond full scale.
+
+### `Merger`
+
+<!-- code -->
+
+`merger({ a, b, c, d, e, f, g, h, ... })`
+
+Merges up to eight signals into one, for an input or a knob that takes a single cable.
+
+Inputs:
+
+- `a`: The first signal: a sound, a gate, an envelope or anything else. *Stereo.*
+- `b`: The second signal. *Stereo.*
+- `c`: The third signal. *Stereo.*
+- `d`: The fourth signal. *Stereo.*
+- `e`: The fifth signal. *Stereo.*
+- `f`: The sixth signal. *Stereo.*
+- `g`: The seventh signal. *Stereo.*
+- `h`: The eighth signal. *Stereo.*
+
+Outputs:
+
+- `signal`: All of them in one. *Stereo.*
+
+Params:
+
+- `mode`: How they are merged. `sum` adds them up, however high that gets. `clip` does so too, but cuts off what is beyond -1 and 1, which suits gates. `average` divides the sum by the `count`, so it stays in the range of the signals. *`sum`, `clip`, `average`, default `sum`.*
+- `count`: By how much `average` divides. Set it to how many inputs have a cable. *1 to 8, default 2, in steps of 1.*
+
+<!-- /code -->
+
+- An input takes a single cable, so this is where several of them meet: three sequencers that play the same drum, or two envelopes that move the same knob.
+- For gates, choose `clip`, so that two at once are not higher than one. A gate that opens while another one is still open does not start a new note, so keep them short, for example with a [`Gate Shaper`](#gate-shaper).
+- For envelopes and LFOs, `average` keeps the range, and with `sum`, each has its full effect. Two notes added up are far too high, but their `average` lies between them.
+- For sounds, choose `sum`, or `average` if they get too loud together. `clip` cuts them off hard, which distorts and can cause [aliasing](language.md#oversampling). For a softer limit, or for levels and pans, take a [`Mixer`](#mixer).
+- The signals pass without any delay. The `count` only matters for `average`, and an input without a cable is 0.
+- Its output is one of [`cv`](reference.md#cv), as it is often no sound, so opened by itself, the machine is silent. In code, take one side for an input with a single channel, as in `merger({ a: kicks, b: fills }).signal[0]`.
 
 ### `Mixer`
 

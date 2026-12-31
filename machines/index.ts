@@ -28,6 +28,7 @@ import lfo from './lfo.yxz1?raw'
 import limiter from './limiter.yxz1?raw'
 import lowpassGate from './lowpass-gate.yxz1?raw'
 import math from './math.yxz1?raw'
+import merger from './merger.yxz1?raw'
 import mixer from './mixer.yxz1?raw'
 import multibandCompressor from './multiband-compressor.yxz1?raw'
 import noise from './noise.yxz1?raw'
@@ -76,7 +77,7 @@ export interface StandardMachine {
 /**
  * The machines that every patch can use, by name: the same patches, with all of their params, and those that are
  * made for a patch, a clock, a divider, chance, a shift register, a quantizer, sample and smooth, an envelope, an LFO,
- * maths, a lowpass gate, a VCA, a filter, an EQ, a distortion, a resonator, oscillators, noise, instruments, effects, a mixer, a crossfader and a scope.
+ * maths, a lowpass gate, a VCA, a filter, an EQ, a distortion, a resonator, oscillators, noise, instruments, effects, a mixer, a merger, a crossfader and a scope.
  * With the defaults in their code, the first ones would sound plain.
  */
 export const standardMachines: ReadonlyMap<string, StandardMachine> = new Map([
@@ -109,6 +110,7 @@ export const standardMachines: ReadonlyMap<string, StandardMachine> = new Map([
   ['Limiter', { code: limiter }],
   ['Lowpass Gate', { code: lowpassGate }],
   ['Math', { code: math }],
+  ['Merger', { code: merger }],
   ['Mixer', { code: mixer }],
   ['Multiband Compressor', { code: multibandCompressor }],
   ['Noise', { code: noise }],
