@@ -1,7 +1,7 @@
 import type { OutputStatus } from './guard'
 import type { LoopTiming } from './file-loop'
 import { blockSize, hostChannels, processorName, type HostMessage, type HostOptions, type HostReport } from './messages'
-import { warmUp, type ParamValues, type PatchModule } from './patch'
+import { warmUp, type MemorySize, type ParamValues, type PatchModule } from './patch'
 import { rampSeconds, rampTo } from './ramp'
 import { Recording } from './recording'
 import { createRecordingBuffer } from './recording-ring'
@@ -29,6 +29,7 @@ export class Engine {
     private readonly fade: GainNode,
     /** The output before the guard and the volume, for display. */
     readonly signal: SignalReader,
+    private readonly onPatchSize: (size: MemorySize | null) => void,
   ) {}
 
   /** Call from a user gesture, or the browser keeps the context suspended. */
@@ -37,6 +38,8 @@ export class Engine {
     /** The latest patch cannot start. */
     onPatchError: (message: string) => void,
     onOutputStatus: (status: OutputStatus) => void,
+    /** How much memory the patch that was just swapped in uses. Null if nothing plays or it cannot start. */
+    onPatchSize: (size: MemorySize | null) => void,
   ): Promise<Engine> {
     const context = new AudioContext({ latencyHint: 'interactive' })
     await context.audioWorklet.addModule(workletUrl)
@@ -55,7 +58,7 @@ export class Engine {
     const volume = new GainNode(context, { gain: 0 })
     const fade = new GainNode(context, { gain: 0 })
     host.connect(volume).connect(fade).connect(context.destination)
-    const engine = new Engine(context, host, testSource, volume, fade, new SignalReader(signal))
+    const engine = new Engine(context, host, testSource, volume, fade, new SignalReader(signal), onPatchSize)
     host.port.onmessage = ({ data }: MessageEvent<HostReport>) => {
       if (data.type === 'output') onOutputStatus(data.status)
       // Another patch may have replaced it before the report arrived.
@@ -98,7 +101,7 @@ export class Engine {
    * machines that are the same in both go on from what they keep.
    */
   swap(patch: PatchModule, params: ParamValues, otherwise: 'previous' | 'silence', keepsMemory: boolean): void {
-    warmUp(patch, this.context.sampleRate, blockSize, params)
+    this.onPatchSize(warmUp(patch, this.context.sampleRate, blockSize, params))
     const { scopes: signals = 0, playheads = 0 } = patch.channels
     const scopes = signals + playheads > 0 ? createScopeBuffer(signals, playheads) : null
     this.scopeReader = scopes && new ScopeReader(scopes)
@@ -109,6 +112,7 @@ export class Engine {
   silence(): void {
     this.swaps++
     this.scopeReader = null
+    this.onPatchSize(null)
     this.post({ type: 'silence' })
   }
 

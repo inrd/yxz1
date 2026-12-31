@@ -365,8 +365,17 @@ test('a machine gets the audio file that was picked for it, also after an undo',
     player.setValue('sample', 'file', { audio: saved.id, name: saved.name })
     await player.reloadAudio()
     expect(engine.play()).toBe(level)
+    expect(player.audioSamples).toBeGreaterThan(0)
   }
   player.undo()
   await player.reloadAudio()
   expect(engine.play()).toBe(0)
+  expect(player.audioSamples).toBe(0)
+})
+
+test('the size is that of the graph, with its modules', async () => {
+  await player.open(createGraph({ a: 'Pass', b: 'Pass' }, ['a > b', 'b > out']))
+  expect(player.size!.machines.map(({ name }) => name).toSorted()).toEqual(['a', 'b'])
+  await player.open(createGraph({}))
+  expect(player.size).toBeNull()
 })

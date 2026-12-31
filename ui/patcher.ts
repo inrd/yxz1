@@ -61,7 +61,7 @@ export interface Patcher extends Display {
   update(): void
   /** The same with controls for the values that the graph has now, as after another one was opened. */
   rebuild(): void
-  /** Selects a module, for the keyboard too. */
+  /** Selects a module, for the keyboard too, and brings it into view. */
   focusModule(name: string): void
   /**
    * Adds a machine where the pointer lets go of it, which was pressed somewhere else on the page. Outside of the canvas, that adds nothing.
@@ -852,6 +852,7 @@ export function createPatcher(container: HTMLElement, options: PatcherOptions): 
       if (!shown.has(name)) return
       select({ module: name })
       rack.focus({ preventScroll: true })
+      shown.get(name)!.view.element.scrollIntoView({ block: 'nearest', inline: 'nearest' })
     },
     dragMachine(machine, event) {
       if (container.hidden || held) return

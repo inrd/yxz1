@@ -1,4 +1,4 @@
-import { isSamePatch, type CompiledPatch } from '../compiler/compile'
+import { isSamePatch, type CompiledPatch, type PatchSize } from '../compiler/compile'
 import type { Diagnostic } from '../compiler/diagnostics'
 import type { Engine } from '../engine/engine'
 import type { PatchModule } from '../engine/patch'
@@ -46,6 +46,10 @@ export class GraphPlayer {
   problems: readonly GraphProblem[] = []
   /** Why the engine could not start the patch, or null. */
   startError: string | null = null
+  /** That of the last code that compiled, or was only too large to do so. Null if there is none. */
+  size: PatchSize | null = null
+  /** How many samples its audio files have. */
+  audioSamples = 0
 
   private current: Graph = emptyGraph
   private readonly history = new GraphHistory()
@@ -140,6 +144,8 @@ export class GraphPlayer {
     this.releaseButtons()
     this.playing = null
     this.audioProblem = null
+    this.size = null
+    this.audioSamples = 0
     this.code = ''
   }
 
@@ -157,20 +163,21 @@ export class GraphPlayer {
     this.code = code
     this.startError = null
     const compilation = ++this.compilations
-    const { patch: compiled, diagnostics } = code === '' ? { patch: null, diagnostics: [] } : compileCode(code, this.options.getSources(), { keepsMemory: true })
+    const { patch: compiled, diagnostics, size } = code === '' ? { patch: null, diagnostics: [], size: null } : compileCode(code, this.options.getSources(), { keepsMemory: true })
     this.diagnostics = diagnostics
+    if (size || code === '') this.size = size
     this.options.onMessages()
     if (code === '' || (!compiled && this.isOpening)) return this.silence()
     // As with a patch, the last version without errors goes on.
     if (!compiled) return
-    if (this.playing && isSamePatch(compiled, this.playing.compiled)) return this.setAudioProblem(this.audioProblem)
+    if (this.playing && isSamePatch(compiled, this.playing.compiled)) return this.showAudio(this.audioProblem, this.audioSamples)
     const module = await createModule(compiled)
-    const { memory, problem } = await this.audio.prepare(compiled.params, this.listValues(compiled, knobs))
+    const { memory, problem, samples } = await this.audio.prepare(compiled.params, this.listValues(compiled, knobs))
     if (compilation !== this.compilations) return
     this.releaseButtons()
     const params = new Map(compiled.params.map((param) => [param.name, param]))
     this.playing = { compiled, module: { ...module, files: memory }, params, knobs }
-    this.setAudioProblem(problem)
+    this.showAudio(problem, samples)
     this.play(this.isOpening ? 'silence' : 'previous')
     this.isOpening = false
     // Another one may have been picked in the meantime.
@@ -233,16 +240,18 @@ export class GraphPlayer {
     const { playing } = this
     if (!playing?.module.fileCount) return
     const load = ++this.audioLoads
-    const { memory, problem } = await this.audio.prepare(playing.compiled.params, this.listValues(playing.compiled, playing.knobs))
+    const { memory, problem, samples } = await this.audio.prepare(playing.compiled.params, this.listValues(playing.compiled, playing.knobs))
     if (load !== this.audioLoads || playing !== this.playing || memory === playing.module.files) return
     this.playing = { ...playing, module: { ...playing.module, files: memory } }
-    this.setAudioProblem(problem)
+    this.showAudio(problem, samples)
     this.play('previous')
   }
 
-  private setAudioProblem(problem: string | null): void {
+  private showAudio(problem: string | null, samples: number): void {
+    const isSame = problem === this.startError && samples === this.audioSamples
     this.audioProblem = problem
-    if (problem === this.startError) return
+    this.audioSamples = samples
+    if (isSame) return
     this.startError = problem
     this.options.onMessages()
   }

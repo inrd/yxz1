@@ -604,6 +604,17 @@ describe('audio files', () => {
     expect(engine.take()).toEqual(['swap [] or previous'])
   })
 
+  test('count towards the size, the same one only once', async () => {
+    const saved = await add([5, 6], 'x.wav')
+    await start([['a', pick(saved)]])
+    const { audioSamples } = player
+    expect(audioSamples).toBeGreaterThan(0)
+    player.setParam(getParam('b'), pick(saved))
+    await player.reloadAudio()
+    expect(player.audioSamples).toBe(audioSamples)
+    expect(player.size!.code).toBeLessThan(0.01)
+  })
+
   test('are there from the start if they were saved', async () => {
     const saved = await add([5, 6], 'x.wav')
     await start([['a', pick(saved)], ['b', pick(saved)]])

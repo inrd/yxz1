@@ -1,4 +1,4 @@
-import { areFilesTooLong, createFileMemory, type AudioFileData } from '../engine/file-memory'
+import { areFilesTooLong, countSamples, createFileMemory, type AudioFileData } from '../engine/file-memory'
 import { maxFileSamples, type ParamInfo } from '../runtime/abi'
 import type { AudioFiles } from './audio-files'
 import { listFiles, type ParamValuesByName } from './param-values'
@@ -9,9 +9,11 @@ export interface PreparedAudio {
   memory?: WebAssembly.Memory
   /** Why it plays without its files, or null. */
   problem: string | null
+  /** How many samples the files have, as they count towards the limit, also if these are too many. */
+  samples: number
 }
 
-const nothing: PreparedAudio = { problem: null }
+const nothing: PreparedAudio = { problem: null, samples: 0 }
 
 /** Gets the audio files of a patch ready, and keeps them for its next version, so that they are not copied again. */
 export class PatchAudio {
@@ -48,11 +50,12 @@ export class PatchAudio {
 /** All of the files are silent if there is a problem. */
 function createPrepared(audio: readonly (AudioFileData | null)[], counts: ReadonlyMap<number, number>): PreparedAudio {
   const memory = createFileMemory(audio.map(() => null), counts)
-  if (areFilesTooLong(audio)) return { memory, problem: `The audio files of a patch can have up to ${maxFileSamples} samples together, which is about 10 minutes, and these are longer` }
+  const samples = countSamples(audio.filter((file) => file !== null))
+  if (areFilesTooLong(audio)) return { memory, samples, problem: `The audio files of a patch can have up to ${maxFileSamples} samples together, which is about 10 minutes, and these are longer` }
   try {
-    return { memory: createFileMemory(audio, counts), problem: null }
+    return { memory: createFileMemory(audio, counts), samples, problem: null }
   } catch {
-    return { memory, problem: 'There is not enough memory for the audio files' }
+    return { memory, samples, problem: 'There is not enough memory for the audio files' }
   }
 }
 

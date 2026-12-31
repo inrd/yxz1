@@ -1,5 +1,6 @@
 import { diagnoseLib, type MachineInstance } from '../compiler/compile'
 import { Engine } from '../engine/engine'
+import type { MemorySize } from '../engine/patch'
 import type { OutputStatus } from '../engine/guard'
 import type { TestSourceSettings } from '../engine/test-source'
 import { renameMachines, type Graph } from '../graph/graph'
@@ -43,6 +44,7 @@ import { MachineEditing } from './machine-editing'
 import { findMachineEntry, findParamItem } from './machine-help'
 import { readMachine, readPatchCode } from './machine-info'
 import type { EntryItem } from './machine-usage'
+import { createSizeIndicator } from './size-indicator'
 import { MachinePlayer } from './machine-player'
 import { listStartValues } from './machine-values'
 import { describeGraph, describeGraphMachine, describeLib, describePatch, type CheckedCode } from './messages'
@@ -102,6 +104,8 @@ const levelStripCanvas = document.querySelector<HTMLCanvasElement>('#level-strip
 const outputStatus = document.querySelector<HTMLElement>('#output-status')!
 const dropoutStatus = document.querySelector<HTMLElement>('#dropout-status')!
 const storageStatus = document.querySelector<HTMLElement>('#storage-status')!
+const sizeButton = document.querySelector<HTMLButtonElement>('#size')!
+const sizeMenu = document.querySelector<HTMLElement>('#size-menu')!
 const linkStatus = document.querySelector<HTMLElement>('#link-status')!
 const unmuteButton = document.querySelector<HTMLButtonElement>('#unmute')!
 const testSourceSection = document.querySelector<HTMLElement>('#test-source')!
@@ -247,6 +251,10 @@ async function main(): Promise<void> {
   let currentId = ''
   /** The graph that is open in place of the editor, or null. */
   let graphId: string | null = null
+  /** That of the patch that was swapped in last. Null as long as none was. */
+  let memorySize: MemorySize | null = null
+  /** That of the engine, once anything needs it. Before that, a common one. */
+  let sampleRate = 48000
   /** Whether the code of that graph is shown and not its machines. */
   let isGraphCodeShown = false
   /** What the code of this patch, machine or lib can use. */
@@ -262,7 +270,7 @@ async function main(): Promise<void> {
   deleteUnusedAudio(getStorage()).catch(() => {})
   /** The id of the audio file that feeds the patch, or an empty text. */
   let playingAudioId = ''
-  const player = new PatchPlayer({ libraries: [patches, machines], getSources, getMachineValues: (name, isStandard) => machines.find(name, isStandard)?.params, audio: audioFiles, onParams: showParams, onAudio: showMessages })
+  const player = new PatchPlayer({ libraries: [patches, machines], getSources, getMachineValues: (name, isStandard) => machines.find(name, isStandard)?.params, audio: audioFiles, onParams: showPlayerParams, onAudio: showMessages })
   const getUserSources = (): CodeSources => ({ libs: libs.getCode(), machines: machines.getCode() })
   const getGraphSources = (): CodeSources => machineEditing.getGraphSources()
   const machineCache = new MachineCache(getGraphSources)
@@ -288,6 +296,7 @@ async function main(): Promise<void> {
   })
   /** The id of the patch or the machine that played before the patcher was opened. */
   let playedBefore = ''
+  const showPatchSize = createSizeIndicator({ button: sizeButton, menu: sizeMenu, onSelect: showModule })
   const machinePlayer = new MachinePlayer({
     loadSeed: (name) => loadForTab(`machine.${name}`),
     saveSeed: (name, seed) => saveForTab(`machine.${name}`, seed),
@@ -802,6 +811,27 @@ async function main(): Promise<void> {
     showMessages()
   }
 
+  /** Those of another version, which can also have another size. */
+  function showPlayerParams(): void {
+    showParams()
+    showSize()
+  }
+
+  /** Shows how close what plays is to its limits. A lib has none of its own. */
+  function showSize(): void {
+    const isGraph = graphId !== null
+    const { size, audioSamples } = isGraph ? graphPlayer : player
+    const isShown = isGraph || currentLibrary !== libs
+    showPatchSize(size && isShown ? { patch: size, audioSamples, memory: memorySize, sampleRate } : null, isGraph)
+  }
+
+  /** Goes to a module, also from what covers the canvas. */
+  function showModule(name: string): void {
+    if (machineEditing.isOpen) leaveMachine()
+    else if (isGraphCodeShown) showGraphCode(false)
+    patcher.focusModule(name)
+  }
+
   function showParams(): void {
     if (machineEditing.isOpen) return showModuleParams()
     hasOnlyCv = player.hasOnlyCv
@@ -895,6 +925,7 @@ async function main(): Promise<void> {
     // Screen readers may announce even the same text again.
     if (messages.textContent !== text) messages.textContent = text
     messages.className = severity ?? ''
+    showSize()
   }
 
   function checkLib(): void {
@@ -1019,7 +1050,7 @@ async function main(): Promise<void> {
 
   /** At the sample rate of the engine, also before there is one, so that it plays without another conversion. */
   async function decodeAudio(bytes: ArrayBuffer): Promise<AudioBuffer> {
-    const sampleRate = engine?.sampleRate ?? (await findSampleRate())
+    if (!engine) sampleRate = await findSampleRate()
     return new OfflineAudioContext({ length: 1, sampleRate }).decodeAudioData(bytes)
   }
 
@@ -1193,7 +1224,11 @@ async function main(): Promise<void> {
       unwatchDropouts()
     } else {
       if (!engine) {
-        engine = await Engine.create(showError, showPatchError, showOutputStatus)
+        engine = await Engine.create(showError, showPatchError, showOutputStatus, (size) => {
+          memorySize = size
+          showSize()
+        })
+        sampleRate = engine.sampleRate
         player.start(engine)
         graphPlayer.start(engine)
         machinePlayer.start(engine).catch(showError)

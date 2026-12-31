@@ -565,6 +565,23 @@ The sound is computed in short blocks, and each one has to be ready when it is d
 
 What helps is a patch with less to compute for each sample. Functions such as [`sin`](reference.md#sin), [`exp`](reference.md#exp), [`pow`](reference.md#pow) and [`tanh`](reference.md#tanh) take much longer than `+` and `*`, so look for results that can be computed once and used several times. If a light patch drops out too, another program may be keeping the computer busy.
 
+## Size of a patch
+
+<!-- search: limits, limit, too large, full, how many machines, how many modules, maximum, percent, bar, code size, memory -->
+
+A patch can only have so much of some things. The small bar next to its name, above the code or the canvas, shows how close it is to the first of these limits, in percent. The bar turns yellow at 75% and red at 90%. Click it to see all of them:
+
+- Code is how much the compiler makes of the patch. Each machine, each [call of a function](language.md#your-own-functions) and each pass of a [loop](language.md#loops) adds all that is in it, so this is often the first limit that a graph with many modules gets close to.
+- Scopes are those of the patch and of its machines together, up to 32.
+- [Audio files](#audio-files-of-a-patch) can last about 10 minutes together. The same file counts only once.
+- [Delays](reference.md#createdelay) and [tables](reference.md#createtable) count with their longest time and their number of items. How long they are depends on the sample rate, so this is only known once DSP is on.
+
+Below that are the machines with the most code. In a graph, a click on one leads to its module. To make room, replace or delete one of these.
+
+Values make no difference, so the size stays the same while you turn a knob, except for another audio file. If a patch is over a limit, a message says so, and what played before goes on.
+
+The bar does not tell whether the computer keeps up. A patch can be far from all limits and still have too much to compute, see [Dropouts](#dropouts).
+
 ## Room for the code
 
 <!-- search: layout, side pane, right column, sidebar, collapse, hide, wide, full width, Ctrl+B, Cmd+B, shortcut -->

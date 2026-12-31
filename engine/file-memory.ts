@@ -47,6 +47,7 @@ function getLength(file: AudioFileData | null): number {
   return Math.max(1, file?.left.length ?? 0)
 }
 
-function countSamples(files: readonly (AudioFileData | null)[]): number {
+/** What counts towards `maxFileSamples`. */
+export function countSamples(files: readonly (AudioFileData | null)[]): number {
   return Array.from(new Set(files)).reduce((sum, file) => sum + 2 * getLength(file), 0)
 }

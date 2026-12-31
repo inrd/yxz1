@@ -31,6 +31,7 @@
   --own: #6cb8ff;
   --ok: #7bd88f;
   --error: #ff7d7d;
+  --warning: #ffd24a;
   --selection: #3b4650;
   --hover: #ffffff12;
   --shadow: #000a;
@@ -93,6 +94,7 @@
   --own: #14518f;
   --ok: #1a5a34;
   --error: #b8322a;
+  --warning: #8a5a00;
   --selection: #b5d3de;
   --hover: #0000000f;
   --shadow: #0003;
@@ -155,6 +157,7 @@
   --own: #1f4fa3;
   --ok: #22683f;
   --error: #b3261e;
+  --warning: #8a5a00;
   --selection: #f6cfc4;
   --hover: #1d24330f;
   --shadow: #1d243333;

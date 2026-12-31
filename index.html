@@ -81,6 +81,7 @@
             <button id="patcher-view" aria-pressed="false" title="Connect machines with cables">Patcher</button>
           </div>
           <h2 id="patch-name"></h2>
+          <button id="size" popovertarget="size-menu" hidden></button>
           <!-- Only while the canvas is shown. -->
           <div id="canvas-tools" role="group" aria-label="Canvas">
             <label title="Opacity of the cables">
@@ -277,6 +278,7 @@
           <button role="menuitem" data-action="duplicate" autofocus>Duplicate</button>
           <button role="menuitem" data-action="help">Help</button>
         </div>
+        <div id="size-menu" role="group" aria-label="Size" popover></div>
         <div id="settings" role="group" aria-label="Settings" popover>
           <label for="theme">Theme</label>
           <select id="theme" autocomplete="off"></select>

@@ -1,4 +1,4 @@
-import { isSamePatch, type CompiledPatch, type MachineInstance } from '../compiler/compile'
+import { isSamePatch, type CompiledPatch, type MachineInstance, type PatchSize } from '../compiler/compile'
 import type { Diagnostic } from '../compiler/diagnostics'
 import type { Engine } from '../engine/engine'
 import type { PatchModule } from '../engine/patch'
@@ -43,6 +43,10 @@ export class PatchPlayer {
   params: readonly ParamInfo[] = []
   /** The machines that some of the params belong to. */
   instances: readonly MachineInstance[] = []
+  /** That of the last version that compiled, or was only too large to do so. Null if there is none. */
+  size: PatchSize | null = null
+  /** How many samples its audio files have. */
+  audioSamples = 0
 
   private engine: PlayingEngine | undefined
   /** Only `open` changes it. Empty before that. */
@@ -112,8 +116,9 @@ export class PatchPlayer {
   async compile(): Promise<void> {
     if (!this.saved) return
     this.source = this.saved.code
-    const { patch: compiled, diagnostics } = compileCode(this.source, this.options.getSources(this.id))
+    const { patch: compiled, diagnostics, size } = compileCode(this.source, this.options.getSources(this.id))
     this.diagnostics = diagnostics
+    if (size) this.size = size
     this.startError = null
     if (!compiled) {
       if (this.isOpening) this.silence()
@@ -134,11 +139,12 @@ export class PatchPlayer {
 
     const compilation = ++this.compilations
     const module = await createModule(compiled)
-    const { memory, problem } = await this.audio.prepare(compiled.params, this.complete(this.values, compiled))
+    const { memory, problem, samples } = await this.audio.prepare(compiled.params, this.complete(this.values, compiled))
     // A later one may have finished first.
     if (compilation !== this.compilations) return
     this.module = { ...module, files: memory }
     this.startError = this.audioProblem = problem
+    this.audioSamples = samples
     this.params = compiled.params
     this.instances = compiled.instances
     const { values } = this
@@ -215,10 +221,11 @@ export class PatchPlayer {
     const { module } = this
     if (!module?.fileCount || this.isOpening) return
     const load = ++this.audioLoads
-    const { memory, problem } = await this.audio.prepare(this.params, this.values)
+    const { memory, problem, samples } = await this.audio.prepare(this.params, this.values)
     if (load !== this.audioLoads || module !== this.module || memory === module.files) return
     this.module = { ...module, files: memory }
     this.startError = this.audioProblem = problem
+    this.audioSamples = samples
     this.options.onAudio()
     this.play('previous')
   }
@@ -296,6 +303,8 @@ export class PatchPlayer {
     this.source = ''
     this.diagnostics = []
     this.startError = this.audioProblem = null
+    this.size = null
+    this.audioSamples = 0
     if (!this.saved) this.silence()
   }
 

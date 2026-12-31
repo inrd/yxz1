@@ -1376,6 +1376,100 @@ input[type='checkbox'] {
   fill: currentcolor;
 }
 
+#size {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+
+  > :last-child {
+    min-width: 34px;
+    color: var(--text-dim);
+    text-align: right;
+  }
+}
+
+#size[hidden] {
+  display: none;
+}
+
+/* How much of a limit is used. */
+.size-bar {
+  width: 48px;
+  height: 6px;
+  background: linear-gradient(var(--fill), var(--fill)) no-repeat 0 0 / calc(var(--share) * 100%) 100% var(--edge-dim);
+  border-radius: 3px;
+
+  --fill: var(--text-dim);
+  --edge-dim: color-mix(in srgb, var(--text-dim) 30%, transparent);
+}
+
+.size-bar[data-level='raised'] {
+  --fill: var(--warning);
+}
+
+.size-bar[data-level='high'] {
+  --fill: var(--error);
+}
+
+#size-menu {
+  width: max-content;
+  max-width: min(360px, 100%);
+  padding: 8px var(--inset);
+
+  .limits {
+    display: grid;
+    grid-template-columns: repeat(4, auto);
+    align-items: center;
+    gap: 4px 12px;
+  }
+
+  .size-bar {
+    width: 80px;
+  }
+
+  .share {
+    text-align: right;
+  }
+
+  .detail,
+  > p {
+    color: var(--text-dim);
+  }
+
+  .machines {
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px solid var(--edge);
+
+    > b {
+      font-weight: normal;
+      color: var(--text-dim);
+    }
+
+    > :not(b) {
+      display: flex;
+      gap: 8px;
+      width: 100%;
+      margin: 4px 0 0;
+    }
+
+    > div {
+      line-height: 20px;
+    }
+
+    .share {
+      margin-left: auto;
+    }
+  }
+
+  /* As wide as the rest, whatever it says. */
+  > p {
+    width: 0;
+    min-width: 100%;
+    margin: 8px 0 0;
+  }
+}
+
 #settings {
   grid-template-columns: auto auto;
   align-items: center;
@@ -1582,6 +1676,7 @@ input[type='checkbox'] {
 
 /* What opens next to a button. */
 .patch-menu,
+#size-menu,
 #settings {
   position-area: bottom span-left;
   position-try-fallbacks: flip-block;
