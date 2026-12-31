@@ -190,3 +190,115 @@ export fn grains(signal, {
   const level = 1 / max(lerp(sum, sqrt(power), distance), 1);
   return mixStereo(signal, [hideJump(sumLeft * level, isJump), hideJump(sumRight * level, isJump)], mix);
 }
+
+// Many short pieces of audio files, which overlap, from any place in them.
+export fn fileGrains(files, {
+  file = 0,
+  position = 0,
+  scatter = msToSamples(20),
+  length = msToSamples(100),
+  hz = 20,
+  jitter = 1,
+  trig = 0,
+  semitones = 0,
+  detune = 0,
+  reverse = 0,
+  window = 'hann',
+  width = 1,
+}) {
+  const lastWindow = createZbuf(-1);
+  const isJump = WINDOWS[window] != lastWindow.read();
+  lastWindow.write(WINDOWS[window]);
+
+  const duration = max(length, msToSamples(1));
+  const isDue = startGrain(min(hzToPhase(hz), (COUNT - 1) / duration), jitter);
+  const isStart = isDue || trig;
+
+  // Where a grain that starts now reads, and how fast, which is below 0 for one that plays backwards.
+  const which = wrap(floor(file), 0, files.length);
+  const total = files[which][0].length;
+  const ratio = pow(2, clamp(semitones + abs(detune) * noise(), -48, 48) / 12);
+  // It stays within the file, so that nothing jumps in it. Only a file that is shorter than the grain repeats.
+  const free = max(total - ratio * duration, 0);
+  const place = clamp(position, 0, 1) * total;
+  const away = max(scatter, 0);
+  const from = clamp(place - away, 0, free);
+  const to = clamp(place + away, 0, free);
+  // A whole sample, so that a grain at the pitch of the file is exactly that.
+  const start = floor(lerp(from, to, noise() * 0.5 + 0.5) + 0.5);
+  const speed = reverse ? -ratio : ratio;
+  const first = reverse ? start + floor(ratio * duration) : start;
+
+  // How far this grain is from what the one before it reads now. From 10 ms on, or in another file, they have little in
+  // common and add up by their power. Those of the same moment add up as they are.
+  const beforeFile = createZbuf(-1);
+  const beforePlace = createZbuf();
+  const beforeSpeed = createZbuf();
+  const lastApart = createZbuf(1);
+  const isSame = beforeFile.read() == which && beforeSpeed.read() * speed > 0;
+  const apart = !isStart ? lastApart.read() : isSame ? min(abs(first - beforePlace.read()) / msToSamples(10), 1) : 1;
+  beforeFile.write(isStart ? which : beforeFile.read());
+  beforePlace.write(isStart ? first + speed : beforePlace.read() + beforeSpeed.read());
+  beforeSpeed.write(isStart ? speed : beforeSpeed.read());
+  lastApart.write(apart);
+
+  let starts = isStart;
+  let sumLeft = 0;
+  let sumRight = 0;
+  let sum = 0;
+  let power = 0;
+  for (let i = 0; i < COUNT; i++) {
+    // How far the grain is, from 0 to 1, and what it goes on by on each sample.
+    const lastProgress = createZbuf(1);
+    const lastStep = createZbuf();
+    const lastFile = createZbuf();
+    const lastPlace = createZbuf();
+    const lastSpeed = createZbuf();
+    const lastGainLeft = createZbuf();
+    const lastGainRight = createZbuf();
+    let progress = lastProgress.read();
+    let step = lastStep.read();
+    let own = lastFile.read();
+    let at = lastPlace.read();
+    let moves = lastSpeed.read();
+    let gainLeft = lastGainLeft.read();
+    let gainRight = lastGainRight.read();
+
+    // The first one that is free takes the start, and keeps the settings that it finds.
+    if (starts && progress >= 1) {
+      starts = 0;
+      progress = 0;
+      step = 1 / duration;
+      own = which;
+      at = first;
+      moves = speed;
+      // The same power everywhere, and as it is in the middle.
+      const gains = panMono(sqrt(2), clamp(width, 0, 1) * noise());
+      gainLeft = gains[0];
+      gainRight = gains[1];
+      lastStep.write(step);
+      lastFile.write(own);
+      lastSpeed.write(moves);
+      lastGainLeft.write(gainLeft);
+      lastGainRight.write(gainRight);
+    }
+    if (progress < 1) {
+      const level = windows.window(progress, { type: window });
+      const whole = floor(at);
+      sumLeft += level * gainLeft * readCurve(files[own][0], whole - 1, at - whole);
+      sumRight += level * gainRight * readCurve(files[own][1], whole - 1, at - whole);
+      sum += level;
+      power += level * level;
+      lastPlace.write(at + moves);
+      lastProgress.write(progress + step);
+    }
+  }
+
+  const distance = smooth(smooth(apart, msToSamples(20)), msToSamples(20));
+  // Fewer than what makes one are left as they are.
+  const level = 1 / max(lerp(sum, sqrt(power), distance), 1);
+  return [hideJump(sumLeft * level, isJump), hideJump(sumRight * level, isJump)];
+}
+
+// Starts grains at a rate in Hz: evenly with a jitter of 0, and at random with 1.
+export fn grainTrig(hz, { jitter = 1 }) => startGrain(hzToPhase(hz), jitter);

@@ -1165,7 +1165,7 @@ out[0] = filters.dcBlocker(tanh(in[0] * 4 + 0.5)) * 0.5;
 
 <!-- search: standard library, granular, grain, grains, cloud, texture, freeze, particles, microsound, ambient -->
 
-[`grains`](#grains) plays many short pieces of the input that overlap, each from another moment. The result is anything from a blur or a cloud to a single moment that stands still.
+[`grains`](#grains) plays many short pieces of the input that overlap, each from another moment. The result is anything from a blur or a cloud to a single moment that stands still. [`fileGrains`](#filegrains) does the same with [audio files](language.md#audio-files), from any place in them and at any speed.
 
 ### `grains`
 
@@ -1212,6 +1212,54 @@ out[1] = result[1];
 - With the defaults, it takes about 13 times the computing time of a [`pingPong`](#pingpong), and with all 16 grains about five times as much as that.
 - With knobs for all of this, there is the machine [`Granular`](machines.md#granular).
 - To see how grains work, there is the recipe [Grains](recipes.md#grains).
+
+### `fileGrains`
+
+<!-- search: granular, granulator, grain, cloud, clouds, texture, audio file, sample, sampler, time stretch, timestretch, stretch, scan, slow motion, freeze, scatter, spray, density, pitch, detune, reverse, pad, drone, ambient, microsound -->
+
+`fileGrains(files, { file, position, scatter, length, hz, jitter, trig, semitones, detune, reverse, window, width })`
+
+A cloud of short pieces of audio files.
+
+```c
+// Goes through the files at the speed of the knob, and keeps their pitch.
+const { fileGrains } = useLib('std_granular');
+const files = createAudioFiles(8);
+const speed = createParam(-2, 2, 0.25);
+const place = createZbuf();
+place.write(wrap(place.read() + speed / files[0][0].length, 0, 1));
+out = fileGrains(files, { position: place.read(), hz: 40 });
+```
+
+- It takes a list from [`createAudioFiles`](reference.md#createaudiofiles), and gives a stereo signal as a [list](language.md#lists), `[left, right]`. For a single file, create a list for one.
+- `file` is the number of the file that a grain reads, as an index of the list. If it is left out, it is 0. With a random number, such as `noise() * 2 + 2`, the files mix in one cloud.
+- `position` is the place in the file, from 0 at its beginning to 1 at its end. If it is left out, it is 0. It can stand still for as long as you like. A position that moves on by `1 / files[0][0].length` per sample goes through the file at its natural speed, and a slower one stretches it.
+- `scatter` is how far from there a grain can start at random, before or after, in samples. If it is left out, it is 20 ms. Without any, a position that stands still sounds like a tone.
+- `semitones` goes from -48 to 48. A high one can sound rough, because what gets above half the sample rate comes back mirrored.
+- `reverse` plays a grain backwards, if it is any value but 0. For some of them, compare a random number, as in `noise() > 0.5`.
+- `length`, `hz`, `jitter`, `trig`, `detune`, `window` and `width` are as for [`grains`](#grains), with up to 16 grains at once too.
+- A grain keeps the settings that it starts with, so all of them can change on every sample without a click. Only `window` counts at once, with a short fade.
+- A grain stays within its file. Only a file that is shorter than the grain repeats in it.
+- The level stays about that of the files, however many grains there are. With fewer than two at a time, there are gaps, so it is quieter.
+
+### `grainTrig`
+
+<!-- search: granular, grain, trigger, random, density, dust, rate, jitter, clock, rhythm -->
+
+`grainTrig(hz, { jitter })`
+
+A trigger at a rate, evenly or at random.
+
+```c
+// A click at each of the triggers.
+const { grainTrig } = useLib('std_granular');
+const jitter = createParam(0, 1, 1);
+out[0] = grainTrig(8, { jitter }) * 0.5;
+```
+
+- This is what starts the grains of [`grains`](#grains) and [`fileGrains`](#filegrains). Pass it to their `trig`, with a `hz` of 0, to use the same triggers for something else too.
+- `hz` is how many there are per second, up to one per sample.
+- `jitter` goes from 0, where they are even, to 1, where each is anywhere in its share of the time. So the number per second stays the same. If it is left out, it is 1.
 
 ## `std_lists`
 
