@@ -1,0 +1,32 @@
+// Splits a stereo sound into its sides, joins two sounds into a stereo one, and makes it wider or narrower.
+// In a patch: const stereo = useMachine('Stereo'); out = stereo({ left: low, right: high, width: 0.7 }).signal;
+// Group: Tools
+// Search: split, join, merge, width, widen, narrow, mono, mid side, M/S, left, right, sides, pair, spread, imager
+// in.signal: A sound to split or to widen, in mono or stereo.
+// in.left: A sound for the left side only, added to that of the `signal`.
+// in.right: A sound for the right side only, added to that of the `signal`.
+// in.side: What is different between the sides: it is added on the left and subtracted on the right. It is for the `side` of another one of these machines.
+// out.signal: All of it in stereo, with the `width`.
+// out.left: The left side of the `signal`, in mono.
+// out.right: The right side of the `signal`, in mono.
+// out.mono: The average of both sides, which the `width` does not change.
+// out.side: Half the difference between the sides, before the `width`. It is silent if both are the same.
+const { addStereo, fromMidSide, toMidSide, widenStereo } = useLib('std_utils');
+
+// How far apart the sides are. At 0 both are the same, 1 leaves them as they are, and above that they get wider.
+const width = createParam(0, 2, 1);
+
+// So that the knob does not crackle. NaN would stay forever.
+const follow = smooth(abs(width) < 1e9 ? width : 1, msToSamples(20));
+
+// In this order, so that the `signal` gets the test source.
+const sides = [in.signal[0] + in.left, in.signal[1] + in.right];
+const joined = addStereo(sides, fromMidSide([0, in.side]));
+const midSide = toMidSide(joined);
+const wide = widenStereo(joined, follow);
+
+out.signal = wide;
+out.left = wide[0];
+out.right = wide[1];
+out.mono = midSide[0];
+out.side = midSide[1];

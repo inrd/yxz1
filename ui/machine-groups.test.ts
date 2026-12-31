@@ -42,6 +42,7 @@ describe('a text', () => {
     ['VCA', 'VCA'],
     ['crossfade', 'Crossfader'],
     ['merge', 'Merger'],
+    ['mid side', 'Stereo'],
     ['echo', 'Bucket Brigade'],
     ['dub echo', 'Tape Delay'],
     ['stutter', 'Beat Repeat'],

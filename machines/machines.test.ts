@@ -7236,12 +7236,12 @@ describe('the mixer', () => {
 describe('the small tools', () => {
   type Settings = Record<string, string | number>
   const patches = new Map<string, { params: readonly ParamInfo[]; module: ConstructorParameters<typeof WasmPatch>[0] }>()
-  /** Both sides of the `signal` of a machine. The settings go to it, and `knobs` changes them from a block on. */
-  const run = (name: string, call: string, inputs: readonly Float32Array[], settings: Settings = {}, { sampleRate = 48000, knobs = [] }: { sampleRate?: number; knobs?: Array<readonly [block: number, settings: Settings]> } = {}) => {
-    const key = `${name} ${call}`
+  /** Both sides of an output of a machine, or a silent second one if it is mono. The settings go to it, and `knobs` changes them from a block on. */
+  const run = (name: string, call: string, inputs: readonly Float32Array[], settings: Settings = {}, { sampleRate = 48000, knobs = [], port = 'signal' }: { sampleRate?: number; knobs?: Array<readonly [block: number, settings: Settings]>; port?: string } = {}) => {
+    const key = `${name} ${call} ${port}`
     if (!patches.has(key)) {
       const sources = new Map([[name, standardMachines.get(name)!.code]])
-      const source = `const tool = useMachine('${name}'); out = tool({ ${call} }).signal;`
+      const source = `const tool = useMachine('${name}'); out = tool({ ${call} }).${port};`
       const { patch, diagnostics } = compile(source, standardLibs, { machines: sources, standardLibs, standardMachines: sources })
       expect(describeDiagnostics(source, diagnostics)).toEqual([])
       const { bytes, params, ...rest } = patch!
@@ -7429,6 +7429,59 @@ describe('the small tools', () => {
     test('goes on after a count of NaN', () => {
       const counts = fill(200, (i) => (i > 500 && i < 600 ? NaN : 4))
       expect(run('Merger', 'a: 1, count: in[0]', [counts], { mode: 'average' })[0].at(-1)).toBe(0.25)
+    })
+  })
+
+  describe('the stereo tool', () => {
+    const pair = 'signal: [in[0], in[1]]'
+    const sides = [Float64Array.from(left), Float64Array.from(right)] as const
+
+    test('has a pair and three single inputs, and gives the pair first', () => {
+      const { patch } = compile(standardMachines.get('Stereo')!.code, standardLibs)
+      expect(patch!.channels).toEqual({ inputs: 5, outputs: 6 })
+      expect(patch!.inputPorts).toEqual([{ name: 'signal', isPair: true }, ...single('left', 'right', 'side')])
+      expect(patch!.outputPorts).toEqual([{ name: 'signal', isPair: true }, ...single('left', 'right', 'mono', 'side')])
+      expect(patch!.params.map(({ name }) => name)).toEqual(['width'])
+    })
+
+    test('splits and joins the sides to the bit', () => {
+      expect(run('Stereo', pair, [left, right])).toEqual([...sides])
+      expect(run('Stereo', pair, [left, right], {}, { port: 'left' })[0]).toEqual(sides[0])
+      expect(run('Stereo', pair, [left, right], {}, { port: 'right' })[0]).toEqual(sides[1])
+      expect(run('Stereo', 'left: in[0], right: in[1]', [left, right])).toEqual([...sides])
+      expect(run('Stereo', 'signal: in[0]', [left])).toEqual([sides[0], sides[0]])
+    })
+
+    test('gives the average and half the difference, whatever the width is', () => {
+      for (const width of [0, 1, 2]) {
+        expect(isClose(run('Stereo', pair, [left, right], { width }, { port: 'mono' })[0], (i) => (left[i]! + right[i]!) / 2, 1e-12)).toBe(true)
+        expect(isClose(run('Stereo', pair, [left, right], { width }, { port: 'side' })[0], (i) => (left[i]! - right[i]!) / 2, 1e-12)).toBe(true)
+      }
+      expect(getPeak(run('Stereo', 'signal: in[0]', [left], {}, { port: 'side' })[0])).toBe(0)
+    })
+
+    test('puts the mono and the side of another one together again', () => {
+      const [mono] = run('Stereo', pair, [left, right], {}, { port: 'mono' })
+      const [side] = run('Stereo', pair, [left, right], {}, { port: 'side' })
+      const outputs = run('Stereo', 'signal: in[0], side: in[1]', [Float32Array.from(mono), Float32Array.from(side)])
+      // The inputs are floats.
+      outputs.forEach((output, i) => expect(isClose(output, (k) => sides[i]![k]!, 1e-7)).toBe(true))
+    })
+
+    test('the width goes from mono over unchanged to twice the difference', () => {
+      for (const width of [0, 0.4, 1, 2]) {
+        const outputs = run('Stereo', pair, [left, right], { width })
+        outputs.forEach((output, k) => expect(isClose(output, (i) => (left[i]! + right[i]!) / 2 + ((k === 0 ? 1 : -1) * width * (left[i]! - right[i]!)) / 2, 1e-12), `${width}`).toBe(true))
+        if (width === 0) expect(outputs[0]).toEqual(outputs[1])
+      }
+    })
+
+    test('does not click when the width jumps, and goes on after a width of NaN', () => {
+      for (const [before, after] of [[0, 2], [2, 0]] as const) {
+        expect(getBend(run('Stereo', 'left: in[0]', [tone], { width: before }, { knobs: [[100, { width: after }]] })[0])).toBeLessThan(0.02)
+      }
+      const widths = fill(20, (i) => (i > 500 && i < 600 ? NaN : 1))
+      expect(run('Stereo', 'left: in[0], width: in[1]', [left, widths])[0].every(Number.isFinite)).toBe(true)
     })
   })
 })

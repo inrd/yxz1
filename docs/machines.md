@@ -2064,7 +2064,7 @@ It does not delay the sound. It is made of [`transients`](libs.md#transients).
 
 ## Tools
 
-<!-- search: Math, maths, scale, attenuate, attenuverter, invert, offset, shift, add, sum, mix, subtract, difference, multiply, product, VCA, level, amplitude modulation, ring modulation, ring modulator, transpose, minimum, maximum, lower, higher, rectify, rectifier, logic, and, or, unipolar, bipolar, mixer, Mixer, combine, voices, channels, channel strip, stereo, mono, volume, gain, fader, pan, panning, balance, left, right, position, send, aux, bus, return, shared effect, solo, mute channel, output, soft clip, saturation, limiter, Scope, oscilloscope, display, Switch, select, selector, sequential switch, multiplexer, route, router, crossfade, chain patterns, song, arrangement, Crossfader, fade, blend, morph, dry wet, equal power, transition, Merger, merge, average, mean, join, adder, clip, several cables -->
+<!-- search: Math, maths, scale, attenuate, attenuverter, invert, offset, shift, add, sum, mix, subtract, difference, multiply, product, VCA, level, amplitude modulation, ring modulation, ring modulator, transpose, minimum, maximum, lower, higher, rectify, rectifier, logic, and, or, unipolar, bipolar, mixer, Mixer, combine, voices, channels, channel strip, stereo, mono, volume, gain, fader, pan, panning, balance, left, right, position, send, aux, bus, return, shared effect, solo, mute channel, output, soft clip, saturation, limiter, Scope, oscilloscope, display, Switch, select, selector, sequential switch, multiplexer, route, router, crossfade, chain patterns, song, arrangement, Crossfader, fade, blend, morph, dry wet, equal power, transition, Merger, merge, average, mean, join, adder, clip, several cables, Stereo, split, width, widen, narrow, mid side, M/S, sides, spread, imager -->
 
 These are for what is needed between the others:
 
@@ -2265,6 +2265,41 @@ Outputs:
 
 - It can stand between two others, and works with sound as well as with envelopes, gates and note numbers. Its [scope](app.md#scopes) has menus for the time and the range, and can show the spectrum too: with the sound before an effect at `b` and the one after it at `a`, you see what the effect does.
 - Its outputs are those of [`cv`](reference.md#cv), so when you open it by itself, it shows the test source but is silent.
+
+### `Stereo`
+
+<!-- code -->
+
+`stereo({ signal, left, right, side, ... })`
+
+Splits a stereo sound into its sides, joins two sounds into a stereo one, and makes it wider or narrower.
+
+Inputs:
+
+- `signal`: A sound to split or to widen, in mono or stereo. *Stereo.*
+- `left`: A sound for the left side only, added to that of the `signal`.
+- `right`: A sound for the right side only, added to that of the `signal`.
+- `side`: What is different between the sides: it is added on the left and subtracted on the right. It is for the `side` of another one of these machines.
+
+Outputs:
+
+- `signal`: All of it in stereo, with the `width`. *Stereo.*
+- `left`: The left side of the `signal`, in mono.
+- `right`: The right side of the `signal`, in mono.
+- `mono`: The average of both sides, which the `width` does not change.
+- `side`: Half the difference between the sides, before the `width`. It is silent if both are the same.
+
+Params:
+
+- `width`: How far apart the sides are. At 0 both are the same, 1 leaves them as they are, and above that they get wider. *0 to 2, default 1.*
+
+<!-- /code -->
+
+- A stereo sound that goes into an input with a single channel, such as that of the [`Lowpass Gate`](#lowpass-gate), only brings its left side. Take the `mono` for both sides together, or the `left` and the `right` for each on its own, and join them behind it.
+- For another effect on each side, connect `left` and `right` to one each, and their outputs to the `left` and the `right` of a second one of these.
+- To treat the middle and the sides differently, connect `mono` and `side` to an effect each, and their outputs to the `signal` and the `side` of a second one. A reverb or a highpass only for the `side` leaves the middle clear. Of an effect in stereo, the `side` only takes the left side. Without effects, the sound comes back as it was.
+- With a `width` below 1, a wide sound takes less room in a mix. Above 1, it can get louder, and what is only different between the sides disappears where both are played as one. A mono sound stays the same at any `width`.
+- To place a mono sound somewhere between the sides, use the pan of a [`Mixer`](#mixer).
 
 ### `Switch`
 
