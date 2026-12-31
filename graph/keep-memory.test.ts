@@ -1,9 +1,11 @@
 import { describe, expect, test } from 'bun:test'
 import { compile, type CompiledPatch } from '../compiler/compile'
 import { Crossfader } from '../engine/crossfader'
+import { createFileMemory } from '../engine/file-memory'
 import { WasmPatch, type PatchModule } from '../engine/patch'
 import { Transport } from '../engine/transport'
 import { standardMachines } from '../machines'
+import { countFiles } from '../runtime/abi'
 import { takesCable } from './connections'
 import type { Graph } from './graph'
 import { createFinder, createGraph, generate } from './test-utils'
@@ -17,8 +19,15 @@ const blocks = 300
 const wave = `const phase = createZbuf(); phase.write(wrap(phase.read() + 7 / samplerate, 0, 1));
   cv.wave = phase.read() * 2 - 1; cv.gate = phase.read() < 0.5 ? 1 : 0;`
 
+/** A tone of a second and a half, which is quieter on the right side. */
+const tone = Float32Array.from({ length: 72000 }, (_, i) => 0.5 * Math.sin(i * 0.05))
+const audioFile = { left: tone, right: tone.map((sample) => sample * 0.3) }
+
+/** Each audio file is the same tone, and a list has one of them. */
 function createModule({ bytes, ...rest }: CompiledPatch): PatchModule {
-  return { module: new WebAssembly.Module(bytes), ...rest }
+  const fileCount = countFiles(rest.params)
+  const files = fileCount > 0 && { fileCount, files: createFileMemory(Array.from({ length: fileCount }, () => audioFile)) }
+  return { module: new WebAssembly.Module(bytes), ...rest, ...files }
 }
 
 interface RunOptions {

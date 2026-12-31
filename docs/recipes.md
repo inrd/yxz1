@@ -1143,6 +1143,53 @@ for (const side of [0, 1]) out[side] = sample[side].read(position) * gain;
 - `semitones` changes the pitch and leaves the rhythm as it is. A higher slice reads on into the next one, and a lower one is cut off earlier.
 - Each repeat starts the slice from the beginning. `fade` takes away the click at each cut, and a longer one also softens the start of a drum.
 
+### Broken beat from your own loops
+
+<!-- search: sampler, breakbeat, jungle, timestretch, time stretch, chop, slice, kit, drum loop, glitch, random, generative, retrigger, stutter, createAudioFiles, Sampler -->
+
+Two [`Sampler`](machines.md#sampler) machines: one cuts up drum loops, now and then stretches a slice until it buzzes, and the other one plays single hits over them. Drop some loops on `breaks.samples` and some short sounds on `hits.samples` first:
+
+```c
+const { hold, stepTrig, trigProbability } = useLib('std_seq');
+const breaks = useMachine('Sampler');
+const hits = useMachine('Sampler');
+
+const stretched = createParam(0, 1, 0.2);
+const reversed = createParam(0, 1, 0.15);
+const density = createParam(0, 1, 0.3);
+
+// A slice on every other sixteenth note, and in the last beat of the bar on each one.
+const isFill = wrap(beats, 0, 4) >= 3;
+const cut = stepTrig(beats * 2, { count: isFill ? 2 : 1 });
+const isStretched = hold(noise(), cut) < stretched;
+const chopped = breaks({
+  gate: cut,
+  pick: hold(noise(), stepTrig(beats / 8)),
+  slices: 16,
+  slice: hold(noise(), cut),
+  reverse: hold(noise(), cut) < reversed,
+  stretch: isStretched ? 8 : 1,
+  cycleMs: isStretched ? 12 + 50 * fract(beats) : 40,
+  crude: 1,
+}).signal;
+
+const hit = trigProbability(stepTrig(beats * 4), density, noise());
+const single = hits({
+  gate: hit,
+  pick: hold(noise(), hit),
+  note: 60 + floor(hold(noise(), hit) * 3) * 5,
+  level: 0.4,
+}).signal;
+
+for (const side of [0, 1]) out[side] = tanh(chopped[side] + single[side]);
+```
+
+- Each random number is [held](libs.md#hold) from one trigger to the next, so a slice stays the same until another one starts.
+- A stretched slice stays at its pitch, but its short cycles repeat and buzz. `cycleMs` rises within each beat, so the buzz falls.
+- `breaks` picks another loop every eight beats. For slices of any of them, use `cut` there too.
+- For a steady loop in time, connect `gate: stepTrig(beats / 4)` with `sync: 1`, and leave out the slices. It then lasts four beats at any [tempo](app.md#tempo).
+- Everything follows from `beats`, so no new sound starts while Play is off.
+
 ### Grains
 
 <!-- search: granular, granulator, grain, cloud, freeze, hold, texture, pitch, window, overlap, buffer, record, sampler, microsound -->

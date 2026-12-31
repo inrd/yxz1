@@ -8,9 +8,9 @@ No machine has an input to move one of its knobs, because each knob takes a cabl
 
 ## Sources
 
-<!-- search: instrument, voice, synth, synthesizer, oscillator, VCO, sound source, wave, waveform, sine, triangle, saw, square, pulse, PWM, hard sync, linear FM, Chip, wavetable, 8-bit, chiptune, lo-fi, retro, FM, frequency modulation, bell, electric piano, bass, Strike, percussion, mallet, marimba, glass, wood, metal, skin, plucked string, physical model, Complex, complex oscillator, wavefolder, fold, drone, sync, vibrato, Noise, white noise, pink noise, brown noise, hiss, crackle, wind, rain, Arpeggio, Beat, Pad, drums, chords, player -->
+<!-- search: instrument, voice, synth, synthesizer, oscillator, VCO, sound source, wave, waveform, sine, triangle, saw, square, pulse, PWM, hard sync, linear FM, Chip, wavetable, 8-bit, chiptune, lo-fi, retro, FM, frequency modulation, bell, electric piano, bass, Strike, percussion, mallet, marimba, glass, wood, metal, skin, plucked string, physical model, Complex, complex oscillator, wavefolder, fold, drone, sync, vibrato, Sampler, sample, audio file, timestretch, break, slice, Noise, white noise, pink noise, brown noise, hiss, crackle, wind, rain, Arpeggio, Beat, Pad, drums, chords, player -->
 
-These make a sound by themselves, without an input for one. `Arpeggio`, `Beat` and `Pad` are those of the [test source](app.md#test-source) with all of their params. They play along with [Play and the tempo](app.md#tempo), and start with values that were picked for them, not with the defaults.
+These make a sound by themselves, without an input for one. The `Sampler` needs [audio files](app.md#audio-files-of-a-patch) for that. `Arpeggio`, `Beat` and `Pad` are those of the [test source](app.md#test-source) with all of their params. They play along with [Play and the tempo](app.md#tempo), and start with values that were picked for them, not with the defaults.
 
 ### `Arpeggio`
 
@@ -312,6 +312,50 @@ Params:
 - `resonance`: How much the filter rings, which makes its movement easier to hear. *0.6 to 1.8, default 0.9.*
 - `motionHz`: How fast the sound opens and closes, in swings per second. *0.04 to 0.3, default 0.1.*
 - `motion`: How far it opens and closes. *0.1 to 0.6, default 0.3.*
+
+<!-- /code -->
+
+### `Sampler`
+
+<!-- code -->
+
+`sampler({ gate, ... })`
+
+Plays your audio files: one-shots, loops, breaks and slices of them, at any pitch, with the rough timestretch of old samplers.
+
+Inputs:
+
+- `gate`: Starts the sound each time it opens. With `hold`, it also stops when the gate closes.
+
+Outputs:
+
+- `signal`: The sound, in stereo. A new start replaces the last one, without a click. *Stereo.*
+- `end`: Opens for a moment when the sound has reached its end, and after each round of a loop. Connect it to what should happen next.
+
+Params:
+
+- `play`: Starts the sound by hand. *Button.*
+- `samples`: The files to play. Drop several at once. *Up to 16 audio files.*
+- `pick`: Which of the files plays, from the first one at 0 to the last one at 1. Connect something random or a sequencer. *0 to 1, default 0.*
+- `live`: Off, `pick`, `slice` and all else about the place wait for the next start. On, they cut into the sound while it plays, which goes on at the same point of the other file or slice. *Off or on, default off.*
+- `start`: Where in the file it starts, from its beginning at 0 to its end at 1. *0 to 1, default 0.*
+- `length`: How much of the file plays, where 1 is all that is left of it after `start`. *0.001 to 1, default 1.*
+- `slices`: Into how many slices of the same length this part is cut, of which only one plays. 16 fits a break of one bar. *1 to 64, default 1, in steps of 1.*
+- `slice`: Which of the slices plays, from the first one at 0 to the last one at 1. Without slices, it does nothing. *0 to 1, default 0.*
+- `reverse`: Plays it backwards. *Off or on, default off.*
+- `note`: The pitch as a note number. 60 plays the file as it is, and 12 more is an octave up and twice as fast. *24 to 96, default 60.*
+- `tune`: How far the pitch is from the `note`, in semitones. *-36 to 36, default 0.*
+- `stretch`: How much longer it gets without a change of the pitch: 1 leaves it as it is, 2 takes twice as long, and 0.5 half as long. *0.25 to 20, default 1.*
+- `cycleMs`: The length of the pieces that the stretch repeats or leaves out, in ms. Short ones buzz with a note of their own, and long ones stutter. Sweep it while a stretched sound plays. *5 to 200, default 40.*
+- `crude`: How rough the seams between these pieces are, from a soft crossfade at 0 to hard cuts at 1. *0 to 1, default 0.7.*
+- `sync`: On, the part or the slice takes as long as `syncBeats` at the tempo, whatever its pitch is, and `stretch` does nothing. *Off or on, default off.*
+- `syncBeats`: How many beats it takes while `sync` is on. A bar has four. *0.25 to 32, default 4, in steps of 0.25.*
+- `loop`: What happens at the end: 0 stops, 1 starts over, and 2 goes back and forth. *0 to 2, default 0, in steps of 1.*
+- `loopMs`: How much of the sound loops, in ms at its own pitch. Turn it down for a stutter, and to a few ms for a tone. At its highest, all of it does. *2 to 10000, default 10000.*
+- `hold`: Off, the sound plays to its end or loops on, however short the gate is. On, it stops when the gate closes. *Off or on, default off.*
+- `attackMs`: How long it takes to fade in, in ms. *0 to 2000, default 0.*
+- `releaseMs`: How long it takes to fade out, in ms: after the gate with `hold`, and towards the end if it does not loop. *0 to 5000, default 5.*
+- `level`: The level. *0 to 1, default 0.7.*
 
 <!-- /code -->
 

@@ -1,0 +1,193 @@
+// Plays your audio files: one-shots, loops, breaks and slices of them, at any pitch, with the rough timestretch of old samplers.
+// In a patch: const sampler = useMachine('Sampler'); out = sampler({ gate: stepTrig(beats), pick: random }).signal;
+// Group: Sources
+// Search: sample, sample player, audio file, one-shot, drum, break, breakbeat, jungle, loop, slice, slicer, chop, timestretch, time stretch, cyclic, reverse, glitch, wav, instrument
+// in.gate: Starts the sound each time it opens. With `hold`, it also stops when the gate closes.
+// out.signal: The sound, in stereo. A new start replaces the last one, without a click.
+// cv.end: Opens for a moment when the sound has reached its end, and after each round of a loop. Connect it to what should happen next.
+const { gateTrig } = useLib('std_seq');
+
+// Starts the sound by hand.
+const play = createButton();
+// The files to play. Drop several at once.
+const samples = createAudioFiles(16);
+// Which of the files plays, from the first one at 0 to the last one at 1. Connect something random or a sequencer.
+const pick = createParam(0, 1, 0);
+// Off, `pick`, `slice` and all else about the place wait for the next start. On, they cut into the sound while it plays,
+// which goes on at the same point of the other file or slice.
+const live = createParam(0, 1, 0, { step: 1, randomize: 0 });
+
+// Where in the file it starts, from its beginning at 0 to its end at 1.
+const start = createParam(0, 1, 0);
+// How much of the file plays, where 1 is all that is left of it after `start`.
+const length = createParam(0.001, 1, 1, { mid: 0.25, randomize: 0 });
+// Into how many slices of the same length this part is cut, of which only one plays. 16 fits a break of one bar.
+const slices = createParam(1, 64, 1, { step: 1, mid: 16 });
+// Which of the slices plays, from the first one at 0 to the last one at 1. Without slices, it does nothing.
+const slice = createParam(0, 1, 0);
+// Plays it backwards.
+const reverse = createParam(0, 1, 0, { step: 1 });
+
+// The pitch as a note number. 60 plays the file as it is, and 12 more is an octave up and twice as fast.
+const note = createParam(24, 96, 60, { randomize: 0 });
+// How far the pitch is from the `note`, in semitones.
+const tune = createParam(-36, 36, 0, { randomize: 0 });
+
+// How much longer it gets without a change of the pitch: 1 leaves it as it is, 2 takes twice as long, and 0.5 half as long.
+const stretch = createParam(0.25, 20, 1, { mid: 2 });
+// The length of the pieces that the stretch repeats or leaves out, in ms. Short ones buzz with a note of their own, and
+// long ones stutter. Sweep it while a stretched sound plays.
+const cycleMs = createParam(5, 200, 40, { mid: 40 });
+// How rough the seams between these pieces are, from a soft crossfade at 0 to hard cuts at 1.
+const crude = createParam(0, 1, 0.7);
+// On, the part or the slice takes as long as `syncBeats` at the tempo, whatever its pitch is, and `stretch` does nothing.
+const sync = createParam(0, 1, 0, { step: 1, randomize: 0 });
+// How many beats it takes while `sync` is on. A bar has four.
+const syncBeats = createParam(0.25, 32, 4, { step: 0.25, mid: 4, randomize: 0 });
+
+// What happens at the end: 0 stops, 1 starts over, and 2 goes back and forth.
+const loop = createParam(0, 2, 0, { step: 1 });
+// How much of the sound loops, in ms at its own pitch. Turn it down for a stutter, and to a few ms for a tone. At its
+// highest, all of it does.
+const loopMs = createParam(2, 10000, 10000, { mid: 200 });
+
+// Off, the sound plays to its end or loops on, however short the gate is. On, it stops when the gate closes.
+const hold = createParam(0, 1, 0, { step: 1, randomize: 0 });
+// How long it takes to fade in, in ms.
+const attackMs = createParam(0, 2000, 0, { mid: 100 });
+// How long it takes to fade out, in ms: after the gate with `hold`, and towards the end if it does not loop.
+const releaseMs = createParam(0, 5000, 5, { mid: 200 });
+// The level.
+const level = createParam(0, 1, 0.7, { randomize: 0 });
+
+// NaN would stay in the position forever.
+fn clean(value) => abs(value) < 1e9 ? value : 0;
+// One of a number of equal steps, for a value from 0 to 1.
+fn pickOne(value, count) => clamp(floor(clean(value) * count), 0, count - 1);
+
+const isGate = play || in.gate > 0;
+const isStart = gateTrig(isGate);
+const lastOn = createZbuf();
+const wasOn = lastOn.read();
+
+// What plays, as it was at the start, or a moment ago with `live`. Not more often, so that a fast signal still leaves
+// something to hear between two cuts.
+const lastFile = createZbuf();
+const lastFrom = createZbuf();
+const lastSize = createZbuf(1);
+const lastReverse = createZbuf();
+const age = createZbuf();
+const isDue = isStart || (live && wasOn && age.read() >= msToSamples(5));
+let file = lastFile.read();
+let from = lastFrom.read();
+let size = lastSize.read();
+let isReverse = lastReverse.read();
+if (isDue) {
+  file = pickOne(pick, samples.length);
+  const total = samples[file][0].length;
+  const first = clamp(clean(start), 0, 1) * total;
+  const count = clamp(floor(clean(slices)), 1, 64);
+  size = max(min(clamp(clean(length), 0, 1) * total, total - first) / count, 1);
+  from = first + pickOne(slice, count) * size;
+  isReverse = reverse > 0.5;
+}
+const hasTurned = isReverse != lastReverse.read();
+const isCut = isStart || hasTurned || file != lastFile.read() || from != lastFrom.read() || size != lastSize.read();
+lastFile.write(file);
+lastFrom.write(from);
+lastSize.write(size);
+lastReverse.write(isReverse);
+age.write(isCut ? 0 : age.read() + 1);
+
+// How far each sample moves on: in the sound that is heard, and in the time of the file.
+const speed = pow(2, clamp(clean(note) - 60 + clean(tune), -96, 96) / 12);
+const pace = sync ? size / beatsToSamples(max(clean(syncBeats), 0.01)) : speed / clamp(clean(stretch), 0.05, 100);
+
+const kind = floor(clean(loop));
+const isLoop = kind >= 1;
+const looped = loopMs >= 10000 ? size : min(size, max(msToSamples(clean(loopMs)), 8));
+// Back and forth takes twice as long.
+const round = !isLoop ? size : kind == 1 ? looped : 2 * looped;
+
+// Where the sound is, from 0 at its start on, whatever its direction. The stretch lets it go on from here with each piece.
+const lastPlace = createZbuf();
+const moved = isStart ? 0 : hasTurned ? size - lastPlace.read() : lastPlace.read();
+const isAround = isLoop && moved >= round;
+const isOver = !isLoop && moved >= size && !isCut;
+const place = isLoop || isCut ? wrap(moved, 0, round) : moved;
+lastPlace.write(place + pace);
+
+// What is heard are pieces that begin there and play at the pitch. Without a stretch, they join without a seam.
+const pieceAge = createZbuf();
+const pieceLength = createZbuf();
+const lastHead = createZbuf();
+const lastTail = createZbuf();
+const isPiece = isCut || pieceAge.read() >= pieceLength.read();
+const inPiece = isPiece ? 0 : pieceAge.read();
+const lengthNow = isPiece ? msToSamples(clamp(clean(cycleMs), 1, 1000)) : pieceLength.read();
+pieceAge.write(inPiece + 1);
+pieceLength.write(lengthNow);
+const headMoved = isPiece ? place : lastHead.read();
+// The piece before this one, which fades out.
+const tailMoved = isCut ? place : isPiece ? lastHead.read() : lastTail.read();
+const head = isLoop ? wrap(headMoved, 0, round) : headMoved;
+const tail = isLoop ? wrap(tailMoved, 0, round) : tailMoved;
+lastHead.write(head + speed);
+lastTail.write(tail + speed);
+const fadeLength = lengthNow / 2 * (1 - clamp(clean(crude), 0, 1));
+const mixed = fadeLength > 1 ? min((inPiece + 1) / fadeLength, 1) : 1;
+
+// The fades. The one at the end is never longer than the sound.
+const release = max(msToSamples(clean(releaseMs)), 1);
+const attacked = createZbuf();
+const released = createZbuf();
+const attack = min((isStart ? 0 : attacked.read()) + 1 / max(msToSamples(clean(attackMs)), 1), 1);
+const rest = isStart ? 1 : hold && !isGate ? released.read() - 1 / release : released.read();
+attacked.write(attack);
+released.write(rest);
+const ending = isLoop ? 1 : clamp((size - place) / pace / min(release, size / pace), 0, 1);
+
+const isOn = (isStart || wasOn) && !isOver && rest > 0;
+lastOn.write(isOn);
+
+// The position in the file.
+const origin = isReverse ? from + size - 1 : from;
+const direction = isReverse ? -1 : 1;
+fn locate(position) => origin + direction * (kind == 2 && position > looped ? 2 * looped - position : position);
+
+// Both sides of the sound at a position.
+fn read(sides, position) => [sides[0].read(position), sides[1].read(position)];
+
+let left = 0;
+let right = 0;
+if (isOn) {
+  const now = read(samples[file], locate(head));
+  left = now[0];
+  right = now[1];
+  if (mixed < 1 && tail != head) {
+    const before = read(samples[file], locate(tail));
+    left = lerp(before[0], left, mixed);
+    right = lerp(before[1], right, mixed);
+  }
+  const fade = attack * rest * ending;
+  left *= fade;
+  right *= fade;
+}
+
+// A jump would click. What it differs from the last sample is added after it, and fades out at once, faster in short loops.
+const isJump = isCut || (wasOn && !isOn) || head < headMoved;
+const falling = exp(-1 / clamp(looped / speed / 8, 1, msToSamples(1)));
+fn join(x) {
+  const last = createZbuf();
+  const difference = createZbuf();
+  const d = isJump ? last.read() - x : difference.read() * falling;
+  const y = x + d;
+  last.write(y);
+  difference.write(d);
+  return y;
+}
+const gain = smooth(clamp(clean(level), 0, 1), msToSamples(20));
+out.signal = [join(left) * gain, join(right) * gain];
+cv.end = wasOn && !isStart && (isAround || isOver);
+
+samples.show(file, isOn ? locate(head) : -1);

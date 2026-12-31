@@ -40,6 +40,7 @@ import quantizer from './quantizer.yxz1?raw'
 import resonator from './resonator.yxz1?raw'
 import roomReverb from './room-reverb.yxz1?raw'
 import sampleAndSmooth from './sample-and-smooth.yxz1?raw'
+import sampler from './sampler.yxz1?raw'
 import scope from './scope.yxz1?raw'
 import shiftRegister from './shift-register.yxz1?raw'
 import shimmerReverb from './shimmer-reverb.yxz1?raw'
@@ -126,6 +127,7 @@ export const standardMachines: ReadonlyMap<string, StandardMachine> = new Map([
   ['Spring Reverb', { code: springReverb }],
   ['Step Sequencer', { code: stepSequencer }],
   ['Strike', { code: strike }],
+  ['Sampler', { code: sampler }],
   ['Switch', { code: switcher }],
   ['Tape Delay', { code: tapeDelay }],
   ['Transient Shaper', { code: transientShaper }],
