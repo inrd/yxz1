@@ -2064,7 +2064,7 @@ It does not delay the sound. It is made of [`transients`](libs.md#transients).
 
 ## Tools
 
-<!-- search: Math, maths, scale, attenuate, attenuverter, invert, offset, shift, add, sum, mix, subtract, difference, multiply, product, VCA, level, amplitude modulation, ring modulation, ring modulator, transpose, minimum, maximum, lower, higher, rectify, rectifier, logic, and, or, unipolar, bipolar, mixer, Mixer, combine, voices, channels, channel strip, stereo, mono, volume, gain, fader, pan, panning, balance, left, right, position, send, aux, bus, return, shared effect, solo, mute channel, output, soft clip, saturation, limiter, Scope, oscilloscope, display, Switch, select, selector, sequential switch, multiplexer, route, router, crossfade, chain patterns, song, arrangement -->
+<!-- search: Math, maths, scale, attenuate, attenuverter, invert, offset, shift, add, sum, mix, subtract, difference, multiply, product, VCA, level, amplitude modulation, ring modulation, ring modulator, transpose, minimum, maximum, lower, higher, rectify, rectifier, logic, and, or, unipolar, bipolar, mixer, Mixer, combine, voices, channels, channel strip, stereo, mono, volume, gain, fader, pan, panning, balance, left, right, position, send, aux, bus, return, shared effect, solo, mute channel, output, soft clip, saturation, limiter, Scope, oscilloscope, display, Switch, select, selector, sequential switch, multiplexer, route, router, crossfade, chain patterns, song, arrangement, Crossfader, fade, blend, morph, dry wet, equal power, transition -->
 
 These are for what is needed between the others:
 
@@ -2085,6 +2085,35 @@ const { signal, send } = voices({
 });
 out = all({ a: signal, b: plate({ signal: send, mix: 1 }).signal }).signal;
 ```
+
+### `Crossfader`
+
+<!-- code -->
+
+`crossfader({ a, b, ... })`
+
+Fades from one sound to another with a single knob, which a cable can move.
+
+Inputs:
+
+- `a`: The sound that is heard with `fade` at 0, in mono or stereo. *Stereo.*
+- `b`: The sound that is heard with `fade` at 1. *Stereo.*
+
+Outputs:
+
+- `signal`: The mix of both. *Stereo.*
+
+Params:
+
+- `fade`: Where it is, from only `a` at 0 to only `b` at 1. Connect a slow LFO to let one sound turn into the other and back. *0 to 1, default 0.5.*
+- `mode`: How loud both are on the way. `power` keeps the loudness of two different sounds the same. `linear` is for two versions of the same sound, which would get louder in the middle with `power`. *`power`, `linear`, default `power`.*
+
+<!-- /code -->
+
+- For two different sounds, such as a drone and a noise, stay with `power`. For a sound and the same one behind a filter or a distortion, choose `linear`.
+- An effect without a `mix` gets one this way: connect the sound to `a` and also to the effect, and the effect to `b`.
+- At both ends, one sound passes unchanged and the other one is silent.
+- The `fade` follows a cable within 20 ms, so that it does not click. To cut between sounds in time with a clock, use a [`Switch`](#switch), and to set the level of each on its own, a [`Mixer`](#mixer).
 
 ### `Math`
 

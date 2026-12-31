@@ -7281,6 +7281,7 @@ describe('the small tools', () => {
 
   test.each([
     { name: 'VCA', inputs: [{ name: 'signal', isPair: true }, { name: 'level', isPair: false }], channels: { inputs: 3, outputs: 2 }, own: ['bias', 'amount', 'shape', 'declick'] },
+    { name: 'Crossfader', inputs: ['a', 'b'].map((name) => ({ name, isPair: true })), channels: { inputs: 4, outputs: 2 }, own: ['fade', 'mode'] },
   ])('$name has its inputs, a pair as its output, and its params', ({ name, inputs, channels, own }) => {
     const { patch } = compile(standardMachines.get(name)!.code, standardLibs)
     expect(patch!.channels).toEqual(channels)
@@ -7344,6 +7345,42 @@ describe('the small tools', () => {
       expect(getPeak(run('VCA', 'signal: in[0]', [broken])[0])).toBe(0)
       const [moved] = run('VCA', 'signal: 0.5, level: 1, bias: in[0], amount: in[0], shape: in[0]', [broken])
       expect(moved.every(Number.isFinite)).toBe(true)
+    })
+  })
+
+  describe('the crossfader', () => {
+    const inputs = [left, right, sine(20, 110), sine(20, 1000, 0.2)]
+    const stereo = 'a: [in[0], in[1]], b: [in[2], in[3]]'
+
+    test.each(['power', 'linear'])('gives each sound back to the bit at its end with %s', (mode) => {
+      expect(run('Crossfader', stereo, inputs, { mode, fade: 0 })).toEqual([Float64Array.from(inputs[0]!), Float64Array.from(inputs[1]!)])
+      expect(run('Crossfader', stereo, inputs, { mode, fade: 1 })).toEqual([Float64Array.from(inputs[2]!), Float64Array.from(inputs[3]!)])
+    })
+
+    test('keeps the power of different sounds, or the level of equal ones', () => {
+      for (const fade of [0.1, 0.25, 0.5, 0.8]) {
+        for (const [mode, a, b] of [['power', Math.cos((Math.PI / 2) * fade), Math.sin((Math.PI / 2) * fade)], ['linear', 1 - fade, fade]] as const) {
+          const outputs = run('Crossfader', stereo, inputs, { mode, fade })
+          outputs.forEach((output, side) => expect(isClose(output, (i) => a * inputs[side]![i]! + b * inputs[side + 2]![i]!, 1e-6), `${mode} ${fade}`).toBe(true))
+        }
+      }
+    })
+
+    test('does not click when its knob or its menu jumps', () => {
+      for (const [from, to] of [[{ fade: 0 }, { fade: 1 }], [{ mode: 'power' }, { mode: 'linear' }]] as Array<[Settings, Settings]>) {
+        for (const [before, after] of [[from, to], [to, from]] as const) {
+          const [output] = run('Crossfader', 'a: in[0], b: 0', [tone], before, { knobs: [[100, after]] })
+          expect(getBend(output), JSON.stringify([before, after])).toBeLessThan(0.02)
+        }
+      }
+    })
+
+    test('leaves out a sound of NaN that is silent, and goes on after a fade of NaN', () => {
+      const broken = fill(20, () => NaN)
+      expect(run('Crossfader', 'a: in[0], b: in[1]', [left, broken], { fade: 0 })[0]).toEqual(Float64Array.from(left))
+      expect(run('Crossfader', 'a: in[1], b: in[0]', [left, broken], { fade: 1 })[0]).toEqual(Float64Array.from(left))
+      const moving = fill(20, (i) => (i > 500 && i < 600 ? NaN : 1))
+      expect(run('Crossfader', 'a: in[0], b: in[0], fade: in[1]', [left, moving])[0].every(Number.isFinite)).toBe(true)
     })
   })
 })

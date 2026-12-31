@@ -1,0 +1,29 @@
+// Fades from one sound to another with a single knob, which a cable can move.
+// In a patch: const crossfader = useMachine('Crossfader'); out = crossfader({ a: dry, b: wet, fade: 0.3 }).signal;
+// Group: Tools
+// Search: crossfade, fade, blend, mix, morph, balance, dry wet, equal power, transition, DJ, scan
+// in.a: The sound that is heard with `fade` at 0, in mono or stereo.
+// in.b: The sound that is heard with `fade` at 1.
+// out.signal: The mix of both.
+const { addStereo, gainStereo } = useLib('std_utils');
+
+// Where it is, from only `a` at 0 to only `b` at 1. Connect a slow LFO to let one sound turn into the other and back.
+const fade = createParam(0, 1, 0.5, { randomize: 0 });
+// How loud both are on the way. `power` keeps the loudness of two different sounds the same. `linear` is for two versions
+// of the same sound, which would get louder in the middle with `power`.
+const mode = createParam({ choices: ['power', 'linear'], randomize: 0 });
+
+// So that neither a knob nor a signal clicks. NaN would stay forever.
+const place = clamp(smooth(abs(fade) < 1e9 ? fade : 0, msToSamples(20)), 0, 1);
+const gains = crossfade({
+  // Two sines, because each is exactly 0 where its sound is silent, which a cosine is not.
+  power: [sin(pi / 2 * (1 - place)), sin(pi / 2 * place)],
+  linear: [1 - place, place],
+}, mode, msToSamples(20));
+
+// What is silent stays silent, also if it is NaN.
+fn scale(signal, gain) => gain == 0 ? [0, 0] : gainStereo(signal, gain);
+const a = scale([in.a[0], in.a[1]], gains[0]);
+const b = scale([in.b[0], in.b[1]], gains[1]);
+
+out.signal = addStereo(a, b);
