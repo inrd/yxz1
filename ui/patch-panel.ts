@@ -1,3 +1,4 @@
+import { dragAudio } from './audio-drag'
 import type { AudioContent, AudioLibrary } from './audio-library'
 import { download } from './download'
 import { initialGraph, type GraphContent, type GraphLibrary, type SavedGraph } from './graph-library'
@@ -135,6 +136,7 @@ export function setUpPatchPanel(
       onChange: onAudioChange,
       onExport: ({ id }) => onDownloadAudio(id),
       onNew: () => audioInput.click(),
+      onDrag: (id, event) => dragAudio(audio.get(id)!, event),
       onLeave: closeOverlay,
       outlivesDeletion: true,
     }),

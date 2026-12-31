@@ -186,6 +186,7 @@ When the patch is compiled again, a curve keeps all of its points, even if those
 An [audio file](language.md#audio-files) has a menu with all files that the browser [keeps](#kept-audio-files), and the waveform of the one that was picked. On a module of the [patcher](#patcher), it is the same.
 
 - To add a file, drop it on the waveform, or press Open. It is kept in the [Audio tab](#kept-audio-files) from then on. A file that you drop elsewhere on the page becomes the [test source](#test-source) instead.
+- Or drag a file there from the [Audio tab](#kept-audio-files). Escape, or letting go anywhere else, changes nothing. This needs a mouse or a pen, because a finger scrolls the list.
 - Another file fades in within a moment. What stands in the patch itself then starts over, and its machines play on.
 - The patch only remembers which file it is, not the sound. You can rename the file in the Audio tab. If you delete it, the patch is silent there and says which one is missing. It plays again once you add the same file anywhere on the page, under any name.
 - "No file" makes it silent. Reset leaves the file as it is.
@@ -371,7 +372,7 @@ Below your own libs stand the [standard ones](libs.md). They can be opened like 
 
 The list has a fifth tab, "Audio", for the audio files that you dropped on the page or opened. The browser keeps them in a place of its own, also after you close the page.
 
-- Click a file to play it as the [test source](#audio-files). A patch can also [use it](#audio-files-of-a-patch) by itself.
+- Click a file to play it as the [test source](#audio-files). A patch can also [use it](#audio-files-of-a-patch) by itself: drag it onto the waveform there.
 - Add takes any number of files at once, without playing them. So does this tab if you drop them on it.
 - The menu next to each name renames, downloads or deletes the file. A download is exactly the file that you added. After deleting one, Undo brings it back as long as the button is shown. The test source plays on until the end of the visit, but a patch that [uses the file](#audio-files-of-a-patch) is silent there.
 - Each file is there only once. If you add the same one again, also under another name, nothing changes.

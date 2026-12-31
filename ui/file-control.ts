@@ -5,9 +5,18 @@ import { createFileView } from './file-view'
 import { getShortName } from './param-groups'
 import { noFile, type FileValue } from './param-values'
 
-/** The class of the controls, and the event that each of them gets when the kept files have changed. */
+/** The class of the controls, the event that each of them gets when the kept files have changed, and the one by which it gets a file. */
 const controlClass = 'file-control'
 const audioChange = 'audiochange'
+const filePick = 'filepick'
+
+/** The control that an element belongs to. */
+export const findFileControl = (element: Element | null): HTMLElement | null => element?.closest<HTMLElement>(`.${controlClass}`) ?? null
+
+/** Lets a control pick a file that the browser keeps, by its id. */
+export function giveFile(control: HTMLElement, id: string): void {
+  control.dispatchEvent(new CustomEvent(filePick, { detail: id }))
+}
 
 /** Lets all controls for audio files show which ones there are now. */
 export function announceAudioChange(): void {
@@ -114,6 +123,7 @@ export function createFileControl({ name }: FileParam, { value: initial, audio, 
   })
   setUpAudioDrop(control, (files) => void add(files))
   control.addEventListener(audioChange, show)
+  control.addEventListener(filePick, (event) => pick((event as CustomEvent<string>).detail))
   show()
   return control
 }

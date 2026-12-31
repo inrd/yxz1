@@ -1925,6 +1925,24 @@ input[type='checkbox'] {
   }
 }
 
+/* The name of an audio file, next to the pointer that drags it. */
+.held-file {
+  position: fixed;
+  z-index: 10;
+  top: 12px;
+  left: 12px;
+  max-width: 240px;
+  overflow: hidden;
+  padding: 4px 8px;
+  background: var(--plate);
+  border: 1px solid var(--accent);
+  border-radius: 3px;
+  color: var(--text-on-plate);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
 /* While a file is dragged over the page. */
 #test-source.dropping,
 .audio-drop.dropping {
@@ -1986,6 +2004,20 @@ input[type='checkbox'] {
   > button {
     grid-column: 3;
     padding: 0 8px;
+  }
+}
+
+/* Over the waveform, which would hide an outline. */
+.file-control.dropping {
+  position: relative;
+  outline: none;
+
+  &::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border: 2px solid var(--accent);
+    pointer-events: none;
   }
 }
 
