@@ -1,0 +1,35 @@
+// Sets the level of a sound by another signal, such as an envelope or a gate.
+// In a patch: const vca = useMachine('VCA'); out = vca({ signal: tone, level: envelope }).signal;
+// Group: Shaping
+// Search: amplifier, voltage controlled amplifier, level, volume, gain, amplitude modulation, AM, ducking, exponential, attenuverter
+// in.signal: The sound that goes in, in mono or stereo.
+// in.level: Opens it, from closed at 0 to open at 1. It takes an envelope, a gate, an LFO, or a sound for amplitude modulation.
+// out.signal: The sound at that level.
+const { gainStereo } = useLib('std_utils');
+
+// How far it is open without the `level`, which is added to this. At 0, only the `level` opens it.
+const bias = createParam(0, 1, 0, { randomize: 0 });
+// How much the `level` moves it. Below 0, it closes it instead. With the `bias` at 1, a kick can then duck another sound.
+const amount = createParam(-1, 1, 1, { randomize: 0 });
+// How the loudness follows. At 0, the gain is as high as the `level`. Turn it up for shorter and more plucked notes from the
+// same envelope.
+const shape = createParam(0, 1, 0);
+// On, a gate or another jump opens and closes it within 3 ms, so that it does not click. Turn it off for amplitude
+// modulation by a sound.
+const declick = createParam(0, 1, 1, { step: 1, randomize: 0 });
+
+// NaN would stay in what is smoothed.
+fn clean(value) => abs(value) < 1e9 ? value : 0;
+// So that the knobs do not crackle.
+fn follow(value) => smooth(clean(value), msToSamples(20));
+
+// The sound comes first in the code, so that it gets the test source.
+const sound = [in.signal[0], in.signal[1]];
+const open = clamp(follow(bias) + follow(amount) * clean(in.level), 0, 1);
+// Halfway open, the fourth power is 24 dB down.
+const gain = lerp(open, open * open * open * open, clamp(follow(shape), 0, 1));
+const soft = smooth(gain, msToSamples(3));
+const level = declick ? soft : gain;
+
+// What is closed is silent, also if the sound is NaN.
+out.signal = level == 0 ? [0, 0] : gainStereo(sound, level);

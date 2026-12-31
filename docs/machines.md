@@ -2,7 +2,7 @@
 
 The standard [machines](language.md#machines), which every graph in the [patcher](app.md#patcher) and every patch can use, with [`useMachine`](reference.md#usemachine). Their code can be [read in the app](app.md#machines), and duplicated to make a machine of your own from it.
 
-Sound goes into a machine as `signal` and comes out of it under the same name, so they all fit together, as in `echo({ signal: fm({ gate }).signal }).signal`. The effects are in stereo, except for the `Lowpass Gate`, so theirs is a [pair](language.md#pairs) of the left side and the right one. A sound with a single channel goes to both sides. Only the `Mixer`, the `Filter` and `Math` have other names, because they have several inputs or outputs.
+Sound goes into a machine as `signal` and comes out of it under the same name, so they all fit together, as in `echo({ signal: fm({ gate }).signal }).signal`. The effects are in stereo, except for the `Lowpass Gate`, so theirs is a [pair](language.md#pairs) of the left side and the right one. A sound with a single channel goes to both sides. Only `Math`, the `Filter`, the `Mixer` and a few others have more names, because they have several inputs or outputs.
 
 No machine has an input to move one of its knobs, because each knob takes a cable itself. In code, the call can set each param to a signal.
 
@@ -970,7 +970,7 @@ A cable to `signal` does nothing until the `source` is `signal`. With both times
 
 ## Shaping
 
-<!-- search: effect, sound design, timbre, brightness, filter, lowpass, Lowpass Gate, low-pass gate, LPG, vactrol, VCA, VCF, pluck, plucked, strike, struck, percussion, wood, drum, string, note, gate, trigger, accent, decay, resonance, mode, envelope, generative, modular, Filter, cutoff, frequency, resonant, highpass, bandpass, low-pass, high-pass, band-pass, LPF, HPF, BPF, state variable, SVF, transistor ladder, diode ladder, Sallen-Key, circuit, topology, drive, saturation, self-oscillation, sweep, wah, squelch, acid, EQ, equalizer, equaliser, parametric, tone, bass, treble, presence, mud, shelf, bell, low cut, rumble, Distortion, distort, overdrive, fuzz, soft clip, hard clip, clipping, clipper, saturator, tape, tube, wavefolder, fold, waveshaper, bias, even harmonics, bitcrusher, crush, bits, sample rate reduction, lo-fi, Resonator, resonate, ring, modal, physical model, sympathetic, metal, glass, bell, skin, drone -->
+<!-- search: effect, sound design, timbre, brightness, filter, lowpass, Lowpass Gate, low-pass gate, LPG, vactrol, VCA, VCF, pluck, plucked, strike, struck, percussion, wood, drum, string, note, gate, trigger, accent, decay, resonance, mode, envelope, generative, modular, Filter, cutoff, frequency, resonant, highpass, bandpass, low-pass, high-pass, band-pass, LPF, HPF, BPF, state variable, SVF, transistor ladder, diode ladder, Sallen-Key, circuit, topology, drive, saturation, self-oscillation, sweep, wah, squelch, acid, EQ, equalizer, equaliser, parametric, tone, bass, treble, presence, mud, shelf, bell, low cut, rumble, Distortion, distort, overdrive, fuzz, soft clip, hard clip, clipping, clipper, saturator, tape, tube, wavefolder, fold, waveshaper, bias, even harmonics, bitcrusher, crush, bits, sample rate reduction, lo-fi, Resonator, resonate, ring, modal, physical model, sympathetic, metal, glass, bell, skin, drone, amplifier, voltage controlled amplifier, volume, gain, amplitude modulation, AM, ducking, declick -->
 
 These change the sound of what goes through them, for example right after an oscillator:
 
@@ -1172,6 +1172,40 @@ Params:
 - With the `mix` at about a half, it adds a tuned ring to drums. With a low `decay` too, it is like the body of an instrument around them.
 - When you open it by itself, the [test source](app.md#test-source) makes it ring.
 - The sounds are those of [`modes`](libs.md#modes) and [`string`](libs.md#string).
+
+### `VCA`
+
+<!-- code -->
+
+`vca({ signal, level, ... })`
+
+Sets the level of a sound by another signal, such as an envelope or a gate.
+
+Inputs:
+
+- `signal`: The sound that goes in, in mono or stereo. *Stereo.*
+- `level`: Opens it, from closed at 0 to open at 1. It takes an envelope, a gate, an LFO, or a sound for amplitude modulation.
+
+Outputs:
+
+- `signal`: The sound at that level. *Stereo.*
+
+Params:
+
+- `bias`: How far it is open without the `level`, which is added to this. At 0, only the `level` opens it. *0 to 1, default 0.*
+- `amount`: How much the `level` moves it. Below 0, it closes it instead. With the `bias` at 1, a kick can then duck another sound. *-1 to 1, default 1.*
+- `shape`: How the loudness follows. At 0, the gain is as high as the `level`. Turn it up for shorter and more plucked notes from the same envelope. *0 to 1, default 0.*
+- `declick`: On, a gate or another jump opens and closes it within 3 ms, so that it does not click. Turn it off for amplitude modulation by a sound. *Off or on, default on.*
+
+<!-- /code -->
+
+- Connect an [`Envelope`](#envelope) or a [`Curve Envelope`](#curve-envelope) to `level` for notes. A gate alone works too: the sound is then as long as the gate.
+- For ducking, turn the `bias` up to 1 and the `amount` below 0, and connect an envelope that opens with the kick. The sound then makes room for each hit.
+- An [`LFO`](#lfo) goes from -1 to 1, so with a `bias` and an `amount` of 0.5, it moves the level between silent and unchanged.
+- For amplitude modulation, connect a sound to `level`, set the `bias` and the `amount` to 0.5, and turn `declick` off, which would dull it. High notes can cause [aliasing](language.md#oversampling).
+- The `level` arrives without delay, but the knobs follow a cable within 20 ms. It never opens further than 1, so the sound gets no louder than it came in.
+- The [`Lowpass Gate`](#lowpass-gate) also closes the brightness, as a plucked string does. To multiply signals that are no sound, take the `product` of [`Math`](#math).
+- When you open it by itself, turn up the `bias` to hear the [test source](app.md#test-source).
 
 ## Modulation
 

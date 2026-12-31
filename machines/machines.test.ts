@@ -7233,6 +7233,121 @@ describe('the mixer', () => {
   })
 })
 
+describe('the small tools', () => {
+  type Settings = Record<string, string | number>
+  const patches = new Map<string, { params: readonly ParamInfo[]; module: ConstructorParameters<typeof WasmPatch>[0] }>()
+  /** Both sides of the `signal` of a machine. The settings go to it, and `knobs` changes them from a block on. */
+  const run = (name: string, call: string, inputs: readonly Float32Array[], settings: Settings = {}, { sampleRate = 48000, knobs = [] }: { sampleRate?: number; knobs?: Array<readonly [block: number, settings: Settings]> } = {}) => {
+    const key = `${name} ${call}`
+    if (!patches.has(key)) {
+      const sources = new Map([[name, standardMachines.get(name)!.code]])
+      const source = `const tool = useMachine('${name}'); out = tool({ ${call} }).signal;`
+      const { patch, diagnostics } = compile(source, standardLibs, { machines: sources, standardLibs, standardMachines: sources })
+      expect(describeDiagnostics(source, diagnostics)).toEqual([])
+      const { bytes, params, ...rest } = patch!
+      patches.set(key, { params, module: { module: new WebAssembly.Module(bytes), ...rest } })
+    }
+    const { params, module } = patches.get(key)!
+    const toValues = (values: Settings) => applySettings(params, Object.fromEntries(Object.entries(values).map(([param, value]) => [`tool.${param}`, value])))
+    let current = settings
+    const instance = new WasmPatch(module, sampleRate, blockSize, toValues(current), new Transport(sampleRate))
+    const outputs = [0, 1].map(() => new Float64Array(inputs[0]!.length))
+    for (let i = 0; i < inputs[0]!.length; i += blockSize) {
+      for (const [block, change] of knobs) {
+        if (block * blockSize !== i) continue
+        current = { ...current, ...change }
+        for (const [id, value] of toValues(current)) instance.setParam(id, value)
+      }
+      instance.process(inputs.map((input) => input.subarray(i, i + blockSize))).slice(0, 2).forEach((output, side) => outputs[side]!.set(output, i))
+    }
+    return outputs as [Float64Array, Float64Array]
+  }
+
+  const fill = (blocks: number, getValue: (i: number) => number) => Float32Array.from({ length: blocks * blockSize }, (_, i) => getValue(i))
+  const sine = (blocks: number, hz: number, level = 0.5) => fill(blocks, (i) => level * Math.sin((2 * Math.PI * hz * i) / 48000))
+  /** Compared without the sign of a zero. */
+  const isSame = (actual: Float64Array, getExpected: (i: number) => number) => actual.every((sample, i) => sample === getExpected(i))
+  const isClose = (actual: Float64Array, getExpected: (i: number) => number, tolerance = 1e-9) => actual.every((sample, i) => Math.abs(sample - getExpected(i)) < tolerance)
+  /** The largest change from one step to the next, which shows a click. */
+  const getBend = (samples: Float64Array, from = 2) => {
+    let bend = 0
+    for (let i = from; i < samples.length; i++) bend = Math.max(bend, Math.abs(samples[i]! - 2 * samples[i - 1]! + samples[i - 2]!))
+    return bend
+  }
+  const left = sine(20, 440)
+  const right = sine(20, 660, 0.3)
+  /** Slow and at a peak at block 100, where the knobs jump, so that a click is far larger than the sound itself. */
+  const tone = fill(300, (i) => 0.9 * Math.cos((2 * Math.PI * 50 * (i - 100 * blockSize)) / 48000))
+
+  test.each([
+    { name: 'VCA', inputs: [{ name: 'signal', isPair: true }, { name: 'level', isPair: false }], channels: { inputs: 3, outputs: 2 }, own: ['bias', 'amount', 'shape', 'declick'] },
+  ])('$name has its inputs, a pair as its output, and its params', ({ name, inputs, channels, own }) => {
+    const { patch } = compile(standardMachines.get(name)!.code, standardLibs)
+    expect(patch!.channels).toEqual(channels)
+    expect(patch!.inputPorts).toEqual(inputs)
+    expect(patch!.outputPorts).toEqual([{ name: 'signal', isPair: true }])
+    expect(patch!.params.map(({ name }) => name)).toEqual([...own])
+  })
+
+  describe('the VCA', () => {
+    const stereo = 'signal: [in[0], in[1]], level: in[2]'
+    const levels = fill(20, (i) => (i % 300) / 200 - 0.25)
+
+    test('is closed without a level, and passes the sound to the bit when it is open', () => {
+      for (const side of run('VCA', 'signal: in[0]', [left])) expect(getPeak(side)).toBe(0)
+      for (const settings of [{}, { shape: 1 }, { declick: 0 }] as Settings[]) {
+        expect(run('VCA', 'signal: [in[0], in[1]], level: 1', [left, right], settings)).toEqual([Float64Array.from(left), Float64Array.from(right)])
+      }
+      expect(run('VCA', 'signal: in[0]', [left], { bias: 1 })[1]).toEqual(Float64Array.from(left))
+    })
+
+    test('follows the level exactly without its declick, between closed and open', () => {
+      for (const [bias, amount, shape] of [[0, 1, 0], [0.5, 0.5, 0], [1, -1, 0], [0.2, 0, 1], [0, 1, 1], [0, 1, 0.4]] as const) {
+        const outputs = run('VCA', stereo, [left, right, levels], { bias, amount, shape, declick: 0 })
+        const getGain = (i: number) => {
+          const open = Math.min(Math.max(bias + amount * levels[i]!, 0), 1)
+          return open + shape * (open ** 4 - open)
+        }
+        outputs.forEach((output, side) => expect(isClose(output, (i) => [left, right][side]![i]! * getGain(i), 1e-12), `${bias}, ${amount}, ${shape}`).toBe(true))
+      }
+    })
+
+    test('opens and closes within 3 ms for a gate, without a click', () => {
+      for (const sampleRate of [44100, 48000]) {
+        const gate = fill(300, (i) => (i % 9600 < 4800 ? 1 : 0))
+        const [output] = run('VCA', 'signal: in[0], level: in[1]', [tone, gate], {}, { sampleRate })
+        // Without it, a jump would bend by up to 0.9.
+        expect(getBend(output)).toBeLessThan(0.05)
+        const length = Math.ceil(0.003 * sampleRate)
+        for (let i = 0; i < output.length; i++) {
+          if (i % 9600 >= 4800 + length) expect(Math.abs(output[i]!)).toBeLessThan(0.01)
+          else if (i % 9600 < 4800 && i % 9600 >= length) expect(Math.abs(output[i]! - tone[i]!)).toBeLessThan(0.01)
+        }
+      }
+    })
+
+    test('does not click when its knobs jump', () => {
+      for (const [from, to] of [[{ bias: 0 }, { bias: 1 }], [{ amount: -1 }, { amount: 1 }], [{ shape: 0 }, { shape: 1 }]] as Array<[Settings, Settings]>) {
+        for (const [before, after] of [[from, to], [to, from]] as const) {
+          const [output] = run('VCA', 'signal: in[0], level: 0.5', [tone], { declick: 0, ...before }, { knobs: [[100, after]] })
+          expect(getBend(output), JSON.stringify([before, after])).toBeLessThan(0.02)
+        }
+      }
+    })
+
+    test('takes a level of NaN as 0, and silences a sound of NaN while it is closed', () => {
+      const isBad = (i: number) => i >= 500 && i < 600
+      const broken = fill(100, (i) => (isBad(i) ? NaN : 1))
+      const [levelled] = run('VCA', 'signal: 0.5, level: in[0]', [broken], { declick: 0 })
+      expect(isSame(levelled, (i) => (isBad(i) ? 0 : 0.5))).toBe(true)
+      expect(run('VCA', 'signal: 0.5, level: in[0]', [broken])[0].at(-1)).toBe(0.5)
+      expect(getPeak(run('VCA', 'signal: in[0]', [broken])[0])).toBe(0)
+      const [moved] = run('VCA', 'signal: 0.5, level: 1, bias: in[0], amount: in[0], shape: in[0]', [broken])
+      expect(moved.every(Number.isFinite)).toBe(true)
+    })
+  })
+})
+
 test('the largest machines fit into one patch, with room for more', () => {
   const names = ['Oscillator', 'Filter', 'Granular', 'Distortion', 'Plate Reverb', 'Room Reverb', 'Shimmer Reverb', 'Spring Reverb']
   const codes = new Map(Array.from(standardMachines, ([name, { code }]) => [name, code]))

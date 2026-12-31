@@ -39,7 +39,7 @@ describe('a text', () => {
     ['filter', 'Filter'],
     ['s&h', 'Sample and Smooth'],
     ['sample and hold', 'Sample and Smooth'],
-    ['VCA', 'Envelope'],
+    ['VCA', 'VCA'],
     ['echo', 'Bucket Brigade'],
     ['dub echo', 'Tape Delay'],
     ['stutter', 'Beat Repeat'],
