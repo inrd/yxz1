@@ -86,6 +86,9 @@ const pageBytes = 65536
 
 const integerBytes = 4
 
+/** The memory of the audio files, which is the first one if there is one. */
+const fileMemory = 0
+
 // The locals of `process`. The first three are its parameters. Those of the patch come last, only
 // followed by the `Globals.indexLocal`.
 const local = { in: 0, out: 1, n: 2, channelBytes: 3, flushed: 4, position: 5, firstOfPatch: 6 } as const
@@ -143,7 +146,7 @@ interface Layout extends Globals, Addresses {
   /** The local of `process` for an index while it is limited to a table. Only there if the patch has any. */
   indexLocal: number
   /** For each table with audio files, which one is its first. */
-  fileTables: ReadonlyMap<number, number>
+  fileTables: ReadonlyMap<number, { first: number; count: number }>
 }
 
 function layOut({ params, fixedValues, states, delays, tables, body, locals }: IrPatch): Layout {
@@ -159,7 +162,7 @@ function layOut({ params, fixedValues, states, delays, tables, body, locals }: I
   const ownPositions = new Map(findOwnDelays(body).map((delay, i) => [delay, firstOfOwnPositions + i * integerBytes]))
   const end = firstOfOwnPositions + ownPositions.size * integerBytes
   const indexLocal = local.firstOfPatch + locals.length
-  const fileTables = new Map(tables.flatMap(({ file }, table) => (file === null ? [] : [[table, file.first] as const])))
+  const fileTables = new Map(tables.flatMap(({ file }, table) => (file === null ? [] : [[table, file] as const])))
   const ownMemory = fileTables.size > 0 ? 1 : 0
   return { sampleRate: 0, tempo: 1, beats: 2, beatStep: 3, firstOfParams, firstOfFixed, firstOfIntegers, firstOfRings, firstOfTables, count, map, position, ownPositions, end, indexLocal, ownMemory, fileTables }
 }
@@ -289,11 +292,15 @@ function generateAllocation({ delays, tables }: IrPatch, globals: Layout, code: 
   for (const [index, { file }] of tables.entries()) {
     if (file === null) continue
     const { start, last } = getTable(index, globals)
-    const lastFile = file.first + file.count - 1
-    code.push(...loadFileField(file.first, 0), opcode.globalSet, ...start)
-    // From the first side of the first file to the end of the last one.
-    code.push(...loadFileField(lastFile, 0), opcode.globalGet, ...start, opcode.i32Sub, opcode.i32Const, fileShift, opcode.i32ShrU)
-    code.push(...loadFileField(lastFile, 1), opcode.i32Const, 1, opcode.i32Shl, opcode.i32Add, opcode.i32Const, 1, opcode.i32Sub, opcode.globalSet, ...last)
+    if (file.count > 1) {
+      // The files of a list can be anywhere in their memory, so the table is all of that.
+      code.push(opcode.i32Const, 0, opcode.globalSet, ...start)
+      code.push(...longOpcode.memorySize, fileMemory, opcode.i32Const, ...encodeSigned(Math.log2(pageBytes) - fileShift), opcode.i32Shl)
+    } else {
+      code.push(...loadFileField(file.first, 0), opcode.globalSet, ...start)
+      code.push(...loadFileField(file.first, 1), opcode.i32Const, 1, opcode.i32Shl)
+    }
+    code.push(opcode.i32Const, 1, opcode.i32Sub, opcode.globalSet, ...last)
   }
   // First what counts as delays.
   for (const [index, table] of tables.entries()) if (table.delays !== null) allocateTable(index, table)
@@ -568,12 +575,12 @@ function generateExpression(expression: IrExpression, globals: Layout, code: num
       break
     case 'fileInfo': {
       const { table, info, operand } = expression
-      const first = globals.fileTables.get(table)!
+      const { first, count } = globals.fileTables.get(table)!
       const field = (first * fileFields + fileInfoFields[info]) * integerBytes
       generateExpression(operand, globals, code)
       code.push(...types[operand.type].toInteger, opcode.i32Const, fileFields * integerBytes, opcode.i32Mul, opcode.i32Load, ...encodeAccess(2, 0, field))
-      // Not from the global of the table, which is only set after the fixed values.
-      if (info === 'start') code.push(...loadFileField(first, 0), opcode.i32Sub, opcode.i32Const, fileShift, opcode.i32ShrU)
+      // From where the table starts, but not from its global, which is only set after the fixed values.
+      if (info === 'start') code.push(...(count > 1 ? [] : [...loadFileField(first, 0), opcode.i32Sub]), opcode.i32Const, fileShift, opcode.i32ShrU)
       code.push(type.convertCondition)
       break
     }

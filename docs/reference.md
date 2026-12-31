@@ -320,7 +320,7 @@ out[1] = loop[1].read(position.read());
 - `loop.show(position)` is a statement that marks a position, in samples, with a line in the waveform on the page. It has no effect on the sound. Outside of the file, as at -1, there is no line. Only one statement can do this, and not in a function.
 - `ends` is an [option](language.md#options), and tells what a position [past the ends](language.md#positions) stands for, as for a [table](#createtable): `'wrap'`, which is the default, or `'clamp'`.
 - Without a file, each side has a single item, which is 0.
-- The files of a patch can have 60000000 samples together, both sides counted, which is about 10 minutes at 48000 Hz. They do not count towards the limit for tables.
+- The files of a patch can have 60000000 samples together, both sides counted, which is about 10 minutes at 48000 Hz. The same file counts only once. They do not count towards the limit for tables.
 - With another file, the patch starts over, but its [machines](language.md#machines) play on.
 - It takes the name of the variable, and has to be created where a [param](#createparam) can be: outside of functions, loops and branches, and not in a [lib](language.md#libs). A function only reads it as an [argument](language.md#memory-as-an-argument), either both sides or one of them. In a machine, only the page can pick the file, not the call.
 

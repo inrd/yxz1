@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test'
 import { compile } from '../compiler/compile'
+import { fileFields } from '../runtime/abi'
 import type { SavedAudio } from './audio-library'
 import type { ParamValue } from './param-values'
 import { PatchAudio } from './patch-audio'
@@ -26,6 +27,9 @@ test('loads each file of a list once, and keeps the memory for as long as the fi
   const { memory, problem } = await audio.prepare(params, pick(y, x, y))
   expect(problem).toBeNull()
   expect(loaded.toSorted()).toEqual([x, y])
+  // x is in "a" and in the list, and y twice in the list.
+  const addresses = [0, 1, 2, 3].map((file) => new Int32Array(memory!.buffer)[file * fileFields])
+  expect([addresses[2], addresses[3]]).toEqual([addresses[0], addresses[1]])
   expect((await audio.prepare(params, pick(y, x, y))).memory).toBe(memory!)
   expect((await audio.prepare(params, pick(x, y, y))).memory).not.toBe(memory!)
 })

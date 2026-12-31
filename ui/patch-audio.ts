@@ -36,7 +36,9 @@ export class PatchAudio {
     const loaded = await Promise.all(ids.map((id) => (id === null ? null : loads.get(id)!)))
     const loadedIds = ids.map((id, i) => (loaded[i] ? id : null))
     if (isLast(loadedIds)) return this.last!.prepared
-    const audio = loaded.map((buffer) => buffer && readSides(buffer))
+    // The same file is a single object, so that it takes up memory only once.
+    const sides = new Map(loaded.flatMap((buffer, i) => (buffer ? [[ids[i]!, readSides(buffer)]] : [])))
+    const audio = ids.map((id) => (id === null ? null : (sides.get(id) ?? null)))
     const prepared = createPrepared(audio, counts)
     this.last = { ids: loadedIds, counts, prepared }
     return prepared

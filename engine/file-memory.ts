@@ -1,6 +1,6 @@
 import { fileFields, maxFileSamples } from '../runtime/abi'
 
-/** The samples of an audio file, at the sample rate of the patch. */
+/** The samples of an audio file, at the sample rate of the patch. What is the same object is in the memory only once. */
 export interface AudioFileData {
   left: Float32Array
   /** The same as the left side for a mono file. */
@@ -27,16 +27,18 @@ export function createFileMemory(files: readonly (AudioFileData | null)[], count
   const pages = Math.max(1, Math.ceil((headerBytes + countSamples(files) * sampleBytes) / pageBytes))
   const memory = new WebAssembly.Memory({ initial: pages, maximum: pages, shared: true })
   const header = new Int32Array(memory.buffer, 0, files.length * fileFields)
-  let address = headerBytes
-  for (const [i, file] of files.entries()) {
+  const addresses = new Map<AudioFileData | null, number>()
+  let end = headerBytes
+  for (const file of new Set(files)) {
     const length = getLength(file)
-    header.set([address, length, Math.max(1, counts.get(i) ?? 1)], i * fileFields)
+    addresses.set(file, end)
     if (file && file.left.length > 0) {
-      new Float32Array(memory.buffer, address, length).set(file.left)
-      new Float32Array(memory.buffer, address + length * sampleBytes, length).set(file.right)
+      new Float32Array(memory.buffer, end, length).set(file.left)
+      new Float32Array(memory.buffer, end + length * sampleBytes, length).set(file.right)
     }
-    address += 2 * length * sampleBytes
+    end += 2 * length * sampleBytes
   }
+  for (const [i, file] of files.entries()) header.set([addresses.get(file)!, getLength(file), Math.max(1, counts.get(i) ?? 1)], i * fileFields)
   return memory
 }
 
@@ -46,5 +48,5 @@ function getLength(file: AudioFileData | null): number {
 }
 
 function countSamples(files: readonly (AudioFileData | null)[]): number {
-  return files.reduce((sum, file) => sum + 2 * getLength(file), 0)
+  return Array.from(new Set(files)).reduce((sum, file) => sum + 2 * getLength(file), 0)
 }

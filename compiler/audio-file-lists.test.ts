@@ -99,6 +99,14 @@ describe('what is shown', () => {
   })
 })
 
+test('files that are used several times can stand before the list, in any order', () => {
+  const source = `const a = createAudioFile(); const f = createAudioFiles(4); const g = createAudioFiles(2); ${counter} out[0] = f[n][0].read(1); out[1] = f[n][1].read(0); out[2] = g[n][0].read(1); out[3] = a[1].read(3);`
+  const { bytes, channels } = compile(source).patch!
+  const files = createFileMemory([ramp, short, ramp, single, null, single, ramp], new Map([[1, 3], [5, 2]]))
+  const instance = new WasmPatch({ module: new WebAssembly.Module(bytes), channels, fileCount: 7, files }, 48000, blockSize)
+  expect(instance.process([]).map((output) => Array.from(output.slice(0, 4)))).toEqual([[0.25, 2, 7, 0.25], [5, 10, 8, 5], [7, 2, 7, 2], [40, 40, 40, 40]])
+})
+
 describe('messages', () => {
   test.each([
     ['const f = createAudioFiles(); out[0] = f[0][0].read(0);', 'takes how many files there can be'],

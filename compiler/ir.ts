@@ -93,8 +93,9 @@ export interface IrTable {
   delays: number | null
   /**
    * Null for an ordinary table. Otherwise, the number of the first of its audio files, counted from 0, and how many there
-   * can be. The items are their samples as f32, as the host has them, one file after the other: first all of the left side,
-   * then all of the right side. `length` is then that of all together, at least 2 for each file. No statement writes them, `reset` leaves them as they are, and they do not count towards any limit.
+   * can be. The items are their samples as f32, as the host has them: first all of the left side of a file,
+   * then all of the right side. Those of several files are anywhere in the table, as `fileInfo` tells, and equal ones can be the same.
+   * `length` is not used. No statement writes them, `reset` leaves them as they are, and they do not count towards any limit.
    */
   file: { first: number; count: number } | null
 }

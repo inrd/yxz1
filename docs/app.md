@@ -192,7 +192,7 @@ An [audio file](language.md#audio-files) has a menu with all files that the brow
 - "No file" makes it silent. Reset leaves the file as it is.
 - [Links](#links) and plain [exports](#files) do not contain the sound, only the name of the file, and a message says so. Whoever opens one has to add the same file. "Export with audio" makes a [zip](#exports-with-audio) that has it.
 - A line in the waveform shows where the file plays, if the patch [marks the place](reference.md#createaudiofile), as the [`Sampler`](machines.md#sampler) does.
-- A patch can have about 10 minutes of audio in total. If there is more, all of its files are silent and a message says why.
+- A patch can have about 10 minutes of audio in total. A file that is used several times counts once. If there is more, all of its files are silent and a message says why.
 
 A [list of files](reference.md#createaudiofiles) has a single control with a row for each file, and one waveform. It belongs to the file that plays, or else to the one that you select:
 

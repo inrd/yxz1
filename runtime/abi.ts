@@ -302,7 +302,7 @@ export const tableFields = 2
  * versions can read the same samples. The host fills it before it creates the instance, and never changes it again.
  * It starts with these fields for each file, as i32: the address of its first sample, and the number of samples that
  * each side has, at least 1, and how many files are picked from this one on, if it is the first one of a list, at least 1.
- * The files are in their order, without anything in between. The samples are f32, first all of the left side, then all of the right side. Where there
+ * The samples of a file can be anywhere behind the fields, and several files can have the same ones. They are f32, first all of the left side, then all of the right side. Where there
  * is no file, each side is a single 0.
  */
 export const fileFields = 3
