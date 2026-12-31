@@ -4,7 +4,7 @@ An environment for making sound, in the browser. Write instruments, effects and 
 
 Try it at [nobodys.club/yxz1/app](https://nobodys.club/yxz1/app/), without installing anything. It runs offline after the first visit, can be installed, and keeps everything you make in your browser.
 
-![The patcher, with eleven machines that are connected by cables: two sequencers play an oscillator with drawn waves and a bell, a drawn envelope shapes the notes, and a machine that freezes moments of the sound shows its spectrogram](screenshot-graph.png)
+![The patcher, with twelve machines that are connected by cables: two sequencers play an oscillator with drawn waves, a bell, and a sampler that cuts up a drum loop, a drawn envelope shapes the notes, and a machine that freezes moments of the sound shows its spectrogram](screenshot-graph.png)
 
 In the patcher, machines such as oscillators, sequencers, filters, reverbs and spectral effects are connected by cables, and play on while you change them.
 

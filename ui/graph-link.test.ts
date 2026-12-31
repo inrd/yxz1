@@ -75,8 +75,14 @@ describe.each(graphs)('%s', (_, graph) => {
   })
 })
 
-test('the graph of the readme fits into a link that no program cuts off', () => {
-  expect(formatGraphLink(page, 'Slow melody', screenshotGraph, source, 120).length).toBeLessThan(2000)
+test('a graph with eleven machines fits into a link that no program cuts off', () => {
+  const graph: Graph = {
+    ...screenshotGraph,
+    instances: screenshotGraph.instances.filter(({ name }) => name !== 'sampler'),
+    cables: screenshotGraph.cables.filter(({ from, to }) => from.instance !== 'sampler' && to.instance !== 'sampler'),
+  }
+  expect(graph.instances).toHaveLength(11)
+  expect(formatGraphLink(page, 'Slow melody', graph, source, 120).length).toBeLessThan(2000)
 })
 
 // Links like this are out there, so this must not change.

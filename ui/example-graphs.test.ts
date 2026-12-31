@@ -3,7 +3,7 @@ import { WasmPatch } from '../engine/patch'
 import { Transport } from '../engine/transport'
 import { listPatchValues } from '../graph/generate-code'
 import { createFinder, generate } from '../graph/test-utils'
-import type { CurvePoint } from '../runtime/abi'
+import { countFiles, type CurvePoint } from '../runtime/abi'
 import { listCurveNumbers } from '../runtime/param-curves'
 import { screenshotGraph } from '../scripts/screenshot-graph'
 import { firstGraph } from './first-graph'
@@ -59,7 +59,7 @@ describe.each([
       if (param.items) return Array.isArray(value) ? param.items.map(({ id }, i) => ({ id, value: value[i] as number })) : []
       return 'id' in param && value !== undefined ? [{ id: param.id, value: param.choices ? param.choices.indexOf(value as string) : (value as number) }] : []
     })
-    const instance = new WasmPatch({ module: new WebAssembly.Module(bytes), ...rest }, 48000, 128, [], transport)
+    const instance = new WasmPatch({ module: new WebAssembly.Module(bytes), ...rest, fileCount: countFiles(patch.params) }, 48000, 128, [], transport)
     for (const { id, value } of settings) instance.setParam(id, value)
     let peak = 0
     let sum = 0

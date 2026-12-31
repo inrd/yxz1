@@ -1,6 +1,34 @@
 /** Takes the screenshots of the app for the readme, one of the patcher and one of the code, with the audio on. Needs Chrome or Chromium. */
 import { build, preview } from 'vite'
+import { compile } from '../compiler/compile'
+import { WasmPatch } from '../engine/patch'
+import { Transport } from '../engine/transport'
+import { createWavHeader, encodeSamples, getFrameBytes, getHeaderBytes } from '../engine/wav'
+import { standardLibs } from '../libs'
+import { standardMachines } from '../machines'
+import { audioKind, findAudioId } from '../ui/audio-library'
 import { screenshotGraph } from './screenshot-graph'
+
+/** A bar of a machine that plays by itself, as a WAV file, so that the repository needs no audio files. */
+function renderBar(machine: string): Uint8Array<ArrayBuffer> {
+  const [sampleRate, blockSize, format] = [48000, 128, '32f'] as const
+  const { bytes, ...patch } = compile(standardMachines.get(machine)!.code, standardLibs).patch!
+  const transport = new Transport(sampleRate)
+  transport.set({ tempo: 120, isPlaying: true }, 0)
+  const playing = new WasmPatch({ ...patch, module: new WebAssembly.Module(bytes) }, sampleRate, blockSize, [], transport)
+  const frames = 2 * sampleRate
+  const channels = Array.from({ length: 2 }, () => new Float32Array(frames))
+  for (let frame = 0; frame < frames; frame += blockSize) {
+    transport.moveTo(frame)
+    const outputs = playing.process([])
+    for (const [i, channel] of channels.entries()) channel.set(outputs[i % outputs.length]!, frame)
+  }
+  const headerBytes = getHeaderBytes(format)
+  const file = new Uint8Array(headerBytes + frames * getFrameBytes(format, channels.length))
+  file.set(createWavHeader(format, channels.length, sampleRate, frames))
+  encodeSamples(channels, frames, format, file.subarray(headerBytes))
+  return file
+}
 
 await build({ logLevel: 'warn' })
 const server = await preview({ logLevel: 'warn' })
@@ -47,13 +75,33 @@ try {
   // Until the displays have settled.
   await take('screenshot-code.png', 3)
 
+  /** Keeps audio files in the browser, as if they had been dropped, and gives what the value of a param says about them. */
+  async function addFiles(files: ReadonlyArray<readonly [name: string, bytes: Uint8Array<ArrayBuffer>]>): Promise<Array<{ audio: string; name: string }>> {
+    const added = []
+    for (const [name, bytes] of files) {
+      const id = await findAudioId(bytes.buffer)
+      await view.evaluate(`(async () => {
+        localStorage.setItem('${audioKind.prefix}${id}', ${JSON.stringify(JSON.stringify({ name, extension: '.wav' }))})
+        const folder = await (await navigator.storage.getDirectory()).getDirectoryHandle('audio', { create: true })
+        const stream = await (await folder.getFileHandle('${id}', { create: true })).createWritable()
+        await stream.write(Uint8Array.fromBase64('${bytes.toBase64()}'))
+        await stream.close()
+      })()`)
+      added.push({ audio: id, name })
+    }
+    return added
+  }
+
+  const samples = { files: await addFiles([['drum loop', renderBar('Beat')], ['arpeggio', renderBar('Arpeggio')]]) }
+  const graph = { ...screenshotGraph, instances: screenshotGraph.instances.map((instance) => (instance.name === 'sampler' ? { ...instance, values: { ...instance.values, samples } } : instance)) }
+
   // Large enough for the whole graph, without what is next to it.
   await view.evaluate(`(() => {
-    localStorage.setItem('yxz1.graph.screenshot', ${JSON.stringify(JSON.stringify({ name: 'Frozen moments', graph: screenshotGraph }))})
+    localStorage.setItem('yxz1.graph.screenshot', ${JSON.stringify(JSON.stringify({ name: 'Frozen moments', graph }))})
     // Otherwise the patcher opens the one that the first visit starts with.
     sessionStorage.setItem('yxz1.currentGraph', 'screenshot')
   })()`)
-  await open(1440, 1048, '?graph')
+  await open(1712, 1048, '?graph')
   await view.click('#tools-toggle')
   await view.click('#patcher-view')
   await waitFor(`document.querySelectorAll('.patcher-module').length > ${screenshotGraph.instances.length}`)
