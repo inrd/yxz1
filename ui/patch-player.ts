@@ -65,6 +65,8 @@ export class PatchPlayer {
 
   private readonly audio: PatchAudio
   private audioLoads = 0
+  /** Why what plays has none of its audio files, or null. */
+  private audioProblem: string | null = null
 
   constructor(private readonly options: PatchPlayerOptions) {
     this.audio = new PatchAudio(options.audio)
@@ -125,6 +127,7 @@ export class PatchPlayer {
         this.instances = compiled.instances
         if (!this.isOpening) this.announceParams()
       }
+      this.startError = this.audioProblem
       return
     }
     this.latest = compiled
@@ -135,7 +138,7 @@ export class PatchPlayer {
     // A later one may have finished first.
     if (compilation !== this.compilations) return
     this.module = { ...module, files: memory }
-    this.startError = problem
+    this.startError = this.audioProblem = problem
     this.params = compiled.params
     this.instances = compiled.instances
     const { values } = this
@@ -215,7 +218,7 @@ export class PatchPlayer {
     const { memory, problem } = await this.audio.prepare(this.params, this.values)
     if (load !== this.audioLoads || module !== this.module || memory === module.files) return
     this.module = { ...module, files: memory }
-    this.startError = problem
+    this.startError = this.audioProblem = problem
     this.options.onAudio()
     this.play('previous')
   }
@@ -292,7 +295,7 @@ export class PatchPlayer {
     this.latest = undefined
     this.source = ''
     this.diagnostics = []
-    this.startError = null
+    this.startError = this.audioProblem = null
     if (!this.saved) this.silence()
   }
 

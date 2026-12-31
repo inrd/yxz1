@@ -61,6 +61,8 @@ export class GraphPlayer {
 
   private readonly audio: PatchAudio
   private audioLoads = 0
+  /** Why what plays has none of its audio files, or null. */
+  private audioProblem: string | null = null
 
   constructor(private readonly options: GraphPlayerOptions) {
     this.audio = new PatchAudio(options.audio)
@@ -137,6 +139,7 @@ export class GraphPlayer {
     this.compilations++
     this.releaseButtons()
     this.playing = null
+    this.audioProblem = null
     this.code = ''
   }
 
@@ -159,7 +162,8 @@ export class GraphPlayer {
     this.options.onMessages()
     if (code === '' || (!compiled && this.isOpening)) return this.silence()
     // As with a patch, the last version without errors goes on.
-    if (!compiled || (this.playing && isSamePatch(compiled, this.playing.compiled))) return
+    if (!compiled) return
+    if (this.playing && isSamePatch(compiled, this.playing.compiled)) return this.setAudioProblem(this.audioProblem)
     const module = await createModule(compiled)
     const { memory, problem } = await this.audio.prepare(compiled.params, this.listValues(compiled, knobs))
     if (compilation !== this.compilations) return
@@ -237,6 +241,7 @@ export class GraphPlayer {
   }
 
   private setAudioProblem(problem: string | null): void {
+    this.audioProblem = problem
     if (problem === this.startError) return
     this.startError = problem
     this.options.onMessages()

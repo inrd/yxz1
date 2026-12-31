@@ -19,17 +19,18 @@ export class PatchAudio {
 
   constructor(private readonly files: Pick<AudioFiles, 'load' | 'library'>) {}
 
-  /** Gives the same memory as the last time if the files are the same. One that is missing is silent. */
+  /** Gives the same memory as the last time if the files are the same. One that is missing or cannot be read is silent. */
   async prepare(params: readonly ParamInfo[], values: ParamValuesByName): Promise<PreparedAudio> {
     const picked = params.filter(({ isFile }) => isFile).map(({ name }) => values.get(name))
     if (picked.length === 0) return nothing
     const ids = picked.map((value) => (isFileValue(value) && this.files.library.get(value.audio) ? value.audio : null))
     if (this.last && isSameList(ids, this.last.ids)) return this.last.prepared
     const loaded = await Promise.all(ids.map(async (id) => (id === null ? null : this.files.load(id))))
+    const loadedIds = ids.map((id, i) => (loaded[i] ? id : null))
+    if (this.last && isSameList(loadedIds, this.last.ids)) return this.last.prepared
     const audio = loaded.map((buffer) => buffer && readSides(buffer))
     const prepared = createPrepared(audio)
-    // What could not be read is tried again the next time.
-    if (loaded.every((buffer, i) => buffer !== null || ids[i] === null)) this.last = { ids, prepared }
+    this.last = { ids: loadedIds, prepared }
     return prepared
   }
 }

@@ -633,6 +633,14 @@ describe('audio files', () => {
     expect(hear()).toEqual([8, 0])
   })
 
+  test('are swapped in only once if they cannot be read', async () => {
+    const [first, second] = [await add([1, 2], 'a.wav'), await add([3], 'b.wav')]
+    audio.files.load = async () => null
+    await start([['a', pick(first)], ['b', pick(second)]])
+    await player.reloadAudio()
+    expect(engine.take()).toEqual(['swap [] or silence'])
+  })
+
   test('only count if they were picked last', async () => {
     const [first, second] = [await add([1], 'a.wav'), await add([2], 'b.wav')]
     await start()
@@ -646,6 +654,10 @@ describe('audio files', () => {
     const saved = await add([9], 'x.wav')
     audio.files.load = async () => ({ length: maxFileSamples, numberOfChannels: 1, getChannelData: () => ({ length: maxFileSamples }) }) as unknown as AudioBuffer
     await start([['a', pick(saved)]])
+    expect(player.startError).toContain('60000000 samples')
+    // Also after a change that makes no difference.
+    player.saveCode(`// ${code}\n${code}`)
+    await player.compile()
     expect(player.startError).toContain('60000000 samples')
     expect(hear()).toEqual([0, 0])
     player.setParam(getParam('a'), { audio: '', name: '' })
