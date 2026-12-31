@@ -136,11 +136,12 @@ export function hasAmount(param: ParamInfo): boolean {
 
 /** Whether a param of a machine is a number or a button, and not one of a machine inside of it. */
 export function takesCable(param: ParamInfo): param is RangeParam | ButtonParam {
-  return !param.isScope && !param.items && !param.points && !param.choices && !param.name.includes('.')
+  return !param.isScope && !param.isFile && !param.items && !param.points && !param.choices && !param.name.includes('.')
 }
 
 function describeKind(param: ParamInfo): string {
   if (param.isScope) return 'a scope'
+  if (param.isFile) return 'an audio file'
   if (param.choices) return 'a menu'
   return param.points ? 'a curve' : param.rows ? 'a matrix' : 'a table'
 }

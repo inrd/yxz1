@@ -165,7 +165,7 @@ export class PatchBuilder {
   }
 
   private findTraits(value: IrExpression): Trait {
-    return findTraits(value, (local) => this.localTraits.get(local) ?? Trait.none, (table) => (this.tables[table]?.params ? Trait.steady : (this.constantTraits.get(table) ?? Trait.none)))
+    return findTraits(value, (local) => this.localTraits.get(local) ?? Trait.none, (table) => (this.tables[table]?.params || this.tables[table]?.file != null ? Trait.steady : (this.constantTraits.get(table) ?? Trait.none)))
   }
 
   /** Whether the steps of an `oversample` take a value as it is, instead of as a signal. */
@@ -250,8 +250,17 @@ export class PatchBuilder {
   /** Returns its index. */
   addTable(name: string, length: IrExpression, content: IrTable['content'], params: IrTableParams | null = null, delays: IrTable['delays'] = null): number {
     this.tableNames.push(name)
-    const table = this.tables.push({ type: 'sample', length, content, params, isConstant: false, delays }) - 1
+    const table = this.tables.push({ type: 'sample', length, content, params, isConstant: false, delays, file: null }) - 1
     if (!params) this.notes?.add('tables', table)
+    return table
+  }
+
+  /** Returns the index of a table with an audio file. The host keeps its items, so it is no memory that could be handed on. */
+  addFileTable(name: string, file: number, sides: number): number {
+    this.tableNames.push(name)
+    const table = this.tables.length
+    const length = combine('multiply', createConstant(sides), { kind: 'fileLength', type: 'sample', table })
+    this.tables.push({ type: 'sample', length, content: null, params: null, isConstant: false, delays: null, file })
     return table
   }
 
@@ -262,7 +271,7 @@ export class PatchBuilder {
     const known = this.constantTables.get(key)
     if (known !== undefined) return known
     this.tableNames.push(name)
-    const table = this.tables.push({ type: 'sample', length: createConstant(items.length), content: items, params: null, isConstant: true, delays: null }) - 1
+    const table = this.tables.push({ type: 'sample', length: createConstant(items.length), content: items, params: null, isConstant: true, delays: null, file: null }) - 1
     this.constantTables.set(key, table)
     this.constantTraits.set(table, items.reduce((traits, item) => traits & findConstantTraits(item), Trait.all as Trait))
     return table

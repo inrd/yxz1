@@ -200,7 +200,7 @@ export function createCallChecker(
       const writer = owner.kind === 'matrix' ? 'mix' : owner.kind === 'curve' ? 'read' : writers[owner.kind].method
       if (method === 'read' || method === writer || (method === showMethod && canShow(owner))) return owner
       if (method === 'length') return findMember(owner, receiver, method, methodSpan)
-      const methods = canShow(owner) ? `${owner.kind === 'curve' ? 'curve' : 'param table'} has "read" and "show"` : `${owner.kind} has "read" and "${writer}"`
+      const methods = owner.kind === 'table' && owner.setBy === 'file' ? 'table from an audio file has "read"' : canShow(owner) ? `${owner.kind === 'curve' ? 'curve' : 'param table'} has "read" and "show"` : `${owner.kind} has "read" and "${writer}"`
       reportUse(`Unknown method "${method}". A ${methods}`, methodSpan)
       return null
     }
@@ -407,5 +407,5 @@ export function createCallChecker(
 
 /** Whether the page can mark a position in it. */
 function canShow(store: Store): boolean {
-  return store.kind === 'curve' || (store.kind === 'table' && store.isParam)
+  return store.kind === 'curve' || (store.kind === 'table' && store.setBy === 'sliders')
 }

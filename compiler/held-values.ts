@@ -32,6 +32,7 @@ export function findTraits(expression: IrExpression, findLocal: (local: number) 
       case 'constant':
         return findConstantTraits(expression.value)
       case 'sampleRate':
+      case 'fileLength':
       case 'fixed':
       case 'tempo':
       case 'beatStep':

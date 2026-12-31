@@ -3,7 +3,7 @@ import type { Branch, DeclaredName, FunctionNode, Loop, Program } from '../synta
 import { findArgumentNames, getDeclarations } from './declarations'
 import { isExported } from './libs'
 import { getInitialValue, getInitialValues, writers } from './messages'
-import { isFunction, isStore, isStoreList, type CheckedFunction, type Scope, type StoreList, type Variable } from './values'
+import { isFromFile, isFunction, isStore, isStoreList, type CheckedFunction, type Scope, type StoreList, type Variable } from './values'
 
 /**
  * A warning for each name that is never used, in the order of the source. Only for a patch or a lib without errors.
@@ -63,8 +63,8 @@ function findMissingUse({ content, isUsed }: Variable): string | null {
   if (content.kind === 'curve') return content.isRead ? null : 'never read'
   const { done } = writers[content.kind]
   const isWritten = content.writes.length > 0
-  // Only its sliders write it.
-  if (content.kind === 'table' && content.isParam) return content.isRead ? null : 'never read'
+  // Only the page writes it.
+  if (content.kind === 'table' && content.setBy !== 'patch') return content.isRead ? null : 'never read'
   if (!content.isRead) return isWritten ? 'never read' : `never read or ${done}`
   // One that already starts with its values can be there only to be read.
   if (content.kind === 'table' && content.hasContent) return null
@@ -72,13 +72,14 @@ function findMissingUse({ content, isUsed }: Variable): string | null {
 }
 
 /** It is enough if one of the items is used. Which of them should be is not clear, so there is no warning about single ones. */
-function findMissingUseOfList({ itemKind, items, standIns, isPassedOn }: StoreList): string | null {
+function findMissingUseOfList(list: StoreList): string | null {
+  const { itemKind, items, standIns, isPassedOn } = list
   const used = [...(items ?? []), ...standIns]
   if (isPassedOn || used.some((item) => item.isPassedOn)) return null
   const isRead = used.some((item) => item.isRead)
   const isWritten = used.some(({ writes }) => writes.length > 0)
   const { done } = writers[itemKind]
-  if (!isRead) return isWritten ? 'never read' : `never read or ${done}`
+  if (!isRead) return isWritten || isFromFile(list) ? 'never read' : `never read or ${done}`
   if (used.some((item) => item.kind === 'table' && item.hasContent)) return null
   return isWritten ? null : `never ${done}, so reading its items always gives ${getInitialValues(items ?? standIns)}`
 }

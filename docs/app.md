@@ -179,6 +179,19 @@ Tab goes to the selected point, then to the fields. On a point, these keys work:
 
 When the patch is compiled again, a curve keeps all of its points, even if those in the code are different. Only the heights are limited to the new range. Reset brings back the points in the code.
 
+### Audio files of a patch
+
+<!-- search: sample, sampler, createAudioFile, pick a file, load, drop, wav, mp3, missing file, waveform -->
+
+An [audio file](language.md#audio-files) has a menu with all files that the browser [keeps](#kept-audio-files), and the waveform of the one that was picked. On a module of the [patcher](#patcher), it is the same.
+
+- To add a file, drop it on the waveform, or press Open. It is kept in the [Audio tab](#kept-audio-files) from then on. A file that you drop elsewhere on the page becomes the [test source](#test-source) instead.
+- Another file fades in within a moment. What stands in the patch itself then starts over, and its machines play on.
+- The patch only remembers which file it is, not the sound. You can rename the file in the Audio tab. If you delete it, the patch is silent there and says which one is missing. It plays again once you add the same file anywhere on the page, under any name.
+- "No file" makes it silent. Reset leaves the file as it is.
+- [Exports](#files) and [links](#links) do not contain the sound, only the name of the file, and a message says so. Whoever opens one has to add the same file.
+- A patch can have about 10 minutes of audio in total. If there is more, all of its files are silent and a message says why.
+
 ### Scopes
 
 <!-- search: scope, oscilloscope, display, monitor, signal, waveform, time, rate, range, scale, trigger, gate, envelope, red, spectrum, spectrogram, frequency, FFT, analyzer, before and after -->
@@ -358,9 +371,9 @@ Below your own libs stand the [standard ones](libs.md). They can be opened like 
 
 The list has a fifth tab, "Audio", for the audio files that you dropped on the page or opened. The browser keeps them in a place of its own, also after you close the page.
 
-- Click a file to play it as the [test source](#audio-files).
+- Click a file to play it as the [test source](#audio-files). A patch can also [use it](#audio-files-of-a-patch) by itself.
 - Add takes any number of files at once, without playing them. So does this tab if you drop them on it.
-- The menu next to each name renames, downloads or deletes the file. A download is exactly the file that you added. After deleting one, Undo brings it back as long as the button is shown. What plays goes on until the end of the visit.
+- The menu next to each name renames, downloads or deletes the file. A download is exactly the file that you added. After deleting one, Undo brings it back as long as the button is shown. The test source plays on until the end of the visit, but a patch that [uses the file](#audio-files-of-a-patch) is silent there.
 - Each file is there only once. If you add the same one again, also under another name, nothing changes.
 - If the browser has no room for a file, a message says so. The file then works until you close the page.
 
@@ -393,7 +406,7 @@ The patches, [machines](#machines), [libs](#libs) and [graphs](#patcher) are onl
 
 - Export in the menu of a [graph](#patcher) saves it as a JSON file, with the machines and libs of your own that it needs. It is a backup with only this graph in it, so it is more for the import than for reading.
 
-- Export all saves all patches and graphs and all of your own machines and libs in a single file, as a backup. The [audio files](#kept-audio-files) are not in it. The standard [machines](#machines) and [libs](libs.md) are not in it, because they are always there. The file also says which [version](#version) wrote it.
+- Export all saves all patches and graphs and all of your own machines and libs in a single file, as a backup. The [audio files](#kept-audio-files) are not in it, only the names of those that a patch uses, and a message says so. The standard [machines](#machines) and [libs](libs.md) are not in it, because they are always there. The file also says which [version](#version) wrote it.
 
 Import takes all of these, also several files at once, and adds what they contain. The button is in the tab of the patches and in that of the graphs, and does the same in both. It never replaces anything. If you already have a lib with the same name and the same code, that one is used. If the code is different, the imported lib gets a number after its name, and all that uses it in the same file does so under the new name.
 
@@ -409,7 +422,7 @@ The comments with the values can be edited, and lines among them that make no se
 
 "Copy link" in the menu of a patch or a [graph](#patcher) copies an address that opens the app with it. The link contains the patch itself, so it works for anyone, and later changes to your patch do not change it. It has the same content as an exported [file](#files): the code, the values of the params, and what the patch needs of your own machines and libs. For a graph, it has the modules with their places and values, the cables, and the machines and libs too. All that follows goes for both.
 
-The current [test source](#test-source) goes along, with its level and frequency, and an arpeggio, a beat or a pad with its sound and pattern. An audio file does not, because it is only on your computer. The page says so to whoever opens the link, and keeps the test source that was there. The current [tempo](#tempo) goes along too, but not whether Play is on.
+The current [test source](#test-source) goes along, with its level and frequency, and an arpeggio, a beat or a pad with its sound and pattern. An audio file does not, because it is only on your computer. Neither do the [files of a patch](#audio-files-of-a-patch). The page says so to whoever opens the link, and keeps the test source that was there. The current [tempo](#tempo) goes along too, but not whether Play is on.
 
 - Following a link adds the patch to the list and opens it. It never replaces another one. If you already have a patch with the same code and the same values, that one is opened instead.
 - The machines and libs in the link are added to their tabs, by the same rules as those of a file, and the page says how many.
@@ -487,7 +500,7 @@ The button next to the dice opens a list of all params, each with a toggle. Rand
 - Some start with their toggle off, such as levels, a `mix`, a `note` and the settings of the Clock. For a machine of your own, [its code decides](language.md#params-that-randomize-leaves-alone).
 - The toggles belong to the module, so two with the same machine can have different ones. They are saved with the graph, and changing them is a step for the undo too.
 - A knob with a cable gets a new value, and the cable moves it from there. A `note` or a toggle with a cable stays as it is, because only the cable counts there.
-- Buttons, drawn curves, scopes, the cables and their amounts never change.
+- Buttons, drawn curves, audio files, scopes, the cables and their amounts never change.
 
 The dice above the canvas does this for all modules at once, each by its own toggles. That is a single step for the undo too. To keep a module as it is meanwhile, set its toggles to "None".
 

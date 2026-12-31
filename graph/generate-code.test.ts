@@ -378,6 +378,8 @@ describe('what is missing', () => {
     expect(find('in', 'out')).toBeNull()
     expect(find('a.control', 'knobs.menu')).toBe('"menu" of "knobs" is a menu, which takes no cable')
     expect(find('gone.y', 'x.x')).toBe('There is no machine "Gone"')
+    const player = { ...own, Mono: 'const sample = createAudioFile(); cv.y = sample[0].read(in.x);' }
+    expect(find('a.mono', 'x.sample', player)).toBe('"sample" of "x" is an audio file, which takes no cable')
     // The params of a machine in a machine belong to that.
     const nested = { ...own, Mono: "const inner = useMachine('Knobs');\ncv.y = inner().hz + in.x;" }
     expect(find('a.mono', 'x.inner.hz', nested)).toBe('"inner.hz" belongs to a machine inside of "x", so it takes no cable')

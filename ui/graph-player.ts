@@ -7,9 +7,11 @@ import { generateCode, listPatchValues, type GeneratedPatch } from '../graph/gen
 import { emptyGraph, isSameSocket, renameMachines, type Graph, type Socket } from '../graph/graph'
 import { createSeed } from '../machines/pick-params'
 import type { ParamInfo } from '../runtime/abi'
+import type { AudioFiles } from './audio-files'
 import { compileCode, type CodeSources } from './code-sources'
 import { GraphHistory } from './graph-history'
 import { carryOver, hasValue, listSettings, type ParamValue, type ParamValuesByName } from './param-values'
+import { PatchAudio } from './patch-audio'
 import { createModule } from './patch-module'
 import { randomizeInstance } from './randomize'
 
@@ -17,6 +19,7 @@ export interface GraphPlayerOptions {
   findMachine: FindMachine
   /** What the machines and libs are that the code can use. */
   getSources: () => CodeSources
+  audio: AudioFiles
   /** Called after every change that is made here, to save it. Not when a graph is opened or followed. */
   onChange: (graph: Graph) => void
   /** Called when there is something else to say about the graph. */
@@ -56,7 +59,12 @@ export class GraphPlayer {
   private compilations = 0
   private readonly heldButtons = new Set<number>()
 
-  constructor(private readonly options: GraphPlayerOptions) {}
+  private readonly audio: PatchAudio
+  private audioLoads = 0
+
+  constructor(private readonly options: GraphPlayerOptions) {
+    this.audio = new PatchAudio(options.audio)
+  }
 
   /** From now on, graphs play on this engine. */
   start(engine: PlayingEngine): void {
@@ -153,12 +161,16 @@ export class GraphPlayer {
     // As with a patch, the last version without errors goes on.
     if (!compiled || (this.playing && isSamePatch(compiled, this.playing.compiled))) return
     const module = await createModule(compiled)
+    const { memory, problem } = await this.audio.prepare(compiled.params, this.listValues(compiled, knobs))
     if (compilation !== this.compilations) return
     this.releaseButtons()
     const params = new Map(compiled.params.map((param) => [param.name, param]))
-    this.playing = { compiled, module, params, knobs }
+    this.playing = { compiled, module: { ...module, files: memory }, params, knobs }
+    this.setAudioProblem(problem)
     this.play(this.isOpening ? 'silence' : 'previous')
     this.isOpening = false
+    // Another one may have been picked in the meantime.
+    void this.reloadAudio()
   }
 
   /** The engine could not start the patch that it got last. The next change tries again. */
@@ -175,7 +187,9 @@ export class GraphPlayer {
     const previous = instances.find(({ name }) => name === instance)?.values[param]
     const changed = instances.map((other) => (other.name === instance ? { ...other, values: { ...other.values, [param]: value } } : other))
     this.replace({ ...this.graph, instances: changed }, `value ${instance}.${param}`)
-    this.send(this.findParam(instance, param, false), value, previous as ParamValue | undefined)
+    const played = this.findParam(instance, param, false)
+    if (played?.isFile) void this.reloadAudio()
+    else this.send(played, value, previous as ParamValue | undefined)
   }
 
   /** Sets all params of a machine at once, which is a single step. Those that are missing get their defaults. */
@@ -205,6 +219,27 @@ export class GraphPlayer {
     const cables = this.graph.cables.map((cable) => (isSameSocket(cable.to, to) ? { ...cable, amount } : cable))
     this.replace({ ...this.graph, cables }, `amount ${to.instance}.${to.port}`)
     this.send(this.findParam(to.instance, to.port, true), amount)
+  }
+
+  /**
+   * Swaps in the patch that plays with the audio files that it should have, if these are others. To be called when files
+   * were added, deleted or brought back too.
+   */
+  async reloadAudio(): Promise<void> {
+    const { playing } = this
+    if (!playing?.module.fileCount) return
+    const load = ++this.audioLoads
+    const { memory, problem } = await this.audio.prepare(playing.compiled.params, this.listValues(playing.compiled, playing.knobs))
+    if (load !== this.audioLoads || playing !== this.playing || memory === playing.module.files) return
+    this.playing = { ...playing, module: { ...playing.module, files: memory } }
+    this.setAudioProblem(problem)
+    this.play('previous')
+  }
+
+  private setAudioProblem(problem: string | null): void {
+    if (problem === this.startError) return
+    this.startError = problem
+    this.options.onMessages()
   }
 
   /** Lets all machines start over, with nothing in their memory. The values stay. */
@@ -261,12 +296,18 @@ export class GraphPlayer {
   }
 
   private listAll({ compiled, knobs }: PlayingPatch): Array<[id: number, value: number]> {
-    const values = carryOver(compiled.params, listPatchValues(this.graph, knobs) as ParamValuesByName)
-    return compiled.params.filter(hasValue).flatMap((param) => (param.isScope ? [] : listSettings(param, values.get(param.name)!)))
+    const values = this.listValues(compiled, knobs)
+    return compiled.params.filter(hasValue).flatMap((param) => (param.isScope || param.isFile ? [] : listSettings(param, values.get(param.name)!)))
+  }
+
+  /** What the params of the patch are set to, by their names there. */
+  private listValues({ params }: CompiledPatch, knobs: PlayingPatch['knobs']): ParamValuesByName {
+    return carryOver(params, listPatchValues(this.graph, knobs) as ParamValuesByName)
   }
 
   private sendAll(): void {
     if (this.playing) this.engine?.setParams(this.listAll(this.playing))
+    void this.reloadAudio()
   }
 
   private silence(): void {

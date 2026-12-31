@@ -1457,6 +1457,32 @@ steps.show(step);
 out[0] = noise() * steps.read(step) * 0.2;
 ```
 
+### Audio files
+
+<!-- search: sample, sampler, sound file, wav, mp3, load, import, one-shot, loop, break, player, drum, recording, createAudioFile -->
+
+[`createAudioFile`](reference.md#createaudiofile) gives a patch the sound of an audio file, which you pick on the page. It is a pair of tables, one for each side:
+
+```c
+// Plays the file once, each time the button is pressed.
+const hit = createAudioFile();
+const play = createButton();
+const speed = createParam(0.25, 4, 1, { mid: 1 });
+
+const timer = createTimer();
+timer.restart(play);
+const position = timer.read() * speed;
+const isOver = position >= hit[0].length;
+out[0] = isOver ? 0 : hit[0].read(position);
+out[1] = isOver ? 0 : hit[1].read(position);
+```
+
+`hit[0]` is the left side and `hit[1]` the right one. In a mono file, both are the same. The file has one item for each sample, so a position that moves on by 1 per sample plays it as it is. At twice that speed, it is an octave higher, and backwards it plays with a falling position.
+
+The two tables work as any others, with the same [positions](#positions), so a file repeats unless something stops it, as `isOver` does here. A patch can only read them. `hit[0].length` is the number of samples. It is [fixed](#fixed-values), but not known while the code is compiled, so a [loop](#loops) cannot go through all of them.
+
+Until a file is picked, the tables have a single item, which is 0, so the patch is silent.
+
 ## Matrices
 
 <!-- search: matrix, mixer, routing, sends, modulation matrix, patchbay, amounts, several signals -->
@@ -2166,7 +2192,7 @@ Not constant are inputs, variables declared with `let`, [params](#params), what 
 
 ### Fixed values
 
-The maximum of a [delay](#delays) and the number of items of a [table](#tables) do not have to be constant, only fixed once the patch starts. So they can also depend on [`samplerate`](reference.md#samplerate) and the [conversions](reference.md#time) with samples other than [`beatsToSamples`](#lengths-in-beats), directly or through a `const` that is computed from nothing else, such as `const time = msToSamples(300);`. Everything else that is not constant is not fixed either.
+The maximum of a [delay](#delays) and the number of items of a [table](#tables) do not have to be constant, only fixed once the patch starts. So they can also depend on the length of an [audio file](#audio-files), on [`samplerate`](reference.md#samplerate) and the [conversions](reference.md#time) with samples other than [`beatsToSamples`](#lengths-in-beats), directly or through a `const` that is computed from nothing else, such as `const time = msToSamples(300);`. Everything else that is not constant is not fixed either.
 
 The compiler does not know the sample rate, so it cannot tell whether such a delay or table is too long. That shows when the patch [starts](app.md#errors-and-warnings).
 

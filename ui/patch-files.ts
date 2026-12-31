@@ -1,4 +1,4 @@
-import { isCurveValue, isMatrixValue, isScopeValue, type CurveValue, type MatrixValue, type ParamValue, type ParamValuesByName, type ScopeValue } from './param-values'
+import { isCurveValue, isFileValue, isMatrixValue, isScopeValue, type CurveValue, type FileValue, type MatrixValue, type ParamValue, type ParamValuesByName, type ScopeValue } from './param-values'
 import { fileNameReplacements, replaceChars } from './download'
 import { isWholeGraph, parseGraphData, type SavedGraph } from './graph-library'
 import { parsePatchData, type PatchContent, type SavedPatch } from './patch-library'
@@ -56,7 +56,7 @@ export interface SavedContents extends FileSources {
 
 const header = '// Param values:'
 const headerPattern = /^[ \t]*\/\/[ \t]*param values:?[ \t]*$/i
-/** A number, a choice in quotes, or a list of numbers in brackets, as the language writes them. The points of a curve are lists in such a list. The amounts of a matrix stand in braces, as does how a scope is shown. The name of a param of a machine has those of the instances in front, as in "kick.decay". */
+/** A number, a choice in quotes, or a list of numbers in brackets, as the language writes them. The points of a curve are lists in such a list. The amounts of a matrix stand in braces, as do how a scope is shown and which audio file was picked. The name of a param of a machine has those of the instances in front, as in "kick.decay". */
 const valuePattern = /^\s*\/\/\s*([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)\s*[=:]\s*(?:'([^']*)'|"([^"]*)"|\[((?:[^[\]]|\[[^[\]]*\])*)\]|\{([^}]*)\}|([^\s'";[\]{}]+))\s*;?\s*$/
 
 /** The line above each machine and lib that follows a patch. Exact, so that no other comment is taken for one. */
@@ -128,6 +128,8 @@ function formatValue(value: ParamValue): string {
   if (isMatrixValue(value)) return `{ ${Object.entries(value).map(([key, amount]) => `${key}: ${amount}`).join(', ')} }`
   if (isScopeValue(value)) return `{ ${Object.entries(value).map(([key, setting]) => `${key}: ${setting}`).join(', ')} }`
   if (typeof value === 'number') return String(value)
+  // The pattern above ends at the first brace.
+  if (isFileValue(value)) return `{ audio: "${value.audio}", name: ${JSON.stringify(value.name).replaceAll('}', '\\u007d')} }`
   return `[${value.map((item) => (typeof item === 'number' ? item : `[${item.join(', ')}]`)).join(', ')}]`
 }
 
@@ -153,7 +155,7 @@ function findValues(text: string): { before: string; params: ParamValuesByName; 
   for (const line of end < 0 ? rest : rest.slice(0, end)) {
     const [, name, single, double, list, amounts, number] = valuePattern.exec(line) ?? []
     if (name === undefined) continue
-    const value = single ?? double ?? (list !== undefined ? (list.includes('[') ? parsePoints(list) : parseNumbers(list)) : amounts !== undefined ? (parseScopeValue(amounts) ?? parseAmounts(amounts)) : parseNumber(number!))
+    const value = single ?? double ?? (list !== undefined ? (list.includes('[') ? parsePoints(list) : parseNumbers(list)) : amounts !== undefined ? (parseFileValue(amounts) ?? parseScopeValue(amounts) ?? parseAmounts(amounts)) : parseNumber(number!))
     if (value !== null) params.set(name, value)
   }
   return { before: lines.slice(0, start).join('\n'), params, isLast: end < 0 }
@@ -176,6 +178,17 @@ function parsePoints(text: string): CurveValue | null {
   const [, inner] = /^\s*\[(.*)\]\s*,?\s*$/.exec(text) ?? []
   const points = inner?.split(/\]\s*,\s*\[/).map(parseNumbers)
   return isCurveValue(points) ? points : null
+}
+
+/** An audio file, without the braces. Null if it makes no sense. */
+function parseFileValue(text: string): FileValue | null {
+  const [, audio, name] = /^\s*audio\s*:\s*"(\w*)"\s*,\s*name\s*:\s*(".*")\s*,?\s*$/.exec(text) ?? []
+  try {
+    const value: unknown = name === undefined ? null : { audio, name: JSON.parse(name) }
+    return isFileValue(value) ? value : null
+  } catch {
+    return null
+  }
 }
 
 /** How a scope is shown, without the braces. Null if it makes no sense. A comma can follow the last setting. */

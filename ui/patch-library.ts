@@ -1,4 +1,4 @@
-import { isCurveValue, isScopeValue, type ParamValue, type ParamValuesByName } from './param-values'
+import { isCurveValue, isFileValue, isScopeValue, type ParamValue, type ParamValuesByName } from './param-values'
 import { createId, parseSaved, SavedLibrary, type ContentType, type KeyValueStorage, type Saved, type SavedKind } from './saved-library'
 
 export type { KeyValueStorage, SavedKind } from './saved-library'
@@ -88,7 +88,7 @@ export function parseParamValues(data: unknown): Map<string, ParamValue> {
 function isParamValue(value: unknown): value is ParamValue {
   const isNumber = (value: unknown) => typeof value === 'number'
   if (typeof value !== 'object' || value === null) return isNumber(value) || typeof value === 'string'
-  if (isScopeValue(value)) return true
+  if (isScopeValue(value) || isFileValue(value)) return true
   // A list with lists in it can only be a curve. Otherwise it has numbers, as has an object with the amounts of a matrix.
   if (Array.isArray(value) && Array.isArray(value[0])) return isCurveValue(value)
   const numbers = Object.values(value)

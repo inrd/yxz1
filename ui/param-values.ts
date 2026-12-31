@@ -1,6 +1,7 @@
-import { maxCurveBend, maxCurvePoints, type ButtonParam, type CurveParam, type CurvePoint, type MatrixParam, type ParamInfo, type RangeParam, type ScopeParam } from '../runtime/abi'
+import { maxCurveBend, maxCurvePoints, type ButtonParam, type CurveParam, type CurvePoint, type FileParam, type MatrixParam, type ParamInfo, type RangeParam, type ScopeParam } from '../runtime/abi'
 import { createPoint, listCurveNumbers, readCurveNumbers } from '../runtime/param-curves'
 import { getPosition, getSlope, getValueAt, limitToRange, limitValue, moveBySteps } from '../runtime/params'
+import { isAudioId } from './audio-library'
 import { isScopeValue, type ScopeValue } from './scope-settings'
 
 export { isScopeValue, type ScopeValue }
@@ -8,9 +9,23 @@ export { isScopeValue, type ScopeValue }
 /**
  * A number, or the name of a choice, because that stays the same when choices are added or change their order.
  * For a table, the numbers of its items. There can be more of them than it has now, see `carryOver`. For a curve,
- * its points. For a scope, how it is shown.
+ * its points. For a scope, how it is shown. For an audio file, which one was picked.
  */
-export type ParamValue = number | string | readonly number[] | MatrixValue | CurveValue | ScopeValue
+export type ParamValue = number | string | readonly number[] | MatrixValue | CurveValue | ScopeValue | FileValue
+
+/** An audio file, by its id in the `AudioLibrary`, with the name that it had when it was picked, to tell which one is missing. */
+export interface FileValue {
+  readonly audio: string
+  readonly name: string
+}
+
+/** That no file was picked, also if the machine that the param belongs to starts with one. */
+export const noFile: FileValue = { audio: '', name: '' }
+
+/** Only the values of the audio files. */
+export function pickFiles(values: ParamValuesByName): Map<string, ParamValue> {
+  return new Map(Array.from(values).filter(([, value]) => isFileValue(value)))
+}
 
 /** The points of a curve, by the rules for those of a `CurveParam`. Its heights can be out of the range that the param has now. */
 export type CurveValue = readonly CurvePoint[]
@@ -39,20 +54,21 @@ export type ParamValuesByName = ReadonlyMap<string, ParamValue>
  * If a table has fewer items than before, the values of the others stay behind them. So typing 12 in the
  * place of 16 loses none, although the patch has a single item in between. Each amount of a matrix stays with
  * the names of its row and its column, and those of other names stay behind them in the same way.
- * A curve keeps all of its points, with their heights limited to the range. Buttons have none, and a scope only has
- * one if something other than in the code was picked for it.
+ * A curve keeps all of its points, with their heights limited to the range. Buttons have none, a scope only has
+ * one if something other than in the code was picked for it, and an audio file only if one was picked.
  */
 export function carryOver(params: readonly ParamInfo[], previous: ParamValuesByName): Map<string, ParamValue> {
   return new Map(
     params.filter(hasValue).flatMap((param): Array<[string, ParamValue]> => {
       const value = previous.get(param.name)
-      if (!param.isScope) return [[param.name, adapt(param, value)]]
-      return isScopeValue(value) ? [[param.name, value]] : []
+      if (param.isFile) return isFileValue(value) ? [[param.name, value]] : []
+      if (param.isScope) return isScopeValue(value) ? [[param.name, value]] : []
+      return [[param.name, adapt(param, value)]]
     }),
   )
 }
 
-function adapt(param: Exclude<ValueParam, ScopeParam>, value: ParamValue | undefined): ParamValue {
+function adapt(param: Exclude<ValueParam, ScopeParam | FileParam>, value: ParamValue | undefined): ParamValue {
   if (param.rows) return adaptMatrix(param, isMatrixValue(value) ? value : {})
   if (param.points) return adaptCurve(param, isCurveValue(value) ? value : param.points)
   if (param.items) {
@@ -91,7 +107,14 @@ export function isCurveValue(value: unknown): value is CurveValue {
 }
 
 export function isMatrixValue(value: ParamValue | undefined): value is MatrixValue {
-  return typeof value === 'object' && !Array.isArray(value) && !isScopeValue(value)
+  return typeof value === 'object' && !Array.isArray(value) && !isScopeValue(value) && !isFileValue(value)
+}
+
+/** Whether anything, also from outside, stands for an audio file. */
+export function isFileValue(value: unknown): value is FileValue {
+  if (typeof value !== 'object' || value === null || Object.keys(value).length !== 2) return false
+  const { audio, name } = value as Partial<Record<string, unknown>>
+  return typeof audio === 'string' && (audio === '' || isAudioId(audio)) && typeof name === 'string'
 }
 
 /** Whether two patches have values for the same params, and the same ones, in whatever order. */
@@ -101,6 +124,8 @@ export function haveSameValues(a: ParamValuesByName, b: ParamValuesByName): bool
 
 function isSameValue(a: ParamValue, b: ParamValue): boolean {
   if (typeof a !== 'object' || typeof b !== 'object') return a === b
+  // The same file can have another name by now.
+  if (isFileValue(a) && isFileValue(b)) return a.audio === b.audio
   if (Array.isArray(a) !== Array.isArray(b)) return false
   // The items of a list have their positions as keys, and the points of a curve are lists too.
   const [entries, others] = [listEntries(a), new Map(listEntries(b))]
@@ -129,10 +154,10 @@ export function setAmounts(param: MatrixParam, value: ParamValue, amounts: reado
 /**
  * What a patch has to be set to for a value of one of its params: a number for each id. If the value
  * before is given, leaves out what still has the same number in a table, a matrix or a curve. The patch has to
- * get all of them at once. It knows nothing of how a scope is shown.
+ * get all of them at once. It knows nothing of how a scope is shown, and gets its audio files in another way.
  */
 export function listSettings(param: ValueParam, value: ParamValue, previous?: ParamValue): Array<[id: number, number: number]> {
-  if (param.isScope) return []
+  if (param.isScope || param.isFile) return []
   if (param.points) {
     const before = new Map(isCurveValue(previous) ? listCurveNumbers(param, previous) : [])
     return listCurveNumbers(param, value as CurveValue).filter(([id, number]) => before.get(id) !== number)
@@ -144,7 +169,7 @@ export function listSettings(param: ValueParam, value: ParamValue, previous?: Pa
   return [[param.id, typeof value === 'string' ? param.choices!.indexOf(value) : (value as number)]]
 }
 
-/** The values by name for what `listSettings` gives, with a number for each id. They are rounded, as if they were set by hand. Scopes have none. */
+/** The values by name for what `listSettings` gives, with a number for each id. They are rounded, as if they were set by hand. Scopes and audio files have none. */
 export function readSettings(params: readonly ParamInfo[], settings: Iterable<readonly [id: number, number: number]>): Map<string, ParamValue> {
   const numbers = new Map(settings)
   const read = (param: RangeParam) => {
@@ -152,7 +177,7 @@ export function readSettings(params: readonly ParamInfo[], settings: Iterable<re
     return param.step === undefined ? roundValue(param, value) : value
   }
   return new Map(
-    params.filter(hasValue).filter((param) => !param.isScope).map((param): [string, ParamValue] => {
+    params.filter(hasValue).filter((param) => !param.isScope).filter((param) => !param.isFile).map((param): [string, ParamValue] => {
       if (param.points) return [param.name, readCurveNumbers(param, numbers)]
       if (param.rows) return [param.name, setAmounts(param, {}, param.items.map(read))]
       if (param.items) return [param.name, param.items.map(read)]

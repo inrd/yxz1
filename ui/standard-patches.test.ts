@@ -4,6 +4,7 @@ import { carryOver } from './param-values'
 import { machineKind, PatchLibrary } from './patch-library'
 import { PatchPlayer } from './patch-player'
 import { listStandardMachines } from './standard-patches'
+import { createTestAudio } from './test-audio'
 
 const machines = listStandardMachines()
 
@@ -31,7 +32,7 @@ test('only those of the test source start with other values than the defaults in
 test('a patch plays them with the same values as they have by themselves', async () => {
   const patches = new PatchLibrary(null)
   const library = new PatchLibrary(null, machineKind, machines)
-  const player = new PatchPlayer({ libraries: [patches], getSources: () => standardSources, getMachineValues: (name, isStandard) => library.find(name, isStandard)?.params, onParams() {} })
+  const player = new PatchPlayer({ audio: createTestAudio().files, onAudio() {}, libraries: [patches], getSources: () => standardSources, getMachineValues: (name, isStandard) => library.find(name, isStandard)?.params, onParams() {} })
   player.open(patches.create('Patch', { code: "const b = useMachine('Beat'); out = b().signal;", params: new Map() }).id)
   await player.compile()
   const beat = library.find('Beat', true)!

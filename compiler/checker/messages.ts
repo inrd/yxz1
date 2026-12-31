@@ -17,6 +17,7 @@ import {
   type Value,
   type ValueKind,
   type WritableStore,
+  type Table,
 } from './values'
 
 export function describeKind(value: Value): string {
@@ -167,8 +168,9 @@ export const writers = {
   table: { method: 'write', done: 'written', expected: 'two values, the position and the value', example: '0, 1' },
 } as const satisfies Record<WritableStore['kind'], unknown>
 
-/** What messages say about a statement that writes a param table. */
-export function getParamWriteProblem(path: string): string {
+/** What messages say about a statement that writes a table which the patch can only read. */
+export function getTableWriteProblem({ setBy }: Pick<Table, 'setBy'>, path: string): string {
+  if (setBy === 'file') return `"${path}" is from an audio file, which can only be picked on the page, so a patch cannot write to it`
   return `"${path}" is a param table, which only its sliders can change, so a patch cannot write to it`
 }
 

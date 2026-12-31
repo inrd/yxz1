@@ -23,6 +23,7 @@ export const opcode = {
   globalGet: 0x23,
   globalSet: 0x24,
   i32Load: 0x28,
+  f32Load: 0x2a,
   f64Load: 0x2b,
   i32Store: 0x36,
   f64Store: 0x39,
@@ -64,6 +65,7 @@ export const opcode = {
   f64Max: 0xa5,
   i32WrapI64: 0xa7,
   f64ConvertI32U: 0xb8,
+  f64PromoteF32: 0xbb,
   i64ReinterpretF64: 0xbd,
   f64ReinterpretI64: 0xbf,
 } as const
@@ -73,15 +75,15 @@ export const longOpcode = {
   /** Gives 0 for NaN and the nearest end of the range for what is outside of it, instead of trapping. */
   i32TruncSatF64S: [0xfc, 0x02],
   i32TruncSatF64U: [0xfc, 0x03],
-  // The last byte is the index of the memory.
-  memorySize: [0x3f, 0x00],
-  memoryGrow: [0x40, 0x00],
-  memoryFill: [0xfc, 0x0b, 0x00],
-  /** The index of the data goes in between. */
-  memoryInit: [[0xfc, 0x08], [0x00]],
+  // The index of the memory follows.
+  memorySize: [0x3f],
+  memoryGrow: [0x40],
+  memoryFill: [0xfc, 0x0b],
+  /** The index of the data comes before that of the memory. */
+  memoryInit: [0xfc, 0x08],
 } as const
 
-const sectionId = { type: 1, function: 3, memory: 5, global: 6, export: 7, code: 10, data: 11 } as const
+const sectionId = { type: 1, import: 2, function: 3, memory: 5, global: 6, export: 7, code: 10, data: 11 } as const
 
 /** LEB128, the variable-length encoding of integers. */
 export function encodeUnsigned(value: number): number[] {
@@ -127,6 +129,17 @@ export function encodeF64(value: number): number[] {
 /** For ASCII names. */
 export function encodeName(name: string): number[] {
   return encodeVector([...name].map((character) => [character.charCodeAt(0)]))
+}
+
+/** The alignment, as a power of two, the memory and the address that a load or a store carries. */
+export function encodeAccess(alignment: number, memory: number, address: number): number[] {
+  // The memory is only there with this bit.
+  return memory === 0 ? [alignment, ...encodeUnsigned(address)] : [alignment | 0x40, ...encodeUnsigned(memory), ...encodeUnsigned(address)]
+}
+
+/** Imports a shared memory of any size. */
+export function encodeSharedMemoryImport(module: string, name: string): number[] {
+  return [...encodeName(module), ...encodeName(name), exportKind.memory, 0x03, ...encodeUnsigned(1), ...encodeUnsigned(65536)]
 }
 
 /** A sequence of encoded items, preceded by their number. */

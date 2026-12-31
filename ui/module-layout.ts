@@ -180,14 +180,14 @@ function createCell(param: ParamInfo, column: number, top: number): LayoutContro
 
 function findKind(param: ParamInfo): ControlKind {
   if (param.isButton) return 'button'
-  if (param.isScope || param.items || param.points) return 'block'
+  if (param.isScope || param.items || param.points || param.isFile) return 'block'
   if (param.choices) return 'menu'
   return isToggle(param) ? 'switch' : 'knob'
 }
 
 /** As high as the controls are that the page has for them. A matrix scrolls if it needs more. */
 function findBlockHeight(param: ParamInfo): number {
-  if (param.isScope) return 104
+  if (param.isScope || param.isFile) return 104
   if (param.points || param.rows) return 180
   return param.items?.every(isToggle) ? 44 : 100
 }

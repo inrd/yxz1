@@ -2,9 +2,9 @@ import type { Span } from '../diagnostics'
 import { languageNames } from '../language-names'
 import type { Assignment, Expression, Reference } from '../syntax'
 import type { Place } from './context'
-import { describeIndex, describeKind, describePassed, describePath, describeStoreItem, describeStoreList, getCurveWriteProblem, getMatrixWriteProblem, getParamWriteProblem, getReadExample, readHints, writers } from './messages'
+import { describeIndex, describeKind, describePassed, describePath, describeStoreItem, describeStoreList, getCurveWriteProblem, getMatrixWriteProblem, getTableWriteProblem, getReadExample, readHints, writers } from './messages'
 import type { Reporter } from './reporter'
-import { isMemory, isNumber, isParam, isStore, isStoreList, type Scope, type Store, type StoreList, type Value, type Variable } from './values'
+import { isFromFile, isMemory, isNumber, isParam, isStore, isStoreList, type Scope, type Store, type StoreList, type Value, type Variable } from './values'
 
 /** Well below the number of locals that browsers accept in a function, which is 50000. */
 const maxVariables = 10000
@@ -67,9 +67,8 @@ export function createNameChecker(current: Place, { report, reportUse }: Reporte
       const canBeList = content?.kind === 'list' || (role === 'argument' && content !== null && !isStore(content) && isNumber(content))
       if (content?.kind === 'table') {
         const position = describeIndex(index)
-        const write = content.isParam ? '' : `, and written with "${name}.write(${position}, 1);"`
-        // Only its sliders write it.
-        const problem = isAssigned && content.isParam ? getParamWriteProblem(name) : `"${name}" is a table, not a list. Its items are read with "${name}.read(${position})"${write}`
+        const write = content.setBy !== 'patch' ? '' : `, and written with "${name}.write(${position}, 1);"`
+        const problem = isAssigned && content.setBy !== 'patch' ? getTableWriteProblem(content, name) : `"${name}" is a table, not a list. Its items are read with "${name}.read(${position})"${write}`
         reportUse(problem, span)
         return null
       }
@@ -168,14 +167,18 @@ export function createNameChecker(current: Place, { report, reportUse }: Reporte
       return null
     }
     const content = variable?.content
+    if (isStoreList(content) && isFromFile(content)) {
+      report(getTableWriteProblem({ setBy: 'file' }, target.name), target.span)
+      return null
+    }
     if (isStoreList(content) && !target.index) {
       const { itemKind } = content
       const { method, example } = writers[itemKind]
       report(`"${target.name}" is a list of ${itemKind}s, so it cannot be assigned. Write to one of its items, as in "${describeStoreItem(content, target.name)}.${method}(${example});"`, target.span)
       return null
     }
-    if (content?.kind === 'table' && content.isParam) {
-      report(getParamWriteProblem(target.name), target.span)
+    if (content?.kind === 'table' && content.setBy !== 'patch') {
+      report(getTableWriteProblem(content, target.name), target.span)
       return null
     }
     if (content?.kind === 'matrix') {

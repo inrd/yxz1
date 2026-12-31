@@ -17,6 +17,7 @@ import {
   type Place,
   type Socket,
 } from '../graph/graph'
+import type { AudioFiles } from './audio-files'
 import { formatCable, getCableDistance, getCableMiddle } from './cable-shape'
 import type { Display, Frame } from './display'
 import { extendTravel, getEdgeSpeed, startTravel, type Travel } from './edge-scroll'
@@ -40,6 +41,7 @@ export interface PatcherOptions {
   /** What the params of a new machine are set to, where that is not the default. */
   getStartValues: (machine: string) => ParamValuesByName
   getScopes: () => ScopeReader | null
+  audio: AudioFiles
   isStandardMachine: (name: string) => boolean
   /** Called to open the code of the machine that a module has, or that of a copy if it is a standard one. */
   onEdit: (instance: string) => void
@@ -393,6 +395,7 @@ export function createPatcher(container: HTMLElement, options: PatcherOptions): 
         },
         onButton: (param, isHeld) => player.setButton(name, param, isHeld),
         getScopes: options.getScopes,
+        audio: options.audio,
         getScopeChannel: (scope) => player.getScopeChannel(name, scope),
       })
       view.element.dataset.name = name

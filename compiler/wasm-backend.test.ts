@@ -189,6 +189,7 @@ describe.each(Object.entries(patches))('%s patch', (_, patch) => {
         case 'state':
         case 'readDelay':
         case 'readTable':
+        case 'fileLength':
           throw new Error('Not in these patches')
         case 'flush': {
           const operand = evaluate(expression.operand, i)
@@ -409,7 +410,7 @@ describe('a branch', () => {
 describe('a table', () => {
   const read = (table: number, index: IrExpression): IrExpression => ({ kind: 'readTable', type: 'sample', table, index })
   const write = (table: number, index: IrExpression, value: IrExpression): IrStatement => ({ kind: 'writeTable', table, index, value })
-  const table = (length: number, content: number[] | null = null) => ({ type: 'sample', length: constant(length), content, params: null, isConstant: false, delays: null }) as const
+  const table = (length: number, content: number[] | null = null) => ({ type: 'sample', length: constant(length), content, params: null, isConstant: false, delays: null, file: null }) as const
   const startPatch = (patch: IrPatch) => new WasmPatch({ module: new WebAssembly.Module(generateWasm(patch)), channels: patch.channels }, 48000, 1)
   const play = (instance: WasmPatch) => instance.process([]).map((samples) => samples[0]!)
 
@@ -488,7 +489,7 @@ describe('a table', () => {
 
   test('has as many items as the sample rate asks for', () => {
     const length = operation('multiply', { kind: 'sampleRate', type: 'sample' }, constant(2))
-    const patch: IrPatch = { ...createPatch(0, [read(1, constant(1e9))]), tables: [table(1), { type: 'sample', length, content: null, params: null, isConstant: false, delays: null }] }
+    const patch: IrPatch = { ...createPatch(0, [read(1, constant(1e9))]), tables: [table(1), { type: 'sample', length, content: null, params: null, isConstant: false, delays: null, file: null }] }
     patch.body.push(write(1, constant(95999), constant(7)))
     const instance = startPatch(patch)
     expect([play(instance), play(instance)]).toEqual([[0], [7]])

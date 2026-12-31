@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { compileCode } from './code-sources'
 import { listStartValues } from './machine-values'
 import { carryOver, type ParamValue } from './param-values'
-import { bundlePatch } from './patch-bundle'
+import { bundlePatch, describeAudio } from './patch-bundle'
 import { exportAll, exportPatch, importFile } from './patch-files'
 import { addImport, type Libraries } from './patch-import'
 import { GraphLibrary } from './graph-library'
@@ -176,4 +176,12 @@ describe('what a patch takes along', () => {
     const broken = bundlePatch({ code: `${code} let`, params: new Map() }, machines, libs)
     expect(broken.problem).toBe('It is without the libs, because the patch has an error')
   })
+})
+
+test('tells which audio files are missing, each once', () => {
+  const [kick, snare] = ['a', 'b'].map((letter) => ({ audio: letter.repeat(32), name: letter }))
+  const list = (...values: ParamValue[]) => new Map(values.map((value, i) => [String(i), value]))
+  expect(describeAudio([list(1, { audio: '', name: '' })])).toBeNull()
+  expect(describeAudio([list(kick!), list(kick!)])).toBe('The audio file "a" is not in it, only its name')
+  expect(describeAudio([list(kick!, snare!)])).toBe('The audio files "a", "b" are not in it, only their names')
 })

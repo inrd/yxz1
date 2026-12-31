@@ -9,7 +9,7 @@ const minimumNodes = 6
 
 /**
  * Moves what cannot change during a block from the `body` to the `blockBody`, because it only depends on params,
- * the tempo, constant tables and what is fixed. The results stay the same, bit for bit.
+ * the tempo, constant tables, audio files and what is fixed. The results stay the same, bit for bit.
  */
 export function moveToBlockBody(patch: IrPatch): IrPatch {
   const { tables } = patch
@@ -106,7 +106,7 @@ function findSteadyLocals({ body, locals, tables }: IrPatch, isReassigned: (loca
 
 function isSteadyWith(steadyLocals: ReadonlySet<number>, tables: IrPatch['tables'], expression: IrExpression): boolean {
   const findLocal = (local: number) => (steadyLocals.has(local) ? Trait.steady : Trait.none)
-  const findItems = (table: number) => (tables[table]!.params || tables[table]!.isConstant ? Trait.steady : Trait.none)
+  const findItems = (table: number) => (tables[table]!.params || tables[table]!.isConstant || tables[table]!.file !== null ? Trait.steady : Trait.none)
   return (findTraits(expression, findLocal, findItems) & Trait.steady) !== 0
 }
 

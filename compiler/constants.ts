@@ -17,6 +17,7 @@ export function evaluateConstant(expression: IrExpression, findLocal = findNoLoc
       return expression.value
     case 'input':
     case 'sampleRate':
+    case 'fileLength':
     case 'tempo':
     case 'beats':
     case 'beatStep':
@@ -97,7 +98,7 @@ export function evaluateAfter(statements: readonly IrStatement[], expression: Ir
 const noExpressions: ReadonlySet<IrExpression> = new Set()
 
 /**
- * Whether an expression keeps its value once the patch has started, so it depends at most on the sample rate.
+ * Whether an expression keeps its value once the patch has started, so it depends at most on the sample rate and the audio files.
  * The `assumed` ones count as fixed, whatever they are.
  */
 export function isFixed(expression: IrExpression, assumed = noExpressions): boolean {
@@ -105,6 +106,7 @@ export function isFixed(expression: IrExpression, assumed = noExpressions): bool
   switch (expression.kind) {
     case 'constant':
     case 'sampleRate':
+    case 'fileLength':
     case 'fixed':
       return true
     case 'input':

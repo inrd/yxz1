@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, test } from 'bun:test'
 import { WasmPatch, type PatchModule } from '../engine/patch'
-import type { ButtonParam } from '../runtime/abi'
+import { maxFileSamples, type ButtonParam, type ParamInfo } from '../runtime/abi'
 import type { ParamValue, ValueParam } from './param-values'
 import { libKind, machineKind, PatchLibrary } from './patch-library'
 import { PatchPlayer } from './patch-player'
+import { createTestAudio } from './test-audio'
 
 /** Notes what it is told to do. */
 class FakeEngine {
@@ -53,6 +54,8 @@ beforeEach(() => {
   libs = new PatchLibrary(null, libKind)
   engine = new FakeEngine()
   player = new PatchPlayer({
+    audio: createTestAudio().files,
+    onAudio() {},
     libraries: [patches, machines],
     getSources: () => ({ libs: libs.getCode(), machines: machines.getCode() }),
     getMachineValues: (name, isStandard) => machines.find(name, isStandard)?.params,
@@ -155,7 +158,7 @@ describe('a patch', () => {
   })
 
   test('plays once there is an engine', async () => {
-    player = new PatchPlayer({ libraries: [patches], getSources: () => ({ libs: new Map(), machines: new Map() }), getMachineValues: () => undefined, onParams() {} })
+    player = new PatchPlayer({ audio: createTestAudio().files, onAudio() {}, libraries: [patches], getSources: () => ({ libs: new Map(), machines: new Map() }), getMachineValues: () => undefined, onParams() {} })
     await play(gainCode)
     player.start(engine)
     expect(engine.take()).toEqual(['swap [[0,0.5]] or silence'])
@@ -422,7 +425,7 @@ describe('machines', () => {
   test('that come with the app keep no changes, and are reset to their own values', async () => {
     const id = 'standard.Pulse'
     machines = new PatchLibrary(null, machineKind, [{ id, name: 'Pulse', code: pulse, params: new Map([['level', 0.25]]) }])
-    player = new PatchPlayer({ libraries: [patches, machines], getSources: () => ({ libs: new Map(), machines: new Map() }), getMachineValues: () => undefined, onParams() {} })
+    player = new PatchPlayer({ audio: createTestAudio().files, onAudio() {}, libraries: [patches, machines], getSources: () => ({ libs: new Map(), machines: new Map() }), getMachineValues: () => undefined, onParams() {} })
     player.start(engine)
     player.open(id)
     await player.compile()
@@ -566,5 +569,88 @@ describe('a scope', () => {
     player.open(id)
     await player.compile()
     expect(player.paramValues).toEqual(new Map([['a.view', { seconds: 2 }]]))
+  })
+})
+
+describe('audio files', () => {
+  const code = 'const a = createAudioFile(); const b = createAudioFile(); out[0] = a[0].read(0); out[1] = b[1].read(1);'
+  const hear = () => new WasmPatch(engine.patch!, 48000, 128).process([]).map(([first]) => first)
+  const pick = ({ id, name }: { id: string; name: string }): ParamValue => ({ audio: id, name })
+  const getParam = (name: string) => player.params.find((param) => param.name === name) as Extract<ParamInfo, { isFile: true }>
+  let audio: ReturnType<typeof createTestAudio>
+  let messages = 0
+
+  /** Plays without files at first. */
+  async function start(params: Array<[string, ParamValue]> = []): Promise<void> {
+    messages = 0
+    player = new PatchPlayer({ audio: audio.files, onAudio: () => messages++, libraries: [patches], getSources: () => ({ libs: new Map(), machines: new Map() }), getMachineValues: () => undefined, onParams() {} })
+    player.start(engine)
+    await play(code, params)
+  }
+
+  const add = async (bytes: number[], name: string) => (await audio.files.add(new File([new Uint8Array(bytes)], name))).saved
+
+  beforeEach(() => {
+    audio = createTestAudio()
+  })
+
+  test('are silent until they are picked, and then swapped in', async () => {
+    await start()
+    expect(hear()).toEqual([0, 0])
+    engine.take()
+    player.setParam(getParam('b'), pick(await add([3, 4], 'x.wav')))
+    await player.reloadAudio()
+    expect(hear()).toEqual([0, 4])
+    expect(engine.take()).toEqual(['swap [] or previous'])
+  })
+
+  test('are there from the start if they were saved', async () => {
+    const saved = await add([5, 6], 'x.wav')
+    await start([['a', pick(saved)], ['b', pick(saved)]])
+    expect(engine.take()).toEqual(['swap [] or silence'])
+    expect(hear()).toEqual([5, 6])
+  })
+
+  test('stay the same with other code, other params and a reset', async () => {
+    await start([['a', pick(await add([7], 'x.wav'))]])
+    const { files } = engine.patch!
+    player.saveCode(`${code} out[0] = 1;`.replace('out[0] = a', 'out[0] = 2 * a').replace(' out[0] = 1;', ''))
+    await player.compile()
+    player.resetParams()
+    await player.reloadAudio()
+    expect(engine.patch!.files).toBe(files!)
+    expect(hear()).toEqual([14, 0])
+  })
+
+  test('are silent once they are deleted, and come back', async () => {
+    const saved = await add([8], 'x.wav')
+    await start([['a', pick(saved)]])
+    audio.library.remove(saved.id)
+    await player.reloadAudio()
+    expect(hear()).toEqual([0, 0])
+    audio.library.add(saved.id, 'Other name')
+    await player.reloadAudio()
+    expect(hear()).toEqual([8, 0])
+  })
+
+  test('only count if they were picked last', async () => {
+    const [first, second] = [await add([1], 'a.wav'), await add([2], 'b.wav')]
+    await start()
+    player.setParam(getParam('a'), pick(first))
+    player.setParam(getParam('a'), pick(second))
+    await player.reloadAudio()
+    expect(hear()).toEqual([2, 0])
+  })
+
+  test('are all silent with a message if they are too long together', async () => {
+    const saved = await add([9], 'x.wav')
+    audio.files.load = async () => ({ length: maxFileSamples, numberOfChannels: 1, getChannelData: () => ({ length: maxFileSamples }) }) as unknown as AudioBuffer
+    await start([['a', pick(saved)]])
+    expect(player.startError).toContain('60000000 samples')
+    expect(hear()).toEqual([0, 0])
+    player.setParam(getParam('a'), { audio: '', name: '' })
+    await player.reloadAudio()
+    expect(player.startError).toBeNull()
+    expect(messages).toBe(1)
   })
 })

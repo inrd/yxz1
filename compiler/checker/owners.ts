@@ -72,7 +72,7 @@ export function createOwnerChecker(
       const length = createUnknown()
       findUnknown(length)!.use = 'number'
       if (itemKind === 'delay') item = { kind: 'delay', ...base, line: unknownLine, maximum: length }
-      else item = { kind: 'table', ...base, table: NaN, offset: null, length, ends: 'wrap', hasContent: true, isParam: false }
+      else item = { kind: 'table', ...base, table: NaN, offset: null, length, ends: 'wrap', hasContent: true, setBy: 'patch' }
     }
     standIns.push(item)
     return item

@@ -2,6 +2,7 @@ import { inlineLibs } from './inline-libs'
 import { findLibUses, findMachineUses, sortByUse } from './lib-uses'
 import { noSources, type FileSources } from './patch-files'
 import type { Graph } from '../graph/graph'
+import { isFileValue, type ParamValuesByName } from './param-values'
 import type { PatchContent, PatchLibrary, SavedPatch } from './patch-library'
 
 /** A patch with all that it needs of the user's own machines and libs, for a file or a link. */
@@ -39,6 +40,19 @@ function bundleSources(usedMachines: readonly SavedPatch[], codes: readonly stri
   const allCodes = [...codes, ...machineCodes, ...usedLibs.map(({ code }) => code)]
   const problem = findMissing('machine', [...names, ...findNames(machineCodes, findMachineUses)], machines) ?? findMissing('lib', findNames(allCodes, findLibUses), libs)
   return { sources: { machines: usedMachines, libs: usedLibs }, problem }
+}
+
+/** Which audio files the values of params need, because neither a file nor a link contains them. A sentence without a period, or null if there are none. */
+export function describeAudio(values: readonly ParamValuesByName[]): string | null {
+  const picked = values.flatMap((values) => Array.from(values.values())).filter(isFileValue).filter(({ audio }) => audio !== '')
+  const names = Array.from(new Map(picked.map(({ audio, name }) => [audio, name])).values(), (name) => `"${name}"`)
+  if (names.length === 0) return null
+  return names.length === 1 ? `The audio file ${names[0]} is not in it, only its name` : `The audio files ${names.join(', ')} are not in it, only their names`
+}
+
+/** The values of each machine of a graph. */
+export function listGraphValues({ instances }: Graph): ParamValuesByName[] {
+  return instances.map(({ values }) => new Map(Object.entries(values)) as ParamValuesByName)
 }
 
 const findNames = (codes: readonly string[], findUses: typeof findLibUses) => codes.flatMap(findUses).map(({ name }) => name)

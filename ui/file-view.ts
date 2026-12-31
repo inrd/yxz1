@@ -18,6 +18,8 @@ const margin = 2
 export interface FileView {
   /** Shows the whole waveform of a file, with one channel above the other. */
   show(audio: AudioBuffer): void
+  /** Shows none. */
+  clear(): void
   /** Takes the position in the file in seconds, or null if it does not play. */
   movePlayhead(position: number | null): void
 }
@@ -44,6 +46,11 @@ export function createFileView(element: HTMLElement): FileView {
       channels = Array.from({ length: count }, (_, i) => createOverview(audio.getChannelData(i), maxParts))
       duration = audio.duration
       element.hidden = false
+      display.show()
+    },
+    clear() {
+      channels = []
+      duration = 0
       display.show()
     },
     movePlayhead(position) {

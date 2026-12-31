@@ -3,9 +3,11 @@ import type { Diagnostic } from '../compiler/diagnostics'
 import type { Engine } from '../engine/engine'
 import type { PatchModule } from '../engine/patch'
 import type { ButtonParam, ParamInfo } from '../runtime/abi'
+import type { AudioFiles } from './audio-files'
 import { compileCode, type CodeSources } from './code-sources'
 import { listStartValues, type GetMachineValues } from './machine-values'
-import { carryOver, hasValue, isScopeValue, listSettings, type ParamValue, type ParamValuesByName, type ValueParam } from './param-values'
+import { carryOver, pickFiles, hasValue, isScopeValue, listSettings, type ParamValue, type ParamValuesByName, type ValueParam } from './param-values'
+import { PatchAudio } from './patch-audio'
 import type { PatchLibrary, SavedPatch } from './patch-library'
 import { createModule } from './patch-module'
 
@@ -15,11 +17,14 @@ export interface PatchPlayerOptions {
   /** What the patch with this id can use at the moment. */
   getSources: (id: string) => CodeSources
   getMachineValues: GetMachineValues
+  audio: AudioFiles
   /**
    * Called when there are other params or instances, or when values changed that `setParam` did not set. No button is
    * held any more then, so that new controls can take the place of the old ones.
    */
   onParams: () => void
+  /** Called when the patch got other audio files, with a `startError` if it cannot have them. */
+  onAudio: () => void
 }
 
 type PlayingEngine = Pick<Engine, 'swap' | 'silence' | 'setParams' | 'setButton'>
@@ -58,7 +63,12 @@ export class PatchPlayer {
   /** The ids of the buttons that are held in the patch that plays. */
   private readonly heldButtons = new Set<number>()
 
-  constructor(private readonly options: PatchPlayerOptions) {}
+  private readonly audio: PatchAudio
+  private audioLoads = 0
+
+  constructor(private readonly options: PatchPlayerOptions) {
+    this.audio = new PatchAudio(options.audio)
+  }
 
   /** The name of the patch. Undefined if there is none, as after it was deleted. */
   get name(): string | undefined {
@@ -121,9 +131,11 @@ export class PatchPlayer {
 
     const compilation = ++this.compilations
     const module = await createModule(compiled)
+    const { memory, problem } = await this.audio.prepare(compiled.params, this.complete(this.values, compiled))
     // A later one may have finished first.
     if (compilation !== this.compilations) return
-    this.module = module
+    this.module = { ...module, files: memory }
+    this.startError = problem
     this.params = compiled.params
     this.instances = compiled.instances
     const { values } = this
@@ -132,6 +144,8 @@ export class PatchPlayer {
     this.announceParams()
     this.play(this.isOpening ? 'silence' : 'previous')
     this.isOpening = false
+    // Another one may have been picked in the meantime.
+    void this.reloadAudio()
     // Otherwise a new default in the code would replace a value that was never set by hand, and what is changed in
     // a machine later would change the patch.
     if (this.isChanged || hasNew) this.save()
@@ -185,8 +199,25 @@ export class PatchPlayer {
     // What a scope shows as in the code has no value.
     if (param.isScope && !isScopeValue(value)) this.values.delete(param.name)
     else this.values.set(param.name, value)
+    if (param.isFile) void this.reloadAudio()
     this.isChanged = true
     this.save()
+  }
+
+  /**
+   * Swaps in the patch that plays with the audio files that it should have, if these are others. To be called when files
+   * were added, deleted or brought back too.
+   */
+  async reloadAudio(): Promise<void> {
+    const { module } = this
+    if (!module?.fileCount || this.isOpening) return
+    const load = ++this.audioLoads
+    const { memory, problem } = await this.audio.prepare(this.params, this.values)
+    if (load !== this.audioLoads || module !== this.module || memory === module.files) return
+    this.module = { ...module, files: memory }
+    this.startError = problem
+    this.options.onAudio()
+    this.play('previous')
   }
 
   /** Lets the patch start over, with nothing in its memory. The values of the params stay. */
@@ -202,12 +233,13 @@ export class PatchPlayer {
     this.engine?.setButton(id, isHeld)
   }
 
+  /** The audio files stay, because the code has none to go back to. */
   resetParams(): void {
     if (this.isOpening) return
     const { saved } = this
     // The defaults in the code are not what a standard one starts with.
     const isStandard = this.options.libraries.some((library) => library.isStandard(this.id))
-    this.values = this.complete(isStandard ? saved!.params : new Map())
+    this.values = this.complete(new Map([...(isStandard ? saved!.params : []), ...pickFiles(this.values)]))
     this.sendParams()
     this.announceParams()
     this.isChanged = true
@@ -215,8 +247,8 @@ export class PatchPlayer {
   }
 
   /** The values for the params there are. Those of machines that are missing start with what the machine has, and all others with the default. */
-  private complete(values: ParamValuesByName): Map<string, ParamValue> {
-    return carryOver(this.params, new Map([...listStartValues(this.instances, this.options.getMachineValues), ...values]))
+  private complete(values: ParamValuesByName, { params, instances }: Pick<PatchPlayer, 'params' | 'instances'> = this): Map<string, ParamValue> {
+    return carryOver(params, new Map([...listStartValues(instances, this.options.getMachineValues), ...values]))
   }
 
   private find(): SavedPatch | undefined {
@@ -239,6 +271,7 @@ export class PatchPlayer {
 
   private sendParams(): void {
     this.engine?.setParams(this.listSettings())
+    void this.reloadAudio()
   }
 
   /** Before a swap, so that a button that is held is let go in the patch that it belongs to. */

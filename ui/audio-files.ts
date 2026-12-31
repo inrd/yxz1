@@ -6,6 +6,8 @@ export interface AudioFilesOptions {
   storage: AudioStorage
   /** Rejects if the bytes have no audio that the browser can read. May leave the buffer empty. */
   decode: (bytes: ArrayBuffer) => Promise<AudioBuffer>
+  /** Called after a file was added. */
+  onAdd: () => void
 }
 
 export interface AddedAudio {
@@ -50,7 +52,9 @@ export class AudioFiles {
       this.unkept.set(id, file)
       isKept = false
     }
-    return { audio, saved: this.library.add(id, file.name), isKept }
+    const saved = this.library.add(id, file.name)
+    this.options.onAdd()
+    return { audio, saved, isKept }
   }
 
   /** The file itself, by its id. Null if it is not here. */

@@ -19,6 +19,7 @@ import { createEditor } from './editor'
 import { setUpEditorSettings } from './editor-settings'
 import { initialCode } from './initial-code'
 import { setUpFileDrop } from './file-drop'
+import { announceAudioChange } from './file-control'
 import { FilePlayer, type FileSettings } from './file-player'
 import {
   findLoopLength,
@@ -54,7 +55,7 @@ import { createOpenGroups } from './open-groups'
 import type { Display } from './display'
 import { showParamControls } from './param-controls'
 import { groupParams } from './param-groups'
-import { carryOver, hasValue, type ParamValuesByName } from './param-values'
+import { carryOver, pickFiles, hasValue, type ParamValuesByName } from './param-values'
 import { addSources, describeMissingMachines, describeSources, type Added } from './patch-import'
 import { libKind, machineKind, PatchLibrary } from './patch-library'
 import { fileSource, isSameContent, parsePatchLink, type LinkSettings, type LinkSource } from './patch-link'
@@ -256,11 +257,16 @@ async function main(): Promise<void> {
   const openGroups = createOpenGroups(getTabStorage())
   /** The points of its curves that are selected, for the patch with this id. */
   let selection = { id: '', points: new Map<string, number>() }
-  const player = new PatchPlayer({ libraries: [patches, machines], getSources, getMachineValues: (name, isStandard) => machines.find(name, isStandard)?.params, onParams: showParams })
+  const audioLibrary = new AudioLibrary(getStorage())
+  const audioFiles = new AudioFiles({ library: audioLibrary, storage: audioStorage, decode: decodeAudio, onAdd: followAudio })
+  deleteUnusedAudio(getStorage()).catch(() => {})
+  /** The id of the audio file that feeds the patch, or an empty text. */
+  let playingAudioId = ''
+  const player = new PatchPlayer({ libraries: [patches, machines], getSources, getMachineValues: (name, isStandard) => machines.find(name, isStandard)?.params, audio: audioFiles, onParams: showParams, onAudio: showMessages })
   const getUserSources = (): CodeSources => ({ libs: libs.getCode(), machines: machines.getCode() })
   const getGraphSources = (): CodeSources => machineEditing.getGraphSources()
   const machineCache = new MachineCache(getGraphSources)
-  const graphPlayer = new GraphPlayer({ findMachine: machineCache.find, getSources: getGraphSources, onChange: saveGraph, onMessages: showMessages })
+  const graphPlayer = new GraphPlayer({ findMachine: machineCache.find, getSources: getGraphSources, audio: audioFiles, onChange: saveGraph, onMessages: showMessages })
   /** The machine whose code is shown in place of the graph that is open. */
   const machineEditing = new MachineEditing({ machines, player: graphPlayer, getSources: getUserSources })
   const patcher = createPatcher(patcherContainer, {
@@ -269,6 +275,7 @@ async function main(): Promise<void> {
     listMachines: () => machines.listUsable().map(({ id, name, code }) => ({ name, code, isStandard: machines.isStandard(id) })),
     getStartValues,
     getScopes: () => engine?.scopes ?? null,
+    audio: audioFiles,
     isStandardMachine: (name) => machines.listUsable().some((machine) => machine.name === name && machines.isStandard(machine.id)),
     onEdit(instance) {
       if (machineEditing.open(instance)) showMachine()
@@ -285,11 +292,6 @@ async function main(): Promise<void> {
     loadSeed: (name) => loadForTab(`machine.${name}`),
     saveSeed: (name, seed) => saveForTab(`machine.${name}`, seed),
   })
-  const audioLibrary = new AudioLibrary(getStorage())
-  const audioFiles = new AudioFiles({ library: audioLibrary, storage: audioStorage, decode: decodeAudio })
-  deleteUnusedAudio(getStorage()).catch(() => {})
-  /** The id of the audio file that feeds the patch, or an empty text. */
-  let playingAudioId = ''
   const filePlayer = new FilePlayer({ decode: decodeFile, chooseSettings: chooseFileSettings, stretch: stretchFile })
   const fileView = createFileView(fileWaveform)
   const fileMessage = setUpNotice(fileNotice)
@@ -826,6 +828,7 @@ async function main(): Promise<void> {
       onToggle: (path, isOpen) => openGroups.setOpen(id, path, isOpen),
       onHelp: showInstanceHelp,
       selectedPoints: selection.points,
+      audio: audioFiles,
       getScopes: () => engine?.scopes ?? null,
     })
   }
@@ -853,6 +856,7 @@ async function main(): Promise<void> {
       onToggle: (path, isOpen) => openGroups.setOpen(id, path, isOpen),
       onHelp: showInstanceHelp,
       selectedPoints: selection.points,
+      audio: audioFiles,
       getScopes: () => engine?.scopes ?? null,
       getScopeChannel: (scope) => graphPlayer.getScopeChannel(instance, scope),
     })
@@ -875,7 +879,9 @@ async function main(): Promise<void> {
     const { instance, machine } = machineEditing
     if (instance !== null && machine) {
       const instances = machineCache.find(machine.name)?.patch?.instances ?? []
-      graphPlayer.setValues(instance, listStartValues(instances, (inner, isStandard) => machines.find(inner, isStandard)?.params)).catch(showError)
+      const values = graphPlayer.graph.instances.find(({ name }) => name === instance)?.values ?? {}
+      const files = pickFiles(new Map(Object.entries(values)) as ParamValuesByName)
+      graphPlayer.setValues(instance, new Map([...listStartValues(instances, (inner, isStandard) => machines.find(inner, isStandard)?.params), ...files])).catch(showError)
       return showParams()
     }
     player.resetParams()
@@ -1019,23 +1025,25 @@ async function main(): Promise<void> {
   /** Keeps the file as well. */
   async function decodeFile(file: File): Promise<AudioBuffer> {
     const { audio, saved, isKept } = await audioFiles.add(file)
-    keepStorage()
-    showStorageStatus()
     addedAudio.set(file, { id: saved.id, isKept })
     return audio
   }
 
   /** Something about the audio files that are kept has changed. */
   function followAudio(): void {
+    keepStorage()
     showStorageStatus()
     patchPanel.update()
+    announceAudioChange()
+    // What plays can use one that is gone or back.
+    player.reloadAudio().catch(showError)
+    graphPlayer.reloadAudio().catch(showError)
   }
 
   /** Keeps files without playing them. */
   async function addAudioFiles(files: readonly File[]): Promise<{ ids: string[]; problems: string[] }> {
     const ids: string[] = []
     const problems: string[] = []
-    keepStorage()
     for (const file of files) {
       try {
         const { saved, isKept } = await audioFiles.add(file)

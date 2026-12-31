@@ -67,8 +67,8 @@ export interface Table extends StoreBase {
   ends: 'wrap' | 'clamp'
   /** Whether it can start with something else than zeros. */
   hasContent: boolean
-  /** Whether the items are params, which only the sliders set. */
-  isParam: boolean
+  /** What sets the items. If it is not the patch, that can only read them: they are params with sliders, or come from an audio file. */
+  setBy: 'patch' | 'sliders' | 'file'
 }
 
 /** A statement that changes a store: a `write`, or the `restart` of a timer. */
@@ -344,6 +344,11 @@ export function isStoreList(content: Variable['content'] | undefined): content i
 /** Whether it is memory and not a value. */
 export function isMemory(content: Variable['content'] | undefined): content is Store | StoreList {
   return isStore(content) || isStoreList(content)
+}
+
+/** Whether these are the sides of an audio file, which a patch can only read. */
+export function isFromFile({ items }: StoreList): boolean {
+  return items?.[0]?.kind === 'table' && items[0].setBy === 'file'
 }
 
 export function isParam(content: Variable['content'] | undefined): boolean {

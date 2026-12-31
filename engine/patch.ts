@@ -1,5 +1,6 @@
 import { checkPatchExports, maxDelaySamples, maxTableItems, startStatus, type ChannelCounts, type PatchExports, type PatchMemory } from '../runtime/abi'
 import { ButtonQueue } from './buttons'
+import { createFileMemory } from './file-memory'
 import type { KeptMemory } from './memory-copy'
 import { ScopeWriter } from './scope-buffer'
 import type { TransportState } from './transport'
@@ -23,6 +24,10 @@ export interface PatchModule {
   tableNames?: readonly string[]
   /** For each table that holds the delays of the bins of a `spectral`, how many. Null for the others. */
   tableDelays?: readonly (number | null)[]
+  /** How many audio files it reads. Missing if it reads none. */
+  fileCount?: number
+  /** Their samples, from `createFileMemory`. Missing if none was picked, so that all are silent. */
+  files?: WebAssembly.Memory
 }
 
 /** A signal source the crossfader can run. Signals are arrays of channels. */
@@ -101,7 +106,7 @@ export class WasmPatch implements Patch {
   ) {
     const { module, channels, firstInputSize } = patch
     this.isPairFed = firstInputSize === 2
-    this.exports = checkPatchExports(new WebAssembly.Instance(module).exports)
+    this.exports = checkPatchExports(new WebAssembly.Instance(module, patch.fileCount ? { files: { memory: patch.files ?? createFileMemory(Array(patch.fileCount).fill(null)) } } : {}).exports)
     checkStart(this.exports.init(sampleRate), sampleRate, patch)
     for (const [id, value] of params) this.exports.setParam(id, value)
 

@@ -1,4 +1,5 @@
 import type { ParamInfo, PatchMemory } from '../runtime/abi'
+import { createAudioFileChecker } from './checker/audio-files'
 import { createBranchChecker } from './checker/branches'
 import { createCallChecker } from './checker/calls'
 import { createChannelChecker } from './checker/channels'
@@ -180,6 +181,7 @@ function createChecker(program: Program, diagnostics: Diagnostic[], { findLib = 
   const tables = createTableChecker(current, reporter, tracker, objects, calls, growth, code)
   const tableLists = createTableListChecker(current, reporter, tracker, owners, storeLists, selectors, tables, code)
   const paramTables = createParamTableChecker(current, reporter, params, tables, code)
+  const audioFiles = createAudioFileChecker(current, reporter, params, tables, storeLists, code)
   const paramMatrices = createParamMatrixChecker(current, reporter, params, tables, code)
   const paramCurves = createParamCurveChecker(current, reporter, params, objects, tables, code)
   const { report, reportMismatch } = reporter
@@ -196,6 +198,7 @@ function createChecker(program: Program, diagnostics: Diagnostic[], { findLib = 
   const { checkTable } = tables
   const { checkTables } = tableLists
   const { checkParamTable } = paramTables
+  const { checkAudioFile } = audioFiles
   const { checkParamMatrix } = paramMatrices
   const { checkParamCurve } = paramCurves
   const { checkScope } = scopes
@@ -259,6 +262,7 @@ function createChecker(program: Program, diagnostics: Diagnostic[], { findLib = 
       if (value.name === 'createParam') return checkParam(name, value)
       if (value.name === 'createButton') return checkButton(name, value)
       if (value.name === 'createScope') return checkScope(name, value)
+      if (value.name === 'createAudioFile') return checkAudioFile(name, value)
       if (value.name === 'createParamTable') return checkParamTable(name, value)
       return value.name === 'createParamMatrix' ? checkParamMatrix(name, value) : checkParamCurve(name, value)
     }

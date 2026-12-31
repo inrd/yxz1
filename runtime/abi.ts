@@ -54,11 +54,12 @@ export interface ChannelCounts {
 }
 
 /** A value that can be set from outside while the patch runs, or a scope between them. Travels next to the module too. */
-export type ParamInfo = RangeParam | ChoiceParam | ButtonParam | TableParam | MatrixParam | CurveParam | ScopeParam
+export type ParamInfo = RangeParam | ChoiceParam | ButtonParam | TableParam | MatrixParam | CurveParam | FileParam | ScopeParam
 
 /** A table whose items are set from outside, each like a param of its own. */
 export interface TableParam {
   isScope?: undefined
+  isFile?: undefined
   isButton?: undefined
   choices?: undefined
   rows?: undefined
@@ -79,6 +80,7 @@ export interface TableParam {
 /** An amount for each pair of a row and a column, each set from outside like a param of its own. The rows are what is mixed, and the columns where it goes. */
 export interface MatrixParam {
   isScope?: undefined
+  isFile?: undefined
   isButton?: undefined
   choices?: undefined
   points?: undefined
@@ -114,6 +116,7 @@ export type CurvePoint = readonly [position: number, height: number, bend?: numb
  */
 export interface CurveParam {
   isScope?: undefined
+  isFile?: undefined
   isButton?: undefined
   choices?: undefined
   items?: undefined
@@ -146,6 +149,7 @@ export interface CurveParam {
  */
 export interface ScopeParam {
   isScope: true
+  isFile?: undefined
   isButton?: undefined
   choices?: undefined
   items?: undefined
@@ -165,8 +169,27 @@ export interface ScopeParam {
   range: { min: number; max: number } | null
 }
 
+/**
+ * An audio file that is picked from outside, which the patch reads as two tables, one for each side. It has no id,
+ * because `setParam` cannot set it: its samples are there when the patch starts, see `fileFields`.
+ */
+export interface FileParam {
+  isFile: true
+  isScope?: undefined
+  isButton?: undefined
+  choices?: undefined
+  items?: undefined
+  rows?: undefined
+  points?: undefined
+  /** Unique within the patch. */
+  name: string
+  /** Counts the files of the patch from 0. */
+  file: number
+}
+
 interface ParamBase {
   isScope?: undefined
+  isFile?: undefined
   items?: undefined
   rows?: undefined
   points?: undefined
@@ -264,8 +287,20 @@ export interface MemoryItems {
 /** The address of a delay, the number of its samples, and the address of an i32 that counts the values that it was given. Several can share that one. */
 export const delayFields = 3
 
-/** The address of a table, and the number of its items. */
+/** The address of a table, and the number of its items. For one with an audio file, the address is in the memory of the files. */
 export const tableFields = 2
+
+/**
+ * A patch with audio files imports the memory `memory` from `files`, which is shared, so that all of its instances and
+ * versions can read the same samples. The host fills it before it creates the instance, and never changes it again.
+ * It starts with these fields for each file, as i32: the address of its first sample, and the number of samples that
+ * each side has, at least 1. The samples are f32, first all of the left side, then all of the right side. Where there
+ * is no file, each side is a single 0.
+ */
+export const fileFields = 2
+
+/** How many samples the audio files of a patch can have together, both sides counted. Takes 240 MB. At 48000 Hz it is about 10 minutes. */
+export const maxFileSamples = 60_000_000
 
 /** In beats per minute, for a patch whose host does not tell any. */
 export const defaultTempo = 120

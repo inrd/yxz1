@@ -68,6 +68,7 @@ const createdKinds = new Map<string, VisibleKind>([
   ['createTimer', 'timer'],
   ['createTable', 'table'],
   ['createTables', 'tables'],
+  ['createAudioFile', 'tables'],
   ['useMachine', 'machine'],
 ])
 
@@ -142,7 +143,9 @@ export function canChange(scope: Scope, { name }: VisibleName): boolean {
     if (owner.body === 'oversample') isOversampled = true
     owner = owner.parent
   }
-  const kind = owner?.names.get(name)?.kind
+  const { kind, value } = owner?.names.get(name) ?? {}
+  // Only the page changes an audio file.
+  if (value?.kind === 'call' && value.name === 'createAudioFile') return false
   return !kind || !isTable(kind) || !isOversampled
 }
 

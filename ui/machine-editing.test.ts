@@ -10,6 +10,7 @@ import { MachineEditing } from './machine-editing'
 import { libKind, machineKind, PatchLibrary } from './patch-library'
 import { renameSaved } from './renaming'
 import { listStandardMachines } from './standard-patches'
+import { createTestAudio } from './test-audio'
 
 const ownCode = 'const level = createParam(0, 1, 0.5); out.signal = in.signal * level;'
 const cables = ['clock.gate > low.cutoffHz', 'in > low', 'low.low > out', 'in > high']
@@ -22,7 +23,7 @@ beforeEach(() => {
   machines = new PatchLibrary(null, machineKind, listStandardMachines())
   const getSources = (): CodeSources => ({ libs: standardSources.libs, machines: machines.getCode() })
   const getGraphSources = () => editing.getGraphSources()
-  player = new GraphPlayer({ findMachine: (name) => new MachineCache(getGraphSources).find(name), getSources: getGraphSources, onChange: () => {}, onMessages: () => {} })
+  player = new GraphPlayer({ audio: createTestAudio().files, findMachine: (name) => new MachineCache(getGraphSources).find(name), getSources: getGraphSources, onChange: () => {}, onMessages: () => {} })
   editing = new MachineEditing({ machines, player, getSources })
 })
 

@@ -17,8 +17,8 @@ export interface IrPatch {
    */
   params: IrParam[]
   /**
-   * What depends on nothing but the sample rate, so that `init` can compute it once, in order.
-   * Consists of constants, the sample rate, fixed values before it and operations on them.
+   * What depends on nothing but the sample rate and the audio files, so that `init` can compute it once, in order.
+   * Consists of constants, the sample rate, the lengths of audio files, fixed values before it and operations on them.
    */
   fixedValues: IrExpression[]
   /**
@@ -91,6 +91,12 @@ export interface IrTable {
    * The length is then that of each, can be a fraction, which is rounded up, and counts as that of delays.
    */
   delays: number | null
+  /**
+   * Null for an ordinary table. Otherwise, the number of an audio file, counted from 0, and the items are its samples
+   * as f32, as the host has them: first all of the left side, then all of the right side. `length` is then that of both,
+   * at least 2. No statement writes them, `reset` leaves them as they are, and they do not count towards any limit.
+   */
+  file: number | null
 }
 
 /** What turns the items of a table into params. The first one has the id `firstId`, and each of the others the next one. */
@@ -140,6 +146,8 @@ export type IrExpression =
   | { kind: 'beats'; type: IrType }
   /** How far each sample moves `beats` on, which is 0 while it stands still. Keeps its value during a call of `process`. */
   | { kind: 'beatStep'; type: IrType }
+  /** How many items one side has of a table with an audio file, at least 1. Known once the patch starts, and then fixed. */
+  | { kind: 'fileLength'; type: IrType; table: number }
   /** One of the `fixedValues`. */
   | { kind: 'fixed'; type: IrType; fixed: number }
   /** Keeps its value during a call of `process`. */

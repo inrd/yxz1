@@ -1,11 +1,13 @@
 import type { MachineInstance } from '../compiler/compile'
 import type { ButtonParam, ChoiceParam, CurveParam, ParamInfo, RangeParam, TableParam } from '../runtime/abi'
 import { getPosition, isToggle } from '../runtime/params'
+import type { AudioFiles } from './audio-files'
 import { createCurvePlot } from './curve-plot'
+import { createFileControl } from './file-control'
 import { setUpKnob } from './knob'
 import { createMatrixGrid } from './matrix-grid'
 import { getShortName, type ParamGroup, type ParamList } from './param-groups'
-import { isScopeValue, listAmounts, moveByKey, parseEntry, setAmounts, turnTo, type CurveValue, type ParamValue, type ParamValuesByName, type ValueParam } from './param-values'
+import { isFileValue, isScopeValue, listAmounts, moveByKey, noFile, parseEntry, setAmounts, turnTo, type CurveValue, type ParamValue, type ParamValuesByName, type ValueParam } from './param-values'
 import type { ScopeReader } from '../engine/scope-buffer'
 import type { Display } from './display'
 import { setUpPush } from './push'
@@ -30,6 +32,8 @@ export interface ParamControlOptions {
   onHelp?: (instance: MachineInstance) => void
   /** The selected point of each curve, by the name of the param. Kept up to date here. */
   selectedPoints: Map<string, number>
+  /** What an audio file can be picked from. */
+  audio: AudioFiles
   /** What the scopes and the playheads of the patch that plays are given. Null if there is nothing. */
   getScopes: () => ScopeReader | null
   /** The first channel of a scope, or the playhead of a table or a curve, by the name of its param, if that can be another one than in the param. Null if it does not play. */
@@ -47,7 +51,7 @@ interface InnerOptions extends ParamControlOptions {
 
 /**
  * Fills the container with a control for each param, in place of what it held: a menu for one with choices, a row
- * of sliders for a table, a grid for a matrix, a plot for a curve, a display for a scope, a button for a button, otherwise a knob and a number
+ * of sliders for a table, a grid for a matrix, a plot for a curve, a display for a scope, a waveform for an audio file, a button for a button, otherwise a knob and a number
  * field. What can only be 0 or 1 is a switch instead, or a row or a grid of toggles. Those of a machine stand in a group
  * that opens and closes. Returns the displays, which have to be shown every frame.
  */
@@ -74,7 +78,7 @@ function createControls({ params, groups }: ParamList, options: InnerOptions): H
   return [...params.map((param) => createParamControl(param, options)), ...groups.map((group) => createGroup(group, options))]
 }
 
-function createParamControl(param: ParamInfo, { values, onChange, onButton, selectedPoints, followers, getScopes, getScopeChannel, displays }: InnerOptions): HTMLElement {
+function createParamControl(param: ParamInfo, { values, onChange, onButton, selectedPoints, followers, getScopes, getScopeChannel, displays, audio }: InnerOptions): HTMLElement {
   const addPlayhead = (param: TableParam | CurveParam, mark: (place: number | null) => void) => {
     if (param.playhead === undefined) return
     displays.push(createPlayhead(param, mark, { getReader: getScopes, getChannel: getScopeChannel && (() => getScopeChannel(param.name)) }))
@@ -90,6 +94,10 @@ function createParamControl(param: ParamInfo, { values, onChange, onButton, sele
     })
     displays.push(display)
     return control
+  }
+  if (param.isFile) {
+    const value = values.get(param.name)
+    return createFileControl(param, { value: isFileValue(value) ? value : noFile, audio, onChange: (value) => onChange(param, value) })
   }
   const value = values.get(param.name)!
   if (param.rows) return createMatrixGrid(param, listAmounts(param, value), (amounts) => onChange(param, setAmounts(param, value, amounts)))

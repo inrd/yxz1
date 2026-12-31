@@ -53,6 +53,13 @@ describe('the file of a patch', () => {
     }
   })
 
+  test('names an audio file, also with characters that end a value elsewhere', () => {
+    for (const name of ['Kick', 'a } "b" // c\\', '', '日本']) {
+      const params = new Map<string, ParamValue>([['kick', { audio: '0a'.repeat(16), name }], ['none', { audio: '', name: '' }]])
+      expect(parsePatchText(formatPatchText({ code: 'out[0] = 0;', params }))).toEqual({ code: 'out[0] = 0;', params })
+    }
+  })
+
   test('can be edited', () => {
     const text = [
       'a;',

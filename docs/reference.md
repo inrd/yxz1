@@ -295,6 +295,34 @@ out[0] = in[0] * patterns[step / 4].read(step);
 - `patterns.length` is the number of tables, and `for (const pattern of patterns)` goes through them in a [loop](#for).
 - The list and its tables can be [passed to a function](language.md#memory-as-an-argument). They are not values, so they cannot be returned by one, be a member of an object or get another name with `const`.
 
+### `createAudioFile`
+
+<!-- search: sample, sampler, sound file, wav, mp3, flac, load, import, one-shot, loop, break, player, read, length, ends, wrap, clamp, buffer -->
+
+`createAudioFile({ ends })`
+
+Creates two tables with an [audio file](language.md#audio-files). They are its left and right side, and the file is picked on the page.
+
+```c
+// Repeats the file, at the speed of the knob.
+const loop = createAudioFile();
+const speed = createParam(-2, 2, 1);
+const position = createZbuf();
+position.write(wrap(position.read() + speed, 0, loop[0].length));
+out[0] = loop[0].read(position.read());
+out[1] = loop[1].read(position.read());
+```
+
+- `loop[0]` is the left side and `loop[1]` the right one. Both have the same length, and are the same for a mono file. Of a file with more channels, only the first two count. The index can change while the patch plays, as with [`createTables`](#createtables).
+- `loop[0].read(position)` is a value. It does the same as for a [table](#createtable), also between two samples. The file is converted to the [sample rate](#samplerate) first, so it has one item for each sample.
+- `loop[0].length` is the number of samples of a side. It is [fixed](language.md#fixed-values), and at least 1.
+- There is no `write`. A function that writes to its argument cannot be given one of the tables either.
+- `ends` is an [option](language.md#options), and tells what a position [past the ends](language.md#positions) stands for, as for a [table](#createtable): `'wrap'`, which is the default, or `'clamp'`.
+- Without a file, each side has a single item, which is 0.
+- The files of a patch can have 60000000 samples together, both sides counted, which is about 10 minutes at 48000 Hz. They do not count towards the limit for tables.
+- With another file, the patch starts over, but its [machines](language.md#machines) play on.
+- It takes the name of the variable, and has to be created where a [param](#createparam) can be: outside of functions, loops and branches, and not in a [lib](language.md#libs). A function only reads it as an [argument](language.md#memory-as-an-argument), either both sides or one of them. In a machine, only the page can pick the file, not the call.
+
 ### `createParamTable`
 
 <!-- search: sliders, multislider, param, knobs, draw, sequencer, steps, curve, read, show, playhead, current step, length, mid, step, ends, wrap, clamp, toggles, pattern -->

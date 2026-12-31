@@ -2,6 +2,7 @@ import { hasAmount, type SignalKind } from '../graph/connections'
 import type { Place } from '../graph/graph'
 import type { ScopeReader } from '../engine/scope-buffer'
 import type { ParamInfo, RangeParam } from '../runtime/abi'
+import type { AudioFiles } from './audio-files'
 import type { Display } from './display'
 import { createModuleKnob } from './module-knob'
 import { fitName, moduleWidth, type LayoutControl, type LayoutPort, type ModuleLayout } from './module-layout'
@@ -27,6 +28,7 @@ export interface ModuleOptions {
   onButton: (param: string, isHeld: boolean) => void
   getScopes: () => ScopeReader | null
   getScopeChannel: (scope: string) => number | null
+  audio: AudioFiles
   /** Null if there is no code to edit. */
   editing: { title: string; edit: () => void } | null
   /** Shows what the docs say about the machine. Null if it is not there. */
@@ -250,7 +252,7 @@ function createCellControl(param: ParamInfo, kind: LayoutControl['kind'], { valu
 }
 
 /** What needs the whole width, as the page shows it elsewhere. */
-function createBlock(param: ParamInfo, { values, onValue, getScopes, getScopeChannel, displays, followers }: CellOptions): HTMLElement {
+function createBlock(param: ParamInfo, { values, onValue, getScopes, getScopeChannel, displays, followers, audio }: CellOptions): HTMLElement {
   if (param.isScope) {
     const value = values.get(param.name)
     const { control, display } = createScopeView(param, {
@@ -275,6 +277,7 @@ function createBlock(param: ParamInfo, { values, onValue, getScopes, getScopeCha
     getScopes,
     getScopeChannel,
     followers,
+    audio,
   })
   displays.push(...shown)
   return block

@@ -6,7 +6,7 @@ import { findMachines } from './machine-groups'
 import { readSummary } from './machine-info'
 import { formatGraphLink } from './graph-link'
 import { setUpAudioDrop } from './file-drop'
-import { bundleGraph, bundlePatch } from './patch-bundle'
+import { bundleGraph, bundlePatch, describeAudio, listGraphValues } from './patch-bundle'
 import { exportAll, exportGraph, exportPatch, importFile, type PatchFile } from './patch-files'
 import { addImport, describeImport, describeIncomplete, describeMissingMachines, describeSkipped, type Added } from './patch-import'
 import type { ParamValuesByName } from './param-values'
@@ -179,29 +179,35 @@ export function setUpPatchPanel(
   function exportSingle(patch: SavedPatch): void {
     const { content, sources, problem } = bundlePatch(patch, machines, libs)
     downloadFile(exportPatch({ ...patch, ...content }, sources), 'text/plain')
-    if (problem) patchPage.list.showMessage(`Exported "${patch.name}". ${problem}`)
+    showExported(patchPage, patch.name, [problem, describeAudio([content.params, ...sources.machines.map(({ params }) => params)])])
   }
 
   function exportSingleGraph(graph: SavedGraph): void {
     const { sources, problem } = bundleGraph(graph.graph, machines, libs)
     downloadFile(exportGraph(graph, sources), 'application/json')
-    if (problem) graphPage.list.showMessage(`Exported "${graph.name}". ${problem}`)
+    showExported(graphPage, graph.name, [problem, describeAudio([...listGraphValues(graph.graph), ...sources.machines.map(({ params }) => params)])])
+  }
+
+  /** Says so if something is missing in what was exported. */
+  function showExported({ list }: PatchPage<PatchLibrary, PatchContent> | PatchPage<GraphLibrary, GraphContent>, name: string, problems: readonly (string | null)[]): void {
+    const missing = problems.filter((problem) => problem !== null)
+    if (missing.length > 0) list.showMessage([`Exported "${name}"`, ...missing].join('. '))
   }
 
   function copyLink(patch: SavedPatch): Promise<void> {
     const { content, sources, problem } = bundlePatch(patch, machines, libs)
     const source = getSource()
-    return copy(patchPage, patch.name, formatPatchLink(location.href, patch.name, content, source, getTempo(), sources), source, problem)
+    return copy(patchPage, patch.name, formatPatchLink(location.href, patch.name, content, source, getTempo(), sources), source, [problem, describeAudio([content.params, ...sources.machines.map(({ params }) => params)])])
   }
 
   function copyGraphLink({ name, graph }: SavedGraph): Promise<void> {
     const { sources, problem } = bundleGraph(graph, machines, libs)
     const source = getSource()
-    return copy(graphPage, name, formatGraphLink(location.href, name, graph, source, getTempo(), sources), source, problem)
+    return copy(graphPage, name, formatGraphLink(location.href, name, graph, source, getTempo(), sources), source, [problem, describeAudio([...listGraphValues(graph), ...sources.machines.map(({ params }) => params)])])
   }
 
-  /** Puts a link into the clipboard. `problem` says what is missing in it. */
-  async function copy({ library, list }: CodePage | PatchPage<GraphLibrary, GraphContent>, name: string, link: string, source: LinkSource, problem: string | null): Promise<void> {
+  /** Puts a link into the clipboard. `problems` say what is missing in it, or are null. */
+  async function copy({ library, list }: CodePage | PatchPage<GraphLibrary, GraphContent>, name: string, link: string, source: LinkSource, problems: readonly (string | null)[]): Promise<void> {
     const lengthCheck = checkLinkLength(link, library.kind.noun)
     if (lengthCheck && !lengthCheck.canOpen) return list.showMessage(lengthCheck.problem)
     try {
@@ -210,8 +216,8 @@ export function setUpPatchPanel(
       return list.showMessage('The browser did not allow the page to copy the link')
     }
     const sentences = [`Copied a link to "${name}"`]
-    if (problem) sentences.push(problem)
-    if (source.name === fileSource) sentences.push('The audio file is not part of it')
+    sentences.push(...problems.filter((problem) => problem !== null))
+    if (source.name === fileSource) sentences.push('The audio file of the test source is not part of it')
     if (lengthCheck) sentences.push(lengthCheck.problem)
     list.showMessage(sentences.join('. '))
   }
@@ -295,7 +301,6 @@ export function setUpPatchPanel(
   /** Keeps files and shows them in their tab, without playing them. */
   async function addAudio(files: readonly File[]): Promise<void> {
     const { ids, problems } = await onAddAudio(files)
-    onAudioChange()
     const [first] = ids
     if (first !== undefined) audioPage.list.reveal(first)
     const added = ids.length === 0 ? [] : [ids.length === 1 ? `Added "${audio.get(first!)?.name}"` : `Added ${ids.length} files`]
@@ -318,6 +323,7 @@ export function setUpPatchPanel(
   })
   exportAllButton.addEventListener('click', () => {
     downloadFile(exportAll({ patches: patches.list(), machines: machines.list(), libs: libs.list(), graphs: graphs.list() }, new Date()), 'application/json')
+    if (audio.list().length > 0) showMessage('Exported all but the audio files. Each can be downloaded in the "Audio" tab')
   })
 
   panel.addEventListener('keydown', ({ key }) => {

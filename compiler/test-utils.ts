@@ -1,4 +1,5 @@
 import { expect } from 'bun:test'
+import { createFileMemory, type AudioFileData } from '../engine/file-memory'
 import { WasmPatch } from '../engine/patch'
 import type { TransportState } from '../engine/transport'
 import type { PatchExports } from '../runtime/abi'
@@ -37,14 +38,15 @@ export const blockSize = 128
 const signal = (seed: number) => Float32Array.from({ length: blockSize }, (_, i) => Math.sin(i * i * 0.01 + seed) * 0.7)
 
 /** Starts a patch that compiles without any warning. Without a transport, it counts the beats by itself. */
-export function start(source: string, transport: TransportState | null = null) {
+export function start(source: string, transport: TransportState | null = null, files: readonly (AudioFileData | null)[] = []) {
   const { patch, diagnostics } = compile(source)
   expect(describeDiagnostics(source, diagnostics)).toEqual([])
-  return startPatch(patch!, transport)
+  return startPatch(patch!, transport, files)
 }
 
-export function startPatch({ bytes, channels, delayNames, tableNames, tableDelays }: CompiledPatch, transport: TransportState | null = null) {
-  const instance = new WasmPatch({ module: new WebAssembly.Module(bytes), channels, delayNames, tableNames, tableDelays }, 48000, blockSize, [], transport)
+export function startPatch({ bytes, channels, delayNames, tableNames, tableDelays, params }: CompiledPatch, transport: TransportState | null = null, files: readonly (AudioFileData | null)[] = []) {
+  const fileCount = params.filter(({ isFile }) => isFile).length
+  const instance = new WasmPatch({ module: new WebAssembly.Module(bytes), channels, delayNames, tableNames, tableDelays, fileCount, files: files.length > 0 ? createFileMemory(files) : undefined }, 48000, blockSize, [], transport)
   /** The outputs of several blocks, one array per channel. */
   const play = (blocks = 4) => {
     const outputs = Array.from({ length: channels.outputs }, () => [] as number[])

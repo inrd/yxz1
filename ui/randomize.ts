@@ -4,11 +4,11 @@ import { pickParams } from '../machines/pick-params'
 import type { ParamInfo } from '../runtime/abi'
 import { readSettings } from './param-values'
 
-/** A param that Randomize can change, so any but a button, a curve and a scope. */
-export type RandomParam = Exclude<ParamInfo, { isButton: true } | { isScope: true } | { points: readonly unknown[] }>
+/** A param that Randomize can change, so any but a button, a curve, a scope and an audio file. */
+export type RandomParam = Exclude<ParamInfo, { isButton: true } | { isScope: true } | { isFile: true } | { points: readonly unknown[] }>
 
 export function canRandomize(param: ParamInfo): param is RandomParam {
-  return !param.isButton && !param.isScope && !param.points
+  return !param.isButton && !param.isScope && !param.points && !param.isFile
 }
 
 /** Whether the toggle of a param is on, which the code of the machine decides until somebody changes it. */

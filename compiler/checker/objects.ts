@@ -2,12 +2,12 @@ import type { Span } from '../diagnostics'
 import { languageFunctions } from '../language-functions'
 import type { Expression, MemberExpression, ObjectExpression, Option } from '../syntax'
 import type { CodeChecker } from './context'
-import { describeKind, describeMembers, describePath, describeStoreItem, describeStores, describeSubject, describeUse, getReadExample, readHints, writers } from './messages'
+import { describeKind, describeMembers, describePath, describeStoreItem, describeStores, describeSubject, describeUse, getReadExample, getTableWriteProblem, readHints, writers } from './messages'
 import type { NameChecker } from './names'
 import type { OwnerChecker } from './owners'
 import type { Reporter } from './reporter'
 import type { ValueTracker } from './value-tracker'
-import { isComplete, isMemory, isStore, type ObjectValue, type PassedValue, type Store, type StoreList, type Value } from './values'
+import { isComplete, isFromFile, isMemory, isStore, type ObjectValue, type PassedValue, type Store, type StoreList, type Value } from './values'
 
 /** An option that a function takes. */
 export interface OptionInfo {
@@ -97,6 +97,10 @@ export function createObjectChecker(
       return length
     }
     const { method, example } = writers[itemKind]
+    if (name === method && isFromFile(list)) {
+      reportUse(getTableWriteProblem({ setBy: 'file' }, list.name), span)
+      return null
+    }
     const item = describeStoreItem(list, list.name)
     const hint = name === 'read' ? `. Read one of its items, as in "${getReadExample(itemKind, item)}"` : name === method ? `. Write to one of its items, as in "${item}.${method}(${example});"` : ', only "length"'
     reportUse(`${subject} is a list of ${itemKind}s, so it has no "${name}"${hint}`, span)

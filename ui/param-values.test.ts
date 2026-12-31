@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { compile } from '../compiler/compile'
 import type { ChoiceParam, CurveParam, CurvePoint, MatrixParam, ParamInfo, RangeParam, TableParam } from '../runtime/abi'
 import { getPosition } from '../runtime/params'
-import { carryOver, hasValue, haveSameValues, isCurveValue, listAmounts, listSettings, moveByKey, moveValue, parseEntry, readSettings, roundValue, setAmounts, turnTo, type ParamValue } from './param-values'
+import { carryOver, hasValue, haveSameValues, isCurveValue, isFileValue, listAmounts, listSettings, moveByKey, moveValue, noFile, parseEntry, readSettings, roundValue, setAmounts, turnTo, type ParamValue } from './param-values'
 
 const param = (name: string, min: number, max: number, initial: number, id = 0): RangeParam => ({
   id,
@@ -359,6 +359,26 @@ describe('moveValue', () => {
     expect([true, false].map((isLarge) => moveValue(quarters, 0.5, 1, isLarge))).toEqual([0.75, 0.75])
     const percent = { ...param('a', 0, 100, 0), step: 1 }
     expect([true, false].map((isLarge) => moveValue(percent, 50, -1, isLarge))).toEqual([40, 49])
+  })
+})
+
+describe('audio files', () => {
+  const [file] = compile('const a = createAudioFile(); out[0] = a[0].read(0);').patch!.params
+  const picked = { audio: 'ab'.repeat(16), name: 'Kick' }
+
+  test('keep what was picked, also that it is none, and have no value otherwise', () => {
+    for (const value of [picked, noFile]) expect(carryOver([file!], new Map([['a', value]])).get('a')).toEqual(value)
+    expect(carryOver([file!], new Map()).has('a')).toBe(false)
+    expect(carryOver([file!], new Map([['a', 0.5]])).has('a')).toBe(false)
+  })
+
+  test('are told apart from other values', () => {
+    expect([picked, noFile].every(isFileValue)).toBe(true)
+    expect([undefined, 1, 'x', [1], { 'a b': 1 }, { audio: '../x', name: 'x' }, { audio: '' }].some(isFileValue)).toBe(false)
+  })
+
+  test('are nothing that the engine sets', () => {
+    expect(listSettings(file! as never, picked)).toEqual([])
   })
 })
 

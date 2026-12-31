@@ -5,6 +5,7 @@ import { createGraph, parseSocket } from '../graph/test-utils'
 import { standardSources } from './code-sources'
 import { GraphPlayer } from './graph-player'
 import { MachineCache } from './machine-cache'
+import { createTestAudio } from './test-audio'
 
 /** Notes what it is told to do. */
 class FakeEngine {
@@ -49,6 +50,7 @@ class FakeEngine {
 const machines = new Map([
   ...standardSources.machines,
   ['Level', 'const level = createParam(0, 1, 0.5); const hit = createButton(); out.signal = level + hit;'],
+  ['Sample', 'const file = createAudioFile(); out.signal = file[0].read(0);'],
   ['Pass', 'const gain = createParam(0, 1, 1); out.signal = in.signal * gain;'],
 ])
 let sources = { libs: standardSources.libs, machines }
@@ -61,7 +63,7 @@ beforeEach(() => {
   saved = []
   sources = { libs: standardSources.libs, machines }
   const cache = new MachineCache(() => sources)
-  player = new GraphPlayer({ findMachine: cache.find, getSources: () => sources, onChange: (graph) => saved.push(graph), onMessages: () => {} })
+  player = new GraphPlayer({ audio: createTestAudio().files, findMachine: cache.find, getSources: () => sources, onChange: (graph) => saved.push(graph), onMessages: () => {} })
   engine = new FakeEngine()
   player.start(engine)
 })
@@ -349,4 +351,22 @@ test('a machine gets another name in all steps, and what plays goes on', async (
   expect(player.undo()).toBe(false)
   expect(player.follow(createGraph({ other: 'Pass' }))).toBe(true)
   expect(player.redo()).toBe(false)
+})
+
+test('a machine gets the audio file that was picked for it, also after an undo', async () => {
+  const audio = createTestAudio()
+  const cache = new MachineCache(() => sources)
+  player = new GraphPlayer({ audio: audio.files, findMachine: cache.find, getSources: () => sources, onChange: () => {}, onMessages: () => {} })
+  player.start(engine)
+  await player.open(createGraph({ sample: 'Sample' }, ['sample > out']))
+  expect(engine.play()).toBe(0)
+  for (const level of [1, 2]) {
+    const { saved } = await audio.files.add(new File([new Uint8Array([level])], `${level}.wav`))
+    player.setValue('sample', 'file', { audio: saved.id, name: saved.name })
+    await player.reloadAudio()
+    expect(engine.play()).toBe(level)
+  }
+  player.undo()
+  await player.reloadAudio()
+  expect(engine.play()).toBe(0)
 })

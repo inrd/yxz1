@@ -102,7 +102,7 @@ function createInfo(code: string, sources: CodeSources): MachineInfo {
   /** Those of the machine itself, with whether its call can set them. */
   const params = (patch?.params ?? [])
     .filter(({ name, isScope }) => !isScope && !name.includes('.'))
-    .map((param) => ({ canBeSet: !param.items && !param.points, param: { name: param.name, values: describeValues(param), details: describeDetails(param), comment: findParamComment(param.name, code, program) } }))
+    .map((param) => ({ canBeSet: !param.items && !param.points && !param.isFile, param: { name: param.name, values: describeValues(param), details: describeDetails(param), comment: findParamComment(param.name, code, program) } }))
   const { channels = null, inputPorts = null, outputPorts = null } = patch ?? {}
   const comments = readPortComments(code)
   const about = findAbout(code)
@@ -129,6 +129,7 @@ function describeValues(param: ParamInfo): string {
   if (param.rows) return `matrix of ${param.rows.length} by ${param.columns.length}`
   if (param.items) return `${describeCount(param.items.length, 'value')}, ${describeValues(param.items[0]!)}`
   if (param.points) return 'curve'
+  if (param.isFile) return 'audio file'
   if (param.isScope) return 'scope'
   if (param.isButton) return 'button'
   if (param.choices) return param.choices.map((choice) => `'${choice}'`).join(', ')
@@ -138,7 +139,7 @@ function describeValues(param: ParamInfo): string {
 }
 
 export function describeDetails(param: ParamInfo): string {
-  if (param.items || param.points || param.isScope || param.isButton) return describeValues(param)
+  if (param.items || param.points || param.isScope || param.isButton || param.isFile) return describeValues(param)
   if (param.choices) return `${param.choices.map((choice) => `\`${choice}\``).join(', ')}, default \`${param.choices[param.default]}\``
   if (isToggle(param)) return `off or on, default ${param.default === 1 ? 'on' : 'off'}`
   const { min, max, step } = param
