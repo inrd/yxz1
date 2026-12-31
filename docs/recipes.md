@@ -1069,6 +1069,40 @@ out[0] = (in[0] + played) * 0.5;
 - After a change of the tempo, the loop is longer or shorter, but the recording in it is as fast as before, and can click where the loop starts again. So choose the tempo first.
 - The loop is empty again after a change of the code, and is not saved with the patch. As a [machine](language.md#machines), it [plays on](app.md#memory-after-a-change) while you change the patch that uses it.
 
+### Sample player
+
+<!-- search: sample, sampler, one-shot, audio file, drum, break, slice, pitch, reverse, player, trigger, wav, createAudioFile -->
+
+Plays a part of an [audio file](language.md#audio-files) on every beat, or when you press the button. Drop a file on `sample` first:
+
+```c
+const sample = createAudioFile();
+const hit = createButton();
+const everyBeat = createParam(0, 1, 1, { step: 1 });
+const semitones = createParam(-24, 24, 0, { step: 1 });
+const start = createParam(0, 1, 0);
+const length = createParam(0.01, 1, 1);
+
+const timer = createTimer();
+timer.restart(hit || (everyBeat && fract(beats) < 0.5));
+
+const total = sample[0].length;
+const speed = pow(2, semitones / 12);
+const played = timer.read() * speed;
+const first = start * total;
+const left = min(length * total, total - first) - played;
+
+// Rises within 1 ms and falls within 5 ms, so that neither end clicks.
+const level = clamp(timer.read() / msToSamples(1), 0, 1) * clamp(left / speed / msToSamples(5), 0, 1);
+for (const side of [0, 1]) out[side] = level > 0 ? sample[side].read(first + played) * level : 0;
+```
+
+- The [timer](language.md#timers) counts the samples since the last start, which is also the position in the file at its normal speed. `semitones` makes that faster or slower, and so higher or lower.
+- `start` and `length` are parts of the whole file, so they pick the same places whatever the sample rate is. With a drum loop, they cut out a single hit.
+- To play it backwards, read `first + left` in place of `first + played`.
+- A new start cuts off what still plays, which can click with a long sound. The [envelope that starts again](#retriggering-without-a-click) shows how to avoid that.
+- For a rhythm, take a step of a [sequencer](#sequencer-with-sliders) as the trigger. As a [machine](language.md#machines) with an input `gate`, the player can be connected to one in the [patcher](app.md#patcher).
+
 ### Grains
 
 <!-- search: granular, granulator, grain, cloud, freeze, hold, texture, pitch, window, overlap, buffer, record, sampler, microsound -->
