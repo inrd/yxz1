@@ -1,5 +1,5 @@
 import { findTraits, Trait } from './held-values'
-import type { IrExpression, IrPatch, IrStatement } from './ir'
+import { countNodes, getOperands, type IrExpression, type IrPatch, type IrStatement } from './ir'
 
 /**
  * Expressions with fewer nodes stay where they are used, because keeping the value for the whole block can
@@ -110,24 +110,12 @@ function isSteadyWith(steadyLocals: ReadonlySet<number>, tables: IrPatch['tables
   return (findTraits(expression, findLocal, findItems) & Trait.steady) !== 0
 }
 
-function getOperands(expression: IrExpression): IrExpression[] {
-  if ('operand' in expression) return [expression.operand]
-  if ('left' in expression) return [expression.left, expression.right]
-  if ('condition' in expression) return [expression.condition, expression.whenTrue, expression.whenFalse]
-  if ('time' in expression) return [expression.time]
-  return 'index' in expression ? [expression.index] : []
-}
-
 function mapOperands(expression: IrExpression, map: (operand: IrExpression) => IrExpression): IrExpression {
   if ('operand' in expression) return { ...expression, operand: map(expression.operand) }
   if ('left' in expression) return { ...expression, left: map(expression.left), right: map(expression.right) }
   if ('condition' in expression) return { ...expression, condition: map(expression.condition), whenTrue: map(expression.whenTrue), whenFalse: map(expression.whenFalse) }
   if ('time' in expression) return { ...expression, time: map(expression.time) }
   return 'index' in expression ? { ...expression, index: map(expression.index) } : expression
-}
-
-function countNodes(expression: IrExpression): number {
-  return getOperands(expression).reduce((count, operand) => count + countNodes(operand), 1)
 }
 
 function readsLocal(expression: IrExpression, isMatch: (local: number) => boolean): boolean {

@@ -1,16 +1,13 @@
 import { translateLowLatencyDownsample, translateLowLatencyUpsample, type CreateAllpassState } from '../../runtime/low-latency-oversampling'
 import { translateDownsample, translateUpsample, type CreateLine } from '../../runtime/oversampling'
-import { combine, createConstant, type IrExpression } from '../ir'
+import { combine, countNodes, createConstant, type IrExpression } from '../ir'
 import { languageValues } from '../language-names'
 import type { LocalExpression, Steps } from '../patch-builder'
 import type { Place } from './context'
 import { describePlace } from './messages'
 
-/** About as many expressions as a filter for a signal consists of. */
-const expressionsPerFilter = 100
-
-/** The same for an allpass, of which a filter with low latency has several. */
-const expressionsPerAllpass = 20
+/** For the memory of a filter, which is written once per sample. */
+const expressionsPerWrite = 2
 
 const sampleRate: IrExpression = { kind: 'sampleRate', type: 'sample' }
 
@@ -83,23 +80,27 @@ export function createSignalTracker(current: Place) {
     return current.builder.addTable(describePlace(current, 'oversample'), createConstant(amount), null)
   }
 
+  /** Shares a value of a filter, which nothing else counts. */
+  function shareInserted(value: IrExpression): IrExpression {
+    countInserted(countNodes(value))
+    return current.builder.share(value)
+  }
+
   function upsample({ amount, filter }: Steps, value: IrExpression): IrExpression[] {
-    const share = (value: IrExpression) => current.builder.share(value)
-    return filter === 'lowLatency' ? translateLowLatencyUpsample(value, amount, share, createAllpassState) : translateUpsample(value, amount, share, createLine)
+    return filter === 'lowLatency' ? translateLowLatencyUpsample(value, amount, shareInserted, createAllpassState) : translateUpsample(value, amount, shareInserted, createLine)
   }
 
   /** The value for this sample, from those that the steps gave, in order and shared. The number tells it from their other results. */
   function downsample({ filter, name }: Steps, number: number, values: readonly IrExpression[]): IrExpression {
-    const share = (value: IrExpression) => current.builder.share(value)
     return nameMemory(`${name} out ${number}`, () =>
-      filter === 'lowLatency' ? translateLowLatencyDownsample(values, share, createAllpassState) : translateDownsample(values, share, createLine),
+      filter === 'lowLatency' ? translateLowLatencyDownsample(values, shareInserted, createAllpassState) : translateDownsample(values, shareInserted, createLine),
     )
   }
 
   /** Keeps the latest values of a signal for a filter, in the block where that is. */
   const createLine: CreateLine = (maximum) => {
     const { builder } = current
-    countInserted(expressionsPerFilter)
+    countInserted(expressionsPerWrite)
     const delay = builder.addDelay(describePlace(current, 'oversample'), createConstant(maximum))
     return {
       read: (time) => ({ kind: 'readDelay', type: 'sample', delay, time: createConstant(time) }),
@@ -109,7 +110,7 @@ export function createSignalTracker(current: Place) {
 
   const createAllpassState: CreateAllpassState = () => {
     const { builder } = current
-    countInserted(expressionsPerAllpass)
+    countInserted(expressionsPerWrite)
     const state = builder.addState(0)
     return {
       read: { kind: 'state', type: 'sample', state },

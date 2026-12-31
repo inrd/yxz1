@@ -39,6 +39,23 @@ describe('size of a patch', () => {
     expect(four! / one!).toBeCloseTo(4, 1)
   })
 
+  test.each([2, 4, 8])('fits to what the filters of an oversample by %i add', (amount) => {
+    const byHand = 'fn run(x) { const line = createDelay(64); line.write(x); let sum = 0; for (let i = 1; i < 30; i++) sum += (line.read(i) + line.read(60 - i)) * 0.01; return sum; } out[0] = run(in[0]);'
+    /** How much the filters count per byte, compared to one that is written by hand. */
+    const compare = (filter: string) => {
+      const withFilters = new Map([['ByHand', byHand], ['Filters', `fn run(x) { let y = 0; oversample (${amount}, { filter: '${filter}' }) { y = x; } return y; } out[0] = run(in[0]);`]])
+      const [own, filters] = ['ByHand', 'Filters'].map((machine) => {
+        const { patch, size } = compile(chain(machine, 4), new Map(), { machines: withFilters })
+        return size!.code / patch!.bytes.length
+      })
+      return filters! / own!
+    }
+    for (const filter of ['linearPhase', 'lowLatency']) {
+      expect(compare(filter), filter).toBeGreaterThan(0.4)
+      expect(compare(filter), filter).toBeLessThan(1)
+    }
+  })
+
   test('is there if the patch is too large, and not for other errors', () => {
     const { patch, size } = compile(chain('Large', 100), new Map(), { machines })
     expect(patch).toBeNull()

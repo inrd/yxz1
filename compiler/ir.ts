@@ -273,3 +273,16 @@ export function combine(kind: IrBinaryOperation, left: IrExpression, right: IrEx
 export function choose(condition: IrExpression, whenTrue: IrExpression, whenFalse: IrExpression): IrExpression {
   return { kind: 'select', type: 'sample', condition, whenTrue, whenFalse }
 }
+
+export function getOperands(expression: IrExpression): IrExpression[] {
+  if ('operand' in expression) return [expression.operand]
+  if ('left' in expression) return [expression.left, expression.right]
+  if ('condition' in expression) return [expression.condition, expression.whenTrue, expression.whenFalse]
+  if ('time' in expression) return [expression.time]
+  return 'index' in expression ? [expression.index] : []
+}
+
+/** How many expressions it consists of, itself included. */
+export function countNodes(expression: IrExpression): number {
+  return getOperands(expression).reduce((count, operand) => count + countNodes(operand), 1)
+}
