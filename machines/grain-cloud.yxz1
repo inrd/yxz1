@@ -1,0 +1,103 @@
+// Turns your audio files into a cloud of short, overlapping pieces. Stretch a sound without end, stand still in it, or scatter it.
+// In a patch: const cloud = useMachine('Grain Cloud'); out = cloud({ position: slowLfo, rateHz: 40 }).signal;
+// Group: Sources
+// Search: granular, granulator, grains, sample, audio file, texture, drone, pad, ambient, time stretch, timestretch, freeze, scan, slow motion, microsound, particles, scatter, spray
+// in.clock: Starts a grain each time it opens, on top of those of `rateHz`. Turn that down to 0 to play every grain from here.
+// in.reset: Jumps back to `position` each time it opens, from wherever `speed` has moved to.
+// out.signal: The sound, in stereo. It goes on all the time, so send it through a Lowpass Gate or a Mixer to shape it.
+// cv.gate: Opens for a moment with each grain. Connect it to something else that should play along.
+// cv.end: Opens for a moment when `speed` has moved past an end of the file, and starts from the other one.
+const { fileGrains, grainTrig } = useLib('std_granular');
+const { gateTrig } = useLib('std_seq');
+
+// The files to play. Drop several at once.
+const samples = createAudioFiles(16);
+// Which of the files the grains come from, from the first one at 0 to the last one at 1.
+const pick = createParam(0, 1, 0);
+// How far a grain can stray from there to other files, at random. Turn it up to melt several files into one cloud.
+const pickSpread = createParam(0, 1, 0);
+
+// Where in the file the grains start, from its beginning at 0 to its end at 1. Connect a slow LFO to wander through it.
+const position = createParam(0, 1, 0);
+// How fast it moves on from there: 1 is as fast as the file, 0.1 stretches it to ten times its length, and 0 stands
+// still. Below 0, it moves backwards. The pitch stays the same.
+const speed = createParam(-2, 2, 0.25);
+// How far from there a grain can start at random, in ms. A little hides that the sound is stretched, and a lot smears it.
+const scatterMs = createParam(0, 5000, 30, { mid: 200 });
+
+// How many grains start per second. Few are single drops, and many a dense cloud. At 0, only the `clock` starts them.
+const rateHz = createParam(0, 200, 25, { mid: 20 });
+// How random the starts of the grains are. At 0, they are even, which can sound like a tone.
+const jitter = createParam(0, 1, 0.5);
+// How long a grain plays, in ms. Short ones sound rough, and long ones keep more of the sound.
+const lengthMs = createParam(5, 1000, 150, { mid: 120 });
+// How a grain fades in and out. `tukey` keeps the most of the sound, and `blackmanHarris` is the softest.
+const window = createParam({ choices: ['hann', 'sine', 'triangle', 'tukey', 'blackman', 'blackmanHarris', 'gaussian'] });
+// The chance that a grain plays backwards, from none of them at 0 to all at 1.
+const reverse = createParam(0, 1, 0);
+
+// The pitch as a note number, which each grain keeps. 60 plays the file as it is, and 12 more is an octave up.
+const note = createParam(24, 96, 60, { randomize: 0 });
+// How far the pitch is from the `note`, in semitones.
+const tune = createParam(-36, 36, 0, { randomize: 0 });
+// How far off each grain can be at random, in semitones. A little is lush, and a lot scatters notes.
+const detune = createParam(0, 12, 0, { mid: 1 });
+
+// From both sides as they are in the file at 0 to grains anywhere between them at 1.
+const width = createParam(0, 1, 0.5);
+// The level.
+const level = createParam(0, 1, 0.7, { randomize: 0 });
+
+// Read first, so that it is the first input of the module.
+const isClock = gateTrig(in.clock > 0);
+
+// NaN would stay in the place and in the grains.
+fn clean(value) => abs(value) < 1e9 ? value : 0;
+
+// The file that the place moves through. A grain can come from another one, at the same part of it.
+const count = samples.length;
+fn pickFile(place) => clamp(floor(place * count), 0, count - 1);
+const main = pickFile(clean(pick));
+
+// How far it has moved from the position, as a part of the file.
+const lastMoved = createZbuf();
+const moved = gateTrig(in.reset > 0) ? 0 : lastMoved.read();
+const place = min(clamp(clean(position), 0, 1), 1 - 1e-9) + moved;
+const rounds = floor(place);
+lastMoved.write(moved - rounds + clean(speed) / samples[main][0].length);
+const scan = place - rounds;
+
+const length = msToSamples(clamp(clean(lengthMs), 1, 2000));
+// No more than can play at once, so that each trigger is a grain.
+const rate = min(max(clean(rateHz), 0), 15 / samplesToSec(length));
+const starts = grainTrig(rate, { jitter: clean(jitter) }) || isClock;
+
+// A grain keeps what it finds at its start, so these can be other numbers on each sample.
+const cloud = fileGrains(samples, {
+  file: pickFile(clamp(clean(pick) + clean(pickSpread) * noise(), 0, 1)),
+  position: scan,
+  scatter: msToSamples(clean(scatterMs)),
+  length,
+  hz: 0,
+  trig: starts,
+  semitones: clean(note) - 60 + clean(tune),
+  detune: clean(detune),
+  reverse: noise() * 0.5 + 0.5 < clean(reverse),
+  window,
+  width: clean(width),
+});
+
+// Gates of a millisecond, which is short enough to close before the next grain.
+fn openFor(trig) {
+  const left = createZbuf();
+  const rest = trig ? msToSamples(1) : max(left.read() - 1, 0);
+  left.write(rest);
+  return rest > 0;
+}
+
+const gain = smooth(clamp(clean(level), 0, 1), msToSamples(20));
+out.signal = [cloud[0] * gain, cloud[1] * gain];
+cv.gate = openFor(starts);
+cv.end = openFor(rounds != 0);
+
+samples.show(main, scan * samples[main][0].length);

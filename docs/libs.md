@@ -1241,6 +1241,7 @@ out = fileGrains(files, { position: place.read(), hz: 40 });
 - A grain keeps the settings that it starts with, so all of them can change on every sample without a click. Only `window` counts at once, with a short fade.
 - A grain stays within its file. Only a file that is shorter than the grain repeats in it.
 - The level stays about that of the files, however many grains there are. With fewer than two at a time, there are gaps, so it is quieter.
+- With knobs for all of this, there is the machine [`Grain Cloud`](machines.md#grain-cloud).
 
 ### `grainTrig`
 

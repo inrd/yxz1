@@ -1190,6 +1190,38 @@ for (const side of [0, 1]) out[side] = tanh(chopped[side] + single[side]);
 - For a steady loop in time, connect `gate: stepTrig(beats / 4)` with `sync: 1`, and leave out the slices. It then lasts four beats at any [tempo](app.md#tempo).
 - Everything follows from `beats`, so no new sound starts while Play is off.
 
+### Slow journey through a recording
+
+<!-- search: granular, grain, grains, cloud, texture, drone, ambient, time stretch, slow motion, audio file, sample, generative, pad, createAudioFiles, Grain Cloud -->
+
+A [`Grain Cloud`](machines.md#grain-cloud) moves through a recording at a twentieth of its speed, while a second one picks single grains out of the same moment, as notes over it. Drop a file on `bed.samples` and the same one on `drops.samples`, such as a voice, a piano or a street:
+
+```c
+const { hold, stepTrig, trigProbability } = useLib('std_seq');
+const { quantize, SCALES } = useLib('std_scales');
+const bed = useMachine('Grain Cloud');
+const drops = useMachine('Grain Cloud');
+const plate = useMachine('Plate Reverb');
+
+const speed = createParam(-0.5, 0.5, 0.05);
+const density = createParam(0, 1, 0.5);
+
+const low = bed({ speed, rateHz: 30, lengthMs: 300, scatterMs: 60, tune: -12, detune: 0.1, level: 0.5 }).signal;
+
+// A single grain on some of the sixteenth notes, each with a note of its own.
+const step = trigProbability(stepTrig(beats * 4), density, noise());
+const note = quantize(60 + hold(noise(), step) * 12, { scale: SCALES.minorPentatonic });
+const high = drops({ speed, rateHz: 0, clock: step, note, lengthMs: 250, reverse: 0.3, width: 1, level: 0.6 }).signal;
+
+out = plate({ signal: [low[0] + high[0], low[1] + high[1]] }).signal;
+```
+
+- With the same `speed`, both stay at the same place of the file. Turn it to 0 to stand still there.
+- The `drops` have a `rateHz` of 0, so only their `clock` starts grains. In the [patcher](app.md#patcher), any sequencer can do that.
+- A grain keeps the note that it starts with, so the notes overlap without gliding.
+- Turn up `pickSpread` with several files on `bed.samples`, and they melt into one cloud.
+- The `bed` sounds while Play is off too. The notes follow the [tempo](app.md#tempo).
+
 ### Grains
 
 <!-- search: granular, granulator, grain, cloud, freeze, hold, texture, pitch, window, overlap, buffer, record, sampler, microsound -->

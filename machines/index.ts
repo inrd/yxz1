@@ -21,6 +21,7 @@ import fm from './fm.yxz1?raw'
 import freeze from './freeze.yxz1?raw'
 import gateSequencer from './gate-sequencer.yxz1?raw'
 import gateShaper from './gate-shaper.yxz1?raw'
+import grainCloud from './grain-cloud.yxz1?raw'
 import granular from './granular.yxz1?raw'
 import lfo from './lfo.yxz1?raw'
 import limiter from './limiter.yxz1?raw'
@@ -128,6 +129,7 @@ export const standardMachines: ReadonlyMap<string, StandardMachine> = new Map([
   ['Step Sequencer', { code: stepSequencer }],
   ['Strike', { code: strike }],
   ['Sampler', { code: sampler }],
+  ['Grain Cloud', { code: grainCloud }],
   ['Switch', { code: switcher }],
   ['Tape Delay', { code: tapeDelay }],
   ['Transient Shaper', { code: transientShaper }],

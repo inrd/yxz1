@@ -8,9 +8,9 @@ No machine has an input to move one of its knobs, because each knob takes a cabl
 
 ## Sources
 
-<!-- search: instrument, voice, synth, synthesizer, oscillator, VCO, sound source, wave, waveform, sine, triangle, saw, square, pulse, PWM, hard sync, linear FM, Chip, wavetable, 8-bit, chiptune, lo-fi, retro, FM, frequency modulation, bell, electric piano, bass, Strike, percussion, mallet, marimba, glass, wood, metal, skin, plucked string, physical model, Complex, complex oscillator, wavefolder, fold, drone, sync, vibrato, Sampler, sample, audio file, timestretch, break, slice, Noise, white noise, pink noise, brown noise, hiss, crackle, wind, rain, Arpeggio, Beat, Pad, drums, chords, player -->
+<!-- search: instrument, voice, synth, synthesizer, oscillator, VCO, sound source, wave, waveform, sine, triangle, saw, square, pulse, PWM, hard sync, linear FM, Chip, wavetable, 8-bit, chiptune, lo-fi, retro, FM, frequency modulation, bell, electric piano, bass, Strike, percussion, mallet, marimba, glass, wood, metal, skin, plucked string, physical model, Complex, complex oscillator, wavefolder, fold, drone, sync, vibrato, Sampler, sample, audio file, timestretch, break, slice, Grain Cloud, granular, texture, Noise, white noise, pink noise, brown noise, hiss, crackle, wind, rain, Arpeggio, Beat, Pad, drums, chords, player -->
 
-These make a sound by themselves, without an input for one. The `Sampler` needs [audio files](app.md#audio-files-of-a-patch) for that. `Arpeggio`, `Beat` and `Pad` are those of the [test source](app.md#test-source) with all of their params. They play along with [Play and the tempo](app.md#tempo), and start with values that were picked for them, not with the defaults.
+These make a sound by themselves, without an input for one. The `Sampler` and the `Grain Cloud` need [audio files](app.md#audio-files-of-a-patch) for that. `Arpeggio`, `Beat` and `Pad` are those of the [test source](app.md#test-source) with all of their params. They play along with [Play and the tempo](app.md#tempo), and start with values that were picked for them, not with the defaults.
 
 ### `Arpeggio`
 
@@ -215,6 +215,46 @@ Params:
 - Its notes always fade out. For a tone that goes on, use the [`Oscillator`](#oscillator) or [`Complex`](#complex).
 - For a bell, try a `ratio` such as 3.5 with a long `decayMs`. For a bass, a `ratio` of 1 and a short `depthMs`.
 - The sound is that of [`fm`](libs.md#fm).
+
+### `Grain Cloud`
+
+<!-- code -->
+
+`grainCloud({ clock, reset, ... })`
+
+Turns your audio files into a cloud of short, overlapping pieces.
+
+Inputs:
+
+- `clock`: Starts a grain each time it opens, on top of those of `rateHz`. Turn that down to 0 to play every grain from here.
+- `reset`: Jumps back to `position` each time it opens, from wherever `speed` has moved to.
+
+Outputs:
+
+- `signal`: The sound, in stereo. It goes on all the time, so send it through a Lowpass Gate or a Mixer to shape it. *Stereo.*
+- `gate`: Opens for a moment with each grain. Connect it to something else that should play along.
+- `end`: Opens for a moment when `speed` has moved past an end of the file, and starts from the other one.
+
+Params:
+
+- `samples`: The files to play. Drop several at once. *Up to 16 audio files.*
+- `pick`: Which of the files the grains come from, from the first one at 0 to the last one at 1. *0 to 1, default 0.*
+- `pickSpread`: How far a grain can stray from there to other files, at random. Turn it up to melt several files into one cloud. *0 to 1, default 0.*
+- `position`: Where in the file the grains start, from its beginning at 0 to its end at 1. Connect a slow LFO to wander through it. *0 to 1, default 0.*
+- `speed`: How fast it moves on from there: 1 is as fast as the file, 0.1 stretches it to ten times its length, and 0 stands still. Below 0, it moves backwards. The pitch stays the same. *-2 to 2, default 0.25.*
+- `scatterMs`: How far from there a grain can start at random, in ms. A little hides that the sound is stretched, and a lot smears it. *0 to 5000, default 30.*
+- `rateHz`: How many grains start per second. Few are single drops, and many a dense cloud. At 0, only the `clock` starts them. *0 to 200, default 25.*
+- `jitter`: How random the starts of the grains are. At 0, they are even, which can sound like a tone. *0 to 1, default 0.5.*
+- `lengthMs`: How long a grain plays, in ms. Short ones sound rough, and long ones keep more of the sound. *5 to 1000, default 150.*
+- `window`: How a grain fades in and out. `tukey` keeps the most of the sound, and `blackmanHarris` is the softest. *`hann`, `sine`, `triangle`, `tukey`, `blackman`, `blackmanHarris`, `gaussian`, default `hann`.*
+- `reverse`: The chance that a grain plays backwards, from none of them at 0 to all at 1. *0 to 1, default 0.*
+- `note`: The pitch as a note number, which each grain keeps. 60 plays the file as it is, and 12 more is an octave up. *24 to 96, default 60.*
+- `tune`: How far the pitch is from the `note`, in semitones. *-36 to 36, default 0.*
+- `detune`: How far off each grain can be at random, in semitones. A little is lush, and a lot scatters notes. *0 to 12, default 0.*
+- `width`: From both sides as they are in the file at 0 to grains anywhere between them at 1. *0 to 1, default 0.5.*
+- `level`: The level. *0 to 1, default 0.7.*
+
+<!-- /code -->
 
 ### `Noise`
 
