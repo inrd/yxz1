@@ -118,9 +118,9 @@ export function createSignalTracker(current: Place) {
     }
   }
 
-  /** Counts what a call or a pass of a loop adds, which limits how large these can make a patch. */
+  /** Counts what the filters add to the size of the patch. */
   function countInserted(expressions: number): void {
-    if (current.callSpan || current.passes.length > 0) current.insertedExpressions += expressions
+    current.translatedExpressions += expressions
   }
 
   /** How often per second the current code runs: once per sample, step of an `oversample` or frame of a `spectral`. */

@@ -91,8 +91,8 @@ export interface Place {
   depth: number
   /** The greatest `depth` in the current function. */
   deepest: number
-  /** How many expressions were translated for calls, passes and machines so far, in the whole patch. */
-  insertedExpressions: number
+  /** How many expressions were translated so far in the whole patch, again for each call, pass and machine. */
+  translatedExpressions: number
   /** The key of the call whose body or machine is being inserted, for the seeds of `noise`. Empty in the code of the patch. */
   seedPrefix: string
   /** What the current statement declares or changes, for the seeds of `noise`. */

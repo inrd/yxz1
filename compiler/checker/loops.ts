@@ -61,7 +61,7 @@ export function createLoopChecker(
     let index = 0
     for (const { content, label } of passes) {
       if (isTooLarge()) return reportRepetitionGrowth({ kind: 'loop', span: loop.headerSpan })
-      current.insertedExpressions++
+      current.translatedExpressions++
       const pass: Pass = { kind: 'loop', span: loop.headerSpan, index, label, scope: current.scope, callSpan: current.callSpan }
       current.passes.push(pass)
       checkBody(loop, content)

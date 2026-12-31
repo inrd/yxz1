@@ -104,7 +104,7 @@ export function createShapeChecker(
 
   function countPicked(picked: IrExpression, { length }: readonly IrExpression[]): void {
     // As many as a chain of `?:` would insert, or a single one that reads them from memory.
-    if (current.callSpan || current.passes.length > 0) current.insertedExpressions += picked.kind === 'readTable' ? 1 : length
+    current.translatedExpressions += picked.kind === 'readTable' ? 1 : length
   }
 
   /** Null if there was an error. */

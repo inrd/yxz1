@@ -154,7 +154,7 @@ export function createSpectralChecker(
   /** Null if there was an error. */
   function translate(signals: readonly IrExpression[], change: PatchFunction, expression: Expression, size: number, span: Span): IrExpression | null {
     const { builder } = current
-    if (current.callSpan || current.passes.length > 0) current.insertedExpressions += expressionsPerCall + (signals.length - 1) * expressionsPerInput
+    current.translatedExpressions += expressionsPerCall + (signals.length - 1) * expressionsPerInput
     const name = describePlace(current, 'spectral')
     const createTable = (length: number) => builder.addTable(name, createConstant(length), null)
     const write = (table: number, index: IrExpression, value: IrExpression) => void builder.block.body.push({ kind: 'writeTable', table, index, value })

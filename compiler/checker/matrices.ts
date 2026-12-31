@@ -113,7 +113,7 @@ export function createMatrixChecker(
     const candidates = signals && findSignals(path, rows, signals, signalsExpression)
     if (!candidates || (timeExpression && !time)) return null
     const count = rows.names.length * columns.names.length
-    if (current.callSpan || current.passes.length > 0) current.insertedExpressions += count * (time ? expressionsPerAmount : 1)
+    current.translatedExpressions += count * (time ? expressionsPerAmount : 1)
     // Computed once, also for signals with several numbers.
     const read = Array.from({ length: count }, (_, i) => readAmount(matrix, createConstant(i)))
     const amounts = time ? translateSmoothAll(read, time, shareValue, memory) : read

@@ -46,7 +46,7 @@ export function createCrossfadeChecker(
     }
     // It never changes, so there is nothing to fade.
     if (isFixed(position) || candidates.length === 1) return pickValue({ ...picker, ...base }, candidates)
-    if (current.callSpan || current.passes.length > 0) current.insertedExpressions += candidates.length * expressionsPerAmount
+    current.translatedExpressions += candidates.length * expressionsPerAmount
     // Computed once for all numbers of an object or a list.
     const amounts = translateAmounts(getNumber(), candidates.length, time, shareValue, memory)
     return pickValue({ ...base, pickNumber: (numbers) => translateMix(numbers, amounts) }, candidates)

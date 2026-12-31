@@ -139,7 +139,7 @@ function createChecker(program: Program, diagnostics: Diagnostic[], { findLib = 
     builder: new PatchBuilder(),
     depth: 0,
     deepest: 0,
-    insertedExpressions: 0,
+    translatedExpressions: 0,
     seedPrefix: '',
     seedName: '',
   }
@@ -358,7 +358,7 @@ function createChecker(program: Program, diagnostics: Diagnostic[], { findLib = 
   }
 
   function enterExpression(): void {
-    if (current.callSpan || current.passes.length > 0) current.insertedExpressions++
+    current.translatedExpressions++
     current.depth++
     if (current.depth > current.deepest) current.deepest = current.depth
   }

@@ -148,7 +148,7 @@ export function createMakeListChecker(
         reportRepetitionGrowth({ kind: 'list', span })
         return null
       }
-      current.insertedExpressions++
+      current.translatedExpressions++
       const item = createItem(items.length)
       if (!item) return null
       items.push(item)

@@ -34,6 +34,14 @@ describe('size of a patch', () => {
     expect(a! + b! + c!).toBeGreaterThan(code * 0.9)
   })
 
+  test('counts code in a machine, wherever it stands', () => {
+    const terms = Array.from({ length: 50 }, (_, i) => `x * ${i + 2}`).join(' + ')
+    const machines = new Map([['Direct', `const x = in[0]; out[0] = ${terms};`], ['Called', `fn f(x) => ${terms}; out[0] = f(in[0]);`]])
+    const [direct, called] = ['Direct', 'Called'].map((machine) => compile(chain(machine, 4), new Map(), { machines }).size!.code)
+    expect(direct! / called!).toBeGreaterThan(0.9)
+    expect(direct! / called!).toBeLessThan(1.1)
+  })
+
   test('grows with the number of machines', () => {
     const [one, four] = [1, 4].map((count) => measure(chain('Large', count))!.code)
     expect(four! / one!).toBeCloseTo(4, 1)

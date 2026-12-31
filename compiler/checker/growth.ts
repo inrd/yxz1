@@ -3,13 +3,12 @@ import type { Pass, Place } from './context'
 import { describeScope } from './messages'
 
 /**
- * How much the calls of functions, the passes of loops, the items of `makeList` and the machines can
- * insert together: how many expressions are translated for them, and how many locals a patch can have
- * then. All of them can multiply without end, so this keeps compiling fast, and the patch within what
- * browsers accept.
+ * How large a patch can get: how many expressions are translated for it, and how many locals it has then.
+ * The calls of functions, the passes of loops, the items of `makeList` and the machines can multiply without end, so this
+ * keeps compiling fast, and the patch within what browsers accept.
  */
-const maxInsertedExpressions = 100_000
-const maxInsertedLocals = 40_000
+const maxPatchExpressions = 120_000
+const maxPatchLocals = 40_000
 
 /**
  * How many expressions can be inserted to check functions by themselves. None of that gets into the patch
@@ -24,7 +23,7 @@ const maxCheckedExpressions = 400_000
  */
 const maxFillExpressions = 1_000_000
 
-/** What was inserted so far. */
+/** What there is so far. */
 export interface Growth {
   expressions: number
   locals: number
@@ -48,18 +47,18 @@ export function createGrowthChecker(current: Place) {
 
   /** Whether nothing more can be inserted. */
   function isTooLarge(): boolean {
-    const maxExpressions = isChecking ? maxCheckedExpressions : maxInsertedExpressions
-    return isOver || current.insertedExpressions > maxExpressions || current.builder.locals.length > maxInsertedLocals
+    const maxExpressions = isChecking ? maxCheckedExpressions : maxPatchExpressions
+    return isOver || current.translatedExpressions > maxExpressions || current.builder.locals.length > maxPatchLocals
   }
 
   function measure(): Growth {
-    return { expressions: current.insertedExpressions, locals: current.builder.locals.length }
+    return { expressions: current.translatedExpressions, locals: current.builder.locals.length }
   }
 
   /** How much of what a patch can have of either was inserted for this. The one of which it has less left counts, so the shares of its parts fit to that of the patch. */
   function getShare({ expressions, locals }: Growth, whole = measure()): number {
-    const isMostlyLocals = whole.locals / maxInsertedLocals > whole.expressions / maxInsertedExpressions
-    return isMostlyLocals ? locals / maxInsertedLocals : expressions / maxInsertedExpressions
+    const isMostlyLocals = whole.locals / maxPatchLocals > whole.expressions / maxPatchExpressions
+    return isMostlyLocals ? locals / maxPatchLocals : expressions / maxPatchExpressions
   }
 
   function report(message: string, span: Span): void {
@@ -111,11 +110,11 @@ export function createGrowthChecker(current: Place) {
 
   /** Lets what is inserted for an item of a table count towards that limit instead of the size of the patch. */
   function countFill<Result>(translate: () => Result): Result {
-    const { insertedExpressions } = current
-    current.insertedExpressions = 0
+    const { translatedExpressions } = current
+    current.translatedExpressions = 0
     const result = translate()
-    fillExpressions += current.insertedExpressions
-    current.insertedExpressions = insertedExpressions
+    fillExpressions += current.translatedExpressions
+    current.translatedExpressions = translatedExpressions
     return result
   }
 
@@ -123,13 +122,13 @@ export function createGrowthChecker(current: Place) {
   function countCheck<Result>(check: () => Result): Result {
     // One within another counts together with it.
     if (isChecking) return check()
-    const { insertedExpressions } = current
-    current.insertedExpressions = checkedExpressions
+    const { translatedExpressions } = current
+    current.translatedExpressions = checkedExpressions
     isChecking = true
     const result = check()
     isChecking = false
-    checkedExpressions = current.insertedExpressions
-    current.insertedExpressions = insertedExpressions
+    checkedExpressions = current.translatedExpressions
+    current.translatedExpressions = translatedExpressions
     return result
   }
 

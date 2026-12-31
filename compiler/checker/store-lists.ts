@@ -119,8 +119,8 @@ export function createStoreListChecker(
   }
 
   function createList(name: string, itemKind: StoreList['itemKind'], items: StoreList['items'], names: StoreList['names'] = null): StoreList {
-    const { scope, builder, callSpan, passes, oversampling } = current
-    if (callSpan || passes.length > 0) current.insertedExpressions += items?.length ?? 0
+    const { scope, builder, oversampling } = current
+    current.translatedExpressions += items?.length ?? 0
     for (const item of items ?? []) item.list = name
     return { kind: 'storeList', name, itemKind, names, declaration: scope.declaration, items, standIns: [], isPassedOn: false, builder, block: builder.block, oversampling }
   }
