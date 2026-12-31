@@ -290,6 +290,11 @@ describe('the message', () => {
     expect(describeImport(added, [])).toBe(text)
   })
 
+  test('counts the audio files', () => {
+    expect(describeImport(create(1, []), [], 2)).toBe('Imported "Bass" and 2 audio files')
+    expect(describeImport(create(0, []), [], 1)).toBe('Imported 1 audio file')
+  })
+
   test('says what went wrong', () => {
     const file = { ...createFile([]), skippedPatches: 1, skippedLibs: 2 }
     expect(describeSkipped(file, 'a.json')).toBe('1 patch and 2 libs in "a.json" could not be read')

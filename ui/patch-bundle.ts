@@ -2,7 +2,7 @@ import { inlineLibs } from './inline-libs'
 import { findLibUses, findMachineUses, sortByUse } from './lib-uses'
 import { noSources, type FileSources } from './patch-files'
 import type { Graph } from '../graph/graph'
-import { isFileValue, type ParamValuesByName } from './param-values'
+import { isFileValue, type FileValue, type ParamValuesByName } from './param-values'
 import type { PatchContent, PatchLibrary, SavedPatch } from './patch-library'
 
 /** A patch with all that it needs of the user's own machines and libs, for a file or a link. */
@@ -42,10 +42,15 @@ function bundleSources(usedMachines: readonly SavedPatch[], codes: readonly stri
   return { sources: { machines: usedMachines, libs: usedLibs }, problem }
 }
 
+/** The audio files that the values of params need, each once. */
+export function listAudio(values: readonly ParamValuesByName[]): FileValue[] {
+  const picked = values.flatMap((values) => Array.from(values.values())).filter(isFileValue).filter(({ audio }) => audio !== '')
+  return Array.from(new Map(picked.map((value) => [value.audio, value])).values())
+}
+
 /** Which audio files the values of params need, because neither a file nor a link contains them. A sentence without a period, or null if there are none. */
 export function describeAudio(values: readonly ParamValuesByName[]): string | null {
-  const picked = values.flatMap((values) => Array.from(values.values())).filter(isFileValue).filter(({ audio }) => audio !== '')
-  const names = Array.from(new Map(picked.map(({ audio, name }) => [audio, name])).values(), (name) => `"${name}"`)
+  const names = listAudio(values).map(({ name }) => `"${name}"`)
   if (names.length === 0) return null
   return names.length === 1 ? `The audio file ${names[0]} is not in it, only its name` : `The audio files ${names.join(', ')} are not in it, only their names`
 }

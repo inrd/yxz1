@@ -309,6 +309,7 @@ async function main(): Promise<void> {
     onOpen: open,
     onPlayAudio: (id) => playAudio(id).catch(showError),
     onAddAudio: addAudioFiles,
+    readAudio: (id) => audioFiles.read(id),
     onDownloadAudio: (id) => downloadAudio(id).catch(showError),
     onAudioChange: followAudio,
     onDragMachine: patcher.dragMachine,

@@ -139,8 +139,8 @@
               <div class="patch-tools">
                 <button class="new-patch">New</button>
                 <button class="import-files">Import</button>
-                <input id="import-files" type="file" accept=".txt,.json" multiple hidden />
-                <button id="export-all" title="Export all patches, machines, libs and graphs into one file, without the audio files">Export all</button>
+                <input id="import-files" type="file" accept=".txt,.json,.zip" multiple hidden />
+                <button id="export-all" title="Export all patches, machines, libs and graphs into one file, with or without the audio files">Export all</button>
               </div>
               <div class="patch-filter">
                 <input type="search" placeholder="Find a patch" aria-label="Find a patch" autocomplete="off" spellcheck="false" />
@@ -239,6 +239,7 @@
           <button role="menuitem" data-action="rename" autofocus>Rename</button>
           <button role="menuitem" data-action="duplicate">Duplicate</button>
           <button role="menuitem" data-action="export">Export</button>
+          <button role="menuitem" data-action="export-audio">Export with audio</button>
           <button role="menuitem" data-action="copy-link">Copy link</button>
           <button role="menuitem" data-action="move">Move to machines</button>
           <button role="menuitem" data-action="delete">Delete</button>
@@ -259,6 +260,7 @@
           <button role="menuitem" data-action="rename" autofocus>Rename</button>
           <button role="menuitem" data-action="duplicate">Duplicate</button>
           <button role="menuitem" data-action="export">Export</button>
+          <button role="menuitem" data-action="export-audio">Export with audio</button>
           <button role="menuitem" data-action="copy-link">Copy link</button>
           <button role="menuitem" data-action="delete">Delete</button>
         </div>
@@ -266,6 +268,10 @@
           <button role="menuitem" data-action="rename" autofocus>Rename</button>
           <button role="menuitem" data-action="export">Download</button>
           <button role="menuitem" data-action="delete">Delete</button>
+        </div>
+        <div id="export-menu" class="patch-menu" role="menu" aria-label="Export all" popover>
+          <button role="menuitem" data-action="export-audio" autofocus>With audio files</button>
+          <button role="menuitem" data-action="export">Without audio files</button>
         </div>
         <div id="standard-menu" class="patch-menu" role="menu" aria-label="Actions" popover>
           <button role="menuitem" data-action="duplicate" autofocus>Duplicate</button>

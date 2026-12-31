@@ -190,7 +190,7 @@ An [audio file](language.md#audio-files) has a menu with all files that the brow
 - Another file fades in within a moment. What stands in the patch itself then starts over, and its machines play on.
 - The patch only remembers which file it is, not the sound. You can rename the file in the Audio tab. If you delete it, the patch is silent there and says which one is missing. It plays again once you add the same file anywhere on the page, under any name.
 - "No file" makes it silent. Reset leaves the file as it is.
-- [Exports](#files) and [links](#links) do not contain the sound, only the name of the file, and a message says so. Whoever opens one has to add the same file.
+- [Links](#links) and plain [exports](#files) do not contain the sound, only the name of the file, and a message says so. Whoever opens one has to add the same file. "Export with audio" makes a [zip](#exports-with-audio) that has it.
 - A patch can have about 10 minutes of audio in total. If there is more, all of its files are silent and a message says why.
 
 ### Scopes
@@ -378,7 +378,7 @@ The list has a fifth tab, "Audio", for the audio files that you dropped on the p
 - Each file is there only once. If you add the same one again, also under another name, nothing changes.
 - If the browser has no room for a file, a message says so. The file then works until you close the page.
 
-The files are only in this browser, as are your patches, and "Export all" does not contain them. Keep the originals, or download what you cannot do without.
+The files are only in this browser, as are your patches. ["Export all"](#exports-with-audio) can save them together with these.
 
 ### Files
 
@@ -407,7 +407,7 @@ The patches, [machines](#machines), [libs](#libs) and [graphs](#patcher) are onl
 
 - Export in the menu of a [graph](#patcher) saves it as a JSON file, with the machines and libs of your own that it needs. It is a backup with only this graph in it, so it is more for the import than for reading.
 
-- Export all saves all patches and graphs and all of your own machines and libs in a single file, as a backup. The [audio files](#kept-audio-files) are not in it, only the names of those that a patch uses, and a message says so. The standard [machines](#machines) and [libs](libs.md) are not in it, because they are always there. The file also says which [version](#version) wrote it.
+- Export all saves all patches and graphs and all of your own machines and libs in a single file, as a backup. If you have [audio files](#kept-audio-files), it asks whether [these go along](#exports-with-audio). The standard [machines](#machines) and [libs](libs.md) are not in it, because they are always there. The file also says which [version](#version) wrote it.
 
 Import takes all of these, also several files at once, and adds what they contain. The button is in the tab of the patches and in that of the graphs, and does the same in both. It never replaces anything. If you already have a lib with the same name and the same code, that one is used. If the code is different, the imported lib gets a number after its name, and all that uses it in the same file does so under the new name.
 
@@ -416,6 +416,18 @@ The same goes for machines, which graphs in the file then use under the new name
 A file from a later [version](#version) can have graphs with something that this one does not know, or with a standard machine that is not there. The graph is added without what cannot be read, and a message says so. A machine that is missing [stays as a module](#patcher), and works once it is there.
 
 The comments with the values can be edited, and lines among them that make no sense are ignored. They have to be the last lines of the text file, or of their section, to be taken out of the code again.
+
+### Exports with audio
+
+<!-- search: zip, full backup, audio files, samples, export with audio, archive, move to another computer -->
+
+An export with audio is a zip file. It has the same file as the export without, and next to that a folder `audio` with the audio files, exactly as they were added.
+
+- "Export all" asks for it if there are [audio files](#kept-audio-files), and then takes all of them. That is the full backup, and also the way to move everything to another browser.
+- "Export with audio" in the menu of a patch or a graph takes only the files that it uses. It is there if it uses any.
+- Import takes the zip as it is. The audio files go back to the Audio tab, and whatever uses them finds them. One that is there already keeps its name.
+- You can also unpack the zip, and pack it again after a change. Only text and JSON files count, and what is in a folder called `audio`.
+- A zip can have up to 4 GB. If a file is not in the browser any more, a message names it, and the rest is exported.
 
 ### Links
 

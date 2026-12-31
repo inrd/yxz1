@@ -1,5 +1,5 @@
 import { isCurveValue, isFileValue, isMatrixValue, isScopeValue, type CurveValue, type FileValue, type MatrixValue, type ParamValue, type ParamValuesByName, type ScopeValue } from './param-values'
-import { fileNameReplacements, replaceChars } from './download'
+import { fileNameReplacements, replaceChars, restoreChars } from './download'
 import { isWholeGraph, parseGraphData, type SavedGraph } from './graph-library'
 import { parsePatchData, type PatchContent, type SavedPatch } from './patch-library'
 import { version } from './version'
@@ -226,8 +226,6 @@ function formatBackup({ patches, machines, libs, graphs }: SavedContents): strin
   return `${JSON.stringify(data, null, 2)}\n`
 }
 
-const originals = new Map(Array.from(fileNameReplacements, ([original, replacement]) => [replacement, original]))
-
 /** A file for a single patch, named after it, with the machines and libs that it needs. */
 export function exportPatch(patch: SavedPatch, sources = noSources): PatchFile {
   return { name: `${replaceChars(patch.name, fileNameReplacements)}.txt`, text: formatPatchFile(patch, sources) }
@@ -270,7 +268,7 @@ export function importFile({ name, text }: PatchFile): Import {
   if (/\.json$/i.test(name)) throw new Error(`"${name}" is not a file with patches, or it is damaged`)
   // What takes the place of bytes that are not text.
   if (/[\0\ufffd]/.test(text)) throw new Error(`"${name}" is not a text file`)
-  const patchName = replaceChars(name.normalize('NFC').replace(/\.txt$/i, ''), originals)
+  const patchName = restoreChars(name.normalize('NFC').replace(/\.txt$/i, ''))
   const { content, sources } = parsePatchFile(text)
   return { patches: [{ name: patchName, ...content }], ...sources, graphs: [], skippedPatches: 0, skippedMachines: 0, skippedLibs: 0, skippedGraphs: 0, incompleteGraphs: 0 }
 }

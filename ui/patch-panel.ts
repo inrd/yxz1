@@ -7,13 +7,14 @@ import { findMachines } from './machine-groups'
 import { readSummary } from './machine-info'
 import { formatGraphLink } from './graph-link'
 import { setUpAudioDrop } from './file-drop'
-import { bundleGraph, bundlePatch, describeAudio, listGraphValues } from './patch-bundle'
+import { exportArchive, isArchive, readArchive, type ArchiveAudio } from './patch-archive'
+import { bundleGraph, bundlePatch, describeAudio, listAudio, listGraphValues } from './patch-bundle'
 import { exportAll, exportGraph, exportPatch, importFile, type PatchFile } from './patch-files'
 import { addImport, describeImport, describeIncomplete, describeMissingMachines, describeSkipped, type Added } from './patch-import'
 import type { ParamValuesByName } from './param-values'
 import type { PatchContent, PatchLibrary, SavedPatch } from './patch-library'
 import { checkLinkLength, fileSource, formatPatchLink, type LinkSource } from './patch-link'
-import { setUpPatchList, type PatchList, type PatchListOptions } from './patch-list'
+import { setUpMenu, setUpPatchList, type PatchList, type PatchListOptions } from './patch-list'
 import type { SavedLibrary } from './saved-library'
 import { load, save } from './storage'
 import { setUpTabs, type Page } from './tabs'
@@ -40,6 +41,8 @@ export interface PatchPanelOptions {
   onPlayAudio: (id: string) => void
   /** Called to keep files. Resolves to what is wrong with them, with a sentence for each problem, and the ids of the others. */
   onAddAudio: (files: readonly File[]) => Promise<{ ids: string[]; problems: string[] }>
+  /** An audio file as it was added, by its id. Resolves to null if it is not here. */
+  readAudio: (id: string) => Promise<File | null>
   /** Called to save an audio file to the downloads. */
   onDownloadAudio: (id: string) => void
   /** Called after an audio file was deleted, brought back or renamed. */
@@ -64,6 +67,19 @@ interface PatchPage<Library, Content extends object> extends Page {
   list: PatchList<Content>
 }
 
+type Messages = Pick<PatchList<object>, 'showMessage'>
+
+/** A patch or a graph on its way to the downloads. */
+interface Export {
+  file: PatchFile
+  type: string
+  name: string
+  /** The values of all params in it, which tell the audio files that it needs. */
+  values: readonly ParamValuesByName[]
+  /** What else is missing in it, as a sentence without a period, or null. */
+  problem: string | null
+}
+
 type CodePage = PatchPage<PatchLibrary, PatchContent>
 
 export interface PatchPanel {
@@ -78,7 +94,7 @@ export interface PatchPanel {
 /** Makes the panel with the lists of patches, machines, libs, graphs and audio files work. */
 export function setUpPatchPanel(
   module: HTMLElement,
-  { patches, machines, libs, graphs, audio, getPlayingAudioId, getCurrentId, getSource, getTempo, getStandardValues, onOpen, onPlayAudio, onAddAudio, onDownloadAudio, onAudioChange, onDragMachine, onHelp, onMove, onRename, onChange, onLastDeleted }: PatchPanelOptions,
+  { patches, machines, libs, graphs, audio, getPlayingAudioId, getCurrentId, getSource, getTempo, getStandardValues, onOpen, onPlayAudio, onAddAudio, readAudio, onDownloadAudio, onAudioChange, onDragMachine, onHelp, onMove, onRename, onChange, onLastDeleted }: PatchPanelOptions,
 ): PatchPanel {
   const toggle = module.querySelector<HTMLButtonElement>('#patches-toggle')!
   const panel = module.querySelector<HTMLElement>('#patches')!
@@ -86,10 +102,13 @@ export function setUpPatchPanel(
   const importButtons = panel.querySelectorAll<HTMLButtonElement>('.import-files')
   const importInput = panel.querySelector<HTMLInputElement>('#import-files')!
   const exportAllButton = panel.querySelector<HTMLButtonElement>('#export-all')!
+  const exportMenu = module.querySelector<HTMLElement>('#export-menu')!
   const standardMenu = module.querySelector<HTMLElement>('#standard-menu')!
   const patchPage: CodePage = createPage(patches, 'patch', {
     initialContent: createContent(newPatchCode),
-    onExport: exportSingle,
+    onExport: (patch) => exportFile(patchPage.list, preparePatch(patch)),
+    onExportAudio: (patch) => exportWithAudio(patchPage.list, preparePatch(patch)),
+    hasAudio: (patch) => listAudio(preparePatch(patch).values).length > 0,
     onCopyLink: (patch) => void copyLink(patch),
     onMove: (id) => move(id, patchPage, machinePage),
   })
@@ -116,7 +135,9 @@ export function setUpPatchPanel(
   })
   const graphPage = createPage(graphs, 'graph', {
     initialContent: { graph: initialGraph },
-    onExport: exportSingleGraph,
+    onExport: (graph) => exportFile(graphPage.list, prepareGraph(graph)),
+    onExportAudio: (graph) => exportWithAudio(graphPage.list, prepareGraph(graph)),
+    hasAudio: (graph) => listAudio(prepareGraph(graph).values).length > 0,
     onCopyLink: (graph) => void copyGraphLink(graph),
     onEmpty: onLastDeleted,
   })
@@ -149,7 +170,7 @@ export function setUpPatchPanel(
   function createPage<Library extends (PatchLibrary | GraphLibrary) & SavedLibrary<Content>, Content extends object>(
     library: Library,
     name: string,
-    options: Pick<PatchListOptions<Content>, 'initialContent' | 'standardMenu' | 'findGroups' | 'getContent' | 'onExport' | 'onCopyLink' | 'onMove' | 'onHelp' | 'describe' | 'onDrag' | 'onEmpty'>,
+    options: Pick<PatchListOptions<Content>, 'initialContent' | 'standardMenu' | 'findGroups' | 'getContent' | 'onExport' | 'onExportAudio' | 'hasAudio' | 'onCopyLink' | 'onMove' | 'onHelp' | 'describe' | 'onDrag' | 'onEmpty'>,
   ): PatchPage<Library, Content> {
     const content = panel.querySelector<HTMLElement>(`#${name}-page`)!
     const list = setUpPatchList<Content>(content, {
@@ -178,22 +199,44 @@ export function setUpPatchPanel(
     page.list.showMessage(`Moved "${name}" to the ${to.library.kind.plural}${moved.name === name ? '' : ` as "${moved.name}"`}`)
   }
 
-  function exportSingle(patch: SavedPatch): void {
+  function preparePatch(patch: SavedPatch): Export {
     const { content, sources, problem } = bundlePatch(patch, machines, libs)
-    downloadFile(exportPatch({ ...patch, ...content }, sources), 'text/plain')
-    showExported(patchPage, patch.name, [problem, describeAudio([content.params, ...sources.machines.map(({ params }) => params)])])
+    const values = [content.params, ...sources.machines.map(({ params }) => params)]
+    return { file: exportPatch({ ...patch, ...content }, sources), type: 'text/plain', name: patch.name, values, problem }
   }
 
-  function exportSingleGraph(graph: SavedGraph): void {
+  function prepareGraph(graph: SavedGraph): Export {
     const { sources, problem } = bundleGraph(graph.graph, machines, libs)
-    downloadFile(exportGraph(graph, sources), 'application/json')
-    showExported(graphPage, graph.name, [problem, describeAudio([...listGraphValues(graph.graph), ...sources.machines.map(({ params }) => params)])])
+    const values = [...listGraphValues(graph.graph), ...sources.machines.map(({ params }) => params)]
+    return { file: exportGraph(graph, sources), type: 'application/json', name: graph.name, values, problem }
   }
 
-  /** Says so if something is missing in what was exported. */
-  function showExported({ list }: PatchPage<PatchLibrary, PatchContent> | PatchPage<GraphLibrary, GraphContent>, name: string, problems: readonly (string | null)[]): void {
-    const missing = problems.filter((problem) => problem !== null)
-    if (missing.length > 0) list.showMessage([`Exported "${name}"`, ...missing].join('. '))
+  /** Saves a patch or a graph to the downloads. Says so if something is missing in the file. */
+  function exportFile({ showMessage }: Messages, { file, type, name, values, problem }: Export): void {
+    downloadFile(file, type)
+    const missing = [problem, describeAudio(values)].filter((problem) => problem !== null)
+    if (missing.length > 0) showMessage([`Exported "${name}"`, ...missing].join('. '))
+  }
+
+  function exportWithAudio({ showMessage }: Messages, { file, name, values, problem }: Export): void {
+    exportAudio(showMessage, file, `"${name}"`, listAudio(values).map(({ audio, name }) => ({ id: audio, name })), problem)
+  }
+
+  /** Saves a file to the downloads in a zip, together with audio files. */
+  function exportAudio(showMessage: Messages['showMessage'], file: PatchFile, title: string, wanted: ReadonlyArray<{ id: string; name: string }>, problem: string | null): void {
+    async function run(): Promise<void> {
+      const read = await Promise.all(wanted.map(async ({ id }) => readAudio(id)))
+      const found = read.filter((file) => file !== null)
+      const { name, content } = await exportArchive(file, found, new Date())
+      download(name, content)
+      const missing = wanted.filter((_, i) => read[i] === null).map(({ name }) => `"${name}"`)
+      const sentences = [`Exported ${title} with ${found.length} audio ${found.length === 1 ? 'file' : 'files'}`]
+      if (problem) sentences.push(problem)
+      if (missing.length > 0) sentences.push(`Without ${shorten(missing)}, because the browser does not have ${missing.length === 1 ? 'it' : 'them'}`)
+      showMessage(sentences.join('. '))
+    }
+    showMessage(`Exporting ${title} with the audio files`)
+    run().catch((error) => showMessage(describeError(error)))
   }
 
   function copyLink(patch: SavedPatch): Promise<void> {
@@ -260,12 +303,48 @@ export function setUpPatchPanel(
     page.list.showMessage(text)
   }
 
-  async function importFiles(files: readonly File[]): Promise<void> {
+  /** Keeps the audio files of a zip, one after the other, so that they need not fit into the memory together. Returns how many are new. */
+  async function importAudio(files: readonly ArchiveAudio[], problems: string[]): Promise<number> {
+    const known = new Set(audio.list().map(({ id }) => id))
+    const added = new Set<string>()
+    const failed: string[] = []
+    for (const { read } of files) {
+      try {
+        const result = await onAddAudio([await read()])
+        for (const id of result.ids) if (!known.has(id)) added.add(id)
+        failed.push(...result.problems)
+      } catch (error) {
+        failed.push(describeError(error))
+      }
+    }
+    problems.push(...failed.slice(0, maxProblems))
+    if (failed.length > maxProblems) problems.push(`There are ${failed.length - maxProblems} more problems with the audio files`)
+    return added.size
+  }
+
+  async function importFiles(chosen: readonly File[]): Promise<void> {
     const added: Added = { patches: [], machines: [], libs: [], graphs: [] }
     const problems: string[] = []
+    const files: PatchFile[] = []
+    let audioCount = 0
+    for (const file of chosen) {
+      try {
+        if (!isArchive(file.name)) {
+          files.push({ name: file.name, text: await file.text() })
+          continue
+        }
+        showMessage(`Importing "${file.name}"`)
+        const archive = await readArchive(file)
+        // First, so that a patch finds its files as soon as it is opened.
+        audioCount += await importAudio(archive.audio, problems)
+        files.push(...archive.files)
+      } catch (error) {
+        problems.push(describeError(error))
+      }
+    }
     for (const file of files) {
       try {
-        const content = importFile({ name: file.name, text: await file.text() })
+        const content = importFile(file)
         const addedByFile = addImport(content, { patches, machines, libs, graphs })
         added.patches.push(...addedByFile.patches)
         added.machines.push(...addedByFile.machines)
@@ -273,7 +352,7 @@ export function setUpPatchPanel(
         added.graphs.push(...addedByFile.graphs)
         problems.push(...[describeSkipped(content, file.name), describeIncomplete(content, file.name)].filter((problem) => problem !== null))
       } catch (error) {
-        problems.push(error instanceof Error ? error.message : String(error))
+        problems.push(describeError(error))
       }
     }
     if (added.libs.length > 0) onChange(libs)
@@ -284,7 +363,7 @@ export function setUpPatchPanel(
     const [firstGraph] = added.graphs
     const missing = describeMissingMachines(added.graphs.map(({ graph }) => graph), machines)
     if (missing) problems.push(missing)
-    const text = describeImport(added, problems)
+    const text = describeImport(added, problems, audioCount)
     if (firstGraph && !first && added.graphs.length === 1) {
       onOpen(graphs, firstGraph.id)
       select(graphPage)
@@ -323,10 +402,19 @@ export function setUpPatchPanel(
     importInput.value = ''
     if (files.length > 0) importFiles(files).catch((error) => showMessage(String(error)))
   })
+  const exportEverything = () => exportAll({ patches: patches.list(), machines: machines.list(), libs: libs.list(), graphs: graphs.list() }, new Date())
   exportAllButton.addEventListener('click', () => {
-    downloadFile(exportAll({ patches: patches.list(), machines: machines.list(), libs: libs.list(), graphs: graphs.list() }, new Date()), 'application/json')
-    if (audio.list().length > 0) showMessage('Exported all but the audio files. Each can be downloaded in the "Audio" tab')
+    // Otherwise the button opens the menu.
+    if (audio.list().length === 0) downloadFile(exportEverything(), 'application/json')
   })
+  setUpMenu(exportMenu, (action) => {
+    if (action === 'export-audio') return exportAudio(showMessage, exportEverything(), 'all', audio.list(), null)
+    downloadFile(exportEverything(), 'application/json')
+    showMessage('Exported all but the audio files')
+  })
+  /** Without audio files, there is nothing to choose from. */
+  const updateExportButton = () => (exportAllButton.popoverTargetElement = audio.list().length > 0 ? exportMenu : null)
+  updateExportButton()
 
   panel.addEventListener('keydown', ({ key }) => {
     if (key === 'Escape') closeOverlay()
@@ -339,6 +427,7 @@ export function setUpPatchPanel(
   return {
     update() {
       for (const { list } of allPages) list.update()
+      updateExportButton()
     },
     showCurrent,
     openNew(name, code) {
@@ -347,6 +436,13 @@ export function setUpPatchPanel(
     },
   }
 }
+
+/** How many names or problems a message lists. */
+const maxProblems = 3
+
+const shorten = (names: readonly string[]) => [...names.slice(0, maxProblems), ...(names.length > maxProblems ? [`${names.length - maxProblems} more`] : [])].join(', ')
+
+const describeError = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
 const createContent = (code: string): PatchContent => ({ code, params: new Map() })
 

@@ -38,6 +38,10 @@ export interface PatchListOptions<Content extends object> {
   /** Called after every other change to the library, and also after a new name. */
   onChange: () => void
   /** Called to save a patch as a file, if the menu offers that. */
+  /** The same with the audio files. */
+  onExportAudio?: (patch: Saved<Content>) => void
+  /** Whether a patch has audio files to export. Without any, its menu does not offer that. */
+  hasAudio?: (patch: Saved<Content>) => boolean
   onExport?: (patch: Saved<Content>) => void
   /** Called to copy a link to a patch, if the menu offers that. */
   onCopyLink?: (patch: Saved<Content>) => void
@@ -79,10 +83,28 @@ interface Deletion<Content> {
   substitute: Saved<Content> | undefined
 }
 
+/** Lets the arrow keys move through a menu, and calls `onAction` with the name of the action that is chosen. */
+export function setUpMenu(menu: HTMLElement, onAction: (name: string) => void): void {
+  menu.addEventListener('keydown', (event) => {
+    const items = (Array.from(menu.children) as HTMLElement[]).filter(({ hidden }) => !hidden)
+    const next = findNext(items, document.activeElement as HTMLElement, event.key, true)
+    if (!next) return
+    event.preventDefault()
+    next.focus()
+  })
+  menu.addEventListener('click', ({ target }) => {
+    const { action } = (target as HTMLElement).dataset
+    if (action === undefined) return
+    // Gives the focus back to the button, from where the action moves it on.
+    menu.hidePopover()
+    onAction(action)
+  })
+}
+
 /** Makes a list of patches work, with the actions for each and the button for a new one. */
 export function setUpPatchList<Content extends object>(
   page: HTMLElement,
-  { library, initialContent, menu, standardMenu, findGroups, getContent, getCurrentId, onOpen, onRename, onChange, onExport, onCopyLink, onMove, onHelp, describe: describePatch, onDrag, onLeave, onEmpty, onNew, outlivesDeletion = false }: PatchListOptions<Content>,
+  { library, initialContent, menu, standardMenu, findGroups, getContent, getCurrentId, onOpen, onRename, onChange, onExport, onExportAudio, hasAudio, onCopyLink, onMove, onHelp, describe: describePatch, onDrag, onLeave, onEmpty, onNew, outlivesDeletion = false }: PatchListOptions<Content>,
 ): PatchList<Content> {
   const lists = page.querySelector<HTMLElement>('.patch-lists')!
   const list = lists.querySelector<HTMLElement>('.patch-list')
@@ -263,7 +285,11 @@ export function setUpPatchList<Content extends object>(
     menuButton.ariaHasPopup = 'menu'
     // The browser opens and closes the menu, next to the button.
     menuButton.popoverTargetElement = isStandard ? standardMenu! : menu
-    menuButton.addEventListener('click', () => (menuId = id))
+    menuButton.addEventListener('click', () => {
+      menuId = id
+      const audioItem = menu.querySelector<HTMLElement>('[data-action=export-audio]')
+      if (audioItem) audioItem.hidden = !hasAudio?.(library.get(id)!)
+    })
     row.append(nameButton, menuButton)
     return row
   }
@@ -412,6 +438,7 @@ export function setUpPatchList<Content extends object>(
     rename: startRenaming,
     duplicate,
     export: (id) => onExport?.(library.get(id)!),
+    'export-audio': (id) => onExportAudio?.(library.get(id)!),
     'copy-link': (id) => onCopyLink?.(library.get(id)!),
     move,
     help: (id) => onHelp?.(library.get(id)!),
@@ -456,19 +483,8 @@ export function setUpPatchList<Content extends object>(
     else filter.focus()
   })
   for (const menu of menus) {
-    menu.addEventListener('keydown', (event) => {
-      const items = Array.from(menu.children) as HTMLElement[]
-      const next = findNext(items, document.activeElement as HTMLElement, event.key, true)
-      if (!next) return
-      event.preventDefault()
-      next.focus()
-    })
-    menu.addEventListener('click', ({ target }) => {
-      const action = actions[(target as HTMLElement).dataset.action ?? '']
-      if (!action) return
-      // Gives the focus back to the button, from where the action moves it on.
-      menu.hidePopover()
-      if (library.get(menuId)) action(menuId)
+    setUpMenu(menu, (name) => {
+      if (library.get(menuId)) actions[name]?.(menuId)
     })
   }
 

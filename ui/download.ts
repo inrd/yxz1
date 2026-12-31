@@ -3,6 +3,11 @@ export const fileNameReplacements: ReadonlyMap<string, string> = new Map(Array.f
 
 export const replaceChars = (text: string, map: ReadonlyMap<string, string>) => Array.from(text, (char) => map.get(char) ?? char).join('')
 
+const originals = new Map(Array.from(fileNameReplacements, ([original, replacement]) => [replacement, original]))
+
+/** Brings back the characters that `fileNameReplacements` took out of the name of a file. */
+export const restoreChars = (fileName: string) => replaceChars(fileName, originals)
+
 /** Takes the extension off the name of a file. It is empty if there is none. */
 export function removeExtension(fileName: string): [name: string, extension: string] {
   const [, name = fileName, extension = ''] = /^(.+?)(\.\w{1,5})$/.exec(fileName) ?? []

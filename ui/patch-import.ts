@@ -82,13 +82,13 @@ function findOrAdd({ name, code, params }: ImportedPatch, library: PatchLibrary,
   return same ? { name: same.name, isNew: false } : { name: library.create(found, { code, params }).name, isNew: true }
 }
 
-/** Tells the user what an import did. The problems are sentences without a period. */
-export function describeImport({ patches, machines, libs, graphs }: Added, problems: readonly string[]): string {
+/** Tells the user what an import did, with the number of audio files that were not there before. The problems are sentences without a period. */
+export function describeImport({ patches, machines, libs, graphs }: Added, problems: readonly string[], audioCount = 0): string {
   const [first] = patches
   const [firstGraph] = graphs
   const graphText = graphs.length === 1 && patches.length === 0 ? `"${firstGraph!.name}"` : formatCount(graphs.length, 'graph', 'graphs')
   const patchText = patches.length === 1 ? `"${first!.name}"` : formatCount(patches.length, 'patch', 'patches')
-  const summary = joinWithAnd([patchText, ...countSources({ machines, libs }), graphText])
+  const summary = joinWithAnd([patchText, ...countSources({ machines, libs }), graphText, formatCount(audioCount, 'audio file', 'audio files')])
   const sentences = summary ? [`Imported ${summary}`] : problems.length === 0 ? ['Nothing new to import'] : []
   return [...sentences, ...describeNewNames('Machines', machines), ...describeNewNames('Libs', libs), ...problems].join('. ')
 }
