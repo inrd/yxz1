@@ -1,8 +1,8 @@
-import type { ChannelCounts, ParamInfo, PatchMemory } from '../runtime/abi'
+import { maxScopes, type ChannelCounts, type ParamInfo, type PatchMemory } from '../runtime/abi'
 import { check, checkLib } from './checker'
 import { toSeed } from './checker/seeds'
 import type { FindLib, ParsedLib, ParsedSource } from './checker/libs'
-import type { FindMachine, MachineInstance } from './checker/machines'
+import type { FindMachine, MachineInstance, PatchSize } from './checker/machines'
 import { hasErrors, type Diagnostic } from './diagnostics'
 import { tokenize, type Token } from './lexer'
 import { moveToBlockBody } from './once-per-block'
@@ -10,7 +10,7 @@ import { parse } from './parser'
 import type { Port } from './ports'
 import { generateWasm } from './wasm-backend'
 
-export type { MachineInstance }
+export type { MachineInstance, PatchSize }
 
 export interface CompiledPatch {
   /** A WebAssembly module with the interface in `runtime/abi.ts`. */
@@ -36,6 +36,8 @@ export interface CompileResult {
   /** Null if there are errors. */
   patch: CompiledPatch | null
   diagnostics: Diagnostic[]
+  /** Null if there are errors, unless one of them is that this is too large. */
+  size: PatchSize | null
 }
 
 /**
@@ -90,11 +92,11 @@ export interface CompileOptions extends LibOptions {
 /** Compiles the source text of a patch. Never throws because of what the source, a lib or a machine contains. */
 export function compile(source: string, libs: Libs = new Map(), { hasEqualSeeds, keepsMemory, standardLibs, machines, standardMachines }: CompileOptions = {}): CompileResult {
   const { program, diagnostics } = parseSource(source)
-  if (!program) return { patch: null, diagnostics }
+  if (!program) return { patch: null, diagnostics, size: null }
   const findMachine = createMachineFinder(machines, standardMachines)
-  const { ir, inputPorts, outputPorts, params, instances, memory, delayNames, tableNames, tableDelays } = check(program, diagnostics, { findLib: createLibFinder(libs, standardLibs), findMachine, hasEqualSeeds, keepsMemory })
-  if (hasErrors(diagnostics)) return { patch: null, diagnostics }
-  return { patch: { bytes: generateWasm(moveToBlockBody(ir)), channels: ir.channels, inputPorts, outputPorts, params, instances, memory, delayNames, tableNames, tableDelays }, diagnostics }
+  const { ir, inputPorts, outputPorts, params, instances, memory, delayNames, tableNames, tableDelays, size } = check(program, diagnostics, { findLib: createLibFinder(libs, standardLibs), findMachine, hasEqualSeeds, keepsMemory })
+  if (hasErrors(diagnostics)) return { patch: null, diagnostics, size: size.code > 1 || size.scopes > maxScopes ? size : null }
+  return { patch: { bytes: generateWasm(moveToBlockBody(ir)), channels: ir.channels, inputPorts, outputPorts, params, instances, memory, delayNames, tableNames, tableDelays }, diagnostics, size }
 }
 
 export interface DiagnoseOptions extends LibOptions {

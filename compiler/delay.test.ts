@@ -353,6 +353,7 @@ describe('a maximum that depends on the sample rate', () => {
     expect(withDelays.memory.buffer.byteLength).toBe(10 * 65536)
     const without = exports('out[0] = in[0];')
     expect(without.init(48000)).toBe(startStatus.ok)
-    expect(without.memory.buffer.byteLength).toBe(0)
+    // Only the page that says that there are none.
+    expect(without.memory.buffer.byteLength).toBe(65536)
   })
 })

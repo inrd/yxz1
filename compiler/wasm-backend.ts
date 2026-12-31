@@ -1,4 +1,4 @@
-import { defaultTempo, delayFields, fileFields, maxDelaySamples, maxTableItems, startStatus, tableFields } from '../runtime/abi'
+import { defaultTempo, delayFields, fileFields, maxDelaySamples, maxTableItems, startStatus, tableFields, totalFields } from '../runtime/abi'
 import { flushThreshold, type IrExpression, type IrPatch, type IrStatement, type IrTable, type IrType } from './ir'
 import {
   emptyBlock,
@@ -127,6 +127,8 @@ interface Globals {
 interface Addresses {
   /** The table of where the delays and tables are. */
   map: number
+  /** The address of the `totalFields`. */
+  totals: number
   /**
    * An i32 that counts the samples, for the delays. It wraps around after 2^32, which does not
    * matter, because the lengths of the buffers divide that.
@@ -156,7 +158,8 @@ function layOut({ params, fixedValues, states, delays, tables, body, locals }: I
   const firstOfRings = firstOfIntegers
   const firstOfTables = firstOfRings + 2 * delays.length
   const count = firstOfTables + 2 * tables.length
-  const map = states.length * sampleBytes
+  const totals = states.length * sampleBytes
+  const map = totals + totalFields * integerBytes
   const position = map + (delays.length * delayFields + tables.length * tableFields) * integerBytes
   const firstOfOwnPositions = position + (delays.length > 0 ? integerBytes : 0)
   const ownPositions = new Map(findOwnDelays(body).map((delay, i) => [delay, firstOfOwnPositions + i * integerBytes]))
@@ -164,7 +167,7 @@ function layOut({ params, fixedValues, states, delays, tables, body, locals }: I
   const indexLocal = local.firstOfPatch + locals.length
   const fileTables = new Map(tables.flatMap(({ file }, table) => (file === null ? [] : [[table, file] as const])))
   const ownMemory = fileTables.size > 0 ? 1 : 0
-  return { sampleRate: 0, tempo: 1, beats: 2, beatStep: 3, firstOfParams, firstOfFixed, firstOfIntegers, firstOfRings, firstOfTables, count, map, position, ownPositions, end, indexLocal, ownMemory, fileTables }
+  return { sampleRate: 0, tempo: 1, beats: 2, beatStep: 3, firstOfParams, firstOfFixed, firstOfIntegers, firstOfRings, firstOfTables, count, totals, map, position, ownPositions, end, indexLocal, ownMemory, fileTables }
 }
 
 /** The delays that are written in a branch or a `repeat`. */
@@ -302,10 +305,13 @@ function generateAllocation({ delays, tables }: IrPatch, globals: Layout, code: 
     }
     code.push(opcode.i32Const, 1, opcode.i32Sub, opcode.globalSet, ...last)
   }
+  const writeTotal = (field: number) => code.push(opcode.i32Const, 0, opcode.localGet, total, ...toInteger, opcode.i32Store, ...integerAccess(globals, globals.totals + field * integerBytes))
   // First what counts as delays.
   for (const [index, table] of tables.entries()) if (table.delays !== null) allocateTable(index, table)
-  if (tables.length > 0 && (delays.length > 0 || tables.some((table) => table.delays !== null))) code.push(...encodeConstant(0), opcode.localSet, total)
+  writeTotal(0)
+  code.push(...encodeConstant(0), opcode.localSet, total)
   for (const [index, table] of tables.entries()) if (table.delays === null && table.file === null) allocateTable(index, table)
+  writeTotal(1)
   code.push(opcode.localGet, end, opcode.i32Const, ...encodeSigned(pageBytes - 1), opcode.i32Add, ...pageShift, opcode.i32ShrU)
   code.push(...longOpcode.memorySize, globals.ownMemory, opcode.i32Sub, ...longOpcode.memoryGrow, globals.ownMemory)
   code.push(opcode.i32Const, ...encodeSigned(-1), opcode.i32Eq)

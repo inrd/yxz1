@@ -7,7 +7,7 @@ import type { CodeChecker, Place } from './context'
 import { findDeclaredNames, findInputPorts } from './declarations'
 import { createFailureTracker } from './failures'
 import { maxDepth } from './functions'
-import type { GrowthChecker } from './growth'
+import type { Growth, GrowthChecker } from './growth'
 import type { LibChecker, ParsedSource, User } from './libs'
 import { describeMembers, describePath } from './messages'
 import { findMemberExpression } from './objects'
@@ -40,6 +40,26 @@ export interface MachineInstance {
   isStandard: boolean
 }
 
+/** How much of the size that a patch can have a machine takes, with those that it uses. */
+export interface MachineSize {
+  /** The name of its variable, as in "kick". */
+  name: string
+  /** The name of the machine. */
+  machine: string
+  /** Of the whole patch that there can be, so 1 would leave room for nothing else. */
+  share: number
+}
+
+/** How much of its limits a patch uses, as far as that is known without starting it. */
+export interface PatchSize {
+  /** How much of the code that a patch can have. Above 1, it has too much, and nobody counted how much more. */
+  code: number
+  /** How many scopes it has, those of its machines included. More than `maxScopes` if there are too many. */
+  scopes: number
+  /** The machines that the patch itself uses, in the order of the calls. Each counts with those that it uses in turn. */
+  machines: readonly MachineSize[]
+}
+
 /** How much of the stack each machine takes that another one uses, in nested expressions, see `maxDepth`. */
 const machineDepth = 10
 
@@ -56,7 +76,7 @@ export function createMachineChecker(
   reporter: Reporter,
   { requireNumber, shareValue }: ValueTracker,
   { enterMachine: enterChannels }: ChannelChecker,
-  { isTooLarge, reportMachineGrowth }: GrowthChecker,
+  { isTooLarge, reportMachineGrowth, measure, getShare }: GrowthChecker,
   { enterMachine: enterSeeds }: SeedTracker,
   { enterMachine: enterLibs, listLibKeys }: LibChecker,
   findMachine: FindMachine,
@@ -67,6 +87,8 @@ export function createMachineChecker(
   /** The machines whose code is being checked, each used by the one before. */
   const openMachines: Array<{ title: string; isStandard: boolean }> = []
   const instances: MachineInstance[] = []
+  /** Only those that the patch itself uses. */
+  const growths: Array<Growth & Omit<MachineSize, 'share'>> = []
 
   /** The value of a declaration with `useMachine`. Null if there was an error. */
   function checkMachineUse(name: string, { args, span }: Call): Machine | null {
@@ -207,8 +229,13 @@ export function createMachineChecker(
     openMachines.push({ title, isStandard: parsed.isStandard })
     instances.push({ path: current.namePrefix + name, machine: title, isStandard: parsed.isStandard })
     current.depth += machineDepth
+    const before = measure()
     const channels = program && checkMachine(name, parsed, program, inputs, settings)
     current.depth -= machineDepth
+    if (current.namePrefix === '') {
+      const after = measure()
+      growths.push({ name, machine: title, expressions: after.expressions - before.expressions, locals: after.locals - before.locals })
+    }
     openMachines.pop()
     const error = diagnostics.find(({ severity }) => severity === 'error')
     if (error) reportFailure(createFailure(title, source, error), useSpan)
@@ -254,7 +281,12 @@ export function createMachineChecker(
     return channels
   }
 
-  return { instances, checkMachineUse, checkMachineCall }
+  /** Once all of the patch is checked. */
+  function listSizes(): MachineSize[] {
+    return growths.map(({ name, machine, ...growth }) => ({ name, machine, share: getShare(growth) }))
+  }
+
+  return { instances, listSizes, checkMachineUse, checkMachineCall }
 }
 
 /** What a machine gives for the channels of an output: a number for a single one, otherwise a list. */

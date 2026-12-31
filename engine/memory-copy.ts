@@ -1,4 +1,4 @@
-import { delayFields, tableFields, type MachineMemory, type MemoryItems, type PatchMemory } from '../runtime/abi'
+import { delayFields, tableFields, totalFields, type MachineMemory, type MemoryItems, type PatchMemory } from '../runtime/abi'
 
 /** The memory of an instance of a patch, whose `init` has been called, and what is known about it. */
 export interface KeptMemory extends PatchMemory {
@@ -80,11 +80,11 @@ export class MemoryCopy {
 
 /** Where the map tells about a delay, in units of an i32. */
 function findDelay({ states }: PatchMemory, delay: number): number {
-  return states * 2 + delay * delayFields
+  return states * 2 + totalFields + delay * delayFields
 }
 
 function findTable({ states, delays }: PatchMemory, table: number): number {
-  return states * 2 + delays * delayFields + table * tableFields
+  return states * 2 + totalFields + delays * delayFields + table * tableFields
 }
 
 /** The machines that are the same in both. */

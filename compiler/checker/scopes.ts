@@ -58,6 +58,8 @@ export function createScopeChecker(
   const patchBuilder = current.builder
   /** Those of the patch and of its machines, in the order of the code. */
   const scopes: Array<{ scope: SignalScope; info: ScopeParam }> = []
+  /** Also counts those that there is no room for, up to the first error. */
+  let count = 0
   /** What the param tables, the curves and the audio files show, in the order in which the code does that first. */
   const playheads = new Map<Table | Curve | FileParam, ScopeSignal>()
 
@@ -65,6 +67,7 @@ export function createScopeChecker(
   function checkScope(name: string, { args, span }: Call): SignalScope | null {
     const settings = checkSettings(name, args, span)
     if (!settings) return null
+    count++
     if (scopes.length === maxScopes) {
       report(`A patch can have up to ${maxScopes} scopes, those of its machines included, and this is one more`, span)
       return null
@@ -228,5 +231,5 @@ export function createScopeChecker(
     if (playheads.size > 0) counts.playheads = playheads.size
   }
 
-  return { checkScope, checkScopeWrite, rejectValue, checkShow, showFilePlace, finishScopes }
+  return { getCount: () => count, checkScope, checkScopeWrite, rejectValue, checkShow, showFilePlace, finishScopes }
 }

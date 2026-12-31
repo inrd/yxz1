@@ -210,6 +210,23 @@ describe('a warm-up', () => {
     expect(play()).toEqual(cold)
   })
 
+  test('tells how much of the memory for delays and tables a patch uses', () => {
+    const measure = (code: string, rate = sampleRate) => {
+      const { patch } = compile(code)
+      return warmUp({ ...patch!, module: new WebAssembly.Module(patch!.bytes) }, rate, blockSize, [])
+    }
+    const delay = 'const d = createDelay(1000); d.write(in[0]);'
+    const table = 'const t = createTable(300); t.write(0, in[0]);'
+    expect(measure('out[0] = in[0];')).toEqual({ delays: 0, tables: 0 })
+    // As they count towards the limit, and not rounded up to a power of two.
+    expect(measure(`${delay} out[0] = d.read(1);`)).toEqual({ delays: 1000, tables: 0 })
+    expect(measure(`${table} out[0] = t.read(1);`)).toEqual({ delays: 0, tables: 300 })
+    expect(measure(`${delay} ${table} const z = createZbuf(); z.write(in[0]); out[0] = d.read(1) + t.read(1) + z.read();`)).toEqual({ delays: 1000, tables: 300 })
+    const long = (name: string) => `const ${name} = createDelay(6 * samplerate); ${name}.write(in[0]);`
+    expect(measure(`${long('a')} ${long('b')} out[0] = a.read(1) + b.read(1);`, 1_000_000)).toEqual({ delays: Infinity, tables: 0 })
+    expect(measure(`${long('a')} out[0] = a.read(1);`, 2_000_000)).toEqual({ delays: Infinity, tables: 0 })
+  })
+
   test('leaves the error of a patch that cannot start to whoever plays it', () => {
     const { patch } = compile('const d = createDelay(20 * samplerate); d.write(in[0]); out[0] = d.read(1);')
     const module = { ...patch!, module: new WebAssembly.Module(patch!.bytes) }

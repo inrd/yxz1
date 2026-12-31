@@ -1,4 +1,4 @@
-import { checkPatchExports, maxDelaySamples, maxTableItems, startStatus, type ChannelCounts, type PatchExports, type PatchMemory } from '../runtime/abi'
+import { checkPatchExports, maxDelaySamples, maxTableItems, startStatus, totalFields, type ChannelCounts, type PatchExports, type PatchMemory } from '../runtime/abi'
 import { ButtonQueue } from './buttons'
 import { createFileMemory } from './file-memory'
 import type { KeptMemory } from './memory-copy'
@@ -52,14 +52,21 @@ const noOutputs: readonly Float64Array[] = []
 
 const pageSize = 65536
 
+/** A patch cannot start because it is over one of these limits, or because of a size that is not a number or below 1, which looks the same from outside. */
+class MemoryLimitError extends Error {
+  constructor(readonly limit: keyof MemorySize, message: string) {
+    super(message)
+  }
+}
+
 function checkStart(status: number, sampleRate: number, { delayNames = [], tableNames = [], tableDelays = [] }: PatchModule): void {
   switch (status) {
     case startStatus.ok:
       return
     case startStatus.delaysTooLong:
-      throw new Error(`At ${sampleRate} Hz, the delays are longer together than the ${maxDelaySamples} samples that a patch can have${tableDelays.some((count) => count !== null) ? '. One in the function of a "spectral" counts once for each bin' : ''}`)
+      throw new MemoryLimitError('delays', `At ${sampleRate} Hz, the delays are longer together than the ${maxDelaySamples} samples that a patch can have${tableDelays.some((count) => count !== null) ? '. One in the function of a "spectral" counts once for each bin' : ''}`)
     case startStatus.tablesTooLong:
-      throw new Error(`At ${sampleRate} Hz, the tables have more items together than the ${maxTableItems} that a patch can have`)
+      throw new MemoryLimitError('tables', `At ${sampleRate} Hz, the tables have more items together than the ${maxTableItems} that a patch can have`)
     case startStatus.outOfMemory:
       throw new Error('There is not enough memory for the delays and tables')
     default: {
@@ -67,15 +74,29 @@ function checkStart(status: number, sampleRate: number, { delayNames = [], table
       const table = tableNames[index]
       const count = tableDelays[index]
       if (count) {
-        throw new Error(
+        throw new MemoryLimitError(
+          'delays',
           `At ${sampleRate} Hz, the maximum of the delay "${table}" is not from 1 to ${Math.floor(maxDelaySamples / count)} frames, the most for a delay that each of ${count} bins has. In the function of a "spectral", times count frames, so convert them there`,
         )
       }
-      if (table !== undefined) throw new Error(`At ${sampleRate} Hz, the number of items of the table "${table}" is not from 1 to ${maxTableItems}`)
+      if (table !== undefined) throw new MemoryLimitError('tables', `At ${sampleRate} Hz, the number of items of the table "${table}" is not from 1 to ${maxTableItems}`)
       const name = delayNames[status - 1] ?? status
-      throw new Error(`At ${sampleRate} Hz, the maximum of the delay "${name}" is not from 1 to ${maxDelaySamples} samples`)
+      throw new MemoryLimitError('delays', `At ${sampleRate} Hz, the maximum of the delay "${name}" is not from 1 to ${maxDelaySamples} samples`)
     }
   }
+}
+
+/** How much of the memory for delays and tables a patch uses. Infinity stands for more than there can be. */
+export interface MemorySize {
+  /** In samples, as they count towards `maxDelaySamples`. */
+  delays: number
+  /** In items, as they count towards `maxTableItems`. */
+  tables: number
+}
+
+function readMemorySize({ buffer, states }: KeptMemory): MemorySize {
+  const [delays, tables] = new Int32Array(buffer, states * Float64Array.BYTES_PER_ELEMENT, totalFields)
+  return { delays: delays!, tables: tables! }
 }
 
 /** A running instance of a compiled patch, with its I/O buffers. */
@@ -163,12 +184,15 @@ export class WasmPatch implements Patch {
 /**
  * Runs a patch for a block on an instance of its own, which is then dropped. Browsers compile a function when it is first called, and share
  * the result between all instances of the module, so that the audio thread need not wait for it. Nearly all of a patch is
- * a single function, so this includes the branches that did not run.
+ * a single function, so this includes the branches that did not run. Returns how large its delays and tables are, or null if it cannot start for another reason.
  */
-export function warmUp(patch: PatchModule, sampleRate: number, blockSize: number, params: ParamValues): void {
+export function warmUp(patch: PatchModule, sampleRate: number, blockSize: number, params: ParamValues): MemorySize | null {
   try {
-    new WasmPatch(patch, sampleRate, blockSize, params).process([])
-  } catch {
+    const instance = new WasmPatch(patch, sampleRate, blockSize, params)
+    instance.process([])
+    return instance.memory ? readMemorySize(instance.memory) : null
+  } catch (error) {
     // Whoever plays it gets the same error, and reports it.
+    return error instanceof MemoryLimitError ? { delays: 0, tables: 0, [error.limit]: Infinity } : null
   }
 }

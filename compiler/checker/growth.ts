@@ -24,6 +24,12 @@ const maxCheckedExpressions = 400_000
  */
 const maxFillExpressions = 1_000_000
 
+/** What was inserted so far. */
+export interface Growth {
+  expressions: number
+  locals: number
+}
+
 const callReason = 'Each call inserts the whole body of the function, and of all functions that it calls in turn'
 const repetitionReasons: Record<Pass['kind'], string> = {
   loop: 'Each pass inserts the whole body of the loop, and of all functions that it calls',
@@ -44,6 +50,16 @@ export function createGrowthChecker(current: Place) {
   function isTooLarge(): boolean {
     const maxExpressions = isChecking ? maxCheckedExpressions : maxInsertedExpressions
     return isOver || current.insertedExpressions > maxExpressions || current.builder.locals.length > maxInsertedLocals
+  }
+
+  function measure(): Growth {
+    return { expressions: current.insertedExpressions, locals: current.builder.locals.length }
+  }
+
+  /** How much of what a patch can have of either was inserted for this. The one of which it has less left counts, so the shares of its parts fit to that of the patch. */
+  function getShare({ expressions, locals }: Growth, whole = measure()): number {
+    const isMostlyLocals = whole.locals / maxInsertedLocals > whole.expressions / maxInsertedExpressions
+    return isMostlyLocals ? locals / maxInsertedLocals : expressions / maxInsertedExpressions
   }
 
   function report(message: string, span: Span): void {
@@ -121,5 +137,5 @@ export function createGrowthChecker(current: Place) {
     report('Computing the items of the tables takes too long. Use fewer items, or a function with less to compute for each', current.callSpan ?? span)
   }
 
-  return { isTooLarge, isFillTooLarge, countFill, countCheck, reportFillGrowth, reportDepth, reportCallGrowth, reportMachineGrowth, reportPickGrowth, reportRepetitionGrowth }
+  return { measure, getShare, isTooLarge, isFillTooLarge, countFill, countCheck, reportFillGrowth, reportDepth, reportCallGrowth, reportMachineGrowth, reportPickGrowth, reportRepetitionGrowth }
 }

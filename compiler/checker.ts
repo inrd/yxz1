@@ -13,7 +13,7 @@ import { createGrowthChecker } from './checker/growth'
 import { createLibChecker, type FindLib, type ParsedLib } from './checker/libs'
 import { createListChecker } from './checker/lists'
 import { createLoopChecker } from './checker/loops'
-import { createMachineChecker, type FindMachine, type MachineInstance } from './checker/machines'
+import { createMachineChecker, type FindMachine, type MachineInstance, type PatchSize } from './checker/machines'
 import { createMakeListChecker } from './checker/make-list'
 import { createMatrixChecker } from './checker/matrices'
 import { createMemoryArgumentChecker } from './checker/memory-arguments'
@@ -90,6 +90,7 @@ interface CheckedPatch {
   tableNames: string[]
   /** For each table that holds the delays of the bins of a `spectral`, how many. Null for the others. */
   tableDelays: (number | null)[]
+  size: PatchSize
 }
 
 interface CheckOptions {
@@ -518,7 +519,8 @@ function createChecker(program: Program, diagnostics: Diagnostic[], { findLib = 
     const { delayNames, tableNames } = builder
     const tableDelays = builder.tables.map(({ delays }) => delays)
     const memory: PatchMemory = { states: builder.states.length, delays: builder.delays.length, machines: notes.machines }
-    return { ir: builder.build(channels.counts, params.irParams), inputPorts: channels.inputPorts, outputPorts, params: params.infos, instances: machines.instances, memory, delayNames, tableNames, tableDelays }
+    const size: PatchSize = { code: growth.getShare(growth.measure()), scopes: scopes.getCount(), machines: machines.listSizes() }
+    return { ir: builder.build(channels.counts, params.irParams), inputPorts: channels.inputPorts, outputPorts, params: params.infos, instances: machines.instances, memory, delayNames, tableNames, tableDelays, size }
   }
 
   function checkLibAlone(lib: ParsedLib): void {

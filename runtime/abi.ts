@@ -260,8 +260,8 @@ export interface RangeParam extends ParamBase {
  * What the machines of a patch keep from one sample to the next, by which the host can hand it on to the next version
  * of the patch. Travels next to the module as well.
  *
- * The memory of the patch starts with its states, one f64 for each. Behind them, `init` writes where the rest is, as
- * i32: `delayFields` for each delay, then `tableFields` for each table. Copying what belongs together from one instance to
+ * The memory of the patch starts with its states, one f64 for each. Behind them, `init` writes i32: the `totalFields`, and
+ * where the rest is, with `delayFields` for each delay, then `tableFields` for each table. Copying what belongs together from one instance to
  * another one that has not run yet, before both compute the next sample, lets that one go on from there.
  */
 export interface PatchMemory {
@@ -290,6 +290,9 @@ export interface MemoryItems {
   /** For each name, which of the states, delays or tables of the patch it is. */
   indices: readonly number[]
 }
+
+/** How many samples the delays have together, and how many items the tables, as far as they count towards `maxDelaySamples` and `maxTableItems`. */
+export const totalFields = 2
 
 /** The address of a delay, the number of its samples, and the address of an i32 that counts the values that it was given. Several can share that one. */
 export const delayFields = 3
