@@ -1103,6 +1103,46 @@ for (const side of [0, 1]) out[side] = level > 0 ? sample[side].read(first + pla
 - A new start cuts off what still plays, which can click with a long sound. The [envelope that starts again](#retriggering-without-a-click) shows how to avoid that.
 - For a rhythm, take a step of a [sequencer](#sequencer-with-sliders) as the trigger. As a [machine](language.md#machines) with an input `gate`, the player can be connected to one in the [patcher](app.md#patcher).
 
+### Slices in a new order
+
+<!-- search: slice, slicer, chop, cut up, break, breakbeat, beat repeat, stutter, reverse, glitch, rearrange, sample, sampler, audio file, createAudioFile -->
+
+Cuts an [audio file](language.md#audio-files) into 16 slices, and plays one on each step. The first row of [sliders](language.md#sliders) picks the slice, the second one plays it backwards, and the third one repeats it. Drop a file on `sample` first, such as a drum loop:
+
+```c
+const sample = createAudioFile();
+const order = createParamTable(16, 0, 15, [0, 1, 2, 3, 4, 5, 2, 7, 8, 1, 10, 10, 4, 13, 6, 15], { step: 1 });
+const reverse = createParamTable(16, 0, 1, [0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0], { step: 1 });
+const repeats = createParamTable(16, 1, 8, [1, 1, 1, 1, 1, 1, 1, 2, 1, 1, 1, 4, 1, 1, 1, 3], { step: 1 });
+const stepsPerBeat = createParam(1, 8, 4, { step: 1 });
+const semitones = createParam(-24, 24, 0, { step: 1 });
+const level = createParam(0, 1, 0.7);
+
+const time = beats * stepsPerBeat;
+const step = floor(time);
+order.show(step);
+
+// How long one repeat takes, and how much of it has passed, in samples.
+const count = repeats.read(step);
+const length = beatsToSamples(1 / stepsPerBeat) / count;
+const played = fract(fract(time) * count) * length;
+
+const size = sample[0].length / 16;
+const offset = played * pow(2, semitones / 12);
+const start = order.read(step) * size;
+const position = reverse.read(step) > 0.5 ? start + size - offset : start + offset;
+
+// Short fades, so that the cuts do not click.
+const fade = msToSamples(3);
+const gain = clamp(played / fade, 0, 1) * clamp((length - played) / fade, 0, 1) * level;
+for (const side of [0, 1]) out[side] = sample[side].read(position) * gain;
+```
+
+- A loop of one bar fits as it is, if the [tempo](app.md#tempo) is that of the loop: each slice is then a sixteenth note, as long as a step. For a loop of two bars, set `stepsPerBeat` to 2. Of a long recording, the slices are 16 places all over it.
+- Everything follows from `beats`, so the steps stand still while Play is off.
+- `semitones` changes the pitch and leaves the rhythm as it is. A higher slice reads on into the next one, and a lower one is cut off earlier.
+- Each repeat starts the slice from the beginning. `fade` takes away the click at each cut, and a longer one also softens the start of a drum.
+
 ### Grains
 
 <!-- search: granular, granulator, grain, cloud, freeze, hold, texture, pitch, window, overlap, buffer, record, sampler, microsound -->
