@@ -1,9 +1,11 @@
+import type { AudioContent, AudioLibrary } from './audio-library'
 import { download } from './download'
 import { initialGraph, type GraphContent, type GraphLibrary, type SavedGraph } from './graph-library'
 import { initialLibCode, initialMachineCode, newPatchCode } from './initial-code'
 import { findMachines } from './machine-groups'
 import { readSummary } from './machine-info'
 import { formatGraphLink } from './graph-link'
+import { setUpAudioDrop } from './file-drop'
 import { bundleGraph, bundlePatch } from './patch-bundle'
 import { exportAll, exportGraph, exportPatch, importFile, type PatchFile } from './patch-files'
 import { addImport, describeImport, describeIncomplete, describeMissingMachines, describeSkipped, type Added } from './patch-import'
@@ -20,6 +22,9 @@ export interface PatchPanelOptions {
   machines: PatchLibrary
   libs: PatchLibrary
   graphs: GraphLibrary
+  audio: AudioLibrary
+  /** The id of the audio file that feeds the patch, or an empty text. */
+  getPlayingAudioId: () => string
   /** The id of what is in the editor, or of the graph in its place. */
   getCurrentId: () => string
   /** The test source, for a link. */
@@ -30,6 +35,14 @@ export interface PatchPanelOptions {
   getStandardValues: (id: string) => ParamValuesByName | undefined
   /** Called to put a patch, a machine or a lib into the editor, or a graph in its place. */
   onOpen: (library: PatchLibrary | GraphLibrary, id: string) => void
+  /** Called to feed the patch with an audio file. */
+  onPlayAudio: (id: string) => void
+  /** Called to keep files. Resolves to what is wrong with them, with a sentence for each problem, and the ids of the others. */
+  onAddAudio: (files: readonly File[]) => Promise<{ ids: string[]; problems: string[] }>
+  /** Called to save an audio file to the downloads. */
+  onDownloadAudio: (id: string) => void
+  /** Called after an audio file was deleted, brought back or renamed. */
+  onAudioChange: () => void
   /** Called when a machine is dragged out of the list, with its name. */
   onDragMachine: (name: string, event: PointerEvent) => void
   /** Called to show what the docs say about a machine or a standard lib. */
@@ -61,10 +74,10 @@ export interface PatchPanel {
   openNew: (name: string, code: string) => void
 }
 
-/** Makes the panel with the lists of patches, machines, libs and graphs work. */
+/** Makes the panel with the lists of patches, machines, libs, graphs and audio files work. */
 export function setUpPatchPanel(
   module: HTMLElement,
-  { patches, machines, libs, graphs, getCurrentId, getSource, getTempo, getStandardValues, onOpen, onDragMachine, onHelp, onMove, onRename, onChange, onLastDeleted }: PatchPanelOptions,
+  { patches, machines, libs, graphs, audio, getPlayingAudioId, getCurrentId, getSource, getTempo, getStandardValues, onOpen, onPlayAudio, onAddAudio, onDownloadAudio, onAudioChange, onDragMachine, onHelp, onMove, onRename, onChange, onLastDeleted }: PatchPanelOptions,
 ): PatchPanel {
   const toggle = module.querySelector<HTMLButtonElement>('#patches-toggle')!
   const panel = module.querySelector<HTMLElement>('#patches')!
@@ -106,8 +119,30 @@ export function setUpPatchPanel(
     onCopyLink: (graph) => void copyGraphLink(graph),
     onEmpty: onLastDeleted,
   })
+  const audioContent = panel.querySelector<HTMLElement>('#audio-page')!
+  const audioInput = audioContent.querySelector<HTMLInputElement>('#add-audio')!
+  const audioPage: PatchPage<AudioLibrary, AudioContent> = {
+    library: audio,
+    tab: panel.querySelector<HTMLElement>('#audio-tab')!,
+    content: audioContent,
+    list: setUpPatchList<AudioContent>(audioContent, {
+      library: audio,
+      menu: module.querySelector<HTMLElement>('#audio-menu')!,
+      initialContent: { extension: '' },
+      getCurrentId: getPlayingAudioId,
+      onOpen: onPlayAudio,
+      onRename: (id, name) => audio.rename(id, name),
+      onChange: onAudioChange,
+      onExport: ({ id }) => onDownloadAudio(id),
+      onNew: () => audioInput.click(),
+      onLeave: closeOverlay,
+      outlivesDeletion: true,
+    }),
+  }
+  /** Those with what can be in the editor. */
   const pages = [patchPage, machinePage, libPage, graphPage]
-  const select = setUpTabs(panel.querySelector<HTMLElement>('#patches-tabs')!, pages)
+  const allPages = [...pages, audioPage]
+  const select = setUpTabs(panel.querySelector<HTMLElement>('#patches-tabs')!, allPages)
 
   function createPage<Library extends (PatchLibrary | GraphLibrary) & SavedLibrary<Content>, Content extends object>(
     library: Library,
@@ -213,7 +248,7 @@ export function setUpPatchPanel(
 
   /** In the tab that is in sight. */
   function showMessage(text: string): void {
-    const page = pages.find(({ content }) => !content.hidden) ?? patchPage
+    const page = allPages.find(({ content }) => !content.hidden) ?? patchPage
     page.list.showMessage(text)
   }
 
@@ -257,6 +292,22 @@ export function setUpPatchPanel(
     showMessage(text)
   }
 
+  /** Keeps files and shows them in their tab, without playing them. */
+  async function addAudio(files: readonly File[]): Promise<void> {
+    const { ids, problems } = await onAddAudio(files)
+    onAudioChange()
+    const [first] = ids
+    if (first !== undefined) audioPage.list.reveal(first)
+    const added = ids.length === 0 ? [] : [ids.length === 1 ? `Added "${audio.get(first!)?.name}"` : `Added ${ids.length} files`]
+    audioPage.list.showMessage([...added, ...problems].join('. '))
+  }
+
+  audioInput.addEventListener('change', () => {
+    const files = Array.from(audioInput.files ?? [])
+    audioInput.value = ''
+    if (files.length > 0) addAudio(files).catch((error) => audioPage.list.showMessage(String(error)))
+  })
+  setUpAudioDrop(audioContent, (files) => addAudio(files).catch((error) => audioPage.list.showMessage(String(error))))
   toggle.addEventListener('click', () => setOpen(panel.hidden !== false))
   for (const button of importButtons) button.addEventListener('click', () => importInput.click())
   importInput.addEventListener('change', () => {
@@ -279,7 +330,7 @@ export function setUpPatchPanel(
   if (isOverlay()) show(false)
   return {
     update() {
-      for (const { list } of pages) list.update()
+      for (const { list } of allPages) list.update()
     },
     showCurrent,
     openNew(name, code) {

@@ -227,7 +227,7 @@ Drop an audio file anywhere on the page, or choose one with Open in the "Audio f
 - At a level of 0 dB, the file plays as it is. Lower levels make it quieter by that amount.
 - It plays on while you change the patch, and starts from its beginning when you come back from the Synthesis tab, unless it is [in time](#files-in-time).
 - It can have any format that the browser can read, such as WAV, MP3 or FLAC, and is converted to the sample rate of the audio output.
-- The file stays on your computer, and the page forgets it when it is reloaded.
+- The file stays on your computer, and the browser keeps it in the [list of audio files](#kept-audio-files), so that you can play it again later.
 
 Two knobs appear with the file, which make it longer or shorter without changing its pitch, in the manner of old samplers. It is cut into short grains, which are repeated or left out. This is not meant to be clean: held notes buzz, and beats stutter.
 
@@ -352,6 +352,20 @@ Below your own libs stand the [standard ones](libs.md). They can be opened like 
 - All patches use the current version of a lib, and the one that plays follows its changes, also those made in another tab of the browser. With "Compile while typing" off, it does so when it is compiled the next time. To keep a version for some patches, duplicate the lib and let them use the copy. The copy still uses the current version of the libs that it gets functions from.
 - Patches, machines and other libs find a lib by its name. If you rename it, each `useLib` in your code follows, as with [machines](#machines). After the lib is deleted, `useLib` with its name is an error.
 
+### Kept audio files
+
+<!-- search: sample library, samples, sounds, wav, Audio tab, add, download, folder, storage, quota -->
+
+The list has a fifth tab, "Audio", for the audio files that you dropped on the page or opened. The browser keeps them in a place of its own, also after you close the page.
+
+- Click a file to play it as the [test source](#audio-files).
+- Add takes any number of files at once, without playing them. So does this tab if you drop them on it.
+- The menu next to each name renames, downloads or deletes the file. A download is exactly the file that you added. After deleting one, Undo brings it back as long as the button is shown. What plays goes on until the end of the visit.
+- Each file is there only once. If you add the same one again, also under another name, nothing changes.
+- If the browser has no room for a file, a message says so. The file then works until you close the page.
+
+The files are only in this browser, as are your patches, and "Export all" does not contain them. Keep the originals, or download what you cannot do without.
+
 ### Files
 
 <!-- search: import, export, backup, download -->
@@ -379,7 +393,7 @@ The patches, [machines](#machines), [libs](#libs) and [graphs](#patcher) are onl
 
 - Export in the menu of a [graph](#patcher) saves it as a JSON file, with the machines and libs of your own that it needs. It is a backup with only this graph in it, so it is more for the import than for reading.
 
-- Export all saves all patches and graphs and all of your own machines and libs in a single file, as a backup. The standard [machines](#machines) and [libs](libs.md) are not in it, because they are always there. The file also says which [version](#version) wrote it.
+- Export all saves all patches and graphs and all of your own machines and libs in a single file, as a backup. The [audio files](#kept-audio-files) are not in it. The standard [machines](#machines) and [libs](libs.md) are not in it, because they are always there. The file also says which [version](#version) wrote it.
 
 Import takes all of these, also several files at once, and adds what they contain. The button is in the tab of the patches and in that of the graphs, and does the same in both. It never replaces anything. If you already have a lib with the same name and the same code, that one is used. If the code is different, the imported lib gets a number after its name, and all that uses it in the same file does so under the new name.
 

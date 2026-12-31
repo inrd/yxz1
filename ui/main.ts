@@ -6,10 +6,14 @@ import { renameMachines, type Graph } from '../graph/graph'
 import { generateCode, listPatchValues } from '../graph/generate-code'
 import { isMachine, pickMachine } from '../machines'
 import { setUpAbout } from './about'
+import { AudioFiles } from './audio-files'
+import { AudioLibrary } from './audio-library'
+import { audioStorage, deleteUnusedAudio } from './audio-storage'
 import { compileCode as compileSource, standardSources, type CodeSources } from './code-sources'
 import { setUpCableOpacity } from './cable-opacity'
 import { docIndex } from './doc-data'
 import { setUpDocPanel } from './doc-panel'
+import { download, fileNameReplacements, replaceChars } from './download'
 import { DropoutDetector } from './dropouts'
 import { createEditor } from './editor'
 import { setUpEditorSettings } from './editor-settings'
@@ -281,6 +285,11 @@ async function main(): Promise<void> {
     loadSeed: (name) => loadForTab(`machine.${name}`),
     saveSeed: (name, seed) => saveForTab(`machine.${name}`, seed),
   })
+  const audioLibrary = new AudioLibrary(getStorage())
+  const audioFiles = new AudioFiles({ library: audioLibrary, storage: audioStorage, decode: decodeAudio })
+  deleteUnusedAudio(getStorage()).catch(() => {})
+  /** The id of the audio file that feeds the patch, or an empty text. */
+  let playingAudioId = ''
   const filePlayer = new FilePlayer({ decode: decodeFile, chooseSettings: chooseFileSettings, stretch: stretchFile })
   const fileView = createFileView(fileWaveform)
   const fileMessage = setUpNotice(fileNotice)
@@ -289,11 +298,17 @@ async function main(): Promise<void> {
     machines,
     libs,
     graphs,
+    audio: audioLibrary,
+    getPlayingAudioId: () => (fileControls.hidden ? '' : playingAudioId),
     getCurrentId: () => graphId ?? currentId,
     getSource,
     getTempo: () => tempoSlider.valueAsNumber,
     getStandardValues: (id) => (id === player.id ? player.paramValues : undefined),
     onOpen: open,
+    onPlayAudio: (id) => playAudio(id).catch(showError),
+    onAddAudio: addAudioFiles,
+    onDownloadAudio: (id) => downloadAudio(id).catch(showError),
+    onAudioChange: followAudio,
     onDragMachine: patcher.dragMachine,
     onHelp: (library, name) => (library === machines ? showMachineHelp(name, getUserSources()) : docs.open(`doc-libs-${name}`)),
     onMove: followMove,
@@ -342,6 +357,8 @@ async function main(): Promise<void> {
     isPlaying: () => isPlaying,
     getName: () => (graphId !== null ? graphs.get(graphId)?.name : player.name) ?? 'yxz1',
   })
+  /** What became of the files that were decoded for the test source. */
+  const addedAudio = new WeakMap<File, { id: string; isKept: boolean }>()
   let stretchTimer: ReturnType<typeof setTimeout> | undefined
   let dropoutTimer: ReturnType<typeof setInterval> | undefined
 
@@ -540,7 +557,7 @@ async function main(): Promise<void> {
   }
 
   function showStorageStatus(): void {
-    const problems = [...libraries, graphs].flatMap((library) => {
+    const problems = [...libraries, graphs, audioLibrary].flatMap((library) => {
       // Deleting from one can make room for the others.
       library.save()
       return library.problem?.split('\n') ?? []
@@ -672,6 +689,7 @@ async function main(): Promise<void> {
 
   /** Takes over what another tab saved. If both have the same open, both show the last change. */
   function followStorage(key: string | null): void {
+    if (audioLibrary.refresh(key)) followAudio()
     const before = currentLibrary.get(currentId)!
     const graphBefore = graphs.get(graphId)
     const { haveSourcesChanged, newNames } = refreshLibraries(key, allLibraries)
@@ -953,6 +971,8 @@ async function main(): Promise<void> {
     machinePlayer.select(isFile ? null : machine).catch(showError)
     filePlayer.select(isFile)
     movePlayhead()
+    // It marks the file that plays.
+    patchPanel.update()
   }
 
   /** For a link. Only has what makes a difference to the source. */
@@ -991,9 +1011,55 @@ async function main(): Promise<void> {
   }
 
   /** At the sample rate of the engine, also before there is one, so that it plays without another conversion. */
-  async function decodeFile(file: File): Promise<AudioBuffer> {
+  async function decodeAudio(bytes: ArrayBuffer): Promise<AudioBuffer> {
     const sampleRate = engine?.sampleRate ?? (await findSampleRate())
-    return new OfflineAudioContext({ length: 1, sampleRate }).decodeAudioData(await file.arrayBuffer())
+    return new OfflineAudioContext({ length: 1, sampleRate }).decodeAudioData(bytes)
+  }
+
+  /** Keeps the file as well. */
+  async function decodeFile(file: File): Promise<AudioBuffer> {
+    const { audio, saved, isKept } = await audioFiles.add(file)
+    keepStorage()
+    showStorageStatus()
+    addedAudio.set(file, { id: saved.id, isKept })
+    return audio
+  }
+
+  /** Something about the audio files that are kept has changed. */
+  function followAudio(): void {
+    showStorageStatus()
+    patchPanel.update()
+  }
+
+  /** Keeps files without playing them. */
+  async function addAudioFiles(files: readonly File[]): Promise<{ ids: string[]; problems: string[] }> {
+    const ids: string[] = []
+    const problems: string[] = []
+    keepStorage()
+    for (const file of files) {
+      try {
+        const { saved, isKept } = await audioFiles.add(file)
+        ids.push(saved.id)
+        if (!isKept) problems.push(describeUnkept(file.name))
+      } catch (error) {
+        problems.push(error instanceof Error ? error.message : String(error))
+      }
+    }
+    return { ids, problems }
+  }
+
+  const describeUnkept = (name: string) => `The browser has no room to keep ${name}, so it is gone after a reload`
+
+  async function playAudio(id: string): Promise<void> {
+    const file = await audioFiles.read(id)
+    if (file) return loadFile(file)
+    selectSource(filePage)
+    fileMessage.show(`"${audioLibrary.get(id)?.name}" is not in the storage of the browser any more. Drop the file again`)
+  }
+
+  async function downloadAudio(id: string): Promise<void> {
+    const file = await audioFiles.read(id)
+    if (file) download(replaceChars(file.name, fileNameReplacements), file)
   }
 
   /** Plays a file as the source of the patch. */
@@ -1003,11 +1069,15 @@ async function main(): Promise<void> {
     try {
       const audio = await filePlayer.load(file)
       if (!audio) return
+      const { id, isKept } = addedAudio.get(file)!
+      playingAudioId = id
+      patchPanel.update()
       stretchControl.hidden = false
       showFile(audio)
       showStretch()
       fileName.value = file.name
       fileName.title = file.name
+      if (!isKept) fileMessage.show(describeUnkept(file.name))
     } catch (error) {
       fileMessage.show(error instanceof Error ? error.message : String(error))
     }
@@ -1225,7 +1295,7 @@ async function main(): Promise<void> {
     if (persisted) followStorage(null)
   })
   window.addEventListener('beforeunload', (event) => {
-    if (recorder.isRecording || [...libraries, graphs].some(({ hasUnsaved }) => hasUnsaved)) event.preventDefault()
+    if (recorder.isRecording || [...libraries, graphs, audioLibrary].some(({ hasUnsaved }) => hasUnsaved)) event.preventDefault()
   })
   // For a link that is followed while the page is open. The docs take care of theirs.
   window.addEventListener('hashchange', () => openLink().catch(showError))

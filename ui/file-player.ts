@@ -18,7 +18,7 @@ export interface FilePlayerOptions {
 
 type PlayingEngine = Pick<Engine, 'setFile'>
 
-/** The audio file that feeds the patch while it is selected. It is only kept until the page is closed. */
+/** The audio file that feeds the patch while it is selected. */
 export class FilePlayer {
   private engine: PlayingEngine | undefined
   private isSelected = false

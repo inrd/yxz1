@@ -14,7 +14,7 @@ export interface PatchGroup<Content> {
 const clickReach = 4
 
 export interface PatchListOptions<Content extends object> {
-  /** Has the patches, the machines, the libs or the graphs. All that follows is the same for each. */
+  /** Has the patches, the machines, the libs, the graphs or the audio files. All that follows is the same for each. */
   library: SavedLibrary<Content>
   /** What a new one starts with. */
   initialContent: Content
@@ -53,6 +53,10 @@ export interface PatchListOptions<Content extends object> {
   onLeave: () => void
   /** Called after the one in the editor was deleted, if no other is left. Without this, a new one takes its place. */
   onEmpty?: () => void
+  /** Called by the button for a new one, if that takes more than the initial content. */
+  onNew?: () => void
+  /** Whether what is open goes on after it was deleted, so that nothing else takes its place. */
+  outlivesDeletion?: boolean
 }
 
 export interface PatchList<Content extends object> {
@@ -78,7 +82,7 @@ interface Deletion<Content> {
 /** Makes a list of patches work, with the actions for each and the button for a new one. */
 export function setUpPatchList<Content extends object>(
   page: HTMLElement,
-  { library, initialContent, menu, standardMenu, findGroups, getContent, getCurrentId, onOpen, onRename, onChange, onExport, onCopyLink, onMove, onHelp, describe: describePatch, onDrag, onLeave, onEmpty }: PatchListOptions<Content>,
+  { library, initialContent, menu, standardMenu, findGroups, getContent, getCurrentId, onOpen, onRename, onChange, onExport, onCopyLink, onMove, onHelp, describe: describePatch, onDrag, onLeave, onEmpty, onNew, outlivesDeletion = false }: PatchListOptions<Content>,
 ): PatchList<Content> {
   const lists = page.querySelector<HTMLElement>('.patch-lists')!
   const list = lists.querySelector<HTMLElement>('.patch-list')
@@ -352,10 +356,10 @@ export function setUpPatchList<Content extends object>(
   function deletePatch(id: string): void {
     const patch = library.get(id)
     if (!patch) return
-    const wasCurrent = id === getCurrentId()
+    const wasCurrent = !outlivesDeletion && id === getCurrentId()
     const neighbor = findNeighbor(patch)
     // Before the other is gone, so that other tabs never see an empty list.
-    const substitute = neighbor || onEmpty ? undefined : createPatch()
+    const substitute = neighbor || onEmpty || outlivesDeletion ? undefined : createPatch()
     library.remove(id)
     const next = neighbor ?? substitute
     if (!wasCurrent) onChange()
@@ -414,7 +418,7 @@ export function setUpPatchList<Content extends object>(
     delete: deletePatch,
   }
 
-  newButton.addEventListener('click', () => openNew())
+  newButton.addEventListener('click', () => (onNew ? onNew() : openNew()))
   page.querySelector('.undo-notice button')!.addEventListener('click', undoDeletions)
   filter.addEventListener('input', applyFilter)
   filter.addEventListener('keydown', (event) => {
