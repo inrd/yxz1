@@ -387,7 +387,7 @@ export function createPatcher(container: HTMLElement, options: PatcherOptions): 
       const view = createModule({
         ...describe(),
         layout: newLayout,
-        onValue: (param, value) => player.setValue(name, param, value),
+        onValue: (param, value, isOwnStep) => player.setValue(name, param, value, isOwnStep),
         onAmount(port, amount) {
           const to = { instance: name, port }
           player.setAmount(to, amount)

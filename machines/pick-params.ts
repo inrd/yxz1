@@ -32,7 +32,7 @@ export function pickParams(params: readonly ParamInfo[], seed: number): Array<[i
 }
 
 /** Takes a random number from 0 up to 1. */
-function pickValue(param: RangeParam, random: number): number {
+export function pickValue(param: RangeParam, random: number): number {
   const { min, max, step } = param
   if (step === undefined) return getValueAt(param, random)
   const count = Math.round((max - min) / step) + 1

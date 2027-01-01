@@ -192,12 +192,12 @@ export class GraphPlayer {
     this.options.onMessages()
   }
 
-  /** Sets a param of a machine, by its name there, without compiling anything. */
-  setValue(instance: string, param: string, value: ParamValue): void {
+  /** Sets a param of a machine, by its name there, without compiling anything. What it gets in a row is a single step for the undo, except with `isOwnStep`. */
+  setValue(instance: string, param: string, value: ParamValue, isOwnStep = false): void {
     const { instances } = this.graph
     const previous = instances.find(({ name }) => name === instance)?.values[param]
     const changed = instances.map((other) => (other.name === instance ? { ...other, values: { ...other.values, [param]: value } } : other))
-    this.replace({ ...this.graph, instances: changed }, `value ${instance}.${param}`)
+    this.replace({ ...this.graph, instances: changed }, isOwnStep ? null : `value ${instance}.${param}`)
     const played = this.findParam(instance, param, false)
     if (played?.isFile) void this.reloadAudio()
     else this.send(played, value, previous as ParamValue | undefined)

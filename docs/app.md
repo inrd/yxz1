@@ -121,7 +121,7 @@ A button has no value that could be saved. It is released when the patch is comp
 
 A param that can only be 0 or 1 is a [toggle](language.md#toggles). A single one is a button with a light, which stays on until you press it again. Those of a table are a row, and those of a matrix a grid, in which the ones that are on are lit.
 
-Click a toggle in a row or a grid to switch it. Drag across several to give all of them the same value as the first. With the keyboard, Tab goes to the row or the grid, the arrow keys go from toggle to toggle, and Space or Enter switches one.
+Click a toggle in a row or a grid to switch it. Drag across several to give all of them the same value as the first. With the keyboard, Tab goes to the row or the grid, the arrow keys go from toggle to toggle, and Space or Enter switches one. The button with the three dots above a row [changes all of it](#change-a-whole-row).
 
 In a row, and in a grid whose columns have numbers, every other group of four is lighter. The values are kept and saved like those of [sliders](#sliders) and [matrices](#matrices).
 
@@ -133,9 +133,35 @@ A [table of params](language.md#sliders) is a row of sliders. Drag across them t
 
 If the patch [shows which one plays](language.md#sliders), that slider or [toggle](#toggles) is yellow while DSP is on.
 
-Tab goes to the row, and the left and right arrow keys from slider to slider. The up and down arrow keys change the value.
+Tab goes to the row, and the left and right arrow keys from slider to slider. The up and down arrow keys change the value. The button with the three dots [changes the whole row](#change-a-whole-row).
 
 When the patch is compiled again, each slider keeps its value like any other param. If the number of sliders is different, those that were there before stay as they are, and new ones start at their default. The values of sliders that go away are kept, also when the patch is saved, and come back with them. Reset forgets them.
+
+### Change a whole row
+
+<!-- search: fill, shape, ramp, triangle, sine, saw, maximum, center, minimum, random, shift, rotate, reverse, invert, flip, mirror, shuffle, sort, smooth, vary, mutate, variation, nudge, repeat, palindrome, euclidean, all on, all off, clear, three dots, table, sequence, pattern -->
+
+The button with the three dots above a row of [sliders](#sliders) or [toggles](#toggles) opens a menu that changes all of them at once. It stays open, so that you can try several in a row. Click next to it or press Escape to close it.
+
+On the left is what replaces the values:
+
+- Ramp up and Ramp down go from one end of the range to the other.
+- Triangle and Sine draw one period, which goes on smoothly when the row starts again.
+- Maximum, Center and Minimum set all sliders to the same place. For toggles, there are All on and All off.
+- Random gives each slider or toggle a new value.
+
+On the right is what starts from the values that are there:
+
+- Shift left and Shift right move all of them by one place. What falls out at one end comes in at the other.
+- Reverse plays them backward, and Invert turns them upside down, so toggles that are on go off and the other way round.
+- Repeat half plays the first half twice, and Palindrome plays it forward and then backward. The second half is lost.
+- Shuffle puts them into a random order.
+- Sort, only for sliders, goes from the lowest to the highest.
+- Smooth, only for sliders, moves each one toward those next to it. Press it again for more.
+- Euclidean, only for toggles, spreads those that are on as evenly as possible. It keeps their number, so switch on as many as you want first.
+- Vary changes a little at random: each slider moves by up to a tenth of its travel, or to the next step if that is further, and about one in eight toggles switches. Press it again to get further away.
+
+This is always about the whole row, also if a sequencer only plays a part of it. On the [canvas](#patcher), each press is a step of its own for the undo.
 
 ### Matrices
 

@@ -1,5 +1,6 @@
 import type { RangeParam, TableParam } from '../runtime/abi'
 import { getShortName } from './param-groups'
+import { createRowMenu } from './row-menu'
 
 /** Up to this number of toggles, a row is as narrow as a knob with its field. */
 const maxNarrowCount = 8
@@ -89,9 +90,9 @@ export function setUpToggles(container: HTMLElement, toggles: readonly HTMLInput
 /**
  * Creates a row of toggles, one for each item of a table. Dragging across them gives all of them the value of the
  * first. Tab stops at the row once, and the arrow keys lead from toggle to toggle. `onChange` gets the values of all of
- * them, and those behind them that `initial` has without a toggle. `cells` has the element of each toggle.
+ * them, and those behind them that `initial` has without a toggle, and whether they come from the menu of the row. `cells` has the element of each toggle.
  */
-export function createToggleRow({ name, items }: TableParam, initial: readonly number[], onChange: (values: readonly number[]) => void): { control: HTMLElement; cells: HTMLElement[] } {
+export function createToggleRow({ name, items }: TableParam, initial: readonly number[], onChange: (values: readonly number[], isFromMenu: boolean) => void): { control: HTMLElement; cells: HTMLElement[] } {
   let values = initial
   const title = document.createElement('span')
   title.className = 'name'
@@ -115,7 +116,13 @@ export function createToggleRow({ name, items }: TableParam, initial: readonly n
   control.style.setProperty('--count', String(items.length))
   control.role = 'group'
   control.ariaLabel = name
-  control.append(title, readout, row)
+  const menu = createRowMenu({ name, items }, () => values, (next) => {
+    const isChanged = next.some((value, i) => value !== values[i])
+    values = next
+    for (const [i, toggle] of toggles.entries()) toggle.checked = values[i] === 1
+    if (isChanged) onChange(next, true)
+  })
+  control.append(title, readout, ...menu, row)
 
   function show(i: number): void {
     readout.textContent = i < 0 ? '' : `${i}: ${values[i]}`
@@ -127,7 +134,7 @@ export function createToggleRow({ name, items }: TableParam, initial: readonly n
     values = values.map((previous, i) => (changed.includes(i) ? value : previous))
     for (const i of changed) toggles[i]!.checked = value === 1
     show(changed.at(-1)!)
-    onChange(values)
+    onChange(values, false)
   })
   for (const [i, toggle] of toggles.entries()) {
     toggle.addEventListener('focus', () => {

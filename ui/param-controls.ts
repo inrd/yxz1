@@ -22,8 +22,11 @@ export interface ParamControlOptions {
   values: ParamValuesByName
   /** Shown if there are no params. */
   emptyNote: string
-  /** Gets every value the user sets, always one of the choices, or within the range and on a step. */
-  onChange: (param: ValueParam, value: ParamValue) => void
+  /**
+   * Gets every value the user sets, always one of the choices, or within the range and on a step. With `isOwnStep`, it is
+   * a step of its own for the undo, and not one with those right before and after it.
+   */
+  onChange: (param: ValueParam, value: ParamValue, isOwnStep?: boolean) => void
   /** Gets each press and release. */
   onButton: (param: ButtonParam, isHeld: boolean) => void
   /** Whether the group of an instance is open, by its path. */
@@ -66,8 +69,8 @@ export function showParamControls(container: HTMLElement, list: ParamList, optio
   }
   /** What shows the values of other params, and has to follow them. */
   const followers = options.followers ?? []
-  const onChange: ParamControlOptions['onChange'] = (param, value) => {
-    options.onChange(param, value)
+  const onChange: ParamControlOptions['onChange'] = (param, value, isOwnStep) => {
+    options.onChange(param, value, isOwnStep)
     for (const follow of followers) follow()
   }
   const displays: Display[] = []
@@ -127,7 +130,7 @@ function createParamControl(param: ParamInfo, { values, onChange, onButton, sele
   }
   if (param.items) {
     const createRow = param.items.every(isToggle) ? createToggleRow : createSliderRow
-    const { control, cells } = createRow(param, value as readonly number[], (values) => onChange(param, values))
+    const { control, cells } = createRow(param, value as readonly number[], (values, isFromMenu) => onChange(param, values, isFromMenu))
     addPlayhead(param, createItemMarker(cells))
     return control
   }

@@ -877,10 +877,10 @@ async function main(): Promise<void> {
     scopeDisplays = showParamControls(paramControls, groupParams(params, instances), {
       values,
       emptyNote: 'This machine has no params',
-      onChange(param, value) {
+      onChange(param, value, isOwnStep) {
         if (version !== paramControlsVersion) return
         values.set(param.name, value)
-        graphPlayer.setValue(instance, param.name, value)
+        graphPlayer.setValue(instance, param.name, value, isOwnStep)
       },
       onButton: (param, isHeld) => graphPlayer.setButton(instance, param.name, isHeld),
       isOpen: (path) => openGroups.isOpen(id, path),

@@ -3,6 +3,7 @@ import { getPosition } from '../runtime/params'
 import { fineFactor } from './knob'
 import { getShortName } from './param-groups'
 import { moveByKey, turnTo } from './param-values'
+import { createRowMenu } from './row-menu'
 import { findSlider, traceLine, type RowPoint } from './slider-line'
 
 /** Up to this number of sliders, a row is as narrow as a knob with its field. */
@@ -12,9 +13,9 @@ const maxNarrowCount = 8
  * Creates a row of vertical sliders, one for each item of a table. Dragging across them draws a shape.
  * With Shift held, only the slider under the pointer changes, and slowly. Tab stops at the row once, and
  * the left and right arrow keys lead from slider to slider. `onChange` gets the values of all of them,
- * and those behind them that `initial` has without a slider. `cells` has the element of each slider.
+ * and those behind them that `initial` has without a slider, and whether they come from the menu of the row. `cells` has the element of each slider.
  */
-export function createSliderRow({ name, items }: TableParam, initial: readonly number[], onChange: (values: readonly number[]) => void): { control: HTMLElement; cells: HTMLElement[] } {
+export function createSliderRow({ name, items }: TableParam, initial: readonly number[], onChange: (values: readonly number[], isFromMenu: boolean) => void): { control: HTMLElement; cells: HTMLElement[] } {
   let values = initial
   const title = document.createElement('span')
   title.className = 'name'
@@ -46,7 +47,13 @@ export function createSliderRow({ name, items }: TableParam, initial: readonly n
   control.style.setProperty('--count', String(items.length))
   control.role = 'group'
   control.ariaLabel = name
-  control.append(title, readout, bars)
+  const menu = createRowMenu({ name, items }, () => values, (next) => {
+    const isChanged = next.some((value, i) => value !== values[i])
+    values = next
+    for (const i of items.keys()) draw(i)
+    if (isChanged) onChange(next, true)
+  })
+  control.append(title, readout, ...menu, bars)
 
   /** The slider that the readout is about. */
   let shown: number | null = null
@@ -74,7 +81,7 @@ export function createSliderRow({ name, items }: TableParam, initial: readonly n
     values = next
     for (const [i] of changes) draw(i)
     show(changes.at(-1)![0])
-    if (next.some((value, i) => value !== previous[i])) onChange(next)
+    if (next.some((value, i) => value !== previous[i])) onChange(next, false)
   }
 
   function findFocused(): number | null {

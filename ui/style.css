@@ -2308,7 +2308,7 @@ input[type='checkbox'] {
 /* A table: its sliders below the name, as high as two knobs with the gap between them. */
 .slider-row {
   grid-row: span 2;
-  grid-template: 16px 80px / minmax(0, 1fr) auto;
+  grid-template: 16px 80px / minmax(0, 1fr) auto auto;
   font-variant-numeric: tabular-nums;
 }
 
@@ -2382,9 +2382,76 @@ input[type='checkbox'] {
   pointer-events: none;
 }
 
+/* Above the right end of a row. Its area is a little larger than the line that it stands in. */
+.row-menu-button:enabled {
+  height: 20px;
+  margin: -2px 0;
+  padding: 0 4px;
+  background: none;
+  border: none;
+  box-shadow: none;
+  opacity: 0.7;
+
+  &:is(:hover, :focus-visible, :has(+ :popover-open)) {
+    opacity: 1;
+  }
+
+  > svg {
+    display: block;
+    stroke: currentcolor;
+    stroke-width: 2.5;
+    stroke-linecap: round;
+  }
+}
+
+/* What replaces the values stands on the left, and what starts from them on the right. */
+.row-menu {
+  /* It stays open, so it only covers the row if there is no room beside and above it. */
+  position-area: right span-bottom;
+  position-try-fallbacks: right span-top, top span-left, top span-right, bottom span-left;
+  margin: 0;
+  padding: 4px 0;
+  background: var(--chassis-dark);
+  border: 1px solid var(--edge);
+  border-radius: 3px;
+  box-shadow: 0 4px 12px var(--shadow);
+  color: var(--text);
+  font: 12px/16px var(--ui-font);
+
+  &:popover-open {
+    display: flex;
+  }
+
+  > div {
+    display: flex;
+    flex-direction: column;
+    min-width: 88px;
+  }
+
+  > div + div {
+    border-left: 1px solid var(--edge);
+  }
+
+  button:enabled {
+    padding: 0 var(--inset);
+    background: none;
+    border: none;
+    box-shadow: none;
+    text-align: left;
+  }
+
+  button:is(:hover, :focus-visible) {
+    background: var(--selection);
+  }
+
+  button:focus-visible {
+    outline-offset: -2px;
+  }
+}
+
 /* A table that is only 0 or 1: its toggles below the name, as high as a field. */
 .toggle-row {
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto auto;
   font-variant-numeric: tabular-nums;
 }
 

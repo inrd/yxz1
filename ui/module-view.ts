@@ -23,7 +23,7 @@ export interface ModuleOptions {
   problem: string | null
   /** With one for each param that has any. */
   values: ParamValuesByName
-  onValue: (param: string, value: ParamValue) => void
+  onValue: (param: string, value: ParamValue, isOwnStep?: boolean) => void
   onAmount: (param: string, amount: number) => void
   onButton: (param: string, isHeld: boolean) => void
   getScopes: () => ScopeReader | null
@@ -71,9 +71,9 @@ export function createModule(options: ModuleOptions): ModuleView {
     values,
     displays: [],
     followers: [],
-    onValue(param, value) {
+    onValue(param, value, isOwnStep) {
       values.set(param, value)
-      options.onValue(param, value)
+      options.onValue(param, value, isOwnStep)
       for (const follow of cellOptions.followers) follow()
     },
   }
@@ -269,7 +269,7 @@ function createBlock(param: ParamInfo, { values, onValue, getScopes, getScopeCha
   const shown = showParamControls(block, { params: [param], groups: [] }, {
     values,
     emptyNote: '',
-    onChange: (param, value) => onValue(param.name, value),
+    onChange: (param, value, isOwnStep) => onValue(param.name, value, isOwnStep),
     onButton() {},
     isOpen: () => true,
     onToggle() {},

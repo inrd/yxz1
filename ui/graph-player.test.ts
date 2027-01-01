@@ -210,6 +210,18 @@ test('undo takes back what was changed, also in the patch that plays', async () 
   expect(player.redo()).toBe(false)
 })
 
+test('a value can be a step of its own', async () => {
+  await player.open(createGraph({ level: 'Level' }, ['level > out']))
+  const getLevel = () => player.graph.instances[0]!.values.level
+  player.setValue('level', 'level', 0.1)
+  player.setValue('level', 'level', 0.2, true)
+  player.setValue('level', 'level', 0.3, true)
+  player.setValue('level', 'level', 0.4)
+  const levels = [getLevel()]
+  while (player.undo()) levels.push(getLevel())
+  expect(levels).toEqual([0.4, 0.3, 0.2, 0.1, undefined])
+})
+
 test('another graph has nothing to undo from the one before, and takes its place even if it is silent', async () => {
   await player.open(createGraph({ level: 'Level' }, ['level > out']))
   player.setValue('level', 'level', 0.1)
