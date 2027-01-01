@@ -140,7 +140,7 @@ test('a machine can have one, with the name of the instance, but a call cannot s
   const { patch } = compile("const shaper = useMachine('Shaper'); out[0] = shaper(in[0]);", new Map(), { machines })
   expect(patch!.params).toEqual([{ id: 0, name: 'shaper.c', min: 0, max: 1, points: [[0, 0.5], [1, 1]] }])
   const { diagnostics } = compile("const shaper = useMachine('Shaper'); out[0] = shaper(in[0], { c: 1 });", new Map(), { machines })
-  expect(diagnostics.map(({ message }) => message)).toEqual(['"c" of "shaper" is a curve, whose points can only be set on the page'])
+  expect(diagnostics.map(({ message }) => message)).toEqual(['"c" of "shaper" is a curve, whose points can only be set on the page. What they start at can stand in the braces of "useMachine"'])
 })
 
 describe('marks', () => {

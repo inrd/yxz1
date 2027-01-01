@@ -2,7 +2,7 @@ import type { IrExpression } from '../ir'
 import { languageFunctions, type LanguageFunction } from '../language-functions'
 import type { Block, DelayLine, PatchBuilder, State } from '../patch-builder'
 import type { Span } from '../diagnostics'
-import type { Branch, Oversampling, Pass } from './context'
+import type { Branch, Oversampling, Pass, Source } from './context'
 import type { ParsedMachine } from './machines'
 import type { ScopeSignal } from './scopes'
 import type { Declaration, Expression, FunctionNode, MethodCall } from '../syntax'
@@ -182,6 +182,8 @@ export interface CheckedFunction {
 export interface StartValues {
   values: ReadonlyMap<string, Value>
   expression: Expression
+  /** The code that the expression belongs to. */
+  source: Source
 }
 
 /** What `useMachine` gives. It stands for a single instance, so all variables with it share its only call. */

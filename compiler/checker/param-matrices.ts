@@ -7,6 +7,7 @@ import type { CodeChecker, Place } from './context'
 import { describeItemCount, describeKind } from './messages'
 import { describeRandomize, findItemExpression, noOptions, type ParamChecker, type ParamNumber } from './params'
 import type { Reporter } from './reporter'
+import type { SettingChecker } from './settings'
 import type { TableChecker } from './tables'
 import { isNumber, type Matrix, type MatrixSide, type Value } from './values'
 
@@ -21,6 +22,7 @@ export function createParamMatrixChecker(
   { report }: Reporter,
   { infos, getFullName, evaluateNumber, evaluateNumbers, checkNames, checkRangeOptions, checkRange, takeIds }: ParamChecker,
   { createTable }: TableChecker,
+  { findNumberStarts }: SettingChecker,
   { checkValue }: CodeChecker,
 ) {
   /** Null if there was an error. */
@@ -42,7 +44,8 @@ export function createParamMatrixChecker(
     if (!range) return null
     const { min: low, max: high, ...curve } = range
     const pairs = rows.names.flatMap((row) => columns.names.map((column) => `${row} ${column}`))
-    const numbers = pairs.map((_, i) => defaults[defaults.length === 1 ? 0 : i]!.value)
+    const starts = findNumberStarts(name, range, (value, expression) => checkDefaults(name, rows, columns, value, expression, 'useMachine')) ?? defaults.map(({ value }) => value)
+    const numbers = pairs.map((_, i) => starts[starts.length === 1 ? 0 : i]!)
     const firstId = takeIds(pairs.length)
     current.settings?.fixedNames.set(name, 'a matrix, whose amounts')
     const fullName = getFullName(name)
@@ -85,12 +88,12 @@ export function createParamMatrixChecker(
 
   /**
    * The default of each amount, one row after the other, or a single one for all of them. A side is null
-   * if it is not known because of an error. Null if there was one here.
+   * if it is not known because of an error. `giver` is what messages name as the one that is given it. Null if there was an error here.
    */
-  function checkDefaults(name: string, rows: MatrixSide | null, columns: MatrixSide | null, checked: Value | null, expression: Expression): ParamNumber[] | null {
+  function checkDefaults(name: string, rows: MatrixSide | null, columns: MatrixSide | null, checked: Value | null, expression: Expression, giver = creator): ParamNumber[] | null {
     if (!checked) return null
     if (isNumber(checked)) {
-      const number = evaluateNumber(creator, name, checked, expression)
+      const number = evaluateNumber(giver, name, checked, expression)
       return number && [number]
     }
     if (checked.kind !== 'list') {
@@ -115,7 +118,7 @@ export function createParamMatrixChecker(
         report(`${subject} has to have one default for each column, but it has ${describeItemCount(row.items.length)} for ${describeSide('column', columns)}`, rowExpression.span)
         return null
       }
-      const numbers = evaluateNumbers(creator, name, row, rowExpression)
+      const numbers = evaluateNumbers(giver, name, row, rowExpression)
       if (!numbers) return null
       defaults.push(...numbers)
     }

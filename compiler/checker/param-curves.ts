@@ -8,6 +8,7 @@ import { describeItemCount, describeKind } from './messages'
 import { findMemberExpression, type ObjectChecker, type OptionInfo } from './objects'
 import { findItemExpression, noOptions, type ParamChecker, type ParamNumber } from './params'
 import type { Reporter } from './reporter'
+import type { SettingChecker } from './settings'
 import type { TableChecker } from './tables'
 import { isNumber, type Curve, type Value } from './values'
 
@@ -35,6 +36,7 @@ export function createParamCurveChecker(
   { infos, getFullName, evaluateNumber, evaluateNumbers, checkRange, takeIds, findParam }: ParamChecker,
   { checkOptions }: ObjectChecker,
   { createTable }: TableChecker,
+  { findStart }: SettingChecker,
   { checkValue }: CodeChecker,
 ) {
   /** Null if there was an error. */
@@ -53,7 +55,11 @@ export function createParamCurveChecker(
     const range = checkRange(kind, minValue, maxValue, [], noOptions)
     if (!range || !checkNumbers(given, range)) return null
     // Turns -0 into 0.
-    const points = given.map(({ numbers: [position, height, bend] }): CurvePoint => createPoint(position!.value + 0, height!.value, bend?.value))
+    const findPoints = (value: Value, expression: Expression) => {
+      const points = checkPoints(name, value, expression, 'useMachine')
+      return points && checkNumbers(points, range) ? points : null
+    }
+    const points = (findStart(name, findPoints) ?? given).map(({ numbers: [position, height, bend] }): CurvePoint => createPoint(position!.value + 0, height!.value, bend?.value))
     const id = takeIds(curveIdCount)
     current.settings?.fixedNames.set(name, 'a curve, whose points')
     infos.push({ id, name: getFullName(name), min: range.min, max: range.max, points, ...(marks.length > 0 && { marks }) })
@@ -98,8 +104,8 @@ export function createParamCurveChecker(
     return names
   }
 
-  /** The numbers of each point. Null if there was an error. */
-  function checkPoints(name: string, checked: Value | null, expression: Expression): GivenPoint[] | null {
+  /** The numbers of each point. `giver` is what messages name as the one that is given them. Null if there was an error. */
+  function checkPoints(name: string, checked: Value | null, expression: Expression, giver = creator): GivenPoint[] | null {
     if (!checked) return null
     if (checked.kind !== 'list') {
       report(`The points of a ${kind} have to be a list with a list for each, as in "[[0, 0], [0.1, 1], [1, 0]]", not ${describeKind(checked)}`, expression.span)
@@ -129,7 +135,7 @@ export function createParamCurveChecker(
         report('The first point cannot have a bend, because no segment leads to it', findItemExpression(pointExpression, 2).span)
         return null
       }
-      const numbers = evaluateNumbers(creator, name, point, pointExpression)
+      const numbers = evaluateNumbers(giver, name, point, pointExpression)
       if (!numbers) return null
       points.push({ numbers, expression: pointExpression })
     }

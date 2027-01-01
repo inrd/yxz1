@@ -65,11 +65,11 @@ function findMachine(code: string, offset: number, entries: readonly DocName[], 
     const braces = place === 'member' ? findMachineBraces(before, scope) : null
     if (braces) {
       const { machine: called, isStart } = braces
-      const { inputPorts, inputs, params } = readMachine(called, sources) ?? {}
+      const { inputPorts, inputs, params, startParams } = readMachine(called, sources) ?? {}
       const input = !isStart && inputPorts && inputs?.find(({ name }) => name === text)
       const id = findMachineEntry(called, sources, entries)
       if (input) return { ...describeMachineInput(input), id }
-      const param = params?.find(({ name }) => name === text)
+      const param = (isStart ? startParams : params)?.find(({ name }) => name === text)
       return param ? { ...describeMachineParam(param), id } : null
     }
     if (place !== 'after dot' && isMemberName(before.at(-1)?.text, code.slice(span.end))) return null

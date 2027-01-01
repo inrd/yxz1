@@ -131,7 +131,7 @@ export function createMachineChecker(
     for (const [name] of changing) {
       report(`What the knob "${name}" starts at has to be constant. To set it to something that changes, write it into the call of the machine`, findMemberExpression(expression, name).span)
     }
-    return changing.length > 0 ? null : { values, expression }
+    return changing.length > 0 ? null : { values, expression, source: current.source }
   }
 
   /** What a machine gives: an object if its outputs have names, otherwise a number for a single one, or a list. `path` is how messages name it. Null if there was an error, or if a statement calls one without outputs. */
@@ -231,7 +231,7 @@ export function createMachineChecker(
   }
 
   /** Whether a call only sets params that there are, to what fits them. The code of the machine has been checked with the settings. */
-  function checkSettings({ path, inputPorts, values, names, fixedNames, problems }: Settings, options: Expression): boolean {
+  function checkSettings({ path, inputPorts, values, names, fixedNames, problems, startNames }: Settings, options: Expression): boolean {
     for (const name of values.keys()) {
       const fixed = fixedNames.get(name)
       const problem = problems.get(name)
@@ -239,7 +239,8 @@ export function createMachineChecker(
         report(problem, findMemberExpression(options, name).span)
       } else if (!names.includes(name)) {
         const member = options.kind === 'object' ? options.members.find((member) => member.name === name) : undefined
-        const reason = fixed ? `"${name}" of "${path}" is ${fixed} can only be set on the page` : `"${path}" has no ${inputPorts ? 'input or param' : 'param'} "${name}". ${describeMembers([...(inputPorts ?? []).map(({ name }) => name), ...names])}`
+        const hint = startNames.includes(name) ? `. What they start at can stand in the braces of "useMachine"` : ''
+        const reason = fixed ? `"${name}" of "${path}" is ${fixed} can only be set on the page${hint}` : `"${path}" has no ${inputPorts ? 'input or param' : 'param'} "${name}". ${describeMembers([...(inputPorts ?? []).map(({ name }) => name), ...names])}`
         report(reason, member?.nameSpan ?? options.span)
       }
     }
@@ -247,16 +248,17 @@ export function createMachineChecker(
   }
 
   /** The same for what its knobs start at, in the braces of `useMachine`. */
-  function checkStartNames({ path, inputPorts, values, names, fixedNames, starts, startProblems }: Settings): boolean {
+  function checkStartNames({ path, inputPorts, values, fixedNames, starts, startNames, startProblems }: Settings): boolean {
     if (!starts) return true
     const problems = [...starts.values.keys()].flatMap((name) => {
       const problem = startProblems.get(name)
       if (problem) return [{ name, problem, isName: false }]
+      if (startNames.includes(name)) return []
       const fixed = fixedNames.get(name)
       if (fixed) return [{ name, problem: `"${name}" of "${path}" is ${fixed} can only be set on the page`, isName: true }]
       if (inputPorts?.some((port) => port.name === name)) return [{ name, problem: `"${name}" of "${path}" is an input, which has no knob. Set it in the call, as in "${path}({ ${name}: ... })"`, isName: true }]
-      if (!names.includes(name)) return [{ name, problem: `"${path}" has no param "${name}". ${describeMembers(names)}`, isName: true }]
-      return values.has(name) ? [{ name, problem: `The call of "${path}" sets "${name}", so it has no knob that could start at something. Leave it out in one of the two`, isName: true }] : []
+      const isSet = values.has(name)
+      return [{ name, problem: isSet ? `The call of "${path}" sets "${name}", so it has no knob that could start at something. Leave it out in one of the two` : `"${path}" has no param "${name}". ${describeMembers(startNames)}`, isName: true }]
     })
     const { expression } = starts
     for (const { name, problem, isName } of problems) {

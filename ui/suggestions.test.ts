@@ -724,10 +724,14 @@ out[0] = play * hz * steps * levels.read(0) * routes.mix({ a: 1 }).b * beat().si
 
   test('suggests what its knobs can start at, in the braces of "useMachine"', () => {
     const start = "const kick = useMachine('Drum', {"
-    expect(list(`${start} | });`)).toEqual(allOfDrum.slice(1))
-    expect(list(`${start}|`)).toEqual(allOfDrum.slice(1))
-    expect(list(`${start} hz: 50, | });`)).toEqual(allOfDrum.slice(2))
+    const startsOfDrum = [...allOfDrum.slice(1), 'levels: 4 values, 0 to 1', 'routes: matrix of 1 by 1']
+    expect(list(`${start} | });`)).toEqual(startsOfDrum)
+    expect(list(`${start}|`)).toEqual(startsOfDrum)
+    expect(list(`${start} hz: 50, | });`)).toEqual(startsOfDrum.slice(1))
     expect(list(`const a = 1; const m = useMachine('Unknown', { | });`)).toEqual([])
+    const drawn = new Map([['Seq', 'const row = createParamTable(8, 0, 1, 0); const shape = createParamCurve(0, 1, [[0, 0], [1, 1]]); const file = createAudioFile(); out[0] = row.read(0) + shape.read(0) + file[0].read(0);']])
+    expect(list("const s = useMachine('Seq', { | });", drawn)).toEqual(['row: 8 values, 0 to 1', 'shape: curve'])
+    expect(list("const s = useMachine('Seq'); out[0] = s({ | });", drawn)).toEqual([])
     const all = new Map([['Vca', 'const level = createParam(0, 1, 1); out[0] = in.signal * level;']])
     expect(list("const vca = useMachine('Vca', { | });", all)).toEqual(['level: 0 to 1'])
   })

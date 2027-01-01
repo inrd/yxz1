@@ -40,7 +40,9 @@ export interface MachineInfo {
   outputPorts: readonly Port[] | null
   /** Without those that can only be set on the page: tables, matrices, curves, and what belongs to the machines that it uses. */
   params: readonly MachineParam[]
-  /** The same with the tables, matrices and curves, in the order of the code. */
+  /** Those whose knobs can start at something in the braces of `useMachine`, so without buttons and audio files. */
+  startParams: readonly MachineParam[]
+  /** All of them, also audio files, in the order of the code. */
   allParams: readonly MachineParam[]
   /** Whether it has a scope, its own or that of a machine that it uses. */
   hasScope: boolean
@@ -101,10 +103,10 @@ export function describeMachineParam({ name, values, comment }: MachineParam): D
 function createInfo(code: string, sources: CodeSources): MachineInfo {
   const { patch } = compileCode(code, sources)
   const program = parse(tokenize(code, []), [])
-  /** Those of the machine itself, with whether its call can set them. */
+  /** Those of the machine itself, with whether its call can set them, and whether they can have a start value. */
   const params = (patch?.params ?? [])
     .filter(({ name, isScope }) => !isScope && !name.includes('.'))
-    .map((param) => ({ canBeSet: !param.items && !param.points && !param.isFile, param: { name: param.name, values: describeValues(param), details: describeDetails(param), comment: findParamComment(param.name, code, program) } }))
+    .map((param) => ({ canBeSet: !param.items && !param.points && !param.isFile, canStart: !param.isButton && !param.isFile, param: { name: param.name, values: describeValues(param), details: describeDetails(param), comment: findParamComment(param.name, code, program) } }))
   const { channels = null, inputPorts = null, outputPorts = null } = patch ?? {}
   const comments = readPortComments(code)
   const about = findAbout(code)
@@ -113,6 +115,7 @@ function createInfo(code: string, sources: CodeSources): MachineInfo {
     inputPorts,
     outputPorts,
     params: params.filter(({ canBeSet }) => canBeSet).map(({ param }) => param),
+    startParams: params.filter(({ canStart }) => canStart).map(({ param }) => param),
     allParams: params.map(({ param }) => param),
     hasScope: patch?.params.some(({ isScope }) => isScope) ?? false,
     inputs: listPorts(inputPorts, channels?.inputs ?? 0, comments.inputs),

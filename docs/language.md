@@ -2089,6 +2089,15 @@ out[0] = bass({ pitch: 40 });
 
 `bass.decay` is a knob that starts at 600 here, while `bass.pitch` is set by the call and has none. The value has to be [constant](#constant-expressions) and has to fit the param. One with [choices](#choices) takes one of their names in quotes. A patch that is saved keeps what its knobs are turned to, so the start value only counts where there is nothing else yet.
 
+[Sliders](#sliders), [matrices](#matrices) and [drawn curves](#drawn-curves) can have one too, although a call cannot set them. It is written like the default of each: a list with a number for each slider, a list with a list for each row, or a list of points. For the sliders and the matrix, it can also be a single number for all. Here a note gets a curve of its own:
+
+```c
+const clock = useMachine('Clock');
+const envelope = useMachine('Curve Envelope', { shape: [[0, 0], [0.02, 1], [0.4, 0.2, 4], [1, 0]] });
+
+out[0] = in[0] * envelope({ gate: clock().gate }).level;
+```
+
 ### Outputs with names
 
 The outputs of a machine can have names instead of numbers, which tell what each is for. A name after `out` is for sound. One after [`cv`](reference.md#cv) is for anything else, such as a control signal, and is never heard. This machine is called `Riff`. It gives a note number and a gate, which is 1 while the note is held and 0 otherwise:

@@ -6,6 +6,7 @@ import type { CodeChecker, Place } from './context'
 import { describeItemCount, describeKind } from './messages'
 import { describeRandomize, noOptions, type ParamChecker, type ParamNumber } from './params'
 import type { Reporter } from './reporter'
+import type { SettingChecker } from './settings'
 import { endsOption, type TableChecker } from './tables'
 import { isNumber, type Table, type Value } from './values'
 
@@ -23,6 +24,7 @@ export function createParamTableChecker(
   { report }: Reporter,
   { infos, getFullName, evaluateNumber, evaluateNumbers, checkRangeOptions, checkRange, takeIds }: ParamChecker,
   { checkEnds, createTable }: TableChecker,
+  { findNumberStarts }: SettingChecker,
   { checkValue }: CodeChecker,
 ) {
   /** Null if there was an error. */
@@ -43,7 +45,8 @@ export function createParamTableChecker(
     if (length === null || !minValue || !maxValue || !defaults) return null
     const range = checkRange(kind, minValue, maxValue, defaults, optionValues)
     if (!range || !ends) return null
-    const numbers = Array.from({ length }, (_, i) => defaults[defaults.length === 1 ? 0 : i]!.value)
+    const starts = findNumberStarts(name, range, (value, expression) => checkDefaults(name, length, value, expression, 'useMachine')) ?? defaults.map(({ value }) => value)
+    const numbers = Array.from({ length }, (_, i) => starts[starts.length === 1 ? 0 : i]!)
     const { min: low, max: high, ...curve } = range
     const firstId = takeIds(length)
     current.settings?.fixedNames.set(name, 'a param table, whose sliders')
@@ -61,12 +64,12 @@ export function createParamTableChecker(
     return null
   }
 
-  /** The default of each slider, or a single one for all of them. The count is null if it is not known because of an error. Null if there was one here. */
-  function checkDefaults(name: string, count: number | null, checked: Value | null, expression: Expression): ParamNumber[] | null {
+  /** The default of each slider, or a single one for all of them. `giver` is what messages name as the one that is given it. The count is null if it is not known because of an error. Null if there was one here. */
+  function checkDefaults(name: string, count: number | null, checked: Value | null, expression: Expression, giver = creator): ParamNumber[] | null {
     if (!checked) return null
     if (checked.kind !== 'list') {
       if (isNumber(checked)) {
-        const number = evaluateNumber(creator, name, checked, expression)
+        const number = evaluateNumber(giver, name, checked, expression)
         return number && [number]
       }
       report(`The default of a ${kind} has to be a number for all sliders, or a list with one for each, not ${describeKind(checked)}`, expression.span)
@@ -77,7 +80,7 @@ export function createParamTableChecker(
       report(`The list has to have one default for each slider, but it has ${describeItemCount(items.length)} for ${count === 1 ? '1 slider' : `${count} sliders`}`, expression.span)
       return null
     }
-    return evaluateNumbers(creator, name, checked, expression)
+    return evaluateNumbers(giver, name, checked, expression)
   }
 
   return { checkParamTable }

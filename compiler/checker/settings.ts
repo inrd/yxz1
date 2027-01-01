@@ -1,11 +1,14 @@
 import { getStepScale, isOnStep, limitValue, type Range } from '../../runtime/params'
 import { evaluateConstant } from '../constants'
+import { createError, type Diagnostic } from '../diagnostics'
 import { combine, createConstant, createUnary, type IrExpression } from '../ir'
 import type { SimpleExpression } from '../patch-builder'
 import type { Port } from '../ports'
+import type { Expression } from '../syntax'
 import type { Place } from './context'
 import { describeChoices, describeKind, describeSymbols } from './messages'
-import { findStepsAround } from './params'
+import { findMemberExpression } from './objects'
+import { findStepsAround, type ParamNumber, type ParamRange } from './params'
 import { chooseByChoice } from './selectors'
 import { isNumber, type ChoiceValue, type StartValues, type Value } from './values'
 
@@ -25,13 +28,15 @@ export interface Settings {
   problems: Map<string, string>
   /** What the knobs start at that the call does not set. */
   starts: StartValues | null
-  /** What is wrong with these. */
+  /** The names of all params that can start at something and are not set by the call. */
+  startNames: string[]
+  /** What is wrong with a single number or symbol. What is wrong with a list is reported right away. */
   startProblems: Map<string, string>
 }
 
 export function createSettings(path: string, inputPorts: readonly Port[] | null, members: ReadonlyMap<string, Value>, starts: StartValues | null): Settings {
   const values = new Map([...members].filter(([name]) => !inputPorts?.some((port) => port.name === name)))
-  return { path, inputPorts, values, names: [], fixedNames: new Map(), problems: new Map(), starts, startProblems: new Map() }
+  return { path, inputPorts, values, names: [], fixedNames: new Map(), problems: new Map(), starts, startNames: [], startProblems: new Map() }
 }
 
 export type SettingChecker = ReturnType<typeof createSettingChecker>
@@ -74,9 +79,45 @@ export function createSettingChecker(current: Place) {
     return { kind: 'choice', name, choices, number: createParamLocal(number) }
   }
 
+  /** Null if the patch gives none. */
+  function findStartValue(name: string): Value | null {
+    current.settings?.startNames.push(name)
+    return current.settings?.starts?.values.get(name) ?? null
+  }
+
+  /**
+   * What a table, a matrix or a curve starts at. Null if that is its default, also after an error. `check` is what checks
+   * the default too. What it reports belongs to the code that gives the start value, and not to that of the machine.
+   */
+  function findStart<Start>(name: string, check: (value: Value, expression: Expression) => Start | null): Start | null {
+    const value = findStartValue(name)
+    const { source, settings } = current
+    if (!value || !settings?.starts) return null
+    const { starts, path } = settings
+    const diagnostics: Diagnostic[] = []
+    current.source = { ...starts.source, diagnostics }
+    const start = check(value, findMemberExpression(starts.expression, name))
+    current.source = source
+    starts.source.diagnostics.push(...diagnostics.map(({ message, span }) => createError(`This does not fit "${name}" of "${path}". ${message}`, span)))
+    return start
+  }
+
+  /** The same for a table or a matrix, whose numbers have to fit its range. Gives one for each, or a single one for all. */
+  function findNumberStarts(name: string, range: ParamRange, check: (value: Value, expression: Expression) => ParamNumber[] | null): number[] | null {
+    return findStart(name, (value, expression) => {
+      const numbers = check(value, expression)
+      const problems = (numbers ?? []).flatMap(({ value, span, hint = '' }) => {
+        const problem = findRangeProblem(range, value)
+        return problem ? [createError(`It ${problem}${hint}`, span)] : []
+      })
+      current.source.diagnostics.push(...problems)
+      return numbers && problems.length === 0 ? numbers.map(({ value }) => limitValue({ ...range, default: value }, value)) : null
+    })
+  }
+
   /** What the knob of a param with a range starts at, which is its default unless the patch gives another one. */
   function findRangeStart(name: string, param: Range, initial: number): number {
-    const value = current.settings?.starts?.values.get(name)
+    const value = findStartValue(name)
     if (!value) return initial
     if (!isNumber(value)) return rejectStart(name, `has to be a number, not ${describeKind(value)}`, initial)
     const constant = evaluateConstant(value)!
@@ -86,7 +127,7 @@ export function createSettingChecker(current: Place) {
 
   /** The same for one with choices, as the number of one of them. */
   function findChoiceStart(name: string, choices: readonly string[], initial: number): number {
-    const value = current.settings?.starts?.values.get(name)
+    const value = findStartValue(name)
     if (!value) return initial
     const problem = findChoiceProblem(choices, value)
     return problem !== null || value.kind !== 'symbol' ? rejectStart(name, problem!, initial) : choices.indexOf(value.name)
@@ -127,11 +168,11 @@ export function createSettingChecker(current: Place) {
     return combine('min', combine('divide', whole, createConstant(scale)), high)
   }
 
-  return { findSetting, setRange, setButton, setChoice, findRangeStart, findChoiceStart, rejectButtonStart }
+  return { findSetting, setRange, setButton, setChoice, findRangeStart, findChoiceStart, findStart, findNumberStarts, rejectButtonStart }
 }
 
 /** Why a param cannot have a constant value. Null if it can. */
-function findRangeProblem({ min, max, step }: Range, constant: number): string | null {
+function findRangeProblem({ min, max, step }: ParamRange, constant: number): string | null {
   if (!(constant >= min && constant <= max)) return `goes from ${min} to ${max}, so it cannot be ${constant}`
   if (step === undefined || isOnStep(min, max, step, constant)) return null
   const [below, above] = findStepsAround(min, step, constant)

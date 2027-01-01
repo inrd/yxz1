@@ -646,8 +646,8 @@ describe('params that the call sets', () => {
     ['{ st: 2.5 }', '[2.5] "st" of "m" has a step of 1, so it has to be 2 or 3, not 2.5'],
     ["{ hz: 'a' }", `['a'] "hz" of "m" has to be a number, not a symbol`],
     ['{ play: [1] }', '[[1]] "play" of "m" is a button, so it has to be a number or a condition, not a list'],
-    ['{ steps: [1, 2, 3, 4] }', '[steps] "steps" of "m" is a param table, whose sliders can only be set on the page'],
-    ['{ mix: 1 }', '[mix] "mix" of "m" is a matrix, whose amounts can only be set on the page'],
+    ['{ steps: [1, 2, 3, 4] }', '[steps] "steps" of "m" is a param table, whose sliders can only be set on the page. What they start at can stand in the braces of "useMachine"'],
+    ['{ mix: 1 }', '[mix] "mix" of "m" is a matrix, whose amounts can only be set on the page. What they start at can stand in the braces of "useMachine"'],
     ['{ Hz: 1 }', '[Hz] "m" has no param "Hz". It has "hz", "st" and "play"'],
     ['{ hz: x }', '[x] Unknown name "x"'],
     ['1, 2, { hz: 1 }', '[m(1, 2, { hz: 1 })] "m" takes its inputs as a single value, which is a list if there are several, and after that its params in braces, as in "m([in[0], in[1]], { ... })"'],
@@ -698,10 +698,14 @@ describe('start values of knobs', () => {
     ['{ wave: 1 }', `[1] "wave" of "m" has to be one of its choices, not a number. It has 'a' and 'b'`],
     ["{ wave: 'c' }", `['c'] "wave" of "m" has no choice 'c'. It has 'a' and 'b'`],
     ['{ play: 1 }', '[1] "play" of "m" is a button, which has no start value'],
-    ['{ steps: [1] }', '[steps] "steps" of "m" is a param table, whose sliders can only be set on the page'],
+    ['{ steps: [1] }', '[[1]] This does not fit "steps" of "m". The list has to have one default for each slider, but it has only one item for 4 sliders'],
+    ['{ steps: [0, 1, 2, 0] }', '[2] This does not fit "steps" of "m". It goes from 0 to 1, so it cannot be 2'],
+    ['{ steps: in[0] }', '[in[0]] What the knob "steps" starts at has to be constant. To set it to something that changes, write it into the call of the machine'],
+    ['{ steps: [0, 0, 0, tempo] }', '[tempo] This does not fit "steps" of "m". A value for "useMachine" has to be constant, so it cannot depend on inputs, params, zbufs, delays, timers, tables, matrices, curves, the sample rate, the tempo or "let" variables'],
+    ["{ steps: 'a' }", `['a'] This does not fit "steps" of "m". The default of a param table has to be a number for all sliders, or a list with one for each, not a symbol`],
     ['{ view: 1 }', '[view] "view" of "m" is a scope, whose time and range can only be set on the page'],
     ['{ x: 1 }', '[x] "x" of "m" is an input, which has no knob. Set it in the call, as in "m({ x: ... })"'],
-    ['{ Hz: 1 }', '[Hz] "m" has no param "Hz". It has "hz", "st", "wave" and "play"'],
+    ['{ Hz: 1 }', '[Hz] "m" has no param "Hz". It has "hz", "st", "wave" and "steps"'],
     ['{ hz: in[0] }', '[in[0]] What the knob "hz" starts at has to be constant. To set it to something that changes, write it into the call of the machine'],
     ["{ wave: tempo > 9 ? 'a' : 'b' }", `[tempo > 9 ? 'a' : 'b'] What the knob "wave" starts at has to be constant. To set it to something that changes, write it into the call of the machine`],
     ['5', `[5] What the knobs of a machine start at has to be in braces, as in "const kick = useMachine('Drum', { decay: 200 });"`],
@@ -709,6 +713,44 @@ describe('start values of knobs', () => {
     ['{}, 1', `[useMachine('M', {}, 1)] "useMachine" takes the name of a machine in quotes, as in "const kick = useMachine('Drum');". After it, braces can tell what its knobs start at, as in "const kick = useMachine('Drum', { decay: 200 });"`],
   ])('cannot be %s', (starts, expected) => {
     expect(check(`const m = useMachine('M', ${starts}); out[0] = m();`, { M }).map((message) => message.replace(/^error \S+ /, ''))).toEqual([expected])
+  })
+
+  const Drawn = `const steps = createParamTable(3, 0, 9, [1, 2, 3], { step: 0.5 }); const mix = createParamMatrix(['a', 'b'], 2, 0, 9, 1);
+    const shape = createParamCurve(0, 1, [[0, 0], [1, 1]]); out[0] = steps.read(1) * 1000 + mix.read('b', 1) * 100 + shape.read(0.5);`
+  const startDrawn = (starts: string) => `const m = useMachine('Drawn', ${starts}); out[0] = m();`
+
+  test('can be those of tables, matrices and curves, in the form of their defaults', () => {
+    const starts = '{ steps: [4, 5.5, 6], mix: [[0, 2], [3, 4]], shape: [[0, 1], [0.5, 0.25, 3], [1, 0]] }'
+    const [steps, mix, shape] = getPatch(startDrawn(starts), { Drawn }).params
+    expect(steps!.items!.map((item) => item.default)).toEqual([4, 5.5, 6])
+    expect(mix!.items!.map((item) => item.default)).toEqual([0, 2, 3, 4])
+    const code = 'const c = createParamCurve(0, 1, [[0, 1], [0.5, 0.25, 3], [1, 0]]); out[0] = c.read(0);'
+    expect(shape!.points).toEqual(getPatch(code).params[0]!.points)
+    expect(play(startDrawn(starts), { Drawn })).toEqual(playAlone('out[0] = 5900.25;'))
+  })
+
+  test('can be a number for a whole table or matrix, and leave the others at their defaults', () => {
+    const [steps, mix, shape] = getPatch(startDrawn('{ steps: 7, mix: 2 }'), { Drawn }).params
+    expect(steps!.items!.map((item) => item.default)).toEqual([7, 7, 7])
+    expect(mix!.items!.map((item) => item.default)).toEqual([2, 2, 2, 2])
+    expect(shape!.points).toHaveLength(2)
+  })
+
+  test.each([
+    ['{ steps: [1, 2.2, 3] }', '[2.2] This does not fit "steps" of "m". It has a step of 0.5, so it has to be 2 or 2.5, not 2.2'],
+    ['{ mix: [[1, 2]] }', '[[[1, 2]]] This does not fit "mix" of "m". The list has to have a list of defaults for each row, but it has only one item for 2 rows'],
+    ['{ mix: [[1, 2], [3, 10]] }', '[10] This does not fit "mix" of "m". It goes from 0 to 9, so it cannot be 10'],
+    ['{ shape: 1 }', '[1] This does not fit "shape" of "m". The points of a curve have to be a list with a list for each, as in "[[0, 0], [0.1, 1], [1, 0]]", not a number'],
+    ['{ shape: [[0, 0], [1, 2]] }', '[2] This does not fit "shape" of "m". The height of a point has to be from 0 to 1, not 2'],
+  ])('cannot be %s for what is drawn', (starts, expected) => {
+    expect(check(startDrawn(starts), { Drawn }).map((message) => message.replace(/^error \S+ /, ''))).toEqual([expected])
+  })
+
+  test('of a list in a machine that uses another one are reported as an error of that', () => {
+    const Outer = `const b = 1;\n${startDrawn('{ steps: [1] }')}`
+    expect(check("const o = useMachine('Outer'); out[0] = o();", { Drawn, Outer })).toEqual([
+      expect.stringContaining('The machine "Outer" has an error in line 2: This does not fit "steps" of "m". The list has to have one default'),
+    ])
   })
 
   test('cannot be for a param that the call sets', () => {

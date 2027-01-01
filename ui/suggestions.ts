@@ -118,10 +118,10 @@ function suggestMachineMembers(tokens: readonly Token[], following: readonly Tok
   if (!braces) return null
   const { machine, isStart } = braces
   const names = listObjectNames([...tokens, ...following], braces.opening)
-  const { inputPorts, params } = readMachine(machine, sources) ?? {}
-  const members = [...(inputPorts ?? []).map(({ name, isPair }) => ({ name, detail: isPair ? 'stereo input' : 'input' })), ...(params ?? []).map(({ name, values }) => ({ name, detail: values }))]
-  const isSuggested = ({ name, detail }: (typeof members)[number]) => !names.includes(name) && !(isStart && (detail === 'button' || inputPorts?.some((port) => port.name === name)))
-  return members.filter(isSuggested).map((member) => ({ ...member, entry: null }))
+  const { inputPorts, params = [], startParams = [] } = readMachine(machine, sources) ?? {}
+  const inputs = isStart ? [] : (inputPorts ?? []).map(({ name, isPair }) => ({ name, detail: isPair ? 'stereo input' : 'input' }))
+  const members = [...inputs, ...(isStart ? startParams : params).map(({ name, values }) => ({ name, detail: values }))]
+  return members.filter(({ name }) => !names.includes(name)).map((member) => ({ ...member, entry: null }))
 }
 
 function suggestNames(place: Place, scope: Scope, entries: readonly DocName[], isLib: boolean, isExported: boolean): Suggestion[] {

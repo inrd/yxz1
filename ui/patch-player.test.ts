@@ -456,6 +456,8 @@ describe('the values of an instance', () => {
     expect(values()).toMatchObject({ 'kick.decay': 0.1 })
     player.resetParams()
     expect(values()).toMatchObject({ 'kick.decay': 0.9, 'kick.steps': [1, 0.5] })
+    await play(code.replace("'Kick'", "'Kick', { steps: [0.2, 0.3] }"))
+    expect(values()).toMatchObject({ 'kick.decay': 0.6, 'kick.steps': [0.2, 0.3] })
   })
 
   test('start at what is saved with the outer machine, before what its code says', async () => {
