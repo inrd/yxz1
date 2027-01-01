@@ -113,9 +113,13 @@ export function renameInstance(graph: Graph, name: string, newName: string): Gra
   }
 }
 
-/** Lets an instance use another machine. Its name, its place, its values, its toggles for Randomize and its cables stay, also those that do not fit any more. */
-export function replaceMachine(graph: Graph, name: string, machine: string): Graph {
-  return { ...graph, instances: graph.instances.map((instance) => (instance.name === name ? { ...instance, machine } : instance)) }
+/**
+ * Lets an instance use another machine. Its name, its place, its values, its toggles for Randomize and its cables stay, also those that do
+ * not fit any more. `startValues` are for the params that it has no value for.
+ */
+export function replaceMachine(graph: Graph, name: string, machine: string, startValues: Instance['values'] = {}): Graph {
+  const replace = (instance: Instance) => ({ ...instance, machine, values: { ...startValues, ...instance.values } })
+  return { ...graph, instances: graph.instances.map((instance) => (instance.name === name ? replace(instance) : instance)) }
 }
 
 /** Lets all instances use their machines by other names, which stand by the old ones. The same graph if that changes nothing. */

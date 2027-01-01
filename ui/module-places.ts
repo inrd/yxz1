@@ -82,6 +82,11 @@ export function findLanding(others: readonly PlacedModule[], layout: ModuleLayou
   return isClose && other.moved.size > 0 ? landing : other
 }
 
+/** What happens if a module gets another layout, but stays exactly where it is. */
+export function stayInPlace(others: readonly PlacedModule[], layout: ModuleLayout, place: Place): Landing {
+  return { place, moved: makeRoom(others, getEdges(place, layout)) }
+}
+
 export function isSamePlace(a: Place, b: Place): boolean {
   return a.x === b.x && a.y === b.y
 }

@@ -8,17 +8,19 @@ export interface ListedMachine extends NamedMachine {
 }
 
 export interface MachineFieldOptions {
+  /** What the field is for, for screen readers. */
+  label: string
   onChoose: (name: string) => void
   /** Called to show what the docs say about the selected machine. */
   onHelp: (name: string) => void
 }
 
 /** Opens a field at a place in the container to find a machine by its name, its group or its search words, with a list of those that fit, and a line about the selected one. It closes when one is chosen or when it loses the focus. */
-export function openMachineField(container: HTMLElement, { x, y }: Place, machines: readonly ListedMachine[], { onChoose, onHelp }: MachineFieldOptions): void {
+export function openMachineField(container: HTMLElement, { x, y }: Place, machines: readonly ListedMachine[], { label, onChoose, onHelp }: MachineFieldOptions): void {
   const field = document.createElement('input')
   field.type = 'text'
   field.placeholder = 'Machine'
-  field.ariaLabel = 'Name of the machine to add'
+  field.ariaLabel = label
   field.autocomplete = 'off'
   field.spellcheck = false
   const list = document.createElement('div')

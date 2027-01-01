@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import { createFinder } from '../graph/test-utils'
 import { emptyLayout, gridUnit, layOutModule } from './module-layout'
-import { dropReach, findDropTarget, findLanding, findModule, findPort, findPortPlace, isAtPort, toPixels, toPlace, type PlacedModule } from './module-places'
+import { dropReach, findDropTarget, findLanding, findModule, findPort, findPortPlace, isAtPort, stayInPlace, toPixels, toPlace, type PlacedModule } from './module-places'
 
 /** Nine steps of the grid high, and 33 wide, so with the gaps, the next ones are 10 below and 34 beside. */
 const layout = { ...emptyLayout, height: 9 * gridUnit }
@@ -70,6 +70,13 @@ test('without room, it lands where it is, and what is in its way moves down, wit
   // It goes below the upper one, so that only the other one has to move.
   expect(land(place([0, 2], [0, 14]), 8, 9)).toEqual([8, 12])
   expect(makeRoom(place([0, 2], [0, 14]), 8, 9)).toEqual({ m1: [0, 22] })
+})
+
+test('a module that gets higher stays where it is, and only what is in its way moves down', () => {
+  const higher = { ...emptyLayout, height: 15 * gridUnit }
+  const { place: stayed, moved } = stayInPlace(place([40, 50], [40, 60], [74, 42]), higher, { x: 40, y: 40 })
+  expect(stayed).toEqual({ x: 40, y: 40 })
+  expect(Object.fromEntries(moved)).toEqual({ m0: { x: 40, y: 56 }, m1: { x: 40, y: 66 } })
 })
 
 test('a module does not snap back to where it was, unless it hardly moved', () => {

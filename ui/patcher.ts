@@ -11,6 +11,7 @@ import {
   placeInstances,
   removeInstance,
   renameInstance,
+  replaceMachine,
   type Cable,
   type Graph,
   type Instance,
@@ -27,7 +28,7 @@ import { openMachineField, type ListedMachine } from './machine-field'
 import type { MachineInfo } from './machine-info'
 import { listEntryItems, type EntryItem } from './machine-usage'
 import { emptyLayout, inputLayout, layOutModule, moduleWidth, outputLayout, titleHeight, type ModuleLayout } from './module-layout'
-import { findDropTarget, findLanding, findModule, findPort, findPortPlace, isAtPort, isSamePlace, toPixels, toPlace, type Landing, type PlacedModule } from './module-places'
+import { findDropTarget, findLanding, findModule, findPort, findPortPlace, isAtPort, isSamePlace, stayInPlace, toPixels, toPlace, type Landing, type PlacedModule } from './module-places'
 import { createModule, type ModuleView } from './module-view'
 import { carryOver, type ParamValue, type ParamValuesByName } from './param-values'
 import { canRandomize, isRandomized, setRandomized } from './randomize'
@@ -345,8 +346,35 @@ export function createPatcher(container: HTMLElement, options: PatcherOptions): 
     })
   }
 
+  /** Opens a field below the title of a module to pick another machine for it. */
+  function startReplacing(name: string): void {
+    const machine = findMachineOf(name)
+    if (machine === undefined) return
+    select({ module: name })
+    const { x, y } = toPixels(shown.get(name)!.placed.place)
+    openMachineField(rack, { x, y: y + titleHeight }, options.listMachines().filter((other) => other.name !== machine), {
+      label: `Name of the machine to replace "${machine}"`,
+      onChoose: (newMachine) => replace(name, newMachine),
+      onHelp: options.onHelp,
+    })
+  }
+
+  /** With the room that is made for the new machine, that is one step. */
+  function replace(name: string, machine: string): void {
+    const module = shown.get(name)
+    // It may be gone meanwhile, as after a change in another tab.
+    if (!module || held) return
+    const found = findMachine(machine)?.patch
+    const { moved } = stayInPlace(modules.filter((other) => other !== module.placed), found ? layOutModule(found) : emptyLayout, module.placed.place)
+    // Its controls are for the old machine.
+    module.view.element.remove()
+    shown.delete(name)
+    change(replaceMachine(placeInstances(player.graph, moved), name, machine, getStartValues(machine)))
+    select({ module: name })
+  }
+
   function showNode(name: string, title: string, place: Place, layout: ModuleLayout): void {
-    show(name, place, layout, layout, () => ({ name: title, machine: '', problem: null, values: new Map(), editing: null, onHelp: null, randomizing: null, onDelete: null }))
+    show(name, place, layout, layout, () => ({ name: title, machine: '', problem: null, values: new Map(), editing: null, onHelp: null, randomizing: null, onReplace: null, onDelete: null }))
   }
 
   function showInstance({ name, machine, values, ...place }: Instance, problem: string | null): void {
@@ -369,6 +397,7 @@ export function createPatcher(container: HTMLElement, options: PatcherOptions): 
         onChange: (params, isOn) => player.change(setRandomized(player.graph, name, params, isOn)),
         randomize: () => randomize([name]),
       },
+      onReplace: () => startReplacing(name),
       onDelete: () => remove({ module: name }),
     }))
   }
@@ -378,7 +407,7 @@ export function createPatcher(container: HTMLElement, options: PatcherOptions): 
     { x, y }: Place,
     source: unknown,
     layout: ModuleLayout | (() => ModuleLayout),
-    describe: () => Pick<Parameters<typeof createModule>[0], 'name' | 'machine' | 'problem' | 'values' | 'editing' | 'onHelp' | 'randomizing' | 'onDelete'>,
+    describe: () => Pick<Parameters<typeof createModule>[0], 'name' | 'machine' | 'problem' | 'values' | 'editing' | 'onHelp' | 'randomizing' | 'onReplace' | 'onDelete'>,
   ): void {
     let module = shown.get(name)
     if (module?.source !== source) {
@@ -823,7 +852,7 @@ export function createPatcher(container: HTMLElement, options: PatcherOptions): 
     const module = findModule(modules, point)
     if (module?.isTitle && !(event.target as Element).closest(controls)) return startRenaming(module.name)
     if (module || findStart(event)) return
-    openMachineField(rack, point, options.listMachines(), { onChoose: (machine) => addMachine(machine, point), onHelp: options.onHelp })
+    openMachineField(rack, point, options.listMachines(), { label: 'Name of the machine to add', onChoose: (machine) => addMachine(machine, point), onHelp: options.onHelp })
   })
   rack.addEventListener('keydown', (event) => {
     const { key, target } = event
@@ -835,6 +864,11 @@ export function createPatcher(container: HTMLElement, options: PatcherOptions): 
       return showHelp(target as Element)
     }
     const letter = key.toLowerCase()
+    if (letter === 'm' && !(event.ctrlKey || event.metaKey || event.altKey) && target === rack && selection && 'module' in selection && !held) {
+      // The field gets the focus, and would get the letter too.
+      event.preventDefault()
+      return startReplacing(selection.module)
+    }
     if (letter === 'e' && !(event.ctrlKey || event.metaKey || event.altKey) && target === rack && !held) return edit(event)
     if (letter === 'r' && !(event.ctrlKey || event.metaKey || event.altKey) && target === rack && selection && 'module' in selection) return randomize([selection.module])
     if (!(event.ctrlKey || event.metaKey) || event.altKey || (letter !== 'z' && letter !== 'y') || (target as Element).matches(textFields)) return

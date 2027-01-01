@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { addInstance, connect, disconnect, emptyGraph, findNameProblem, parseGraph, patchInput, patchOutput, placeInstances, removeInstance, renameInstance, type Graph } from './graph'
+import { addInstance, connect, disconnect, emptyGraph, findNameProblem, parseGraph, patchInput, patchOutput, placeInstances, removeInstance, renameInstance, replaceMachine, type Graph } from './graph'
 import { createGraph, describeCable, parseSocket } from './test-utils'
 
 const place = { x: 1, y: 2 }
@@ -136,4 +136,13 @@ test('of several cables to the same place in the data, the last one counts', () 
     cables: [{ from: parseSocket('a.gate'), to }, { from: parseSocket('a.reset'), to }],
   })!
   expect(listCables(graph)).toEqual(['a.reset > b.fold'])
+})
+
+test('another machine takes the place of one, with its cables and its values', () => {
+  const graph = createGraph({ clock: 'Clock', gone: 'Gone', out1: 'Complex' }, ['clock.gate > gone.gate', 'gone.signal > out1.fold', 'gone.signal > out'])
+  const instances = graph.instances.map((instance) => (instance.name === 'gone' ? { ...instance, ...place, values: { decay: 0.5, old: 1 }, randomize: { decay: false } } : instance))
+  const replaced = replaceMachine({ ...graph, instances }, 'gone', 'Strike', { decay: 0.1, damping: 0.2 })
+  expect(replaced.instances[1]).toEqual({ name: 'gone', machine: 'Strike', ...place, values: { decay: 0.5, old: 1, damping: 0.2 }, randomize: { decay: false } })
+  expect(replaced.instances[0]).toBe(graph.instances[0]!)
+  expect(replaced.cables).toBe(graph.cables)
 })

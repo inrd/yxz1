@@ -514,7 +514,7 @@ pluck.signal > out.signal
 
 ## Patcher
 
-<!-- search: graph, graphs, modular, modules, cables, patch cords, wires, connect, canvas, nodes, visual, rename a module, undo, redo, opacity, transparent cables, hide the cables, Copy as patch, Graphs tab, share a graph, export a graph, missing machine, edit a machine, Edit, Use a copy, own module -->
+<!-- search: graph, graphs, modular, modules, cables, patch cords, wires, connect, canvas, nodes, visual, rename a module, undo, redo, opacity, transparent cables, hide the cables, Copy as patch, Graphs tab, share a graph, export a graph, missing machine, replace a machine, swap, exchange, edit a machine, Edit, Use a copy, own module -->
 
 Above the code, you can switch between Code and Patcher. The patcher is a canvas on which [machines](#machines) are connected by cables instead of code. What is on it is a graph. It plays in the same way as a patch, with the knobs of its machines on the canvas. Patcher opens the last graph again, and Code what was in the editor before. The first visit starts in the patcher, with a small example that plays once DSP is on, and every later one with what was open last.
 
@@ -527,6 +527,7 @@ Above the code, you can switch between Code and Patcher. The patcher is a canvas
 - Drag the title of a module to move it. An outline shows where it lands: where you drop it, in line with its neighbors if it almost is. What is in its way moves down, which further outlines show, and one undo takes all of that back. If it only just touches a neighbor, it goes next to that instead. It never goes back to its old place by itself, unless you hardly moved it. A machine that you add makes room in the same way, and one undo takes both back.
 - The button with the three boxes above the canvas tidies up, without changing how you arranged the modules. Those that are roughly below each other become a column, in the same order, and no two overlap any more. Small gaps go away, tops that are almost in line get there, and larger free areas stay. The cables do not matter for it. The sound stays the same, and one undo takes all of it back.
 - Double-click the name of a module to change it, or select the module and press F2. The name is that of the variable in the code. The button in the title deletes the module with its cables, and so does Delete.
+- The button with the two arrows in the title, or M while the module is selected, replaces its machine with another one, which you pick as when you add one. The module keeps its name, its place and its cables, and its knobs keep their values where the new machine has params with the same names. One undo brings the old machine back.
 - The buttons in the title show when you point at the module or select it.
 - Point at a knob, an input, an output or a title for a moment to see what it is for. The "?" in the title opens the whole entry of the machine in the docs, and so does F1 while the module is selected.
 - The dice in the title of a module, or R while it is selected, [gives it random values](#randomize-a-module).
@@ -534,7 +535,7 @@ Above the code, you can switch between Code and Patcher. The patcher is a canvas
 
 The machines play on while you change the modules and the cables, with a short crossfade each time. Restart lets them [start over](#memory-after-a-change). If cables form a loop, the newest one in it passes its signal on one sample later, like a [zbuf](language.md#zbufs).
 
-If a machine is missing, or has errors, its module says so. The module and its cables stay, but neither is in the sound until the machine is back under the same name. If a cable does not fit any more, for example because the machine has lost that input, it is dotted, and has a mark in its middle. Point at that, or click the cable, to see the reason. The reasons are listed below the canvas too.
+If a machine is missing, or has errors, its module says so. The module and its cables stay, but neither is in the sound until the machine is back under the same name, or until you replace it with another one, which then takes over the cables. If a cable does not fit any more, for example because the machine has lost that input, it is dotted, and has a mark in its middle. Point at that, or click the cable, to see the reason. The reasons are listed below the canvas too.
 
 "Show code" shows the patch that the graph stands for, which cannot be changed there, and "Show canvas" leads back. "Copy as patch" makes a [patch](#saved-patches) of it with the values of all knobs, to go on with in the editor. From then on, the two have nothing to do with each other. Code never turns back into a graph.
 
