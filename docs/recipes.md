@@ -1150,7 +1150,8 @@ for (const side of [0, 1]) out[side] = sample[side].read(position) * gain;
 Two [`Sampler`](machines.md#sampler) machines: one cuts up drum loops, now and then stretches a slice until it buzzes, and the other one plays single hits over them. Drop some loops on `breaks.samples` and some short sounds on `hits.samples` first:
 
 ```c
-const { hold, stepTrig, trigProbability } = useLib('std_seq');
+const { randomTrig } = useLib('std_random');
+const { stepTrig, trigProbability } = useLib('std_seq');
 const breaks = useMachine('Sampler');
 const hits = useMachine('Sampler');
 
@@ -1161,30 +1162,31 @@ const density = createParam(0, 1, 0.3);
 // A slice on every other sixteenth note, and in the last beat of the bar on each one.
 const isFill = wrap(beats, 0, 4) >= 3;
 const cut = stepTrig(beats * 2, { count: isFill ? 2 : 1 });
-const isStretched = hold(noise(), cut) < stretched;
+const isStretched = randomTrig(cut) < stretched;
 const chopped = breaks({
   gate: cut,
-  pick: hold(noise(), stepTrig(beats / 8)),
+  pick: randomTrig(stepTrig(beats / 8)),
   slices: 16,
-  slice: hold(noise(), cut),
-  reverse: hold(noise(), cut) < reversed,
+  slice: randomTrig(cut),
+  reverse: randomTrig(cut) < reversed,
   stretch: isStretched ? 8 : 1,
   cycleMs: isStretched ? 12 + 50 * fract(beats) : 40,
   crude: 1,
 }).signal;
 
-const hit = trigProbability(stepTrig(beats * 4), density, noise());
+const sixteenth = stepTrig(beats * 4);
+const hit = trigProbability(sixteenth, density, randomTrig(sixteenth));
 const single = hits({
   gate: hit,
-  pick: hold(noise(), hit),
-  note: 60 + floor(hold(noise(), hit) * 3) * 5,
+  pick: randomTrig(hit),
+  note: 60 + floor(randomTrig(hit) * 3) * 5,
   level: 0.4,
 }).signal;
 
 for (const side of [0, 1]) out[side] = tanh(chopped[side] + single[side]);
 ```
 
-- Each random number is [held](libs.md#hold) from one trigger to the next, so a slice stays the same until another one starts.
+- [`randomTrig`](libs.md#randomtrig) keeps each random number from one trigger to the next, so a slice stays the same until another one starts.
 - A stretched slice stays at its pitch, but its short cycles repeat and buzz. `cycleMs` rises within each beat, so the buzz falls.
 - `breaks` picks another loop every eight beats. For slices of any of them, use `cut` there too.
 - For a steady loop in time, connect `gate: stepTrig(beats / 4)` with `sync: 1`, and leave out the slices. It then lasts four beats at any [tempo](app.md#tempo).
@@ -1197,7 +1199,8 @@ for (const side of [0, 1]) out[side] = tanh(chopped[side] + single[side]);
 A [`Grain Cloud`](machines.md#grain-cloud) moves through a recording at a twentieth of its speed, while a second one picks single grains out of the same moment, as notes over it. Drop a file on `bed.samples` and the same one on `drops.samples`, such as a voice, a piano or a street:
 
 ```c
-const { hold, stepTrig, trigProbability } = useLib('std_seq');
+const { randomTrig } = useLib('std_random');
+const { stepTrig, trigProbability } = useLib('std_seq');
 const { quantize, SCALES } = useLib('std_scales');
 const bed = useMachine('Grain Cloud');
 const drops = useMachine('Grain Cloud');
@@ -1209,8 +1212,9 @@ const density = createParam(0, 1, 0.5);
 const low = bed({ speed, rateHz: 30, lengthMs: 300, scatterMs: 60, tune: -12, detune: 0.1, level: 0.5 }).signal;
 
 // A single grain on some of the sixteenth notes, each with a note of its own.
-const step = trigProbability(stepTrig(beats * 4), density, noise());
-const note = quantize(60 + hold(noise(), step) * 12, { scale: SCALES.minorPentatonic });
+const sixteenth = stepTrig(beats * 4);
+const step = trigProbability(sixteenth, density, randomTrig(sixteenth));
+const note = quantize(48 + randomTrig(step) * 24, { scale: SCALES.minorPentatonic });
 const high = drops({ speed, rateHz: 0, clock: step, note, lengthMs: 250, reverse: 0.3, width: 1, level: 0.6 }).signal;
 
 out = plate({ signal: [low[0] + high[0], low[1] + high[1]] }).signal;
