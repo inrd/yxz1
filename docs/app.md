@@ -404,11 +404,13 @@ Below your own libs stand the [standard ones](libs.md). They can be opened like 
 
 ### Kept audio files
 
-<!-- search: sample library, samples, sounds, wav, Audio tab, add, download, folder, storage, quota -->
+<!-- search: sample library, samples, sounds, wav, Audio tab, preview, listen, speaker, audition, waveform, add, download, folder, storage, quota -->
 
 The Audio tab is for the audio files that you dropped on the page or opened. The browser keeps them in a place of its own, also after you close the page.
 
 - Click a file to play it as the [test source](#audio-files). A patch can also [use it](#audio-files-of-a-patch) by itself: drag it onto the waveform there.
+- The bars behind a name show how loud the file is from its start to its end, compared to its loudest part.
+- The speaker next to a name lets you listen to the file once, as it is, at the main volume. It also works while DSP is off. The bars show how far it is. Press it again or press Escape to stop. What plays goes on meanwhile, and a [recording](#recording) does not contain the preview.
 - Add takes any number of files at once, without playing them. So does this tab if you drop them on it.
 - The menu next to each name renames, downloads or deletes the file. A download is exactly the file that you added. After deleting one, Undo brings it back as long as the button is shown. The test source plays on until the end of the visit, but a patch that [uses the file](#audio-files-of-a-patch) is silent there.
 - Each file is there only once. If you add the same one again, also under another name, nothing changes.

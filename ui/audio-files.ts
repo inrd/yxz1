@@ -1,4 +1,5 @@
 import { findAudioId, type AudioLibrary, type SavedAudio } from './audio-library'
+import { createShape } from './audio-shape'
 import type { AudioStorage } from './audio-storage'
 
 export interface AudioFilesOptions {
@@ -26,6 +27,9 @@ export class AudioFiles {
   private readonly decoded = new Map<string, AudioBuffer>()
   /** Those that the storage did not take. They only last as long as the page. */
   private readonly unkept = new Map<string, Blob>()
+  /** Those without a shape that were tried already. */
+  private readonly tried = new Set<string>()
+  private isFindingShapes = false
 
   constructor(private readonly options: AudioFilesOptions) {}
 
@@ -52,7 +56,9 @@ export class AudioFiles {
       this.unkept.set(id, file)
       isKept = false
     }
-    const saved = this.library.add(id, file.name)
+    // It may have been missing until now.
+    this.tried.delete(id)
+    const saved = this.library.add(id, file.name, findShape(audio))
     this.options.onAdd()
     return { audio, saved, isKept }
   }
@@ -79,6 +85,39 @@ export class AudioFiles {
     }
   }
 
+  /**
+   * Finds the shapes of the files that have none yet, such as those from an earlier version, one after the other. Calls `onShape`
+   * after each. They are not remembered, or they would take the place of those in use.
+   */
+  async findShapes(onShape: () => void): Promise<void> {
+    if (this.isFindingShapes) return
+    this.isFindingShapes = true
+    try {
+      for (const { id, shape } of this.library.list()) {
+        if (shape !== '' || this.tried.has(id)) continue
+        this.tried.add(id)
+        const audio = this.decoded.get(id) ?? (await this.decode(id))
+        // It may have another name by now, or be gone.
+        const saved = this.library.get(id)
+        if (!audio || !saved) continue
+        this.library.update(id, { ...saved, shape: findShape(audio) })
+        onShape()
+      }
+    } finally {
+      this.isFindingShapes = false
+    }
+  }
+
+  /** Null if it is not here or cannot be read. */
+  private async decode(id: string): Promise<AudioBuffer | null> {
+    try {
+      const file = await this.read(id)
+      return file && (await this.options.decode(await file.arrayBuffer()))
+    } catch {
+      return null
+    }
+  }
+
   private remember(id: string, audio: AudioBuffer): void {
     this.decoded.delete(id)
     this.decoded.set(id, audio)
@@ -90,3 +129,5 @@ export class AudioFiles {
     }
   }
 }
+
+const findShape = (audio: AudioBuffer) => createShape(Array.from({ length: audio.numberOfChannels }, (_, channel) => audio.getChannelData(channel)))

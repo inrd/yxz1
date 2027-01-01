@@ -9,6 +9,7 @@ import { isMachine, pickMachine } from '../machines'
 import { setUpAbout } from './about'
 import type { Loss } from './app-update'
 import { AudioFiles } from './audio-files'
+import { AudioPreview, PreviewOutput } from './audio-preview'
 import { AudioLibrary } from './audio-library'
 import { audioStorage, deleteUnusedAudio } from './audio-storage'
 import { compileCode as compileSource, standardSources, type CodeSources } from './code-sources'
@@ -271,6 +272,12 @@ async function main(): Promise<void> {
   let selection = { id: '', points: new Map<string, number>() }
   const audioLibrary = new AudioLibrary(getStorage())
   const audioFiles = new AudioFiles({ library: audioLibrary, storage: audioStorage, decode: decodeAudio, onAdd: followAudio })
+  const previewOutput = new PreviewOutput()
+  const audioPreview = new AudioPreview({
+    load: (id) => audioFiles.load(id),
+    play: (audio, onEnd) => previewOutput.play(audio, onEnd),
+    onChange: () => patchPanel.update(),
+  })
   deleteUnusedAudio(getStorage()).catch(() => {})
   /** The id of the audio file that feeds the patch, or an empty text. */
   let playingAudioId = ''
@@ -322,6 +329,11 @@ async function main(): Promise<void> {
     getStandardValues: (id) => (id === player.id ? player.paramValues : undefined),
     onOpen: open,
     onPlayAudio: (id) => playAudio(id).catch(showError),
+    onPreviewAudio: (id) => audioPreview.toggle(id),
+    onShowAudio: () => void audioFiles.findShapes(() => patchPanel.update()),
+    onLeaveAudio: () => audioPreview.stop(),
+    getPreviewedId: () => audioPreview.id,
+    getPreviewProgress: () => audioPreview.progress,
     onAddAudio: addAudioFiles,
     readAudio: (id) => audioFiles.read(id),
     onDownloadAudio: (id) => downloadAudio(id).catch(showError),
@@ -985,6 +997,7 @@ async function main(): Promise<void> {
     const volume = volumeSlider.valueAsNumber
     volumeValue.value = `${volume} dB`
     engine?.setVolume(volume)
+    previewOutput.setVolume(volume)
   }
 
   function updateTransport(): void {
@@ -1069,6 +1082,7 @@ async function main(): Promise<void> {
   /** Something about the audio files that are kept has changed. */
   function followAudio(): void {
     keepStorage()
+    if (!audioLibrary.get(audioPreview.id)) audioPreview.stop()
     showStorageStatus()
     patchPanel.update()
     announceAudioChange()
@@ -1096,6 +1110,7 @@ async function main(): Promise<void> {
   const describeUnkept = (name: string) => `The browser has no room to keep ${name}, so it is gone after a reload`
 
   async function playAudio(id: string): Promise<void> {
+    audioPreview.stop()
     const file = await audioFiles.read(id)
     if (file) return loadFile(file)
     selectSource(filePage)
@@ -1285,6 +1300,17 @@ async function main(): Promise<void> {
     fileInput.value = ''
     if (file) loadFile(file)
   })
+  // Before anything else that Escape does, which then takes a second press.
+  window.addEventListener(
+    'keydown',
+    (event) => {
+      if (event.key !== 'Escape' || event.isComposing || audioPreview.id === '') return
+      event.preventDefault()
+      event.stopPropagation()
+      audioPreview.stop()
+    },
+    { capture: true },
+  )
   setUpFileDrop({ target: testSourceSection, editor: codeContainer, onDrop: loadFile })
   unmuteButton.addEventListener('click', () => engine?.unmute())
   resetParamsButton.addEventListener('click', resetParams)

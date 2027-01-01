@@ -41,6 +41,16 @@ export interface PatchPanelOptions {
   onOpen: (library: PatchLibrary | GraphLibrary, id: string) => void
   /** Called to feed the patch with an audio file. */
   onPlayAudio: (id: string) => void
+  /** Called to let the user hear an audio file, or to stop that. Resolves to false if it is not here. */
+  onPreviewAudio: (id: string) => Promise<boolean>
+  /** Called when the audio files are in sight, also if they were before. */
+  onShowAudio: () => void
+  /** Called when the audio files are out of sight. */
+  onLeaveAudio: () => void
+  /** The id of the audio file that the user listens to, or an empty text. */
+  getPreviewedId: () => string
+  /** How much of that was heard, from 0 to 1. */
+  getPreviewProgress: () => number
   /** Called to keep files. Resolves to what is wrong with them, with a sentence for each problem, and the ids of the others. */
   onAddAudio: (files: readonly File[]) => Promise<{ ids: string[]; problems: string[] }>
   /** An audio file as it was added, by its id. Resolves to null if it is not here. */
@@ -96,7 +106,7 @@ export interface PatchPanel {
 /** Makes the panel with the lists of patches, machines, libs, graphs and audio files work. */
 export function setUpPatchPanel(
   module: HTMLElement,
-  { patches, machines, libs, graphs, audio, getPlayingAudioId, getCurrentId, isPatching, getSource, getTempo, getStandardValues, onOpen, onPlayAudio, onAddAudio, readAudio, onDownloadAudio, onAudioChange, onDragMachine, onHelp, onMove, onRename, onChange, onLastDeleted }: PatchPanelOptions,
+  { patches, machines, libs, graphs, audio, getPlayingAudioId, getCurrentId, isPatching, getSource, getTempo, getStandardValues, onOpen, onPlayAudio, onPreviewAudio, onShowAudio, onLeaveAudio, getPreviewedId, getPreviewProgress, onAddAudio, readAudio, onDownloadAudio, onAudioChange, onDragMachine, onHelp, onMove, onRename, onChange, onLastDeleted }: PatchPanelOptions,
 ): PatchPanel {
   const panel = module.querySelector<HTMLElement>('#patches')!
   /** One in the tab of the patches, and one in that of the graphs, as with those to export all. */
@@ -150,12 +160,16 @@ export function setUpPatchPanel(
     list: setUpPatchList<AudioContent>(audioContent, {
       library: audio,
       menu: module.querySelector<HTMLElement>('#audio-menu')!,
-      initialContent: { extension: '' },
+      initialContent: { extension: '', shape: '' },
       getCurrentId: getPlayingAudioId,
       onOpen: onPlayAudio,
       onRename: (id, name) => audio.rename(id, name),
       onChange: onAudioChange,
       onExport: ({ id }) => onDownloadAudio(id),
+      onPreview: (id) => void previewAudio(id),
+      getPreviewedId,
+      getPreviewProgress,
+      getShape: ({ shape }) => shape,
       onNew: () => audioInput.click(),
       onDrag: (id, event) => dragAudio(audio.get(id)!, event),
       onLeave: closeOverlay,
@@ -287,6 +301,8 @@ export function setUpPatchPanel(
   /** While the panel is closed, no tab looks as if it was open. */
   function markOpenTab(): void {
     for (const { tab, content } of allPages) tab.ariaExpanded = String(!panel.hidden && !content.hidden)
+    if (audioPage.tab.ariaExpanded === 'true') onShowAudio()
+    else onLeaveAudio()
   }
 
   /** In a small window, the panel lies over the code. */
@@ -395,6 +411,11 @@ export function setUpPatchPanel(
       patchPage.list.reveal(first.id)
     }
     showMessage(text)
+  }
+
+  async function previewAudio(id: string): Promise<void> {
+    const name = audio.get(id)?.name
+    if (!(await onPreviewAudio(id))) audioPage.list.showMessage(`"${name}" cannot be played. If it is not in the storage of the browser any more, add it again`)
   }
 
   /** Keeps files and shows them in their tab, without playing them. */

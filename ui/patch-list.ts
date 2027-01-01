@@ -1,3 +1,4 @@
+import { drawShape } from './audio-shape'
 import { findNext } from './list-keys'
 import { setUpNotice } from './notice'
 import { matchesName } from './patch-names'
@@ -57,6 +58,14 @@ export interface PatchListOptions<Content extends object> {
   onLeave: () => void
   /** Called after the one in the editor was deleted, if no other is left. Without this, a new one takes its place. */
   onEmpty?: () => void
+  /** Called to let the user hear one, or to stop that. Each row then has a button for it. */
+  onPreview?: (id: string) => void
+  /** The id of the one that is heard, or an empty text. */
+  getPreviewedId?: () => string
+  /** How much of that was heard, from 0 to 1. */
+  getPreviewProgress?: () => number
+  /** What `createShape` gave for an audio file, which is drawn behind its name. Empty if that is not known yet. */
+  getShape?: (patch: Saved<Content>) => string
   /** Called by the button for a new one, if that takes more than the initial content. */
   onNew?: () => void
   /** Whether what is open goes on after it was deleted, so that nothing else takes its place. */
@@ -104,7 +113,7 @@ export function setUpMenu(menu: HTMLElement, onAction: (name: string) => void): 
 /** Makes a list of patches work, with the actions for each and the button for a new one. */
 export function setUpPatchList<Content extends object>(
   page: HTMLElement,
-  { library, initialContent, menu, standardMenu, findGroups, getContent, getCurrentId, onOpen, onRename, onChange, onExport, onExportAudio, hasAudio, onCopyLink, onMove, onHelp, describe: describePatch, onDrag, onLeave, onEmpty, onNew, outlivesDeletion = false }: PatchListOptions<Content>,
+  { library, initialContent, menu, standardMenu, findGroups, getContent, getCurrentId, onOpen, onRename, onChange, onExport, onExportAudio, hasAudio, onCopyLink, onMove, onHelp, describe: describePatch, onDrag, onLeave, onEmpty, onPreview, getPreviewedId, getPreviewProgress, getShape, onNew, outlivesDeletion = false }: PatchListOptions<Content>,
 ): PatchList<Content> {
   const lists = page.querySelector<HTMLElement>('.patch-lists')!
   const list = lists.querySelector<HTMLElement>('.patch-list')
@@ -126,6 +135,8 @@ export function setUpPatchList<Content extends object>(
   /** What the list shows. */
   let shown = ''
   let shownId = ''
+  /** The next frame that shows how far a preview is, or 0. */
+  let progressFrame = 0
   /** By name, for those that were folded or unfolded here. */
   const foldedGroups = new Map<string, boolean>()
 
@@ -188,7 +199,38 @@ export function setUpPatchList<Content extends object>(
     if (rows?.hidden) setFolded(rows.previousElementSibling as HTMLElement, false)
   }
 
+  /** Shows the shapes and what is previewed. In place, because a row that is replaced while it is pressed gets no click. */
+  function markRows(): void {
+    for (const row of getRows()) {
+      const shape = row.querySelector<HTMLElement>('.shape')
+      const patch = library.get(row.dataset.id!)
+      if (shape && patch) showShape(shape, getShape!(patch))
+      const button = row.querySelector<HTMLElement>('.preview-button')
+      if (!button) continue
+      const isPreviewed = row.dataset.id === getPreviewedId?.()
+      button.ariaPressed = String(isPreviewed)
+      button.title = isPreviewed ? 'Stop (Escape)' : 'Listen to it'
+      if (!isPreviewed) shape?.style.removeProperty('--progress')
+    }
+    if (getPreviewedId?.()) progressFrame ||= requestAnimationFrame(showProgress)
+  }
+
+  function showShape(element: HTMLElement, shape: string): void {
+    if (element.dataset.shape === shape) return
+    element.dataset.shape = shape
+    element.style.maskImage = shape === '' ? '' : drawShape(shape)
+  }
+
+  function showProgress(): void {
+    progressFrame = 0
+    const id = getPreviewedId!()
+    if (id === '') return
+    findRow(id)?.querySelector<HTMLElement>('.shape')?.style.setProperty('--progress', String(getPreviewProgress!()))
+    progressFrame = requestAnimationFrame(showProgress)
+  }
+
   function update(): void {
+    markRows()
     // The field would lose what is typed. The end of the renaming updates the list.
     if (renamedId !== null && library.get(renamedId)) return
     renamedId = null
@@ -208,6 +250,7 @@ export function setUpPatchList<Content extends object>(
     list?.replaceChildren(...patches.map((patch) => createRow(patch)))
     standardList?.replaceChildren(...standard.map((patch) => createRow(patch)))
     groupList?.replaceChildren(...groups.flatMap(createGroup))
+    markRows()
     showMatches(getRows().length)
     const focusedRow = focusedId === undefined ? undefined : findRow(focusedId)
     setTabStop(focusedRow ?? findRow(currentId))
@@ -290,8 +333,22 @@ export function setUpPatchList<Content extends object>(
       const audioItem = menu.querySelector<HTMLElement>('[data-action=export-audio]')
       if (audioItem) audioItem.hidden = !hasAudio?.(library.get(id)!)
     })
-    row.append(nameButton, menuButton)
+    if (getShape) {
+      const shape = document.createElement('div')
+      shape.className = 'shape'
+      row.append(shape)
+    }
+    row.append(nameButton, ...(onPreview ? [createPreviewButton(patch)] : []), menuButton)
     return row
+  }
+
+  function createPreviewButton({ id, name }: Saved<Content>): HTMLElement {
+    const button = document.createElement('button')
+    button.className = 'preview-button'
+    button.ariaLabel = `Listen to ${name}`
+    button.innerHTML = '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path class="speaker" d="M2 6h2.5L8 3v10L4.5 10H2z" /><path d="M10.5 6a3 3 0 0 1 0 4M12.5 4a6 6 0 0 1 0 8" /></svg>'
+    button.addEventListener('click', () => onPreview!(id))
+    return button
   }
 
   /** Waits until a press turns out to be more than a click. The row may be replaced meanwhile, so it is not needed for that. */

@@ -1,3 +1,4 @@
+import { isShape } from './audio-shape'
 import { removeExtension } from './download'
 import { SavedLibrary, type ContentType, type KeyValueStorage, type Saved, type SavedKind } from './saved-library'
 
@@ -5,6 +6,8 @@ import { SavedLibrary, type ContentType, type KeyValueStorage, type Saved, type 
 export interface AudioContent {
   /** That of the file that it came from, such as ".wav", for a download. Empty if it had none. */
   extension: string
+  /** What `createShape` gives for it, for the list. Empty until it was decoded. */
+  shape: string
 }
 
 /** The id is that of `findAudioId`, so the same file always has the same one, in every browser. */
@@ -19,9 +22,9 @@ export const audioKind: SavedKind = {
 }
 
 const audioContent: ContentType<AudioContent> = {
-  copy: ({ extension }) => ({ extension }),
-  format: ({ extension }) => ({ extension }),
-  parse: ({ extension }) => ({ extension: typeof extension === 'string' ? extension : '' }),
+  copy: ({ extension, shape }) => ({ extension, shape }),
+  format: ({ extension, shape }) => ({ extension, ...(shape !== '' && { shape }) }),
+  parse: ({ extension, shape }) => ({ extension: typeof extension === 'string' ? extension : '', shape: isShape(shape) ? shape : '' }),
 }
 
 /** The names of the audio files that the browser keeps. */
@@ -31,9 +34,9 @@ export class AudioLibrary extends SavedLibrary<AudioContent> {
   }
 
   /** Adds a file by its id, or returns the one that is there already, whatever name that has. */
-  add(id: string, fileName: string): SavedAudio {
+  add(id: string, fileName: string, shape = ''): SavedAudio {
     const [name, extension] = removeExtension(fileName)
-    return this.get(id) ?? this.restore({ id, name: this.tidyName(name), extension })
+    return this.get(id) ?? this.restore({ id, name: this.tidyName(name), extension, shape })
   }
 }
 

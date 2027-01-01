@@ -59,3 +59,20 @@ test('gives a file an id that only depends on its content', async () => {
   expect(isAudioId(id)).toBe(true)
   expect(isAudioId('../patches')).toBe(false)
 })
+
+test('finds the shapes of files that were added without one', async () => {
+  const { files, library, countDecodings } = createTestAudio()
+  const { saved } = await files.add(new File(['abc'], 'a.wav'))
+  expect(saved.shape).toHaveLength(40)
+  library.update(saved.id, { extension: '.wav', shape: '' })
+  library.rename(saved.id, 'Kick')
+  // One whose file is gone.
+  library.add('0'.repeat(32), 'gone.wav')
+  let shown = 0
+  await files.findShapes(() => shown++)
+  expect(library.get(saved.id)).toEqual({ ...saved, name: 'Kick' })
+  expect(shown).toBe(1)
+  await files.findShapes(() => shown++)
+  expect(shown).toBe(1)
+  expect(countDecodings()).toBe(1)
+})
