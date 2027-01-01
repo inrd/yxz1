@@ -732,6 +732,10 @@ test.each([
     '[m()] "m" is a machine, which a loop cannot call, because it can only be called once. Declare one for each pass, and call them outside of the loop',
   ]),
   [`${start} m();`, '[m()] "m" has no effect as a statement, only as a value, as in "out[0] = m();"'],
+  ["const m = useMachine('Mute'); m();", '[m()] "m" has no outputs, so it gives nothing'],
+  ["const m = useMachine('Show'); out[0] = m({ a: 1 });", '[m({ a: 1 })] "m" has no outputs, so it gives nothing. Call it as a statement of its own, as in "m(...);"'],
+  ["const m = useMachine('Show'); m({ b: 1 });", '[b] "m" has no input or param "b". It has "a"'],
+  ["const s = useMachine('Show'); s({ a: 1 }); const m = useMachine('Half'); m(1);", '[m(1)] "m" has no effect as a statement, only as a value, as in "out[0] = m();"'],
   // What it is
   [`${start} out[0] = m;`, '[m] "m" is a machine, not a number. Its output is what a call gives, as in "m()"'],
   [`${start} out[0] = m.step;`, '[step] "m" is a machine, so it has no member "step"'],
@@ -747,8 +751,8 @@ test.each([
   ["const m = useMachine('Swap'); out[0] = m([1, 2]);", '[m([1, 2])] "m(...)" is a list, not a number. Use one of its items, as in "m(...)[0]"'],
   ["const m = useMachine('Mute'); out[0] = m();", '[m()] "m" has no outputs, so it gives nothing'],
 ])('reports the right error for %j', (source, expected) => {
-  expect(check(source, { Mute: 'const a = 1;' })).toEqual([expect.stringMatching(/^error /)])
-  expect(check(source, { Mute: 'const a = 1;' })[0]!.replace(/^error \S+ /, '')).toBe(expected)
+  expect(check(source, { Mute: 'const a = 1;', Show: 'const view = createScope(); view.write(in.a);' })).toEqual([expect.stringMatching(/^error /)])
+  expect(check(source, { Mute: 'const a = 1;', Show: 'const view = createScope(); view.write(in.a);' })[0]!.replace(/^error \S+ /, '')).toBe(expected)
 })
 
 test('reports an error in a machine with its line, at the "useMachine" of the patch', () => {

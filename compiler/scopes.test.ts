@@ -95,6 +95,19 @@ describe('machines', () => {
     const { run } = prepare("const m = useMachine('Meter'); let y = 0; if (in[0] < 10) y = m(in[0] + 1); out[0] = y;", { Meter })
     expect(run()[0]).toEqual(counting.map((i) => Math.min(i, 9) + 1))
   })
+
+  test('can be called as a statement, also without outputs or with the scope in a machine that it uses', () => {
+    const machines = { Meter, Show: 'const view = createScope(); view.write(in.a);', Outer: "const m = useMachine('Meter'); out[0] = m(in[0] * 2);", Silent: "const s = useMachine('Show'); s({ a: in[0] * 3 });" }
+    expect(prepare("const m = useMachine('Meter'); m(in[0]); out[0] = 0;", machines).run()).toEqual([counting])
+    expect(prepare("const m = useMachine('Show'); m({ a: in[0] }); out[0] = 0;", machines).run()).toEqual([counting])
+    expect(prepare("const m = useMachine('Outer'); m(in[0]); out[0] = 0;", machines).run()).toEqual([counting.map((i) => i * 2)])
+    expect(prepare("const m = useMachine('Silent'); m(in[0]); out[0] = 0;", machines).run()).toEqual([counting.map((i) => i * 3)])
+  })
+
+  test('keep the last value as a statement in a branch that does not run', () => {
+    const { run } = prepare("const m = useMachine('Meter'); if (in[0] < 10) m(in[0] + 1); out[0] = 0;", { Meter })
+    expect(run()[0]).toEqual(counting.map((i) => Math.min(i, 9) + 1))
+  })
 })
 
 describe('the sound', () => {

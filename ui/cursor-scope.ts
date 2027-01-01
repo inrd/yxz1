@@ -16,7 +16,8 @@ export function findScopeAt(before: readonly Token[], after: readonly Token[], o
     return code === undefined ? [] : readExports(lib, code)
   }
   const findOutputs = (machine: string) => readMachine(machine, sources)?.outputPorts ?? []
-  return findScope(parse(completeTokens(before, offset), []), offset, { findExports, findOutputs }, parse(after, []))
+  const hasScope = (machine: string) => readMachine(machine, sources)?.hasScope ?? false
+  return findScope(parse(completeTokens(before, offset), []), offset, { findExports, findOutputs, hasScope }, parse(after, []))
 }
 
 /** The members of what is before the dot that ends the tokens, if it is a path or a call, as in "bin.read(1)." or "machine().". */

@@ -42,6 +42,8 @@ export interface MachineInfo {
   params: readonly MachineParam[]
   /** The same with the tables, matrices and curves, in the order of the code. */
   allParams: readonly MachineParam[]
+  /** Whether it has a scope, its own or that of a machine that it uses. */
+  hasScope: boolean
   inputs: readonly MachinePort[]
   /** Those of `cv` come last. */
   outputs: readonly MachinePort[]
@@ -112,6 +114,7 @@ function createInfo(code: string, sources: CodeSources): MachineInfo {
     outputPorts,
     params: params.filter(({ canBeSet }) => canBeSet).map(({ param }) => param),
     allParams: params.map(({ param }) => param),
+    hasScope: patch?.params.some(({ isScope }) => isScope) ?? false,
     inputs: listPorts(inputPorts, channels?.inputs ?? 0, comments.inputs),
     outputs: listPorts(outputPorts, channels?.outputs ?? 0, comments.outputs),
     summary: findFirstSentence(about),

@@ -38,6 +38,8 @@ export interface Finders {
   findExports: (lib: string) => readonly VisibleName[]
   /** The outputs of a machine that have names. Empty if they have numbers, or if there is no such machine. */
   findOutputs: (machine: string) => readonly Port[]
+  /** Whether a machine has a scope, so that it can be called as a statement. */
+  hasScope: (machine: string) => boolean
 }
 
 /** What contains a point of the code. */
@@ -79,7 +81,7 @@ const itemKinds: Record<StoreListKind, StoreKind | StoreListKind> = { zbufs: 'zb
  * Finds the innermost scope around an offset, with what is declared before it. The program has to end there.
  * `following` is what comes after it, which only matters for how the functions are used.
  */
-export function findScope({ statements }: Program, offset: number, finders: Finders = { findExports: () => [], findOutputs: () => [] }, following: Program = { statements: [] }): Scope {
+export function findScope({ statements }: Program, offset: number, finders: Finders = { findExports: () => [], findOutputs: () => [], hasScope: () => false }, following: Program = { statements: [] }): Scope {
   const binFunctions = [...statements, ...following.statements].flatMap(listBinFunctions)
   return enter(statements, { parent: null, body: null, names: new Map(), previous: null, finders, binFunctions }, offset)
 }

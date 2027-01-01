@@ -13,6 +13,7 @@ import { describeMembers, describePath } from './messages'
 import { findMemberExpression } from './objects'
 import { findItemExpression } from './params'
 import type { Reporter } from './reporter'
+import type { ScopeChecker } from './scopes'
 import type { SeedTracker } from './seeds'
 import { createSettings, type Settings } from './settings'
 import type { ValueTracker } from './value-tracker'
@@ -79,6 +80,7 @@ export function createMachineChecker(
   { isTooLarge, reportMachineGrowth, measure, getShare }: GrowthChecker,
   { enterMachine: enterSeeds }: SeedTracker,
   { enterMachine: enterLibs, listLibKeys }: LibChecker,
+  { getCount: countScopes }: ScopeChecker,
   findMachine: FindMachine,
   { checkValue, checkSourceStatement }: CodeChecker,
 ) {
@@ -110,13 +112,13 @@ export function createMachineChecker(
     return { kind: 'machine', name, title: title.name, parsed, span, isCalled: false }
   }
 
-  /** What a machine gives: an object if its outputs have names, otherwise a number for a single one, or a list. `path` is how messages name it. Null if there was an error. */
+  /** What a machine gives: an object if its outputs have names, otherwise a number for a single one, or a list. `path` is how messages name it. Null if there was an error, or if a statement calls one without outputs. */
   function checkMachineCall(machine: Machine, call: AnyCall, path: string, isStatement: boolean): Value | null {
     const { args, span } = call
     const { program } = machine.parsed
     const inputPorts = program && findInputPorts(program.statements)
     const values = args.map(checkValue)
-    const problem = findCallProblem(machine, inputPorts, values, path, isStatement)
+    const problem = findCallProblem(machine, inputPorts, values, path)
     machine.isCalled = true
     if (problem) {
       reportMismatch(problem, span)
@@ -132,20 +134,20 @@ export function createMachineChecker(
       return null
     }
     const settings = createSettings(path, inputPorts, (options?.members ?? new Map()) as ReadonlyMap<string, Value>)
-    const channels = insertMachine(machine, inputs, settings, call)
+    const channels = insertMachine(machine, inputs, settings, call, isStatement)
     if (!channels) return null
     const { outputs, outputPorts } = channels
+    if (outputs.length === 0) return null
     if (!outputPorts) return createSound(outputs)
     const sounds = splitByPort(outputPorts, outputs).map(createSound)
     return { kind: 'object', members: new Map(outputPorts.map(({ name }, i) => [name, sounds[i]!])), isComplete: true, isMachineOutput: true }
   }
 
   /** Why a machine cannot be called like this. Null if it can. */
-  function findCallProblem({ title, isCalled }: Machine, inputPorts: readonly Port[] | null, values: (Value | null)[], path: string, isStatement: boolean): string | null {
+  function findCallProblem({ title, isCalled }: Machine, inputPorts: readonly Port[] | null, values: (Value | null)[], path: string): string | null {
     if (current.scope.declaration || current.callSpan) return `"${path}" is a machine, which a function cannot call. Call it outside of the function, and pass what it gives in as an argument`
     if (isInLoop(current.scope)) return `"${path}" is a machine, which a loop cannot call, because it can only be called once. Declare one for each pass, and call them outside of the loop`
     if (isCalled) return `"${path}" is already called, and a machine can only be called once. For another one, write "const other = useMachine('${title}');"`
-    if (isStatement) return `"${path}" has no effect as a statement, only as a value, as in "out[0] = ${path}();"`
     const [first, second] = values
     if (inputPorts) {
       if (values.length === 0 || (values.length === 1 && (!first || first.kind === 'object'))) return null
@@ -222,14 +224,15 @@ export function createMachineChecker(
     return problems.size === 0 && [...values.keys()].every((name) => names.includes(name))
   }
 
-  /** The values of the outputs, and which have names. Null if there was an error. */
-  function insertMachine({ name, title, parsed, span: useSpan }: Machine, inputs: IrExpression[], settings: Settings, { args, span }: AnyCall): Pick<MachineChannels, 'outputs' | 'outputPorts'> | null {
+  /** The values of the outputs, and which have names. There are only none for a statement. Null if there was an error. */
+  function insertMachine({ name, title, parsed, span: useSpan }: Machine, inputs: IrExpression[], settings: Settings, { args, span }: AnyCall, isStatement: boolean): Pick<MachineChannels, 'outputs' | 'outputPorts'> | null {
     const { path } = settings
     const { source, program, diagnostics } = parsed
     openMachines.push({ title, isStandard: parsed.isStandard })
     instances.push({ path: current.namePrefix + name, machine: title, isStandard: parsed.isStandard })
     current.depth += machineDepth
     const before = measure()
+    const scopesBefore = countScopes()
     const channels = program && checkMachine(name, parsed, program, inputs, settings)
     current.depth -= machineDepth
     if (current.namePrefix === '') {
@@ -246,8 +249,15 @@ export function createMachineChecker(
       report(`"${path}" ${describeInputs(inputCount, path, inputs.length)}`, span)
       return null
     }
-    if (outputs.length === 0) {
-      report(`"${path}" has no outputs, so it gives nothing`, span)
+    // Those of the machines that it uses count too. Without any, nobody could tell that it was called.
+    const hasScope = countScopes() > scopesBefore
+    if (outputs.length === 0 && !(isStatement && hasScope)) {
+      const advice = hasScope ? `. Call it as a statement of its own, as in "${path}(${args.length > 0 ? '...' : ''});"` : ''
+      report(`"${path}" has no outputs, so it gives nothing${advice}`, span)
+      return null
+    }
+    if (isStatement && !hasScope) {
+      report(`"${path}" has no effect as a statement, only as a value, as in "out[0] = ${path}();"`, span)
       return null
     }
     return { outputs, outputPorts }

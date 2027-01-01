@@ -5,7 +5,7 @@ import { compile, type Libs, type Machines } from '../compiler/compile'
 import { standardLibs } from '../libs'
 import { standardSources } from './code-sources'
 import { createDocIndex } from './doc-index'
-import { findSuggestions } from './suggestions'
+import { findSuggestions, type Suggestions } from './suggestions'
 
 const readDocs = (page: string) => Bun.file(join(import.meta.dir, `../docs/${page}.md`)).text()
 const readHeadings = async (page: string) => renderMarkdown(await readDocs(page), page).headings
@@ -703,6 +703,14 @@ out[0] = play * hz * steps * levels.read(0) * routes.mix({ a: 1 }).b * beat().si
     expect(listOwn(`${use} for (let i = 0; i < 2; i++) { out[i] = |`)).toEqual(['i: counter'])
   })
 
+  test('is suggested as a statement if it has a scope', () => {
+    const all = new Map([['Drum', drum], ['Show', 'const view = createScope(); view.write(in.a);'], ['Outer', "const s = useMachine('Show'); s({ a: 1 }); out[0] = 1;"]])
+    const start = "const kick = useMachine('Drum'); const show = useMachine('Show'); const outer = useMachine('Outer');"
+    expect(list(`${start} |`, all)).toEqual(expect.arrayContaining(['show: machine', 'outer: machine']))
+    expect(list(`${start} |`, all)).not.toContain('kick: machine')
+    expect(list(`${start} for (let i = 0; i < 2; i++) { |`, all)).not.toContain('show: machine')
+  })
+
   test('suggests what its call can set, right away', () => {
     expect(list(`${use} out[0] = kick({ | });`)).toEqual(allOfDrum)
     expect(list(`${use} out[0] = kick({|`)).toEqual(allOfDrum)
@@ -774,8 +782,10 @@ test('the braces and the names of an object of the patch work the same', () => {
 test.each(['language', 'recipes', 'libs', 'reference'])('suggests the names that the examples in %s.md use', async (page) => {
   const blocks = [...(await readDocs(page)).matchAll(/^```c(?: (lib|machine) (.+))?\n([^]*?)^```$/gm)]
   const findBlocks = (wanted: string) => blocks.flatMap(([, kind, name, code]) => (kind === wanted ? [[name!, code!] as const] : []))
-  const sources = { libs: new Map([...standardLibs, ...findBlocks('lib')]), machines: new Map(findBlocks('machine')) }
+  const sources = { libs: new Map([...standardLibs, ...findBlocks('lib')]), machines: new Map([...standardSources.machines, ...findBlocks('machine')]) }
   const missing: string[] = []
+  // The name of a machine can have several words.
+  const isInQuotes = ({ suffix, typed }: Suggestions, name: string) => suffix !== '' && name.startsWith(typed)
   for (const [, kind, name, code] of blocks) {
     for (const { 0: word, index } of code!.matchAll(/\b[A-Za-z_]\w*\b/g)) {
       const offset = index + word.length
@@ -784,7 +794,7 @@ test.each(['language', 'recipes', 'libs', 'reference'])('suggests the names that
       const suggestions = findSuggestions(code!, offset, entries, sources, { libName: kind === 'lib' ? name! : null, machineName: kind === 'machine' ? name! : null })
       // Whether an argument is an object is not known.
       if (suggestions?.isShort && suggestions.items.every(({ detail }) => detail === 'argument')) continue
-      if (suggestions && suggestions.items.length > 0 && !suggestions.items.some(({ name }) => name === word)) {
+      if (suggestions && suggestions.items.length > 0 && !suggestions.items.some(({ name }) => name === word || isInQuotes(suggestions, name))) {
         const lineStart = code!.lastIndexOf('\n', index) + 1
         missing.push(`${code!.slice(lineStart, offset)}|`)
       }

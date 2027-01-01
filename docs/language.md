@@ -1610,7 +1610,7 @@ It covers two seconds here, and a range from 0 to 1. Without these, it covers a 
 
 `write` also takes two signals, as in `view.write(in[0], envelope)`, to see one next to the other. A scope only shows what it is given: the patch cannot read it, and sounds the same without it.
 
-A [function](#memory-as-an-argument) can write to a scope that is passed to it, but not create one. A [machine](#machines) can have scopes of its own, and each instance shows them in its [group](app.md#params-of-machines). To look at something for a moment, there is the standard machine [`Scope`](app.md#machines).
+A [function](#memory-as-an-argument) can write to a scope that is passed to it, but not create one. A [machine](#machines) can have scopes of its own, and each instance shows them in its [group](app.md#params-of-machines). To look at something for a moment, there is the standard machine [`Scope`](machines.md#scope), which can be called [as a statement](#machines-as-a-statement).
 
 ## Functions as values
 
@@ -2162,6 +2162,24 @@ out[0] = (low() + high()) * 0.3;
 ```
 
 A machine can be called in a [branch](#running-only-one-side), and stands still while that does not run. A loop or a function cannot call one. If the code of a machine changes, so do all of the patches that use it.
+
+### Machines as a statement
+
+<!-- search: scope, call without a value, no outputs, display -->
+
+A machine with a [scope](#scopes) can also be called without using what it gives, only to look at a signal. The standard machine [`Scope`](machines.md#scope) is made for that:
+
+```c
+const riff = useMachine('Riff');
+const bass = useMachine('Pulse');
+const scope = useMachine('Scope');
+
+const { note, gate } = riff();
+scope({ a: gate });
+out[0] = bass({ pitch: note }) * smooth(gate, msToSamples(5));
+```
+
+Such a machine needs no outputs. Without a scope, also in the machines that it uses, the call would have no effect, and is an error.
 
 ### Machines that use other machines
 

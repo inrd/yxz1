@@ -16,6 +16,7 @@ import {
   canChange,
   canFollowElse,
   findItem,
+  findMachineName,
   isAudioFile,
   isInFunction,
   isMemory,
@@ -127,17 +128,21 @@ function suggestNames(place: Place, scope: Scope, entries: readonly DocName[], i
   const canUse = !isLib || place !== 'statement' || scope.body !== null
   const own = listVisibleNames(scope)
     // Declaring one that the language has is an error. A statement can show the place in an audio file, but not change it.
-    .filter((name) => canUse && !languageNames.has(name.name) && isOwnNameFor(place, name) && (place !== 'statement' || canChange(scope, name) || (isAudioFile(name.value) && isStoreList(name.kind))))
+    .filter((name) => canUse && !languageNames.has(name.name) && isOwnNameFor(place, name, scope) && (place !== 'statement' || canChange(scope, name) || (isAudioFile(name.value) && isStoreList(name.kind))))
     .map((name) => ({ name: name.name, detail: describe(name), entry: findExportEntry(name, entries) }))
   const others = entries.filter((entry) => isEntryFor(place, scope, entry) && (!isLib || isEntryForLib(scope, entry, isExported)))
   if (isLib) others.push(...entries.filter((entry) => isEntryOnlyForLib(place, scope, entry)))
   return [...own, ...others.map((entry) => ({ name: entry.name, detail: entry.description, entry }))]
 }
 
-function isOwnNameFor(place: Place, name: VisibleName): boolean {
+function isOwnNameFor(place: Place, name: VisibleName, scope: Scope): boolean {
   const { kind } = name
   switch (place) {
     case 'statement':
+      if (kind === 'machine') {
+        const machine = findMachineName(scope, [name.name])
+        return machine !== null && scope.finders.hasScope(machine)
+      }
       // Only what a statement can change, and functions that give no value. An argument can be either.
       if (kind === 'function') return canGiveNothing(name)
       return kind === 'let' || kind === 'argument' || kind === 'scope' || kind === 'param table' || kind === 'curve' || isStore(kind) || isStoreList(kind)

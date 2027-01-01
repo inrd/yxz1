@@ -99,7 +99,7 @@ function findPart(instance: Instance, findMachine: FindMachine): Part | string {
   if (!found) return `There is no machine "${title}"`
   const { patch: machine } = found
   if (!machine) return `The machine "${title}" has errors`
-  // The language has no use for one either.
+  // The code could only call one that has a scope, as a statement.
   return listOutputs(machine).length === 0 ? `The machine "${title}" has no outputs` : { instance, machine }
 }
 
