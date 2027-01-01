@@ -1,6 +1,6 @@
 import type { RangeParam } from '../runtime/abi'
 import { isToggle } from '../runtime/params'
-import { findConnections, listInputs, listOutputs, type Connection, type FindMachine, type GraphProblem, type Part } from './connections'
+import { findConnections, hasScope, listInputs, listOutputs, type Connection, type FindMachine, type GraphProblem, type Part } from './connections'
 import { capitalize, inputNode, outputNode, utilNames, type Cable, type Graph } from './graph'
 
 export interface GeneratedPatch {
@@ -46,6 +46,8 @@ export function generateCode(graph: Graph, findMachine: FindMachine): GeneratedP
     usedUtils.add(name)
     return `${name}(${value})`
   }
+  /** Whether anything gets a signal from a machine. */
+  const leadsSomewhere = (name: string) => connections.some(({ cable }) => cable.from.instance === name)
   const knobs: Knob[] = []
   const [params, zbufs, writes]: [string[], string[], string[]] = [[], [], []]
 
@@ -107,7 +109,8 @@ export function generateCode(graph: Graph, findMachine: FindMachine): GeneratedP
       const connection = incoming.find(({ target }) => target.kind === 'input' && target.port.name === port.name)
       return { port, connection, value: connection ? readCable(connection) : null }
     })
-    const start = `const ${resultNames.get(name)} = ${name}`
+    // With a scope, the call alone keeps it running.
+    const start = leadsSomewhere(name) || !hasScope(machine) ? `const ${resultNames.get(name)} = ${name}` : name
     if (machine.inputPorts) return formatCall(start, null, [...inputs.flatMap(({ port, value }) => (value === null ? [] : [`${port.name}: ${value}`])), ...settings])
     // The inputs have numbers, so all of them are needed.
     const values = inputs.map(({ port, connection, value }) => {
@@ -121,7 +124,7 @@ export function generateCode(graph: Graph, findMachine: FindMachine): GeneratedP
   const calls = order.map(writeCall)
   const heard = connections.find(({ cable }) => cable.to.instance === outputNode)
   const unheard = order
-    .filter(({ instance }) => !connections.some(({ cable }) => cable.from.instance === instance.name))
+    .filter(({ instance, machine }) => !leadsSomewhere(instance.name) && !hasScope(machine))
     .map(({ instance: { name }, machine }) => {
       const [port] = listOutputs(machine)
       return getOutput({ machine }, resultNames.get(name)!, port!.name) + (port!.isPair ? '[0]' : '')

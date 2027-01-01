@@ -56,6 +56,11 @@ export function listOutputs({ channels, outputPorts }: GraphMachine): OutputPort
   return ports.map((port, i) => ({ ...port, kind: countChannels(ports.slice(0, i)) < channels.outputs ? 'sound' : isGateName(port.name) ? 'gate' : 'control' }))
 }
 
+/** Whether a machine has a scope, its own or that of a machine that it uses, so that the code can call it as a statement. */
+export function hasScope({ params }: GraphMachine): boolean {
+  return params.some(({ isScope }) => isScope)
+}
+
 /** Ports for inputs or outputs with numbers. Up to two are a sound, and more of them have a port each. */
 function nameChannels(count: number): Port[] {
   if (count === 0) return []
@@ -99,8 +104,8 @@ function findPart(instance: Instance, findMachine: FindMachine): Part | string {
   if (!found) return `There is no machine "${title}"`
   const { patch: machine } = found
   if (!machine) return `The machine "${title}" has errors`
-  // The code could only call one that has a scope, as a statement.
-  return listOutputs(machine).length === 0 ? `The machine "${title}" has no outputs` : { instance, machine }
+  // The language has no use for one either.
+  return listOutputs(machine).length === 0 && !hasScope(machine) ? `The machine "${title}" has neither outputs nor a scope` : { instance, machine }
 }
 
 /** A text tells why there is none. */

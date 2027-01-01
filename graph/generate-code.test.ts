@@ -60,7 +60,9 @@ const own = {
   Numbers1: 'const gain = createParam(0, 2, 1);\nout[0] = in[0] * gain;',
   Numbers2: 'const gain = createParam(0, 2, 1);\nout[0] = in[0] * gain;\nout[1] = in[1] * gain;',
   Numbers3: 'out[0] = in[0];\nout[1] = in[1];\nout[2] = in[2];',
-  Silent: 'const x = createParam(0, 1, 0);\nconst view = createScope();\nview.write(x);',
+  Silent: 'const x = createParam(0, 1, 0);',
+  Show: 'const x = createParam(0, 1, 0);\nconst view = createScope();\nview.write(in.a + x);',
+  Outer: "const show = useMachine('Show');\nshow({ a: in[0] });\nout[0] = in[0];",
   Broken: 'out[0] = ;',
 }
 
@@ -105,15 +107,33 @@ describe('the code', () => {
   })
 
   test('keeps machines running that lead nowhere, without being heard', () => {
-    const { code, patch } = generate(createGraph({ clock: 'Clock', scope: 'Scope', plate: 'Plate Reverb', tone: 'Complex' }, ['clock.gate > scope.a', 'tone.signal > out']))
-    expect(code).toEndWith(lines('out.signal = toneOut.signal;', '', '// Keeps the machines running that lead nowhere.', 'cv.unheard = scopeOut.a + plateOut.signal[0];'))
+    const { code, patch } = generate(createGraph({ clock: 'Clock', vca: 'VCA', plate: 'Plate Reverb', tone: 'Complex' }, ['clock.gate > vca.level', 'tone.signal > out']))
+    expect(code).toEndWith(lines('out.signal = toneOut.signal;', '', '// Keeps the machines running that lead nowhere.', 'cv.unheard = vcaOut.signal[0] + plateOut.signal[0];'))
     expect(patch.channels).toMatchObject({ outputs: 1, cv: 1 })
   })
 
+  test('only calls those that lead nowhere if they have a scope', () => {
+    const { code, patch } = generate(createGraph({ clock: 'Clock', scope: 'Scope', tone: 'Complex' }, ['clock.gate > scope.a', 'tone.signal > out']))
+    expect(code).toEndWith(lines('const toneOut = tone();', 'const clockOut = clock();', 'scope({ a: clockOut.gate });', '', 'out = toneOut.signal;'))
+    expect(patch.channels.cv ?? 0).toBe(0)
+  })
+
+  test('calls machines with a scope that have no outputs, also if the scope is in another one', () => {
+    const graph = createGraph({ a: 'Source', show: 'Show', outer: 'Outer' }, ['a.mono > show.a', 'a.control > show.x', 'a.mono > outer.signal', 'a.mono > out'])
+    const { code, problems, patch } = generate(graph, own)
+    expect(problems).toEqual([])
+    expect(code).toContain('\nshow({ a: aOut.mono, x: modulate(')
+    expect(code).toContain('\nouter(aOut.mono);\n')
+    expect(patch.params.filter(({ isScope }) => isScope).map(({ name }) => name).toSorted()).toEqual(['outer.show.view', 'show.view'])
+  })
+
   test('needs no output', () => {
-    const { code, patch } = generate(createGraph({ clock: 'Clock' }))
-    expect(code).not.toContain('out =')
-    expect(patch.channels).toMatchObject({ outputs: 0, cv: 1 })
+    const plate = generate(createGraph({ plate: 'Plate Reverb' }))
+    expect(plate.code).not.toContain('out =')
+    expect(plate.patch.channels).toMatchObject({ outputs: 0, cv: 1 })
+    const clock = generate(createGraph({ clock: 'Clock' }))
+    expect(clock.code).toBe(lines("const clock = useMachine('Clock');", '', 'clock();'))
+    expect(clock.patch.channels.outputs).toBe(0)
   })
 
   test('has long calls on several lines', () => {
@@ -343,7 +363,7 @@ describe('what is missing', () => {
     expect(problems.map(({ message, instance, cable }) => `${instance ?? describeCable(cable)}: ${message}`)).toEqual([
       'gone: There is no machine "Gone"',
       'broken: The machine "Broken" has errors',
-      'silent: The machine "Silent" has no outputs',
+      'silent: The machine "Silent" has neither outputs nor a scope',
       'a.gone > knobs.hz: "a" has no output "gone"',
       'a.mono > knobs.gone: "knobs" has no input or param "gone"',
       'gone.y > x.x: There is no machine "Gone"',
