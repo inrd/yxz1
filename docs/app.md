@@ -302,7 +302,9 @@ Without Sync, the knobs are where you left them.
 
 <!-- search: save, open, rename, delete, undo, presets, filter, find a patch -->
 
-The browser keeps every patch under a name, with its code and the values of its [params](#knobs-and-menus). What a patch has recorded into a [table](language.md#tables) is not saved. It saves each change at once, so there is no button for it. The name of the current patch stands above the code, and the button with the panel at the far left of that row shows or hides the list of all of them.
+The browser keeps every patch under a name, with its code and the values of its [params](#knobs-and-menus). What a patch has recorded into a [table](language.md#tables) is not saved. It saves each change at once, so there is no button for it. The name of the current patch stands above the code.
+
+The tabs at the left edge open the lists of all that is saved, and a click on the open one closes its list. They depend on what you work on: with Code, they are Patches, [Machines](#machines), [Libs](#libs) and [Audio](#kept-audio-files), and with [Patcher](#patcher), they are Graphs, Machines and Audio.
 
 - Click a patch to open it. It is compiled at once, even if "Compile while typing" is off, and its params take the values that were saved with it, or else their defaults.
 - New adds a patch that plays its input as it is, and opens it. To start from a patch that is there, choose Duplicate in its menu instead.
@@ -313,7 +315,7 @@ The browser keeps every patch under a name, with its code and the values of its 
 
 The field above the list only leaves the patches whose names contain what you type, or each word of it, in any order. Enter opens the first one, and Escape shows all of them again. So does everything that opens or adds a patch that would be hidden, such as New. The [machines](#machines) and the [libs](#libs) have such a field too, which also filters the standard ones. That of the machines [finds other words](#machines) as well.
 
-In the list, the up and down arrow keys go from patch to patch, and Tab reaches the menu of each. The up arrow key goes from the first patch to the field, and the down arrow key back. The left and right arrow keys switch between the tabs above it.
+In the list, the up and down arrow keys go from patch to patch, and Tab reaches the menu of each. The up arrow key goes from the first patch to the field, and the down arrow key back. On the tabs, they switch between the lists.
 
 The undo history of the editor belongs to a patch too. It is kept until the page is closed.
 
@@ -323,7 +325,7 @@ If several tabs are open, the list is the same in all of them. If two show the s
 
 <!-- search: instrument, effect, module, standard machines, built-in, move to machines, move to patches, useMachine, Machines tab, group, groups, category, tag, search words, fold -->
 
-The list has a second tab for [machines](language.md#machines), which are patches that others can use as a part. Only what is in this tab can be used with [`useMachine`](reference.md#usemachine). A machine is written, played and saved like a patch, with the values of its params. A new one starts with a short example.
+The Machines tab is for [machines](language.md#machines), which are patches that others can use as a part. Only what is in this tab can be used with [`useMachine`](reference.md#usemachine). A machine is written, played and saved like a patch, with the values of its params. A new one starts with a short example.
 
 While a machine is open, its name has "Machine" in front of it, and it plays by itself. It gets the [test source](#test-source) as its input, so an effect can be heard too. If its inputs have [names](language.md#inputs-with-names), only the first one in the code gets it, and none if that is a gate, such as `gate` or `clock`, which any sound would open with every wave. To hear a machine as a part of a patch while you change it, open the patch in another tab of the browser and turn the audio on there. It follows each change, also to machines that other machines use.
 
@@ -387,7 +389,7 @@ What has no comment is still there, with its range or its choices. The help alwa
 
 <!-- search: library, module, share, reuse, functions, useLib, Libs tab -->
 
-The list has a third tab for [libs](language.md#libs), whose functions several patches and machines can use. They are saved, renamed, duplicated and deleted like patches. A new one starts with a short example.
+The Libs tab is for [libs](language.md#libs), whose functions several patches and machines can use. They are saved, renamed, duplicated and deleted like patches. A new one starts with a short example.
 
 While a lib is open, its name has "Lib" in front of it, and the patch or the machine that was open before plays on. If that uses the lib, directly or through another lib, you hear each change to it, by the same rules as for [changes to a patch](#compiling). So open the patch first, and then the lib. Next to the title of the [params](#knobs-and-menus) stands the name of the patch. They work as usual, and their values are saved with it.
 
@@ -404,7 +406,7 @@ Below your own libs stand the [standard ones](libs.md). They can be opened like 
 
 <!-- search: sample library, samples, sounds, wav, Audio tab, add, download, folder, storage, quota -->
 
-The list has a fifth tab, "Audio", for the audio files that you dropped on the page or opened. The browser keeps them in a place of its own, also after you close the page.
+The Audio tab is for the audio files that you dropped on the page or opened. The browser keeps them in a place of its own, also after you close the page.
 
 - Click a file to play it as the [test source](#audio-files). A patch can also [use it](#audio-files-of-a-patch) by itself: drag it onto the waveform there.
 - Add takes any number of files at once, without playing them. So does this tab if you drop them on it.
@@ -443,7 +445,7 @@ The patches, [machines](#machines), [libs](#libs) and [graphs](#patcher) are onl
 
 - Export all saves all patches and graphs and all of your own machines and libs in a single file, as a backup. If you have [audio files](#kept-audio-files), it asks whether [these go along](#exports-with-audio). The standard [machines](#machines) and [libs](libs.md) are not in it, because they are always there. The file also says which [version](#version) wrote it.
 
-Import takes all of these, also several files at once, and adds what they contain. The button is in the tab of the patches and in that of the graphs, and does the same in both. It never replaces anything. If you already have a lib with the same name and the same code, that one is used. If the code is different, the imported lib gets a number after its name, and all that uses it in the same file does so under the new name.
+Import takes all of these, also several files at once, and adds what they contain. Both buttons are in the tab of the patches and in that of the graphs, and do the same in both. It never replaces anything. If you already have a lib with the same name and the same code, that one is used. If the code is different, the imported lib gets a number after its name, and all that uses it in the same file does so under the new name.
 
 The same goes for machines, which graphs in the file then use under the new name too, but the values of their params have to be the same as well. If you only turned a knob in your machine since the export, the import therefore adds a second one with the same code. In return, an exported patch or graph is a copy that always sounds as it did, whatever you change in your machines and libs later.
 
@@ -534,7 +536,7 @@ If a machine is missing, or has errors, its module says so. The module and its c
 
 "Show code" shows the patch that the graph stands for, which cannot be changed there, and "Show canvas" leads back. "Copy as patch" makes a [patch](#saved-patches) of it with the values of all knobs, to go on with in the editor. From then on, the two have nothing to do with each other. Code never turns back into a graph.
 
-Graphs are saved like patches, in the fourth tab of the list, with their names, the places of the modules and the values of the knobs. They are renamed, duplicated and deleted there, and [Export all](#files) includes them. Export in the menu of a graph saves only that one as a [file](#files), and "Copy link" makes a [link](#links) that opens it. Both contain the machines and libs of your own that it needs. A graph uses the current version of a machine, like a patch, and finds it by its name. If you [rename the machine](#machines), all graphs follow. That is no step for the undo on the canvas: the earlier steps get the new name too.
+Graphs are saved like patches, in the Graphs tab, with their names, the places of the modules and the values of the knobs. They are renamed, duplicated and deleted there, and [Export all](#files) includes them. Export in the menu of a graph saves only that one as a [file](#files), and "Copy link" makes a [link](#links) that opens it. Both contain the machines and libs of your own that it needs. A graph uses the current version of a machine, like a patch, and finds it by its name. If you [rename the machine](#machines), all graphs follow. That is no step for the undo on the canvas: the earlier steps get the new name too.
 
 ### Randomize a module
 

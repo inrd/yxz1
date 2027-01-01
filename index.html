@@ -73,13 +73,6 @@
     <main>
       <section id="patch" class="module" aria-label="Patch">
         <div class="module-header">
-          <button id="patches-toggle" class="icon-button" aria-expanded="false" aria-controls="patches" title="Hide or show your patches, machines, libs, graphs and audio files" aria-label="Patches, machines, libs, graphs and audio files">
-            <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-              <rect x="1.5" y="2.5" width="13" height="11" rx="1" />
-              <path class="pane" d="M2 3h4v10H2z" />
-              <path d="M6 3v10" />
-            </svg>
-          </button>
           <div id="views" role="group" aria-label="Ways to work">
             <button id="code-view" aria-pressed="true" title="Write a patch, a machine or a lib">Code</button>
             <button id="patcher-view" aria-pressed="false" title="Connect machines with cables">Patcher</button>
@@ -132,20 +125,36 @@
           </button>
         </div>
         <div id="workspace">
+          <!-- Which of them show depends on what is open: code or a graph. -->
+          <div id="patches-tabs" role="tablist" aria-label="Lists" aria-orientation="vertical">
+            <button id="patch-tab" role="tab" aria-controls="patch-page" title="Show or hide your patches">
+              <svg viewBox="0 0 16 16" width="20" height="20" aria-hidden="true"><path d="M5 3.5 1.5 8 5 12.5M11 3.5 14.5 8 11 12.5M9 3 7 13" /></svg>
+              Patches
+            </button>
+            <button id="graph-tab" role="tab" aria-controls="graph-page" title="Show or hide your graphs">
+              <svg viewBox="0 0 16 16" width="20" height="20" aria-hidden="true"><rect x="1.5" y="2" width="5" height="4.5" rx="1" /><rect x="9.5" y="9.5" width="5" height="4.5" rx="1" /><path d="M6.5 4.25C12 4.25 4 11.75 9.5 11.75" /></svg>
+              Graphs
+            </button>
+            <button id="machine-tab" role="tab" aria-controls="machine-page" title="Show or hide the machines">
+              <svg viewBox="0 0 16 16" width="20" height="20" aria-hidden="true"><rect x="2" y="1.5" width="12" height="13" rx="1.5" /><circle cx="8" cy="6" r="2.5" /><path d="M8 6V3.5M5 11.75h6" /></svg>
+              Machines
+            </button>
+            <button id="lib-tab" role="tab" aria-controls="lib-page" title="Show or hide the libs">
+              <svg viewBox="0 0 16 16" width="20" height="20" aria-hidden="true"><path d="M2 2.5h3v11H2zM5 2.5h3v11H5zM9.5 3.25l2.75-.75 2.5 10.5-2.75.75z" /></svg>
+              Libs
+            </button>
+            <button id="audio-tab" role="tab" aria-controls="audio-page" title="Show or hide your audio files">
+              <svg viewBox="0 0 16 16" width="20" height="20" aria-hidden="true"><path d="M1.75 6.5v3M4.9 3.5v9M8 1.5v13M11.1 4.5v7M14.25 6.5v3" /></svg>
+              Audio
+            </button>
+          </div>
           <section id="patches" aria-label="Patches, machines, libs, graphs and audio files" hidden>
-            <div id="patches-tabs" role="tablist" aria-label="Saved code">
-              <button id="patch-tab" role="tab" aria-controls="patch-page">Patches</button>
-              <button id="machine-tab" role="tab" aria-controls="machine-page">Machines</button>
-              <button id="lib-tab" role="tab" aria-controls="lib-page">Libs</button>
-              <button id="graph-tab" role="tab" aria-controls="graph-page">Graphs</button>
-              <button id="audio-tab" role="tab" aria-controls="audio-page">Audio</button>
-            </div>
             <div id="patch-page" class="patch-page" role="tabpanel" aria-labelledby="patch-tab">
               <div class="patch-tools">
                 <button class="new-patch">New</button>
                 <button class="import-files">Import</button>
                 <input id="import-files" type="file" accept=".txt,.json,.zip" multiple hidden />
-                <button id="export-all" title="Export all patches, machines, libs and graphs into one file, with or without the audio files">Export all</button>
+                <button class="export-all" title="Export all patches, machines, libs and graphs into one file, with or without the audio files">Export all</button>
               </div>
               <div class="patch-filter">
                 <input type="search" placeholder="Find a patch" aria-label="Find a patch" autocomplete="off" spellcheck="false" />
@@ -202,6 +211,7 @@
               <div class="patch-tools">
                 <button class="new-patch">New</button>
                 <button class="import-files">Import</button>
+                <button class="export-all" title="Export all patches, machines, libs and graphs into one file, with or without the audio files">Export all</button>
               </div>
               <div class="patch-filter">
                 <input type="search" placeholder="Find a graph" aria-label="Find a graph" autocomplete="off" spellcheck="false" />

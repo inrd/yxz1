@@ -1389,7 +1389,7 @@ input[type='checkbox'] {
 }
 
 /* Filled while the pane is open. */
-:is(#patches-toggle, #tools-toggle)[aria-expanded='true'] .pane {
+#tools-toggle[aria-expanded='true'] .pane {
   fill: currentcolor;
 }
 
@@ -1512,14 +1512,51 @@ input[type='checkbox'] {
   border-right: 1px solid var(--edge);
 }
 
+/* Always there, next to the panel, which it opens and closes. */
 #patches-tabs {
+  flex: none;
+  /* Above the panel, where that slides in. */
+  position: relative;
+  z-index: 6;
   display: flex;
-  gap: 2px;
-  padding: 4px 4px 0;
+  flex-direction: column;
+  gap: 4px;
+  width: 60px;
+  padding: 4px;
+  overflow: hidden auto;
+  background: var(--chassis);
+  border-right: 1px solid var(--edge);
 
   > button {
-    flex: auto;
-    padding: 0 4px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    height: 44px;
+    padding: 0;
+    border-color: transparent;
+    font-size: 11px;
+    line-height: 14px;
+  }
+
+  > [aria-expanded='false']:not(:hover, :active) {
+    background: none;
+    color: var(--text-dim);
+  }
+
+  /* The selected one too, which would otherwise look open. */
+  > [aria-expanded='false']:is(:hover, :active) {
+    background: var(--button-hover);
+    color: var(--text);
+  }
+
+  svg {
+    fill: none;
+    stroke: currentcolor;
+    stroke-width: 1.25;
+    stroke-linecap: round;
+    stroke-linejoin: round;
   }
 }
 
@@ -1766,8 +1803,8 @@ input[type='checkbox'] {
   #patches {
     position: absolute;
     z-index: 5;
-    inset: 0 auto 0 0;
-    max-width: 85%;
+    inset: 0 auto 0 60px;
+    max-width: calc(85% - 60px);
     box-shadow: 4px 0 16px var(--shadow);
     transition: translate 0.15s;
 

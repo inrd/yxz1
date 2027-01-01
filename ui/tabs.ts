@@ -6,9 +6,10 @@ export interface Page {
 
 /**
  * Makes the tabs switch between the pages, and starts with the first one. Returns a function that
- * selects a page. `onSelect` is called after each selection, also the first.
+ * selects a page. `onSelect` is called after each selection, also the first, and `onClick` after that of a click, with
+ * whether the page was selected before. The arrow keys follow the orientation of the list, and leave out hidden tabs.
  */
-export function setUpTabs(tabList: HTMLElement, pages: readonly Page[], onSelect?: (page: Page) => void): (page: Page) => void {
+export function setUpTabs(tabList: HTMLElement, pages: readonly Page[], onSelect?: (page: Page) => void, onClick?: (page: Page, wasSelected: boolean) => void): (page: Page) => void {
   function select(selected: Page): void {
     for (const page of pages) {
       const isSelected = page === selected
@@ -20,15 +21,24 @@ export function setUpTabs(tabList: HTMLElement, pages: readonly Page[], onSelect
     onSelect?.(selected)
   }
 
-  tabList.addEventListener('keydown', ({ key }) => {
-    const step = key === 'ArrowRight' ? 1 : key === 'ArrowLeft' ? -1 : 0
+  const [previousKey, nextKey] = tabList.ariaOrientation === 'vertical' ? ['ArrowUp', 'ArrowDown'] : ['ArrowLeft', 'ArrowRight']
+  tabList.addEventListener('keydown', (event) => {
+    const step = event.key === nextKey ? 1 : event.key === previousKey ? -1 : 0
     if (step === 0) return
-    const current = pages.findIndex(({ tab }) => tab.ariaSelected === 'true')
-    const next = pages.at((current + step) % pages.length)!
+    event.preventDefault()
+    const shown = pages.filter(({ tab }) => !tab.hidden)
+    const current = shown.findIndex(({ tab }) => tab.ariaSelected === 'true')
+    const next = shown.at((current + step) % shown.length)!
     select(next)
     next.tab.focus()
   })
-  for (const page of pages) page.tab.addEventListener('click', () => select(page))
+  for (const page of pages) {
+    page.tab.addEventListener('click', () => {
+      const wasSelected = page.tab.ariaSelected === 'true'
+      select(page)
+      onClick?.(page, wasSelected)
+    })
+  }
   select(pages[0]!)
   return select
 }

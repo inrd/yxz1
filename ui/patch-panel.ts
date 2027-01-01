@@ -29,6 +29,8 @@ export interface PatchPanelOptions {
   getPlayingAudioId: () => string
   /** The id of what is in the editor, or of the graph in its place. */
   getCurrentId: () => string
+  /** Whether a graph is open, and not code. */
+  isPatching: () => boolean
   /** The test source, for a link. */
   getSource: () => LinkSource
   /** In bpm, for a link too. */
@@ -57,7 +59,7 @@ export interface PatchPanelOptions {
   onRename: (library: PatchLibrary | GraphLibrary, id: string, name: string) => string | null
   /** Called after every other change to a library, and also after a new name. */
   onChange: (library: PatchLibrary | GraphLibrary) => void
-  /** Called after the machine, the lib or the graph that is open was deleted, if no other is left. */
+  /** Called after the machine or the lib that is open was deleted, if no other is left. */
   onLastDeleted: () => void
 }
 
@@ -94,14 +96,13 @@ export interface PatchPanel {
 /** Makes the panel with the lists of patches, machines, libs, graphs and audio files work. */
 export function setUpPatchPanel(
   module: HTMLElement,
-  { patches, machines, libs, graphs, audio, getPlayingAudioId, getCurrentId, getSource, getTempo, getStandardValues, onOpen, onPlayAudio, onAddAudio, readAudio, onDownloadAudio, onAudioChange, onDragMachine, onHelp, onMove, onRename, onChange, onLastDeleted }: PatchPanelOptions,
+  { patches, machines, libs, graphs, audio, getPlayingAudioId, getCurrentId, isPatching, getSource, getTempo, getStandardValues, onOpen, onPlayAudio, onAddAudio, readAudio, onDownloadAudio, onAudioChange, onDragMachine, onHelp, onMove, onRename, onChange, onLastDeleted }: PatchPanelOptions,
 ): PatchPanel {
-  const toggle = module.querySelector<HTMLButtonElement>('#patches-toggle')!
   const panel = module.querySelector<HTMLElement>('#patches')!
-  /** One in the tab of the patches, and one in that of the graphs. */
+  /** One in the tab of the patches, and one in that of the graphs, as with those to export all. */
   const importButtons = panel.querySelectorAll<HTMLButtonElement>('.import-files')
   const importInput = panel.querySelector<HTMLInputElement>('#import-files')!
-  const exportAllButton = panel.querySelector<HTMLButtonElement>('#export-all')!
+  const exportAllButtons = panel.querySelectorAll<HTMLButtonElement>('.export-all')
   const exportMenu = module.querySelector<HTMLElement>('#export-menu')!
   const standardMenu = module.querySelector<HTMLElement>('#standard-menu')!
   const patchPage: CodePage = createPage(patches, 'patch', {
@@ -139,13 +140,12 @@ export function setUpPatchPanel(
     onExportAudio: (graph) => exportWithAudio(graphPage.list, prepareGraph(graph)),
     hasAudio: (graph) => listAudio(prepareGraph(graph).values).length > 0,
     onCopyLink: (graph) => void copyGraphLink(graph),
-    onEmpty: onLastDeleted,
   })
   const audioContent = panel.querySelector<HTMLElement>('#audio-page')!
   const audioInput = audioContent.querySelector<HTMLInputElement>('#add-audio')!
   const audioPage: PatchPage<AudioLibrary, AudioContent> = {
     library: audio,
-    tab: panel.querySelector<HTMLElement>('#audio-tab')!,
+    tab: module.querySelector<HTMLElement>('#audio-tab')!,
     content: audioContent,
     list: setUpPatchList<AudioContent>(audioContent, {
       library: audio,
@@ -165,7 +165,7 @@ export function setUpPatchPanel(
   /** Those with what can be in the editor. */
   const pages = [patchPage, machinePage, libPage, graphPage]
   const allPages = [...pages, audioPage]
-  const select = setUpTabs(panel.querySelector<HTMLElement>('#patches-tabs')!, allPages)
+  const select = setUpTabs(module.querySelector<HTMLElement>('#patches-tabs')!, allPages, markOpenTab, (_, wasSelected) => setOpen(panel.hidden !== false || !wasSelected))
 
   function createPage<Library extends (PatchLibrary | GraphLibrary) & SavedLibrary<Content>, Content extends object>(
     library: Library,
@@ -183,7 +183,7 @@ export function setUpPatchPanel(
       onLeave: closeOverlay,
       ...options,
     })
-    return { library, tab: panel.querySelector<HTMLElement>(`#${name}-tab`)!, content, list }
+    return { library, tab: module.querySelector<HTMLElement>(`#${name}-tab`)!, content, list }
   }
 
   /** Shows the other list only if what is in the editor went there, so that several can be moved in a row. */
@@ -275,13 +275,31 @@ export function setUpPatchPanel(
     page.list.reveal(id)
   }
 
+  /** Only those of use for what is open. If that hides the tab in sight, the one with what is open takes its place. */
+  function showTabs(): void {
+    const hidden: readonly Page[] = isPatching() ? [patchPage, libPage] : [graphPage]
+    for (const page of allPages) page.tab.hidden = hidden.includes(page)
+    if (hidden.some(({ content }) => !content.hidden)) showCurrent()
+  }
+
+  const findSelected = () => allPages.find(({ content }) => !content.hidden) ?? patchPage
+
+  /** While the panel is closed, no tab looks as if it was open. */
+  function markOpenTab(): void {
+    for (const { tab, content } of allPages) tab.ariaExpanded = String(!panel.hidden && !content.hidden)
+  }
+
   /** In a small window, the panel lies over the code. */
   const isOverlay = () => getComputedStyle(panel).position === 'absolute'
 
   function show(isOpen: boolean): void {
     panel.hidden = !isOpen
-    toggle.ariaExpanded = String(isOpen)
-    if (isOpen) showCurrent()
+    markOpenTab()
+    if (!isOpen) return
+    // A hidden list cannot scroll.
+    const { library, list } = findSelected()
+    const id = getCurrentId()
+    if (library.get(id)) list.reveal(id)
   }
 
   function setOpen(isOpen: boolean): void {
@@ -294,13 +312,12 @@ export function setUpPatchPanel(
     if (panel.hidden || !isOverlay()) return
     const hadFocus = panel.contains(document.activeElement)
     show(false)
-    if (hadFocus) toggle.focus()
+    if (hadFocus) findSelected().tab.focus()
   }
 
   /** In the tab that is in sight. */
   function showMessage(text: string): void {
-    const page = allPages.find(({ content }) => !content.hidden) ?? patchPage
-    page.list.showMessage(text)
+    findSelected().list.showMessage(text)
   }
 
   /** Keeps the audio files of a zip, one after the other, so that they need not fit into the memory together. Returns how many are new. */
@@ -372,7 +389,8 @@ export function setUpPatchPanel(
     }
     if (first && added.patches.length === 1) onOpen(patches, first.id)
     else onChange(patches)
-    if (first) {
+    // Several leave a graph open, and then there is no tab for them.
+    if (first && !patchPage.tab.hidden) {
       select(patchPage)
       patchPage.list.reveal(first.id)
     }
@@ -394,7 +412,6 @@ export function setUpPatchPanel(
     if (files.length > 0) addAudio(files).catch((error) => audioPage.list.showMessage(String(error)))
   })
   setUpAudioDrop(audioContent, (files) => addAudio(files).catch((error) => audioPage.list.showMessage(String(error))))
-  toggle.addEventListener('click', () => setOpen(panel.hidden !== false))
   for (const button of importButtons) button.addEventListener('click', () => importInput.click())
   importInput.addEventListener('change', () => {
     const files = Array.from(importInput.files ?? [])
@@ -403,31 +420,37 @@ export function setUpPatchPanel(
     if (files.length > 0) importFiles(files).catch((error) => showMessage(String(error)))
   })
   const exportEverything = () => exportAll({ patches: patches.list(), machines: machines.list(), libs: libs.list(), graphs: graphs.list() }, new Date())
-  exportAllButton.addEventListener('click', () => {
-    // Otherwise the button opens the menu.
-    if (audio.list().length === 0) downloadFile(exportEverything(), 'application/json')
-  })
+  for (const button of exportAllButtons) {
+    button.addEventListener('click', () => {
+      // Otherwise the button opens the menu.
+      if (audio.list().length === 0) downloadFile(exportEverything(), 'application/json')
+    })
+  }
   setUpMenu(exportMenu, (action) => {
     if (action === 'export-audio') return exportAudio(showMessage, exportEverything(), 'all', audio.list(), null)
     downloadFile(exportEverything(), 'application/json')
     showMessage('Exported all but the audio files')
   })
   /** Without audio files, there is nothing to choose from. */
-  const updateExportButton = () => (exportAllButton.popoverTargetElement = audio.list().length > 0 ? exportMenu : null)
-  updateExportButton()
+  function updateExportButtons(): void {
+    for (const button of exportAllButtons) button.popoverTargetElement = audio.list().length > 0 ? exportMenu : null
+  }
+  updateExportButtons()
 
   panel.addEventListener('keydown', ({ key }) => {
     if (key === 'Escape') closeOverlay()
   })
   for (const id of ['#code', '#patcher']) module.querySelector(id)!.addEventListener('focusin', closeOverlay)
 
+  showTabs()
   // Over the code, it would be in the way at the start.
   show(load('open.patches') === 'true')
   if (isOverlay()) show(false)
   return {
     update() {
       for (const { list } of allPages) list.update()
-      updateExportButton()
+      updateExportButtons()
+      showTabs()
     },
     showCurrent,
     openNew(name, code) {

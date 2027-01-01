@@ -316,6 +316,7 @@ async function main(): Promise<void> {
     audio: audioLibrary,
     getPlayingAudioId: () => (fileControls.hidden ? '' : playingAudioId),
     getCurrentId: () => graphId ?? currentId,
+    isPatching: () => graphId !== null,
     getSource,
     getTempo: () => tempoSlider.valueAsNumber,
     getStandardValues: (id) => (id === player.id ? player.paramValues : undefined),
