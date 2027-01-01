@@ -449,6 +449,25 @@ describe('the values of an instance', () => {
     kickId = create(machines, 'Kick', kick, [['decay', 0.6], ['steps', [1, 0.5]]])
   })
 
+  test('start at what the code says, before what is saved with the machine', async () => {
+    await play(code.replace("'Kick'", "'Kick', { decay: 0.9 }"))
+    expect(values()).toEqual({ 'kick.decay': 0.9, 'kick.steps': [1, 0.5], level: 0.5 })
+    player.setParam(player.params.find(({ name }) => name === 'kick.decay') as ValueParam, 0.1)
+    expect(values()).toMatchObject({ 'kick.decay': 0.1 })
+    player.resetParams()
+    expect(values()).toMatchObject({ 'kick.decay': 0.9, 'kick.steps': [1, 0.5] })
+  })
+
+  test('start at what is saved with the outer machine, before what its code says', async () => {
+    const startCode = drums.replace("'Kick'", "'Kick', { decay: 0.9 }")
+    const id = create(machines, 'Drums', startCode)
+    await play(piece)
+    expect(values()).toMatchObject({ 'drums.kick.decay': 0.9 })
+    machines.update(id, { code: startCode, params: new Map([['kick.decay', 0.2]]) })
+    player.resetParams()
+    expect(values()).toMatchObject({ 'drums.kick.decay': 0.2 })
+  })
+
   const values = () => Object.fromEntries(player.paramValues)
   const setDecay = (value: number) => machines.update(kickId, { code: kick, params: new Map([['decay', value]]) })
   const setParam = (name: string, value: ParamValue) => player.setParam(player.params.find((param) => param.name === name) as ValueParam, value)

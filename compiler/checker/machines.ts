@@ -40,6 +40,8 @@ export interface MachineInstance {
   machine: string
   /** Whether it is the one that comes with the app, and not another one with the same name. */
   isStandard: boolean
+  /** The names of its params whose knobs start at a value in the code that uses it. Left out if there are none. */
+  starts?: readonly string[]
 }
 
 /** How much of the size that a patch can have a machine takes, with those that it uses. */
@@ -265,11 +267,11 @@ export function createMachineChecker(
   }
 
   /** The values of the outputs, and which have names. There are only none for a statement. Null if there was an error. */
-  function insertMachine({ name, title, parsed, span: useSpan }: Machine, inputs: IrExpression[], settings: Settings, { args, span }: AnyCall, isStatement: boolean): Pick<MachineChannels, 'outputs' | 'outputPorts'> | null {
+  function insertMachine({ name, title, parsed, span: useSpan, starts }: Machine, inputs: IrExpression[], settings: Settings, { args, span }: AnyCall, isStatement: boolean): Pick<MachineChannels, 'outputs' | 'outputPorts'> | null {
     const { path } = settings
     const { source, program, diagnostics } = parsed
     openMachines.push({ title, isStandard: parsed.isStandard })
-    instances.push({ path: current.namePrefix + name, machine: title, isStandard: parsed.isStandard })
+    instances.push({ path: current.namePrefix + name, machine: title, isStandard: parsed.isStandard, ...(starts && { starts: [...starts.values.keys()] }) })
     current.depth += machineDepth
     const before = measure()
     const scopesBefore = countScopes()

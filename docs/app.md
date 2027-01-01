@@ -102,6 +102,7 @@ If a patch uses [machines](language.md#machines), the params that its code does 
 
 A machine starts with the values that are saved with it in the [Machines tab](#machines). From then on, the patch keeps its own values: turning a knob in the machine does not change the patch. Reset takes over what the machine has now.
 
+- A [start value](language.md#start-values) in the code of the patch counts more than the value that is saved with the machine.
 - If the variable gets another name, it is a new machine for the patch, which starts with the saved values again.
 - The same goes for a single param that is new in the code of the machine, or that the patch does not set any more.
 - For a machine in a machine, the values that are saved with the outer one count. For those that it has none for, it is the values of the inner one.
