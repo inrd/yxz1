@@ -4,6 +4,7 @@ import {
   addInstance,
   connect,
   disconnect,
+  duplicateInstance,
   findNameProblem,
   inputNode,
   isSameSocket,
@@ -28,7 +29,7 @@ import { openMachineField, type ListedMachine } from './machine-field'
 import type { MachineInfo } from './machine-info'
 import { listEntryItems, type EntryItem } from './machine-usage'
 import { emptyLayout, inputLayout, layOutModule, moduleWidth, outputLayout, titleHeight, type ModuleLayout } from './module-layout'
-import { findDropTarget, findLanding, findModule, findPort, findPortPlace, isAtPort, isSamePlace, stayInPlace, toPixels, toPlace, type Landing, type PlacedModule } from './module-places'
+import { findDropTarget, findLanding, findModule, findPort, findPortPlace, isAtPort, isSamePlace, landBelow, stayInPlace, toPixels, toPlace, type Landing, type PlacedModule } from './module-places'
 import { createModule, type ModuleView } from './module-view'
 import { carryOver, type ParamValue, type ParamValuesByName } from './param-values'
 import { canRandomize, isRandomized, setRandomized } from './randomize'
@@ -373,8 +374,25 @@ export function createPatcher(container: HTMLElement, options: PatcherOptions): 
     select({ module: name })
   }
 
+  /** Adds another module like this one below it. With the room that is made for it, that is one step. */
+  function duplicate(name: string): void {
+    const original = player.graph.instances.find((instance) => instance.name === name)
+    if (!original || held) return
+    const { place, moved } = landBelow(modules, shown.get(name)!.placed)
+    const { graph, name: newName } = duplicateInstance(placeInstances(player.graph, moved), original, place)
+    change(graph)
+    focusModule(newName)
+  }
+
+  function focusModule(name: string): void {
+    if (!shown.has(name)) return
+    select({ module: name })
+    rack.focus({ preventScroll: true })
+    shown.get(name)!.view.element.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }
+
   function showNode(name: string, title: string, place: Place, layout: ModuleLayout): void {
-    show(name, place, layout, layout, () => ({ name: title, machine: '', problem: null, values: new Map(), editing: null, onHelp: null, randomizing: null, onReplace: null, onDelete: null }))
+    show(name, place, layout, layout, () => ({ name: title, machine: '', problem: null, values: new Map(), editing: null, onHelp: null, randomizing: null, onReplace: null, onDuplicate: null, onDelete: null }))
   }
 
   function showInstance({ name, machine, values, ...place }: Instance, problem: string | null): void {
@@ -398,6 +416,7 @@ export function createPatcher(container: HTMLElement, options: PatcherOptions): 
         randomize: () => randomize([name]),
       },
       onReplace: () => startReplacing(name),
+      onDuplicate: () => duplicate(name),
       onDelete: () => remove({ module: name }),
     }))
   }
@@ -407,7 +426,7 @@ export function createPatcher(container: HTMLElement, options: PatcherOptions): 
     { x, y }: Place,
     source: unknown,
     layout: ModuleLayout | (() => ModuleLayout),
-    describe: () => Pick<Parameters<typeof createModule>[0], 'name' | 'machine' | 'problem' | 'values' | 'editing' | 'onHelp' | 'randomizing' | 'onReplace' | 'onDelete'>,
+    describe: () => Pick<Parameters<typeof createModule>[0], 'name' | 'machine' | 'problem' | 'values' | 'editing' | 'onHelp' | 'randomizing' | 'onReplace' | 'onDuplicate' | 'onDelete'>,
   ): void {
     let module = shown.get(name)
     if (module?.source !== source) {
@@ -869,6 +888,8 @@ export function createPatcher(container: HTMLElement, options: PatcherOptions): 
       event.preventDefault()
       return startReplacing(selection.module)
     }
+    // Holding the key down would fill the canvas.
+    if (letter === 'd' && !event.repeat && !(event.ctrlKey || event.metaKey || event.altKey) && target === rack && selection && 'module' in selection) return duplicate(selection.module)
     if (letter === 'e' && !(event.ctrlKey || event.metaKey || event.altKey) && target === rack && !held) return edit(event)
     if (letter === 'r' && !(event.ctrlKey || event.metaKey || event.altKey) && target === rack && selection && 'module' in selection) return randomize([selection.module])
     if (!(event.ctrlKey || event.metaKey) || event.altKey || (letter !== 'z' && letter !== 'y') || (target as Element).matches(textFields)) return
@@ -882,12 +903,7 @@ export function createPatcher(container: HTMLElement, options: PatcherOptions): 
     recall,
     randomizeAll: () => randomize(player.graph.instances.map(({ name }) => name)),
     tidyUp,
-    focusModule(name) {
-      if (!shown.has(name)) return
-      select({ module: name })
-      rack.focus({ preventScroll: true })
-      shown.get(name)!.view.element.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-    },
+    focusModule,
     dragMachine(machine, event) {
       if (container.hidden || held) return
       hold(holdMachine(machine), event)

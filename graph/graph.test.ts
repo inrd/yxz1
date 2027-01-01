@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { addInstance, connect, disconnect, emptyGraph, findNameProblem, parseGraph, patchInput, patchOutput, placeInstances, removeInstance, renameInstance, replaceMachine, type Graph } from './graph'
+import { addInstance, connect, disconnect, duplicateInstance, emptyGraph, findNameProblem, parseGraph, patchInput, patchOutput, placeInstances, removeInstance, renameInstance, replaceMachine, type Graph } from './graph'
 import { createGraph, describeCable, parseSocket } from './test-utils'
 
 const place = { x: 1, y: 2 }
@@ -145,4 +145,14 @@ test('another machine takes the place of one, with its cables and its values', (
   expect(replaced.instances[1]).toEqual({ name: 'gone', machine: 'Strike', ...place, values: { decay: 0.5, old: 1, damping: 0.2 }, randomize: { decay: false } })
   expect(replaced.instances[0]).toBe(graph.instances[0]!)
   expect(replaced.cables).toBe(graph.cables)
+})
+
+test('a duplicate has the values and the toggles of the original, but no cables', () => {
+  const graph = createGraph({ clock: 'Clock', bass: 'FM' }, ['clock.gate > bass.gate', 'bass.signal > out'])
+  const original = { ...graph.instances[1]!, values: { ratio: 2 }, randomize: { ratio: false } }
+  const { graph: duplicated, name } = duplicateInstance({ ...graph, instances: [graph.instances[0]!, original] }, original, place)
+  expect(name).toBe('bass2')
+  expect(duplicated.instances).toEqual([graph.instances[0]!, original, { ...original, ...place, name: 'bass2' }])
+  expect(duplicated.cables).toBe(graph.cables)
+  expect(duplicateInstance(duplicated, duplicated.instances[2]!, place).name).toBe('bass3')
 })

@@ -514,7 +514,7 @@ pluck.signal > out.signal
 
 ## Patcher
 
-<!-- search: graph, graphs, modular, modules, cables, patch cords, wires, connect, canvas, nodes, visual, rename a module, undo, redo, opacity, transparent cables, hide the cables, Copy as patch, Graphs tab, share a graph, export a graph, missing machine, replace a machine, swap, exchange, edit a machine, Edit, Use a copy, own module -->
+<!-- search: graph, graphs, modular, modules, cables, patch cords, wires, connect, canvas, nodes, visual, rename a module, undo, redo, opacity, transparent cables, hide the cables, Copy as patch, Graphs tab, share a graph, export a graph, missing machine, replace a machine, swap, exchange, duplicate a module, copy a module, clone, edit a machine, Edit, Use a copy, own module -->
 
 Above the code, you can switch between Code and Patcher. The patcher is a canvas on which [machines](#machines) are connected by cables instead of code. What is on it is a graph. It plays in the same way as a patch, with the knobs of its machines on the canvas. Patcher opens the last graph again, and Code what was in the editor before. The first visit starts in the patcher, with a small example that plays once DSP is on, and every later one with what was open last.
 
@@ -528,6 +528,7 @@ Above the code, you can switch between Code and Patcher. The patcher is a canvas
 - The button with the three boxes above the canvas tidies up, without changing how you arranged the modules. Those that are roughly below each other become a column, in the same order, and no two overlap any more. Small gaps go away, tops that are almost in line get there, and larger free areas stay. The cables do not matter for it. The sound stays the same, and one undo takes all of it back.
 - Double-click the name of a module to change it, or select the module and press F2. The name is that of the variable in the code. The button in the title deletes the module with its cables, and so does Delete.
 - The button with the two arrows in the title, or M while the module is selected, replaces its machine with another one, which you pick as when you add one. The module keeps its name, its place and its cables, and its knobs keep their values where the new machine has params with the same names. One undo brings the old machine back.
+- The button with the two sheets in the title, or D while the module is selected, duplicates the module. The duplicate lands right below it, with the same machine, the same values and the same [toggles for Randomize](#randomize-a-module), but without cables. What is in its way moves down, and one undo takes all of that back.
 - The buttons in the title show when you point at the module or select it.
 - Point at a knob, an input, an output or a title for a moment to see what it is for. The "?" in the title opens the whole entry of the machine in the docs, and so does F1 while the module is selected.
 - The dice in the title of a module, or R while it is selected, [gives it random values](#randomize-a-module).

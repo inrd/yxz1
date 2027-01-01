@@ -87,6 +87,11 @@ export function stayInPlace(others: readonly PlacedModule[], layout: ModuleLayou
   return { place, moved: makeRoom(others, getEdges(place, layout)) }
 }
 
+/** What happens if a module gets a duplicate, which lands right below it. */
+export function landBelow(modules: readonly PlacedModule[], { place, layout }: PlacedModule): Landing {
+  return stayInPlace(modules, layout, { x: place.x, y: getEdges(place, layout).bottom + gap })
+}
+
 export function isSamePlace(a: Place, b: Place): boolean {
   return a.x === b.x && a.y === b.y
 }

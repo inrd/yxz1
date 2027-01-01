@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import { createFinder } from '../graph/test-utils'
 import { emptyLayout, gridUnit, layOutModule } from './module-layout'
-import { dropReach, findDropTarget, findLanding, findModule, findPort, findPortPlace, isAtPort, stayInPlace, toPixels, toPlace, type PlacedModule } from './module-places'
+import { dropReach, findDropTarget, findLanding, findModule, findPort, findPortPlace, isAtPort, landBelow, stayInPlace, toPixels, toPlace, type PlacedModule } from './module-places'
 
 /** Nine steps of the grid high, and 33 wide, so with the gaps, the next ones are 10 below and 34 beside. */
 const layout = { ...emptyLayout, height: 9 * gridUnit }
@@ -77,6 +77,13 @@ test('a module that gets higher stays where it is, and only what is in its way m
   const { place: stayed, moved } = stayInPlace(place([40, 50], [40, 60], [74, 42]), higher, { x: 40, y: 40 })
   expect(stayed).toEqual({ x: 40, y: 40 })
   expect(Object.fromEntries(moved)).toEqual({ m0: { x: 40, y: 56 }, m1: { x: 40, y: 66 } })
+})
+
+test('a duplicate lands right below the original, and only what is in its way moves down', () => {
+  const modules = place([40, 40], [40, 50], [74, 50])
+  const { place: below, moved } = landBelow(modules, modules[0]!)
+  expect(below).toEqual({ x: 40, y: 50 })
+  expect(Object.fromEntries(moved)).toEqual({ m1: { x: 40, y: 60 } })
 })
 
 test('a module does not snap back to where it was, unless it hardly moved', () => {

@@ -37,6 +37,8 @@ export interface ModuleOptions {
   randomizing: (Omit<RandomizeMenuOptions, 'name'> & { randomize: () => void }) | null
   /** Called to pick another machine for it. Null if it cannot have one. */
   onReplace: (() => void) | null
+  /** Null if it cannot be duplicated. */
+  onDuplicate: (() => void) | null
   /** Null if it cannot be deleted. */
   onDelete: (() => void) | null
 }
@@ -65,9 +67,10 @@ const amountParam: RangeParam = { id: 0, name: 'amount', min: -1, max: 1, defaul
 const diceIcon = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><rect x="2" y="2" width="12" height="12" rx="2.5" /><path d="M5.25 5.25h0M8 8h0M10.75 10.75h0" /></svg>'
 const slidersIcon = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M2 4h5.5M11.5 4H14M2 12h2.5M8.5 12H14" /><circle cx="9.5" cy="4" r="2" /><circle cx="6.5" cy="12" r="2" /></svg>'
 const swapIcon = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M2 5.5h11M10 2.5l3 3-3 3M14 10.5H3M6 7.5l-3 3 3 3" /></svg>'
+const copyIcon = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5" /><path d="M10.5 2.5H4A1.5 1.5 0 0 0 2.5 4v6.5" /></svg>'
 
 export function createModule(options: ModuleOptions): ModuleView {
-  const { name, machine, layout, problem, randomizing, editing, onHelp, onReplace, onDelete } = options
+  const { name, machine, layout, problem, randomizing, editing, onHelp, onReplace, onDuplicate, onDelete } = options
   const values = new Map(options.values)
   const cellOptions: CellOptions = {
     ...options,
@@ -102,6 +105,7 @@ export function createModule(options: ModuleOptions): ModuleView {
   if (onHelp) buttons.append(createTitleButton('?', 'Help (F1)', `Help for ${name}`, onHelp))
   if (editing) buttons.append(createTitleButton('Edit', `${editing.title} (E)`, `${editing.title}, for ${name}`, editing.edit))
   if (onReplace) buttons.append(createTitleButton(swapIcon, 'Replace with another machine (M)', `Replace the machine of ${name}`, onReplace))
+  if (onDuplicate) buttons.append(createTitleButton(copyIcon, 'Duplicate (D)', `Duplicate ${name}`, onDuplicate))
   if (onDelete) buttons.append(createTitleButton('×', 'Delete', `Delete ${name}`, onDelete))
   if (buttons.hasChildNodes()) title.append(buttons)
   element.append(title)

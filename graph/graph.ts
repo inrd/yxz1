@@ -81,6 +81,12 @@ export function addInstance(graph: Graph, machine: string, { x, y }: Place, valu
   return { graph: { ...graph, instances: [...graph.instances, { name, machine, x, y, values }] }, name }
 }
 
+/** Adds an instance with the machine, the values and the toggles for Randomize of another one, but without its cables. Its name comes from that of the other one. */
+export function duplicateInstance(graph: Graph, original: Instance, { x, y }: Place): { graph: Graph; name: string } {
+  const name = findFreeName(graph, original.name)
+  return { graph: { ...graph, instances: [...graph.instances, { ...original, name, x, y }] }, name }
+}
+
 /** Removes an instance and its cables. */
 export function removeInstance(graph: Graph, name: string): Graph {
   return {
