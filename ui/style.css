@@ -153,6 +153,23 @@ h1 {
   background: var(--hover);
 }
 
+/* What the top bar starts with, and the notice about a new version, if there is one. */
+.title {
+  display: flex;
+  align-items: center;
+}
+
+#update-status {
+  /* So that the longer texts get a second line, and the signal keeps its room. */
+  max-width: 200px;
+  color: var(--text-dim);
+}
+
+#update-button {
+  margin-left: 8px;
+  padding: 0 8px;
+}
+
 #about {
   width: max-content;
   max-width: calc(100vw - 2 * var(--gap));

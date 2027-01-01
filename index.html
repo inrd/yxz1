@@ -21,12 +21,16 @@
   </head>
   <body>
     <header>
-      <h1>
-        <button id="about-toggle" aria-haspopup="dialog" title="About yxz1">
-          <img class="logo" src="/ui/logo.svg" alt="yxz1" width="306" height="60" />
-          <span></span>
-        </button>
-      </h1>
+      <div class="title">
+        <h1>
+          <button id="about-toggle" aria-haspopup="dialog" title="About yxz1">
+            <img class="logo" src="/ui/logo.svg" alt="yxz1" width="306" height="60" />
+            <span></span>
+          </button>
+        </h1>
+        <p id="update-status" role="status"></p>
+        <button id="update-button" title="Reload the app with the new version. The audio stops until you turn DSP on again." aria-label="Update the app" hidden>Update</button>
+      </div>
       <button id="dsp" class="dsp" aria-pressed="false" title="Turn the audio on or off" disabled>DSP</button>
       <div class="display">
         <canvas id="level-strip" role="img" aria-label="Waveform and level of the output"></canvas>

@@ -124,7 +124,9 @@ Each patch has its own number of input and output channels, either of which can 
 
 `ui/service-worker.ts` keeps all files of the build in the browser, and answers from there. `scripts/service-worker.ts` makes `sw.js` of it at the end of the build, with the list of the files and their hashes. The dev server has no worker.
 
-- A new version must not interrupt what plays. It is loaded in the background and waits until all tabs with the old one are closed, so never call `skipWaiting`.
+- A new version must not interrupt what plays. It is loaded in the background and waits until all tabs with the old one are closed, or until the user clicks Update next to the version. Only that click may call `skipWaiting`.
+- `ui/app-update.ts` decides when the notice about a new version shows and what Update does, without the DOM. The old files are deleted when the new version takes over, and are gone from the server too, so no page with the old version may be left behind. The page therefore checks first what a reload would lose, with the same `findLoss` as for `beforeunload`, and the worker refuses if it finds another window with the app. Only the page with the click reloads.
+- A new version only waits for pages that belong to a worker. After the first visit and after a forced reload, a page does not, so the worker claims it, unless a forced reload already brought a newer version.
 - The files are only accepted if their hashes match, so that a half-finished upload cannot leave a mix of two versions.
 - `sw.js` and the manifest keep their names and stay next to `index.html`, since the browser knows the app by them.
 

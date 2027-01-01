@@ -678,7 +678,15 @@ After the first visit, the app also opens without a connection, with everything 
 
 Browsers that can install web apps offer that in their address bar or menu. The app then has an icon and a window of its own. It is still the same one, with the same [saved patches](#saved-patches) as in the browser where you installed it.
 
-A new version is loaded in the background while you work, and never interrupts what plays. It takes over the next time you open the app, after all of its tabs and windows were closed. Reloading the page is not enough. The [version](#version) next to the logo tells which one you have.
+A new version is loaded in the background while you work, and never interrupts what plays. When it is there, "New version ready" appears next to the [version](#version). Click Update beside it to switch. This reloads the page, so the audio stops until you turn DSP on again, and the patch or graph that was open comes back. Its undo history does not.
+
+Update does not switch while that would break or lose something, and says what to do first:
+
+- The app is open in another tab or window. Close all but one.
+- A recording is running. Stop it, so that its file is saved.
+- Some changes could not be saved because the storage of the browser is full. See [Saved patches](#saved-patches).
+
+Without the click, the new version takes over the next time you open the app, after all of its tabs and windows were closed. Reloading the page is not enough. The app looks for a new version when you open it, when you come back to its tab, and about once an hour.
 
 ## Version
 

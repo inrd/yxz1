@@ -61,6 +61,6 @@ For Apache, the build contains a `.htaccess` with these headers, which needs `mo
 - `index.html`, `sw.js` and the other files next to them: `Cache-Control: no-cache`, so that browsers find a new version.
 - `assets/`: `Cache-Control: public, max-age=31536000, immutable`, because the names of these files change with their content.
 
-After the first visit, a service worker, `sw.js`, opens the app from the files that the browser keeps, also without a connection. It loads a new version in the background, which takes over once all tabs with the old one are closed. It only accepts the exact files of the build, so a server must not change them, for example by adding something to the page. Otherwise the app still works, but only with a connection.
+After the first visit, a service worker, `sw.js`, opens the app from the files that the browser keeps, also without a connection. It loads a new version in the background, and the app then says so next to its version. The new one takes over with a click on Update there, or once all tabs with the old one are closed. It only accepts the exact files of the build, so a server must not change them, for example by adding something to the page. Otherwise the app still works, but only with a connection.
 
 Browsers keep the saved patches for each domain. Before the app moves to another one, export them there with "Export all", and import them at the new address.

@@ -7,6 +7,7 @@ import { renameMachines, type Graph } from '../graph/graph'
 import { generateCode, listPatchValues } from '../graph/generate-code'
 import { isMachine, pickMachine } from '../machines'
 import { setUpAbout } from './about'
+import type { Loss } from './app-update'
 import { AudioFiles } from './audio-files'
 import { AudioLibrary } from './audio-library'
 import { audioStorage, deleteUnusedAudio } from './audio-storage'
@@ -166,6 +167,9 @@ const paramsOwner = document.querySelector<HTMLElement>('#params-owner')!
 const resetParamsButton = document.querySelector<HTMLButtonElement>('#reset-params')!
 const messages = document.querySelector<HTMLElement>('#messages')!
 const errorMessage = document.querySelector<HTMLElement>('#error')!
+
+/** What would be lost if the page closed now. Nothing until the app has started. */
+let findLoss: () => Loss | null = () => null
 
 setUpAbout(document.querySelector<HTMLButtonElement>('#about-toggle')!, document.querySelector<HTMLDialogElement>('#about')!)
 
@@ -1338,8 +1342,12 @@ async function main(): Promise<void> {
     // A page that comes back from the history missed what other tabs did.
     if (persisted) followStorage(null)
   })
+  findLoss = () => {
+    if (recorder.isRecording) return 'recording'
+    return [...libraries, graphs, audioLibrary].some(({ hasUnsaved }) => hasUnsaved) ? 'changes' : null
+  }
   window.addEventListener('beforeunload', (event) => {
-    if (recorder.isRecording || [...libraries, graphs, audioLibrary].some(({ hasUnsaved }) => hasUnsaved)) event.preventDefault()
+    if (findLoss()) event.preventDefault()
   })
   // For a link that is followed while the page is open. The docs take care of theirs.
   window.addEventListener('hashchange', () => openLink().catch(showError))
@@ -1364,4 +1372,9 @@ async function main(): Promise<void> {
 }
 
 main().catch(showError)
-setUpOffline()
+// By itself, so that a new version can also replace one that does not start.
+setUpOffline({
+  status: document.querySelector<HTMLElement>('#update-status')!,
+  updateButton: document.querySelector<HTMLButtonElement>('#update-button')!,
+  findLoss: () => findLoss(),
+})
