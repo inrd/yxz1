@@ -7,7 +7,7 @@ import type { Place } from './context'
 import { describeChoices, describeKind, describeSymbols } from './messages'
 import { findStepsAround } from './params'
 import { chooseByChoice } from './selectors'
-import { isNumber, type ChoiceValue, type Value } from './values'
+import { isNumber, type ChoiceValue, type StartValues, type Value } from './values'
 
 /** What the call of a machine sets its params to, and what is found out about these while its code is checked. */
 export interface Settings {
@@ -23,18 +23,23 @@ export interface Settings {
   fixedNames: Map<string, string>
   /** What is wrong with the values, by the name of the param. */
   problems: Map<string, string>
+  /** What the knobs start at that the call does not set. */
+  starts: StartValues | null
+  /** What is wrong with these. */
+  startProblems: Map<string, string>
 }
 
-export function createSettings(path: string, inputPorts: readonly Port[] | null, members: ReadonlyMap<string, Value>): Settings {
+export function createSettings(path: string, inputPorts: readonly Port[] | null, members: ReadonlyMap<string, Value>, starts: StartValues | null): Settings {
   const values = new Map([...members].filter(([name]) => !inputPorts?.some((port) => port.name === name)))
-  return { path, inputPorts, values, names: [], fixedNames: new Map(), problems: new Map() }
+  return { path, inputPorts, values, names: [], fixedNames: new Map(), problems: new Map(), starts, startProblems: new Map() }
 }
 
 export type SettingChecker = ReturnType<typeof createSettingChecker>
 
 /**
  * Creates what gives the params of a machine their values, if its call sets them. Each is limited to what the
- * param can have, and goes through a local. A constant that does not fit is an error of the call.
+ * param can have, and goes through a local. A constant that does not fit is an error of the call. Also finds what the
+ * knobs of the others start at.
  */
 export function createSettingChecker(current: Place) {
   /** The value that the call sets a param to. Null if it does not. */
@@ -48,12 +53,8 @@ export function createSettingChecker(current: Place) {
     if (!isNumber(value)) return reject(name, `has to be a number, not ${describeKind(value)}`)
     const constant = evaluateConstant(value)
     if (constant === null) return createParamLocal(translateLimit(param, value))
-    const { min, max, step } = param
-    if (!(constant >= min && constant <= max)) return reject(name, `goes from ${min} to ${max}, so it cannot be ${constant}`)
-    if (step !== undefined && !isOnStep(min, max, step, constant)) {
-      const [below, above] = findStepsAround(min, step, constant)
-      return reject(name, `has a step of ${step}, so it has to be ${below} or ${above}, not ${constant}`)
-    }
+    const problem = findRangeProblem(param, constant)
+    if (problem) return reject(name, problem)
     return createParamLocal(createConstant(limitValue(param, constant)))
   }
 
@@ -65,13 +66,41 @@ export function createSettingChecker(current: Place) {
 
   /** Takes a symbol, or one that changes, all of whose choices have to be among these. Null if there was an error. */
   function setChoice(name: string, choices: readonly string[], value: Value): ChoiceValue | null {
-    if (value.kind !== 'symbol' && value.kind !== 'choice') return reject(name, `has to be one of its choices, not ${describeKind(value)}. ${describeChoices(choices)}`)
+    const problem = findChoiceProblem(choices, value)
+    if (problem !== null || (value.kind !== 'symbol' && value.kind !== 'choice')) return reject(name, problem!)
     const given = value.kind === 'symbol' ? [value.name] : value.choices
-    const missing = given.filter((choice) => !choices.includes(choice))
-    if (missing.length > 0) return reject(name, `has no choice ${describeSymbols(missing)}. ${describeChoices(choices)}`)
     const positions = given.map((choice) => createConstant(choices.indexOf(choice)))
     const number = value.kind === 'symbol' ? positions[0]! : chooseByChoice(value.number, positions)
     return { kind: 'choice', name, choices, number: createParamLocal(number) }
+  }
+
+  /** What the knob of a param with a range starts at, which is its default unless the patch gives another one. */
+  function findRangeStart(name: string, param: Range, initial: number): number {
+    const value = current.settings?.starts?.values.get(name)
+    if (!value) return initial
+    if (!isNumber(value)) return rejectStart(name, `has to be a number, not ${describeKind(value)}`, initial)
+    const constant = evaluateConstant(value)!
+    const problem = findRangeProblem(param, constant)
+    return problem ? rejectStart(name, problem, initial) : limitValue(param, constant)
+  }
+
+  /** The same for one with choices, as the number of one of them. */
+  function findChoiceStart(name: string, choices: readonly string[], initial: number): number {
+    const value = current.settings?.starts?.values.get(name)
+    if (!value) return initial
+    const problem = findChoiceProblem(choices, value)
+    return problem !== null || value.kind !== 'symbol' ? rejectStart(name, problem!, initial) : choices.indexOf(value.name)
+  }
+
+  /** Reports a start value for a button, which cannot have one. */
+  function rejectButtonStart(name: string): void {
+    if (current.settings?.starts?.values.has(name)) rejectStart(name, 'is a button, which has no start value', 0)
+  }
+
+  /** Gives the default, to go on with. */
+  function rejectStart(name: string, problem: string, initial: number): number {
+    current.settings!.startProblems.set(name, `"${name}" of "${current.settings!.path}" ${problem}`)
+    return initial
   }
 
   function reject(name: string, problem: string): null {
@@ -98,5 +127,21 @@ export function createSettingChecker(current: Place) {
     return combine('min', combine('divide', whole, createConstant(scale)), high)
   }
 
-  return { findSetting, setRange, setButton, setChoice }
+  return { findSetting, setRange, setButton, setChoice, findRangeStart, findChoiceStart, rejectButtonStart }
+}
+
+/** Why a param cannot have a constant value. Null if it can. */
+function findRangeProblem({ min, max, step }: Range, constant: number): string | null {
+  if (!(constant >= min && constant <= max)) return `goes from ${min} to ${max}, so it cannot be ${constant}`
+  if (step === undefined || isOnStep(min, max, step, constant)) return null
+  const [below, above] = findStepsAround(min, step, constant)
+  return `has a step of ${step}, so it has to be ${below} or ${above}, not ${constant}`
+}
+
+/** Why a param with choices cannot have a value. Null if it can, which only goes for symbols and those that change. */
+function findChoiceProblem(choices: readonly string[], value: Value): string | null {
+  if (value.kind !== 'symbol' && value.kind !== 'choice') return `has to be one of its choices, not ${describeKind(value)}. ${describeChoices(choices)}`
+  const given = value.kind === 'symbol' ? [value.name] : value.choices
+  const missing = given.filter((choice) => !choices.includes(choice))
+  return missing.length > 0 ? `has no choice ${describeSymbols(missing)}. ${describeChoices(choices)}` : null
 }

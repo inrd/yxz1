@@ -2,8 +2,8 @@ import type { Libs } from '../compiler/compile'
 import type { Span } from '../compiler/diagnostics'
 import { tokenize, type Token } from '../compiler/lexer'
 import type { CodeSources } from './code-sources'
-import { findCallBraces, findPlace } from './cursor-place'
-import { findCalledMachine, findDeclarableMembers, findScopeAt, listMembersAfterDot } from './cursor-scope'
+import { findPlace } from './cursor-place'
+import { findCalledMachine, findDeclarableMembers, findMachineBraces, findScopeAt, listMembersAfterDot } from './cursor-scope'
 import type { DocName } from './doc-index'
 import { findDocumentedName } from './doc-lookup'
 import { findExportComment, findExportEntry, listValidEntries } from './lib-exports'
@@ -62,11 +62,11 @@ function findMachine(code: string, offset: number, entries: readonly DocName[], 
     const place = findPlace(before)
     if (place === 'nothing' || place === 'declared member') return null
     const scope = findScopeAt(before, tokens.slice(index + 1), span.start, sources)
-    const braces = place === 'member' ? findCallBraces(before) : null
-    const called = braces && findCalledMachine(before, braces.callee, scope)
-    if (called !== null) {
+    const braces = place === 'member' ? findMachineBraces(before, scope) : null
+    if (braces) {
+      const { machine: called, isStart } = braces
       const { inputPorts, inputs, params } = readMachine(called, sources) ?? {}
-      const input = inputPorts && inputs?.find(({ name }) => name === text)
+      const input = !isStart && inputPorts && inputs?.find(({ name }) => name === text)
       const id = findMachineEntry(called, sources, entries)
       if (input) return { ...describeMachineInput(input), id }
       const param = params?.find(({ name }) => name === text)

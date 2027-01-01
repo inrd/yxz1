@@ -7,6 +7,9 @@ export const libExample = "const filters = useLib('Filters');"
 /** How a patch uses a machine. */
 export const machineExample = "const kick = useMachine('Drum');"
 
+/** With what a knob of the machine starts at. */
+export const startExample = "const kick = useMachine('Drum', { decay: 200 });"
+
 /** What can only be the whole value of a declaration, with an example of each. */
 export const creators = new Map([
   ['createParam', 'const gain = createParam(0, 1, 0.5);'],

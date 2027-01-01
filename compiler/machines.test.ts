@@ -661,6 +661,63 @@ describe('params that the call sets', () => {
   })
 })
 
+describe('start values of knobs', () => {
+  const M = `const hz = createParam(1, 9, 1, { mid: 3 }); const st = createParam(0, 9, 1, { step: 1 }); const wave = createParam({ choices: ['a', 'b'] });
+    const play = createButton(); const steps = createParamTable(4, 0, 1, 0); const view = createScope(); view.write(in.x);
+    out[0] = hz * 100 + st * 10 + (wave == 'b') + play + steps.read(0);`
+
+  test('take the place of the defaults, and the knobs stay', () => {
+    const { params } = getPatch("const HZ = 4; const m = useMachine('M', { hz: HZ * 2, st: 3, wave: 'b' }); out[0] = m();", { M })
+    expect(params).toMatchObject([
+      { name: 'm.hz', min: 1, max: 9, mid: 3, default: 8 },
+      { name: 'm.st', default: 3 },
+      { name: 'm.wave', default: 1 },
+      { name: 'm.play' },
+      { name: 'm.steps' },
+      { name: 'm.view' },
+    ])
+    expect(play("const m = useMachine('M', { hz: 8, st: 3, wave: 'b' }); out[0] = m();", { M })).toEqual(playAlone('out[0] = 831;'))
+  })
+
+  test('belong to one instance, and can come from an object', () => {
+    const { params } = getPatch("const starts = { hz: 5 }; const a = useMachine('M', starts); const b = useMachine('M'); out[0] = a() + b();", { M })
+    expect(params.filter(({ name }) => name.endsWith('.hz'))).toMatchObject([{ name: 'a.hz', default: 5 }, { name: 'b.hz', default: 1 }])
+  })
+
+  test('leave other params to the call, also in a machine that uses another one', () => {
+    const Outer = "const m = useMachine('M', { hz: 6 }); out[0] = m({ st: 2 });"
+    const { params } = getPatch("const o = useMachine('Outer'); out[0] = o();", { M, Outer })
+    expect(params.find(({ name }) => name === 'o.m.hz')).toMatchObject({ default: 6 })
+    expect(params.some(({ name }) => name === 'o.m.st')).toBe(false)
+  })
+
+  test.each([
+    ['{ hz: 10 }', '[10] "hz" of "m" goes from 1 to 9, so it cannot be 10'],
+    ['{ st: 2.5 }', '[2.5] "st" of "m" has a step of 1, so it has to be 2 or 3, not 2.5'],
+    ["{ hz: 'a' }", `['a'] "hz" of "m" has to be a number, not a symbol`],
+    ['{ wave: 1 }', `[1] "wave" of "m" has to be one of its choices, not a number. It has 'a' and 'b'`],
+    ["{ wave: 'c' }", `['c'] "wave" of "m" has no choice 'c'. It has 'a' and 'b'`],
+    ['{ play: 1 }', '[1] "play" of "m" is a button, which has no start value'],
+    ['{ steps: [1] }', '[steps] "steps" of "m" is a param table, whose sliders can only be set on the page'],
+    ['{ view: 1 }', '[view] "view" of "m" is a scope, whose time and range can only be set on the page'],
+    ['{ x: 1 }', '[x] "x" of "m" is an input, which has no knob. Set it in the call, as in "m({ x: ... })"'],
+    ['{ Hz: 1 }', '[Hz] "m" has no param "Hz". It has "hz", "st", "wave" and "play"'],
+    ['{ hz: in[0] }', '[in[0]] What the knob "hz" starts at has to be constant. To set it to something that changes, write it into the call of the machine'],
+    ["{ wave: tempo > 9 ? 'a' : 'b' }", `[tempo > 9 ? 'a' : 'b'] What the knob "wave" starts at has to be constant. To set it to something that changes, write it into the call of the machine`],
+    ['5', `[5] What the knobs of a machine start at has to be in braces, as in "const kick = useMachine('Drum', { decay: 200 });"`],
+    ['{ hz: y }', '[y] Unknown name "y"'],
+    ['{}, 1', `[useMachine('M', {}, 1)] "useMachine" takes the name of a machine in quotes, as in "const kick = useMachine('Drum');". After it, braces can tell what its knobs start at, as in "const kick = useMachine('Drum', { decay: 200 });"`],
+  ])('cannot be %s', (starts, expected) => {
+    expect(check(`const m = useMachine('M', ${starts}); out[0] = m();`, { M }).map((message) => message.replace(/^error \S+ /, ''))).toEqual([expected])
+  })
+
+  test('cannot be for a param that the call sets', () => {
+    expect(check("const m = useMachine('M', { hz: 2 }); out[0] = m({ hz: 3 });", { M })).toEqual([
+      'error 1:29 [hz] The call of "m" sets "hz", so it has no knob that could start at something. Leave it out in one of the two',
+    ])
+  })
+})
+
 describe('machines that use others', () => {
   const kit = {
     Kick: 'const decay = createParam(1, 9, 2); const play = createButton(); const z = createZbuf(); z.write(z.read() + decay * play); out[0] = z.read();',

@@ -5,7 +5,7 @@ import type { Span } from '../diagnostics'
 import type { Branch, Oversampling, Pass } from './context'
 import type { ParsedMachine } from './machines'
 import type { ScopeSignal } from './scopes'
-import type { Declaration, FunctionNode, MethodCall } from '../syntax'
+import type { Declaration, Expression, FunctionNode, MethodCall } from '../syntax'
 
 interface StoreBase {
   /** How messages name it. For an item of a list, that includes its index. */
@@ -178,6 +178,12 @@ export interface CheckedFunction {
   isPassed: boolean
 }
 
+/** The constant values in the braces of `useMachine`, by the names of the params, and what gives them. */
+export interface StartValues {
+  values: ReadonlyMap<string, Value>
+  expression: Expression
+}
+
 /** What `useMachine` gives. It stands for a single instance, so all variables with it share its only call. */
 export interface Machine {
   kind: 'machine'
@@ -188,6 +194,8 @@ export interface Machine {
   parsed: ParsedMachine
   /** Where `useMachine` stands. */
   span: Span
+  /** What the knobs of its params start at instead of their defaults. */
+  starts: StartValues | null
   isCalled: boolean
 }
 

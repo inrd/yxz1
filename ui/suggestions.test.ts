@@ -722,6 +722,16 @@ out[0] = play * hz * steps * levels.read(0) * routes.mix({ a: 1 }).b * beat().si
     expect(find(`${use} out[0] = kick({ | });`)).toMatchObject({ isShort: true, suffix: '' })
   })
 
+  test('suggests what its knobs can start at, in the braces of "useMachine"', () => {
+    const start = "const kick = useMachine('Drum', {"
+    expect(list(`${start} | });`)).toEqual(allOfDrum.slice(1))
+    expect(list(`${start}|`)).toEqual(allOfDrum.slice(1))
+    expect(list(`${start} hz: 50, | });`)).toEqual(allOfDrum.slice(2))
+    expect(list(`const a = 1; const m = useMachine('Unknown', { | });`)).toEqual([])
+    const all = new Map([['Vca', 'const level = createParam(0, 1, 1); out[0] = in.signal * level;']])
+    expect(list("const vca = useMachine('Vca', { | });", all)).toEqual(['level: 0 to 1'])
+  })
+
   test('leaves out what the call sets already, before and after the cursor', () => {
     expect(list(`${use} out[0] = kick({ hz: max(1, tempo), |, wave: 'saw' });`)).toEqual(['play: button', 'steps: 0 to 12, step 1'])
     expect(list(`${use} const mix = 1; out[0] = echo(in[0], { mix, f| });`)).toEqual(['feedback: 0 to 0.9'])

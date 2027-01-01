@@ -7,8 +7,8 @@ import { tokenize, type Token } from '../compiler/lexer'
 import type { FunctionNode } from '../compiler/syntax'
 import { standardLibs } from '../libs'
 import { standardSources, type CodeSources } from './code-sources'
-import { countIndices, findCallBraces, findItemStart, findPlace, findQuotes, findTypedName, isExported, listObjectNames, type Place } from './cursor-place'
-import { findCalledMachine, findDeclarableMembers, findPath, findScopeAt, listMembersAfterDot } from './cursor-scope'
+import { countIndices, findItemStart, findPlace, findQuotes, findTypedName, isExported, listObjectNames, type Place } from './cursor-place'
+import { findDeclarableMembers, findMachineBraces, findPath, findScopeAt, listMembersAfterDot } from './cursor-scope'
 import type { DocName } from './doc-index'
 import { findExportEntry, listValidEntries } from './lib-exports'
 import { isStandardMachine, readMachine } from './machine-info'
@@ -112,15 +112,16 @@ function suggestSources(creator: string | undefined, { libs, machines }: CodeSou
   return Array.from(machines, ([name, code]) => ({ name, detail: describeMachine(name, code), entry: null })).filter(({ name }) => name !== machineName)
 }
 
-/** The inputs with names and the params that the call of a machine does not set yet, in its braces. Null anywhere else. */
+/** The inputs with names and the params that the call of a machine does not set yet, in its braces, or the params that can start at a value in those of `useMachine`. Null anywhere else. */
 function suggestMachineMembers(tokens: readonly Token[], following: readonly Token[], scope: Scope, sources: CodeSources): Suggestion[] | null {
-  const braces = findCallBraces(tokens)
-  const machine = braces && findCalledMachine(tokens, braces.callee, scope)
-  if (!braces || machine === null) return null
+  const braces = findMachineBraces(tokens, scope)
+  if (!braces) return null
+  const { machine, isStart } = braces
   const names = listObjectNames([...tokens, ...following], braces.opening)
   const { inputPorts, params } = readMachine(machine, sources) ?? {}
   const members = [...(inputPorts ?? []).map(({ name, isPair }) => ({ name, detail: isPair ? 'stereo input' : 'input' })), ...(params ?? []).map(({ name, values }) => ({ name, detail: values }))]
-  return members.filter(({ name }) => !names.includes(name)).map((member) => ({ ...member, entry: null }))
+  const isSuggested = ({ name, detail }: (typeof members)[number]) => !names.includes(name) && !(isStart && (detail === 'button' || inputPorts?.some((port) => port.name === name)))
+  return members.filter(isSuggested).map((member) => ({ ...member, entry: null }))
 }
 
 function suggestNames(place: Place, scope: Scope, entries: readonly DocName[], isLib: boolean, isExported: boolean): Suggestion[] {

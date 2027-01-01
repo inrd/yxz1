@@ -1,5 +1,6 @@
+import { evaluateConstant } from '../constants'
 import type { IrExpression } from '../ir'
-import { machineExample } from '../language-names'
+import { machineExample, startExample } from '../language-names'
 import { getSize, splitByPort, type Port } from '../ports'
 import type { AnyCall, Call, Expression, Program } from '../syntax'
 import { silence, type ChannelChecker, type MachineChannels } from './channels'
@@ -17,7 +18,7 @@ import type { ScopeChecker } from './scopes'
 import type { SeedTracker } from './seeds'
 import { createSettings, type Settings } from './settings'
 import type { ValueTracker } from './value-tracker'
-import { isComplete, type Machine, type ObjectValue, type Scope, type Value } from './values'
+import { isComplete, isNumber, type Machine, type ObjectValue, type Scope, type StartValues, type Value } from './values'
 
 export interface ParsedMachine extends ParsedSource {
   /** Whether it comes with the app. Such a machine only gets libs and other machines that do. */
@@ -94,11 +95,13 @@ export function createMachineChecker(
 
   /** The value of a declaration with `useMachine`. Null if there was an error. */
   function checkMachineUse(name: string, { args, span }: Call): Machine | null {
-    const [title] = args
-    if (args.length !== 1 || title?.kind !== 'symbol') {
-      report(`"useMachine" takes the name of a machine in quotes, as in "${machineExample}"`, span)
+    const [title, startExpression] = args
+    if (args.length < 1 || args.length > 2 || title?.kind !== 'symbol') {
+      report(`"useMachine" takes the name of a machine in quotes, as in "${machineExample}"${args.length > 1 ? `. After it, braces can tell what its knobs start at, as in "${startExample}"` : ''}`, span)
       return null
     }
+    const starts = startExpression ? checkStarts(startExpression) : null
+    if (startExpression && !starts) return null
     const parsed = findMachine(title.name, openMachines.at(-1) ?? null)
     if (!parsed) {
       report(`There is no machine "${title.name}" in the Machines tab`, span)
@@ -109,7 +112,24 @@ export function createMachineChecker(
       reportFailure(createCircle(title.name, openMachines.slice(start).map(({ title }) => title)), span)
       return null
     }
-    return { kind: 'machine', name, title: title.name, parsed, span, isCalled: false }
+    return { kind: 'machine', name, title: title.name, parsed, span, starts, isCalled: false }
+  }
+
+  /** What the knobs of a machine start at. Whether that fits them is only known once its code is checked. Null if there was an error. */
+  function checkStarts(expression: Expression): StartValues | null {
+    const object = checkValue(expression)
+    if (!object) return null
+    if (object.kind !== 'object') {
+      report(`What the knobs of a machine start at has to be in braces, as in "${startExample}"`, expression.span)
+      return null
+    }
+    if (!object.isComplete) return null
+    const values = object.members as ReadonlyMap<string, Value>
+    const changing = [...values].filter(([, value]) => value.kind === 'choice' || (isNumber(value) && evaluateConstant(value) === null))
+    for (const [name] of changing) {
+      report(`What the knob "${name}" starts at has to be constant. To set it to something that changes, write it into the call of the machine`, findMemberExpression(expression, name).span)
+    }
+    return changing.length > 0 ? null : { values, expression }
   }
 
   /** What a machine gives: an object if its outputs have names, otherwise a number for a single one, or a list. `path` is how messages name it. Null if there was an error, or if a statement calls one without outputs. */
@@ -133,7 +153,7 @@ export function createMachineChecker(
       reportMachineGrowth(span)
       return null
     }
-    const settings = createSettings(path, inputPorts, (options?.members ?? new Map()) as ReadonlyMap<string, Value>)
+    const settings = createSettings(path, inputPorts, (options?.members ?? new Map()) as ReadonlyMap<string, Value>, machine.starts)
     const channels = insertMachine(machine, inputs, settings, call, isStatement)
     if (!channels) return null
     const { outputs, outputPorts } = channels
@@ -224,6 +244,26 @@ export function createMachineChecker(
     return problems.size === 0 && [...values.keys()].every((name) => names.includes(name))
   }
 
+  /** The same for what its knobs start at, in the braces of `useMachine`. */
+  function checkStartNames({ path, inputPorts, values, names, fixedNames, starts, startProblems }: Settings): boolean {
+    if (!starts) return true
+    const problems = [...starts.values.keys()].flatMap((name) => {
+      const problem = startProblems.get(name)
+      if (problem) return [{ name, problem, isName: false }]
+      const fixed = fixedNames.get(name)
+      if (fixed) return [{ name, problem: `"${name}" of "${path}" is ${fixed} can only be set on the page`, isName: true }]
+      if (inputPorts?.some((port) => port.name === name)) return [{ name, problem: `"${name}" of "${path}" is an input, which has no knob. Set it in the call, as in "${path}({ ${name}: ... })"`, isName: true }]
+      if (!names.includes(name)) return [{ name, problem: `"${path}" has no param "${name}". ${describeMembers(names)}`, isName: true }]
+      return values.has(name) ? [{ name, problem: `The call of "${path}" sets "${name}", so it has no knob that could start at something. Leave it out in one of the two`, isName: true }] : []
+    })
+    const { expression } = starts
+    for (const { name, problem, isName } of problems) {
+      const member = expression.kind === 'object' ? expression.members.find((member) => member.name === name) : undefined
+      report(problem, isName ? (member?.nameSpan ?? expression.span) : findMemberExpression(expression, name).span)
+    }
+    return problems.length === 0
+  }
+
   /** The values of the outputs, and which have names. There are only none for a statement. Null if there was an error. */
   function insertMachine({ name, title, parsed, span: useSpan }: Machine, inputs: IrExpression[], settings: Settings, { args, span }: AnyCall, isStatement: boolean): Pick<MachineChannels, 'outputs' | 'outputPorts'> | null {
     const { path } = settings
@@ -243,7 +283,9 @@ export function createMachineChecker(
     const error = diagnostics.find(({ severity }) => severity === 'error')
     if (error) reportFailure(createFailure(title, source, error), useSpan)
     // An output that depends on a wrong setting is missing, so that comes first.
-    if (error || !channels || !checkSettings(settings, args.at(-1)!)) return null
+    if (error || !channels) return null
+    const areStartsRight = checkStartNames(settings)
+    if (!checkSettings(settings, args.at(-1)!) || !areStartsRight) return null
     const { inputCount, outputs, outputPorts } = channels
     if (inputCount !== inputs.length) {
       report(`"${path}" ${describeInputs(inputCount, path, inputs.length)}`, span)

@@ -276,6 +276,7 @@ describe('a machine', () => {
     expect(describeAt(`${use} out[0] = k({ pl|ay: 1 });`)).toEqual(['play', 'Button. Starts a hit.'])
     expect(describeAt(`${use} out[0] = k({ play: 1, h|z: 50 });`)).toEqual(['hz', '30 to 90, step 5'])
     expect(describeAt(`${use} out[0] = k({ un|known: 1 });`)).toBeNull()
+    expect(describeAt("const k = useMachine('Kick', { h|z: 50 });")).toEqual(['hz', '30 to 90, step 5'])
     expect(describeAt(`${use} const o = { h|z: 1 };`)).toBeNull()
     expect(describeAt(`${use} out[0] = k({ play: m|ax(1, 2) });`)?.[0]).toStartWith('max(')
   })

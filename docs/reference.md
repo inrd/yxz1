@@ -713,7 +713,7 @@ out[0] = waves.triangle(220) * 0.3;
 
 <!-- search: instrument, synth, effect, module, patch, instance -->
 
-`useMachine('Name')`
+`useMachine('Name', { param: value })`
 
 Gives an instance of a [machine](language.md#machines). That is a whole patch, which another one uses as a part of it. Here is one, and a patch that plays it:
 
@@ -732,6 +732,7 @@ out[0] = vibrato(in[0]);
 
 - The name is that of a machine in the [Machines tab](app.md#machines). It stands in quotes, and cannot be a variable.
 - It can only be the whole value of a `const`, outside of functions, loops and branches, and not in a lib.
+- The braces, which can be left out, tell what the knobs of some [params](#createparam) [start at](language.md#start-values) instead of their defaults, as in `useMachine('Vibrato', { rate: 3 })`. The values have to be [constant](language.md#constant-expressions), and lie within the range and on the steps of the param, or be one of its `choices`. Buttons, tables, matrices, curves and params that the call sets cannot have one.
 - `vibrato(inputs, { name: value })` takes the inputs: nothing if the machine has none, a number for one, and a [list](language.md#lists) for several. As many as the machine reads have to be there. After them, or alone if there are none, the braces can [set params](language.md#setting-params).
 - `vibrato({ name: value })` also sets inputs that have [names](language.md#inputs-with-names). They take any number, or for a [pair](language.md#pairs) also a list of two, and those that are left out are silent. The braces have to stand in the call itself, while an object from elsewhere can only set params.
 - The call gives the outputs: a number for one, and a list for several. If they have [names](language.md#outputs-with-names), it gives an [object](language.md#objects) with a member for each, also for a single one. A pair is a list of two there.

@@ -2075,6 +2075,20 @@ out[1] = wet[1] * 0.5;
 
 The value is limited to what the knob could have: to the range of the param, and to its steps. If it is constant and does not fit, that is an error. A [button](#buttons) is held as long as its value is not 0, so a condition can press it, as in `kick({ play: isHit })`. A param with [choices](#choices) takes one of their names in quotes, as in `lead({ wave: 'saw' })`. The name [can change](#symbols-that-change) too, as in `lead({ wave: in[0] > 0 ? 'saw' : 'sine' })`, and come from a param of the patch. All names that it can be have to be among the choices, but there can be fewer of them, in any order. A number is an error, also if it changes.
 
+### Start values
+
+<!-- search: default, initial value, preset, knob, useMachine -->
+
+To leave a param of a machine to its knob, but let that start somewhere else than at its default, give `useMachine` the value in braces after the name:
+
+```c
+const bass = useMachine('Pulse', { decay: 600 });
+
+out[0] = bass({ pitch: 40 });
+```
+
+`bass.decay` is a knob that starts at 600 here, while `bass.pitch` is set by the call and has none. The value has to be [constant](#constant-expressions) and has to fit the param. One with [choices](#choices) takes one of their names in quotes. A patch that is saved keeps what its knobs are turned to, so the start value only counts where there is nothing else yet.
+
 ### Outputs with names
 
 The outputs of a machine can have names instead of numbers, which tell what each is for. A name after `out` is for sound. One after [`cv`](reference.md#cv) is for anything else, such as a control signal, and is never heard. This machine is called `Riff`. It gives a note number and a gate, which is 1 while the note is held and 0 otherwise:

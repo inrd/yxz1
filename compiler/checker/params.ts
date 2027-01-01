@@ -57,7 +57,7 @@ export function createParamChecker(
   { report }: Reporter,
   { requireNumber, evaluateCreatorValue }: ValueTracker,
   { checkOptions }: ObjectChecker,
-  { findSetting, setRange, setButton, setChoice }: SettingChecker,
+  { findSetting, setRange, setButton, setChoice, findRangeStart, findChoiceStart, rejectButtonStart }: SettingChecker,
   { checkValue }: CodeChecker,
 ) {
   /** With the name of the instance in front for those of a machine. */
@@ -91,6 +91,7 @@ export function createParamChecker(
     }
     const setting = findSetting(name)
     if (setting) return setButton(name, setting)
+    rejectButtonStart(name)
     const id = takeIds(1)
     infos.push({ id, name: getFullName(name), isButton: true })
     return addIrParam({ id, min: 0, max: 1, default: 0 })
@@ -114,9 +115,10 @@ export function createParamChecker(
     const info = { name: getFullName(name), min: low, max: high, default: defaultValue.value, ...curve, ...describeRandomize(optionValues) }
     const setting = findSetting(name)
     if (setting) return setRange(name, info, setting)
+    const start = findRangeStart(name, info, defaultValue.value)
     const id = takeIds(1)
-    infos.push({ id, ...info })
-    return addIrParam({ id, min: low, max: high, default: defaultValue.value })
+    infos.push({ id, ...info, default: start })
+    return addIrParam({ id, min: low, max: high, default: start })
   }
 
   /** A value that has to be a constant number, and where it is given. Null if there was an error. */
@@ -254,9 +256,10 @@ export function createParamChecker(
     if (randomizeValue === null || (randomizeValue && !checkRandomize(randomizeValue))) return null
     const setting = findSetting(name)
     if (setting) return setChoice(name, choices, setting)
+    const start = findChoiceStart(name, choices, number)
     const id = takeIds(1)
-    infos.push({ id, name: getFullName(name), choices, default: number, ...describeRandomize(new Map(randomizeValue && [[randomizeOption.name, randomizeValue]])) })
-    return { kind: 'choice', name, choices, number: addIrParam({ id, min: 0, max: choices.length - 1, default: number }) }
+    infos.push({ id, name: getFullName(name), choices, default: start, ...describeRandomize(new Map(randomizeValue && [[randomizeOption.name, randomizeValue]])) })
+    return { kind: 'choice', name, choices, number: addIrParam({ id, min: 0, max: choices.length - 1, default: start }) }
   }
 
   return { infos, irParams, getFullName, checkParam, checkButton, findParam, evaluateNumber, evaluateNumbers, checkNames, checkRangeOptions, checkRange, takeIds }

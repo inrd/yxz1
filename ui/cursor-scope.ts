@@ -1,7 +1,7 @@
 import type { Token } from '../compiler/lexer'
 import { parse } from '../compiler/parser'
 import type { CodeSources } from './code-sources'
-import { completeTokens, findOpening, splitMemberDeclaration } from './cursor-place'
+import { completeTokens, findCallBraces, findOpening, splitMemberDeclaration } from './cursor-place'
 import { readExports } from './lib-exports'
 import { readMachine } from './machine-info'
 import { findMachineName, findMembers, findScope, listMembers, listResultMembers, type Scope, type VisibleName } from './visible-names'
@@ -50,6 +50,25 @@ export function findPath(tokens: readonly Token[]): { path: string[]; position: 
 export function findCalledMachine(tokens: readonly Token[], position: number, scope: Scope): string | null {
   const found = findPath(tokens.slice(0, position))
   return found && findMachineName(scope, [...found.path, tokens[position]!.text])
+}
+
+/** The machine whose inputs and params the braces can name that the tokens end in, and where these open. */
+export interface MachineBraces {
+  machine: string
+  opening: number
+  /** Whether they are those of `useMachine`, which tell what the knobs start at, and not those of a call. */
+  isStart: boolean
+}
+
+/** Null if the tokens do not end in the braces of a machine. */
+export function findMachineBraces(tokens: readonly Token[], scope: Scope): MachineBraces | null {
+  const braces = findCallBraces(tokens)
+  if (!braces) return null
+  const { callee, opening } = braces
+  const title = tokens[callee + 2]
+  const isStart = tokens[callee]!.text === 'useMachine' && title?.kind === 'symbol'
+  const machine = isStart ? title.text.slice(1, -1) : findCalledMachine(tokens, callee, scope)
+  return machine === null ? null : { machine, opening, isStart }
 }
 
 /**
