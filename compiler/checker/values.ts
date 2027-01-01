@@ -217,6 +217,8 @@ export interface ObjectValue {
   isComplete: boolean
   /** Only there for what a lib exports: the names that it keeps to itself. */
   privateNames?: ReadonlySet<string>
+  /** Only there for what a machine gives, whose members are its outputs. Messages then tell how to get to one. */
+  isMachineOutput?: true
 }
 
 /** A name in quotes. Like an object, it only exists while compiling, so comparing two gives a constant. */

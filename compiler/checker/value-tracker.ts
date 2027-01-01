@@ -86,8 +86,8 @@ export function createValueTracker(current: Place, { reportCreation, reportCreat
     return unknown ? unknown.use : 'number'
   }
 
-  /** Reports anything else where only a number can be. */
-  function requireNumber(value: Value | null, expression: Expression): IrExpression | null {
+  /** Reports anything else where only a number can be. `takesList` tells whether a list could stand there too, for the hint in the message. */
+  function requireNumber(value: Value | null, expression: Expression, takesList = false): IrExpression | null {
     if (!value) return null
     if (isFunction(value)) {
       const path = describePath(expression)
@@ -96,7 +96,7 @@ export function createValueTracker(current: Place, { reportCreation, reportCreat
       return null
     }
     if (!isNumber(value)) {
-      reportMismatch(`${describeSubject(expression)} is ${describeKind(value)}, not a number${getNumberHint(value, expression)}`, expression.span)
+      reportMismatch(`${describeSubject(expression)} is ${describeKind(value)}, not a number${getNumberHint(value, expression, takesList)}`, expression.span)
       return null
     }
     const unknown = unknowns.get(value)

@@ -150,8 +150,28 @@ describe('outputs with names', () => {
   test('are members also if there is only one', () => {
     expect(play("const m = useMachine('One'); out[0] = m().mix;", { One: 'out.mix = 3;' })[0]![0]).toBe(3)
     expect(check("const m = useMachine('One'); out[0] = m();", { One: 'out.mix = 3;' })).toEqual([
-      'error 1:39 [m()] "m(...)" is an object, not a number. Use one of its members, as in "m(...).mix"',
+      'error 1:39 [m()] "m(...)" is an object with the output "mix", not a number. Use that, as in "m(...).mix"',
     ])
+  })
+
+  const sound = 'is an object with the output "signal", not a number. Use that, as in'
+  test.each([
+    ['out = echo({ signal: 1 });', `[echo({ signal: 1 })] "echo(...)" ${sound} "echo(...).signal"`],
+    ['const y = echo(); out = y;', `[y] "y" ${sound} "y.signal"`],
+    ['out = other({ signal: echo() }).signal;', `[echo()] "echo(...)" ${sound} "echo(...).signal"`],
+    // Only one side fits here.
+    ['out[0] = echo();', `[echo()] "echo(...)" ${sound} "echo(...).signal[0]"`],
+    ['out = echo() * 2;', `[echo()] "echo(...)" ${sound} "echo(...).signal[0]"`],
+    ['out = mono({ signal: echo() }).low;', `[echo()] "echo(...)" ${sound} "echo(...).signal[0]"`],
+    ['out = mono();', '[mono()] "mono(...)" is an object with the outputs "low" and "high", not a number. Use one of them, as in "mono(...).low"'],
+    ['out = mono({ level: echo() }).low;', '[echo()] "level" of "mono" has to be a number, not an object with the output "signal"'],
+  ])('are named by the error if one is forgotten, as in %j', (source, expected) => {
+    const others = {
+      Echo: 'out.signal = [in.signal[0], in.signal[1]];',
+      Mono: 'const level = createParam(0, 1, 1); out.low = in.signal * level; out.high = in.signal;',
+    }
+    const errors = check(`const echo = useMachine('Echo'); const other = useMachine('Echo'); const mono = useMachine('Mono'); ${source}`, others).filter((message) => message.startsWith('error'))
+    expect(errors.map((message) => message.replace(/^error \d+:\d+ /, ''))).toEqual([expected])
   })
 
   test('are channels in the order of the code, with the names next to them', () => {
@@ -331,7 +351,7 @@ describe('inputs with names', () => {
     ['vca({ signal: 1 }, { level: 1 })', `[vca({ signal: 1 }, { level: 1 })] ${byNames}`],
     ['vca(seq())', `[seq()] ${onlyBraces} Declare a const for the object, such as "values", and write out what each input gets, as in "vca({ signal: values.signal })"`],
     ['vca(some)', `[some] ${onlyBraces} Write out what each input gets, as in "vca({ signal: some.signal })"`],
-    ['vca({ signal: seq() })', '[seq()] "seq(...)" is an object, not a number. Use one of its members, as in "seq(...).gate"'],
+    ['vca({ signal: seq() })', '[seq()] "seq(...)" is an object with the outputs "gate" and "signal", not a number. Use one of them, as in "seq(...).signal"'],
     ['vca({ signal: [1, 2] })', '[[1, 2]] "signal" of "vca" takes a single number, not a list'],
     ['vca({ sinal: 1 })', '[sinal] "vca" has no input or param "sinal". It has "signal", "offset" and "level"'],
     ['vca({ signal: 1, level: 2 })', '[2] "level" of "vca" goes from 0 to 1, so it cannot be 2'],
@@ -438,7 +458,7 @@ describe('pairs', () => {
   test.each([
     ['mono({ signal: pair })', '[pair] "signal" of "mono" takes a single number, not a list. Give it one of the items, as in "pair[0]"'],
     ['swap({ signal: [1, 2, 3] })', '[[1, 2, 3]] "signal" of "swap" takes a number, or a list of two for the left and the right side, not a list of 3'],
-    ['swap({ signal: half() })', '[half()] "half(...)" is an object, not a number. Use one of its members, as in "half(...).sum"'],
+    ['swap({ signal: half() })', '[half()] "half(...)" is an object with the outputs "signal" and "sum", not a number. Use one of them, as in "half(...).signal"'],
     ['swap(pair)', '[swap(pair)] "swap" takes its inputs by their names, in the same braces as its params, as in "swap({ signal: [in[0], in[1]] })"'],
   ])('report the right error for the call %s', (call, expected) => {
     const errors = check(`${uses} const pair = [1, 2]; const y = ${call};`, stereo).filter((message) => message.startsWith('error'))

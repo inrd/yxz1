@@ -137,7 +137,7 @@ export function createMachineChecker(
     const { outputs, outputPorts } = channels
     if (!outputPorts) return createSound(outputs)
     const sounds = splitByPort(outputPorts, outputs).map(createSound)
-    return { kind: 'object', members: new Map(outputPorts.map(({ name }, i) => [name, sounds[i]!])), isComplete: true }
+    return { kind: 'object', members: new Map(outputPorts.map(({ name }, i) => [name, sounds[i]!])), isComplete: true, isMachineOutput: true }
   }
 
   /** Why a machine cannot be called like this. Null if it can. */
@@ -161,7 +161,7 @@ export function createMachineChecker(
     const numbers =
       value.kind === 'list'
         ? value.items.map((item, i) => requireNumber(item, findItemExpression(expression, i)))
-        : [requireNumber(value, expression)]
+        : [requireNumber(value, expression, true)]
     return numbers.every((number) => number !== null) ? numbers : null
   }
 
@@ -190,7 +190,7 @@ export function createMachineChecker(
   /** The signal for each channel of an input. Null if there was an error. */
   function checkNamedInput(port: Port, value: Value, expression: Expression, path: string): (IrExpression | null)[] {
     if (value.kind !== 'list') {
-      const number = requireNumber(value, expression)
+      const number = requireNumber(value, expression, port.isPair)
       return fill(port, number && port.isPair ? shareValue(number) : number)
     }
     const { items } = value

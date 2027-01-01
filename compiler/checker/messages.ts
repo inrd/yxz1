@@ -22,6 +22,10 @@ import {
 
 export function describeKind(value: Value): string {
   if (value.kind === 'choice' && value.name === null) return 'a changing symbol'
+  if (value.kind === 'object' && value.isMachineOutput) {
+    const names = Array.from(value.members.keys(), (name) => `"${name}"`)
+    return `an object with the output${names.length === 1 ? '' : 's'} ${joinNames(names, 'and')}`
+  }
   return valueNames[isNumber(value) ? 'number' : value.kind]
 }
 
@@ -136,15 +140,23 @@ export function getNoCallHint(kind: ValueKind | null, argumentCount: number, pat
   return kind === 'number' && argumentCount === 1 ? `. To multiply, write "${path} * (...)"` : ''
 }
 
-/** How to get to a number from something else, for the end of a message. */
-export function getNumberHint(value: Exclude<Value, IrExpression | FunctionValue>, expression: Expression): string {
+/** How to get to a number from something else, for the end of a message. `takesList` tells whether a list would do too. */
+export function getNumberHint(value: Exclude<Value, IrExpression | FunctionValue>, expression: Expression, takesList: boolean): string {
   const path = describePath(expression)
   if (value.kind === 'symbol') return `. It can be compared, as in "${path ?? 'mode'} == '${value.name}'"`
   if (value.kind === 'choice') return `. It can be compared, as in "${path ?? value.name ?? 'mode'} == '${value.choices[0]}'"`
   if (value.kind === 'machine') return `. Its output is what a call gives, as in "${path ?? value.name}()"`
   if (value.kind === 'list') return path && value.items[0] && isNumber(value.items[0]) ? `. Use one of its items, as in "${path}[0]"` : ''
+  if (value.isMachineOutput) return path ? getOutputHint(value, path, takesList) : ''
   const example = path && findNumberPath(value)
   return example ? `. Use one of its members, as in "${path}${example}"` : ''
+}
+
+/** How to get to an output of a machine: to the sound, if it gives one under the usual name. */
+function getOutputHint({ members }: ObjectValue, path: string, takesList: boolean): string {
+  const name = members.has('signal') ? 'signal' : [...members.keys()][0]!
+  const side = members.get(name)?.kind === 'list' && !takesList ? '[0]' : ''
+  return `. Use ${members.size === 1 ? 'that' : 'one of them'}, as in "${path}.${name}${side}"`
 }
 
 /** The members that lead to a number in an object, as in ".filter.cutoff". Null if there is none at the start. */

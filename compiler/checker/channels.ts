@@ -283,7 +283,7 @@ export function createChannelChecker(current: Place, { report, reportValue, repo
   function checkSound(value: Value | null, expression: Expression): IrExpression | IrExpression[] | null {
     // Stands for a list in a loop without any passes, where it does not matter.
     if (value && findUnknown(value)?.use === 'list') return null
-    if (value?.kind !== 'list') return requireNumber(value, expression)
+    if (value?.kind !== 'list') return requireNumber(value, expression, true)
     const numbers = value.items.map((item, i) => requireNumber(item, findItemExpression(expression, i)))
     return numbers.every((number) => number !== null) ? numbers : null
   }
