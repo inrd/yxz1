@@ -147,16 +147,23 @@ export function getNumberHint(value: Exclude<Value, IrExpression | FunctionValue
   if (value.kind === 'choice') return `. It can be compared, as in "${path ?? value.name ?? 'mode'} == '${value.choices[0]}'"`
   if (value.kind === 'machine') return `. Its output is what a call gives, as in "${path ?? value.name}()"`
   if (value.kind === 'list') return path && value.items[0] && isNumber(value.items[0]) ? `. Use one of its items, as in "${path}[0]"` : ''
-  if (value.isMachineOutput) return path ? getOutputHint(value, path, takesList) : ''
+  if (value.isMachineOutput) return path ? getOutputHint(value, path, takesList ? '' : '[0]') : ''
   const example = path && findNumberPath(value)
   return example ? `. Use one of its members, as in "${path}${example}"` : ''
 }
 
-/** How to get to an output of a machine: to the sound, if it gives one under the usual name. */
-function getOutputHint({ members }: ObjectValue, path: string, takesList: boolean): string {
+/** What to write instead of an index behind what a machine gives, for the end of a message. */
+export function getOutputItemHint(value: ObjectValue, path: string, index: Expression): string {
+  // A pair only has the items 0 and 1.
+  const side = index.kind === 'number' ? (index.value === 1 ? 1 : 0) : (describePath(index) ?? 0)
+  return getOutputHint(value, path, `[${side}]`)
+}
+
+/** How to get to an output of a machine: to the sound, if it gives one under the usual name. `side` is what follows if that is a pair. */
+function getOutputHint({ members }: ObjectValue, path: string, side: string): string {
   const name = members.has('signal') ? 'signal' : [...members.keys()][0]!
-  const side = members.get(name)?.kind === 'list' && !takesList ? '[0]' : ''
-  return `. Use ${members.size === 1 ? 'that' : 'one of them'}, as in "${path}.${name}${side}"`
+  const isPair = members.get(name)?.kind === 'list'
+  return `. Use ${members.size === 1 ? 'that' : 'one of them'}, as in "${path}.${name}${isPair ? side : ''}"`
 }
 
 /** The members that lead to a number in an object, as in ".filter.cutoff". Null if there is none at the start. */

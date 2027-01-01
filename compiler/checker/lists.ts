@@ -3,7 +3,7 @@ import type { Span } from '../diagnostics'
 import { creators } from '../language-names'
 import type { Expression, ListExpression } from '../syntax'
 import type { CodeChecker } from './context'
-import { describeKind, describePath, describeUse } from './messages'
+import { describeKind, describePath, describeSubject, describeUse, getOutputItemHint } from './messages'
 import type { NameChecker } from './names'
 import type { OwnerChecker } from './owners'
 import type { Reporter } from './reporter'
@@ -56,6 +56,11 @@ export function createListChecker(
   /** The item of what an expression gives, or the member if that is an object. Null if there was an error. */
   function checkItem(owner: Value | null, expression: Expression, index: Expression, span: Span): Value | null {
     const indexValue = checkValue(index)
+    if (owner?.kind === 'object' && owner.isMachineOutput && indexValue && findKind(indexValue) === 'number') {
+      const path = describePath(expression)
+      reportMismatch(`${describeSubject(expression)} is ${describeKind(owner)}, not a list, so it has no items${path ? getOutputItemHint(owner, path, index) : ''}`, span)
+      return null
+    }
     return owner && pickItem(owner, expression, index, indexValue, span, ({ picker, candidates }) => pickValue(picker, candidates))
   }
 

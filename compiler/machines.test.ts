@@ -164,6 +164,10 @@ describe('outputs with names', () => {
     ['out = echo() * 2;', `[echo()] "echo(...)" ${sound} "echo(...).signal[0]"`],
     ['out = mono({ signal: echo() }).low;', `[echo()] "echo(...)" ${sound} "echo(...).signal[0]"`],
     ['out = mono();', '[mono()] "mono(...)" is an object with the outputs "low" and "high", not a number. Use one of them, as in "mono(...).low"'],
+    ['out[0] = echo()[1];', '[echo()[1]] "echo(...)" is an object with the output "signal", not a list, so it has no items. Use that, as in "echo(...).signal[1]"'],
+    ['const y = echo(); for (let i = 0; i < 1; i++) out[0] = y[i];', '[y[i]] "y" is an object with the output "signal", not a list, so it has no items. Use that, as in "y.signal[i]"'],
+    ['out[0] = echo()[2];', '[echo()[2]] "echo(...)" is an object with the output "signal", not a list, so it has no items. Use that, as in "echo(...).signal[0]"'],
+    ['out[0] = mono()[0];', '[mono()[0]] "mono(...)" is an object with the outputs "low" and "high", not a list, so it has no items. Use one of them, as in "mono(...).low"'],
     ['out = mono({ level: echo() }).low;', '[echo()] "level" of "mono" has to be a number, not an object with the output "signal"'],
   ])('are named by the error if one is forgotten, as in %j', (source, expected) => {
     const others = {
