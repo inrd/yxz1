@@ -100,6 +100,14 @@ test('only compiles when the code is another one', async () => {
   expect(engine.take()).toEqual(['swap or previous'])
 })
 
+test('a machine whose panel changes plays on, without a swap', async () => {
+  await player.open(createGraph({ level: 'Level' }, ['level > out']))
+  engine.take()
+  sources = { ...sources, machines: new Map([...machines, ['Level', `${machines.get('Level')} panel({ color: 'red', big: [level] });`]]) }
+  await player.compile(true)
+  expect(engine.take()).toEqual([])
+})
+
 test('a value is set in the patch that plays, and kept for the next one', async () => {
   await player.open(createGraph({ level: 'Level', pass: 'Pass' }, ['level > out']))
   engine.take()

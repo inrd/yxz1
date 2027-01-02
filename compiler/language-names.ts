@@ -10,6 +10,11 @@ export const machineExample = "const kick = useMachine('Drum');"
 /** With what a knob of the machine starts at. */
 export const startExample = "const kick = useMachine('Drum', { decay: 200 });"
 
+/** The statement that tells how the page shows the params, with its options. */
+export const panelName = 'panel'
+export const panelOptions: readonly string[] = ['color', 'background', 'big', 'rows']
+export const panelExample = "panel({ color: 'blue', rows: [[cutoff, resonance]] });"
+
 /** What can only be the whole value of a declaration, with an example of each. */
 export const creators = new Map([
   ['createParam', 'const gain = createParam(0, 1, 0.5);'],
@@ -60,4 +65,5 @@ export const languageNames: ReadonlySet<string> = new Set([
   ...languageValues.keys(),
   ...languageFunctions.keys(),
   curveName,
+  panelName,
 ])

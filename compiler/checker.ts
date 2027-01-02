@@ -1,4 +1,5 @@
 import type { ParamInfo, PatchMemory } from '../runtime/abi'
+import type { Panel } from '../runtime/panels'
 import { createAudioFileChecker } from './checker/audio-files'
 import { createBranchChecker } from './checker/branches'
 import { createCallChecker } from './checker/calls'
@@ -23,6 +24,7 @@ import { createObjectChecker } from './checker/objects'
 import { operations } from './checker/operations'
 import { createOwnerChecker } from './checker/owners'
 import { createOversamplingChecker } from './checker/oversampling'
+import { createPanelChecker } from './checker/panels'
 import { createParamCurveChecker } from './checker/param-curves'
 import { createParamMatrixChecker } from './checker/param-matrices'
 import { createParamTableChecker } from './checker/param-tables'
@@ -56,7 +58,7 @@ import {
 import { hasErrors, type Diagnostic } from './diagnostics'
 import { combine, createConstant, createUnary, type IrExpression, type IrPatch } from './ir'
 import { curveExample, curveName } from './language-functions'
-import { creators, paramCreators } from './language-names'
+import { creators, panelExample, panelName, paramCreators } from './language-names'
 import { MemoryNotes } from './memory-notes'
 import { PatchBuilder } from './patch-builder'
 import type { Port } from './ports'
@@ -81,6 +83,8 @@ interface CheckedPatch {
   outputPorts: readonly Port[] | null
   /** In the order of the source, with those of a machine where it is called. */
   params: ParamInfo[]
+  /** Null if the code has none. Those of its machines are left out. */
+  panel: Panel | null
   /** In the order of their calls, each before those that it uses. */
   instances: MachineInstance[]
   memory: PatchMemory
@@ -185,6 +189,7 @@ function createChecker(program: Program, diagnostics: Diagnostic[], { findLib = 
   const audioFiles = createAudioFileChecker(current, reporter, tracker, names, stores, scopes, params, tables, storeLists, selectors, code)
   const paramMatrices = createParamMatrixChecker(current, reporter, params, tables, settings, code)
   const paramCurves = createParamCurveChecker(current, reporter, params, objects, tables, settings, code)
+  const panels = createPanelChecker(current, reporter, names)
   const { report, reportMismatch } = reporter
   const { findUnknown, requireNumber, createContent, combineConditions, combinePassConstants } = tracker
   const { findVariable, checkNewName, checkVariableRead, reportStoreValue, reportFileListValue, checkAssignedVariable } = names
@@ -446,7 +451,7 @@ function createChecker(program: Program, diagnostics: Diagnostic[], { findLib = 
 
   /** The value of a name other than `in`, without an index. Null if there was an error. */
   function checkRead(reference: Reference): Value | null {
-    const example = reference.name === curveName ? curveExample : creators.get(reference.name)
+    const example = reference.name === curveName ? curveExample : reference.name === panelName ? panelExample : creators.get(reference.name)
     if (example) {
       report(`"${reference.name}" has to be called, as in "${example}"`, reference.span)
       return null
@@ -494,6 +499,7 @@ function createChecker(program: Program, diagnostics: Diagnostic[], { findLib = 
       case 'assignment':
         return checkAssignment(statement)
       case 'callStatement':
+        if (statement.call.kind === 'call' && statement.call.name === panelName) return panels.checkPanel(statement.call)
         return checkCallStatement(statement.call)
     }
   }
@@ -520,7 +526,7 @@ function createChecker(program: Program, diagnostics: Diagnostic[], { findLib = 
     const tableDelays = builder.tables.map(({ delays }) => delays)
     const memory: PatchMemory = { states: builder.states.length, delays: builder.delays.length, machines: notes.machines }
     const size: PatchSize = { code: growth.getShare(growth.measure()), scopes: scopes.getCount(), machines: machines.listSizes() }
-    return { ir: builder.build(channels.counts, params.irParams), inputPorts: channels.inputPorts, outputPorts, params: params.infos, instances: machines.instances, memory, delayNames, tableNames, tableDelays, size }
+    return { ir: builder.build(channels.counts, params.irParams), inputPorts: channels.inputPorts, outputPorts, params: params.infos, panel: panels.findPanel(program.statements), instances: machines.instances, memory, delayNames, tableNames, tableDelays, size }
   }
 
   function checkLibAlone(lib: ParsedLib): void {

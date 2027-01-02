@@ -1612,6 +1612,37 @@ It covers two seconds here, and a range from 0 to 1. Without these, it covers a 
 
 A [function](#memory-as-an-argument) can write to a scope that is passed to it, but not create one. A [machine](#machines) can have scopes of its own, and each instance shows them in its [group](app.md#params-of-machines). To look at something for a moment, there is the standard machine [`Scope`](machines.md#scope), which can be called [as a statement](#machines-as-a-statement).
 
+## Panels
+
+<!-- search: panel, look, layout, arrange, appearance, theme, color, background, skin, design, big knob, rows, title, heading, module -->
+
+On a [module](app.md#patcher), the controls of a machine stand in the order of its code. With [`panel`](reference.md#panel), the code can arrange them in another way, and give the module a color:
+
+```c
+const cutoff = createParam(20, 20000, 800, { mid: 632 });
+const resonance = createParam(0, 1, 0.4);
+const drive = createParam(1, 8, 1);
+const mix = createParam(0, 1, 1);
+
+const { svf } = useLib('std_filters');
+out[0] = lerp(in[0], svf(tanh(in[0] * drive), cutoff, { resonance }).low, mix);
+
+panel({
+  color: 'orange',
+  background: 'glow',
+  big: [cutoff],
+  rows: [
+    [cutoff, resonance],
+    'level',
+    [drive, mix],
+  ],
+});
+```
+
+Each row is a [list](#lists) with the variables of the params that stand next to each other. A text in quotes is a title between the rows. What is in none of the rows follows below them, so nothing is lost if you add a param later.
+
+A panel belongs to the machine, so all modules with that machine look the same. It changes nothing in the sound, and a machine plays on while you work on its panel.
+
 ## Functions as values
 
 <!-- search: higher-order, callback, first-class -->

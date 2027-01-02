@@ -744,6 +744,47 @@ out[0] = vibrato(in[0]);
 - A machine can use the same [libs](language.md#libs) as the patch. A [standard machine](machines.md) only gets the standard ones, even if you have a lib with the same name.
 - An error in a machine is shown at `useMachine`, with its line in the machine.
 
+### `panel`
+
+<!-- search: look, layout, arrange, appearance, theme, color, background, skin, design, big, rows, title, heading, module -->
+
+`panel({ color, background, big, rows });`
+
+Tells how a module shows the controls of a machine. It is a statement, and never changes the [sound](language.md#panels).
+
+```c
+const play = createButton();
+const wave = createParam({ choices: ['sine', 'noise'] });
+const decayMs = createParam(5, 2000, 200, { mid: 200 });
+const level = createParam(0, 1, 0.5);
+
+const phase = createZbuf();
+phase.write(fract(phase.read() + hzToPhase(220)));
+const envelope = createZbuf();
+envelope.write(max(play, envelope.read() * exp(-1 / msToSamples(decayMs))));
+
+const sound = wave == 'sine' ? sin(2 * pi * phase.read()) : noise();
+out[0] = sound * envelope.read() * level;
+
+panel({
+  color: 'teal',
+  background: 'fade',
+  big: [decayMs],
+  rows: [[play, level], 'sound', [wave, decayMs]],
+});
+```
+
+- `color` is `'red'`, `'orange'`, `'yellow'`, `'green'`, `'teal'`, `'blue'`, `'violet'` or `'pink'`. Each theme has its own shade of it. The ports and cables keep their colors, which tell what a signal is.
+- `background` is `'glow'`, `'fade'` or `'slant'`, in the `color` if there is one.
+- `big` is a list of the knobs, buttons and toggles that are shown larger.
+- `rows` is a list of rows from top to bottom. A row is a list of variables with a [param](#createparam), a [button](#createbutton) or another control, or a title in quotes.
+- A row has four places, and stands in the middle if it is not full. A menu or a big control takes two places, and all others one. A [param table](#createparamtable), a [matrix](#createparammatrix), a [curve](#createparamcurve), a [scope](#createscope) and [audio files](#createaudiofile) are as wide as the panel, so each needs a row of its own.
+- Each control can only be there once. Those in none of the rows follow below, in the order of the code. So do those of the [machines](language.md#machines-that-use-other-machines) that it uses, which cannot be in a row.
+- All of the options can be left out. What they are given has to be written out in the braces, and cannot come from a variable.
+- The params have to be created above it. Being in a panel does not count as a use, so there is still a warning for a param that is never read.
+- There can only be one, outside of functions, loops and branches, and not in a [lib](language.md#libs). That of a machine has no effect on the patch that uses it.
+- A change to the panel alone does not let the machine [start over](app.md#memory-after-a-change).
+
 ## Time
 
 <!-- search: times and frequencies, conversions, units -->

@@ -2,12 +2,13 @@ import { findArgumentNames } from '../compiler/checker/declarations'
 import { showMethod, writers } from '../compiler/checker/messages'
 import { givesValue } from '../compiler/checker/returns'
 import { curveName } from '../compiler/language-functions'
-import { languageNames, paramCreators } from '../compiler/language-names'
+import { languageNames, panelName, panelOptions, paramCreators } from '../compiler/language-names'
 import { tokenize, type Token } from '../compiler/lexer'
-import type { FunctionNode } from '../compiler/syntax'
+import type { Call, FunctionNode } from '../compiler/syntax'
 import { standardLibs } from '../libs'
+import { panelBackgrounds, panelColors } from '../runtime/panels'
 import { standardSources, type CodeSources } from './code-sources'
-import { countIndices, findItemStart, findPlace, findQuotes, findTypedName, isExported, listObjectNames, type Place } from './cursor-place'
+import { countIndices, findItemStart, findPanelPlace, findPlace, findQuotes, findTypedName, isExported, listObjectNames, type Place } from './cursor-place'
 import { findDeclarableMembers, findMachineBraces, findPath, findScopeAt, listMembersAfterDot } from './cursor-scope'
 import type { DocName } from './doc-index'
 import { findExportEntry, listValidEntries } from './lib-exports'
@@ -80,6 +81,8 @@ export function findSuggestions(code: string, offset: number, entries: readonly 
   // The end can lie before the cursor, if only spaces are between.
   const following = tokenize(code, []).filter(({ kind, span }) => kind === 'end' || span.start >= offset)
   const scope = findScopeAt(tokens, following, start, sources)
+  const controls = isLib ? null : suggestForPanel(tokens, following, scope)
+  if (controls) return { ...suggestions, isShort: true, items: controls }
   const members = place === 'member' ? suggestMachineMembers(tokens, following, scope, sources) : null
   if (members) return { ...suggestions, isShort: true, items: members }
   const validEntries = listValidEntries(entries, libs)
@@ -90,12 +93,13 @@ export function findSuggestions(code: string, offset: number, entries: readonly 
   return { ...suggestions, items: suggestNames(place, scope, validEntries, isLib, isExported(tokens)) }
 }
 
-/** The names of the libs or machines, in the quotes of `useLib` or `useMachine`. Null anywhere else. */
+/** The names of the libs or machines, in the quotes of `useLib` or `useMachine`, or what an option of `panel` can be. Null anywhere else. */
 function findQuotedSuggestions(code: string, offset: number, sources: CodeSources, owner: CodeOwner): Suggestions | null {
   const quotes = findQuotes(code, offset)
   if (!quotes) return null
-  const [callee, opening] = tokenize(code.slice(0, quotes.start), []).slice(-3, -1)
-  const items = opening?.text === '(' ? suggestSources(callee?.text, sources, owner) : null
+  const tokens = tokenize(code.slice(0, quotes.start), []).slice(0, -1)
+  const [callee, opening] = tokens.slice(-2)
+  const items = opening?.text === '(' ? suggestSources(callee?.text, sources, owner) : suggestPanelChoices(tokens)
   if (!items) return null
   const start = quotes.start + 1
   return { start, end: quotes.end, typed: code.slice(start, offset), suffix: code[quotes.start]!, isShort: true, items }
@@ -110,6 +114,50 @@ function suggestSources(creator: string | undefined, { libs, machines }: CodeSou
   if (creator !== 'useMachine' || libName !== null) return null
   const describeMachine = (name: string, code: string) => (isStandardMachine(name, code) ? 'standard machine' : 'machine')
   return Array.from(machines, ([name, code]) => ({ name, detail: describeMachine(name, code), entry: null })).filter(({ name }) => name !== machineName)
+}
+
+/** What the options of `panel` with a name in quotes can be. Null anywhere else. */
+function suggestPanelChoices(tokens: readonly Token[]): Suggestion[] | null {
+  const { option, depth } = findPanelPlace(tokens) ?? {}
+  const choices = depth !== 0 ? null : option === 'color' ? panelColors : option === 'background' ? panelBackgrounds : null
+  return choices && choices.map((name) => ({ name, detail: option!, entry: null }))
+}
+
+/** The options of `panel` that are not there yet, or the params that its lists do not have yet. Null outside of its braces. */
+function suggestForPanel(tokens: readonly Token[], following: readonly Token[], scope: Scope): Suggestion[] | null {
+  const place = findPanelPlace(tokens)
+  if (!place) return null
+  const { opening, option, start, depth } = place
+  const all = [...tokens, ...following]
+  if (option === null) {
+    if (!['{', ','].includes(tokens.at(-1)!.text)) return []
+    const names = listObjectNames(all, opening)
+    return panelOptions.filter((name) => !names.includes(name)).map((name) => ({ name, detail: 'option', entry: null }))
+  }
+  const isInList = (option === 'big' && depth === 1) || (option === 'rows' && depth === 2)
+  if (!isInList || !['[', ','].includes(tokens.at(-1)!.text)) return []
+  const names = listNamesInList(all, start)
+  return listVisibleNames(scope)
+    .filter(({ name, value }) => value?.kind === 'call' && paramCreators.has(value.name) && !names.includes(name) && (option === 'rows' || canBeBig(value)))
+    .map((name) => ({ name: name.name, detail: describe(name), entry: null }))
+}
+
+/** Whether a call creates a knob, a toggle or a button. With a single value, it is a menu. */
+function canBeBig({ name, args }: Call): boolean {
+  return name === 'createButton' || (name === 'createParam' && args.length !== 1)
+}
+
+/** The names in a list, and in those in it. Also of one that is not closed. */
+function listNamesInList(tokens: readonly Token[], opening: number): string[] {
+  const names: string[] = []
+  let depth = 0
+  for (const { kind, text } of tokens.slice(opening)) {
+    if (text === '[') depth++
+    if (text === ']') depth--
+    if (depth === 0 || text === ';') break
+    if (kind === 'name') names.push(text)
+  }
+  return names
 }
 
 /** The inputs with names and the params that the call of a machine does not set yet, in its braces, or the params that can start at a value in those of `useMachine`. Null anywhere else. */
@@ -186,13 +234,14 @@ function isEntryFor(place: Place, scope: Scope, { name, kind }: DocName): boolea
     case 'machine':
       return false
     default:
+      if (name === panelName) return place === 'statement' && scope.body === null
       return name === curveName ? place === 'level' : isValue(place)
   }
 }
 
 /** Whether a lib can use what a patch could at the same place. `isExported` is about the declaration there. */
 function isEntryForLib(scope: Scope, { name, kind }: DocName, isExported: boolean): boolean {
-  if (paramCreators.has(name) || name === 'useMachine') return false
+  if (paramCreators.has(name) || name === 'useMachine' || name === panelName) return false
   if (name === 'useLib') return !isExported
   if (isInFunction(scope)) return true
   // Outside of its functions, it only has constants and no memory, which `noise` needs too.

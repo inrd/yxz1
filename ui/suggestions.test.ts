@@ -52,6 +52,28 @@ describe('in a lib', () => {
   })
 })
 
+describe('for a panel', () => {
+  const start = "const a = createParam(0, 1, 0); const wave = createParam({ choices: ['x', 'y'] }); const view = createScope(); const k = 1; "
+
+  test('suggests it as a statement of a patch', () => {
+    expect(listNames('pan|')).toContain('panel')
+    for (const marked of ['out[0] = |', 'fn f() { |', 'if (1) { |']) expect(listNames(marked)).not.toContain('panel')
+    expect(listNames('|', true)).not.toContain('panel')
+  })
+
+  test.each([
+    ['panel({ |', ['color', 'background', 'big', 'rows']],
+    ["panel({ color: 'red', | rows: [[a]] });", ['background', 'big']],
+    ["panel({ background: '|' });", ['glow', 'fade', 'slant']],
+    ['panel({ rows: [[|]] });', ['a', 'wave', 'view']],
+    ['panel({ big: [a], rows: [[a, |], [view]] });', ['wave']],
+    ['panel({ big: [|] });', ['a']],
+    ['panel({ rows: [|] });', []],
+  ])('suggests what fits %j', (marked, names) => {
+    expect(listNames(start + marked)).toEqual(names)
+  })
+})
+
 test.each([
   ['// in| a comment'],
   ['a = 1; // |'],
@@ -108,7 +130,7 @@ test('describes a name of the language by its entry', () => {
 })
 
 test('a statement starts with a keyword, an output, or what it can change', () => {
-  expect(listNames('|')).toEqual(['out', 'cv', 'let', 'const', 'fn', 'if', 'for', 'oversample'])
+  expect(listNames('|')).toEqual(['out', 'cv', 'let', 'const', 'fn', 'if', 'for', 'oversample', 'panel'])
   const before = 'const p = createParam(0, 1, 0); const c = 1; let l = 2; const z = createZbuf(); fn f(x) { return x; }'
   expect(listOwn(`${before} |`)).toEqual(['l: let', 'z: zbuf'])
   // One that gives no value is only there to be called.
@@ -571,7 +593,7 @@ export fn fill(t, x) { t.write(0, x); }`
     expect(describeAll(`${code} out[0] = curves.|`)).toEqual(['soft: ', 'sharp: '])
     // Only one that gives no value can be called on its own.
     expect(listNames(`${code} |`, false)).not.toContain('lowpass')
-    expect(find(`${code} |`, false, libs)!.items.map(({ name }) => name)).toEqual(['fill', 'out', 'cv', 'let', 'const', 'fn', 'if', 'for', 'oversample'])
+    expect(find(`${code} |`, false, libs)!.items.map(({ name }) => name)).toEqual(['fill', 'out', 'cv', 'let', 'const', 'fn', 'if', 'for', 'oversample', 'panel'])
   })
 
   test('reads what it can of one with an error', () => {

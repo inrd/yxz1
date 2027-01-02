@@ -1,10 +1,12 @@
 import { maxScopes, type ChannelCounts, type ParamInfo, type PatchMemory } from '../runtime/abi'
+import type { Panel } from '../runtime/panels'
 import { check, checkLib } from './checker'
 import { toSeed } from './checker/seeds'
 import type { FindLib, ParsedLib, ParsedSource } from './checker/libs'
 import type { FindMachine, MachineInstance, PatchSize } from './checker/machines'
 import { hasErrors, type Diagnostic } from './diagnostics'
 import { tokenize, type Token } from './lexer'
+import { panelName } from './language-names'
 import { moveToBlockBody } from './once-per-block'
 import { parse } from './parser'
 import type { Port } from './ports'
@@ -21,6 +23,8 @@ export interface CompiledPatch {
   /** Those with names, in the order of the channels, so those of `cv` come last. Null if the outputs have numbers instead, or if there are none. */
   outputPorts: readonly Port[] | null
   params: ParamInfo[]
+  /** How its own code wants the params to be shown. Null if it does not say. */
+  panel: Panel | null
   /** The machines that it uses, in the order of their calls, each before those that it uses itself. */
   instances: MachineInstance[]
   /** What of its memory another version of the patch can go on with. */
@@ -94,9 +98,9 @@ export function compile(source: string, libs: Libs = new Map(), { hasEqualSeeds,
   const { program, diagnostics } = parseSource(source)
   if (!program) return { patch: null, diagnostics, size: null }
   const findMachine = createMachineFinder(machines, standardMachines)
-  const { ir, inputPorts, outputPorts, params, instances, memory, delayNames, tableNames, tableDelays, size } = check(program, diagnostics, { findLib: createLibFinder(libs, standardLibs), findMachine, hasEqualSeeds, keepsMemory })
+  const { ir, inputPorts, outputPorts, params, panel, instances, memory, delayNames, tableNames, tableDelays, size } = check(program, diagnostics, { findLib: createLibFinder(libs, standardLibs), findMachine, hasEqualSeeds, keepsMemory })
   if (hasErrors(diagnostics)) return { patch: null, diagnostics, size: size.code > 1 || size.scopes > maxScopes ? size : null }
-  return { patch: { bytes: generateWasm(moveToBlockBody(ir)), channels: ir.channels, inputPorts, outputPorts, params, instances, memory, delayNames, tableNames, tableDelays }, diagnostics, size }
+  return { patch: { bytes: generateWasm(moveToBlockBody(ir)), channels: ir.channels, inputPorts, outputPorts, params, panel, instances, memory, delayNames, tableNames, tableDelays }, diagnostics, size }
 }
 
 export interface DiagnoseOptions extends LibOptions {
@@ -138,11 +142,26 @@ function createMachineFinder(machines: Machines = new Map(), standardMachines: M
 
 /**
  * Stands for some code. The names of the libs and machines that it uses make no difference, so that one can get another name while what
- * uses it goes on. The libs have keys of their own, and the machines in it a memory of their own.
+ * uses it goes on. Nor does its panel, which can change while it plays. The libs have keys of their own, and the machines in it a memory of their own.
  */
 function getKey(tokens: readonly Token[]): number {
   const isUse = (i: number) => tokens[i - 1]?.text === '(' && ['useLib', 'useMachine'].includes(tokens[i - 2]?.text ?? '')
-  return toSeed(tokens.map(({ kind, text }, i) => (kind === 'symbol' && isUse(i) ? "''" : text)).join(' '))
+  const isInPanel = findPanelTokens(tokens)
+  return toSeed(tokens.flatMap(({ kind, text }, i) => (isInPanel(i) ? [] : kind === 'symbol' && isUse(i) ? "''" : text)).join(' '))
+}
+
+/** Tells which tokens belong to the statement with `panel`. There can only be one, as anything else is an error. */
+function findPanelTokens(tokens: readonly Token[]): (i: number) => boolean {
+  const start = tokens.findIndex(({ text }, i) => text === panelName && tokens[i + 1]?.text === '(' && tokens[i - 1]?.text !== '.')
+  if (start < 0) return () => false
+  let depth = 0
+  const length = tokens.slice(start + 1).findIndex(({ kind, text }) => {
+    if (kind === 'punctuator' && '([{'.includes(text)) depth++
+    if (kind === 'punctuator' && ')]}'.includes(text)) depth--
+    return depth === 0
+  })
+  // With the semicolon behind it.
+  return (i) => i >= start && i <= start + 1 + length + 1
 }
 
 /** Each stage relies on the one before, so errors in one hide those of the next. */

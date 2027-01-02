@@ -1,3 +1,4 @@
+import { panelName } from '../compiler/language-names'
 import { tokenPattern, type Token } from '../compiler/lexer'
 
 /**
@@ -133,6 +134,20 @@ export function findCallBraces(tokens: readonly Token[]): { callee: number; open
   const isArgument = position === call.position + 1 || tokens[position - 1]!.text === ','
   const callee = call.position - 1
   return isArgument && tokens[callee]?.kind === 'name' ? { callee, opening: position } : null
+}
+
+/**
+ * Where tokens end in the braces of `panel`: in the value of which option, where that starts, and in how many lists there.
+ * The option is null where its name has to be. Null outside of these braces.
+ */
+export function findPanelPlace(tokens: readonly Token[]): { opening: number; option: string | null; start: number; depth: number } | null {
+  const [call, braces, ...lists] = findOpened(tokens).opened
+  if (!call || tokens[call.position - 1]?.text !== panelName || braces?.position !== call.position + 1 || braces.enclosure !== 'object') return null
+  if (lists.some(({ enclosure }) => enclosure !== 'brackets')) return null
+  const opening = braces.position
+  const start = lists[0]?.position ?? tokens.length
+  const option = tokens[start - 1]!.text === ':' ? tokens[start - 2]!.text : null
+  return { opening, option, start, depth: lists.length }
 }
 
 /** The names of the members of an object, from the position of its opening brace on. Also of one that is not closed. */

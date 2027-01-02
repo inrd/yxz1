@@ -62,7 +62,7 @@ When a changed patch takes over, its [machines](language.md#machines) play on. A
 
 - What stands in the patch itself starts over: its [zbufs](language.md#zbufs), [delays](language.md#delays), [timers](language.md#timers), [tables](language.md#tables) and [`noise`](reference.md#noise). To let something play on, make it a machine.
 - A machine is recognized by its name in the patch, which is that of the variable. With another name, it also plays on if no other one with the same code comes or goes in the same change.
-- A machine whose own code has changed, or that of a [lib](language.md#libs) it uses, starts over. The others play on.
+- A machine whose own code has changed, apart from its [panel](language.md#panels), or that of a [lib](language.md#libs) it uses, starts over. The others play on.
 - A machine that keeps an infinity or NaN starts over too, and so does everything after the output was [muted](#loud-output).
 - Another patch or graph always starts from the beginning, also if its machines have the same names.
 

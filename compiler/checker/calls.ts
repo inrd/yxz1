@@ -3,7 +3,7 @@ import { isFixed } from '../constants'
 import type { Span } from '../diagnostics'
 import type { IrExpression } from '../ir'
 import { curveExample, curveName, describeCount, findCountProblem, findCurveProblem } from '../language-functions'
-import { creators, languageNames, paramCreators } from '../language-names'
+import { creators, languageNames, panelExample, panelName, paramCreators } from '../language-names'
 import type { State } from '../patch-builder'
 import type { AnyCall, Call, Expression, MethodCall } from '../syntax'
 import type { CodeChecker, Place } from './context'
@@ -377,6 +377,8 @@ export function createCallChecker(
     const caller = variable ? undefined : findCaller(name)
     if (name === curveName) {
       report(`"${name}" bends a segment, so it can only be a level of "segments", as in "${curveExample}"`, span)
+    } else if (name === panelName) {
+      report(`"${name}" gives no value, so it has to be a statement of its own, as in "${panelExample}"`, span)
     } else if (name === 'useMachine' && current.source.kind === 'lib') {
       report(noMachines, span)
     } else if ((name === 'useLib' || name === 'useMachine') && (isInFunction || current.scope.block)) {
