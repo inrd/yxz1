@@ -5,6 +5,7 @@ import type { ParamInfo, RangeParam } from '../runtime/abi'
 import type { Panel } from '../runtime/panels'
 import type { AudioFiles } from './audio-files'
 import type { Display } from './display'
+import { diceIcon } from './icons'
 import { createModuleKnob } from './module-knob'
 import { fitName, moduleWidth, type LayoutControl, type LayoutPort, type ModuleLayout } from './module-layout'
 import { openNameField, type NameFieldOptions } from './name-field'
@@ -67,7 +68,6 @@ export interface ModuleView {
 
 const amountParam: RangeParam = { id: 0, name: 'amount', min: -1, max: 1, default: 0 }
 
-const diceIcon = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><rect x="2" y="2" width="12" height="12" rx="2.5" /><path d="M5.25 5.25h0M8 8h0M10.75 10.75h0" /></svg>'
 const slidersIcon = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M2 4h5.5M11.5 4H14M2 12h2.5M8.5 12H14" /><circle cx="9.5" cy="4" r="2" /><circle cx="6.5" cy="12" r="2" /></svg>'
 const swapIcon = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M2 5.5h11M10 2.5l3 3-3 3M14 10.5H3M6 7.5l-3 3 3 3" /></svg>'
 const copyIcon = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5" /><path d="M10.5 2.5H4A1.5 1.5 0 0 0 2.5 4v6.5" /></svg>'

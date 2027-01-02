@@ -5,20 +5,22 @@ const dragDistance = 200
 export const fineFactor = 10
 
 /**
- * Makes a range input work as a knob, which turns by dragging up and down. The
- * input must be inside a `.knob` element, which draws it. It keeps its keyboard
+ * Makes a range input work as a knob, which turns by dragging up and down, or with
+ * `across` as a slider, which follows the pointer to the left and right. The
+ * input must be inside an element that draws it, such as a `.knob`. It keeps its keyboard
  * control and its `input` events. Returns a function to call after setting the
  * value from code, which redraws the knob.
  */
-export function setUpKnob(input: HTMLInputElement): () => void {
+export function setUpKnob(input: HTMLInputElement, direction: 'up' | 'across' = 'up'): () => void {
   const knob = input.parentElement!
   const min = Number(input.min)
   const max = Number(input.max)
   /** From 0 to 1. Kept during a drag, because the input can round its value, or be set to another by what listens to it. */
   let position = 0
-  let lastY = 0
+  let last = 0
 
   const getPosition = () => (input.valueAsNumber - min) / (max - min)
+  const locate = ({ clientX, clientY }: PointerEvent) => (direction === 'up' ? -clientY : clientX)
   const draw = () => knob.style.setProperty('--position', String(getPosition()))
 
   input.addEventListener('pointerdown', (event) => {
@@ -28,13 +30,14 @@ export function setUpKnob(input: HTMLInputElement): () => void {
     input.focus({ preventScroll: true })
     input.setPointerCapture(event.pointerId)
     position = getPosition()
-    lastY = event.clientY
+    last = locate(event)
   })
-  input.addEventListener('pointermove', ({ pointerId, clientY, shiftKey }) => {
-    if (!input.hasPointerCapture(pointerId)) return
-    const step = (lastY - clientY) / dragDistance / (shiftKey ? fineFactor : 1)
+  input.addEventListener('pointermove', (event) => {
+    if (!input.hasPointerCapture(event.pointerId)) return
+    const distance = direction === 'up' ? dragDistance : knob.clientWidth
+    const step = (locate(event) - last) / distance / (event.shiftKey ? fineFactor : 1)
     position = Math.min(Math.max(position + step, 0), 1)
-    lastY = clientY
+    last = locate(event)
     const previous = input.value
     input.value = String(min + position * (max - min))
     if (input.value !== previous) input.dispatchEvent(new Event('input', { bubbles: true }))

@@ -47,14 +47,22 @@ export interface CheckedGraph {
   startError: string | null
 }
 
+/** What a graph is shown as. */
+export type GraphView = 'canvas' | 'code' | 'controls'
+
+const graphHints: Record<GraphView, string> = {
+  canvas: 'Double-click to add a machine, or drag one in',
+  code: 'Read-only: copy it as a patch to change it',
+  controls: 'Drag a bar to the left or right',
+}
+
 /** The same for a graph. Its code is mostly not in sight, so there are no places in it. */
-export function describeGraph({ diagnostics, problems, startError }: CheckedGraph, isCodeShown = false): Messages {
-  const hint = isCodeShown ? 'Read-only: copy it as a patch to change it' : 'Double-click to add a machine, or drag one in'
+export function describeGraph({ diagnostics, problems, startError }: CheckedGraph, view: GraphView = 'canvas'): Messages {
   if (startError !== null) return { text: `Error: ${startError}`, severity: 'error' }
   const errors = diagnostics.filter(({ severity }) => severity === 'error').map(({ message }) => `Error: ${message}`)
   const missing = [...new Set(problems.map(({ message }) => message))]
   if (errors.length > 0) return { text: [...errors, ...missing].join('\n'), severity: 'error' }
-  return missing.length > 0 ? { text: missing.join('\n'), severity: 'warning' } : { text: hint, severity: null }
+  return missing.length > 0 ? { text: missing.join('\n'), severity: 'warning' } : { text: graphHints[view], severity: null }
 }
 
 /** The same for a machine whose code is open while the graph plays with it. If it has no errors itself, says what is wrong with the graph. */

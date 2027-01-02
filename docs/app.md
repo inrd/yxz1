@@ -516,7 +516,7 @@ pluck.signal > out.signal
 
 <!-- search: graph, graphs, modular, modules, cables, patch cords, wires, connect, canvas, nodes, visual, rename a module, undo, redo, opacity, transparent cables, hide the cables, Copy as patch, Graphs tab, share a graph, export a graph, missing machine, replace a machine, swap, exchange, duplicate a module, copy a module, clone, edit a machine, Edit, Use a copy, own module -->
 
-Above the code, you can switch between Code and Patcher. The patcher is a canvas on which [machines](#machines) are connected by cables instead of code. What is on it is a graph. It plays in the same way as a patch, with the knobs of its machines on the canvas. Patcher opens the last graph again, and Code what was in the editor before. The first visit starts in the patcher, with a small example that plays once DSP is on, and every later one with what was open last.
+Above the code, you can switch between Code, Patcher and [Perform](#perform). The patcher is a canvas on which [machines](#machines) are connected by cables instead of code. What is on it is a graph. It plays in the same way as a patch, with the knobs of its machines on the canvas. Patcher opens the last graph again, and Code what was in the editor before. The first visit starts in the patcher, with a small example that plays once DSP is on, and every later one with what was open last.
 
 - Double-click the canvas and type a part of a name to add a machine, a standard one or one of your own. The list there has the same [groups](#machines) as the Machines tab, and finds the same words, such as "echo". A line below the list tells what the selected one does, and F1 opens its entry in the docs. It starts with the values that are saved with it. "Input" is the [test source](#test-source), and only what leads to "Output" is heard, once the DSP button there or at the top is on. The other machines run too, so that their scopes show something. A machine of your own therefore needs no outputs if it has a [scope](language.md#scopes).
 - Or drag a machine from the [Machines tab](#machines) to its place on the canvas. Outlines show where it lands and what makes room for it, as when you move a module. Escape, or letting go outside of the canvas, adds nothing. This needs a mouse or a pen, because a finger scrolls the list.
@@ -542,6 +542,22 @@ If a machine is missing, or has errors, its module says so. The module and its c
 "Show code" shows the patch that the graph stands for, which cannot be changed there, and "Show canvas" leads back. "Copy as patch" makes a [patch](#saved-patches) of it with the values of all knobs, to go on with in the editor. From then on, the two have nothing to do with each other. Code never turns back into a graph.
 
 Graphs are saved like patches, in the Graphs tab, with their names, the places of the modules and the values of the knobs. They are renamed, duplicated and deleted there, and [Export all](#files) includes them. Export in the menu of a graph saves only that one as a [file](#files), and "Copy link" makes a [link](#links) that opens it. Both contain the machines and libs of your own that it needs. A graph uses the current version of a machine, like a patch, and finds it by its name. If you [rename the machine](#machines), all graphs follow. That is no step for the undo on the canvas: the earlier steps get the new name too.
+
+### Perform
+
+<!-- search: play, live, touch, finger, multitouch, phone, tablet, mobile, big sliders, large controls, instrument, macro, stage -->
+
+Perform, next to Patcher, shows the graph that is open as a few large controls, in place of the canvas. It is for shaping a graph that runs by itself, above all with your fingers on a phone or a tablet.
+
+- Each module has one bar or button: the control that its [panel](language.md#panels) shows larger, or else the first knob there that [Randomize](#randomize-a-module) can change. Modules without either are left out, and so is a button, a toggle or a `note` that a cable sets.
+- Drag a bar to the left or right. It moves from where it is, so touching it never makes the value jump. With Shift held, it moves more slowly. A finger that moves up or down scrolls.
+- The modules stand in the order in which they are on the canvas, from left to right and from top to bottom.
+- The dice next to a bar randomizes that module, also what has no control here, such as the steps of a sequence. The one above does this for all modules. Both go by the same toggles as on the canvas.
+- It is the same graph with the same values, so all changes are there on the canvas too, and the undo takes them back.
+
+In a narrow window, Perform takes the whole page, without the [test source](#test-source), the docs and the output. The test source goes on with the settings that it has.
+
+To bring graphs to a phone, save them with ["Export all"](#exports-with-audio), or "Export" in the menu of one of them, to a folder that both devices can open, and import the file there.
 
 ### Randomize a module
 

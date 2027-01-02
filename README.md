@@ -8,6 +8,10 @@ Try it at [nobodys.club/yxz1/app](https://nobodys.club/yxz1/app/), without insta
 
 In the patcher, machines such as oscillators, sequencers, filters, reverbs and spectral effects are connected by cables, and play on while you change them.
 
+<img src="screenshot-perform.png" alt="The same graph on a phone, as large bars in the colors of the machines, each with a button for random values" width="300">
+
+The [Perform](docs/app.md#perform) page turns a graph into an instrument for your fingers, with a large control for each machine, on a phone too.
+
 ![The editor, with the code of a bassline, and next to it the index of the docs, the spectrum of the output, three knobs, and rows of sliders for the pitches and accents of the steps](screenshot-code.png)
 
 Each machine is a patch in the yxz1 language, down to the single sample. The standard ones can be read and copied, and your own appear in the patcher next to them. Code is compiled to WebAssembly on each edit and runs in realtime in an AudioWorklet, and a graph turns into code of the same kind, to go on with by hand.

@@ -1,4 +1,4 @@
-/** Takes the screenshots of the app for the readme, one of the patcher and one of the code, with the audio on. Needs Chrome or Chromium. */
+/** Takes the screenshots of the app for the readme, one of the patcher, one of the same graph on a phone and one of the code, with the audio on. Needs Chrome or Chromium. */
 import { build, preview } from 'vite'
 import { compile } from '../compiler/compile'
 import { WasmPatch } from '../engine/patch'
@@ -107,6 +107,12 @@ try {
   await waitFor(`document.querySelectorAll('.patcher-module').length > ${screenshotGraph.instances.length}`)
   // Until the scopes are full.
   await take('screenshot-graph.png', 6)
+
+  // As on a phone. The graph is still the one that was open last.
+  await open(390, 844, '?perform')
+  await view.click('#perform-view')
+  await waitFor(`document.querySelectorAll('.performed-module').length > 0`)
+  await take('screenshot-perform.png', 3)
 } finally {
   await server.close()
 }

@@ -76,10 +76,11 @@
           <div id="views" role="group" aria-label="Ways to work">
             <button id="code-view" aria-pressed="true" title="Write a patch, a machine or a lib">Code</button>
             <button id="patcher-view" aria-pressed="false" title="Connect machines with cables">Patcher</button>
+            <button id="perform-view" aria-pressed="false" title="Play the graph with a few large controls, also with several fingers">Perform</button>
           </div>
           <h2 id="patch-name"></h2>
           <button id="size" popovertarget="size-menu" hidden></button>
-          <!-- Only while the canvas is shown. -->
+          <!-- Only while the canvas is shown, or some of them while performing. -->
           <div id="canvas-tools" role="group" aria-label="Canvas">
             <label title="Opacity of the cables">
               <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><circle cx="3" cy="3.5" r="2" /><circle cx="13" cy="12.5" r="2" /><path d="M5 3.5C12 3.5 4 12.5 11 12.5" /></svg>
@@ -249,6 +250,7 @@
           </section>
           <div id="code"></div>
           <div id="patcher" hidden></div>
+          <div id="performer" role="group" aria-label="Controls to play the graph" hidden></div>
         </div>
         <div id="patch-menu" class="patch-menu" role="menu" aria-label="Actions" popover>
           <button role="menuitem" data-action="rename" autofocus>Rename</button>

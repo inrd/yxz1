@@ -655,6 +655,7 @@ input[type='checkbox'] {
 #patch.patching:not(.editing) #patch-name::before,
 #patch:not(.patching) :is(#graph-code, #copy-graph),
 #patch.editing #copy-graph,
+#patch.performing :is(#graph-code, #copy-graph, #tidy-up, #canvas-tools > label),
 #patch.editing #compile kbd,
 #patch:not(.editing) #use-copy {
   display: none;
@@ -698,7 +699,7 @@ input[type='checkbox'] {
   opacity: var(--cable-opacity);
 }
 
-#patch:has(> #workspace > #patcher[hidden]) #canvas-tools {
+#patch:not(.performing):has(> #workspace > #patcher[hidden]) #canvas-tools {
   display: none;
 }
 
@@ -712,6 +713,129 @@ input[type='checkbox'] {
   min-width: 0;
   overflow: auto;
   background: var(--screen);
+}
+
+/* Large controls for the modules of a graph, in the place of the canvas. */
+#performer {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  padding: var(--gap);
+  background: var(--screen);
+}
+
+/* They share the height, and scroll if that is not enough. */
+.performed-modules {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
+  grid-auto-rows: minmax(60px, 1fr);
+  gap: var(--gap);
+  /* So that only a few do not get too high. */
+  min-height: min(100%, var(--count) * 120px);
+}
+
+.performed-module {
+  --ring: var(--panel, var(--text-dim));
+
+  display: flex;
+  gap: 1px;
+  min-height: 60px;
+  overflow: hidden;
+  border: 1px solid var(--edge);
+  border-radius: 4px;
+  background: var(--edge);
+  user-select: none;
+}
+
+.performed-control {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: auto;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: var(--well);
+  color: var(--well-line);
+  text-align: left;
+  -webkit-touch-callout: none;
+
+  &:is(.held, [aria-pressed='true']),
+  &:is(.held, [aria-pressed='true']):hover:enabled {
+    background: color-mix(in srgb, var(--well), var(--ring) 45%);
+  }
+}
+
+button.performed-control:hover:enabled {
+  background: var(--well-lit);
+}
+
+.performed-slider::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: calc(var(--position) * 100%);
+  border-right: 2px solid var(--ring);
+  background: color-mix(in srgb, var(--well), var(--ring) 35%);
+}
+
+/* On top, but not visible. A finger that moves up or down scrolls the page. */
+.performed-slider > input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: ew-resize;
+  touch-action: pan-y;
+}
+
+.performed-module:has(:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+.performed-label {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 var(--inset);
+  font-size: 14px;
+  white-space: nowrap;
+  pointer-events: none;
+
+  > :not(.performed-value) {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
+.performed-value {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.performed-dice {
+  width: 56px;
+  height: auto;
+  border: none;
+  border-radius: 0;
+
+  > svg {
+    width: 20px;
+    height: 20px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.5;
+    stroke-linecap: round;
+  }
+}
+
+.performer-note {
+  color: var(--text-dim);
 }
 
 .rack {
@@ -903,35 +1027,35 @@ input[type='checkbox'] {
 }
 
 /* With the color that the panel of its machine picks. The ports keep theirs, which tell what a signal is. */
-.patcher-module[data-color='red'] {
+[data-color='red'] {
   --panel: var(--panel-red);
 }
 
-.patcher-module[data-color='orange'] {
+[data-color='orange'] {
   --panel: var(--panel-orange);
 }
 
-.patcher-module[data-color='yellow'] {
+[data-color='yellow'] {
   --panel: var(--panel-yellow);
 }
 
-.patcher-module[data-color='green'] {
+[data-color='green'] {
   --panel: var(--panel-green);
 }
 
-.patcher-module[data-color='teal'] {
+[data-color='teal'] {
   --panel: var(--panel-teal);
 }
 
-.patcher-module[data-color='blue'] {
+[data-color='blue'] {
   --panel: var(--panel-blue);
 }
 
-.patcher-module[data-color='violet'] {
+[data-color='violet'] {
   --panel: var(--panel-violet);
 }
 
-.patcher-module[data-color='pink'] {
+[data-color='pink'] {
   --panel: var(--panel-pink);
 }
 
@@ -3564,6 +3688,52 @@ input[type='checkbox'] {
 
   #docs:has(.toggle[aria-expanded='true']) {
     height: 56dvh;
+  }
+
+  /* The controls get all of the screen, like those of an instrument. */
+  body:has(#patch.performing) {
+    grid-template-rows: auto minmax(0, 1fr);
+    height: 100dvh;
+
+    > main {
+      grid-template-rows: minmax(0, 1fr);
+    }
+
+    > aside,
+    #test-source,
+    #about-toggle,
+    #size {
+      display: none;
+    }
+
+    #workspace {
+      flex-direction: column;
+    }
+
+    /* Above the controls, so that these have the whole width. */
+    #patches-tabs {
+      flex-direction: row;
+      width: auto;
+      border-right: none;
+      border-bottom: 1px solid var(--edge);
+
+      > button {
+        flex: 1;
+        flex-direction: row;
+        gap: 6px;
+        height: 32px;
+      }
+    }
+
+    #patches {
+      position: absolute;
+      z-index: 5;
+      inset: 41px 0 0;
+      width: auto;
+      max-width: none;
+      margin-left: 0;
+      border-right: none;
+    }
   }
 }
 

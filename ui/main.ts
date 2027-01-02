@@ -66,6 +66,7 @@ import { fileSource, isSameContent, parsePatchLink, type LinkSettings, type Link
 import { setUpPatchPanel } from './patch-panel'
 import { PatchPlayer } from './patch-player'
 import { createPatcher } from './patcher'
+import { createPerformer } from './performer'
 import { hasNames, refreshLibraries, renameSaved, type NewNames } from './renaming'
 import { setUpRecorder } from './recorder'
 import { setUpSection } from './section'
@@ -143,6 +144,7 @@ const patchName = document.querySelector<HTMLElement>('#patch-name')!
 const codeContainer = document.querySelector<HTMLElement>('#code')!
 const codeViewButton = document.querySelector<HTMLButtonElement>('#code-view')!
 const patcherViewButton = document.querySelector<HTMLButtonElement>('#patcher-view')!
+const performViewButton = document.querySelector<HTMLButtonElement>('#perform-view')!
 const tidyUpButton = document.querySelector<HTMLButtonElement>('#tidy-up')!
 const randomizePatchButton = document.querySelector<HTMLButtonElement>('#randomize-patch')!
 const undoButton = document.querySelector<HTMLButtonElement>('#undo')!
@@ -151,6 +153,7 @@ const graphCodeButton = document.querySelector<HTMLButtonElement>('#graph-code')
 const useCopyButton = document.querySelector<HTMLButtonElement>('#use-copy')!
 const copyGraphButton = document.querySelector<HTMLButtonElement>('#copy-graph')!
 const patcherContainer = document.querySelector<HTMLElement>('#patcher')!
+const performerContainer = document.querySelector<HTMLElement>('#performer')!
 const compileButton = document.querySelector<HTMLButtonElement>('#compile')!
 const compileWhileTypingBox = document.querySelector<HTMLInputElement>('#compile-while-typing')!
 const toolsToggle = document.querySelector<HTMLButtonElement>('#tools-toggle')!
@@ -262,6 +265,8 @@ async function main(): Promise<void> {
   let sampleRate = 48000
   /** Whether the code of that graph is shown and not its machines. */
   let isGraphCodeShown = false
+  /** Whether a graph is shown as large controls, in the place of the canvas. */
+  let isPerforming = loadForTab('open.performer') === 'true'
   /** What the code of this patch, machine or lib can use. */
   const getSources = (id: string): CodeSources =>
     libraries.some((library) => library.isStandard(id)) ? standardSources : { libs: libs.getCode(), machines: machines.getCode() }
@@ -305,6 +310,7 @@ async function main(): Promise<void> {
     outputButton: outputDspButton,
     onError: showError,
   })
+  const performer = createPerformer(performerContainer, { player: graphPlayer, findMachine: machineCache.find, onRecall: recall, onError: showError })
   /** The id of the patch or the machine that played before the patcher was opened. */
   let playedBefore = ''
   const showPatchSize = createSizeIndicator({ button: sizeButton, menu: sizeMenu, onSelect: showModule })
@@ -436,8 +442,10 @@ async function main(): Promise<void> {
   function showPatcher(): void {
     const isOpen = graphId !== null
     codeViewButton.ariaPressed = String(!isOpen)
-    patcherViewButton.ariaPressed = String(isOpen)
+    patcherViewButton.ariaPressed = String(isOpen && !isPerforming)
+    performViewButton.ariaPressed = String(isOpen && isPerforming)
     patchModule.classList.toggle('patching', isOpen)
+    patchModule.classList.toggle('performing', isOpen && isPerforming)
     patchModule.classList.toggle('editing', machineEditing.isOpen)
     paramsSection.hidden = isOpen && !machineEditing.isOpen
   }
@@ -493,6 +501,7 @@ async function main(): Promise<void> {
     machineCache.forget()
     editor.checkAgain()
     patcher.update()
+    performer.update()
     if (isGraphCodeShown) showGraphCode(true)
     if (machineEditing.isOpen) showParams()
     graphPlayer.compile(true).catch(showError)
@@ -504,9 +513,37 @@ async function main(): Promise<void> {
     graphCodeButton.textContent = isShown ? 'Show canvas' : 'Show code'
     graphCodeButton.title = isShown ? 'Go back to the machines and cables' : 'Show the code of the patch that the machines and cables make'
     codeContainer.hidden = graphId !== null && !isShown
-    patcherContainer.hidden = graphId === null || isShown
+    patcherContainer.hidden = graphId === null || isShown || isPerforming
+    performerContainer.hidden = graphId === null || isShown || !isPerforming
+    performer.update()
     if (isShown) editor.open('graph', generateCode(graphPlayer.graph, machineCache.find).code, { isReadOnly: true })
     showMessages()
+  }
+
+  /** Switches between the canvas and the large controls for the graph that is open. */
+  function setPerforming(isOn: boolean): void {
+    isPerforming = isOn
+    saveForTab('open.performer', String(isOn))
+    if (graphId === null) return
+    showPatcher()
+    showGraphCode(false)
+    // The knobs there do not follow what is turned here.
+    if (!isOn) patcher.rebuild()
+  }
+
+  /** Opens the last graph, if none is open, as a canvas or as large controls. */
+  async function openGraphView(isPerform: boolean): Promise<void> {
+    if (isPerforming !== isPerform) {
+      if (machineEditing.isOpen) leaveMachine()
+      setPerforming(isPerform)
+    }
+    await openPatcher()
+  }
+
+  /** Goes back by a step, or forward again, whatever shows the graph. */
+  function recall(isUndo: boolean): void {
+    patcher.recall(isUndo)
+    performer.update()
   }
 
   /** Opens the graph that was open last, or a first one. */
@@ -548,6 +585,7 @@ async function main(): Promise<void> {
     if (!saved || !graphPlayer.follow(saved.graph)) return
     showHistory()
     patcher.rebuild()
+    performer.update()
     graphPlayer.compile().catch(showError)
     if (isGraphCodeShown) showGraphCode(true)
     if (machineEditing.isStale) leaveMachine()
@@ -845,6 +883,7 @@ async function main(): Promise<void> {
   /** Goes to a module, also from what covers the canvas. */
   function showModule(name: string): void {
     if (machineEditing.isOpen) leaveMachine()
+    else if (isPerforming) setPerforming(false)
     else if (isGraphCodeShown) showGraphCode(false)
     patcher.focusModule(name)
   }
@@ -938,7 +977,7 @@ async function main(): Promise<void> {
 
   /** Lists what was found in the code that was compiled last, below the code. */
   function showMessages(): void {
-    const { text, severity } = machineEditing.isOpen ? describeGraphMachine(machineEditing.check, graphPlayer) : graphId !== null ? describeGraph(graphPlayer, isGraphCodeShown) : currentLibrary === libs ? describeLib(libCheck, player, libs.isStandard(currentId)) : describePatch(player, machines.isStandard(currentId))
+    const { text, severity } = machineEditing.isOpen ? describeGraphMachine(machineEditing.check, graphPlayer) : graphId !== null ? describeGraph(graphPlayer, isGraphCodeShown ? 'code' : isPerforming ? 'controls' : 'canvas') : currentLibrary === libs ? describeLib(libCheck, player, libs.isStandard(currentId)) : describePatch(player, machines.isStandard(currentId))
     // Screen readers may announce even the same text again.
     if (messages.textContent !== text) messages.textContent = text
     messages.className = severity ?? ''
@@ -1317,12 +1356,16 @@ async function main(): Promise<void> {
   codeViewButton.addEventListener('click', () => {
     if (graphId !== null) openLastCode().catch(showError)
   })
-  patcherViewButton.addEventListener('click', () => openPatcher().catch(showError))
+  patcherViewButton.addEventListener('click', () => openGraphView(false).catch(showError))
+  performViewButton.addEventListener('click', () => openGraphView(true).catch(showError))
   tidyUpButton.addEventListener('click', patcher.tidyUp)
-  randomizePatchButton.addEventListener('click', patcher.randomizeAll)
+  randomizePatchButton.addEventListener('click', () => {
+    patcher.randomizeAll()
+    performer.update()
+  })
   for (const button of [undoButton, redoButton]) {
     button.addEventListener('click', ({ detail }) => {
-      patcher.recall(button === undoButton)
+      recall(button === undoButton)
       // The canvas has the focus now, for the keys. Somebody who pressed the button with a key goes on there.
       if (detail === 0 && !button.disabled) button.focus()
     })
