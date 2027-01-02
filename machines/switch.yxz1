@@ -66,3 +66,10 @@ const view = createScope({ seconds: 10, min: 0, max: 4 });
 view.write(on + 1);
 
 cv.signal = sumStereo([fade(a, 0), fade(b, 1), fade(c, 2), fade(d, 3)]);
+
+panel({
+  rows: [
+    [view],
+    [pick, length, order, fadeMs],
+  ],
+});

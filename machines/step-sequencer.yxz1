@@ -35,3 +35,12 @@ const view = createScope({ seconds: 4, min: 0, max: 1 });
 view.write(value);
 
 cv.value = value;
+
+panel({
+  color: 'yellow',
+  rows: [
+    [steps],
+    [length, order],
+    [view],
+  ],
+});

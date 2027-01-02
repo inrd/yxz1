@@ -38,3 +38,11 @@ const view = createScope({ seconds: 4, min: 24, max: 96 });
 view.write(note);
 
 cv.note = note;
+
+panel({
+  color: 'yellow',
+  rows: [
+    [view],
+    [scale, root, range],
+  ],
+});

@@ -57,3 +57,15 @@ cv.gateA = play(rowA, lengthA, orderA);
 cv.gateB = play(rowB, lengthB, orderB);
 cv.gateC = play(rowC, lengthC, orderC);
 cv.gateD = play(rowD, lengthD, orderD);
+
+panel({
+  color: 'yellow',
+  rows: [
+    [rowA],
+    [rowB],
+    [rowC],
+    [rowD],
+    [lengthA, lengthB, lengthC, lengthD],
+    [orderA, orderB, orderC, orderD],
+  ],
+});

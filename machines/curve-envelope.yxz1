@@ -88,3 +88,12 @@ lastLevel.write(level);
 cv.level = level;
 // A cycle goes back to 0 instead of staying at 1.
 cv.end = lastPosition.read() < 1 && (position >= 1 || (isCycle && !isStart && position < lastPosition.read()));
+
+panel({
+  color: 'green',
+  rows: [
+    [shape],
+    [mode, loopStart, hold],
+    [sync, noteLength, lengthMs],
+  ],
+});

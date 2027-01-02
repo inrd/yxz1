@@ -173,3 +173,12 @@ fn playChip(x) {
 
 const result = mixStereo(in.signal, [playChip(in.signal[0]), playChip(in.signal[1])], follow(mix));
 out.signal = result;
+
+panel({
+  color: 'teal',
+  background: 'fade',
+  rows: [
+    [sync, noteLength, timeMs],
+    [feedback, lowCut, hiss, mix],
+  ],
+});

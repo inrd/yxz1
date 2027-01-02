@@ -19,3 +19,9 @@ fn follow(value) => smooth(value, msToSamples(20));
 // Nothing may come after the limiter, or the ceiling would not hold.
 const factor = dbToGain(follow(gain));
 out.signal = limit([in.signal[0] * factor, in.signal[1] * factor], { ceiling: follow(ceiling), release: msToSamples(releaseMs) });
+
+panel({
+  color: 'red',
+  big: [gain],
+  rows: [[gain, ceiling, releaseMs]],
+});

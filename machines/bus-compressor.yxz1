@@ -55,3 +55,13 @@ oversample (4) {
   right = lerp(in.signal[1], tanh(compressed[1] * gain) / gain, amount);
 }
 out.signal = [left, right];
+
+panel({
+  color: 'red',
+  big: [threshold],
+  rows: [
+    [threshold, ratio],
+    [attackMs, releaseMs],
+    [lowCut, makeup, drive, mix],
+  ],
+});

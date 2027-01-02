@@ -41,3 +41,11 @@ cv.sum = sum;
 cv.product = product;
 cv.lower = [min(a[0], b[0]), min(a[1], b[1])];
 cv.higher = [max(a[0], b[0]), max(a[1], b[1])];
+
+panel({
+  rows: [
+    [view],
+    [amountA, amountB],
+    [offset, offsetRange],
+  ],
+});

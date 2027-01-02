@@ -101,3 +101,17 @@ cv.gate = openFor(starts);
 cv.end = openFor(rounds != 0);
 
 samples.show(main, scan * samples[main][0].length);
+
+panel({
+  color: 'blue',
+  background: 'glow',
+  rows: [
+    [samples],
+    [pick, pickSpread, position, speed],
+    'grains',
+    [rateHz, jitter, lengthMs, width],
+    [window, scatterMs, reverse],
+    'pitch',
+    [note, tune, detune, level],
+  ],
+});

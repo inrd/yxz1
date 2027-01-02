@@ -86,3 +86,18 @@ const wet = grains([in.signal[0] + amount * back[0].read(), in.signal[1] + amoun
 for (let i = 0; i < 2; i++) back[i].write(tanh(hpf1(wet[i], 20)));
 
 out.signal = mixStereo(in.signal, wet, follow(mix));
+
+panel({
+  color: 'pink',
+  background: 'slant',
+  rows: [
+    'grains',
+    [sync, noteLength, rateHz],
+    [jitter, lengthMs, window],
+    [timeMs, scatterMs],
+    'pitch',
+    [semitones, cents, detune],
+    'mix',
+    [freeze, feedback, width, mix],
+  ],
+});

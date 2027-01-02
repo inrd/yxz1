@@ -20,6 +20,6 @@ export const firstGraph: Graph = {
     { from: { instance: 'keys', port: 'signal' }, to: { instance: 'reverb', port: 'signal' } },
     { from: { instance: 'reverb', port: 'signal' }, to: { instance: 'out', port: 'signal' } },
   ],
-  input: { x: 0, y: 63 },
+  input: { x: 0, y: 65 },
   output: { x: 68, y: 0 },
 }

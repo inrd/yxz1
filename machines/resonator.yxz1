@@ -116,3 +116,13 @@ heights.write(followLevel([left, right], { attack: 0, release: max(time / log(10
 
 const gain = follow(clean(level, 0.7));
 out.signal = mixStereo(dry, [left * gain, right * gain], follow(clean(mix, 1)));
+
+panel({
+  color: 'red',
+  background: 'glow',
+  rows: [
+    [note, tune, material],
+    [position, decay, damping],
+    [mix, level],
+  ],
+});

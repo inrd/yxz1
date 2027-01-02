@@ -41,3 +41,14 @@ view.write(open);
 
 out.signal = crossfade(modes, mode, msToSamples(20));
 cv.open = open;
+
+panel({
+  color: 'red',
+  background: 'glow',
+  big: [pluck],
+  rows: [
+    [view],
+    [pluck, decayMs, resonance],
+    [mode],
+  ],
+});

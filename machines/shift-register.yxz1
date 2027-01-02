@@ -31,3 +31,12 @@ view.write(value, gate);
 
 cv.value = value;
 cv.gate = gate;
+
+panel({
+  color: 'yellow',
+  big: [chance],
+  rows: [
+    [view],
+    [length, chance, seed],
+  ],
+});

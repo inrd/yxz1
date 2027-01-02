@@ -30,3 +30,8 @@ out.left = wide[0];
 out.right = wide[1];
 out.mono = midSide[0];
 out.side = midSide[1];
+
+panel({
+  big: [width],
+  rows: [[width]],
+});

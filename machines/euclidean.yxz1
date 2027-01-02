@@ -63,3 +63,14 @@ cv.gateA = gateA;
 cv.gateB = gateB;
 cv.gateC = gateC;
 cv.gateD = gateD;
+
+panel({
+  color: 'yellow',
+  rows: [
+    [ab],
+    [cd],
+    [hitsA, hitsB, hitsC, hitsD],
+    [lengthA, lengthB, lengthC, lengthD],
+    [shiftA, shiftB, shiftC, shiftD],
+  ],
+});

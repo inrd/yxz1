@@ -36,3 +36,12 @@ view.write(end, level);
 
 cv.level = level;
 cv.end = end;
+
+panel({
+  color: 'green',
+  rows: [
+    [view],
+    [attackMs, decayMs, attackBend, decayBend],
+    [loop],
+  ],
+});

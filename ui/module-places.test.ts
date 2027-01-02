@@ -133,7 +133,8 @@ test('wherever it is dropped, it lands close to there, and nothing overlaps afte
   }
 })
 
-const layoutOf = (machine: string) => layOutModule(createFinder()(machine)!.patch!)
+/** The automatic layout, so that these places do not change with the panel of a machine. */
+const layoutOf = (machine: string) => layOutModule({ ...createFinder()(machine)!.patch!, panel: null })
 const modules: PlacedModule[] = [
   { name: 'fm', place: { x: 0, y: 0 }, layout: layoutOf('FM') },
   { name: 'mixer', place: { x: 34, y: 3 }, layout: layoutOf('Mixer') },

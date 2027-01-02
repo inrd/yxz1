@@ -191,3 +191,20 @@ out.signal = [join(left) * gain, join(right) * gain];
 cv.end = wasOn && !isStart && (isAround || isOver);
 
 samples.show(file, isOn ? locate(head) : -1);
+
+panel({
+  color: 'blue',
+  background: 'glow',
+  rows: [
+    [samples],
+    [play, note, tune, level],
+    'piece',
+    [pick, start, length, reverse],
+    [slices, slice, loop, loopMs],
+    'stretch',
+    [stretch, cycleMs, crude],
+    [sync, syncBeats, live],
+    'envelope',
+    [hold, attackMs, releaseMs],
+  ],
+});

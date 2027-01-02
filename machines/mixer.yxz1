@@ -74,3 +74,13 @@ out.send = sumStereo([
   gainStereo(c, follow(sendC)),
   gainStereo(d, follow(sendD)),
 ]);
+
+panel({
+  rows: [
+    [sendA, sendB, sendC, sendD],
+    [panA, panB, panC, panD],
+    [muteA, muteB, muteC, muteD],
+    [levelA, levelB, levelC, levelD],
+    [output, softClip],
+  ],
+});

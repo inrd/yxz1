@@ -38,3 +38,9 @@ const sounds = {
   crackle: crackle(),
 };
 out.signal = crossfade(sounds, color, msToSamples(20)) * smooth(clean(level), msToSamples(20));
+
+panel({
+  color: 'blue',
+  background: 'glow',
+  rows: [[color, density, level]],
+});

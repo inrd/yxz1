@@ -120,3 +120,23 @@ const tone = lowpass(voices * gain, hz * (brightness + sweep * env * env), reson
 
 // The gain keeps the peaks below full scale, so this is only a safeguard, and does not color the sound.
 out.signal = clamp(tone, -1, 1);
+
+panel({
+  color: 'blue',
+  background: 'glow',
+  rows: [
+    'notes',
+    [root, scale],
+    [chords],
+    [beatsPerChord, direction, size],
+    [mixed],
+    'rhythm',
+    [stepsPerBeat, density],
+    [rests],
+    [accents],
+    'sound',
+    [wave, detune, width],
+    [ratio, depth, brightness, sweep],
+    [resonance, decayMs],
+  ],
+});

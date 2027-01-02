@@ -58,3 +58,14 @@ out.signal = compressBands([in.signal[0], in.signal[1]], {
   makeup: follow(makeup),
   mix: follow(mix),
 });
+
+panel({
+  color: 'red',
+  rows: [
+    [lowHz, highHz],
+    [lowThreshold, midThreshold, highThreshold],
+    [lowRatio, midRatio, highRatio],
+    [lowMakeup, midMakeup, highMakeup],
+    [attackMs, releaseMs, makeup, mix],
+  ],
+});

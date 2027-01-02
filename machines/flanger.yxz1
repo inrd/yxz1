@@ -60,3 +60,13 @@ out.signal = flanger([in.signal[0], in.signal[1]], {
   feedback: follow(feedback),
   mix: follow(mix),
 });
+
+panel({
+  color: 'violet',
+  background: 'glow',
+  rows: [
+    [sync, noteLength, rateHz],
+    [spread, lowHz, highHz],
+    [feedback, mix],
+  ],
+});

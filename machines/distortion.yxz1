@@ -101,3 +101,12 @@ fn wait(x) {
   return late.read(32);
 }
 out.signal = mixStereo([wait(dry[0]), wait(dry[1])], wet, follow(clean(mix, 1)));
+
+panel({
+  color: 'red',
+  background: 'glow',
+  rows: [
+    [kind, drive, bias],
+    [bits, rateHz, toneHz, mix],
+  ],
+});

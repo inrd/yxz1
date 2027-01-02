@@ -44,3 +44,14 @@ out.signal = plate([in.signal[0], in.signal[1]], {
   freeze,
   mix: follow(mix),
 });
+
+panel({
+  color: 'teal',
+  background: 'glow',
+  big: [decay],
+  rows: [
+    [decay, size, damping],
+    [lowCut, diffusion, modulation, predelayMs],
+    [freeze, width, mix],
+  ],
+});

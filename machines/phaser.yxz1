@@ -85,3 +85,13 @@ for (const number of [2, 4, 6, 8, 12]) {
   }
 }
 out.signal = [left, right];
+
+panel({
+  color: 'violet',
+  background: 'glow',
+  rows: [
+    [sync, noteLength, rateHz],
+    [spread, lowHz, highHz],
+    [stages, feedback, mix],
+  ],
+});

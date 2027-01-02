@@ -74,3 +74,13 @@ for (let i = 0; i < VOICES; i++) {
   sum += pluck(plucked, hz, { decay: time, damping: dullness, position: place });
 }
 out.signal = sum * smooth(clean(level), msToSamples(20));
+
+panel({
+  color: 'blue',
+  background: 'glow',
+  rows: [
+    [play, note, tune, level],
+    [material, decay, damping],
+    [strength, hardness, position],
+  ],
+});

@@ -32,3 +32,13 @@ const wet = pitchShift([in.signal[0] + amount * back[0].read(), in.signal[1] + a
 for (let i = 0; i < 2; i++) back[i].write(hpf1(wet[i], 20));
 
 out.signal = mixStereo(in.signal, wet, follow(mix));
+
+panel({
+  color: 'pink',
+  background: 'slant',
+  big: [semitones],
+  rows: [
+    [semitones, cents, window],
+    [feedback, mix],
+  ],
+});

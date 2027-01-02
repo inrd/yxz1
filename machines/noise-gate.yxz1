@@ -30,3 +30,12 @@ out.signal = noiseGate([in.signal[0], in.signal[1]], {
   release: msToSamples(releaseMs),
   range: smooth(range, msToSamples(20)),
 });
+
+panel({
+  color: 'red',
+  big: [threshold],
+  rows: [
+    [threshold, hysteresis, range],
+    [attackMs, holdMs, releaseMs],
+  ],
+});

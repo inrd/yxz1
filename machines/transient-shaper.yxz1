@@ -20,3 +20,8 @@ fn follow(value) => smooth(value, msToSamples(20));
 const result = transients([in.signal[0], in.signal[1]], { attack: follow(attack), sustain: follow(sustain) });
 const gain = dbToGain(follow(output));
 out.signal = [result[0] * gain, result[1] * gain];
+
+panel({
+  color: 'red',
+  rows: [[attack, sustain, output]],
+});

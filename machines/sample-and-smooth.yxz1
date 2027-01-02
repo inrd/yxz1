@@ -58,3 +58,12 @@ const view = createScope({ seconds: 4 });
 view.write(value, source == 'signal' ? in.signal : target);
 
 cv.value = value;
+
+panel({
+  color: 'green',
+  rows: [
+    [view],
+    [source, mode],
+    [upMs, downMs, seed],
+  ],
+});

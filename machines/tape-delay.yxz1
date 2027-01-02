@@ -141,3 +141,13 @@ fn playTape(x) {
 }
 
 out.signal = mixStereo(in.signal, [playTape(in.signal[0]), playTape(in.signal[1])], follow(mix));
+
+panel({
+  color: 'teal',
+  background: 'fade',
+  rows: [
+    [sync, noteLength, timeMs],
+    [feedback, drive, lowCut, highCut],
+    [wow, flutter, mix],
+  ],
+});

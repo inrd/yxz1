@@ -42,3 +42,12 @@ const free = phasor(rateHz);
 const phase = sync ? beats / lengthInBeats : free;
 
 out.signal = tremolo([in.signal[0], in.signal[1]], { hz: 0, phase, spread, depth });
+
+panel({
+  color: 'violet',
+  background: 'glow',
+  rows: [
+    [sync, noteLength, rateHz],
+    [spread, depth],
+  ],
+});

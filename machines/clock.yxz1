@@ -74,3 +74,12 @@ view.write(reset, gate);
 
 cv.gate = gate;
 cv.reset = reset;
+
+panel({
+  color: 'yellow',
+  rows: [
+    [view],
+    [sync, noteLength, rateHz],
+    [swing, width],
+  ],
+});

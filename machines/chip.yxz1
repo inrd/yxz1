@@ -52,3 +52,14 @@ const wave = lerp(waveA.read(position), waveB.read(position), follow(morph, 5));
 const crushed = bitcrush(wave, { bits: clean(bits), hz: clean(rateHz) });
 // A drawn wave is seldom as much above 0 as below.
 out.signal = dcBlocker(crushed) * follow(level, 20);
+
+panel({
+  color: 'blue',
+  background: 'glow',
+  rows: [
+    [note, tune, level],
+    [waveA],
+    [waveB],
+    [morph, soft, bits, rateHz],
+  ],
+});

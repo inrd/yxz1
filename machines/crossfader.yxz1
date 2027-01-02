@@ -27,3 +27,8 @@ const a = scale([in.a[0], in.a[1]], gains[0]);
 const b = scale([in.b[0], in.b[1]], gains[1]);
 
 out.signal = addStereo(a, b);
+
+panel({
+  big: [fade],
+  rows: [[fade, mode]],
+});

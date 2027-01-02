@@ -56,3 +56,13 @@ out.signal = pingPong([in.signal[0], in.signal[1]], {
   width: follow(width),
   mix: follow(mix),
 });
+
+panel({
+  color: 'teal',
+  background: 'fade',
+  rows: [
+    [sync, noteLength, timeMs],
+    [timeChange, lowCut, highCut],
+    [feedback, width, mix],
+  ],
+});

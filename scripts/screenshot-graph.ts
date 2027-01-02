@@ -24,7 +24,7 @@ export const screenshotGraph: Graph = {
     { name: 'quantizer', machine: 'Quantizer', x: 34, y: 46, values: { scale: 'hiraJoshi', root: 45, range: 11 } },
     { name: 'sampler', machine: 'Sampler', x: 68, y: 0, values: { slices: 16, stretch: 3, cycleMs: 30, crude: 0.8, tune: -5, level: 0.6 } },
     { name: 'chip', machine: 'Chip', x: 102, y: 0, values: { tune: -12, bits: 5, rateHz: 22000, level: 0 } },
-    { name: 'drive', machine: 'Distortion', x: 102, y: 54, values: { kind: 'sine fold', drive: 12, bias: 0.2, toneHz: 6000, mix: 0.6 } },
+    { name: 'drive', machine: 'Distortion', x: 136, y: 45, values: { kind: 'sine fold', drive: 12, bias: 0.2, toneHz: 6000, mix: 0.6 } },
     {
       name: 'shape',
       machine: 'Curve Envelope',
@@ -32,10 +32,10 @@ export const screenshotGraph: Graph = {
       y: 0,
       values: { shape: [[0, 0], [0.03, 1], [0.25, 0.35, 4], [0.42, 0.8, -3], [0.62, 0.25, 2], [0.75, 0.4], [1, 0, 3]], hold: 0.25, loopStart: 0.03, lengthMs: 700 },
     },
-    { name: 'filter', machine: 'Filter', x: 136, y: 45, values: { circuit: 'transistor ladder', cutoffHz: 500, resonance: 0.55 } },
-    { name: 'bell', machine: 'FM', x: 136, y: 67, values: { ratio: 3.5, depth: 1.5, decayMs: 1400, level: 0.3 } },
+    { name: 'filter', machine: 'Filter', x: 136, y: 67, values: { circuit: 'transistor ladder', cutoffHz: 500, resonance: 0.55 } },
+    { name: 'bell', machine: 'FM', x: 102, y: 48, values: { ratio: 3.5, depth: 1.5, decayMs: 1400, level: 0.3 } },
     { name: 'mixer', machine: 'Mixer', x: 170, y: 0, values: { panA: -0.15, levelB: 0.6, panB: 0.35, softClip: 1 } },
-    { name: 'freeze', machine: 'Freeze', x: 170, y: 38, values: { latch: 1, fadeMs: 400, blur: 0.15, drift: 0.3, mix: 0.55 } },
+    { name: 'freeze', machine: 'Freeze', x: 170, y: 40, values: { latch: 1, fadeMs: 400, blur: 0.15, drift: 0.3, mix: 0.55 } },
   ],
   cables: [
     { from: { instance: 'clock', port: 'gate' }, to: { instance: 'melody', port: 'clock' } },
@@ -64,5 +64,5 @@ export const screenshotGraph: Graph = {
     { from: { instance: 'freeze', port: 'signal' }, to: { instance: 'out', port: 'signal' } },
   ],
   input: { x: 0, y: 76 },
-  output: { x: 170, y: 74 },
+  output: { x: 170, y: 78 },
 }

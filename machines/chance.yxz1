@@ -149,3 +149,13 @@ view.write(0.55 + 0.45 * gateA, 0.45 * gateB);
 
 cv.gateA = gateA;
 cv.gateB = gateB;
+
+panel({
+  color: 'yellow',
+  big: [chance],
+  rows: [
+    [view],
+    [chance, burst, maxTimes],
+    [bend, loop, seed],
+  ],
+});

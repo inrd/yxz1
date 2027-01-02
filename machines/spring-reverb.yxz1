@@ -48,3 +48,13 @@ out.signal = spring([in.signal[0], in.signal[1]], {
   freeze,
   mix: follow(mix),
 });
+
+panel({
+  color: 'teal',
+  background: 'glow',
+  rows: [
+    [tank, decay, tension],
+    [damping, lowCut, chirp, drive],
+    [predelayMs, freeze, width, mix],
+  ],
+});

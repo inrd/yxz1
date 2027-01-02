@@ -47,3 +47,12 @@ const waves = {
 };
 // A sync cuts off a part of the wave, which can leave the rest on one side.
 out.signal = dcBlocker(crossfade(waves, wave, msToSamples(20))) * follow(level, 20);
+
+panel({
+  color: 'blue',
+  background: 'glow',
+  rows: [
+    [note, tune, level],
+    [wave, width, pitchMod],
+  ],
+});

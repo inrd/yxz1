@@ -33,3 +33,9 @@ const level = declick ? soft : gain;
 
 // What is closed is silent, also if the sound is NaN.
 out.signal = level == 0 ? [0, 0] : gainStereo(sound, level);
+
+panel({
+  color: 'red',
+  background: 'glow',
+  rows: [[bias, amount, shape, declick]],
+});

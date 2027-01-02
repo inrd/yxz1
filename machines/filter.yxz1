@@ -103,3 +103,13 @@ oversample (2, { filter: 'lowLatency' }) {
 out.low = [lowLeft, lowRight];
 out.band = [bandLeft, bandRight];
 out.high = [highLeft, highRight];
+
+panel({
+  color: 'red',
+  background: 'glow',
+  big: [cutoffHz],
+  rows: [
+    [cutoffHz, resonance, drive],
+    [circuit],
+  ],
+});

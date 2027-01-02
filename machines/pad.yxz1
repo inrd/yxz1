@@ -120,3 +120,20 @@ const gain = GAINS[wave] / sqrt(max(resonance, 1));
 
 // The gain keeps the peaks below full scale, so this is only a safeguard, and does not color the sound.
 out.signal = clamp(sum * gain * fade.read(), -1, 1);
+
+panel({
+  color: 'blue',
+  background: 'glow',
+  rows: [
+    'notes',
+    [root, scale, barsPerChord],
+    [chords],
+    [voicing, spread],
+    [tops],
+    'sound',
+    [wave, detune, ratio],
+    [depth, brightness, resonance],
+    'movement',
+    [attack, release, motionHz, motion],
+  ],
+});

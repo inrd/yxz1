@@ -37,3 +37,7 @@ cv.signal = crossfade({
   clip: [clamp(sum[0], -1, 1), clamp(sum[1], -1, 1)],
   average: gainStereo(sum, share),
 }, mode, msToSamples(20));
+
+panel({
+  rows: [[mode, count]],
+});

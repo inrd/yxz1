@@ -96,3 +96,12 @@ view.write(gate, x);
 
 cv.gate = gate;
 cv.gateOff = !gate;
+
+panel({
+  color: 'yellow',
+  rows: [
+    [view],
+    [threshold, hysteresis, sync],
+    [noteLength, delayMs, lengthMs],
+  ],
+});

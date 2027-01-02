@@ -12,3 +12,7 @@ view.write(in.a, in.b);
 
 cv.a = in.a;
 cv.b = in.b;
+
+panel({
+  rows: [[view]],
+});

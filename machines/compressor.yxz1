@@ -41,3 +41,11 @@ out.signal = compress(in.signal, {
   mix: follow(mix),
   key: [hpf1(in.signal[0], lowCut), hpf1(in.signal[1], lowCut)],
 });
+
+panel({
+  color: 'red',
+  rows: [
+    [threshold, ratio, knee, makeup],
+    [attackMs, releaseMs, lowCut, mix],
+  ],
+});

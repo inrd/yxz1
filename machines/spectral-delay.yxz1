@@ -92,3 +92,14 @@ const view = createScope({ show: 'spectrogram', seconds: 5 });
 view.write(both[0], late[0]);
 
 out.signal = both;
+
+panel({
+  color: 'pink',
+  background: 'fade',
+  rows: [
+    [view],
+    [sync, lowMs, highMs],
+    [lowLength, highLength],
+    [scatter, feedback, mix],
+  ],
+});

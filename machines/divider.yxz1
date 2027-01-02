@@ -113,3 +113,13 @@ cv.gateB = gateB;
 cv.gateC = gateC;
 cv.gateD = gateD;
 cv.gateFast = gateFast;
+
+panel({
+  color: 'yellow',
+  rows: [
+    [ab],
+    [cd],
+    [a, b, c, d],
+    [multiply],
+  ],
+});

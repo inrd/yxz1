@@ -60,3 +60,16 @@ oversample (4) {
 }
 // What moves in time with the sine can shift it to one side.
 out.signal = dcBlocker(y) * follow(level);
+
+panel({
+  color: 'blue',
+  background: 'glow',
+  rows: [
+    [note, fold, bias, level],
+    'modulator',
+    [tuning, ratio, modHz],
+    [wave, sync],
+    'modulation',
+    [pitchMod, levelMod, foldMod],
+  ],
+});

@@ -83,3 +83,14 @@ const view = createScope({ show: 'spectrum' });
 view.write(toMono(after), toMono(before));
 
 out.signal = after;
+
+panel({
+  color: 'red',
+  background: 'glow',
+  rows: [
+    [view],
+    [lowGain, lowMidGain, highMidGain, highGain],
+    [lowHz, lowMidHz, highMidHz, highHz],
+    [lowCutHz, lowMidWidth, highMidWidth, output],
+  ],
+});

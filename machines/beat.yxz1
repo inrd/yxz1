@@ -221,3 +221,32 @@ const blip = drum(blipTime, level, {
 const mix = kick * 0.9 + snare * 0.6 + metal * 0.22 + blip * 0.4;
 // Glues the drums together, and keeps the peaks below full scale. FM can have an offset, which would shift them.
 out.signal = tanh(dcBlocker(mix) * drive) * 0.6;
+
+panel({
+  color: 'blue',
+  background: 'glow',
+  rows: [
+    [swing, beat, drive],
+    [accents],
+    'kick',
+    [kicks],
+    [kickDensity, kickHz, kickBend, kickBendMs],
+    [kickRatio, kickDepth, kickDecayMs],
+    'snare',
+    [snares],
+    [snareDensity, snareHz, snareBend, snareRatio],
+    [snareDepth, snareHiss, snareDecayMs],
+    'metal',
+    [metals],
+    [metalDensity, metalLength, metalHz, metalRatio],
+    [metalDepth, metalHiss, metalDecayMs, metalOpen],
+    'blip',
+    [blips],
+    [blipNotes],
+    [blipDensity, blipLength, blipHz, blipBend],
+    [blipBendMs, blipRatio, blipDepth, blipDecayMs],
+    [rolls],
+    [rollSizes],
+    [rollDensity, rollSlope],
+  ],
+});

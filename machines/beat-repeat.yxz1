@@ -196,3 +196,14 @@ fn play(input, tape) {
   return y;
 }
 out.signal = [play(sound[0], left), play(sound[1], right)];
+
+panel({
+  color: 'pink',
+  background: 'slant',
+  big: [repeat],
+  rows: [
+    [repeat, chance, every],
+    [duration, noteLength, decay],
+    [reverse, replace],
+  ],
+});
