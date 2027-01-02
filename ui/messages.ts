@@ -48,12 +48,13 @@ export interface CheckedGraph {
 }
 
 /** What a graph is shown as. */
-export type GraphView = 'canvas' | 'code' | 'controls'
+export type GraphView = 'canvas' | 'code' | 'controls' | 'choices'
 
 const graphHints: Record<GraphView, string> = {
   canvas: 'Double-click to add a machine, or drag one in',
   code: 'Read-only: copy it as a patch to change it',
   controls: 'Drag a bar to the left or right',
+  choices: 'Switch on what you want to perform with',
 }
 
 /** The same for a graph. Its code is mostly not in sight, so there are no places in it. */

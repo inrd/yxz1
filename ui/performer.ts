@@ -1,11 +1,11 @@
 import type { FindMachine } from '../graph/connections'
-import type { RangeParam } from '../runtime/abi'
+import type { ChoiceParam, RangeParam } from '../runtime/abi'
 import { getPosition, isToggle } from '../runtime/params'
 import type { GraphPlayer } from './graph-player'
 import { diceIcon } from './icons'
 import { setUpKnob } from './knob'
 import { moveByKey, turnTo, type ParamValue, type ParamValuesByName } from './param-values'
-import { listPerformedModules, type PerformedModule } from './performed-modules'
+import { listPerformChoices, listPerformedModules, setPerformed, type PerformChoices, type PerformedModule } from './performed-modules'
 import { setUpPush } from './push'
 
 export interface PerformerOptions {
@@ -18,6 +18,8 @@ export interface PerformerOptions {
 export interface Performer {
   /** Shows the graph of the player with the values that it has now. Does nothing while the page is hidden. */
   update(): void
+  /** Shows what can be chosen for each module in the place of the controls, or the controls again. */
+  setChoosing(isOn: boolean): void
 }
 
 interface Control {
@@ -38,13 +40,18 @@ export function createPerformer(container: HTMLElement, { player, findMachine, o
   list.className = 'performed-modules'
   const note = document.createElement('p')
   note.className = 'performer-note'
-  note.textContent = 'Nothing to play here yet. Add machines in the patcher.'
-  container.replaceChildren(list, note)
+  const choiceList = document.createElement('div')
+  choiceList.className = 'perform-choices'
+  container.replaceChildren(list, choiceList, note)
+  let isChoosing = false
   let shown = new Map<string, ShownModule>()
 
   /** Keeps the elements that still fit, because a finger can be on one of them. */
   function update(): void {
     if (container.hidden) return
+    list.hidden = isChoosing
+    choiceList.hidden = !isChoosing
+    if (isChoosing) return showChoices()
     const modules = listPerformedModules(player.graph, findMachine)
     const next = new Map<string, ShownModule>()
     for (const performed of modules) {
@@ -55,11 +62,48 @@ export function createPerformer(container: HTMLElement, { player, findMachine, o
       next.set(performed.name, module)
     }
     shown = next
-    list.style.setProperty('--count', String(next.size))
+    list.style.setProperty('--count', String(modules.reduce((sum, { params }) => sum + Math.max(params.length, 1), 0)))
     const elements = Array.from(next.values(), ({ element }) => element)
     // Putting them in again would take the focus and the fingers away.
     if (elements.length !== list.children.length || elements.some((element, i) => element !== list.children[i])) list.replaceChildren(...elements)
-    note.hidden = modules.length > 0
+    showNote(modules.length > 0 ? '' : player.graph.instances.length > 0 ? 'No module has a control here. Choose some with the button above.' : 'Nothing to play here yet. Add machines in the patcher.')
+  }
+
+  function showNote(text: string): void {
+    note.textContent = text
+    note.hidden = text === ''
+  }
+
+  function showChoices(): void {
+    const modules = listPerformChoices(player.graph, findMachine)
+    choiceList.replaceChildren(...modules.map(createChoices))
+    showNote(modules.length > 0 ? '' : 'There is nothing to choose yet. Add machines in the patcher.')
+  }
+
+  /** A module with a toggle for each param. */
+  function createChoices({ name, panel, params }: PerformChoices): HTMLElement {
+    const element = document.createElement('section')
+    element.ariaLabel = `Controls of ${name}`
+    if (panel?.color) element.dataset.color = panel.color
+    const title = document.createElement('h3')
+    title.textContent = name
+    const toggles = params.map(({ param, isOn, isSet }) => {
+      const toggle = document.createElement('button')
+      toggle.type = 'button'
+      toggle.textContent = param.name
+      toggle.ariaPressed = String(isOn && !isSet)
+      toggle.disabled = isSet
+      if (isSet) toggle.title = 'A cable sets it, so a control would change nothing'
+      toggle.addEventListener('click', () => {
+        const isNowOn = toggle.ariaPressed !== 'true'
+        toggle.ariaPressed = String(isNowOn)
+        // Nothing of it is in the code.
+        player.change(setPerformed(player.graph, findMachine, name, param.name, isNowOn))
+      })
+      return toggle
+    })
+    element.append(title, ...toggles)
+    return element
   }
 
   function createPerformedModule({ name, panel, params, values, canRandomize }: PerformedModule, source: string): ShownModule {
@@ -67,14 +111,18 @@ export function createPerformer(container: HTMLElement, { player, findMachine, o
     element.className = 'performed-module'
     element.ariaLabel = name
     if (panel?.color) element.dataset.color = panel.color
+    element.style.gridRow = `span ${Math.max(params.length, 1)}`
+    const column = document.createElement('div')
+    column.className = 'performed-controls'
     const controls = new Map(params.map((param) => [param.name, createControl(name, param, values)]))
     if (controls.size === 0) {
       const title = document.createElement('div')
       title.className = 'performed-control'
       title.append(createLabel(name, ''))
-      element.append(title)
+      column.append(title)
     }
-    element.append(...Array.from(controls.values(), ({ element }) => element))
+    column.append(...Array.from(controls.values(), ({ element }) => element))
+    element.append(column)
     if (canRandomize) element.append(createDice(name))
     return { element, controls, source }
   }
@@ -82,6 +130,7 @@ export function createPerformer(container: HTMLElement, { player, findMachine, o
   function createControl(module: string, param: PerformedModule['params'][number], values: ParamValuesByName): Control {
     const { name } = param
     const label = createLabel(module, name)
+    if (param.choices) return createMenu(param, `${module} ${name}`, label, String(values.get(name)), (value) => player.setValue(module, name, value))
     if (!param.isButton && !isToggle(param)) return createSlider(param, `${module} ${name}`, label, Number(values.get(name)), (value) => player.setValue(module, name, value))
     const element = document.createElement('button')
     element.type = 'button'
@@ -123,7 +172,38 @@ export function createPerformer(container: HTMLElement, { player, findMachine, o
     onRecall(key === 'z' && !event.shiftKey)
   })
 
-  return { update }
+  return {
+    update,
+    setChoosing(isOn) {
+      isChoosing = isOn
+      update()
+    },
+  }
+}
+
+/** The name of the choice, which opens the menu of the browser. */
+function createMenu(param: ChoiceParam, name: string, label: HTMLElement, initial: string, onChange: (value: string) => void): Control {
+  const menu = document.createElement('select')
+  menu.append(...param.choices.map((choice) => new Option(choice, choice)))
+  menu.ariaLabel = name
+  const output = document.createElement('span')
+  output.className = 'performed-value'
+  label.append(output)
+  const element = document.createElement('div')
+  element.className = 'performed-control performed-menu'
+  element.append(label, menu)
+
+  function show(value: string): void {
+    menu.value = value
+    output.textContent = value
+  }
+
+  menu.addEventListener('input', () => {
+    show(menu.value)
+    onChange(menu.value)
+  })
+  show(initial)
+  return { element, show: (value) => show(String(value)) }
 }
 
 /** A bar that is filled up to the value. Dragging moves that from where it is, so touching it never makes it jump. */

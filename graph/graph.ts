@@ -37,6 +37,8 @@ export interface Instance extends Place {
   readonly values: Readonly<Record<string, unknown>>
   /** Whether Randomize changes a param, by its name in the machine. Only has those for which that is not as the code of the machine says, and is missing if there are none. */
   readonly randomize?: Readonly<Record<string, boolean>>
+  /** Whether a param has a control for performing, by its name in the machine. Only has those that somebody chose otherwise than the page does by itself, and is missing if there are none. */
+  readonly perform?: Readonly<Record<string, boolean>>
 }
 
 export interface Cable {
@@ -81,7 +83,7 @@ export function addInstance(graph: Graph, machine: string, { x, y }: Place, valu
   return { graph: { ...graph, instances: [...graph.instances, { name, machine, x, y, values }] }, name }
 }
 
-/** Adds an instance with the machine, the values and the toggles for Randomize of another one, but without its cables. Its name comes from that of the other one. */
+/** Adds an instance with the machine, the values and the toggles for Randomize and for performing of another one, but without its cables. Its name comes from that of the other one. */
 export function duplicateInstance(graph: Graph, original: Instance, { x, y }: Place): { graph: Graph; name: string } {
   const name = findFreeName(graph, original.name)
   return { graph: { ...graph, instances: [...graph.instances, { ...original, name, x, y }] }, name }
@@ -120,7 +122,7 @@ export function renameInstance(graph: Graph, name: string, newName: string): Gra
 }
 
 /**
- * Lets an instance use another machine. Its name, its place, its values, its toggles for Randomize and its cables stay, also those that do
+ * Lets an instance use another machine. Its name, its place, its values, its toggles for Randomize and for performing and its cables stay, also those that do
  * not fit any more. `startValues` are for the params that it has no value for.
  */
 export function replaceMachine(graph: Graph, name: string, machine: string, startValues: Instance['values'] = {}): Graph {
@@ -168,7 +170,7 @@ export function parseGraph(data: unknown): Graph | null {
     const given = typeof entry.name === 'string' ? entry.name : ''
     const name = findNameProblem({ instances }, given) === null ? given : findFreeName({ instances }, given === '' ? machine : given)
     if (!names.has(given)) names.set(given, name)
-    instances.push({ name, machine, ...parsePlace(entry), values: isRecord(entry.values) ? entry.values : {}, ...parseRandomize(entry.randomize) })
+    instances.push({ name, machine, ...parsePlace(entry), values: isRecord(entry.values) ? entry.values : {}, ...parseToggles('randomize', entry), ...parseToggles('perform', entry) })
   }
   const cables = Array.isArray(data.cables) ? data.cables.map((entry) => parseCable(entry, names)).filter((cable) => cable !== null) : []
   return {
@@ -180,9 +182,9 @@ export function parseGraph(data: unknown): Graph | null {
   }
 }
 
-function parseRandomize(data: unknown): Pick<Instance, 'randomize'> {
+function parseToggles(key: 'randomize' | 'perform', { [key]: data }: Record<string, unknown>): Pick<Instance, 'randomize' | 'perform'> {
   const toggles = Object.entries(isRecord(data) ? data : {}).filter((entry): entry is [string, boolean] => typeof entry[1] === 'boolean')
-  return toggles.length === 0 ? {} : { randomize: Object.fromEntries(toggles) }
+  return toggles.length === 0 ? {} : { [key]: Object.fromEntries(toggles) }
 }
 
 function parseCable(data: unknown, names: ReadonlyMap<string, string>): Cable | null {

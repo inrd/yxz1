@@ -461,7 +461,9 @@ export function setUpPatchPanel(
   panel.addEventListener('keydown', ({ key }) => {
     if (key === 'Escape') closeOverlay()
   })
-  for (const id of ['#code', '#patcher']) module.querySelector(id)!.addEventListener('focusin', closeOverlay)
+  for (const id of ['#code', '#patcher', '#performer']) module.querySelector(id)!.addEventListener('focusin', closeOverlay)
+  // What these show would stay below it.
+  for (const id of ['#views', '#choose-controls']) module.querySelector(id)!.addEventListener('click', closeOverlay)
 
   showTabs()
   // Over the code, it would be in the way at the start.

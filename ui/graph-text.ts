@@ -21,6 +21,7 @@ const valuePattern = new RegExp(`^(${quoted}|[^\\s"=]+)=(.+)$`, 's')
  *     clock.gate > pluck.level 0.5
  *
  * A `+` or a `-` in front of a param tells that Randomize changes it or not, where that is not as in the code of the machine.
+ * In the same way, a `*` or a `~` tells that the param has a control for performing or not, where somebody chose that.
  * Links are out there for good, so this form can only grow.
  */
 export function formatGraphText({ instances, cables, input, output }: Graph): string {
@@ -32,10 +33,11 @@ export function formatGraphText({ instances, cables, input, output }: Graph): st
   ].join('\n')
 }
 
-function formatInstance({ name, machine, x, y, values, randomize = {} }: Instance): string {
+function formatInstance({ name, machine, x, y, values, randomize = {}, perform = {} }: Instance): string {
   // JSON without spaces outside of quotes, so that a value is a single part.
   const settings = Object.entries(values).map(([param, value]) => ` ${formatWord(param)}=${JSON.stringify(value)}`)
-  const toggles = Object.entries(randomize).map(([param, isOn]) => ` ${isOn ? '+' : '-'}${formatWord(param)}`)
+  const formatToggles = (toggles: Readonly<Record<string, boolean>>, on: string, off: string) => Object.entries(toggles).map(([param, isOn]) => ` ${isOn ? on : off}${formatWord(param)}`)
+  const toggles = [...formatToggles(randomize, '+', '-'), ...formatToggles(perform, '*', '~')]
   return `${name} ${formatWord(machine)} ${x} ${y}${settings.join('')}${toggles.join('')}`
 }
 
@@ -70,12 +72,21 @@ export function parseGraphText(text: string): { graph: Graph; isWhole: boolean }
     } else {
       const machine = parseWord(second)
       const place = parsePlace(third, fourth)
-      const [toggleParts = [], valueParts = []] = [true, false].map((isToggle) => parts.slice(4).filter((part) => /^[+-]/.test(part) === isToggle))
-      const values = valueParts.map(parseValue)
-      const toggles = toggleParts.map(parseToggle)
+      const settings = parts.slice(4)
+      const values = settings.filter((part) => !/^[+\-*~]/.test(part)).map(parseValue)
+      const randomToggles = settings.filter((part) => /^[+-]/.test(part)).map((part) => parseToggle(part, '+'))
+      const performToggles = settings.filter((part) => /^[*~]/.test(part)).map((part) => parseToggle(part, '*'))
+      const toggles = [...randomToggles, ...performToggles]
       if (machine !== null && place) {
-        const randomize = Object.fromEntries(toggles.filter((toggle) => toggle !== null))
-        instances.push({ name: first, machine, ...place, values: Object.fromEntries(values.filter((value) => value !== null)), ...(toggles.length > 0 && { randomize }) })
+        const collect = <T>(entries: ReadonlyArray<[string, T] | null>) => Object.fromEntries(entries.filter((entry) => entry !== null))
+        instances.push({
+          name: first,
+          machine,
+          ...place,
+          values: collect(values),
+          ...(randomToggles.length > 0 && { randomize: collect(randomToggles) }),
+          ...(performToggles.length > 0 && { perform: collect(performToggles) }),
+        })
       }
       isRead &&= machine !== null && place !== null && !values.includes(null) && !toggles.includes(null)
     }
@@ -104,9 +115,9 @@ function parseValue(text: string): [name: string, value: unknown] | null {
   return name === null || value === undefined ? null : [name, value]
 }
 
-function parseToggle(text: string): [name: string, isOn: boolean] | null {
+function parseToggle(text: string, on: string): [name: string, isOn: boolean] | null {
   const name = parseWord(text.slice(1))
-  return name === null ? null : [name, text.startsWith('+')]
+  return name === null ? null : [name, text.startsWith(on)]
 }
 
 /** Null if it is neither a word nor text in quotes. */

@@ -145,6 +145,7 @@ const codeContainer = document.querySelector<HTMLElement>('#code')!
 const codeViewButton = document.querySelector<HTMLButtonElement>('#code-view')!
 const patcherViewButton = document.querySelector<HTMLButtonElement>('#patcher-view')!
 const performViewButton = document.querySelector<HTMLButtonElement>('#perform-view')!
+const chooseControlsButton = document.querySelector<HTMLButtonElement>('#choose-controls')!
 const tidyUpButton = document.querySelector<HTMLButtonElement>('#tidy-up')!
 const randomizePatchButton = document.querySelector<HTMLButtonElement>('#randomize-patch')!
 const undoButton = document.querySelector<HTMLButtonElement>('#undo')!
@@ -267,6 +268,8 @@ async function main(): Promise<void> {
   let isGraphCodeShown = false
   /** Whether a graph is shown as large controls, in the place of the canvas. */
   let isPerforming = loadForTab('open.performer') === 'true'
+  /** Whether the page shows which controls it can have, in their place. */
+  let isChoosing = false
   /** What the code of this patch, machine or lib can use. */
   const getSources = (id: string): CodeSources =>
     libraries.some((library) => library.isStandard(id)) ? standardSources : { libs: libs.getCode(), machines: machines.getCode() }
@@ -524,11 +527,19 @@ async function main(): Promise<void> {
   function setPerforming(isOn: boolean): void {
     isPerforming = isOn
     saveForTab('open.performer', String(isOn))
+    setChoosing(false)
     if (graphId === null) return
     showPatcher()
     showGraphCode(false)
     // The knobs there do not follow what is turned here.
     if (!isOn) patcher.rebuild()
+  }
+
+  function setChoosing(isOn: boolean): void {
+    isChoosing = isOn
+    chooseControlsButton.ariaPressed = String(isOn)
+    performer.setChoosing(isOn)
+    showMessages()
   }
 
   /** Opens the last graph, if none is open, as a canvas or as large controls. */
@@ -977,7 +988,7 @@ async function main(): Promise<void> {
 
   /** Lists what was found in the code that was compiled last, below the code. */
   function showMessages(): void {
-    const { text, severity } = machineEditing.isOpen ? describeGraphMachine(machineEditing.check, graphPlayer) : graphId !== null ? describeGraph(graphPlayer, isGraphCodeShown ? 'code' : isPerforming ? 'controls' : 'canvas') : currentLibrary === libs ? describeLib(libCheck, player, libs.isStandard(currentId)) : describePatch(player, machines.isStandard(currentId))
+    const { text, severity } = machineEditing.isOpen ? describeGraphMachine(machineEditing.check, graphPlayer) : graphId !== null ? describeGraph(graphPlayer, isGraphCodeShown ? 'code' : isPerforming ? (isChoosing ? 'choices' : 'controls') : 'canvas') : currentLibrary === libs ? describeLib(libCheck, player, libs.isStandard(currentId)) : describePatch(player, machines.isStandard(currentId))
     // Screen readers may announce even the same text again.
     if (messages.textContent !== text) messages.textContent = text
     messages.className = severity ?? ''
@@ -1358,6 +1369,7 @@ async function main(): Promise<void> {
   })
   patcherViewButton.addEventListener('click', () => openGraphView(false).catch(showError))
   performViewButton.addEventListener('click', () => openGraphView(true).catch(showError))
+  chooseControlsButton.addEventListener('click', () => setChoosing(!isChoosing))
   tidyUpButton.addEventListener('click', patcher.tidyUp)
   randomizePatchButton.addEventListener('click', () => {
     patcher.randomizeAll()

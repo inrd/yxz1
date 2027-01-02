@@ -528,7 +528,7 @@ Above the code, you can switch between Code, Patcher and [Perform](#perform). Th
 - The button with the three boxes above the canvas tidies up, without changing how you arranged the modules. Those that are roughly below each other become a column, in the same order, and no two overlap any more. Small gaps go away, tops that are almost in line get there, and larger free areas stay. The cables do not matter for it. The sound stays the same, and one undo takes all of it back.
 - Double-click the name of a module to change it, or select the module and press F2. The name is that of the variable in the code. The button in the title deletes the module with its cables, and so does Delete.
 - The button with the two arrows in the title, or M while the module is selected, replaces its machine with another one, which you pick as when you add one. The module keeps its name, its place and its cables, and its knobs keep their values where the new machine has params with the same names. One undo brings the old machine back.
-- The button with the two sheets in the title, or D while the module is selected, duplicates the module. The duplicate lands right below it, with the same machine, the same values and the same [toggles for Randomize](#randomize-a-module), but without cables. What is in its way moves down, and one undo takes all of that back.
+- The button with the two sheets in the title, or D while the module is selected, duplicates the module. The duplicate lands right below it, with the same machine, the same values, the same [toggles for Randomize](#randomize-a-module) and the same [controls to perform with](#perform), but without cables. What is in its way moves down, and one undo takes all of that back.
 - The buttons in the title show when you point at the module or select it.
 - The knobs of a module stand in the order of the code of its machine, unless that has a [panel](language.md#panels), which can arrange them in another way and give the module a color. That of a standard machine has the color of its [group](#machines).
 - Point at a knob, an input, an output or a title for a moment to see what it is for. The "?" in the title opens the whole entry of the machine in the docs, and so does F1 while the module is selected.
@@ -545,11 +545,14 @@ Graphs are saved like patches, in the Graphs tab, with their names, the places o
 
 ### Perform
 
-<!-- search: play, live, touch, finger, multitouch, phone, tablet, mobile, big sliders, large controls, instrument, macro, stage -->
+<!-- search: play, live, touch, finger, multitouch, phone, tablet, mobile, big sliders, large controls, instrument, macro, stage, pin, choose controls, assign, hide a control -->
 
 Perform, next to Patcher, shows the graph that is open as a few large controls, in place of the canvas. It is for shaping a graph that runs by itself, above all with your fingers on a phone or a tablet.
 
-- Each module has one bar or button: the control that its [panel](language.md#panels) shows larger, or else the first knob there that [Randomize](#randomize-a-module) can change. Modules without either are left out, and so is a button, a toggle or a `note` that a cable sets.
+- At first, each module has one bar or button: the control that its [panel](language.md#panels) shows larger, or else the first knob there that [Randomize](#randomize-a-module) can change. Modules without either are left out, or only have a dice.
+- The button with the check marks above the page shows all knobs, buttons, toggles and menus of each module, to choose which ones have a control. Press it again to go back to the controls. A module with none of them on, after you switched some off, is left out. The choice is saved with the graph, goes along in files and links, and is a step for the undo.
+- A button, a toggle or a `note` that a cable sets has no control, because that would change nothing. Rows of sliders, matrices, curves and audio files stay on the canvas.
+- A menu opens when you press it.
 - Drag a bar to the left or right. It moves from where it is, so touching it never makes the value jump. With Shift held, it moves more slowly. A finger that moves up or down scrolls.
 - The modules stand in the order in which they are on the canvas, from left to right and from top to bottom.
 - The dice next to a bar randomizes that module, also what has no control here, such as the steps of a sequence. The one above does this for all modules. Both go by the same toggles as on the canvas.
