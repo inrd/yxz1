@@ -392,7 +392,7 @@ export function createPatcher(container: HTMLElement, options: PatcherOptions): 
   }
 
   function showNode(name: string, title: string, place: Place, layout: ModuleLayout): void {
-    show(name, place, layout, layout, () => ({ name: title, machine: '', problem: null, values: new Map(), editing: null, onHelp: null, randomizing: null, onReplace: null, onDuplicate: null, onDelete: null }))
+    show(name, place, layout, layout, () => ({ name: title, machine: '', panel: null, problem: null, values: new Map(), editing: null, onHelp: null, randomizing: null, onReplace: null, onDuplicate: null, onDelete: null }))
   }
 
   function showInstance({ name, machine, values, ...place }: Instance, problem: string | null): void {
@@ -401,6 +401,7 @@ export function createPatcher(container: HTMLElement, options: PatcherOptions): 
     show(name, place, found ?? problem, () => (found ? layOutModule(found) : emptyLayout), () => ({
       name,
       machine,
+      panel: found?.panel ?? null,
       problem,
       values: carryOver(found?.params ?? [], new Map(Object.entries(values as Record<string, ParamValue>))),
       editing: findMachine(machine) && {
@@ -426,7 +427,7 @@ export function createPatcher(container: HTMLElement, options: PatcherOptions): 
     { x, y }: Place,
     source: unknown,
     layout: ModuleLayout | (() => ModuleLayout),
-    describe: () => Pick<Parameters<typeof createModule>[0], 'name' | 'machine' | 'problem' | 'values' | 'editing' | 'onHelp' | 'randomizing' | 'onReplace' | 'onDuplicate' | 'onDelete'>,
+    describe: () => Pick<Parameters<typeof createModule>[0], 'name' | 'machine' | 'panel' | 'problem' | 'values' | 'editing' | 'onHelp' | 'randomizing' | 'onReplace' | 'onDuplicate' | 'onDelete'>,
   ): void {
     let module = shown.get(name)
     if (module?.source !== source) {

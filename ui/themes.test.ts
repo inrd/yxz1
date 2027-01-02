@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
+import { panelColors } from '../runtime/panels'
 import { themes } from './themes'
 
 const read = (file: string) => readFileSync(`${import.meta.dir}/${file}`, 'utf8')
@@ -14,6 +15,12 @@ function getContrast(a: string, b: string): number {
   }
   const [low, high] = [getLuminance(a), getLuminance(b)].toSorted((a, b) => a - b)
   return (high! + 0.05) / (low! + 0.05)
+}
+
+/** As `color-mix` does it in sRGB, with a share of the second color from 0 to 1. */
+function mix(a: string, b: string, share: number): string {
+  const channels = [1, 3, 5].map((i) => parseInt(a.slice(i, i + 2), 16) * (1 - share) + parseInt(b.slice(i, i + 2), 16) * share)
+  return `#${channels.map((channel) => Math.round(channel).toString(16).padStart(2, '0')).join('')}`
 }
 
 test('each theme of the menu has its colors, in the same order', () => {
@@ -49,6 +56,19 @@ describe.each(themes.map(({ id }) => id))('%s', (id) => {
     ] as Array<[string, string]>
     const hard = pairs.filter(([text, back]) => getContrast(theme.get(text)!, theme.get(back)!) < 4.5)
     expect(hard.map(([text, back]) => `${text} on ${back}: ${getContrast(theme.get(text)!, theme.get(back)!).toFixed(2)}`)).toEqual([])
+  })
+
+  test.each([...panelColors])('has text that can be read on a %s panel', (name) => {
+    const [panel, strip, plate, text, onPlate] = [`panel-${name}`, 'strip', 'plate', 'text', 'text-on-plate'].map((name) => theme.get(name)!) as [string, string, string, string, string]
+    // The shares are those in `style.css`. The glow is where a background is the strongest.
+    const title = mix(strip, panel, 0.3)
+    const ground = mix(mix(plate, panel, 0.07), panel, 0.18)
+    expect(getContrast(text, title)).toBeGreaterThan(4.5)
+    expect(getContrast(mix(text, strip, 0.1), title)).toBeGreaterThan(4.5)
+    expect(getContrast(onPlate, ground)).toBeGreaterThan(4.5)
+    expect(getContrast(mix(onPlate, plate, 0.2), ground)).toBeGreaterThan(4.5)
+    // The ring of a knob tells its value.
+    expect(getContrast(panel, theme.get('well')!)).toBeGreaterThan(3)
   })
 
   test('has cables and signals that stand out', () => {

@@ -18,6 +18,15 @@
   --strip-control: #23262a;
   --strip-gate: #23262a;
   --plate: #1b1e21;
+  /* What the panel of a machine can pick. Mixed into its module, and the rings of its knobs. */
+  --panel-red: #f69b98;
+  --panel-orange: #ff9440;
+  --panel-yellow: #cdb760;
+  --panel-green: #8aca8b;
+  --panel-teal: #51cec7;
+  --panel-blue: #78bff9;
+  --panel-violet: #bca9f7;
+  --panel-pink: #ed9ac1;
   --screen: #0a0b0c;
   --edge: #2f3438;
   --text: #e4e7ea;
@@ -82,6 +91,14 @@
   --strip-control: #b5c6dc;
   --strip-gate: #d2c8a0;
   --plate: #e9ecee;
+  --panel-red: #cf6968;
+  --panel-orange: #de7410;
+  --panel-yellow: #a58a07;
+  --panel-green: #54a058;
+  --panel-teal: #04a19b;
+  --panel-blue: #3b93d5;
+  --panel-violet: #927ad2;
+  --panel-pink: #c66897;
   --screen: #f7f9fa;
   --edge: #8a949d;
   --text: #1f272e;
@@ -145,6 +162,14 @@
   --strip-control: #f7f3ea;
   --strip-gate: #f7f3ea;
   --plate: #fbf8f1;
+  --panel-red: #b45151;
+  --panel-orange: #cf5f00;
+  --panel-yellow: #8a7304;
+  --panel-green: #3b8841;
+  --panel-teal: #048681;
+  --panel-blue: #1c7abb;
+  --panel-violet: #7b62b8;
+  --panel-pink: #ab517f;
   --screen: #fffdf8;
   --edge: #1d2433;
   --text: #1d2433;

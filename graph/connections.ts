@@ -4,8 +4,8 @@ import type { ButtonParam, ParamInfo, RangeParam } from '../runtime/abi'
 import { isToggle } from '../runtime/params'
 import { inputNode, outputNode, patchInput, type Cable, type Graph, type Instance, type Socket } from './graph'
 
-/** What a graph has to know about a machine. */
-export type GraphMachine = Pick<CompiledPatch, 'channels' | 'inputPorts' | 'outputPorts' | 'params'>
+/** What a graph has to know about a machine. Its panel is only for the page. */
+export type GraphMachine = Pick<CompiledPatch, 'channels' | 'inputPorts' | 'outputPorts' | 'params' | 'panel'>
 
 /** Finds a machine by its name, as `compile` gives it: without a patch if it has errors. Null if there is none. */
 export type FindMachine = (name: string) => { readonly patch: GraphMachine | null } | null

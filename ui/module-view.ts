@@ -2,6 +2,7 @@ import { hasAmount, type SignalKind } from '../graph/connections'
 import type { Place } from '../graph/graph'
 import type { ScopeReader } from '../engine/scope-buffer'
 import type { ParamInfo, RangeParam } from '../runtime/abi'
+import type { Panel } from '../runtime/panels'
 import type { AudioFiles } from './audio-files'
 import type { Display } from './display'
 import { createModuleKnob } from './module-knob'
@@ -19,6 +20,8 @@ export interface ModuleOptions {
   /** The name of the machine. Empty for the nodes of the input and the output. */
   machine: string
   layout: ModuleLayout
+  /** The color and the background are from it. Null for the look of the theme. */
+  panel: Panel | null
   /** Why it has nothing to show, or null. */
   problem: string | null
   /** With one for each param that has any. */
@@ -70,7 +73,7 @@ const swapIcon = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="t
 const copyIcon = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5" /><path d="M10.5 2.5H4A1.5 1.5 0 0 0 2.5 4v6.5" /></svg>'
 
 export function createModule(options: ModuleOptions): ModuleView {
-  const { name, machine, layout, problem, randomizing, editing, onHelp, onReplace, onDuplicate, onDelete } = options
+  const { name, machine, layout, panel, problem, randomizing, editing, onHelp, onReplace, onDuplicate, onDelete } = options
   const values = new Map(options.values)
   const cellOptions: CellOptions = {
     ...options,
@@ -86,6 +89,9 @@ export function createModule(options: ModuleOptions): ModuleView {
   const element = document.createElement('section')
   element.className = 'patcher-module'
   if (layout.outputs[0]) element.classList.add(`gives-${layout.outputs[0].kind}`)
+  if (panel) element.classList.add('with-panel')
+  if (panel?.color) element.dataset.color = panel.color
+  if (panel?.background) element.dataset.background = panel.background
   element.ariaLabel = name
   element.style.width = `${moduleWidth}px`
   element.style.height = `${layout.height}px`
@@ -173,9 +179,10 @@ interface Cell {
 }
 
 function createCell(control: LayoutControl, options: CellOptions): Cell {
-  const { param, kind, x, y, width, height, port } = control
+  const { param, kind, isBig, x, y, width, height, port } = control
   const element = document.createElement('div')
   element.className = `cell with-${kind}`
+  element.classList.toggle('big', isBig)
   element.classList.toggle('connectable', port !== null)
   placeAt(element, { x, y })
   element.style.width = `${width}px`

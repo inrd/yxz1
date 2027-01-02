@@ -1,6 +1,7 @@
 import { listInputs, listOutputs, takesCable, type GraphMachine, type SignalKind } from '../graph/connections'
 import { patchInput, patchOutput, type Place } from '../graph/graph'
 import type { ParamInfo } from '../runtime/abi'
+import { placesPerRow, widePlaces } from '../runtime/panels'
 import { isToggle } from '../runtime/params'
 
 /** All modules have the same width, in pixels, and differ only in their height. */
@@ -14,7 +15,10 @@ export const cellSize = { width: 58, height: 48 }
 /** Where things are in a cell, so that nothing has to move when a cable comes. The amount stands between the port and the knob. */
 export const cellPlaces = { port: { x: 6, y: 16 }, amount: { x: 20, y: 16 }, knob: { x: 43, y: 16 }, name: { x: 14, y: 32 } }
 
-const cellsPerRow = 4
+/** The same for one that the panel of its machine shows larger. Its name is in line with those of the cells next to it. */
+export const bigCellSize = { width: widePlaces * cellSize.width, height: 68 }
+export const bigCellPlaces: typeof cellPlaces = { port: { x: 25, y: 26 }, amount: { x: 39, y: 26 }, knob: { x: 72, y: 26 }, name: { x: 14, y: 52 } }
+
 const cellsLeft = 20
 const blockLeft = 8
 const portRowHeight = 22
@@ -28,6 +32,7 @@ const characterWidth = 6.2
 /** The same for the names that are smaller to fit into their cells. */
 const smallCharacterWidth = 5.6
 const padding = 4
+const headingHeight = 16
 
 /** How a param is shown. What needs more than a cell or two is a block, which is as wide as the module. */
 export type ControlKind = 'knob' | 'switch' | 'button' | 'menu' | 'block'
@@ -40,6 +45,8 @@ export interface LayoutBox extends Place {
 export interface LayoutControl extends LayoutBox {
   param: ParamInfo
   kind: ControlKind
+  /** Whether the panel of the machine shows it larger. */
+  isBig: boolean
   /** Where a cable to it ends. Null if it takes none. */
   port: Place | null
   /** For the pointer: the port with the control, and the name below them, which is as wide, but stands further to the right. */
@@ -53,7 +60,7 @@ export interface LayoutPort extends Place {
   area: LayoutBox
 }
 
-/** The name of a machine that the one of the module uses, above its params. */
+/** A title of the panel, or the name of a machine that the one of the module uses, above its params. */
 export interface LayoutHeading extends Place {
   text: string
 }
@@ -74,63 +81,96 @@ export const emptyLayout: ModuleLayout = { height: 64, inputs: [], outputs: [], 
 export const inputLayout: ModuleLayout = { ...emptyLayout, height: 48, outputs: [createPort(patchInput.port, 'sound', { x: moduleWidth - portLeft, y: 34 })] }
 export const outputLayout: ModuleLayout = { ...emptyLayout, height: 48, inputs: [createPort(patchOutput.port, 'input', { x: portLeft, y: 34 })] }
 
-/** Lays out the module of a machine: its inputs, its params in the order of the code, and its outputs. */
+/**
+ * Lays out the module of a machine: its inputs, its params and its outputs. The params are in the rows of its panel, and what is in none of
+ * them follows in the order of the code.
+ */
 export function layOutModule(machine: GraphMachine): ModuleLayout {
+  const { panel } = machine
   const params = machine.params.filter(({ name }) => !name.includes('.'))
-  const grid = findGrid(params)
+  const isBig = ({ name }: ParamInfo) => panel?.big.includes(name) ?? false
+  const rows = (panel?.rows ?? []).map((row) => ('title' in row ? row : { params: row.params.map((name) => params.find((param) => param.name === name)!) }))
+  const placed = new Set(rows.flatMap((row) => ('title' in row ? [] : row.params)))
+  const others = params.filter((param) => !placed.has(param))
+  const found = findGrid(others)
+  const grid = found?.params.some(isBig) ? null : found
   const inputs = listInputs(machine).map(({ name }) => name)
-  /** Those that stand next to their row of the grid. */
-  const rowInputs = grid ? inputs.filter((name) => grid.letters.includes(name.toUpperCase())) : []
+  /** Those that stand next to their row, by the first param in it. */
+  const rowInputs = new Map<ParamInfo, string>()
+  for (const name of inputs) {
+    const param = findRowStart(name, params, rows, grid)
+    if (param && !rowInputs.has(param)) rowInputs.set(param, name)
+  }
   const layout: ModuleLayout = { height: 0, inputs: [], outputs: [], controls: [], headings: [] }
   let top = titleHeight + padding
 
-  const topInputs = inputs.filter((name) => !rowInputs.includes(name))
-  const inputPlaces = placePorts(topInputs.length, top, (i) => portLeft + i * portSpacing)
+  const besideRows = new Set(rowInputs.values())
+  const topInputs = inputs.filter((name) => !besideRows.has(name))
+  const columns = findColumns(topInputs, rows, isBig)
+  const inputPlaces = placePorts(topInputs.length, top, (i) => columns?.[i] ?? portLeft + i * portSpacing)
   layout.inputs.push(...topInputs.map((name, i) => createPort(name, 'input', inputPlaces[i]!)))
   top += countPortRows(topInputs.length) * portRowHeight
 
+  function addBlock(param: ParamInfo): void {
+    const height = findBlockHeight(param)
+    layout.controls.push({ param, kind: 'block', isBig: false, x: blockLeft, y: top, width: moduleWidth - 2 * blockLeft, height, port: null, areas: [] })
+    top += height + padding
+  }
+
+  function addRow(list: readonly ParamInfo[], left: number): void {
+    const [first] = list
+    if (!first) return
+    const height = list.some(isBig) ? bigCellSize.height : cellSize.height
+    const input = rowInputs.get(first)
+    // Its name is a single letter, which fits in front of the first cell.
+    const area = { x: 0, y: top, width: cellsLeft, height }
+    if (input !== undefined) layout.inputs.push({ name: input, kind: 'input', x: cellPlaces.port.x, y: top + height - cellSize.height + cellPlaces.port.y, area })
+    let x = left
+    for (const param of list) {
+      const cell = createCell(param, isBig(param), x, top + height)
+      layout.controls.push(cell)
+      x += cell.width
+    }
+    top += height
+  }
+
+  /** Fills the rows from the left. */
   function addParams(list: readonly ParamInfo[]): void {
-    let column = 0
+    let row: ParamInfo[] = []
     const endRow = () => {
-      if (column > 0) top += cellSize.height
-      column = 0
+      addRow(row, cellsLeft)
+      row = []
     }
     for (const param of list) {
       if (grid?.params.includes(param)) {
         if (param !== grid.params[0]) continue
         endRow()
-        for (const [row, letter] of grid.letters.entries()) {
-          grid.bases.forEach((base, column) => layout.controls.push(createCell(params.find(({ name }) => name === base + letter)!, column, top)))
-          const input = rowInputs.find((name) => name.toUpperCase() === letter)
-          // Its name is a single letter, which fits in front of the first cell.
-          const area = { x: 0, y: top, width: cellsLeft, height: cellSize.height }
-          if (input !== undefined) layout.inputs.push({ name: input, kind: 'input', ...cellPlaces.port, y: top + cellPlaces.port.y, area })
-          if (row < grid.letters.length - 1) top += cellSize.height
-        }
-        top += cellSize.height
+        for (const letter of grid.letters) addRow(listGridRow(grid, letter), cellsLeft)
         continue
       }
-      const kind = findKind(param)
-      if (kind === 'block') {
+      if (findKind(param) === 'block') {
         endRow()
-        const height = findBlockHeight(param)
-        layout.controls.push({ param, kind, x: blockLeft, y: top, width: moduleWidth - 2 * blockLeft, height, port: null, areas: [] })
-        top += height + padding
+        addBlock(param)
         continue
       }
-      const span = kind === 'menu' ? 2 : 1
-      if (column + span > cellsPerRow) endRow()
-      layout.controls.push(createCell(param, column, top))
-      column += span
+      if (countPlaces([...row, param], isBig) > placesPerRow) endRow()
+      row.push(param)
     }
     endRow()
   }
 
-  addParams(params)
+  for (const row of rows) {
+    if ('title' in row) {
+      layout.headings.push({ text: row.title, x: blockLeft, y: top })
+      top += headingHeight
+    } else if (row.params[0] && findKind(row.params[0]) === 'block') addBlock(row.params[0])
+    else addRow(row.params, findRowLeft(row.params, isBig))
+  }
+  addParams(others)
   const inner = Map.groupBy(machine.params.filter(({ name }) => name.includes('.')), ({ name }) => name.slice(0, name.lastIndexOf('.')))
   for (const [text, list] of inner) {
     layout.headings.push({ text, x: blockLeft, y: top })
-    top += 16
+    top += headingHeight
     addParams(list)
   }
 
@@ -143,12 +183,58 @@ export function layOutModule(machine: GraphMachine): ModuleLayout {
   return layout
 }
 
+/** A row of a panel, with its params instead of their names. */
+type Row = { title: string } | { params: ParamInfo[] }
+
+/**
+ * Finds the row that an input stands next to, which is that of the params with its letter, as of "levelA" and "panA" for "a". Gives the
+ * first param in it, or undefined.
+ */
+function findRowStart(input: string, params: readonly ParamInfo[], rows: readonly Row[], grid: ParamGrid | null): ParamInfo | undefined {
+  const letter = input.toUpperCase()
+  if (grid?.letters.includes(letter)) return listGridRow(grid, letter)[0]
+  if (!findGrid(params)?.letters.includes(letter)) return undefined
+  const row = rows.find((row) => 'params' in row && row.params.length > 1 && row.params.every(({ name }) => name.endsWith(letter)))
+  return row && 'params' in row ? row.params[0] : undefined
+}
+
+/** Where the inputs stand if the panel has a column for each, as with "levelA" and "levelB" in a row for "a" and "b". Otherwise null. */
+function findColumns(inputs: readonly string[], rows: readonly Row[], isBig: (param: ParamInfo) => boolean): number[] | null {
+  if (inputs.length < 2) return null
+  for (const row of rows) {
+    if (!('params' in row) || row.params.length !== inputs.length) continue
+    const isMatch = row.params.every((param, i) => param.name.endsWith(inputs[i]!.toUpperCase()) && findKind(param) !== 'block')
+    if (!isMatch) continue
+    let x = findRowLeft(row.params, isBig)
+    return row.params.map((param) => {
+      const cell = createCell(param, isBig(param), x, 0)
+      x += cell.width
+      return cell.x + (cell.isBig ? bigCellPlaces : cellPlaces).port.x
+    })
+  }
+  return null
+}
+
+function listGridRow({ bases, params }: ParamGrid, letter: string): ParamInfo[] {
+  return bases.map((base) => params.find(({ name }) => name === base + letter)!)
+}
+
+/** How many of the places in a row some params take. */
+function countPlaces(params: readonly ParamInfo[], isBig: (param: ParamInfo) => boolean): number {
+  return params.reduce((sum, param) => sum + (findKind(param) === 'menu' || isBig(param) ? widePlaces : 1), 0)
+}
+
+/** Where a row of a panel starts, so that it stands in the middle. */
+function findRowLeft(params: readonly ParamInfo[], isBig: (param: ParamInfo) => boolean): number {
+  return cellsLeft + ((placesPerRow - countPlaces(params, isBig)) * cellSize.width) / 2
+}
+
 /** Places ports in rows of four. */
 function placePorts(portCount: number, top: number, getX: (column: number, count: number) => number): Place[] {
   return Array.from({ length: portCount }, (_, i) => {
-    const row = Math.floor(i / cellsPerRow)
-    const count = Math.min(portCount - row * cellsPerRow, cellsPerRow)
-    return { x: getX(i % cellsPerRow, count), y: top + row * portRowHeight + portRowHeight / 2 }
+    const row = Math.floor(i / placesPerRow)
+    const count = Math.min(portCount - row * placesPerRow, placesPerRow)
+    return { x: getX(i % placesPerRow, count), y: top + row * portRowHeight + portRowHeight / 2 }
   })
 }
 
@@ -161,21 +247,23 @@ function createPort(name: string, kind: LayoutPort['kind'], { x, y }: Place): La
 }
 
 function countPortRows(count: number): number {
-  return Math.ceil(count / cellsPerRow)
+  return Math.ceil(count / placesPerRow)
 }
 
-function createCell(param: ParamInfo, column: number, top: number): LayoutControl {
+/** The cells of a row end at the same height, so that their names are in line. */
+function createCell(param: ParamInfo, isBig: boolean, x: number, bottom: number): LayoutControl {
   const kind = findKind(param)
-  const x = cellsLeft + column * cellSize.width
-  const { width, height } = cellSize
+  const { width, height } = isBig ? bigCellSize : cellSize
+  const places = isBig ? bigCellPlaces : cellPlaces
+  const top = bottom - height
   // A note has no knob while a cable is there, so its port takes that place.
-  const port = param.name === 'note' ? cellPlaces.knob : cellPlaces.port
-  const box = { x, y: top, width: kind === 'menu' ? 2 * width : width, height }
-  const { name } = cellPlaces
+  const port = param.name === 'note' ? places.knob : places.port
+  const box = { x, y: top, width: kind === 'menu' ? widePlaces * width : width, height }
+  const { name } = places
   const nameLeft = x + name.x
   const nameArea = { x: nameLeft, y: top + name.y, width: Math.min(box.width, moduleWidth - nameLeft), height: height - name.y }
   const areas = [{ ...box, height: name.y }, nameArea]
-  return { param, kind, ...box, port: takesCable(param) ? { x: x + port.x, y: top + port.y } : null, areas }
+  return { param, kind, isBig, ...box, port: takesCable(param) ? { x: x + port.x, y: top + port.y } : null, areas }
 }
 
 function findKind(param: ParamInfo): ControlKind {
@@ -241,7 +329,7 @@ export function findGrid(params: readonly ParamInfo[]): ParamGrid | null {
   const repeated = names.filter(({ base }) => names.filter((other) => other.base === base).length > 1)
   const bases = [...new Set(repeated.map(({ base }) => base))]
   const letters = [...new Set(repeated.map(({ letter }) => letter))]
-  const isGrid = letters.length > 1 && repeated.length === bases.length * letters.length && bases.length <= cellsPerRow
+  const isGrid = letters.length > 1 && repeated.length === bases.length * letters.length && bases.length <= placesPerRow
   if (!isGrid || repeated.some(({ param }) => ['menu', 'block'].includes(findKind(param)))) return null
   return { bases, letters, params: repeated.map(({ param }) => param) }
 }

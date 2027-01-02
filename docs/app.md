@@ -530,6 +530,7 @@ Above the code, you can switch between Code and Patcher. The patcher is a canvas
 - The button with the two arrows in the title, or M while the module is selected, replaces its machine with another one, which you pick as when you add one. The module keeps its name, its place and its cables, and its knobs keep their values where the new machine has params with the same names. One undo brings the old machine back.
 - The button with the two sheets in the title, or D while the module is selected, duplicates the module. The duplicate lands right below it, with the same machine, the same values and the same [toggles for Randomize](#randomize-a-module), but without cables. What is in its way moves down, and one undo takes all of that back.
 - The buttons in the title show when you point at the module or select it.
+- The knobs of a module stand in the order of the code of its machine, unless that has a [panel](language.md#panels), which can arrange them in another way and give the module a color.
 - Point at a knob, an input, an output or a title for a moment to see what it is for. The "?" in the title opens the whole entry of the machine in the docs, and so does F1 while the module is selected.
 - The dice in the title of a module, or R while it is selected, [gives it random values](#randomize-a-module).
 - The two arrows above the canvas undo the last step and bring it back. So do Ctrl+Z (Cmd+Z on a Mac) and the same with Shift. All that you turn on one knob in a row is a single step. This history is kept until you open something else.

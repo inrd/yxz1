@@ -902,6 +902,92 @@ input[type='checkbox'] {
   background: var(--strip-gate);
 }
 
+/* With the color that the panel of its machine picks. The ports keep theirs, which tell what a signal is. */
+.patcher-module[data-color='red'] {
+  --panel: var(--panel-red);
+}
+
+.patcher-module[data-color='orange'] {
+  --panel: var(--panel-orange);
+}
+
+.patcher-module[data-color='yellow'] {
+  --panel: var(--panel-yellow);
+}
+
+.patcher-module[data-color='green'] {
+  --panel: var(--panel-green);
+}
+
+.patcher-module[data-color='teal'] {
+  --panel: var(--panel-teal);
+}
+
+.patcher-module[data-color='blue'] {
+  --panel: var(--panel-blue);
+}
+
+.patcher-module[data-color='violet'] {
+  --panel: var(--panel-violet);
+}
+
+.patcher-module[data-color='pink'] {
+  --panel: var(--panel-pink);
+}
+
+.patcher-module[data-color] {
+  --ring: var(--panel);
+
+  background-color: color-mix(in srgb, var(--plate), var(--panel) 7%);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--edge), var(--panel) 25%), 0 2px 6px var(--shadow);
+
+  > h3 {
+    background: color-mix(in srgb, var(--strip), var(--panel) 30%);
+  }
+
+  > h3 > span:not(.title-buttons) {
+    color: color-mix(in srgb, var(--text), var(--strip) 10%);
+  }
+
+  > h4 {
+    color: color-mix(in srgb, var(--text-on-plate), var(--plate) 20%);
+  }
+}
+
+.patcher-module[data-background='glow'] {
+  background-image: radial-gradient(ellipse at 50% 0, color-mix(in srgb, transparent, var(--panel, var(--text-on-plate)) 18%), transparent 75%);
+}
+
+.patcher-module[data-background='fade'] {
+  background-image: linear-gradient(transparent 30%, color-mix(in srgb, transparent, var(--panel, var(--text-on-plate)) 13%));
+}
+
+.patcher-module[data-background='slant'] {
+  background-image: linear-gradient(115deg, transparent 55%, color-mix(in srgb, transparent, var(--panel, var(--text-on-plate)) 11%) 55.2%);
+}
+
+/* Otherwise those that are off can hardly be seen on a dark plate with a color. */
+.patcher-module[data-color] .cell > .light:not([aria-pressed='true'], .held, :hover, :active) {
+  background: color-mix(in srgb, var(--button), var(--panel) 22%);
+}
+
+/* A line goes from each title to the right side. */
+.patcher-module.with-panel > h4 {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  width: calc(100% - 16px);
+  height: 16px;
+  overflow: hidden;
+  white-space: nowrap;
+
+  &::after {
+    content: '';
+    flex: 1;
+    border-top: 1px solid var(--edge);
+  }
+}
+
 .patcher-module .name-field {
   width: 120px;
   height: 18px;
@@ -1127,6 +1213,49 @@ input[type='checkbox'] {
 
 .with-button > .light.held:enabled {
   background: var(--ok);
+}
+
+/* Larger ones, for a panel. The places are those of `bigCellPlaces`. */
+.cell.big > .name {
+  top: 52px;
+}
+
+.cell.big > .name.broken {
+  top: 50px;
+}
+
+.cell.big > .knob:not(.amount) {
+  left: 48px;
+  width: 48px;
+  height: 48px;
+}
+
+.cell.big > .knob:not(.amount)::after {
+  inset: 6px;
+  background:
+    radial-gradient(circle at calc(50% + 12px * sin(var(--turn))) calc(50% - 12px * cos(var(--turn))), var(--knob-dot) 2px, transparent 2.5px),
+    linear-gradient(var(--knob) 0 0);
+}
+
+.cell.big > .light {
+  top: 8px;
+  left: 54px;
+  width: 36px;
+  height: 36px;
+}
+
+.cell.big > .port {
+  top: 26px;
+  left: 25px;
+}
+
+.cell.big > .amount {
+  top: 20px;
+  left: 33px;
+}
+
+.cell.big.connected[data-param='note'] > .port {
+  left: 72px;
 }
 
 /* With a small arrow and a narrow font, so that long choices fit. */
