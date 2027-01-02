@@ -5,6 +5,8 @@ import type { GraphPlayer } from './graph-player'
 import { diceIcon } from './icons'
 import { setUpKnob } from './knob'
 import { moveByKey, turnTo, type ParamValue, type ParamValuesByName } from './param-values'
+import { maxSnapshots, type Graph } from '../graph/graph'
+import { listMorphedValues, removeSnapshot, storeSnapshot } from './snapshots'
 import { listPerformChoices, listPerformedModules, setPerformed, type PerformChoices, type PerformedModule } from './performed-modules'
 import { setUpPush } from './push'
 
@@ -42,7 +44,21 @@ export function createPerformer(container: HTMLElement, { player, findMachine, o
   note.className = 'performer-note'
   const choiceList = document.createElement('div')
   choiceList.className = 'perform-choices'
-  container.replaceChildren(list, choiceList, note)
+  const page = document.createElement('div')
+  page.className = 'performer-page'
+  page.append(list, choiceList, note)
+  const snapshotBar = document.createElement('div')
+  snapshotBar.className = 'snapshots'
+  snapshotBar.role = 'group'
+  snapshotBar.ariaLabel = 'Snapshots'
+  container.replaceChildren(snapshotBar, page)
+  /** Where a graph is among its snapshots, if its values were set by them. An undo leads back to the same graphs, and so to these places. */
+  const positions = new WeakMap<Graph, number>()
+  /** Where the bar was last, for as long as the snapshots are the same. It stays there while other controls are turned. */
+  let morph: { position: number; snapshots: Graph['snapshots'] } | null = null
+  /** What the bar with the snapshots was made for. */
+  let shownCount = -1
+  let morphSlider: { input: HTMLInputElement; draw: () => void } | null = null
   let isChoosing = false
   let shown = new Map<string, ShownModule>()
 
@@ -51,6 +67,7 @@ export function createPerformer(container: HTMLElement, { player, findMachine, o
     if (container.hidden) return
     list.hidden = isChoosing
     choiceList.hidden = !isChoosing
+    showSnapshots()
     if (isChoosing) return showChoices()
     const modules = listPerformedModules(player.graph, findMachine)
     const next = new Map<string, ShownModule>()
@@ -69,6 +86,83 @@ export function createPerformer(container: HTMLElement, { player, findMachine, o
     showNote(modules.length > 0 ? '' : player.graph.instances.length > 0 ? 'No module has a control here. Choose some with the button above.' : 'Nothing to play here yet. Add machines in the patcher.')
   }
 
+  /** Keeps the slider as long as the number of snapshots stays the same, because a finger can be on it. */
+  function showSnapshots(): void {
+    const { instances, snapshots } = player.graph
+    const count = snapshots?.length ?? 0
+    snapshotBar.hidden = isChoosing || instances.length === 0
+    if (count !== shownCount) {
+      shownCount = count
+      const buttons = document.createElement('div')
+      buttons.className = 'snapshot-buttons'
+      buttons.append(...Array.from({ length: count }, (_, i) => createSnapshotButton(String(i + 1), `Go to snapshot ${i + 1}`, () => goTo(i, null))))
+      if (count < maxSnapshots) {
+        buttons.append(
+          createSnapshotButton(count === 0 ? '+ Snapshot' : '+', 'Keep all values as they are now in a new snapshot', () => {
+            player.change(storeSnapshot(player.graph))
+            positions.set(player.graph, count)
+            update()
+          }),
+        )
+      }
+      const slider = count > 1 ? createMorphSlider(count) : null
+      morphSlider = slider
+      snapshotBar.replaceChildren(buttons, ...(slider ? [slider.element] : []))
+    }
+    const exactPosition = positions.get(player.graph)
+    if (exactPosition !== undefined) morph = { position: exactPosition, snapshots }
+    else if (morph?.snapshots !== snapshots) morph = null
+    const position = morph?.position ?? null
+    for (const [i, button] of Array.from(snapshotBar.querySelectorAll<HTMLElement>('.snapshot-buttons > button')).entries()) {
+      if (i < count) button.ariaPressed = String(exactPosition === i)
+    }
+    if (!morphSlider) return
+    morphSlider.input.value = String((position ?? 0) / (count - 1))
+    morphSlider.input.ariaValueText = position === null ? '' : String(Math.round(100 * (position + 1)) / 100)
+    morphSlider.draw()
+  }
+
+  function createSnapshotButton(text: string, title: string, onClick: () => void): HTMLButtonElement {
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.textContent = text
+    button.title = title
+    button.ariaLabel = title
+    button.addEventListener('click', onClick)
+    return button
+  }
+
+  /** Sets all values to a position among the snapshots. */
+  function goTo(position: number, control: string | null): void {
+    player.setAllValues(listMorphedValues(player.graph, findMachine, position), control)
+    positions.set(player.graph, position)
+    update()
+  }
+
+  /** A bar on which the snapshots stand next to each other, with all that is between them. */
+  function createMorphSlider(count: number): { element: HTMLElement; input: HTMLInputElement; draw: () => void } {
+    const input = document.createElement('input')
+    input.type = 'range'
+    input.min = '0'
+    input.max = '1'
+    input.step = 'any'
+    input.ariaLabel = 'Morph between the snapshots'
+    const element = document.createElement('div')
+    element.className = 'performed-control performed-slider morph'
+    element.append(
+      ...Array.from({ length: count }, (_, i) => {
+        const mark = document.createElement('span')
+        mark.className = 'morph-mark'
+        mark.style.left = `${(100 * i) / (count - 1)}%`
+        mark.textContent = String(i + 1)
+        return mark
+      }),
+      input,
+    )
+    input.addEventListener('input', () => goTo(snapTo(input.valueAsNumber * (count - 1)), 'morph'))
+    return { element, input, draw: setUpKnob(input, 'across') }
+  }
+
   function showNote(text: string): void {
     note.textContent = text
     note.hidden = text === ''
@@ -76,7 +170,8 @@ export function createPerformer(container: HTMLElement, { player, findMachine, o
 
   function showChoices(): void {
     const modules = listPerformChoices(player.graph, findMachine)
-    choiceList.replaceChildren(...modules.map(createChoices))
+    const snapshots = player.graph.snapshots ?? []
+    choiceList.replaceChildren(...modules.map(createChoices), ...(snapshots.length > 0 ? [createSnapshotChoices(snapshots.length)] : []))
     showNote(modules.length > 0 ? '' : 'There is nothing to choose yet. Add machines in the patcher.')
   }
 
@@ -103,6 +198,24 @@ export function createPerformer(container: HTMLElement, { player, findMachine, o
       return toggle
     })
     element.append(title, ...toggles)
+    return element
+  }
+
+  /** To change the snapshots where nobody does it by accident while performing. */
+  function createSnapshotChoices(count: number): HTMLElement {
+    const element = document.createElement('section')
+    element.ariaLabel = 'Edit the snapshots'
+    const title = document.createElement('h3')
+    title.textContent = 'Snapshots'
+    const change = (graph: Graph) => {
+      player.change(graph)
+      update()
+    }
+    const buttons = Array.from({ length: count }, (_, i) => [
+      createSnapshotButton(`Replace ${i + 1}`, `Put the values as they are now into snapshot ${i + 1}`, () => change(storeSnapshot(player.graph, i))),
+      createSnapshotButton(`Delete ${i + 1}`, `Delete snapshot ${i + 1}`, () => change(removeSnapshot(player.graph, i))),
+    ])
+    element.append(title, ...buttons.flat())
     return element
   }
 
@@ -204,6 +317,14 @@ function createMenu(param: ChoiceParam, name: string, label: HTMLElement, initia
   })
   show(initial)
   return { element, show: (value) => show(String(value)) }
+}
+
+/** How close to a snapshot the bar reaches it, as a share of the way to the next one. Otherwise its exact values would be hard to hit. */
+const snapReach = 0.02
+
+function snapTo(position: number): number {
+  const nearest = Math.round(position)
+  return Math.abs(position - nearest) <= snapReach ? nearest : position
 }
 
 /** A bar that is filled up to the value. Dragging moves that from where it is, so touching it never makes it jump. */

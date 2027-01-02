@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { addInstance, connect, disconnect, duplicateInstance, emptyGraph, findNameProblem, parseGraph, patchInput, patchOutput, placeInstances, removeInstance, renameInstance, replaceMachine, type Graph } from './graph'
+import { maxSnapshots, addInstance, connect, disconnect, duplicateInstance, emptyGraph, findNameProblem, parseGraph, patchInput, patchOutput, placeInstances, removeInstance, renameInstance, replaceMachine, type Graph } from './graph'
 import { createGraph, describeCable, parseSocket } from './test-utils'
 
 const place = { x: 1, y: 2 }
@@ -75,7 +75,18 @@ test('a graph stays the same when it is saved as JSON and read again', () => {
   graph = connect(graph, parseSocket('clock.gate'), parseSocket('tapeDelay.feedback'))
   graph = { ...graph, cables: graph.cables.map((cable, i) => (i === 2 ? { ...cable, amount: -0.25 } : cable)) }
   graph = { ...graph, instances: graph.instances.map((instance, i) => (i === 1 ? { ...instance, randomize: { mix: true, wow: false }, perform: { mix: true, wow: false } } : instance)) }
+  graph = { ...graph, snapshots: [{ clock: { width: 0.5 }, tapeDelay: {} }, { clock: {} }] }
   expect(parseGraph(JSON.parse(JSON.stringify(graph)))).toEqual(graph)
+})
+
+test('snapshots follow the names of the instances, and forget those that are removed', () => {
+  const graph: Graph = { ...createGraph({ a: 'Clock', b: 'Envelope' }), snapshots: [{ a: { width: 0.5 }, b: { hold: 1 } }, { a: {} }] }
+  expect(renameInstance(graph, 'a', 'c').snapshots).toEqual([{ c: { width: 0.5 }, b: { hold: 1 } }, { c: {} }])
+  expect(removeInstance(graph, 'a').snapshots).toEqual([{ b: { hold: 1 } }, {}])
+  expect(removeInstance(createGraph({ a: 'Clock' }), 'a')).not.toHaveProperty('snapshots')
+  const data = { instances: [{ name: 'low clock', machine: 'Clock' }], snapshots: [{ 'low clock': { width: 0.1 }, gone: {}, in: {} }, 5, { 'low clock': 3 }] }
+  expect(parseGraph(data)!.snapshots).toEqual([{ lowClock: { width: 0.1 } }, {}])
+  expect(parseGraph({ ...data, snapshots: Array(20).fill({}) })!.snapshots).toHaveLength(maxSnapshots)
 })
 
 test('data that is no graph gives none', () => {

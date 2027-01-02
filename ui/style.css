@@ -719,10 +719,71 @@ input[type='checkbox'] {
 /* Large controls for the modules of a graph, in the place of the canvas. */
 #performer {
   flex: 1;
+  display: flex;
+  flex-direction: column;
   min-width: 0;
+  min-height: 0;
+  background: var(--screen);
+}
+
+.performer-page {
+  flex: 1;
+  min-height: 0;
   overflow: auto;
   padding: var(--gap);
-  background: var(--screen);
+}
+
+/* Always in reach, above what scrolls. */
+.snapshots {
+  flex: none;
+  display: grid;
+  gap: var(--gap);
+  padding: var(--gap);
+  border-bottom: 1px solid var(--edge);
+  user-select: none;
+}
+
+.snapshot-buttons {
+  display: flex;
+  gap: 4px;
+
+  > button {
+    flex: 1;
+    height: 40px;
+    padding: 0 4px;
+    font-size: 14px;
+  }
+
+  > button[aria-pressed='true']:enabled {
+    background: var(--accent);
+    color: var(--on-accent);
+  }
+}
+
+.performed-control.morph {
+  --ring: var(--text-dim);
+
+  height: 52px;
+  overflow: hidden;
+  border: 1px solid var(--edge);
+  border-radius: 4px;
+}
+
+/* Where a snapshot is on the bar. */
+.morph-mark {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  padding: 0 6px;
+  border-left: 1px solid var(--well-line-dim);
+  font-size: 11px;
+  pointer-events: none;
+
+  &:last-of-type {
+    border-right: 1px solid var(--well-line-dim);
+    border-left: none;
+    translate: -100%;
+  }
 }
 
 /* They share the height, and scroll if that is not enough. */

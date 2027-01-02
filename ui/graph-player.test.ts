@@ -297,6 +297,21 @@ test('all values of a machine are set in one step, and the others get their defa
   expect(engine.play()).toBe(0.25)
 })
 
+test('many values are set at once, in a single step for the same control, without a swap', async () => {
+  await player.open(createGraph({ level: 'Level', other: 'Level' }, ['level > out']))
+  const { graph } = player
+  engine.take()
+  for (const level of [0.25, 0.75]) player.setAllValues(new Map([['level', new Map([['level', level]])], ['other', new Map([['level', level]])], ['gone', new Map()]]), 'morph')
+  expect(engine.play()).toBe(0.75)
+  expect(engine.take().every((call) => call.startsWith('set'))).toBe(true)
+  expect(player.graph.instances.map(({ values }) => values)).toEqual([{ level: 0.75 }, { level: 0.75 }])
+  const changed = player.graph
+  player.setAllValues(new Map(), null)
+  expect(player.graph).toBe(changed)
+  player.undo()
+  expect(player.graph).toBe(graph)
+})
+
 test('Randomize is one step for each press, and is heard without a swap', async () => {
   await player.open(createGraph({ level: 'Level', other: 'Level' }, ['level > out']))
   const { graph } = player

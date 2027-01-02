@@ -211,6 +211,27 @@ export class GraphPlayer {
     return this.compile()
   }
 
+  /**
+   * Sets any number of params of any machines at once, without compiling anything. As with `setValue`, all that the same `control` does in
+   * a row is a single step for the undo. Null makes it a step of its own.
+   */
+  setAllValues(values: ReadonlyMap<string, ParamValuesByName>, control: string | null): void {
+    const before = this.graph.instances
+    const instances = before.map((instance) => {
+      const changed = values.get(instance.name)
+      return changed?.size ? { ...instance, values: { ...instance.values, ...Object.fromEntries(changed) } } : instance
+    })
+    if (instances.every((instance, i) => instance === before[i])) return
+    this.replace({ ...this.graph, instances }, control)
+    const settings = before.flatMap(({ name, values: previous }) =>
+      Array.from(values.get(name) ?? []).flatMap(([param, value]) => {
+        const played = this.findParam(name, param, false)
+        return played && hasValue(played) ? listSettings(played, value, previous[param] as ParamValue | undefined) : []
+      }),
+    )
+    if (settings.length > 0) this.engine?.setParams(settings)
+  }
+
   /** Gives machines other values at random, each as its toggles say, in a single step for all of them. Returns whether there was something to change. */
   randomize(names: readonly string[]): boolean {
     let { graph } = this

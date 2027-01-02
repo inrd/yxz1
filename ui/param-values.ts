@@ -146,7 +146,7 @@ export function haveSameValues(a: ParamValuesByName, b: ParamValuesByName): bool
   return a.size === b.size && Array.from(a).every(([name, value]) => b.has(name) && isSameValue(value, b.get(name)!))
 }
 
-function isSameValue(a: ParamValue, b: ParamValue): boolean {
+export function isSameValue(a: ParamValue, b: ParamValue): boolean {
   if (typeof a !== 'object' || typeof b !== 'object') return a === b
   // The same file can have another name by now.
   if (isFileValue(a) && isFileValue(b)) return a.audio === b.audio

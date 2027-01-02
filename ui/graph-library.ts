@@ -45,7 +45,8 @@ function parseContent({ graph: data }: Record<string, unknown>): GraphContent | 
   const graph = parseGraph(data)
   if (!graph) return null
   const instances = graph.instances.map((instance) => ({ ...instance, ...tidyPlace(instance), values: Object.fromEntries(parseParamValues(instance.values)) }))
-  return { graph: { ...graph, instances, input: tidyPlace(graph.input), output: tidyPlace(graph.output) } }
+  const snapshots = graph.snapshots?.map((snapshot) => Object.fromEntries(Object.entries(snapshot).map(([name, values]) => [name, Object.fromEntries(parseParamValues(values))])))
+  return { graph: { ...graph, instances, input: tidyPlace(graph.input), output: tidyPlace(graph.output), ...(snapshots && { snapshots }) } }
 }
 
 /** Whether a graph has all that is in the data that it was read from. Otherwise something in there makes no sense, or is from a later version. */

@@ -112,6 +112,18 @@ try {
   await open(390, 844, '?perform')
   await view.click('#perform-view')
   await waitFor(`document.querySelectorAll('.performed-module').length > 0`)
+  // Two snapshots with something between them.
+  await view.evaluate(`(() => {
+    const store = () => Array.from(document.querySelectorAll('.snapshot-buttons button')).at(-1).click()
+    const set = (input, value) => {
+      input.value = value
+      input.dispatchEvent(new Event('input'))
+    }
+    store()
+    for (const input of document.querySelectorAll('.performed-module input[type=range]')) set(input, 1 - input.valueAsNumber)
+    store()
+    set(document.querySelector('.morph input'), 0.3)
+  })()`)
   await take('screenshot-perform.png', 3)
 } finally {
   await server.close()

@@ -37,6 +37,7 @@ const oddGraph: Graph = {
   ],
   input: { x: 0, y: 7 },
   output: { x: 68, y: 0 },
+  snapshots: [{ kit: { mode: '1/8 dotted', steps: [0, 1], 'odd name': 2 }, b_2: {} }, { b_2: { level: -0.5 } }],
 }
 
 const graphs: Array<[string, Graph]> = [

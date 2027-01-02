@@ -562,6 +562,20 @@ In a narrow window, Perform takes the whole page, without the [test source](#tes
 
 To bring graphs to a phone, save them with ["Export all"](#exports-with-audio), or "Export" in the menu of one of them, to a folder that both devices can open, and import the file there.
 
+### Snapshots
+
+<!-- search: snapshot, preset, scene, variation, state, recall, store, morph, interpolate, blend, crossfade between settings, macro -->
+
+A snapshot keeps the values of all modules of a graph, so that you can go back to them, or slowly from one to the next. They stand at the top of [Perform](#perform).
+
+- "+ Snapshot" keeps all values as they are now. A graph can have up to 8 snapshots, each with a number. Press a number to go there at once.
+- With two or more, there is a bar on which they stand next to each other. Drag along it to morph from one to the next. Close to a number, it gives exactly the values of that snapshot.
+- On the way, knobs, sliders, the amounts of a matrix and the points of a curve move evenly along their travel. What has nothing in between, such as a menu, a toggle or two curves with different numbers of points, changes halfway.
+- Turn any control meanwhile. The snapshots stay as they are, and the next move on the bar sets all values again.
+- To replace or delete a snapshot, press the button with the check marks. They are at the end of that page.
+- A snapshot has all values, also those without a control on this page. It has no cables, no amounts of cables, no audio files and nothing of what the scopes show. A module that you add later stays as it is until you replace the snapshot.
+- Snapshots are saved with the graph, and go along in files and links. Adding, replacing or deleting one is a step for the undo, and so is going to one, or a drag along the bar.
+
 ### Randomize a module
 
 <!-- search: random, dice, surprise, generate, variation, lock, protect, toggle, All, None, R, whole patch, all modules -->

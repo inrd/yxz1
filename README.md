@@ -8,9 +8,9 @@ Try it at [nobodys.club/yxz1/app](https://nobodys.club/yxz1/app/), without insta
 
 In the patcher, machines such as oscillators, sequencers, filters, reverbs and spectral effects are connected by cables, and play on while you change them.
 
-<img src="screenshot-perform.png" alt="The same graph on a phone, as large bars in the colors of the machines, each with a button for random values" width="300">
+<img src="screenshot-perform.png" alt="The same graph on a phone, as large bars in the colors of the machines, each with a button for random values, below a bar that morphs between two snapshots" width="300">
 
-The [Perform](docs/app.md#perform) page turns a graph into an instrument for your fingers, with a large control for each machine, on a phone too.
+The [Perform](docs/app.md#perform) page lets you play a graph by touch, with a large control for each machine, and a bar that morphs between snapshots of all values, on a phone too.
 
 ![The editor, with the code of a bassline, and next to it the index of the docs, the spectrum of the output, three knobs, and rows of sliders for the pitches and accents of the steps](screenshot-code.png)
 

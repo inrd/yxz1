@@ -16,7 +16,17 @@ export interface Graph {
   readonly input: Place
   /** Where the node for its output is. */
   readonly output: Place
+  /** States of all values to go back to, at most `maxSnapshots`. Missing if there are none. */
+  readonly snapshots?: readonly Snapshot[]
 }
+
+/**
+ * The `values` that each instance had, by the names of these. As there, a param that is missing has its default. An instance that is missing
+ * came later, so a snapshot says nothing about it.
+ */
+export type Snapshot = Readonly<Record<string, Instance['values']>>
+
+export const maxSnapshots = 8
 
 /**
  * A place on the canvas: how far the top left corner is from that of the canvas, to the right and down. Saved graphs have it in whole
@@ -89,12 +99,13 @@ export function duplicateInstance(graph: Graph, original: Instance, { x, y }: Pl
   return { graph: { ...graph, instances: [...graph.instances, { ...original, name, x, y }] }, name }
 }
 
-/** Removes an instance and its cables. */
+/** Removes an instance, its cables and what the snapshots have of it. */
 export function removeInstance(graph: Graph, name: string): Graph {
   return {
     ...graph,
     instances: graph.instances.filter((instance) => instance.name !== name),
     cables: graph.cables.filter(({ from, to }) => from.instance !== name && to.instance !== name),
+    ...mapSnapshots(graph, (instance) => (instance === name ? null : instance)),
   }
 }
 
@@ -118,7 +129,21 @@ export function renameInstance(graph: Graph, name: string, newName: string): Gra
     ...graph,
     instances: graph.instances.map((instance) => (instance.name === name ? { ...instance, name: newName } : instance)),
     cables: graph.cables.map((cable) => ({ ...cable, from: rename(cable.from), to: rename(cable.to) })),
+    ...mapSnapshots(graph, (instance) => (instance === name ? newName : instance)),
   }
+}
+
+/** The snapshots with other names for the instances, without those that get null. */
+function mapSnapshots({ snapshots }: Graph, getName: (instance: string) => string | null): Pick<Graph, 'snapshots'> {
+  if (!snapshots) return {}
+  const rename = (snapshot: Snapshot): Snapshot =>
+    Object.fromEntries(
+      Object.entries(snapshot).flatMap(([instance, values]) => {
+        const name = getName(instance)
+        return name === null ? [] : [[name, values]]
+      }),
+    )
+  return { snapshots: snapshots.map(rename) }
 }
 
 /**
@@ -179,7 +204,21 @@ export function parseGraph(data: unknown): Graph | null {
     cables: cables.filter(({ to }, i) => !cables.slice(i + 1).some((cable) => isSameSocket(cable.to, to))),
     input: parsePlace(data.input),
     output: parsePlace(data.output),
+    ...parseSnapshots(data.snapshots, names),
   }
+}
+
+/** With what the instances are called now. */
+function parseSnapshots(data: unknown, names: ReadonlyMap<string, string>): Pick<Graph, 'snapshots'> {
+  const snapshots = (Array.isArray(data) ? data : []).filter(isRecord).slice(0, maxSnapshots).map((snapshot): Snapshot =>
+    Object.fromEntries(
+      Object.entries(snapshot).flatMap(([given, values]) => {
+        const name = names.get(given)
+        return name === undefined || name === inputNode || name === outputNode || !isRecord(values) ? [] : [[name, values]]
+      }),
+    ),
+  )
+  return snapshots.length === 0 ? {} : { snapshots }
 }
 
 function parseToggles(key: 'randomize' | 'perform', { [key]: data }: Record<string, unknown>): Pick<Instance, 'randomize' | 'perform'> {
