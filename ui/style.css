@@ -1074,8 +1074,15 @@ input[type='checkbox'] {
 
 /* Between the port and the knob, without a ring, because it starts in the middle. */
 .cell > .amount {
-  top: 8px;
-  left: 12px;
+  top: 10px;
+  left: 14px;
+  width: 12px;
+  height: 12px;
+}
+
+/* A bit larger than what is seen, so that it is easy to hit. */
+.cell > .amount input {
+  inset: -2px;
   width: 16px;
   height: 16px;
 }
@@ -1087,7 +1094,7 @@ input[type='checkbox'] {
 .cell > .amount::after {
   inset: 0;
   background:
-    radial-gradient(circle at calc(50% + 5px * sin(var(--turn))) calc(50% - 5px * cos(var(--turn))), var(--plate) 1.5px, transparent 2px),
+    radial-gradient(circle at calc(50% + 3px * sin(var(--turn))) calc(50% - 3px * cos(var(--turn))), var(--plate) 1.25px, transparent 1.75px),
     linear-gradient(var(--cable-control) 0 0);
 }
 
